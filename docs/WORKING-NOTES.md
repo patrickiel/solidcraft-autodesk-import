@@ -523,9 +523,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   defaults. A plugin does nothing for it. Scripts, the command line and MCP never read the
   memory, so the batch scripts and the checks are not touched by what a user ticked (one
   headless try with a settings folder of its own agreed; not proven that it was read).
-- **The form**: fields sorted by key, not in the order of `input_schema.properties`; no schema
-  keyword sets the order, so a field meant to come first needs the key that sorts first
-  (`content`, "Feature history"). Fixed width; a dropdown shows about 26 characters of a
+- **The form**: fields sorted by key unless the schema says `"x-solidcraft-field-order":
+  "declared"` (the manifest does: `content`, "Feature history", comes first). Fixed width; a dropdown shows about 26 characters of a
   choice's title (keep titles at most 24). A field's `description` is its tooltip (the owner
   does not want the choices explained there). The manifest's `description` stands above the
   fields (at most 240 characters, no line break); a list in that one line read as a blob. A
@@ -570,6 +569,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `deadline_ms` 1 to 600 000 for an importer (30 000 for a command), no approval; 3 600 000 is
     refused.
   - A change of the limits changes the approval hash but adds no kind of approval.
+  - `log`: one message over 1 KiB, or more than 64 KiB in one call, ends the import with `log
+    size`. Every line goes through `autodesk_core::host_log::Logger`, which cuts a long one in
+    the middle.
   - The manifest asks for the most of each that needs nothing from the user: 100 000 000 000,
     128, 600 000, and stays so. To try other ceilings headless: `--plugin-limits FILE` with `{"max_fuel": N,
     "max_memory_mib": M}` and, at Install, `"approve": {"memory_mib": M}`.

@@ -872,17 +872,16 @@ impl Guest for Plugin {
         for chunk in bytes.chunks(CHUNK) {
             design::write(chunk)?;
         }
-        log::log(
-            log::Level::Info,
-            &format!(
-                "Inventor {} ({}): {} steps, {} losses; {}",
-                checked.part.release.year,
-                checked.part.layout,
-                checked.part.steps.len(),
-                checked.part.losses.len() + checked.losses.len(),
-                outcome.words
-            ),
-        );
+        if let Some(line) = autodesk_core::host_log::Logger::default().line(&format!(
+            "Inventor {} ({}): {} steps, {} losses; {}",
+            checked.part.release.year,
+            checked.part.layout,
+            checked.part.steps.len(),
+            checked.part.losses.len() + checked.losses.len(),
+            outcome.words
+        )) {
+            log::log(log::Level::Info, &line);
+        }
         control::progress(1.0, "Done");
         Ok(report(&checked, &outcome).to_string())
     }
@@ -914,14 +913,18 @@ mod tests {
         let manifest: Value =
             serde_json::from_str(include_str!("../../../autodesk-import/plugin.json")).unwrap();
         let options = &manifest["runtime"]["entries"][0]["input_schema"]["properties"];
-        // what the import gives: one choice, first in the form, the default first
-        // the form lists the options sorted by key, not in the manifest's order (WORKING-NOTES)
+        // what the import gives: one choice, first in the form (`x-solidcraft-field-order:
+        // declared`), the default first
+        assert_eq!(
+            manifest["runtime"]["entries"][0]["input_schema"]["x-solidcraft-field-order"],
+            json!("declared")
+        );
         assert_eq!(
             options
                 .as_object()
                 .unwrap()
                 .keys()
-                .min()
+                .next()
                 .map(String::as_str),
             Some("content")
         );
