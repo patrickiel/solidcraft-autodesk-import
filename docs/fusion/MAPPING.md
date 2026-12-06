@@ -6,7 +6,7 @@ solids alone. In force: the command line writes a file as a design of its exact 
 ("Writing a design"), the plugin opens a `.f3d` or `.f3z` as the same design
 ("The plugin's loop"), and the check opens both ("Checking the opened design",
 "Checking the plugin"). A component whose design's timeline holds only sketches and
-one-side distance extrudes comes in as that history when it gives the solids stored for it
+the extrudes, fillets and chamfers that are read comes in as that history when it gives the solids stored for it
 ("History"); every other component as its exact solids. A rule is written here once
 [FORMAT.md](FORMAT.md) holds the bytes it needs.
 
@@ -353,10 +353,16 @@ component stays its solids):
 - Every sketch is found by its feature and holds only lines, circles and arcs that lie in
   its plane (`sketch-not-found`, `sketch-curve` with the curve's kind, `sketch-3d`). A curve
   without a length is left out (loss `sketch-curves-without-length`).
-- Every extrude has the header that is read, operation new body, join or cut, one side, no
-  start offset, a distance, taper 0 and its direction along the sketch's normal
-  (`extrude-header`, `extrude-operation`, `extrude-sides`, `extrude-start`, `extrude-extent`,
-  `extrude-taper`, `extrude-direction`).
+- Every extrude has the header that is read (`extrude-header`), operation new body, join
+  or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
+  `symmetric` when its measure is neither 1 nor 2), a start at its profile's plane or at an
+  offset from it (`extrude-start` with `from an object`, or `offset against the normal`: an
+  offset other than 0 where the direction is against the sketch's normal, which no file
+  proves), an extent by a distance or through all (`extrude-extent` with `to an object`:
+  which face is meant is not read, and a length it amounts to is stored nowhere; `no
+  length`; `parameters` when the items the header names are not the ones its start and
+  extent ask for), taper 0 (`extrude-taper`) and its direction along the sketch's normal
+  (`extrude-direction`). These are asked in this order, before the profile.
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-faces`, `profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`).
@@ -394,9 +400,18 @@ component stays its solids):
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
-  parameter is not written), `total_distance`, the direction `positive` when the header's
-  direction times the distance's sign is along the sketch's normal, the operation
-  `new_body`, `join` or `cut`. Which bodies a join or cut acts on is not read (`9716F783`):
+  parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
+  own extent for each kind (FORMAT.md "Extrude"):
+  - one side: `total_distance`, the direction `positive` when the header's direction times
+    the distance's sign is along the sketch's normal, else `negative`;
+  - symmetric: the direction `symmetric`; measure 1 (the whole length) `total_distance`,
+    measure 2 (each side's) `legacy_per_side`;
+  - through all: `through_all` with the distance `0`; one side: `positive` when the
+    header's direction, turned round when its byte P is 1, is along the sketch's normal;
+    symmetric: `symmetric`;
+  - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
+    when it is not written). SolidCraft measures it along the sketch's normal whatever the
+    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not read (`9716F783`):
   every body it meets, and the check decides.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
@@ -452,10 +467,10 @@ counts the files that come in as checked history, those with the history of some
 components and the components themselves, and lists the reasons of the others ("What
 blocks the most designs (history)"); it changes no verdict.
 
-**Not written yet** (FORMAT.md "The history" holds the bytes or the open question): a
-symmetric extrude (`b` = 3: the whole length is the distance when the measure field is 1,
-twice the distance when it is 2), two sides, an extent to an object or through all, a start
-offset, a taper, the operation `a` = 3, a profile of faces, sketch constraints and
+**Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
+extrude of two sides, to an object or from one (the face is not read; it is never written
+as the length it amounts to), with a start offset against the sketch's normal, a taper,
+the operation `a` = 3, a profile of faces, sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are

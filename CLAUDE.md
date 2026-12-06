@@ -2,7 +2,7 @@
 
 Imports the files of Autodesk's CAD systems into SolidCraft: Inventor (parts `.ipt`, assemblies
 `.iam`: with their history) and Fusion (designs `.f3d`, `.f3z`: as their exact solids; with
-their history when it is sketches and one-side distance extrudes only).
+their history when it is sketches and the extrudes, fillets and chamfers that are read).
 
 Goal, the same for every system: a design opens in SolidCraft with its feature history, editable,
 when that history gives exactly the solid the file stores; when it does not, or is not decoded
@@ -317,7 +317,8 @@ The plan in force is `docs/roadmap.json`. The docs and the code name work by the
 7. Fusion: the milestone "Fusion designs (.f3d, .f3z)" of the roadmap. A design opens as its
    exact solids through the plugin and `autodesk2sc FILE.f3d -o DIR` (`fusion_core::import`,
    `selfcheck`), each body confirmed by SolidCraft; its corpus is `corpus/fusion/`. A
-   component whose design's timeline is sketches and one-side distance extrudes opens as that
+   component whose design's timeline is sketches and the extrudes, fillets and chamfers
+   `docs/fusion/MAPPING.md` "History" names opens as that
    history when SolidCraft builds exactly its stored solids from it, each component decided
    alone, the others as their exact solids (`fusion_core::history`, `selfcheck::history`;
    `docs/fusion/MAPPING.md` "History"). Next is the top of "What

@@ -46,7 +46,8 @@ const USAGE: &str =
               SolidCraft measures each body's STEP alone first, and a body it does not read
               as written is left out and named; --check-only stops before NAME.sc, --no-run
               asks SolidCraft nothing (docs/fusion/MAPPING.md \"Writing a design\"). A
-              design of sketches, one-side distance extrudes, fillets of one radius and chamfers of one distance on
+              design of sketches, extrudes of one side or symmetric (by a distance or through all, from
+              the profile's plane or an offset), fillets of one radius and chamfers of one distance on
               straight and circular edges whose history gives exactly
               those solids in SolidCraft gets NAME.sc with that history, written as
               NAME.history.json too; the report's history says which it is and why
