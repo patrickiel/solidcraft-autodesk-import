@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 69, 5 December 2026
+## Latest: run 70, 6 December 2026
 
-The plugin sets itself no limit; a process ended by a signal is no result.
+Parts' work planes, axes and points; hidden occurrences of an assembly.
 
 ### Parts (.ipt)
 
@@ -19,10 +19,10 @@ The plugin sets itself no limit; a process ended by a signal is no result.
 | &emsp;Within tolerance | 72 | 0.4 % |
 | &emsp;Import only | 5135 | 29.0 % |
 | &emsp;No solid in the file | 768 | 4.3 % |
-| **Differs (exact solid, no history)** | **3977** | **22.4 %** |
-| **Unchecked or failed** | **540** | **3.0 %** |
-| &emsp;No reference | 480 | 2.7 % |
-| &emsp;Other | 60 | 0.3 % |
+| **Differs (exact solid, no history)** | **3975** | **22.4 %** |
+| **Unchecked or failed** | **542** | **3.1 %** |
+| &emsp;No reference | 479 | 2.7 % |
+| &emsp;Other | 63 | 0.4 % |
 
 Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4507 exact (37.6 %).
 
@@ -32,19 +32,19 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 
 | Result | Assemblies | Share |
 |---|---:|---:|
-| **Exact** | **5842** | **70.4 %** |
-| **Incomplete (occurrences left out)** | **1324** | **15.9 %** |
+| **Exact** | **5841** | **70.3 %** |
+| **Incomplete (occurrences left out)** | **1326** | **16.0 %** |
 | **Differs** | **5** | **0.1 %** |
-| **Unchecked or failed** | **1133** | **13.6 %** |
+| **Unchecked or failed** | **1132** | **13.6 %** |
 | &emsp;No reference | 1034 | 12.5 % |
-| &emsp;Timeout | 56 | 0.7 % |
+| &emsp;Timeout | 55 | 0.7 % |
 | &emsp;Error | 43 | 0.5 % |
 
-Occurrences: 251103 read, 223515 placed, 146 suppressed (not placed, as Inventor shows them), 27020 left out; the most by reason: `part-no-solid` 14428, `part-not-found` 9551, `occurrence-no-document` 2346, `occurrence-over-placements` 471, `part-solid-refused` 167, `document-inside` 25, `occurrence-no-placement` 17, `weld-beads-not-placed` 15.
+Occurrences: 249560 read, 222542 placed, 146 suppressed (not placed, as Inventor shows them), 26450 left out; the most by reason: `part-no-solid` 14422, `part-not-found` 9458, `occurrence-no-document` 2346, `part-solid-refused` 167, `document-inside` 25, `occurrence-no-placement` 17, `weld-beads-not-placed` 15.
 
-Placed bodies: 333114; 268244 measured, 63670 placement only, 1227 not compared.
+Placed bodies: 336784; 269673 measured, 65908 placement only, 1230 not compared.
 
-Constraints: 228152 read, 64230 written, 11258 refused by SolidCraft, 152664 not imported.
+Constraints: 228470 read, 63338 written, 10945 refused by SolidCraft, 154187 not imported.
 
 ## All runs
 
@@ -54,6 +54,7 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 70 | 2026-12-06 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.4 % | 41.1 % |
 | 69 | 2026-12-05 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
 | 68 | 2026-12-05 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
 | 67 | 2026-12-04 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
@@ -132,6 +133,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 70 | 2026-12-06 | 8304 | **70.3 %** | 16.0 % | 0.1 % | 12.5 % | 0.7 % | 0.5 % | 222542 of 249560 | 269673 of 336784 | 63338 of 228470 | – |
 | 69 | 2026-12-05 | 8304 | **70.4 %** | 15.9 % | 0.1 % | 12.5 % | 0.7 % | 0.5 % | 223515 of 251103 | 268244 of 333114 | 64230 of 228152 | – |
 | 68 | 2026-12-05 | 8304 | **70.4 %** | 16.2 % | 0.1 % | 12.5 % | 0.5 % | 0.5 % | 226028 of 254079 | 286655 of 526524 | 64432 of 232825 | – |
 | 67 | 2026-12-04 | 8304 | **70.3 %** | 15.9 % | 0.1 % | 12.5 % | 0.7 % | 0.5 % | 224965 of 252610 | 271455 of 335664 | 64021 of 230081 | – |
@@ -163,6 +165,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 70** (`65862b2`): Parts' work planes, axes and points; hidden occurrences of an assembly
 - **Run 69** (`460cacb`): The plugin sets itself no limit; a process ended by a signal is no result
 - **Run 68** (`0978c08`): Visibility carried over: sketches, items hidden by the active design view, kinds switched off by Object Visibility
 - **Run 67** (`f19ded4`): SolidCraft 0.54.1 (design document solidcraft/77): 42 parts became exact and 18 no longer; assemblies measured with 4 jobs after the memory cap was reached twice with 6
@@ -278,21 +281,22 @@ Runs 1 to 41 measured parts only.
 
 ## Fusion designs (.f3d, .f3z)
 
-A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 6, 5 December 2026, 2383 designs in 691 files.
+A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 7, 6 December 2026, 2383 designs in 691 files.
 
 | Result | Designs | Share |
 |---|---:|---:|
-| **Solids** | 2155 | 90.4 % |
-| Incomplete | 37 | 1.6 % |
-| No reference | 80 | 3.4 % |
+| **Solids** | 2158 | 90.6 % |
+| Incomplete | 39 | 1.6 % |
+| No reference | 87 | 3.7 % |
 | No solid | 97 | 4.1 % |
-| Timeout | 13 | 0.5 % |
+| Timeout | 1 | <0.1 % |
 | Error | 1 | <0.1 % |
 
-52942 solid bodies carried over and read by SolidCraft as written.
+58752 solid bodies carried over and read by SolidCraft as written.
 
 | Run | Date | Designs | Solids | Incomplete | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 2026-12-06 | 2383 | **90.6 %** | 1.6 % | 3.7 % | 4.1 % | <0.1 % | <0.1 % |
 | 6 | 2026-12-05 | 2383 | **90.4 %** | 1.6 % | 3.4 % | 4.1 % | 0.5 % | <0.1 % |
 | 5 | 2026-12-04 | 2383 | **90.4 %** | 1.6 % | 3.3 % | 4.1 % | 0.6 % | <0.1 % |
 | 4 | 2026-12-03 | 2383 | **89.8 %** | 1.6 % | 4.4 % | 4.1 % | 0.0 % | <0.1 % |
@@ -302,10 +306,11 @@ A run measures the solids the importer reads from each design, as SolidCraft rea
 
 ### Opened as designs
 
-Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 43,366 solid bodies in 68,688 places, 35,081 of 39,839 occurrences placed in run 6.
+Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 48,072 solid bodies in 76,577 places, 38,104 of 42,943 occurrences placed in run 7.
 
 | Run | Date | Files | Exact | Incomplete | Differs | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 2026-12-06 | 691 | **76.0 %** | 20.1 % | 0.0 % | 1.4 % | 1.0 % | 1.3 % | 0.1 % |
 | 6 | 2026-12-05 | 691 | **76.0 %** | 19.8 % | 0.0 % | 1.2 % | 1.0 % | 1.9 % | 0.1 % |
 | 5 | 2026-12-04 | 691 | **76.0 %** | 19.1 % | 0.0 % | 1.0 % | 1.0 % | 2.7 % | 0.1 % |
 | 4 | 2026-12-03 | 691 | **74.7 %** | 22.1 % | 0.0 % | 1.7 % | 1.0 % | 0.1 % | 0.3 % |
@@ -317,10 +322,11 @@ Each file written as one design (a `.f3z` with its member designs) and opened in
 
 ### Through the plugin
 
-Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 520 of 691 files exact in run 6, 120 incomplete, 7 no reference, 7 no solid, 1 refused, 36 timeout.
+Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 520 of 691 files exact in run 7, 119 incomplete, 7 no reference, 7 no solid, 1 refused, 37 timeout.
 
 | Run | Date | Files | Exact | Incomplete | Unchecked | Differs | No reference | No solid | Refused | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 2026-12-06 | 691 | **75.3 %** | 17.2 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.4 % | 0.0 % |
 | 6 | 2026-12-05 | 691 | **75.3 %** | 17.4 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.2 % | 0.0 % |
 | 5 | 2026-12-04 | 691 | **74.4 %** | 19.2 % | 0.0 % | 0.0 % | 1.7 % | 1.0 % | 2.5 % | 1.2 % | 0.0 % |
 | 4 | 2026-12-03 | 691 | **73.4 %** | 21.7 % | 0.0 % | 0.0 % | 1.6 % | 1.0 % | 2.3 % | 0.0 % | 0.0 % |
@@ -334,6 +340,7 @@ Each file imported by the installed plugin and its bodies compared with those th
 - **Differs**: a body that is not the command line's, or one missing that the report does not name.
 - **Refused**: the import ended with a message and no design.
 
+- **Fusion run 7** (`65862b2`): Unchanged importer; measured again for the release
 - **Fusion run 6** (`460cacb`): The plugin sets itself no limit: no file refused for its size, no body left out for its work
 - **Fusion run 5** (`d2af020`): SolidCraft 0.54.1 (design document solidcraft/77). Timeouts measured again with 2 jobs. PrintNC-V3.0.f3d through the plugin is listed REFUSED but was killed at the run's memory cap (one SolidCraft process over 9.5 GB)
 - **Fusion run 4** (`ea584cb`): Through the plugin on every file: no file differs. The report counts the bodies SolidCraft shows, a torus sliver at the axis point is written as itself, thread surfaces cost less fuel, a design whose streams do not fit is refused by the plugin (EnderWire's ERROR is the run's memory cap: alone it is DESIGN INCOMPLETE)

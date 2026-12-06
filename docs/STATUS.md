@@ -4,24 +4,24 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-05, Inventor's run 69 and Fusion's run 6 on SolidCraft 0.54.1 (design
-document `solidcraft/77`), each after its timeout retries. The plugin sets itself no limit of
-fuel, time or memory any more. Inventor against run 68: parts and exact assemblies as before;
-18 assemblies at the edge of 300 s finish as incomplete in one run and run out of time in the
-other. Fusion against run 5: through the plugin 6 more files are exact, 13 fewer incomplete,
-1 refused instead of 17, and 36 run out of time instead of 8.
+Last update: 2026-12-06, Inventor's run 70 and Fusion's run 7 on SolidCraft 0.54.1 (design
+document `solidcraft/77`), each after its timeout retries. New since run 69: a part's work
+planes, axes and points, and the occurrences an assembly hides. The counts stand as before but
+for files at the check's time limit: one assembly that was exact ran out of 300 s twice (one of
+five that did so freshly; run 69 kept no list by file to say which), two parts that timed out
+are measured now, and three more Fusion designs give their solids.
 
 ## Where it stands
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 7224 exact, 72 within tolerance, 5135 import only, 3977 differ, 480 no reference, 768 no solid, 1 rebuild failed, 21 timeout, 38 error |
-| The plugin would give | | 7288 history, 5130 import only, 4005 exact body, 1230 history unchecked, 63 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5842 exact, 1324 incomplete, 5 differ, 1034 no reference, 56 timeout, 43 error |
+| Inventor parts (`.ipt`) | 17716 | 7224 exact, 72 within tolerance, 5135 import only, 3975 differ, 479 no reference, 768 no solid, 1 rebuild failed, 24 timeout, 38 error |
+| The plugin would give | | 7288 history, 5130 import only, 4003 exact body, 1228 history unchecked, 67 not known |
+| Inventor assemblies (`.iam`) | 8304 | 5841 exact, 1326 incomplete, 5 differ, 1034 no reference, 55 timeout, 43 error |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2155 solids, 37 incomplete, 80 no reference, 97 no solid, 13 timeout, 1 error |
-| Fusion files opened as designs | 691 | 525 exact, 137 incomplete, 0 differ, 8 no reference, 7 no solid, 13 timeout, 1 error |
-| Fusion files through the plugin | 691 | 520 exact, 120 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 36 timeout |
+| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2158 solids, 39 incomplete, 87 no reference, 97 no solid, 1 timeout, 1 error |
+| Fusion files opened as designs | 691 | 525 exact, 139 incomplete, 0 differ, 10 no reference, 7 no solid, 9 timeout, 1 error |
+| Fusion files through the plugin | 691 | 520 exact, 119 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 37 timeout |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -29,9 +29,11 @@ and opened, then what the installed plugin gives for it (`docs/fusion/MAPPING.md
 design", "Checking a design", "Checking the plugin"). No file differs on either route. The
 plugin refuses one file, a broken archive; no file is refused for its size and no body left
 out for its work. The cost: a very large design runs many minutes and SolidCraft takes
-several GB (only Cancel ends it). The 36 files that give no result through the plugin in
-300 s are such designs (35 out of time; one process ended at the run's memory cap); the
-check's limit is not the plugin's, which has none.
+several GB (only Cancel ends it). The 37 files that give no result through the plugin in
+300 s are such designs (35 out of time; two processes ended at the run's memory cap); the
+check's limit is not the plugin's, which has none. Run 6's 36 measured with a limit of 40
+minutes (2 jobs, 10 GB cap): 26 give a result in 2 to 32 minutes (4 exact, 18 incomplete, 4
+no reference), 9 end at the 10 GB cap and 1 runs out of the 40 minutes.
 
 Carried over for parts: parameters whose formula is a name or a number; sketches with lines,
 circles, arcs, ellipses, splines, points, constraints and dimensions; curves projected from the
@@ -84,8 +86,8 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
   13, edge shared by more than two faces 12, body not closed 12, `cyl_spl_sur` 10;
   occurrences not read 22. The body reasons are Inventor's too: one fix in the shared reader
   moves both.
-- **Time and memory** (run 69): 56 assemblies and 21 parts get no result in 300 s, twice (run 66
-  on 0.52.0: 7 and 12); 13 Fusion files opened as designs and 36 through the plugin (run 6; a Fusion run
+- **Time and memory** (run 70): 55 assemblies and 24 parts get no result in 300 s, twice (run 66
+  on 0.52.0: 7 and 12); 9 Fusion files opened as designs and 37 through the plugin (run 7; a Fusion run
   with the plugin stage on 8 jobs reached the cap and doubled the timeouts: 4 jobs). On 0.54.1 one large assembly takes about 3 GB in SolidCraft:
   six jobs reached the run's cap twice, so the assemblies were measured with `--jobs 4`. The 5
   assemblies that differ are none of them a wrong model: their designs are larger than SolidCraft's
