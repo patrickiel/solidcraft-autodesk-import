@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "intro": "Each milestone is usable when it is done, and they come in this order.",
   "readme_link": "Every milestone with its steps: [detailed roadmap]{link}.",
   "milestones": [
@@ -176,6 +176,10 @@
         {
           "text": "The timeline as feature history, checked against the stored solid",
           "state": "in progress"
+        },
+        {
+          "text": "A component of base features only is named as bodies without history and no longer counts against a design's history",
+          "state": "done"
         }
       ]
     },

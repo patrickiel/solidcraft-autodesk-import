@@ -201,7 +201,8 @@ and in brackets the solids when bodies of several pieces make them more: the num
 bodies SolidCraft shows; components, occurrences placed; whether SolidCraft confirmed them; how much is left out);
 then the items: `solids-unchecked` first when it holds; `exact-solids` (what was imported,
 and why the timeline's features are not: the reason of "History"), or in its place
-`history-checked` with one item for each loss of the history; one item for each loss code
+`history-checked` with one item for each loss of the history, and `base-features` (info,
+no loss) for the components of base features only; one item for each loss code
 with its count and reasons; and one item, no loss, for what the timeline removed (`removed-by-timeline`).
 `details` holds the totals, every loss, `history` (the outcome and its reason, as in the
 command line's report), `check` (designs staged, bytes, the outcome),
@@ -347,6 +348,21 @@ component stays its solids):
   a design a feature belongs to is not read). The design may be a member of an archive that
   other designs place any number of times.
 
+- **A timeline of base features only is no history to import** (`base-features-only`;
+  FORMAT.md "Base features"). Fusion keeps the bodies of a base feature without history
+  (direct modelling, an imported model), and the stored solids of such a component are
+  exactly those bodies: the component is its exact solids, as before, and that is all the
+  file has of it. It is neither a history kept nor a history lost: its outcome is `base`,
+  it is counted apart (`components_base`), it does not make a design `partly`, and the
+  report says "Bodies without history" (`base-features`, info) instead of "Exact solids,
+  no feature history" (dropped). The import features are not renamed after the base
+  features. Said only when the design has one component and the body objects its `.smbh`
+  (else its `.smb`) lists are exactly those the base features' body records name
+  (`history::base_bodies`); otherwise `feature-kind` with `BaseFeature`.
+- **Base features followed by other features stay `feature-kind`** (`BaseFeature`
+  named). The body a base feature gives the next feature is in the component's `.smb`,
+  but which of its records it is is not read (FORMAT.md "Base features", open): until
+  then nothing is written from it, and the component is its exact final solids.
 - Every feature of the feature list is a sketch, an extrude, a fillet or a chamfer, and one is an
   extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
@@ -453,18 +469,21 @@ solids (`history-rebuild`, or `history-differs` with what `placed bodies`); with
 answer `history-not-checked`.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
-(`history`: every component with solid bodies holds its own; `partly`: some do; `solids`),
+(`history`: every component with solid bodies and a history to import holds its own;
+`partly`: some do; `solids`: none, with the reason `base-features-only` when no component
+has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
 solids, the sums of features, sketches, extrudes, fillets, chamfers and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
-reason and counts), `components_history`, `components_solids` and
+reason and counts; `base` for one of base features only), `components_history`,
+`components_base`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:
 nothing of them is written). The plugin's report names the components that keep their
 solids, by reason (`exact-solids`). The command line writes `NAME.history.json` beside
 `NAME.document.json` (always the exact solids, which the check's second stage opens) and
 builds `NAME.sc` from the history when any component holds one. `tools/check_fusion.py`
 counts the files that come in as checked history, those with the history of some
-components and the components themselves, and lists the reasons of the others ("What
+components and the components themselves, the components of base features only apart, and lists the reasons of the others ("What
 blocks the most designs (history)"); it changes no verdict.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an

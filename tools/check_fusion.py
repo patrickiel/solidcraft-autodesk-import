@@ -672,11 +672,26 @@ def checked_history(h):
     return bool(h) and h.get('outcome') == 'history' and h.get('checked') is True and not h.get('reason')
 
 
-def history_components(h):
-    """(components with solid bodies, those that hold their checked history) of a file."""
+BASE = 'base-features-only'
+
+
+def is_base(h):
+    """A component, or a whole file, of base features only: Fusion keeps no history of its
+    bodies, so it has none to import and is counted apart."""
+    return bool(h) and (h.get('outcome') == 'base' or (h.get('outcome') == 'solids' and h.get('reason') == BASE))
+
+
+def base_components(h):
     parts = (h or {}).get('components')
-    if parts is None: return (1, 1) if checked_history(h) else (1, 0) if h else (0, 0)
-    return len(parts), sum(1 for c in parts if checked_history(c))
+    return int(is_base(h)) if parts is None else sum(1 for c in parts if is_base(c))
+
+
+def history_components(h):
+    """(components with solid bodies and a history to import, those that hold their checked
+    history) of a file; the components of base features only are not among them."""
+    parts = (h or {}).get('components')
+    if parts is None: return (1, 1) if checked_history(h) else (0, 0) if is_base(h) or not h else (1, 0)
+    return sum(1 for c in parts if not is_base(c)), sum(1 for c in parts if checked_history(c))
 
 
 def is_history(h):
@@ -695,7 +710,7 @@ def history_reasons(h):
     such component (each reason once for the file), with what it names; the unread feature
     kinds of a timeline each on its own."""
     out = []
-    for c in [c for c in h.get('components') or [] if not checked_history(c)] or [h]:
+    for c in [c for c in h.get('components') or [] if not checked_history(c) and not is_base(c)] or ([] if is_base(h) else [h]):
         code, what = c.get('reason') or 'no reason given', c.get('what') or ''
         if code == 'feature-kind': whys = ['feature kind: ' + k for k in what.split(', ') if k] or [code]
         else: whys = ['%s: %s' % (code, what) if what else code]
@@ -718,12 +733,14 @@ def history_counts(rows, of=lambda o: o.get('history')):
     solid bodies, components with their checked history)."""
     these = [h for h in (of(r.get('opened') or {}) for r in rows) if h]
     parts = [history_components(h) for h in these]
-    return len(these), sum(1 for h in these if is_history(h)), sum(1 for h in these if is_partly(h)), sum(p[0] for p in parts), sum(p[1] for p in parts)
+    return (len(these), sum(1 for h in these if is_history(h)), sum(1 for h in these if is_partly(h)), sum(p[0] for p in parts), sum(p[1] for p in parts),
+            sum(1 for h in these if is_base(h)), sum(base_components(h) for h in these))
 
 
 def history_summary(rows):
     say = lambda c: ('%d files: %d as checked history, %d with the checked history of some components, %d as exact solids '
-                     '(%d of their %d components with solid bodies hold their history)' % (c[0], c[1], c[2], c[0] - c[1] - c[2], c[4], c[3]))
+                     '(%d of their %d components with solid bodies hold their history)' % (c[0], c[1], c[2], c[0] - c[1] - c[2], c[4], c[3])
+                     + ('; %d more components are of base features only and have no history to import (%d files are nothing else)' % (c[6], c[5]) if c[6] else ''))
     text = 'Fusion files with their feature history: ' + say(history_counts(rows))
     plugin = history_counts(rows, plugin_history)
     if plugin[0]: text += '; through the plugin: ' + say(plugin)

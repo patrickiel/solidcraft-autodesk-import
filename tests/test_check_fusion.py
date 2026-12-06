@@ -314,6 +314,24 @@ class History(unittest.TestCase):
         self.assertIn('Fusion files opened as designs: 5 files: 4 DESIGN EXACT, 1 ERROR', text)
         self.assertNotIn('## Feature history', check_fusion.markdown([row('a.f3d', 'SOLIDS')], 1, None, ''))
 
+    def test_components_of_base_features_only_are_counted_apart(self):
+        part = {'name': 'a', 'outcome': 'history', 'checked': True}
+        base = {'name': 'b', 'outcome': 'base', 'checked': False, 'reason': 'base-features-only', 'message': 'm'}
+        solid = {'name': 'c', 'outcome': 'solids', 'checked': False, 'reason': 'feature-kind', 'what': 'Hole', 'message': 'm'}
+        whole = {'outcome': 'history', 'checked': True, 'components': [part, base]}
+        some = {'outcome': 'partly', 'checked': True, 'reason': 'feature-kind', 'what': 'Hole', 'message': 'm', 'components': [part, base, solid]}
+        only = {'outcome': 'solids', 'checked': False, 'reason': 'base-features-only', 'message': 'm', 'components': [base]}
+        self.assertEqual([(check_fusion.is_history(h), check_fusion.is_partly(h), check_fusion.history_components(h), check_fusion.base_components(h)) for h in (whole, some, only)],
+                         [(True, False, (1, 1), 1), (False, True, (2, 1), 1), (False, False, (0, 0), 1)])
+        self.assertEqual([check_fusion.history_reasons(h) for h in (some, only)], [['feature kind: Hole'], []])
+        rows = [row(f, 'SOLIDS') for f in ('a.f3z', 'b.f3z', 'c.f3d')]
+        for r, h in zip(rows, (whole, some, only)):
+            check_fusion.attach(rows, r['file'], opened('DESIGN EXACT', history=check_fusion.history_of(h)), 1000)
+        self.assertEqual(check_fusion.history_counts(rows), (3, 1, 1, 3, 2, 1, 3))
+        self.assertEqual([why for why, _, _ in check_fusion.history_blockers(rows)], ['feature kind: Hole'])
+        self.assertIn('(2 of their 3 components with solid bodies hold their history); 3 more components are of base features only '
+                      'and have no history to import (1 files are nothing else)', check_fusion.history_summary(rows))
+
     def test_a_file_of_several_components_is_counted_by_its_components(self):
         part = lambda name, **more: dict({'name': name, 'outcome': 'history', 'checked': True}, **more)
         solid = lambda name, reason, what='': dict({'name': name, 'outcome': 'solids', 'checked': False, 'reason': reason, 'what': what, 'message': 'm'})
@@ -330,7 +348,7 @@ class History(unittest.TestCase):
             o = opened('DESIGN EXACT', history=check_fusion.history_of(h))
             o['plugin'] = {'result': 'PLUGIN EXACT', 'differences': [], 'left_out': {}, 'bodies': {}, 'history': check_fusion.history_of(p)}
             check_fusion.attach(rows, r['file'], o, 1000)
-        self.assertEqual(check_fusion.history_counts(rows), (3, 1, 1, 8, 3))
+        self.assertEqual(check_fusion.history_counts(rows), (3, 1, 1, 8, 3, 0, 0))
         text = check_fusion.markdown(rows, 3, None, '')
         self.assertIn('3 files: 1 as checked history, 1 with the checked history of some components, 1 as exact solids (3 of their 8 components with solid bodies hold their history)', text)
         self.assertIn('| several-components | 1 | `c.f3z` (0 KB) |', text)

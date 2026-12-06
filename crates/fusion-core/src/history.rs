@@ -32,6 +32,12 @@ const FACES_PROFILE: &str = "5662F619";
 const FILLET: &str = "A07D5F17";
 const EDGE_SET: &str = "4A557CE2";
 const CHAMFER: &str = "F757D611";
+const BASE_FEATURE: &str = "D7015B81";
+const BODY_RECORD: &str = "D26351F0";
+const BODY: &str = "D3937028";
+/// The refusal of a timeline of base features only: its bodies have no history in the
+/// file, so the stored solids are all there is to import.
+pub const BASE_ONLY: &str = "base-features-only";
 const CHAMFER_SET: &str = "0D383DB2";
 const RECIPE: &str = "7ACC2A03";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
@@ -1319,6 +1325,9 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
     let list = feature_list(&design)?;
+    if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
+        return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
+    }
     // every feature a sketch, an extrude, a fillet or a chamfer
     let mut others: Vec<String> = Vec::new();
     for &f in &list {
@@ -1650,6 +1659,23 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     Ok(out)
+}
+
+/// The body objects the base features of the design in the archive `data` hold in the
+/// timeline, by their body records (docs/fusion/FORMAT.md "Base features"); `None` when
+/// the design is not read.
+pub fn base_bodies(data: &[u8]) -> Option<BTreeSet<u64>> {
+    let (_, meta, bulk) = structure::streams(data).ok()?;
+    let meta = structure::meta(&meta).ok()?;
+    let design = Design::new(&meta, &bulk).ok()?;
+    let list = feature_list(&design).ok()?;
+    Some(
+        list.iter()
+            .filter(|&&f| design.group(f) == BASE_FEATURE)
+            .flat_map(|&f| design.refs_of(f, BODY_RECORD))
+            .flat_map(|r| design.refs_of(r, BODY))
+            .collect(),
+    )
 }
 
 /// The history of the design in the archive `data` (a `.f3d`).

@@ -160,3 +160,20 @@ an extent to an object, and which face such an extent names (`docs/fusion/FORMAT
 4. From `ext-base.f3d`: the circle on XY, cut with Extent "All" upwards: `ext-all-up.f3d`;
    a box made 10 mm downwards instead and the same cut "All" downwards: `ext-all-down.f3d`.
 5. Give the volume Fusion shows for each.
+
+### 12. A base feature with features after it
+
+Settles which body of a component's `.smb` is a base feature's own body when later
+features follow, so that such a component can come in as its base feature and the
+features on top (`docs/fusion/FORMAT.md` "Base features", the open point).
+
+1. A new design with the timeline on. Create > Base Feature, in it a box 40 × 30 × 10 mm
+   (Create > Box), Finish Base Feature. Export as `base-only.f3d`.
+2. From it: a sketch on the box's top face, a circle of 10 mm diameter at its centre,
+   extruded 5 mm upwards, Join. Export as `base-extrude.f3d`.
+3. From `base-extrude.f3d`: a fillet of 2 mm on the four vertical edges of the box. Export
+   as `base-extrude-fillet.f3d`.
+4. A new design: one base feature with two boxes apart (40 × 30 × 10 mm and 20 × 20 × 20
+   mm), then a cut extrude of a 10 mm circle through the first box only. Export as
+   `base-two-bodies.f3d`.
+5. Give the volume Fusion shows for each body of each file.

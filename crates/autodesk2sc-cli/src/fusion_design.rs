@@ -295,7 +295,11 @@ pub fn design(args: &Args) -> Result<u8, String> {
             about["components_history"], about["sketches"], about["extrudes"], about["fillets"], about["chamfers"], about["params"], about["components_solids"],
             about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()
         ),
+        _ if about["reason"] == fusion_core::history::BASE_ONLY => println!("exact solids of base features only: Fusion keeps no history of these bodies"),
         _ => println!("exact solids, no feature history ({}): {}", about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()),
+    }
+    if about["components_base"].as_u64().unwrap_or(0) > 0 && about["outcome"] != "solids" {
+        println!("{} components of base features only: exact solids, Fusion keeps no history of them", about["components_base"]);
     }
     for (why, count) in ["bodies_refused", "bodies_not_confirmed"]
         .iter()

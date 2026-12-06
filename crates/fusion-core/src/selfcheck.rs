@@ -658,6 +658,10 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         Ok(h) => h,
         Err(r) => {
             out.refuse(false, r.code, &r.what, r.message, false);
+            // bodies without history: the solids are all the file has of them
+            if r.code == crate::history::BASE_ONLY {
+                out.about["outcome"] = json!("base");
+            }
             return out;
         }
     };
@@ -799,7 +803,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
             d.refuse(checked, code, what, message.clone(), keep);
         }
         if !keep {
-            for d in &mut all {
+            for d in all.iter_mut().filter(|d| d.about["outcome"] != "base") {
                 d.history = None;
                 d.about["outcome"] = json!("solids");
             }
@@ -820,10 +824,12 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
             None => loss.push(l.clone()),
         }
     }
+    // components of base features only have no history to hold: counted apart
+    let base = all.iter().filter(|d| d.about["outcome"] == "base").count();
     let mut about = json!({
         "outcome": match kept.len() {
             0 => "solids",
-            n if n == all.len() => "history",
+            n if n + base == all.len() => "history",
             _ => "partly",
         },
         "checked": match kept.is_empty() {
@@ -831,7 +837,8 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
             false => kept.iter().all(|d| d.about["checked"] == true),
         },
         "components_history": kept.len(),
-        "components_solids": all.len() - kept.len(),
+        "components_base": base,
+        "components_solids": all.len() - kept.len() - base,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"),
         "loss": loss,
@@ -839,7 +846,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
     });
     // why it is not all history, checked: a history kept by the option first, then the
     // first component that keeps its solids
-    let why = kept.iter().find(|d| !d.about["reason"].is_null()).copied().or(all.iter().find(|d| d.history.is_none()));
+    let why = kept.iter().find(|d| !d.about["reason"].is_null()).copied().or(all.iter().find(|d| d.history.is_none() && d.about["outcome"] != "base")).or(all.first().filter(|_| kept.is_empty()));
     if let Some(d) = why {
         for key in ["reason", "what", "message"] {
             about[key] = d.about[key].clone();
@@ -1026,13 +1033,16 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     let parts: Vec<&Value> = about["components"].as_array().into_iter().flatten().collect();
     let with = |history: bool, reason: bool, checked: Option<bool>| -> Vec<&Value> {
         let is = |c: &&&Value| {
-            (c["outcome"] == "history") == history
+            c["outcome"] != "base"
+                && (c["outcome"] == "history") == history
                 && (!history || c["reason"].is_null() != reason)
                 && checked.is_none_or(|k| (c["checked"] == true) == k)
         };
         parts.iter().filter(is).copied().collect()
     };
     let (clean, differing, unchecked, solid) = (with(true, false, None), with(true, true, Some(true)), with(true, true, Some(false)), with(false, false, None));
+    // components of base features only: their solids are all Fusion has of them
+    let base: Vec<&Value> = parts.iter().filter(|c| c["outcome"] == "base").copied().collect();
     let kept = clean.len() + differing.len() + unchecked.len();
     let is_history = kept > 0;
     let names = |of: &[&Value]| of.iter().map(|c| c["name"].as_str().unwrap_or_default()).collect::<Vec<&str>>().join(", ");
@@ -1051,10 +1061,10 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
         let last = kinds.pop().unwrap_or_default();
         let holds = format!("{} and {last} with {}", kinds.join(", "), counted(count("params"), "parameter"));
         let first = |of: &[&Value]| of.first().and_then(|c| c["message"].as_str()).unwrap_or_default().to_string();
-        match parts.len() {
-            1 if !clean.is_empty() => items.push(item("info", "Feature history, checked", "feature history", &format!("The design holds its feature history ({holds}), editable. SolidCraft built it and it gives exactly the solids the Fusion file stores: body count, volume, area, bounding box and centre of mass of {}", counted(about["stored"].as_u64().unwrap_or(0), "solid")), "history-checked")),
-            1 if !differing.is_empty() => items.push(item("degraded", "Feature history kept although it differs", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it: {why}. The default gives the exact solids instead"), "history-kept")),
-            1 => items.push(item("degraded", "Feature history not checked", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it, unchecked: {why}"), "history-unchecked")),
+        match parts.len() - base.len() {
+            1 if parts.len() == 1 && !clean.is_empty() => items.push(item("info", "Feature history, checked", "feature history", &format!("The design holds its feature history ({holds}), editable. SolidCraft built it and it gives exactly the solids the Fusion file stores: body count, volume, area, bounding box and centre of mass of {}", counted(about["stored"].as_u64().unwrap_or(0), "solid")), "history-checked")),
+            1 if parts.len() == 1 && !differing.is_empty() => items.push(item("degraded", "Feature history kept although it differs", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it: {why}. The default gives the exact solids instead"), "history-kept")),
+            1 if parts.len() == 1 => items.push(item("degraded", "Feature history not checked", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it, unchecked: {why}"), "history-unchecked")),
             _ => {
                 if !clean.is_empty() {
                     items.push(item("info", "Feature history, checked", &counted(clean.len() as u64, "component"), &format!("{} hold their feature history, editable ({of_all}{holds} in all): {}. SolidCraft built the history of each and it gives exactly the solids the Fusion file stores for it (body count, volume, area, bounding box and centre of mass), and each built body stands where the file places its component", counted(clean.len() as u64, "component"), names(&clean)), "history-checked"));
@@ -1086,6 +1096,9 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
             let said: Vec<String> = by.iter().map(|(message, of)| format!("{} ({message})", of.join(", "))).collect();
             items.push(item("dropped", "Exact solids, no feature history", &counted(solid.len() as u64, "component"), &format!("{} hold the exact solids stored in the Fusion file, not their feature history: {}", counted(solid.len() as u64, "component"), said.join("; ")), "exact-solids"));
         }
+        if !base.is_empty() {
+            items.push(item("info", "Bodies without history", &counted(base.len() as u64, "component"), &format!("{} hold bodies that have no feature history in Fusion (base features: direct modelling or an imported model). They are the exact solids stored in the Fusion file: {}", counted(base.len() as u64, "component"), names(&base)), "base-features"));
+        }
         let idle: Vec<&str> = about["timelines_without_solid"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if !idle.is_empty() {
             items.push(item("dropped", "Timeline of a component without a solid body", &counted(idle.len() as u64, "component"), &format!("The timelines of the components that hold no solid body are not imported: {}", idle.join(", ")), "timeline-without-solid"));
@@ -1095,7 +1108,11 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
             "" => HISTORY.to_string(),
             why => format!("The feature history is not imported: {why}"),
         };
-        items.push(item("dropped", "Exact solids, no feature history", "feature history", &format!("The design holds the exact solids stored in the Fusion file: {holds}{shown}. {history}"), "exact-solids"));
+        match !parts.is_empty() && base.len() == parts.len() {
+            // nothing is lost: the file has no history of these bodies
+            true => items.push(item("info", "Bodies without history", "exact solids", &format!("The design holds the exact solids stored in the Fusion file: {holds}{shown}. They have no feature history in Fusion (base features: direct modelling or an imported model)"), "base-features")),
+            false => items.push(item("dropped", "Exact solids, no feature history", "feature history", &format!("The design holds the exact solids stored in the Fusion file: {holds}{shown}. {history}"), "exact-solids")),
+        }
     }
     for l in &losses {
         let code = l["code"].as_str().unwrap_or_default();
@@ -1146,9 +1163,11 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     };
     let as_stored = differing.is_empty() && unchecked.is_empty();
     let summary = match (is_history, as_stored, solid.is_empty()) {
+        (true, true, true) if !base.is_empty() => format!("Fusion design with the feature history of {kept} of {} components, checked against the stored solids, the others bodies without history in Fusion: {holds}; {left}", parts.len()),
         (true, true, true) => format!("Fusion design with its feature history, checked against the stored solids: {holds}; {left}"),
         (true, true, false) => format!("Fusion design with the feature history of {kept} of {} components, checked against the stored solids, the others as exact solids: {holds}; {left}", parts.len()),
         (true, false, _) => format!("Fusion design with its feature history, NOT the stored solids (option Content): {holds}; {left}"),
+        (false, ..) if !parts.is_empty() && base.len() == parts.len() => format!("Fusion design as exact solids, bodies without history in Fusion: {holds}; {said}; {left}"),
         (false, ..) => format!("Fusion design as exact solids, no feature history: {holds}; {said}; {left}"),
     };
     let mut left_out: Vec<Value> = report["bodies_left_out"].as_array().cloned().unwrap_or_default();
@@ -1657,5 +1676,37 @@ mod tests {
         assert_eq!((&got.report["outcome"], &got.report["components_history"]), (&json!("solids"), &json!(0)));
         assert_eq!(got.report["components"][1]["what"], "placed bodies");
         assert!(got.document.is_none());
+    }
+
+    #[test]
+    fn a_component_of_base_features_only_is_counted_apart_and_blocks_nothing() {
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 1, "name": "a", "component": 4, "step": "ISO" },
+            { "type": "import", "id": 2, "name": "b", "component": 5, "step": "ISO" },
+        ], "components": [{ "id": 4, "name": "top", "parent": 0 }, { "id": 5, "name": "b", "parent": 4 }],
+           "occurrences": [{ "id": 7, "component": 4 }, { "id": 8, "component": 5 }], "assembly": { "id": 11 } });
+        let base = Refusal { code: crate::history::BASE_ONLY, what: String::new(), message: "the timeline holds base features only".into() };
+        let checked = Checked { outcome: Outcome::Checked, staged: 0, bytes_staged: 0, confirmed: 2, not_confirmed: 0 };
+        let codes = |told: &Value| -> Vec<String> { told["items"].as_array().unwrap().iter().map(|i| format!("{} {}", i["severity"].as_str().unwrap(), i["code"].as_str().unwrap())).collect() };
+        // beside a history: the design is its history, the base component is named apart
+        let whole = json!([built(8.0, [1.0; 3])]);
+        let mut host = Builds { bodies: json!([built(8.0, [1.0; 3])]), parameters: json!([{ "name": "d2", "value": 2.0 }]), error: None, whole: Some(whole), asked: 0, last: Value::Null };
+        let got = history(vec![candidate(4, "top", Err(base.clone())), candidate(5, "b", Ok(a_history()))], &solids, Some(&mut host), false);
+        assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("history"), &json!(true), &Value::Null));
+        assert_eq!((&got.report["components_history"], &got.report["components_base"], &got.report["components_solids"]), (&json!(1), &json!(1), &json!(0)));
+        assert_eq!((&got.report["components"][0]["outcome"], &got.report["components"][0]["reason"]), (&json!("base"), &json!("base-features-only")));
+        let features = got.document.unwrap()["features"].as_array().unwrap().clone();
+        let said: Vec<(&str, u64)> = features.iter().map(|f| (f["type"].as_str().unwrap(), f["component"].as_u64().unwrap())).collect();
+        assert_eq!(said, [("import", 4), ("sketch", 5), ("extrude", 5)]);
+        let said = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
+        assert_eq!(codes(&said), ["info history-checked", "degraded sketch-fixed", "info base-features"]);
+        assert!(said["summary"].as_str().unwrap().starts_with("Fusion design with the feature history of 1 of 2 components"), "{}", said["summary"]);
+        // nothing else: the exact solids, and nothing is called lost
+        let got = history(vec![candidate(4, "top", Err(base.clone())), candidate(5, "b", Err(base))], &solids, None, false);
+        assert_eq!((&got.report["outcome"], &got.report["reason"], &got.report["components_base"], &got.report["components_solids"]), (&json!("solids"), &json!("base-features-only"), &json!(2), &json!(0)));
+        assert!(got.document.is_none());
+        let said = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
+        assert_eq!(codes(&said), ["info base-features"]);
+        assert!(said["summary"].as_str().unwrap().starts_with("Fusion design as exact solids, bodies without history in Fusion"));
     }
 }
