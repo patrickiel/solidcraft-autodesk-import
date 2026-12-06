@@ -488,6 +488,20 @@ fn read_designs(
                 message: "the design has several components: which of them holds a feature is not read".into(),
             });
         }
+        // base features only: said so only when the stored bodies are exactly theirs
+        if matches!(&history, Err(r) if r.code == crate::history::BASE_ONLY) {
+            let stored: Option<std::collections::BTreeSet<u64>> = match &structures[d].1 {
+                Ok(s) if s.components.len() == 1 => Some(s.components[0].body_blobs().flat_map(|l| l.bodies.iter().map(|b| b.1)).collect()),
+                _ => None,
+            };
+            if stored.is_none() || stored != crate::history::base_bodies(&designs[d].1) {
+                history = Err(Refusal {
+                    code: "feature-kind",
+                    what: "BaseFeature".into(),
+                    message: "the timeline holds features that are not read yet: BaseFeature".into(),
+                });
+            }
+        }
         for &c in components {
             out.history.insert(c, history.clone());
         }
