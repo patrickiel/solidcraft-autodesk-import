@@ -111,3 +111,16 @@ after the extrude ("Extrude", "Profile" and "Checked by volume").
 3. From `profile-overlap.f3d`: edit the sketch, delete one line of the first rectangle and
    draw it again; let the extrude recompute. Export as `profile-redrawn.f3d`.
 4. Give the volume Fusion shows for each.
+
+### 9. A fillet with and without the tangent chain
+
+Settles what the byte F of a fillet's edge set says, and the tangency weight
+(`docs/fusion/FORMAT.md` "Fillet").
+
+1. A sketch on XY: a rectangle 40 × 20 mm with two corners rounded by sketch fillets of
+   5 mm. Extrude it 10 mm.
+2. Fillet 2 mm on one straight top edge that runs into a rounded corner, "Tangent Chain"
+   ticked. Export as `fillet-chain-on.f3d`.
+3. The same fillet with "Tangent Chain" not ticked. Export as `fillet-chain-off.f3d`.
+4. From `fillet-chain-on.f3d`: set the fillet's tangency weight to 2. Export as
+   `fillet-weight-2.f3d`.

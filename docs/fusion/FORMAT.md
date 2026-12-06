@@ -469,10 +469,10 @@ bodies), 271 are placed by removed occurrences alone, directly or through remove
 components, and the other 46 by mirrored occurrences, which the importer does not write;
 none is left that no occurrence places.
 
-### The history: features, parameters, sketches, extrude
+### The history: features, parameters, sketches, extrude, fillet
 
 Read with `tools/fusion_history.py FILE` (features in order, parameters, each sketch's
-placement and entities, each extrude's header). `fusion_core::history` reads the part that
+placement and entities, each extrude's header and profile, each fillet's edge sets). `fusion_core::history` reads the part that
 is imported ([MAPPING.md](MAPPING.md) "History"). Class
 versions are those of `MetaStream.dat`; "stream" is the stream version. Short GUIDs are
 the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometry`.
@@ -500,6 +500,11 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | extrude | `DD405BC2` | `3FED63D9` |
 | an extrude's profile | `2CA5A1CD` → selection `4BD53E5A` → pieces `0D57BD2F`; `5662F619` (a profile that is not sketch curves) | |
 | record of a body a feature makes | `D26351F0` | |
+| fillet | `A07D5F17` | |
+| a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
+| a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
+| a selection's copy of a straight edge, of a circular edge | `50AEE8B4`, `B0B3FA59` | |
+| other copies a selection holds | `2319971D`, `98E8921B`, `C46D3EEB`, `CD57BC48`, `E03784ED` (not read) | |
 | timeline group | `A917FE80` | `CB844AB6` |
 | base feature | `D7015B81` | `2FCB0587` |
 
@@ -865,6 +870,109 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   OffsetFaces), 29 of `b5492214701c95e8efee` (Fillet) and 11 of `be3fb4177f31d1bea2e2`
   (Thread, modelled) have features after the extrude that change the body.
 
+#### Fillet
+
+`tools/fusion_history.py FILE --fillets`. 4340 fillets in 673 designs, class `A07D5F17`
+versions 2 and 3. 41 designs hold nothing but sketches, extrudes and fillets (stream and
+fillet class version: (8,2) 14, (4,2) 11, (3,2) 7, (5,2) 4, (8,3) 4, (7,2) 1).
+
+**The fillet** from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32 count of edge
+sets (1 in most; 2, 3, 4, 5 and 7 are seen, 0 in 12 fillets); that many references to
+`4A557CE2`; u32 0 (once 1); a reference (object 1 `2C54F6D6`, another object, or null bytes
+that are not all zero); u32 count and references to the holders `2CA5A1CD`; s16 zero GUID;
+a list of parts (holder, selections, items); s16 `Fillet`, the number (the name as for an
+extrude), ...; a reference to `B7F34D7B` (the entities made). Read: the lead and the edge
+sets.
+
+**An edge set `4A557CE2`** is one radius with its edges. From byte 19, by class version:
+
+| Version | Lead bytes | Then |
+|---|---|---|
+| 3 | `00 00 00 01 00 00` | holder, zeros, item `Radius` |
+| 4 | `00 00 00 01 00 00 00` | holder, zeros, item `Radius` |
+| 6, 7 | `00 00 00 01 00 00 00` | holder, zeros, item `Radius`, 8 bytes, item `TangencyWeight`, 4 bytes |
+| 9 | `00 00 00 01 00 F 00 00` | as 6 |
+| 10 | `00 00 00 00 01 00 00 F 00 00` | as 6 |
+
+- The holder is a reference to a `2CA5A1CD`; the items are references to parameter items
+  `D91D429C` (found by their class among the set's references; the parameter that names
+  the item has the role). The 8 bytes between the two items are not zero and follow no
+  pattern (not data by the look).
+- **The radius** is the value of the parameter with the role `Radius` (cm), e.g. `d6` =
+  `14.00 mm`, 1.4. `TangencyWeight` is `1` in every set of the 41 designs; what another
+  value does is not known (a set with one is not imported).
+- **F** is 1 in about nine sets of ten (version 9: 116 + 48 + 25 sets with 0 against more
+  than 1850 with 1; version 10: 42 against 1291). Read as "tangent chain" (on by default
+  in Fusion), **not proved**: no design that builds tells the two apart. Of the 41
+  designs two have F = 0 (designs 1 and 7 of `b5492214701c95e8efee`); design 1 gives
+  exactly the stored solid with the chain and without (its edges have no smooth
+  neighbours), and so do all 14 designs with F = 1 that build. Versions 3 to 7 have no byte
+  that varies in the lead. A sample settles it (`docs/TEST-FILES-WANTED.md`).
+- **Kinds by the roles of the set's parameters** (all 4340 fillets): `Radius` alone or
+  with `TangencyWeight`: constant radius. `ChordLen` with `TangencyWeight` (lead
+  `00 00 01 00 00 01 00`, the item first): chord length. `StartRadius`, `EndRadius`,
+  `MidRadius`, `MidParams` (with counts in the set): variable radius. No parameter at all
+  (26 sets of version 9, 16 of version 10; the holders lead to `A9D2884D` and `DFE2F969`):
+  not read, rule fillets or full rounds by the look.
+- **A set without edges where the layout has them**: the holder's reference is null
+  and a second slot further on (after zeros) names a holder whose selection holds a
+  copy of class `C46D3EEB` (190 bytes, with GUIDs): something that is no edge was picked
+  (faces or features: a lead). Design 41 of `b5492214701c95e8efee`, Fillet2 (set 417);
+  design 2 of `cdd00e3067bc49fe6fc5`, Fillet2. A set with both holders exists.
+
+**The holder `2CA5A1CD`** (class version 1) from byte 19: `00 00`, u32 count, that many
+references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, ...
+
+**A selection `5662F619`**, one edge, from byte 19: 3 zero bytes (class version 2) or 4
+(version 3); a reference to its recipe `7ACC2A03`; u32 1; s16 GUID (36 characters); s16
+GUID; u32 2; u32 (0 or 1); u32 count of copies (1); a reference to the copy; `01 00 00 00`;
+in stream 3 a reference to the body record `D26351F0`; ...; a reference to the fillet.
+Class version 1 (255 selections in the corpus) is not looked at.
+
+**The copy is the edge's geometry**, in the component's coordinates, cm, as the edge was
+when the fillet was made. A copy has the 19-byte head, `00 00`, the numbers from byte 21,
+then `00 00 00 01 00`:
+
+- `50AEE8B4`, 74 bytes: a straight edge, its start point (3 f64) and the vector to its
+  end (3 f64). A variant of 94 bytes exists (16 in the corpus; not read).
+- `B0B3FA59`, 122 bytes: a circular edge: centre, normal, reference direction (unit, at
+  right angles to the normal), radius, start angle, end angle, as a sketch circle (0 to
+  2π: the whole circle), e.g. `0 0 1.2 | 0 0 1 | 1 0 0 | 0.15 | 0 | 6.28319`.
+- `2319971D` (length varies; a spline by the look), `98E8921B` (130 bytes; an ellipse by
+  the look), `C46D3EEB` (above), `CD57BC48`, `E03784ED`: not read. In the 41 designs:
+  273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
+
+**The recipe `7ACC2A03`** names the edge by what made it: entries of (u32 1, u32 1, u32
+face number, u8 0, u32 1, u32 id of a body record, u32 0), s8 `edge_recipe_data`. Not
+read: the copy says where the edge is.
+
+**Evidence**
+
+- By volume: design 22 of `edf9aa4b088a5212c9fc` (stream 8, set version 9): a block
+  230 × 230 × 90 mm; four straight copies (23,0,9)+(0,23,0), (0,23,9)+(0,−23,0),
+  (23,0,0)+(0,23,0), (0,23,0)+(0,−23,0); radius 14 mm. The stored solid has 4722302.9968
+  mm³ = 4761000 − 4 · 14² · (1 − π/4) · 230, and cylinders of radius 14 mm along y at those
+  four edges.
+- **Checked by the solids**: of the 41 designs, 14 give exactly the stored solids in
+  SolidCraft with each edge set written as a fillet at the middle of each copy
+  (`autodesk2sc FILE -o DIR`): designs 22 of `edf9aa4b088a5212c9fc`, 4 and 5 of
+  `040eadeda5f3f45a1708`, 14 and 16 of `335772af2ca7f4a37da4`, 5, 23, 29 and 37 of
+  `b5492214701c95e8efee`, 4 of `cdd00e3067bc49fe6fc5` (two fillets on three circular
+  edges), 4, 23 and 28 of `cf946d50375d1a5db81a`, 27 of `641992bb91ff0366c027` (three
+  fillets, 16 edges). They cover the set versions 3, 4, 6 and 9, the selection versions 2
+  and 3 and the streams 3, 4 and 8; versions 7 and 10 of the set are read by the same
+  layout and confirmed by no solid yet.
+- The 27 others: 21 are stopped by a sketch or an extrude before any fillet is read
+  (`extrude-header` 10, `sketch-curve` 5, `extrude-sides` 3, `profile-curve` 2,
+  `profile-pieces` 1), 1 has stored solids that are not carried over, 2 have a set
+  without edges (above), 2 have F = 0 (design 7 of `b5492214701c95e8efee` differs in
+  its number of bodies with the chain and without), and in
+  `finger shim v4.f3d` SolidCraft refuses Fillet3 (larger than the faces beside its edges
+  allow).
+
+**Chamfer** `F757D611` is not looked at; its selections are of the same classes by the
+look of the references.
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
@@ -1122,11 +1230,13 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    the archive reader's limit). Joints are not looked at.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles and arcs, an extrude's operation (new body, join, cut), sides,
-   direction, distance with its sign, the symmetric measure, and its profile as outlines of
-   loops of curve pieces are read). **Imported** (parameters, sketches of lines, circles
-   and arcs, extrudes of one side by a distance with a new body, join or cut): 28 of the
-   49 designs whose features are sketches and extrudes only give exactly the stored
-   solids in SolidCraft ("Checked by the solids"). The feature kinds beside sketch and
+   direction, distance with its sign, the symmetric measure, its profile as outlines of
+   loops of curve pieces, and a fillet's edge sets with their radius and their straight
+   and circular edges are read). **Imported** (parameters, sketches of lines, circles
+   and arcs, extrudes of one side by a distance with a new body, join or cut, fillets of one
+   radius on straight and circular edges): 28 of the 49 designs whose features are
+   sketches and extrudes only, and 14 of the 41 that add only fillets, give exactly the
+   stored solids in SolidCraft ("Checked by the solids", under "Extrude" and "Fillet"). The feature kinds beside sketch and
    extrude stop far more designs than anything below (`tools/check_fusion.py`, "What
    blocks the most designs (history)"). What is open, in the order to answer it:
    1. Lines that overlap in part in a profile, the loops that do not chain and the cut
@@ -1146,8 +1256,12 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    6. Splines, ellipses, construction geometry (the attribute `EntityGenesis` and the
       subclasses of line and point are the leads), entities with z ≠ 0, a sketch on a
       face (the 6146 sketch features with no plane selection found).
-   7. Constraints and dimensions as rules (a dimension's parameter is known through its
-      item), then the next kinds by count: Fillet, Chamfer, WorkPlane, Combine, Hole.
+   7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
+      it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
+      splines and ellipses, the 94-byte straight copy, selections of class version 1,
+      chord length, variable radius and the sets without a parameter.
+   8. Constraints and dimensions as rules (a dimension's parameter is known through its
+      item), then the next kinds by count: Chamfer, WorkPlane, Combine, Hole.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
