@@ -674,7 +674,8 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         return out;
     }
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("params", h.params.len())] {
+    let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("fillets", fillets), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -830,7 +831,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         },
         "components_history": kept.len(),
         "components_solids": all.len() - kept.len(),
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1039,10 +1040,15 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
         all => format!("{kept} of the {all} components with solid bodies: "),
     };
     if is_history {
+        let fillets = about["fillets"].as_u64().unwrap_or(0);
         let holds = format!(
-            "{} and {} with {}",
+            "{}{} {} with {}",
             counted(about["sketches"].as_u64().unwrap_or(0), "sketch"),
-            counted(about["extrudes"].as_u64().unwrap_or(0), "extrude"),
+            if fillets > 0 { "," } else { " and" },
+            match fillets {
+                0 => counted(about["extrudes"].as_u64().unwrap_or(0), "extrude"),
+                n => format!("{} and {}", counted(about["extrudes"].as_u64().unwrap_or(0), "extrude"), counted(n, "fillet")),
+            },
             counted(about["params"].as_u64().unwrap_or(0), "parameter"),
         );
         let first = |of: &[&Value]| of.first().and_then(|c| c["message"].as_str()).unwrap_or_default().to_string();

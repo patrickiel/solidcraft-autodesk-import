@@ -1,7 +1,7 @@
 //! The history of a Fusion design as SolidCraft features (docs/fusion/FORMAT.md "The
 //! history", docs/fusion/MAPPING.md "History"): the user parameters, the sketches (lines,
-//! circles and arcs, fixed) and the extrudes of one side by a distance, of a design whose
-//! feature list holds nothing else. Whatever is not read by a rule of the docs is a
+//! circles and arcs, fixed), the extrudes of one side by a distance and the fillets of one
+//! radius on straight and circular edges, of a design whose feature list holds nothing else. Whatever is not read by a rule of the docs is a
 //! [`Refusal`]: the design then stays its exact solids, and the refusal says why. Whether
 //! the history gives the stored solids is not decided here (`selfcheck::history`).
 
@@ -27,6 +27,11 @@ const PROFILE: &str = "2CA5A1CD";
 const SELECTION: &str = "4BD53E5A";
 const PIECES: &str = "0D57BD2F";
 const FACES_PROFILE: &str = "5662F619";
+const FILLET: &str = "A07D5F17";
+const EDGE_SET: &str = "4A557CE2";
+const RECIPE: &str = "7ACC2A03";
+const STRAIGHT_EDGE: &str = "50AEE8B4";
+const CIRCULAR_EDGE: &str = "B0B3FA59";
 /// Sketch curves that are not read: (class, what it is).
 const CURVES_NOT_READ: [(&str, &str); 10] = [
     ("D82E012F", "spline"),
@@ -143,6 +148,13 @@ pub enum Feature {
         positive: bool,
         operation: &'static str,
     },
+    Fillet {
+        name: String,
+        /// One point on each edge, the component's coordinates in mm.
+        edges: Vec<[f64; 3]>,
+        /// The radius as an expression (a parameter's name or a length).
+        radius: String,
+    },
 }
 
 /// The history of a design, ready to write.
@@ -232,8 +244,10 @@ impl History {
             }
         }
         for f in &mut self.features {
-            if let Feature::Extrude { distance, .. } = f {
-                *distance = swapped(distance);
+            match f {
+                Feature::Extrude { distance, .. } => *distance = swapped(distance),
+                Feature::Fillet { radius, .. } => *radius = swapped(radius),
+                Feature::Sketch { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -266,6 +280,10 @@ impl History {
                     "extent": { "distance": distance, "convention": "total_distance",
                                 "direction": if *positive { "positive" } else { "negative" } },
                     "operation": operation, "component": component,
+                }),
+                // the edges that go on smoothly from the named ones are rounded too (the default)
+                Feature::Fillet { name, edges, radius } => json!({
+                    "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
                 }),
             });
         }
@@ -931,6 +949,162 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// The edge sets of the fillet `id`, in order.
+fn fillet_sets(design: &Design, id: u64) -> Option<Vec<u64>> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    match c.take(2)? {
+        [0, 0] => {}
+        [0, 1] => {
+            if c.u32()? != 0 {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    let n = c.count(11)?;
+    let sets: Option<Vec<u64>> = (0..n).map(|_| design.reference(&mut c)?.id().filter(|s| design.group(*s) == EDGE_SET)).collect();
+    sets.filter(|s| !s.is_empty())
+}
+
+/// The bytes in front of an edge set's reference to its edges by the class version:
+/// (how many, where the 1 stands, where the tangent chain is said; none: nowhere).
+fn edge_set_lead(version: u32) -> Option<(usize, usize, Option<usize>)> {
+    Some(match version {
+        3 => (6, 3, None),
+        4 | 6 | 7 => (7, 3, None),
+        9 => (8, 3, Some(5)),
+        10 => (10, 4, Some(7)),
+        _ => return None,
+    })
+}
+
+/// The object that lists the edges of the edge set `id`, when the set is of one radius
+/// (`roles`: those of its parameters). The refusal is (code, what, the sentence's end).
+fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static str, &'static str, String)> {
+    let kind = |what: &'static str| Err(("fillet-kind", what, format!("is not of one radius ({what})")));
+    if roles.iter().any(|r| r.contains("Start") || r.contains("End") || r.contains("Mid")) {
+        return kind("variable radius");
+    }
+    if roles.contains(&"ChordLen") {
+        return kind("chord length");
+    }
+    if roles.is_empty() {
+        return kind("no radius");
+    }
+    let known = roles.iter().all(|r| *r == "Radius" || *r == "TangencyWeight") && roles.iter().filter(|r| **r == "Radius").count() == 1;
+    if !known || roles.len() > 2 {
+        return kind("other parameters");
+    }
+    let unread = || ("fillet-set", "", format!("has an edge set (object {id}) of a layout that is not read"));
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id).ok_or_else(unread)?;
+    let (length, one, chain) = edge_set_lead(design.class_version(id)).ok_or_else(unread)?;
+    let mut c = Cursor { d, p };
+    let lead = c.take(length).ok_or_else(unread)?;
+    let plain = (0..length).all(|k| lead[k] == u8::from(k == one) || (Some(k) == chain && lead[k] == 1));
+    if !plain {
+        return Err(unread());
+    }
+    let holder = design.reference(&mut c).ok_or_else(unread)?.id().filter(|h| design.group(*h) == PROFILE);
+    let Some(holder) = holder else {
+        return Err(("fillet-selection", "no edges", "has an edge set that names no edges where the layout has them (a selection of another kind)".into()));
+    };
+    if design.refs_of(id, PROFILE) != [holder] {
+        return Err(("fillet-selection", "several selections", "has an edge set with several selections".into()));
+    }
+    if chain.is_some_and(|k| lead[k] == 0) {
+        return Err(("fillet-chain", "", "has an edge set whose tangent chain byte is 0, which no file proves to mean a chain switched off".into()));
+    }
+    Ok(holder)
+}
+
+/// One point on the edge the selection `id` names, in mm: the middle of a straight edge or
+/// of an arc of a circle, as the selection's own copy of the edge has it. The refusal is
+/// (what, the sentence's end).
+fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, String)> {
+    let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
+    let d = design.bytes(id);
+    let read = || -> Option<u64> {
+        let (_, p) = structure::header(d, id)?;
+        let mut c = Cursor { d, p };
+        let lead = match design.class_version(id) {
+            2 => 3,
+            3 => 4,
+            _ => return None,
+        };
+        if c.take(lead)?.iter().any(|b| *b != 0) {
+            return None;
+        }
+        design.reference(&mut c)?.id().filter(|r| design.group(*r) == RECIPE)?;
+        if c.u32()? != 1 {
+            return None;
+        }
+        c.s16()?;
+        c.s16()?;
+        let (two, _, copies) = (c.u32()?, c.u32()?, c.u32()?);
+        if two != 2 || copies != 1 {
+            return None;
+        }
+        design.reference(&mut c)?.id()
+    };
+    let copy = read().ok_or_else(|| unread("selection of another layout"))?;
+    let e = design.bytes(copy);
+    let start = structure::header(e, copy).map(|h| h.1 + 2).filter(|s| e.len() >= *s).ok_or_else(|| unread("copy without header"))?;
+    let tail = |n: usize| e.len() == start + 8 * n + 5 && e[start - 2..start] == [0, 0];
+    let mut c = Cursor { d: e, p: start };
+    match design.group(copy) {
+        STRAIGHT_EDGE if tail(6) => {
+            let v: [f64; 6] = f64s(&mut c).ok_or_else(|| unread("line"))?;
+            if dot([v[3], v[4], v[5]], [v[3], v[4], v[5]]).sqrt() * MM < 1e-7 {
+                return Err(unread("line without length"));
+            }
+            Ok([0, 1, 2].map(|k| num((v[k] + v[k + 3] / 2.0) * MM)))
+        }
+        CIRCULAR_EDGE if tail(12) => {
+            let v: [f64; 12] = f64s(&mut c).ok_or_else(|| unread("circle"))?;
+            let (centre, normal, x, r) = ([v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]], v[9]);
+            let unit = |a: [f64; 3]| (dot(a, a) - 1.0).abs() < 1e-9;
+            let sweep = v[11] - v[10];
+            if !unit(normal) || !unit(x) || dot(normal, x).abs() > 1e-9 || r * MM < 1e-7 || !(sweep > 0.0 && sweep <= TAU + 1e-9) {
+                return Err(unread("circle whose numbers are not a circle's"));
+            }
+            let y = cross(normal, x);
+            let (sin, cos) = ((v[10] + v[11]) / 2.0).sin_cos();
+            Ok([0, 1, 2].map(|k| num((centre[k] + r * (cos * x[k] + sin * y[k])) * MM)))
+        }
+        STRAIGHT_EDGE | CIRCULAR_EDGE => Err(unread("edge copy of another length")),
+        "2319971D" => Err(unread("spline edge")),
+        "98E8921B" => Err(unread("ellipse edge")),
+        "C46D3EEB" => Err(unread("face")),
+        _ => Err(unread("neither a line nor a circle")),
+    }
+}
+
+/// The edges the object `holder` lists, a point on each.
+fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+    let d = design.bytes(holder);
+    let read = || -> Option<Vec<u64>> {
+        let (_, p) = structure::header(d, holder)?;
+        let mut c = Cursor { d, p };
+        if c.take(2)? != [0, 0] {
+            return None;
+        }
+        let n = c.count(11)?;
+        (0..n).map(|_| design.reference(&mut c)?.id()).collect()
+    };
+    let list = read().filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
+    if let Some(other) = list.iter().find(|s| design.group(**s) != FACES_PROFILE) {
+        return Err(("not an edge", format!("names something that is no edge (object {other})")));
+    }
+    list.into_iter().map(|s| edge_point(design, s)).collect()
+}
+
 /// The history of the design whose streams are `meta_stream` and `bulk`, or why it is not
 /// written.
 pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
@@ -938,11 +1112,11 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
     let list = feature_list(&design)?;
-    // every feature a sketch or an extrude
+    // every feature a sketch, an extrude or a fillet
     let mut others: Vec<String> = Vec::new();
     for &f in &list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -1041,6 +1215,35 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
             sketches.insert(object, Sketch { place, normal, curves: own });
             continue;
         }
+        if design.group(f) == FILLET {
+            let me = |what: &str| format!("the fillet {} (object {f}) {what}", named(d, "Fillet", place));
+            let Some(sets) = fillet_sets(&design, f) else {
+                return Err(refusal("fillet-header", "", me("has a header that is not read")));
+            };
+            for set in sets {
+                let items = design.refs_of(set, ITEM);
+                let own: Vec<&Parameter> = items.iter().filter_map(|r| by_item.get(r).copied()).collect();
+                if own.len() != items.len() {
+                    return Err(refusal("fillet-set", "", me("has parameters that are not read")));
+                }
+                let roles: Vec<&str> = own.iter().map(|p| p.role.as_str()).collect();
+                let holder = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
+                let radius = own.iter().copied().find(|p| p.role == "Radius");
+                let Some(radius) = radius.filter(|p| p.value * MM > 1e-7) else {
+                    return Err(refusal("fillet-kind", "no radius", me("has no radius")));
+                };
+                if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
+                    return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
+                }
+                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal("fillet-edge", what, me(&why)))?;
+                if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
+                    wanted.push(radius);
+                }
+                distances.push((out.features.len(), radius));
+                out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new() });
+            }
+            continue;
+        }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
         let Some((a, b, kind, direction)) = extrude_header(&design, f) else {
             return Err(refusal("extrude-header", "", me("has a header that is not read (an extent to an object, a start from an object, or another layout)")));
@@ -1137,13 +1340,16 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     let written: BTreeSet<&str> = values.iter().map(|v| v.0.as_str()).collect();
     out.params = params;
     for (k, p) in distances {
-        if let Feature::Extrude { distance, .. } = &mut out.features[k] {
-            // the side says the sign: the length is the distance without it
-            *distance = match (written.contains(p.name.as_str()), p.value < 0.0) {
-                (true, false) => p.name.clone(),
-                (true, true) => format!("-{}", p.name),
-                (false, _) => format!("{} mm", num(p.value.abs() * MM)),
-            };
+        // an extrude's side says the sign: the length is the distance without it
+        let length = match (written.contains(p.name.as_str()), p.value < 0.0) {
+            (true, false) => p.name.clone(),
+            (true, true) => format!("-{}", p.name),
+            (false, _) => format!("{} mm", num(p.value.abs() * MM)),
+        };
+        match &mut out.features[k] {
+            Feature::Extrude { distance, .. } => *distance = length,
+            Feature::Fillet { radius, .. } => *radius = length,
+            Feature::Sketch { .. } => {}
         }
     }
     let sketches = out.sketches();
@@ -1245,6 +1451,30 @@ mod tests {
         assert_eq!(values, vec![("width".to_string(), 20.0), ("half".to_string(), 10.0), ("angle".to_string(), quarter), ("count".to_string(), 3.0)]);
         let lost: Vec<(&str, usize)> = losses.iter().map(|l| (l.code, l.count)).collect();
         assert_eq!(lost, vec![("parameter-text", 1), ("parameter-name", 2), ("parameter-unit", 1), ("parameter-value", 1)]);
+    }
+
+    #[test]
+    fn a_fillet_is_written_with_a_point_on_each_edge_and_follows_a_renamed_radius() {
+        let mut h = History {
+            params: vec![json!({ "name": "d6", "expr": "14 mm", "unit": "mm" })],
+            values: vec![("d6".into(), 14.0)],
+            features: vec![Feature::Fillet { name: "Fillet1".into(), edges: vec![[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], radius: "d6".into() }],
+            losses: Vec::new(),
+        };
+        h.distinct(&mut ["d6".to_string()].into());
+        assert_eq!(h.written(7, 2), vec![json!({ "type": "fillet", "id": 7, "name": "Fillet1", "component": 2,
+            "edges": [[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], "radius": "d6_2" })]);
+    }
+
+    #[test]
+    fn an_edge_set_is_read_by_its_class_version_only() {
+        assert_eq!(edge_set_lead(3), Some((6, 3, None)));
+        assert_eq!(edge_set_lead(7), Some((7, 3, None)));
+        assert_eq!(edge_set_lead(9), Some((8, 3, Some(5))));
+        assert_eq!(edge_set_lead(10), Some((10, 4, Some(7))));
+        for other in [0, 1, 2, 5, 8, 11] {
+            assert_eq!(edge_set_lead(other), None);
+        }
     }
 
     #[test]
