@@ -511,8 +511,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 #### The features in order
 
 - **Feature list** `2F4C1849`: header; `00 00`; a reference to the owner (`C3423E04`,
-  "The timeline"); u32 count; that many references, the features in the order of the
-  timeline, without their parts. Each component has one; exactly one of a design holds
+  "The timeline"); u32 count; that many references, the features in order (not always
+  the timeline's: "Which component a feature belongs to"), without their parts. Each component has one; exactly one of a design holds
   entries (1864 designs; 480 of the 2344 surveyed have none) and it covers every
   component. 99016 features in all. The timeline's list holds the same features with their
   parts between them (parameter items, selections, placements); its count is at least the
@@ -565,10 +565,18 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   `AutodeskAILab__Fusion360GalleryDataset/tools/testdata/common` (13 `Boolean*` files
   there); stream 5 design 21 of `09a07846423dc09621de`; stream 8 design 1 of
   `c548c7cd1103f0e1a0e4` (351 objects) and 13 of `43c180f4a9531a95f395`.
-- **Timeline group** `A917FE80`: `00 00`, u32 its number, `00`, u32 count and references
-  to its features (which the feature list also holds, so the list is flat), a byte and a
-  u32, its name. Seen on `Lego.f3d` and `PrintNC-V3.0.f3d` only; the byte may say
-  collapsed.
+- **Timeline group** `A917FE80`: `00 00`, or `00 01` and a u32 0; then u32 its number, a
+  byte (0 in 191, 1 in 31: collapsed, by the look of it), u32 count and references to its
+  members, then its name. All 222 groups of 596 designs (every fourth of the corpus) read
+  so. The feature list holds the members too, so the list is flat: the group stands just
+  in front of its first member (213 of 222; a nested group later), its members follow in
+  the list's order with nothing between them (213; in the other 9 only the objects of
+  nested groups stand between). A group's members are of several components in 199 of
+  the 222 (a component made and the base feature in it). A group holds no item list
+  ("Which component a feature belongs to"), and the timeline `B65B5682` does not list it.
+  Samples: `Completed Filter Design.f3d` of `autodesk-learn-dts-design-a-water-filter...`
+  (objects 1473, the second layout, and 8545, 28 members), `Wallet_Challenge
+  Exercise_CAD.f3d` (12357, 13102).
 - **State of an item** `6CCF41D5`: after a reference, pairs of (reference to an item or
   part, u64); the u64 are times in microseconds since 1970 (`78 b5 3b c0 c4 3b 06 00` =
   August 2025), by the look of it when each was last computed.
@@ -584,6 +592,88 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   one made on purpose (a feature suppressed, the marker moved) would settle both.
 - **Base feature** `D7015B81`: what a body that no feature computes hangs on (imports,
   direct edits). "Base features" below.
+
+#### Which component a feature belongs to
+
+A design has one feature list for all its components. **A feature's last reference is the
+item list `3A6D1E62` of the component it stands in**; the owner `C3423E04` that ends with
+that item list ends with the component ("The timeline"). On 162 designs 12,200 of 12,254
+features end so; the others are the timeline groups and the unfold group `99F375B3`, which
+hold none. A parameter item `D91D429C` ends the same way (29,086 of 29,089), which gives
+each parameter its component.
+
+Checked against the body records `D26351F0` (each names a body, and a body is in the
+`.smbh` of one component) on the designs of several components of every fourth file: the
+component of the feature is that of its bodies for Extrude 1042 of 1042, Combine 135 of
+135, RectangularPattern 135, Split 112, Mirror 41, Revolve 36 and BaseFeature 1946 of
+1947. The exception: base feature 172717 of `PositronV3.2.2_2026-01-26.f3d`
+(`Positron3D__Positron`), whose records name bodies of the components 821 and 59029 (so
+does object 1517 of `out/fusion-extracted/4493bbb4944cdf004a2a/79.f3d`): a base feature
+can hold bodies of a component below its own.
+
+A component with bodies and no feature of its own got them from a feature of another
+component (ComponentFromBodies, PasteInstance, PasteBodies in the parent's list) or is of
+a design without a feature list.
+
+**The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
+lists the same features with their parts. Of 467 designs whose timeline holds items, the
+features stand in the timeline in the feature list's order in 325; in 142 they do not (in
+35 of them each component's features are one block of the list, in 107 the components
+alternate). Taken component by component, the own features are in the same order in both
+in 3862 components and in another in 340. Where they differ, the timeline has the entries
+that make a component, the work planes and the sketches earlier: `BooleanIntersectContained.f3d`
+has the list Sketch1, Extrude1, `54F9ACE8`, Extrude1, Extrude2 and the timeline at the
+places 2, 0, 1, 3, 4; also `Bottle Sample - Small.f3d`, `Wallet_Challenge
+Exercise_CAD.f3d`. **Open: which of the two is the order the features are computed in.**
+The importer takes the list's; a history in the wrong order does not give the stored
+solids. A design made on purpose would settle it (`docs/TEST-FILES-WANTED.md`).
+
+#### Entries that make no geometry
+
+No body record `D26351F0` names them (every fourth file: `54F9ACE8` 10302 of 10302,
+Position snapshot 325, WorkPlane 598, timeline group 215, WorkPoint 11, WorkAxis 6). A
+fillet has none either, so that alone proves nothing: the proof is the components whose
+other features, built without these entries, give exactly the stored solids (counts
+below, from the importer's check on the designs that hold such a component of sketches,
+extrudes, fillets and chamfers).
+
+- **Component made or placed** `54F9ACE8`: stands in the item list of the **parent**: the
+  occurrences its creation items name ("The timeline") have that component as parent in
+  20538 of 20613. It makes an occurrence and no body; the features that then fill the new
+  component stand in the new component's item list. A parent whose history holds one
+  gives its stored solids in 8 components of 8 designs (the root of seven
+  `BooleanIntersect*.f3d` and `BooleanExactOverlap.f3d` of the Gallery test data,
+  `bottom bit` of `single chanel puller (rubber band).f3d`), and differs in none.
+- **Position snapshot** `8EE00B00` (s16 `Position`): in the item list of the component
+  whose occurrences were moved. Not decoded (it would hold placements). **Not
+  confirmed on a stored solid**: each of the 11 components found in the corpus that hold one
+  beside sketches, extrudes, fillets and chamfers only is refused for another reason
+  (a spline, a profile), so none was built. What speaks for it is the missing body
+  record and its place beside the entries that make components.
+- **Timeline group**: above. It is no feature: its members are in the list on their
+  own. Not confirmed on a stored solid either (the 9 components that hold one are
+  refused for a spline or a kind not read).
+- **WorkPlane** `D869265F`, **WorkAxis** `803DEC43`, **WorkPoint** `5F40832C`: in the item
+  list of the component they are made in. A work plane ends with: a reference to an origin
+  plane `8D424E29` or what else it hangs on, its placement `7B6C3C2D`, its parameter item
+  (role `AlongDistance` for an offset), selections, states, the item list. Not decoded
+  further. A component with one gives its stored solids in 3 (`Tool-Dowel-Fixture v6`
+  of `Tool_Dowel_Fixture-Parametric.f3d`, a plane no sketch is on; `PCB Mockup` of
+  `out/fusion-extracted/969beca85332e0dacdc5/1.f3d`; `heated_bed v2` of
+  `b697c35e3c816fd2ad83/21.f3d`, three work points).
+- **A sketch on a work plane**: the sketch feature's plane selection `5A1BF548` has a state
+  object `6CCF41D5` that names the work plane (and the frame leads to it, "Sketches").
+  The placement matrix of such a sketch gives the stored solid in `PCB Mockup` (above:
+  one plane, one sketch on it, 6 features). **Open: two that do not.** `rods` of
+  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336 with an
+  `AlongDistance` of 22 mm, sketch feature 364, extrude 796 of −176 mm; the same design
+  in three more archives): the placement has the origin (87.5, 15.38, 4.88) mm, x =
+  −Z, y = +Y, and two circles at (5.24, 15.38) and (−15.00, 15.38); the stored rods
+  have their axes at y = 15.38, z = −5.24 and z = 15.00, which is the placement with
+  the origin (87.5, 0, 0): the matrix is off by (0, 15.38, 4.88) in the plane, volume
+  and area agree. And `led cover` of `946b88961450785ccaed/7.f3d` (4 features, one
+  sketch on its work plane), which differs in volume too; not looked into. What tells
+  the three apart is not found; the importer builds them and the check refuses the two.
 
 #### Base features
 

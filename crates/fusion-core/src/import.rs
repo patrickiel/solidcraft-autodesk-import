@@ -477,33 +477,40 @@ fn read_designs(
     for (c, x) in out.plan.components.iter().enumerate() {
         of_design.entry(x.design).or_default().push(c);
     }
-    // each design's history is its one component's
+    // a design has one timeline: each component's history is its own features of it
     for (&d, components) in &of_design {
-        let mut history = crate::history::of_design(&designs[d].1);
-        let several = structures[d].1.as_ref().is_ok_and(|s| s.components.len() > 1);
-        if several && history.is_ok() {
-            history = Err(Refusal {
-                code: "several-components",
-                what: String::new(),
-                message: "the design has several components: which of them holds a feature is not read".into(),
-            });
-        }
-        // base features only: said so only when the stored bodies are exactly theirs
-        if matches!(&history, Err(r) if r.code == crate::history::BASE_ONLY) {
-            let stored: Option<std::collections::BTreeSet<u64>> = match &structures[d].1 {
-                Ok(s) if s.components.len() == 1 => Some(s.components[0].body_blobs().flat_map(|l| l.bodies.iter().map(|b| b.1)).collect()),
-                _ => None,
-            };
-            if stored.is_none() || stored != crate::history::base_bodies(&designs[d].1) {
-                history = Err(Refusal {
-                    code: "feature-kind",
-                    what: "BaseFeature".into(),
-                    message: "the timeline holds features that are not read yet: BaseFeature".into(),
-                });
-            }
-        }
+        let mut histories = crate::history::of_design(&designs[d].1);
+        let mut bases: Option<Option<std::collections::HashMap<u64, std::collections::BTreeSet<u64>>>> = None;
         for &c in components {
-            out.history.insert(c, history.clone());
+            let refuse = |code: &'static str, what: &str, message: &str| Err(Refusal { code, what: what.into(), message: message.into() });
+            let history = match (&mut histories, out.plan.components[c].id) {
+                (Err(r), _) => Err(r.clone()),
+                (Ok(all), Some(id)) => match all.iter().position(|x| x.0 == id) {
+                    Some(at) => all.swap_remove(at).1,
+                    None => refuse("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body"),
+                },
+                // the design's structure is not read: its history is one component's alone
+                (Ok(all), None) if all.len() == 1 => all.swap_remove(0).1,
+                (Ok(_), None) => refuse("several-components", "", "the design's components are not read: which of them holds a feature is not known"),
+            };
+            // base features only: said so only when the stored bodies are exactly theirs
+            let history = match history {
+                Err(r) if r.code == crate::history::BASE_ONLY => {
+                    let own = structures[d].1.as_ref().ok().and_then(|s| match out.plan.components[c].id {
+                        Some(id) => s.components.iter().find(|x| x.id == id),
+                        None => s.components.first().filter(|_| s.components.len() == 1),
+                    });
+                    let stored: Option<std::collections::BTreeSet<u64>> = own.map(|x| x.body_blobs().flat_map(|l| l.bodies.iter().map(|b| b.1)).collect());
+                    let theirs = bases.get_or_insert_with(|| crate::history::base_bodies(&designs[d].1));
+                    let theirs = own.and_then(|x| theirs.as_ref()?.get(&x.id));
+                    match stored.is_some() && stored.as_ref() == theirs {
+                        true => Err(r),
+                        false => refuse("feature-kind", "BaseFeature", "the timeline holds features that are not read yet: BaseFeature"),
+                    }
+                }
+                other => other,
+            };
+            out.history.insert(c, history);
         }
     }
     // a design nothing is placed from is not read

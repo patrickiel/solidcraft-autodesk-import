@@ -177,3 +177,24 @@ features on top (`docs/fusion/FORMAT.md` "Base features", the open point).
    mm), then a cut extrude of a 10 mm circle through the first box only. Export as
    `base-two-bodies.f3d`.
 5. Give the volume Fusion shows for each body of each file.
+
+### 13. A timeline with a feature dragged, and a sketch on an offset plane
+
+Settles which of the file's two orders is the timeline's (`docs/fusion/FORMAT.md` "Which
+component a feature belongs to", the open point), what a timeline group and a position
+snapshot store, and where a sketch on a work plane has its origin.
+
+1. A new design with the timeline on: Sketch1 on XY with a rectangle 40 × 30 mm, extruded
+   10 mm (Extrude1); Sketch2 on XY with a circle of 10 mm at (10, 10), cut through
+   (Extrude2); Sketch3 on XY with a circle of 6 mm at (30, 20), cut through (Extrude3).
+   Export as `order-made.f3d`.
+2. From it: drag Extrude3 with its sketch in the timeline in front of Sketch2, nothing
+   else. Export as `order-dragged.f3d`. Say the order the timeline shows, left to right.
+3. From `order-made.f3d`: select Sketch2 and Extrude2 in the timeline, Create Group.
+   Export as `order-grouped.f3d`.
+4. From `order-made.f3d`: New Component (empty, `Other`), activate the root again, drag
+   the occurrence 20 mm along X, Capture Position. Export as `order-position.f3d`.
+5. A new design: a box 40 × 30 × 10 mm by a sketch on XY and an extrude; Construct >
+   Offset Plane, 25 mm from XY; a sketch on that plane with a circle of 10 mm at (10, 10),
+   extruded 5 mm upwards as a new body. Export as `plane-offset.f3d`. Say between which
+   heights the cylinder stands.
