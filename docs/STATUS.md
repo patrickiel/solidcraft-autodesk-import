@@ -8,8 +8,8 @@ Last update: 2026-12-06, Inventor's run 70 and Fusion's run 7 on SolidCraft 0.54
 document `solidcraft/77`), each after its timeout retries. New since run 69: a part's work
 planes, axes and points, and the occurrences an assembly hides. The counts stand as before but
 for files at the check's time limit: one assembly that was exact ran out of 300 s twice (one of
-five that did so freshly; run 69 kept no list by file to say which), two parts that timed out
-are measured now, and three more Fusion designs give their solids.
+five that did so freshly; run 69 kept no list by file to say which), three more parts (24, not 21;
+none of them exact before) did the same, and three more Fusion designs give their solids.
 
 ## Where it stands
 
