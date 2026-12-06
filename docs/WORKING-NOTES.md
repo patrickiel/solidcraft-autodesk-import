@@ -85,6 +85,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   Inventor's `ul` has no word: a number without a unit is written bare (`tag_width / 2`).
 - **A bare number without `unit` is a length in a script**: `parameters.add {name: "k",
   expression: "3 / 2"}` gives 1.5 mm; with `unit: ""` it is the plain 1.5.
+- **A document's parameter may have any name** (`mm`, `sin`, `a b` open without an error,
+  0.54.1): the document is not checked as `parameters.add` is, so an importer keeps such
+  names out itself. Units read in a document's expression: `mm`, `cm`, `m`, `in`, `ft`,
+  `deg` (`2 cm` = 20, `1 ft` = 304.8, `2mm`, `1.5e1 mm`, `(2 mm)*3/2`).
+- **`document.inspect` lists the parameters** (`parameters`: `name`, `expression`, `unit`,
+  `value`, `error`), inside an importer too; the `value` of a `deg` parameter is in radians.
 - **A 3D sketch** is `sketch.create3d {name}`, then `sketch.line3d {points: [[x,y,z], ...]}`
   (2 to 500 points, one line a segment), `sketch.arc3d {start, through, end}`,
   `sketch.spline3d {points}` (through fit points; `sketch.spline3d.control_point` was not tried),
@@ -726,7 +732,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **More jobs do not cost more CPU**: the run is CPU-bound and an opening's helper threads take
   the free cores. Pinned to one CPU (`taskset -c 3`) an opening took 35 s CPU against 11 s: its
   helper threads (`step-checks`) want cores of their own; `RAYON_NUM_THREADS` changes nothing.
-  The owner's limit is 6 jobs.
+  The owner's limit is 6 jobs. So `--jobs 2` does not hold a run to 2 cores (one import
+  through the plugin took 5.5 cores); `-p CPUQuota=200%` on the run's scope does, and
+  `systemctl --user set-property --runtime SCOPE CPUQuota=...` on a running one. Times
+  taken under a quota are not those of a free machine.
 - What is left when nothing is asked: a part 0.074 CPU s, an assembly 0.3 CPU s, the check's own
   Python about 1 % of that.
 - Each parts' run says where its time went: `seconds` in every row of `check-report.json` (the

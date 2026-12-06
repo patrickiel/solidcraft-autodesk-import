@@ -281,6 +281,63 @@ class Plugin(unittest.TestCase):
         self.assertNotIn('## Through the plugin', check_fusion.markdown([row('a.f3d', 'SOLIDS')], 1, None, ''))
 
 
+class History(unittest.TestCase):
+    """The history is counted apart and changes no verdict."""
+
+    def test_a_file_is_history_only_when_checked_and_the_reasons_are_counted(self):
+        yes = {'outcome': 'history', 'checked': True, 'sketches': 2, 'extrudes': 3, 'params': 1, 'loss': [{'code': 'sketch-fixed'}]}
+        kinds = {'outcome': 'solids', 'checked': False, 'reason': 'feature-kind', 'what': 'Fillet, Hole', 'message': 'm'}
+        differs = {'outcome': 'solids', 'checked': True, 'reason': 'history-differs', 'what': 'volume', 'message': 'm'}
+        kept = {'outcome': 'history', 'checked': True, 'reason': 'history-differs', 'what': 'volume'}     # the option `content` = `history`
+        self.assertEqual([check_fusion.is_history(h) for h in (yes, kinds, differs, kept, None)], [True, False, False, False, False])
+        self.assertNotIn('loss', check_fusion.history_of(yes))
+        self.assertEqual(check_fusion.history_reasons(kinds), ['feature kind: Fillet', 'feature kind: Hole'])
+        self.assertEqual(check_fusion.history_reasons(differs), ['history-differs: volume'])
+        rows = [row(f, 'SOLIDS') for f in ('a.f3d', 'b.f3d', 'c.f3d', 'd.f3d', 'e.f3d')]
+        for r, h, p, size in zip(rows, (yes, kinds, differs, dict(kinds, what='Hole')), (yes, kinds, yes, None), (4000, 3000, 2000, 1000)):
+            o = opened('DESIGN EXACT', history=check_fusion.history_of(h))
+            if p: o['plugin'] = {'result': 'PLUGIN EXACT', 'differences': [], 'left_out': {}, 'bodies': {}, 'history': check_fusion.history_of(p)}
+            check_fusion.attach(rows, r['file'], o, size)
+        check_fusion.attach(rows, 'e.f3d', opened('ERROR'), 500)                # no report: not counted
+        self.assertEqual(check_fusion.history_summary(rows), 'Fusion files with their feature history: 4 files: 1 as checked history, '
+                         '0 with the checked history of some components, 3 as exact solids (1 of their 4 components with solid bodies hold their history); '
+                         'through the plugin: 3 files: 2 as checked history, 0 with the checked history of some components, 1 as exact solids '
+                         '(2 of their 3 components with solid bodies hold their history)')
+        self.assertEqual([(why, n, r['file']) for why, n, r in check_fusion.history_blockers(rows)],
+                         [('feature kind: Hole', 2, 'd.f3d'), ('feature kind: Fillet', 1, 'b.f3d'), ('history-differs: volume', 1, 'c.f3d')])
+        text = check_fusion.markdown(rows, 5, None, '')
+        self.assertIn('### What blocks the most designs (history)', text)
+        self.assertIn('| feature kind: Hole | 2 | `d.f3d` (0 KB) |', text)
+        self.assertIn('- `a.f3d`: 2 sketches, 3 extrudes, 1 parameters', text)
+        self.assertIn('- `c.f3d`: command line exact solids (history-differs: volume), plugin history', text)
+        # the stages keep their numbers
+        self.assertIn('Fusion files opened as designs: 5 files: 4 DESIGN EXACT, 1 ERROR', text)
+        self.assertNotIn('## Feature history', check_fusion.markdown([row('a.f3d', 'SOLIDS')], 1, None, ''))
+
+    def test_a_file_of_several_components_is_counted_by_its_components(self):
+        part = lambda name, **more: dict({'name': name, 'outcome': 'history', 'checked': True}, **more)
+        solid = lambda name, reason, what='': dict({'name': name, 'outcome': 'solids', 'checked': False, 'reason': reason, 'what': what, 'message': 'm'})
+        whole = {'outcome': 'history', 'checked': True, 'sketches': 2, 'extrudes': 2, 'params': 0, 'components': [part('a'), part('b')]}
+        some = {'outcome': 'partly', 'checked': True, 'reason': 'feature-kind', 'what': 'Fillet', 'message': 'm', 'sketches': 1, 'extrudes': 1,
+                'components': [solid('top', 'feature-kind', 'Fillet'), part('a'), solid('b', 'feature-kind', 'Fillet, Hole'), solid('c', 'solids-left-out')]}
+        none = {'outcome': 'solids', 'checked': False, 'reason': 'several-components', 'message': 'm', 'components': [solid('a', 'several-components'), solid('b', 'several-components')]}
+        self.assertEqual([(check_fusion.is_history(h), check_fusion.is_partly(h), check_fusion.history_components(h)) for h in (whole, some, none)],
+                         [(True, False, (2, 2)), (False, True, (4, 1)), (False, False, (2, 0))])
+        self.assertEqual(check_fusion.history_reasons(some), ['feature kind: Fillet', 'feature kind: Hole', 'solids-left-out'])
+        self.assertEqual(check_fusion.history_of(some)['components'][1], {'name': 'a', 'outcome': 'history', 'checked': True})
+        rows = [row(f, 'SOLIDS') for f in ('a.f3z', 'b.f3z', 'c.f3z')]
+        for r, h, p in zip(rows, (whole, some, none), (whole, none, none)):
+            o = opened('DESIGN EXACT', history=check_fusion.history_of(h))
+            o['plugin'] = {'result': 'PLUGIN EXACT', 'differences': [], 'left_out': {}, 'bodies': {}, 'history': check_fusion.history_of(p)}
+            check_fusion.attach(rows, r['file'], o, 1000)
+        self.assertEqual(check_fusion.history_counts(rows), (3, 1, 1, 8, 3))
+        text = check_fusion.markdown(rows, 3, None, '')
+        self.assertIn('3 files: 1 as checked history, 1 with the checked history of some components, 1 as exact solids (3 of their 8 components with solid bodies hold their history)', text)
+        self.assertIn('| several-components | 1 | `c.f3z` (0 KB) |', text)
+        self.assertIn('- `b.f3z`: 1 of 4 components; the others: feature kind: Fillet; feature kind: Hole; solids-left-out', text)
+        self.assertIn('- `b.f3z`: command line history of 1 of 4 components (the others: feature kind: Fillet; feature kind: Hole; solids-left-out), plugin exact solids (several-components)', text)
+
+
 SOLIDS = {'designs': [{'result': 'SOLIDS', 'reasons': [], 'solids': 1, 'others': 0, 'blobs': [], 'blobs_in_file': 1}]}
 KILLED = "no result: SolidCraft's process was ended by signal 9 (out of memory at the run's cap?)"
 
