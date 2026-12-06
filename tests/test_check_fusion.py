@@ -308,7 +308,7 @@ class History(unittest.TestCase):
         text = check_fusion.markdown(rows, 5, None, '')
         self.assertIn('### What blocks the most designs (history)', text)
         self.assertIn('| feature kind: Hole | 2 | `d.f3d` (0 KB) |', text)
-        self.assertIn('- `a.f3d`: 2 sketches, 3 extrudes, 0 fillets, 1 parameters', text)
+        self.assertIn('- `a.f3d`: 2 sketches, 3 extrudes, 0 fillets, 0 chamfers, 1 parameters', text)
         self.assertIn('- `c.f3d`: command line exact solids (history-differs: volume), plugin history', text)
         # the stages keep their numbers
         self.assertIn('Fusion files opened as designs: 5 files: 4 DESIGN EXACT, 1 ERROR', text)

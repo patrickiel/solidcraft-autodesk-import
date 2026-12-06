@@ -347,7 +347,7 @@ component stays its solids):
   a design a feature belongs to is not read). The design may be a member of an archive that
   other designs place any number of times.
 
-- Every feature of the feature list is a sketch, an extrude or a fillet, and one is an
+- Every feature of the feature list is a sketch, an extrude, a fillet or a chamfer, and one is an
   extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles and arcs that lie in
@@ -367,6 +367,13 @@ component stays its solids):
   what 0 means is not proved), with its edges where the layout has them
   (`fillet-selection`), each edge a selection whose copy is a straight or a circular edge
   (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...).
+- Every chamfer has the header that is read (`chamfer-header`), and each of its sets is of
+  one distance above 0 (`chamfer-kind` with `two distances`, `distance and angle`, `other
+  parameters` or `no distance`: which face takes which distance is not known), its
+  parameter read under the role `Distance` or `leftDistance` (`chamfer-set`), with B = 1
+  and L = 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`: what 0
+  means is not proved), with edges and nothing else picked (`chamfer-selection` with `no
+  edges` or `several selections`), each edge as for a fillet (`chamfer-edge`).
 
 **What is written**
 
@@ -398,6 +405,10 @@ component stays its solids):
   parameter's name (a length in mm when the parameter is not written). The tangent chain
   is SolidCraft's default, on. The copy is the edge as it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
+- **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
+  fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
+  in mm when the parameter is not written); the same distance on both faces, the tangent
+  chain SolidCraft's default.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed.
@@ -429,7 +440,7 @@ answer `history-not-checked`.
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies holds its own; `partly`: some do; `solids`),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
-solids, the sums of features, sketches, extrudes, fillets and parameters, the losses, the bodies
+solids, the sums of features, sketches, extrudes, fillets, chamfers and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts), `components_history`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:
@@ -447,7 +458,8 @@ twice the distance when it is 2), two sides, an extent to an object or through a
 offset, a taper, the operation `a` = 3, a profile of faces, sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
-edges, every other feature kind, and
+edges, a chamfer of two distances or of a distance and an angle or with picks that are
+no edges, every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
 
