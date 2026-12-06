@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """What a Fusion design's streams say about its history, as docs/fusion/FORMAT.md "The history" reads it:
 the features in order, the parameters, each sketch's placement, points, lines and circles, each
-extrude's header, each extrude's profile (outlines and regions as loops of curve pieces), and each
-fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it).
+extrude's header, each extrude's profile (outlines and regions as loops of curve pieces), each
+fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it), and each
+chamfer's header and sets (kind, parameters, edges and the picks that are no edges).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers]
 
-Without a choice it prints all six. For studying the bytes only: the importer reads none of this.
+Without a choice it prints all seven. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
 """
 import os
@@ -35,6 +36,8 @@ FILLET, EDGE_SET, RECIPE, STRAIGHT_EDGE, CIRCULAR_EDGE = 'A07D5F17', '4A557CE2',
 EDGE_SET_LEAD = {3: 6, 4: 7, 6: 7, 7: 7, 9: 8, 10: 10}
 # Selection of an edge: zero bytes in front of the reference to its recipe, by class version.
 EDGE_SELECTION_LEAD = {2: 3, 3: 4}
+CHAMFER, CHAMFER_SET = 'F757D611', '0D383DB2'
+CHAMFER_KINDS = {1: 'equal distance', 2: 'two distances', 3: 'distance and angle'}
 
 
 def f64s(d, p, n):
@@ -340,27 +343,143 @@ def fillets(D, feats, roles, V):
                 print('      no edges where the layout has them; other objects named: %s' % sorted(
                     {D.cls.get(t, '?')[:8] for t in D.refs(s)} - {ITEM}))
                 continue
-            hd = D.obj[holder]
-            q = 21
-            for _ in range(u32(hd, q)):
-                sel, _, q = D.ref(hd, q + 4) if q == 21 else D.ref(hd, q)
-                try:
-                    c, copy, size, v6 = edge_copy(D, sel, V)
-                except Exception as e:
-                    print('      selection %d (%s) unread: %r' % (sel, D.cls.get(sel, '?')[:8], e))
+            holder_edges(D, holder, V)
+
+
+def holder_edges(D, holder, V):
+    """Print each edge of a holder (2CA5A1CD) as its selection's copy has it."""
+    hd = D.obj[holder]
+    q = 21
+    for _ in range(u32(hd, q)):
+        sel, _, q = D.ref(hd, q + 4) if q == 21 else D.ref(hd, q)
+        try:
+            c, copy, size, v6 = edge_copy(D, sel, V)
+        except Exception as e:
+            print('      selection %d (%s) unread: %r' % (sel, D.cls.get(sel, '?')[:8], e))
+            continue
+        if v6 is None:
+            print('      selection %d copy %d class %s %d bytes: not read' % (sel, copy, c, size))
+        elif c == STRAIGHT_EDGE:
+            print('      selection %d line   start %s vector %s' % (sel, v6[0:3], v6[3:6]))
+        else:
+            print('      selection %d circle centre %s normal %s reference %s radius %r from %r to %r' % (
+                sel, v6[0:3], v6[3:6], v6[6:9], v6[9], v6[10], v6[11]))
+
+
+def chamfer(D, i, V):
+    """A chamfer (F757D611) -> its header fields and its sets, the same for the two layouts: class
+    version 0 holds the one set itself, versions 2 and 3 name sets 0D383DB2."""
+    d = D.obj[i]
+    v = V.get(CHAMFER)
+    p = 19
+    if d[p] != 0 or d[p + 1] not in (0, 1):
+        raise ValueError('lead %s' % d[p:p + 2].hex())
+    p += 2
+    if d[p - 1]:
+        if u32(d, p):
+            raise ValueError('flag 1 without the u32 0')
+        p += 4
+    out = dict(sets=[])
+    if v == 0:
+        kind, out['chain'] = u32(d, p), d[p + 4]
+        left, _, p = D.ref(d, p + 5)
+        right, _, p = D.ref(d, p)
+        angle, _, p = D.ref(d, p)
+        out['sets'].append(dict(id=None, kind=kind, angle=angle, distance=left, distance2=right, number=None))
+    elif v in (2, 3):
+        out['one'] = u32(d, p)
+        p += 4
+        if v == 3:
+            out['v3'] = d[p]
+            p += 1
+        out['chain'] = d[p]
+        n = u32(d, p + 1)
+        p += 5
+        if n > 100000:
+            raise ValueError('table of %d picks' % n)
+        out['picks'] = [struct.unpack_from('<QH', d, p + 10 * k) for k in range(n)]
+        p += 10 * n
+        n = u32(d, p)
+        p += 4
+        if n > 1000:
+            raise ValueError('%d sets' % n)
+        for _ in range(n):
+            s, _, p = D.ref(d, p)
+            out['sets'].append(chamfer_set(D, s, V))
+    else:
+        raise ValueError('class version %s' % v)
+    n = u32(d, p)
+    p += 4
+    if n > 1000:
+        raise ValueError('%d holders' % n)
+    holders = []
+    for _ in range(n):
+        h, _, p = D.ref(d, p)
+        holders.append(h)
+    if v == 0:
+        out['sets'][0]['holder'] = holders[0] if len(holders) == 1 else None
+    out['holders'] = holders
+    guid, p = s16(d, p)
+    if len(guid) != 36:
+        raise ValueError('no GUID after the holders')
+    out['guid'] = guid
+    return out
+
+
+def chamfer_set(D, s, V):
+    d = D.obj.get(s)
+    if d is None or D.cls.get(s, '')[:8] != CHAMFER_SET:
+        raise ValueError('object %s is no chamfer set' % s)
+    v = V.get(CHAMFER_SET)
+    if v not in (0, 2) or d[19:21] != b'\0\0':
+        raise ValueError('set %d: class version %s lead %s' % (s, v, d[19:22].hex()))
+    p = 21
+    lead = None
+    if v == 2:
+        lead = d[p]
+        p += 1
+    first, _, p = D.ref(d, p)
+    angle, _, p = D.ref(d, p)
+    distance, _, p = D.ref(d, p)
+    distance2, _, p = D.ref(d, p)
+    kind = u32(d, p)
+    holder, _, p = D.ref(d, p + 4)
+    holder2, _, p = D.ref(d, p)
+    third, _, p = D.ref(d, p)
+    return dict(id=s, lead=lead, first=first, kind=kind, angle=angle, distance=distance, distance2=distance2,
+                holder=holder, holder2=holder2, third=third, number=u32(d, p), tail=d[p + 4:p + 6].hex())
+
+
+def chamfers(D, feats, roles, V):
+    for i in D.of(CHAMFER):
+        d = D.obj[i]
+        head = '  chamfer %d %s%s' % (i, feature_name(d), '' if i in feats else ' (not in the feature list)')
+        try:
+            c = chamfer(D, i, V)
+        except Exception as e:
+            print('%s unread: %r' % (head, e))
+            continue
+        print('%s chain byte %d%s%s' % (head, c['chain'], ' picks (number, set) %s' % c['picks'] if 'picks' in c else '',
+                                      ''.join(' %s %s' % (k, c[k]) for k in ('one', 'v3') if c.get(k, 1) != 1)))
+        for s in c['sets']:
+            print('    set %s kind %s (%s)%s distance %s second distance %s angle %s%s' % (
+                s['id'] if s['id'] else 'in the chamfer', s['kind'], CHAMFER_KINDS.get(s['kind'], 'not known'),
+                ' number %s' % s['number'] if s['number'] is not None else '',
+                roles.get(s['distance']), roles.get(s['distance2']), roles.get(s['angle']),
+                ''.join(' %s %s' % (k, s[k]) for k in ('lead', 'first', 'third', 'tail') if s.get(k) not in (None, 1, '0000'))))
+            for what, h in (('edges', s.get('holder')), ('second holder', s.get('holder2'))):
+                if h is None:
                     continue
-                if v6 is None:
-                    print('      selection %d copy %d class %s %d bytes: not read' % (sel, copy, c, size))
-                elif c == STRAIGHT_EDGE:
-                    print('      selection %d line   start %s vector %s' % (sel, v6[0:3], v6[3:6]))
-                else:
-                    print('      selection %d circle centre %s normal %s reference %s radius %r from %r to %r' % (
-                        sel, v6[0:3], v6[3:6], v6[6:9], v6[9], v6[10], v6[11]))
+                if D.cls.get(h, '')[:8] != PROFILE:
+                    print('      %s: object %s is no holder' % (what, h))
+                    continue
+                print('      %s (holder %d)' % (what, h))
+                holder_edges(D, h, V)
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets'}
+    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets', 'chamfers'}
     if len(args) != 1:
         sys.exit(__doc__)
     zf = zipfile.ZipFile(args[0])
@@ -431,6 +550,9 @@ def main():
     if 'fillets' in want:
         print('\nfillets (class version %s; lengths in cm, the component\'s coordinates)' % V.get(FILLET))
         fillets(D, feats, roles, V)
+    if 'chamfers' in want:
+        print('\nchamfers (class version %s; lengths in cm, the component\'s coordinates)' % V.get(CHAMFER))
+        chamfers(D, feats, roles, V)
 
 
 if __name__ == '__main__':

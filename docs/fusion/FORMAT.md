@@ -970,8 +970,91 @@ read: the copy says where the edge is.
   `finger shim v4.f3d` SolidCraft refuses Fillet3 (larger than the faces beside its edges
   allow).
 
-**Chamfer** `F757D611` is not looked at; its selections are of the same classes by the
-look of the references.
+#### Chamfer
+
+`tools/fusion_history.py FILE --chamfers`. 2688 chamfers `F757D611` in 542 designs (2574
+in a feature list). By stream, class version of the chamfer and of its set: (3, 0, none)
+93, (4, 0, none) 200, (4, 2, 0) 63, (4, 2, 2) 109, (5, 2, 2) 546, (7, 2, 2) 10, (8, 2, 2)
+1292, (8, 3, 2) 373. 38 of the designs whose features are only sketches, extrudes,
+fillets and chamfers hold a chamfer.
+
+**The chamfer, class version 0** (it holds its one set itself), from byte 19: u8 0, u8
+flag, with the flag 1 a u32 0; u32 kind; u8 B; three references: the item of the distance
+(role `leftDistance`), of the second distance (`rightDistance`), of the angle
+(`rotateAngle`), each null when the kind has none; u32 count (1) and references to the
+holders `2CA5A1CD`; s16 GUID (36 characters, all zero in most); a list of parts; s16
+`Chamfer`, the number (the name as for an extrude), ...
+
+**Class versions 2 and 3**, from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32
+(1; 2 in 4 and 3 in 3 chamfers, not understood: not read); only in version 3 one more
+byte (0 in all 331); u8 B; u32 n and n picks of 10 bytes (u64 pick number, u16 the number
+of its set, from 1); u32 count and references to the sets `0D383DB2` (1 set in 2483
+chamfers, 2 in 78, 3 in 11, 4 in 2); u32 count and references to the holders (every
+holder of every set); s16 GUID (zero, or another in 114 chamfers of 14 designs, e.g.
+`3e719767-8690-41ab-9baf-8d54cd2c8acb` in Chamfer of design 7 of `31dcfa06e9a983d63bbc`);
+the list of parts; the name. The pick table is empty in the older files (stream 4 and
+part of 5: 184 chamfers); where it is filled it has as many picks as the set has
+selections in 1552 chamfers of one set of edges, fewer in 183, more in 28; the pick
+numbers have gaps. In 13 chamfers a pick names a set number above the count of sets.
+
+**A set `0D383DB2`** is one size with what it is applied to. From byte 19: `00 00`; in
+class version 2 a byte L (version 0 has none); four references: one that is null in 2667
+of 2680 sets (in 13 sets of kind 3 it names an item no parameter read names, and the angle
+slot is null), the item of the angle (`Rotate Angle`), of the distance (`Distance`;
+`Distance 1` with two distances; `leftDistance` in set version 0), of the second distance
+(`Distance 2`; `rightDistance`); u32 kind; three references: the holder of the edges, a
+second holder, a third (filled once, with the two others null: design 167 of
+`fc149a5a7d76ad524c1d`, set 15702); u32 the set's number as the pick table has it (0 in
+set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to stream 5,
+`01 00` or `01 01` from 7 on).
+
+- **The kind** agrees with the roles in every set: 1 equal distance (one distance: 2392
+  sets), 2 two distances (101), 3 distance and angle (174 with the angle, 13 as above).
+  The angles are 45° in 114, 60° in 22, 65° in 9 sets. Which face of an edge takes the
+  distance (or the first distance) is **not known**: neither the set nor the selection
+  has a field found for it. A sample settles it (`docs/TEST-FILES-WANTED.md`).
+- **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
+- **The second holder** names selections whose copy is `C46D3EEB` (841 copies; the class
+  a fillet's set without edges has): faces or features were picked, not edges. 113 sets
+  have only it, 162 have both holders.
+- **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
+  chamfers of `front_idler.f3d` of `VoronDesign__Voron-Trident`), L is 0 in 229 of 2324
+  sets, about one in ten, as F of a fillet's edge set is. One of them is the tangent chain
+  by the look, **not proved**: no design that builds tells them apart
+  (`docs/TEST-FILES-WANTED.md`).
+- The holders, selections, copies and recipes are a fillet's ("Fillet"). The copies under
+  chamfers: 11211 straight, 8309 circular, 841 `C46D3EEB`, 392 `2319971D`, 267
+  `98E8921B`; 92 selections are of a layout that is not read (other counts in place of
+  2, n, 1, or class version 1).
+
+**Evidence**
+
+- By volume: design 145 of `fc149a5a7d76ad524c1d` (stream 8, chamfer and set version 2):
+  a rod of 8 mm diameter and 320 mm, kind 1, `d4` = `0.4 mm` (role `Distance`), two
+  circular copies (centre (0,0,0) and (0,0,32), normal z, radius 0.4, 0 to 2π). The
+  stored solid has 16081.0672 mm³ = π · 4² · 320 − 2 · π · (4 · 0.4² − 0.4³ / 3). Design
+  19 there (stream 7): 10 mm × 325 mm, the same chamfer: 25520.5478 mm³ = π · 5² · 325 −
+  2 · π · (5 · 0.4² − 0.4³ / 3).
+- **Checked by the solids**: of the 38 designs, 6 give exactly the stored solids in
+  SolidCraft with each set written as a chamfer of its distance at the middle of each
+  copy (`autodesk2sc FILE -o DIR`): designs 19, 145 and 159 (48 edges, straight and
+  circular in turn, after a fillet) of `fc149a5a7d76ad524c1d`, 1 of
+  `0594fe09b788b7a6a823` (four circular edges, selection version 3), 14 (four straight
+  edges, 1 mm) and 29 (nine edges, after two fillets) of `a26a26d5165a618d0db8`. They
+  cover chamfer version 0 in stream 3 and version 2 with set version 2 in streams 7 and
+  8; version 3, set version 0 and streams 4 and 5 are read by the same layout and
+  confirmed by no solid yet.
+- The 32 others: 24 are stopped by a sketch or an extrude before any chamfer is read
+  (`extrude-header` 17, `sketch-curve` 4, `profile-curve`, `extrude-sides`,
+  `extrude-taper` 1 each), 3 by a fillet; 1 has a set with face picks only
+  (`110mm_y_alignment_spacer.f3d` of `VoronDesign__Voron-Trident`, Chamfer1); in
+  `Non_movable_piece.f3d` of `Magum23__DTS-diy-wheel-truing-stand` (and design 2 of
+  `15928da57f97a128b916`, the same) SolidCraft refuses Chamfer2, 1.8 mm on two circular
+  edges ("the largest distance that fits is 1.502 mm"); design 2 of
+  `641992bb91ff0366c027` (and of `cf946d50375d1a5db81a`), a later state of design 14
+  above with the same chamfer, builds with the stored volume (2202.3835 against
+  2202.3858 mm³) and bounding box but 0.63 mm² more area (3934.27 against 3933.64):
+  not explained, the sketch is the lead, not the chamfer.
 
 ### Other designs (a `.f3z`)
 
@@ -1199,7 +1282,8 @@ second witness of where a body is; not decoded beyond this.
 ### Not decoded
 
 Of the history ("The history" has each with its leads): every feature but the extrude's
-header and profile; an extrude's extents other than one distance and the symmetric one, its
+header and profile, the fillet and the chamfer; which face of an edge takes a chamfer's
+distance when it has two or an angle; an extrude's extents other than one distance and the symmetric one, its
 `a` = 3, a profile of faces or of lines that overlap in part; sketch points of class
 version 10, splines, ellipses, constraints, dimensions, construction geometry;
 suppression and the marker; base features; joints. The other segments
@@ -1231,12 +1315,13 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles and arcs, an extrude's operation (new body, join, cut), sides,
    direction, distance with its sign, the symmetric measure, its profile as outlines of
-   loops of curve pieces, and a fillet's edge sets with their radius and their straight
-   and circular edges are read). **Imported** (parameters, sketches of lines, circles
+   loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
+   with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles
    and arcs, extrudes of one side by a distance with a new body, join or cut, fillets of one
-   radius on straight and circular edges): 28 of the 49 designs whose features are
-   sketches and extrudes only, and 14 of the 41 that add only fillets, give exactly the
-   stored solids in SolidCraft ("Checked by the solids", under "Extrude" and "Fillet"). The feature kinds beside sketch and
+   radius and chamfers of one distance on straight and circular edges): 28 of the 49 designs whose features are
+   sketches and extrudes only, 14 of the 41 that add only fillets and 6 of the 38 that add chamfers, give exactly the
+   stored solids in SolidCraft ("Checked by the solids", under "Extrude", "Fillet" and
+   "Chamfer"). The feature kinds beside sketch and
    extrude stop far more designs than anything below (`tools/check_fusion.py`, "What
    blocks the most designs (history)"). What is open, in the order to answer it:
    1. Lines that overlap in part in a profile, the loops that do not chain and the cut
@@ -1260,8 +1345,12 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
       splines and ellipses, the 94-byte straight copy, selections of class version 1,
       chord length, variable radius and the sets without a parameter.
-   8. Constraints and dimensions as rules (a dimension's parameter is known through its
-      item), then the next kinds by count: Chamfer, WorkPlane, Combine, Hole.
+   8. Chamfers ("Chamfer"): which face takes the distance of a set of two distances or of
+      a distance and an angle, what B = 0 and L = 0 are, the u32 2 and 3 of the header,
+      the second and third holder (picks that are no edges), the 13 sets of kind 3
+      without an angle item, the area of design 2 of `641992bb91ff0366c027`.
+   9. Constraints and dimensions as rules (a dimension's parameter is known through its
+      item), then the next kinds by count: WorkPlane, Combine, Hole.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
