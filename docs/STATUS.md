@@ -52,11 +52,11 @@ Its history has begun: a component whose design's timeline is sketches and one-s
 extrudes opens as that history when it gives its stored solids, each component decided alone
 and the others as their exact solids (28 of the corpus's 49 such designs opened alone, the
 same through the plugin; 9 of them are `.f3d` files, the other 19 members of 13 `.f3z`
-archives). Inside their archives 13 of those 19 open as history, on both routes; 1 is not
+archives). Inside their archives 14 of those 19 open as history, on both routes; 1 is not
 placed by its archive (`ESP32_TouchDown_Case.f3z`: occurrences of stream versions 2 to 4,
-`docs/fusion/FORMAT.md` "Open questions"); 5 are in archives that did not open within 30
-minutes on one core (`CNC-Router v34.f3z`, the three of `ftc-cad-archive`, and
-`the-circuit-graver-ii v42.f3z` through the plugin). Next for the history: the feature
+`docs/fusion/FORMAT.md` "Open questions"); 4 are in archives that did not open within 30
+minutes on one core of a loaded machine (`CNC-Router v34.f3z` and the three of
+`ftc-cad-archive`). Next for the history: the feature
 kinds beside sketch and extrude, by "What blocks the most designs (history)" of
 `out/fusion/check-fusion.md` after the next full run (in the archives almost every other
 component is held back by `feature-kind`: BaseFeature, Fillet, Chamfer, Hole first); a
