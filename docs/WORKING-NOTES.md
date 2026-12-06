@@ -732,7 +732,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **More jobs do not cost more CPU**: the run is CPU-bound and an opening's helper threads take
   the free cores. Pinned to one CPU (`taskset -c 3`) an opening took 35 s CPU against 11 s: its
   helper threads (`step-checks`) want cores of their own; `RAYON_NUM_THREADS` changes nothing.
-  The owner's limit is 6 jobs.
+  The owner's limit is 6 jobs. So `--jobs 2` does not hold a run to 2 cores (one import
+  through the plugin took 5.5 cores); `-p CPUQuota=200%` on the run's scope does, and
+  `systemctl --user set-property --runtime SCOPE CPUQuota=...` on a running one. Times
+  taken under a quota are not those of a free machine.
 - What is left when nothing is asked: a part 0.074 CPU s, an assembly 0.3 CPU s, the check's own
   Python about 1 % of that.
 - Each parts' run says where its time went: `seconds` in every row of `check-report.json` (the
