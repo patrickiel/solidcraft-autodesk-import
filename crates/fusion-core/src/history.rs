@@ -1,7 +1,8 @@
 //! The history of a Fusion design as SolidCraft features (docs/fusion/FORMAT.md "The
 //! history", docs/fusion/MAPPING.md "History"): the user parameters, the sketches (lines,
-//! circles and arcs, fixed), the extrudes of one side by a distance and the fillets of one
-//! radius on straight and circular edges, of a design whose feature list holds nothing else. Whatever is not read by a rule of the docs is a
+//! circles and arcs, fixed), the extrudes of one side by a distance, the fillets of one
+//! radius and the chamfers of one distance on straight and circular edges, of a design
+//! whose feature list holds nothing else. Whatever is not read by a rule of the docs is a
 //! [`Refusal`]: the design then stays its exact solids, and the refusal says why. Whether
 //! the history gives the stored solids is not decided here (`selfcheck::history`).
 
@@ -29,6 +30,8 @@ const PIECES: &str = "0D57BD2F";
 const FACES_PROFILE: &str = "5662F619";
 const FILLET: &str = "A07D5F17";
 const EDGE_SET: &str = "4A557CE2";
+const CHAMFER: &str = "F757D611";
+const CHAMFER_SET: &str = "0D383DB2";
 const RECIPE: &str = "7ACC2A03";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
 const CIRCULAR_EDGE: &str = "B0B3FA59";
@@ -155,6 +158,14 @@ pub enum Feature {
         /// The radius as an expression (a parameter's name or a length).
         radius: String,
     },
+    /// A chamfer of one distance on both faces of each edge.
+    Chamfer {
+        name: String,
+        /// One point on each edge, the component's coordinates in mm.
+        edges: Vec<[f64; 3]>,
+        /// The distance as an expression (a parameter's name or a length).
+        distance: String,
+    },
 }
 
 /// The history of a design, ready to write.
@@ -247,6 +258,7 @@ impl History {
             match f {
                 Feature::Extrude { distance, .. } => *distance = swapped(distance),
                 Feature::Fillet { radius, .. } => *radius = swapped(radius),
+                Feature::Chamfer { distance, .. } => *distance = swapped(distance),
                 Feature::Sketch { .. } => {}
             }
         }
@@ -284,6 +296,9 @@ impl History {
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
+                }),
+                Feature::Chamfer { name, edges, distance } => json!({
+                    "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
                 }),
             });
         }
@@ -1105,6 +1120,113 @@ fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static 
     list.into_iter().map(|s| edge_point(design, s)).collect()
 }
 
+/// One set of a chamfer: its kind (1 equal distance, 2 two distances, 3 distance and
+/// angle), the items of its parameters and what it names.
+#[derive(Debug, PartialEq)]
+struct ChamferSet {
+    kind: u32,
+    distance: Option<u64>,
+    /// A second distance, an angle or the slot in front of them is filled.
+    more: bool,
+    /// The byte in front of the set's slots, where the layout has one.
+    lead: Option<u8>,
+    /// The holder of its edges.
+    edges: Option<u64>,
+    /// Another holder beside it (picks that are no edges).
+    others: bool,
+}
+
+/// The chamfer `id`: the byte B of its header and its sets, in order (FORMAT.md "Chamfer").
+/// Class version 0 holds its one set itself, versions 2 and 3 name sets `0D383DB2`.
+fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    match c.take(2)? {
+        [0, 0] => {}
+        [0, 1] => {
+            if c.u32()? != 0 {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    let holder = |c: &mut Cursor| -> Option<Option<u64>> {
+        let r = design.reference(c)?.id();
+        r.is_none_or(|h| design.group(h) == PROFILE).then_some(r)
+    };
+    let item = |c: &mut Cursor| -> Option<Option<u64>> { Some(design.reference(c)?.id()) };
+    let version = design.class_version(id);
+    let (chain, mut sets) = match version {
+        0 => {
+            let (kind, chain) = (c.u32()?, c.u8()?);
+            let (distance, second, angle) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
+            (chain, vec![ChamferSet { kind, distance, more: second.is_some() || angle.is_some(), lead: None, edges: None, others: false }])
+        }
+        2 | 3 => {
+            if c.u32()? != 1 || (version == 3 && c.u8()? != 0) {
+                return None;
+            }
+            let chain = c.u8()?;
+            let picks = c.count(10)?;
+            c.take(10 * picks)?;
+            let n = c.count(9)?;
+            let mut sets = Vec::with_capacity(n);
+            for _ in 0..n {
+                let set = design.reference(&mut c)?.id().filter(|s| design.group(*s) == CHAMFER_SET)?;
+                sets.push(chamfer_set(design, set, &holder, &item)?);
+            }
+            (chain, sets)
+        }
+        _ => return None,
+    };
+    let n = c.count(9)?;
+    let holders: Option<Vec<Option<u64>>> = (0..n).map(|_| holder(&mut c)).collect();
+    let holders = holders?;
+    if c.s16()?.chars().count() != 36 {
+        return None;
+    }
+    if version == 0 {
+        match holders[..] {
+            [Some(h)] => sets[0].edges = Some(h),
+            _ => return None,
+        }
+    }
+    (!sets.is_empty()).then_some((chain, sets))
+}
+
+/// The set `id` of a chamfer of class version 2 or 3.
+fn chamfer_set(
+    design: &Design,
+    id: u64,
+    holder: &dyn Fn(&mut Cursor) -> Option<Option<u64>>,
+    item: &dyn Fn(&mut Cursor) -> Option<Option<u64>>,
+) -> Option<ChamferSet> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    let lead = match design.class_version(id) {
+        0 => None,
+        2 => Some(c.u8()?),
+        _ => return None,
+    };
+    let (first, angle, distance, second) = (item(&mut c)?, item(&mut c)?, item(&mut c)?, item(&mut c)?);
+    let kind = c.u32()?;
+    let (edges, faces, third) = (holder(&mut c)?, holder(&mut c)?, holder(&mut c)?);
+    c.u32()?;
+    Some(ChamferSet {
+        kind,
+        distance,
+        more: first.is_some() || angle.is_some() || second.is_some(),
+        lead,
+        edges,
+        others: faces.is_some() || third.is_some(),
+    })
+}
+
 /// The history of the design whose streams are `meta_stream` and `bulk`, or why it is not
 /// written.
 pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
@@ -1112,11 +1234,11 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
     let list = feature_list(&design)?;
-    // every feature a sketch, an extrude or a fillet
+    // every feature a sketch, an extrude, a fillet or a chamfer
     let mut others: Vec<String> = Vec::new();
     for &f in &list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -1244,6 +1366,48 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
             }
             continue;
         }
+        if design.group(f) == CHAMFER {
+            let me = |what: &str| format!("the chamfer {} (object {f}) {what}", named(d, "Chamfer", place));
+            let Some((chain, sets)) = chamfer_sets(&design, f) else {
+                return Err(refusal("chamfer-header", "", me("has a header or a set that is not read")));
+            };
+            for set in sets {
+                let kind = match set.kind {
+                    1 if !set.more => None,
+                    2 => Some("two distances"),
+                    3 => Some("distance and angle"),
+                    _ => Some("other parameters"),
+                };
+                if let Some(what) = kind {
+                    return Err(refusal("chamfer-kind", what, me(&format!("is not of one distance ({what})"))));
+                }
+                let Some(distance) = set.distance.and_then(|item| by_item.get(&item).copied()) else {
+                    return Err(refusal("chamfer-set", "", me("has a distance whose parameter is not read")));
+                };
+                if distance.role != "Distance" && distance.role != "leftDistance" {
+                    return Err(refusal("chamfer-set", "", me(&format!("has the parameter {} where its distance stands", distance.role))));
+                }
+                if distance.value * MM <= 1e-7 {
+                    return Err(refusal("chamfer-kind", "no distance", me("has no distance")));
+                }
+                let holder = match (set.edges, set.others) {
+                    (Some(holder), false) => holder,
+                    (None, _) => return Err(refusal("chamfer-selection", "no edges", me("names no edges where the layout has them (a selection of another kind)"))),
+                    (Some(_), true) => return Err(refusal("chamfer-selection", "several selections", me("has a set with several selections"))),
+                };
+                if chain != 1 || set.lead.is_some_and(|l| l != 1) {
+                    let what = if chain != 1 { "chamfer" } else { "set" };
+                    return Err(refusal("chamfer-chain", what, me(&format!("has a 0 where a 1 stands in nearly every {what}, which no file proves to mean a tangent chain switched off"))));
+                }
+                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal("chamfer-edge", what, me(&why)))?;
+                if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
+                    wanted.push(distance);
+                }
+                distances.push((out.features.len(), distance));
+                out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new() });
+            }
+            continue;
+        }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
         let Some((a, b, kind, direction)) = extrude_header(&design, f) else {
             return Err(refusal("extrude-header", "", me("has a header that is not read (an extent to an object, a start from an object, or another layout)")));
@@ -1349,6 +1513,7 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
         match &mut out.features[k] {
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
+            Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Sketch { .. } => {}
         }
     }
@@ -1464,6 +1629,77 @@ mod tests {
         h.distinct(&mut ["d6".to_string()].into());
         assert_eq!(h.written(7, 2), vec![json!({ "type": "fillet", "id": 7, "name": "Fillet1", "component": 2,
             "edges": [[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], "radius": "d6_2" })]);
+    }
+
+    #[test]
+    fn a_chamfer_is_written_with_a_point_on_each_edge_and_its_distance() {
+        let h = History {
+            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into() }],
+            ..History::default()
+        };
+        assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
+            "edges": [[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], "distance": "d4" })]);
+    }
+
+    /// A chamfer of class version 2 with the byte B and one set, and that set: the lead
+    /// byte, the four slots of its parameters, the kind, the three slots of its holders.
+    fn chamfer_streams(b: u8, lead: u8, kind: u32, slots: [Option<u64>; 4], holders: [Option<u64>; 3]) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let slot = |id: Option<u64>| id.map_or(vec![0], |id| plain(id, version));
+        let mut chamfer = vec![0, 0];
+        chamfer.extend(1u32.to_le_bytes());
+        chamfer.push(b);
+        chamfer.extend(2u32.to_le_bytes());
+        for pick in [1u64, 2] {
+            chamfer.extend(pick.to_le_bytes());
+            chamfer.extend(1u16.to_le_bytes());
+        }
+        chamfer.extend(1u32.to_le_bytes());
+        chamfer.extend(plain(11, version));
+        chamfer.extend(1u32.to_le_bytes());
+        chamfer.extend(plain(12, version));
+        chamfer.extend(s16("00000000-0000-0000-0000-000000000000"));
+        let mut set = vec![0, 0, lead];
+        slots.iter().for_each(|s| set.extend(slot(*s)));
+        set.extend(kind.to_le_bytes());
+        holders.iter().for_each(|h| set.extend(slot(*h)));
+        set.extend(1u32.to_le_bytes());
+        set.extend([1, 0, 0]);
+        streams(
+            version,
+            &[
+                ("F757D611-0000-0000-0000-000000000000", 10, "", chamfer),
+                ("0D383DB2-0000-0000-0000-000000000000", 11, "", set),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 20, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 21, "", vec![0, 0]),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_chamfer_gives_its_sets_with_kind_distance_and_edges() {
+        let read = |b, lead, kind, slots, holders| {
+            let (meta, bulk) = chamfer_streams(b, lead, kind, slots, holders);
+            let meta = structure::meta(&meta).unwrap();
+            chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10)
+        };
+        let set = |kind, more, lead, edges, others| ChamferSet { kind, distance: Some(20), more, lead: Some(lead), edges, others };
+        // equal distance on edges
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((1, vec![set(1, false, 1, Some(12), false)])));
+        // the two bytes whose 0 is not understood come out as they are
+        assert_eq!(read(0, 0, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((0, vec![set(1, false, 0, Some(12), false)])));
+        // two distances; distance and angle
+        assert_eq!(read(1, 1, 2, [None, None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![set(2, true, 1, Some(12), false)])));
+        assert_eq!(read(1, 1, 3, [None, Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![set(3, true, 1, Some(12), false)])));
+        // picks that are no edges: alone, and beside edges
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [None, Some(13), None]), Some((1, vec![set(1, false, 1, None, true)])));
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), Some(13), None]), Some((1, vec![set(1, false, 1, Some(12), true)])));
+        // a slot that names something that is no holder: not read
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(20), None, None]), None);
     }
 
     #[test]

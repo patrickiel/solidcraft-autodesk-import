@@ -124,3 +124,21 @@ Settles what the byte F of a fillet's edge set says, and the tangency weight
 3. The same fillet with "Tangent Chain" not ticked. Export as `fillet-chain-off.f3d`.
 4. From `fillet-chain-on.f3d`: set the fillet's tangency weight to 2. Export as
    `fillet-weight-2.f3d`.
+
+### 10. Chamfers: the tangent chain, two distances, distance and angle
+
+Settles what the bytes B and L of a chamfer say and which face of an edge takes which
+distance (`docs/fusion/FORMAT.md` "Chamfer").
+
+1. The body of sample 9 (rectangle 40 × 20 mm with two corners rounded 5 mm, extruded
+   10 mm). Chamfer 1 mm, "Equal distance", on one straight top edge that runs into a
+   rounded corner, "Tangent Chain" ticked. Export as `chamfer-chain-on.f3d`.
+2. The same chamfer with "Tangent Chain" not ticked. Export as `chamfer-chain-off.f3d`.
+3. A box 40 × 20 × 10 mm. Chamfer "Two distances", 1 mm and 3 mm, on one long top edge.
+   Export as `chamfer-two.f3d` and say on which face (top or side) the 3 mm lie.
+4. From `chamfer-two.f3d`: flip the chamfer (the arrow in its dialog). Export as
+   `chamfer-two-flipped.f3d`.
+5. The box again: chamfer "Distance and angle", 2 mm and 30°, on one long top edge. Export
+   as `chamfer-angle.f3d` and say on which face the 2 mm lie; then flipped as
+   `chamfer-angle-flipped.f3d`.
+6. Give the volume Fusion shows for each.
