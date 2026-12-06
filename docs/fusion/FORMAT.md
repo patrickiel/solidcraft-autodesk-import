@@ -582,8 +582,86 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   (154618822666 = u32 10 and u32 36 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` with 48
   features): not a plain position. No design known to be rolled back is in the corpus;
   one made on purpose (a feature suppressed, the marker moved) would settle both.
-- **Base feature** `D7015B81` (7352): not read. It is what a body that no feature
-  computes hangs on (imports, direct edits); a design with one cannot be all history.
+- **Base feature** `D7015B81`: what a body that no feature computes hangs on (imports,
+  direct edits). "Base features" below.
+
+#### Base features
+
+7364 objects `D7015B81` in 2346 designs (class version 4: 6978, version 3: 375). Read:
+which bodies one owns. Not read: the rest of the object.
+
+- **The object** (design 46 of `out/fusion-extracted/9edd175c9209f8c6817a`, object 217,
+  504 bytes, class version 4; `cover-empty v2.f3d`, object 190, 348 bytes): header; `01`;
+  u32 2 and two references, **the two body objects of its body** (their order differs from
+  file to file); u32 1, `00`; `01 00 00 00` and two s16 GUID texts (the second is a GUID
+  text of the second body's object) or zeros in their place; **a list (u32 n, references)
+  of body objects**; a reference to an object `493A89BA` (not decoded); **a list (u32 n,
+  references) of body records `D26351F0`**; an s16 GUID; a second reference to the
+  `493A89BA`; the name ("Base Feature") and the common end of a feature.
+- **A base feature holds each of its bodies twice**, as two body objects `D3937028` that
+  refer to each other and are told apart by a tag text in the body object (after a head of
+  0x14 bytes: `01`, u32 1, s8 the tag, s8 `PassiveRefMetaType`, the reference to the other
+  body; a body of no base feature has the tag `null`):
+  - the **timeline's body**, tag `BASEFEAT_DM_BODY_REF` (the tag names what the body
+    refers to): listed by the component's `.smbh`. It is the body the later features go on
+    with; the base feature's body record (s8 GUID, a reference to the body, a reference
+    to the feature) names it.
+  - the **base feature's own body**, tag `BASEFEAT_PM_BODY_REF`: listed by the
+    component's `.smb`, and by the base feature's list of body objects.
+  Counts over the corpus (bodies by tag and the blob that lists them):
+  `BASEFEAT_PM_BODY_REF` in a `.smb` 33084; `BASEFEAT_DM_BODY_REF` in a `.smbh` 31928, in
+  a `.smb` 5370, in no list 28; `null` in a `.smb` 23760, in a `.smbh` 15123;
+  `FORMFEAT_DM_SUBD_REF` 57 (a form feature's body: not looked at). Base features by what
+  they hold: one body (one `.smbh` body, one `.smb` body, one record) 5960; several 850;
+  two 299; none (an empty base feature: it may hold sketches or surfaces only) 244.
+- **Designs by their timeline** (designs of one component with one non-empty feature
+  list that holds a base feature: 561; 440 more have several components): (a) **base
+  features only: 352**; (b) base features and then only sketches, extrudes, fillets and
+  chamfers: 74 (in 60 every stored body is a base feature's; in 14 the base feature is
+  empty and the later features make the body); (c) other kinds follow: 135.
+  `tools/fusion_history.py FILE --base-features` prints a design's.
+- **In all 352 designs of (a) the component's `.smbh` lists exactly the timeline's bodies
+  of its base features (the bodies its body records name), and its `.smb` exactly their
+  own bodies.** So there the stored solids are the base features' bodies, and the design
+  has nothing else to import as history.
+- **The `.smb` keeps a base feature's body as the base feature made it; the `.smbh` has
+  it as the later features left it.** With only sketches after the base feature the two
+  are the same solid (8 of 8 measured: designs 17, 27, 32, 36, 42, 43, 45, 50 of
+  `out/fusion-extracted/f1383585176be2460211`); with features that change the body they
+  differ by what those features do: `cover-empty v2.f3d` (base, extrude, fillet): `.smb`
+  box z 0 to 5.0 mm with 97 faces, `.smbh` z 0 to 5.4 with 121; `0.500 Hex Screw (8-32,
+  Steel).f3d`: 73.141 against 244.197 mm³; design 23 of
+  `out/fusion-extracted/641992bb91ff0366c027`: z 0 to 360 against 0 to 415; design 49 of
+  `out/fusion-extracted/cf946d50375d1a5db81a` (base, fillet): 2309.071 against 2301.730 mm³.
+- **Open: which `body` record of the `.smb` is a base feature's own body, when later
+  features follow.** The `.smb` of a component with later features holds more `body`
+  records than its list has keys: tool bodies of the later features (the piece an extrude
+  joins: z 5.0 to 5.4 in `cover-empty v2.f3d`; cylinders of three faces) and bodies that
+  are not closed (sketch profiles). The rule of "Bodies" (the keys count the blob's last
+  bodies) does not hold there: the base feature's body is record 0 of 2 (design 8 of
+  `out/fusion-extracted/f1383585176be2460211`), 1 of 3 (`cover-empty v2.f3d`; design 23 of
+  `641992bb91ff0366c027`), 3 of 4 (the hex screw), 4 of 5 (design 46 of
+  `out/fusion-extracted/a26a26d5165a618d0db8`). Leads:
+  - **The third number of the blob's header counts the records at the top** (the header
+    record and the bodies that nothing in the blob refers to: 4 in `cover-empty v2.f3d`
+    with `body` records at 1, 3 and 21; 11 in design 8 above with bodies at 10 and 62; 6
+    in design 46 above with bodies at 1 to 5). Counting the keys from the end of the
+    `body` records below that number, instead of all: of the listed `.smb` bodies of
+    components with a `.smbh` (1652 files that have such a list; the box of the body
+    object against the vertices read, itself, moved by its matrix or by the inverse) 22520
+    lie in their box against 18392, 1029 lie apart against 2186, 3511 are no closed solid
+    against 6482; the two picks differ for 4500 bodies; of components without a `.smbh` 3
+    bodies change (16221 in the box, none apart). Better, not the rule: 822 such blobs have
+    more bodies at the top than keys (design 46 above: five, identifiers 0, 1, 2, 3 and -1,
+    one key, the last is the body), and the box is no check of a body's place ("Bodies").
+  - The blob holds no GUID text that a design object has (0 in both blobs of
+    `cover-empty v2.f3d`). Its records carry `ATTRIB_CUSTOM` attributes named
+    `generic_tag_attrib_def` (248 in that `.smb`) and `sketch_attrib_def` (48): which
+    bodies carry which was not looked at; a tag attribute on the body is the next thing
+    to read.
+  - The `.smbh` may hold the same state among its earlier states (not looked at): "the
+    first f64 of a `.smbh`" and its history are open in section 2.
+  A file made on purpose settles it: `docs/TEST-FILES-WANTED.md`.
 
 #### Parameters
 
@@ -1183,7 +1261,11 @@ The chain is body object, blob object, container, component:
   one body more is the first and is not closed (`a3.f3d` of `davinciucberkeley-collab__DBF-VTOL`:
   13 bodies, 12 keys; design 95 of `out/fusion-extracted/fc149a5a7d76ad524c1d`: 2 and 1).
   Blobs with more than one body beyond the keys, or with fewer bodies than keys, were not
-  looked at one by one.
+  looked at one by one. **In the `.smb` of a component that has a `.smbh` and features
+  after a base feature the rule does not hold** ("Base features": the bodies beyond the
+  keys are tool bodies and sketch profiles in any order; the header's third number is a
+  lead). Nothing is imported from such a `.smb`: a component with a `.smbh` has its bodies
+  there.
 - A **body object** refers to the container of the blob object that lists it (109330 of
   109343) and to one box object. Of 109683 body objects 109343 are listed by exactly one blob
   object, none by two, 340 by none (23 designs). A body object also refers to another body
@@ -1351,7 +1433,7 @@ header and profile, the fillet and the chamfer; which face of an edge takes a ch
 distance when it has two or an angle; an extrude's extents other than one distance and the symmetric one, its
 `a` = 3, a profile of faces or of lines that overlap in part; sketch points of class
 version 10, splines, ellipses, constraints, dimensions, construction geometry;
-suppression and the marker; base features; joints. The other segments
+suppression and the marker; of a base feature all but its bodies; joints. The other segments
 (`FusionACTSegmentType1`, `FusionBrowserSegmentType1`, `ACT1`) have the same two streams and
 were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
 

@@ -5,7 +5,7 @@ extrude's header, each extrude's profile (outlines and regions as loops of curve
 fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it), and each
 chamfer's header and sets (kind, parameters, edges and the picks that are no edges).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--base-features]
 
 Without a choice it prints all seven. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
@@ -482,6 +482,49 @@ def chamfers(D, feats, roles, V):
                 holder_edges(D, h, V)
 
 
+BASE_FEATURE, BODY_RECORD, BODY, COMPONENT = 'D7015B81', 'D26351F0', 'D3937028', 'C3423E04'
+BLOBS = ('74CA4562', '40DCC3F4')            # the blob objects of a .smbh, of a .smb
+BUILT = (SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER)
+
+
+def body_tag(d):
+    """The tag text of a body object: null, BASEFEAT_DM_BODY_REF (the timeline's body of
+    a base feature), BASEFEAT_PM_BODY_REF (the base feature's own)."""
+    m = re.search(rb'[A-Z]+_[A-Z]+_[A-Z]+_REF|null', d[19:120])
+    return m.group().decode() if m else '?'
+
+
+def base_features(D, feats):
+    """Prints each base feature's bodies and the design's case: (a) base features only,
+    (b) then only kinds that are built, (c) other kinds follow."""
+    where = {}
+    for g in BLOBS:
+        for i in D.of(g):
+            try:
+                b = D.blob(i)
+            except Exception:
+                continue
+            for key, body in b['bodies']:
+                where[body] = (b['file'].rsplit('.', 1)[-1], key)
+    listed = lambda kind: {b for b, w in where.items() if w[0] == kind}
+    kinds = [D.cls.get(f, '?')[:8] for f in feats]
+    base = [f for f, g in zip(feats, kinds) if g == BASE_FEATURE]
+    timeline, own = set(), set()
+    for f in base:
+        records = [r for r in D.refs(f) if D.cls.get(r, '').startswith(BODY_RECORD)]
+        named = [b for r in records for b in D.refs(r) if D.cls.get(b, '').startswith(BODY)]
+        bodies = [b for b in dict.fromkeys(D.refs(f)) if D.cls.get(b, '').startswith(BODY)]
+        timeline.update(named)
+        own.update(b for b in bodies if body_tag(D.obj[b]) == 'BASEFEAT_PM_BODY_REF')
+        print('  base feature %d: %d body records' % (f, len(records)))
+        for b in bodies:
+            print('    body %-8d %-22s %s%s' % (b, body_tag(D.obj[b]), '%s key %d' % where[b] if b in where else 'in no list', '  (its body record)' if b in named else ''))
+    case = 'none' if not base else 'a: base features only' if len(base) == len(feats) else \
+        'b: then only sketches, extrudes, fillets, chamfers' if all(g in BUILT + (BASE_FEATURE,) for g in kinds) else 'c: other kinds follow'
+    print('  case %s; components %d; the .smbh lists the base features\' timeline bodies: %s; the .smb lists their own bodies: %s' % (
+        case, len(D.of(COMPONENT)), listed('smbh') == timeline, listed('smb') == own))
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets', 'chamfers'}
@@ -500,6 +543,9 @@ def main():
         for n, f in enumerate(feats):
             g = D.cls.get(f, '?')[:8]
             print('  %3d  %-9s v%-2s object %-8d %s' % (n, g, V.get(g), f, feature_name(D.obj[f])))
+    if 'base-features' in want:
+        print('\nbase features')
+        base_features(D, feats)
     roles = {}
     rows = list(parameters(D))
     for i, r in rows:
