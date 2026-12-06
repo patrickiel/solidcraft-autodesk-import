@@ -344,9 +344,27 @@ as an Inventor assembly keeps a part's history only when the part alone would ke
 of a `.f3d`, each member of a `.f3z`; anything else is a `Refusal` with a code, and the
 component stays its solids):
 
-- The design's own structure is one component (`several-components`: which component of
-  a design a feature belongs to is not read). The design may be a member of an archive that
-  other designs place any number of times.
+- **Each component has the features that stand in its item list**, in the feature list's
+  order (FORMAT.md "Which component a feature belongs to"), and is read and refused
+  alone: `history::read` gives a history or a refusal for each component that has a
+  feature. A feature other than a timeline group that names no item list refuses the
+  design (`feature-component`); a design whose structure is not read takes its one
+  component's history or none (`several-components`). A component with no feature of its
+  own is `no-features`: its bodies came from another component's feature or the design
+  has no feature list. A sketch of another component under an extrude is `profile-sketch`.
+- **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
+  geometry"): the making or placing of a component (nothing is lost: the occurrence is
+  in the design where the file places it), position snapshots (loss `position-snapshots`),
+  timeline groups (`timeline-groups`: their members are read in the list's order as if
+  not grouped) and work planes, axes and points (`work-geometry`; a sketch made on a work
+  plane stands on the plane of its own placement). They are counted with the component
+  they stand in, a group with that of the first feature behind it, and the report's
+  `left_out` names them by kind. That they change no solid is the self-check's to
+  confirm, component by component: a history that needed one does not give the stored
+  solids.
+- The user parameters a component's history is given are those its features' parameters
+  name, directly or through others; the ones no history names go to the first component
+  that holds a history. `parameters-of-sketches` counts the component's own.
 
 - **A timeline of base features only is no history to import** (`base-features-only`;
   FORMAT.md "Base features"). Fusion keeps the bodies of a base feature without history
@@ -356,8 +374,8 @@ component stays its solids):
   it is counted apart (`components_base`), it does not make a design `partly`, and the
   report says "Bodies without history" (`base-features`, info) instead of "Exact solids,
   no feature history" (dropped). The import features are not renamed after the base
-  features. Said only when the design has one component and the body objects its `.smbh`
-  (else its `.smb`) lists are exactly those the base features' body records name
+  features. Said of a component only when the body objects its `.smbh` (else its `.smb`)
+  lists are exactly those the body records of its own base features name
   (`history::base_bodies`); otherwise `feature-kind` with `BaseFeature`.
 - **Base features followed by other features stay `feature-kind`** (`BaseFeature`
   named). The body a base feature gives the next feature is in the component's `.smb`,
@@ -475,7 +493,8 @@ has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
 solids, the sums of features, sketches, extrudes, fillets, chamfers and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
-reason and counts; `base` for one of base features only), `components_history`,
+reason and counts, and `left_out`: the entries without geometry that were not built, by
+kind; `base` for one of base features only), `components_history`,
 `components_base`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:
 nothing of them is written). The plugin's report names the components that keep their

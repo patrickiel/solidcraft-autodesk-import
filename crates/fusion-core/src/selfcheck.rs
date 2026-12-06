@@ -684,6 +684,7 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
+    out.about["left_out"] = h.neutral.iter().map(|(kind, n)| json!({ "kind": kind, "count": n })).collect();
     out.about["stored"] = json!(want.len());
     let document = alone_document(&name, &h);
     let values = h.values.clone();
@@ -1522,6 +1523,7 @@ mod tests {
                 Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 1.0]], distance: "d2".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None },
             ],
             losses: vec![crate::structure::Loss { code: "sketch-fixed", count: 1, message: "fixed".into() }],
+            ..History::default()
         }
     }
 

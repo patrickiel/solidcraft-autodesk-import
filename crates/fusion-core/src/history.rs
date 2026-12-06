@@ -35,6 +35,21 @@ const CHAMFER: &str = "F757D611";
 const BASE_FEATURE: &str = "D7015B81";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
+const ITEM_LIST: &str = "3A6D1E62";
+const OWNER: &str = "C3423E04";
+const COMPONENT: &str = "E03784ED";
+const GROUP: &str = "A917FE80";
+/// Timeline entries that leave the solids of the component they stand in as they are
+/// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
+/// what is not carried over of it; empty: nothing).
+const NEUTRAL: [(&str, &str); 6] = [
+    ("54F9ACE8", ""),
+    ("8EE00B00", "position-snapshots"),
+    (GROUP, "timeline-groups"),
+    ("D869265F", "work-geometry"),
+    ("803DEC43", "work-geometry"),
+    ("5F40832C", "work-geometry"),
+];
 /// The refusal of a timeline of base features only: its bodies have no history in the
 /// file, so the stored solids are all there is to import.
 pub const BASE_ONLY: &str = "base-features-only";
@@ -193,6 +208,11 @@ pub struct History {
     pub values: Vec<(String, f64)>,
     /// What the history does not carry over (it gives the same solids all the same).
     pub losses: Vec<Loss>,
+    /// The user parameters among `params`, by the names the file gives them.
+    pub users: Vec<String>,
+    /// The timeline entries of the component that make no geometry and are left out, by
+    /// kind: (the kind's name, how many).
+    pub neutral: Vec<(&'static str, usize)>,
 }
 
 impl History {
@@ -1318,19 +1338,196 @@ fn chamfer_set(
     })
 }
 
-/// The history of the design whose streams are `meta_stream` and `bulk`, or why it is not
-/// written.
-pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
+/// The component each of `objects` (features, parameter items) stands in, by the item list
+/// its last reference names (FORMAT.md "Which component a feature belongs to"); none for a
+/// timeline group, which holds no such reference.
+fn components_of(design: &Design, objects: &[u64]) -> Vec<Option<u64>> {
+    let mut of_list: HashMap<u64, u64> = HashMap::new();
+    for owner in design.of(OWNER) {
+        let component = design.owner(owner).filter(|c| design.group(*c) == COMPONENT);
+        if let (Some(component), Some(&items)) = (component, design.refs_of(owner, ITEM_LIST).last()) {
+            of_list.insert(items, component);
+        }
+    }
+    objects.iter().map(|&f| design.owner(f).and_then(|l| of_list.get(&l).copied())).collect()
+}
+
+/// The features of each component, in the timeline's order: (component, its features, the
+/// entries of [`NEUTRAL`] that stand with them, counted by their place in that table).
+type Split = Vec<(u64, Vec<u64>, [usize; NEUTRAL.len()])>;
+
+fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
+    let components = components_of(design, list);
+    let mut out: Split = Vec::new();
+    for (k, &f) in list.iter().enumerate() {
+        let group = design.group(f);
+        // a group counts for the component of the first entry behind it that has one
+        let component = match group == GROUP {
+            true => components[k..].iter().flatten().next().copied(),
+            false => components[k],
+        };
+        let Some(component) = component else {
+            if group == GROUP {
+                continue;
+            }
+            let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
+            return Err(refusal("feature-component", kind, format!("the component of the feature {f} ({kind}) is not read")));
+        };
+        let at = match out.iter().position(|x| x.0 == component) {
+            Some(at) => at,
+            None => {
+                out.push((component, Vec::new(), [0; NEUTRAL.len()]));
+                out.len() - 1
+            }
+        };
+        match NEUTRAL.iter().position(|n| n.0 == group) {
+            Some(n) => out[at].2[n] += 1,
+            None => out[at].1.push(f),
+        }
+    }
+    Ok(out)
+}
+
+/// What the components of a design share.
+struct Shared {
+    all: Vec<Parameter>,
+    /// Parameter objects of a layout that is not read.
+    unread_parameters: usize,
+    /// The component of each parameter item.
+    item_components: HashMap<u64, u64>,
+    /// The sketch of each sketch feature; none: not found.
+    sketch_of: HashMap<u64, Option<u64>>,
+    /// How many sketch features name a sketch.
+    times: HashMap<u64, usize>,
+    curves: HashMap<u64, Vec<Curve>>,
+    unread_curves: HashMap<u64, String>,
+    degenerate: HashMap<u64, usize>,
+    /// The first curve of a kind that is not read, by its sketch.
+    not_read: HashMap<u64, Refusal>,
+    /// A curve that names no sketch: it may be any component's.
+    orphan: Option<Refusal>,
+}
+
+/// The names in the expression `text`.
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| w.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_'))
+        .collect()
+}
+
+/// The history of each component of the design whose streams are `meta_stream` and `bulk`
+/// that has an entry in the timeline, or why it is not written; the components in the
+/// order of their first entry. An error: nothing of the design's history is read.
+pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
     let list = feature_list(&design)?;
+    let parts = split(&design, &list)?;
+    // the parameters, each with the component of its item; a user parameter has none
+    let mut all: Vec<Parameter> = Vec::new();
+    let mut unread_parameters = 0;
+    for id in design.of(PARAMETER) {
+        match parameter(&design, id) {
+            Some(p) => all.push(p),
+            None => unread_parameters += 1,
+        }
+    }
+    let items: Vec<u64> = all.iter().filter_map(|p| p.item).collect();
+    let item_components: HashMap<u64, u64> = items.iter().copied().zip(components_of(&design, &items)).filter_map(|(i, c)| Some((i, c?))).collect();
+    // the sketch of each sketch feature, and the curves of those sketches
+    let mut sketch_of: HashMap<u64, Option<u64>> = HashMap::new();
+    let mut times: HashMap<u64, usize> = HashMap::new();
+    for &f in parts.iter().flat_map(|p| &p.1).filter(|f| design.group(**f) == SKETCH_FEATURE) {
+        let sketch = match design.refs_of(f, SKETCH)[..] {
+            [sketch] => Some(sketch),
+            _ => None,
+        };
+        sketch_of.insert(f, sketch);
+        if let Some(sketch) = sketch {
+            *times.entry(sketch).or_default() += 1;
+        }
+    }
+    let mut shared = Shared {
+        all,
+        unread_parameters,
+        item_components,
+        sketch_of,
+        times,
+        curves: HashMap::new(),
+        unread_curves: HashMap::new(),
+        degenerate: HashMap::new(),
+        not_read: HashMap::new(),
+        orphan: None,
+    };
+    for group in [LINE, CIRCLE] {
+        for id in design.of(group) {
+            let Some(sketch) = design.owner(id).filter(|s| design.group(*s) == SKETCH) else {
+                shared.orphan.get_or_insert(refusal("sketch-curve", "curve without its sketch", format!("the sketch of the curve {id} is not found")));
+                continue;
+            };
+            if !shared.times.contains_key(&sketch) {
+                continue;
+            }
+            match curve(&design, id) {
+                Ok(Some(c)) => shared.curves.entry(sketch).or_default().push(c),
+                Ok(None) => *shared.degenerate.entry(sketch).or_default() += 1,
+                Err(why) => {
+                    shared.unread_curves.entry(sketch).or_insert(why);
+                }
+            }
+        }
+    }
+    for (group, what) in CURVES_NOT_READ {
+        for id in design.of(group) {
+            let unread = || refusal("sketch-curve", what.split(" of ").next().unwrap_or(what), format!("a sketch holds a {what} (object {id}), which is not read"));
+            match design.owner(id) {
+                Some(sketch) if design.group(sketch) == SKETCH => {
+                    if shared.times.contains_key(&sketch) {
+                        shared.not_read.entry(sketch).or_insert_with(unread);
+                    }
+                }
+                _ => {
+                    shared.orphan.get_or_insert_with(unread);
+                }
+            }
+        }
+    }
+    let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
+    for (component, features, neutral) in &parts {
+        out.push((*component, component_history(&design, &shared, *component, features, neutral, None)));
+    }
+    // what belongs to no component goes with the first history: the user parameters that
+    // no feature's parameter names, the parameters that are not read
+    let users = shared.all.iter().filter(|p| p.item.is_none());
+    let given: BTreeSet<&str> = out.iter().filter_map(|x| x.1.as_ref().ok()).flat_map(|h| h.users.iter().map(String::as_str)).collect();
+    let rest: BTreeSet<&str> = users.map(|p| p.name.as_str()).filter(|n| !given.contains(n)).collect();
+    if !rest.is_empty() || shared.unread_parameters > 0 {
+        if let Some(first) = out.iter().position(|x| x.1.is_ok()) {
+            let (component, features, neutral) = &parts[first];
+            let again = component_history(&design, &shared, *component, features, neutral, Some(&rest));
+            if again.is_ok() {
+                out[first].1 = again;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The history of the component `component`, whose features in the timeline's order are
+/// `list` (the entries of [`NEUTRAL`] taken out: `neutral` counts them), or why it is not
+/// written. `rest`: the user parameters it holds although none of its parameters names
+/// them, and it says what of the design's parameters is not read.
+fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>) -> Result<History, Refusal> {
+    if list.is_empty() {
+        return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
+    }
     if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
         return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
     }
     // every feature a sketch, an extrude, a fillet or a chamfer
     let mut others: Vec<String> = Vec::new();
-    for &f in &list {
+    for &f in list {
         let group = design.group(f);
         if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
@@ -1345,64 +1542,32 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
         let what = others.join(", ");
         return Err(refusal("feature-kind", &what, format!("the timeline holds features that are not read yet: {what}")));
     }
-    // the parameters, by their item
-    let mut all: Vec<Parameter> = Vec::new();
-    let mut unread_parameters = 0;
-    for id in design.of(PARAMETER) {
-        match parameter(&design, id) {
-            Some(p) => all.push(p),
-            None => unread_parameters += 1,
-        }
-    }
+    let all = &shared.all;
     let by_item: HashMap<u64, &Parameter> = all.iter().filter_map(|p| Some((p.item?, p))).collect();
-    // the curves of each sketch object
-    let mut curves: HashMap<u64, Vec<Curve>> = HashMap::new();
-    let mut unread_curves: HashMap<u64, String> = HashMap::new();
-    let mut degenerate = 0;
-    let mut sketch_of: HashMap<u64, u64> = HashMap::new();
+    // its sketches and their curves
+    let mut used: BTreeSet<u64> = BTreeSet::new();
     for &f in list.iter().filter(|f| design.group(**f) == SKETCH_FEATURE) {
-        match design.refs_of(f, SKETCH)[..] {
-            [sketch] => sketch_of.insert(f, sketch),
-            _ => return Err(refusal("sketch-not-found", "", format!("the sketch of the sketch feature {f} is not found"))),
+        match shared.sketch_of.get(&f).copied().flatten() {
+            Some(sketch) if shared.times.get(&sketch) == Some(&1) => used.insert(sketch),
+            Some(_) => return Err(refusal("sketch-not-found", "", "two sketch features name one sketch".into())),
+            None => return Err(refusal("sketch-not-found", "", format!("the sketch of the sketch feature {f} is not found"))),
         };
     }
-    let used: BTreeSet<u64> = sketch_of.values().copied().collect();
-    if used.len() != sketch_of.len() {
-        return Err(refusal("sketch-not-found", "", "two sketch features name one sketch".into()));
+    if let Some(r) = &shared.orphan {
+        return Err(r.clone());
     }
-    for group in [LINE, CIRCLE] {
-        for id in design.of(group) {
-            let Some(sketch) = design.owner(id).filter(|s| design.group(*s) == SKETCH) else {
-                return Err(refusal("sketch-curve", "curve without its sketch", format!("the sketch of the curve {id} is not found")));
-            };
-            if !used.contains(&sketch) {
-                continue;
-            }
-            match curve(&design, id) {
-                Ok(Some(c)) => curves.entry(sketch).or_default().push(c),
-                Ok(None) => degenerate += 1,
-                Err(why) => {
-                    unread_curves.entry(sketch).or_insert(why);
-                }
-            }
-        }
+    if let Some(r) = used.iter().find_map(|s| shared.not_read.get(s)) {
+        return Err(r.clone());
     }
-    for (group, what) in CURVES_NOT_READ {
-        for id in design.of(group) {
-            match design.owner(id) {
-                Some(sketch) if design.group(sketch) == SKETCH && !used.contains(&sketch) => {}
-                _ => return Err(refusal("sketch-curve", what.split(" of ").next().unwrap_or(what), format!("a sketch holds a {what} (object {id}), which is not read"))),
-            }
-        }
-    }
-    if let Some((_, why)) = unread_curves.iter().min_by_key(|(sketch, _)| **sketch) {
+    if let Some(why) = used.iter().find_map(|s| shared.unread_curves.get(s)) {
         let what = if why.contains("plane") { "curve off the sketch's plane" } else { "curve not read" };
         return Err(refusal(if why.contains("plane") { "sketch-3d" } else { "sketch-curve" }, what, why.clone()));
     }
+    let degenerate: usize = used.iter().filter_map(|s| shared.degenerate.get(s)).sum();
     // feature by feature
     let mut out = History::default();
     let mut sketches: HashMap<u64, Sketch> = HashMap::new();
-    let mut wanted: Vec<&Parameter> = all.iter().filter(|p| p.item.is_none()).collect();
+    let mut wanted: Vec<&Parameter> = Vec::new();
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -1418,8 +1583,8 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     for (place, &f) in list.iter().enumerate() {
         let d = design.bytes(f);
         if design.group(f) == SKETCH_FEATURE {
-            let object = sketch_of[&f];
-            let mut own = curves.remove(&object).unwrap_or_default();
+            let Some(object) = shared.sketch_of.get(&f).copied().flatten() else { continue };
+            let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
             own.sort_by_key(|c| c.object);
             let m = placement(&design, f);
             let plane = m.map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
@@ -1429,7 +1594,7 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
                 plane: plane.map(|p| p.map(|v| v.map(num))),
                 sketch: tables(&own),
             });
-            sketches.insert(object, Sketch { place, normal, curves: own });
+            sketches.insert(object, Sketch { place: out.features.len() - 1, normal, curves: own });
             continue;
         }
         if design.group(f) == FILLET {
@@ -1624,6 +1789,22 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
     if !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
+    // in front the user parameters its parameters name, and those these name
+    let mut users: Vec<&Parameter> = Vec::new();
+    let mut ask: Vec<&Parameter> = wanted.clone();
+    while let Some(p) = ask.pop() {
+        for word in words(&p.expression) {
+            if let Some(user) = all.iter().find(|u| u.item.is_none() && u.name == word).filter(|u| !users.iter().any(|x| std::ptr::eq(*x, *u))) {
+                users.push(user);
+                ask.push(user);
+            }
+        }
+    }
+    let user = |p: &Parameter| p.item.is_none() && (users.iter().any(|x| std::ptr::eq(*x, p)) || rest.is_some_and(|r| r.contains(p.name.as_str())));
+    let features = wanted.len();
+    let mut wanted: Vec<&Parameter> = all.iter().filter(|p| user(p)).chain(wanted).collect();
+    wanted.dedup_by(|a, b| std::ptr::eq(*a, *b));
+    out.users = wanted[..wanted.len() - features].iter().map(|p| p.name.clone()).collect();
     let (params, values) = parameters(&wanted, &mut out.losses);
     let written: BTreeSet<&str> = values.iter().map(|v| v.0.as_str()).collect();
     out.params = params;
@@ -1648,38 +1829,52 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<History, Refusal> {
         }
     }
     let sketches = out.sketches();
-    let rest = all.len() - wanted.len();
+    let own = all.iter().filter(|p| p.item.is_some_and(|i| shared.item_components.get(&i) == Some(&component))).count();
+    let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
     let mut lose = |code: &'static str, count: usize, message: &str| {
         if count > 0 {
             out.losses.push(Loss { code, count, message: message.to_string() });
         }
     };
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its lines, circles and arcs fixed where the file has them");
-    lose("parameters-of-sketches", rest, "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
+    lose("parameters-of-sketches", own.saturating_sub(features), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
+    for (n, (group, code)) in NEUTRAL.iter().enumerate().filter(|(n, _)| neutral[*n] > 0) {
+        let kind = KINDS.iter().find(|k| k.0 == *group).map_or(*group, |k| k.1);
+        out.neutral.push((kind, neutral[n]));
+        let message = match *code {
+            "position-snapshots" => "the timeline's position snapshots are not imported: every occurrence stands where the file places it now",
+            "timeline-groups" => "the timeline's groups are not imported: their features come in the timeline's order, not grouped",
+            "work-geometry" => "the timeline's work planes, axes and points are not imported: a sketch made on one stands on its own plane, where the file has it",
+            _ => continue,
+        };
+        match out.losses.iter_mut().find(|l| l.code == *code) {
+            Some(l) => l.count += neutral[n],
+            None => out.losses.push(Loss { code, count: neutral[n], message: message.to_string() }),
+        }
+    }
     Ok(out)
 }
 
-/// The body objects the base features of the design in the archive `data` hold in the
-/// timeline, by their body records (docs/fusion/FORMAT.md "Base features"); `None` when
-/// the design is not read.
-pub fn base_bodies(data: &[u8]) -> Option<BTreeSet<u64>> {
+/// By component, the body objects its base features hold in the timeline of the design in
+/// the archive `data`, by their body records (docs/fusion/FORMAT.md "Base features");
+/// `None` when the design is not read.
+pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
     let meta = structure::meta(&meta).ok()?;
     let design = Design::new(&meta, &bulk).ok()?;
     let list = feature_list(&design).ok()?;
-    Some(
-        list.iter()
-            .filter(|&&f| design.group(f) == BASE_FEATURE)
-            .flat_map(|&f| design.refs_of(f, BODY_RECORD))
-            .flat_map(|r| design.refs_of(r, BODY))
-            .collect(),
-    )
+    let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
+    for (component, features, _) in split(&design, &list).ok()? {
+        let bases = features.iter().filter(|&&f| design.group(f) == BASE_FEATURE);
+        out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).collect());
+    }
+    Some(out)
 }
 
-/// The history of the design in the archive `data` (a `.f3d`).
-pub fn of_design(data: &[u8]) -> Result<History, Refusal> {
+/// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
+pub fn of_design(data: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     read(&meta, &bulk)
 }
@@ -1718,6 +1913,7 @@ mod tests {
             values: vec![("d1".into(), 2.5), ("d11".into(), 2.75), ("d1_2".into(), 5.0)],
             features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None }],
             losses: Vec::new(),
+            ..History::default()
         };
         let mut taken: BTreeSet<String> = ["d1".to_string(), "width".to_string()].into();
         h.distinct(&mut taken);
@@ -1736,6 +1932,45 @@ mod tests {
         let before = h.clone();
         h.distinct(&mut BTreeSet::new());
         assert_eq!(h, before);
+    }
+
+    #[test]
+    fn the_features_go_to_their_components_and_the_entries_without_geometry_are_counted() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
+        let owner = |list: u64, component: u64| [vec![0, 0], plain(list, v), plain(component, v)].concat();
+        let classes = [COMPONENT, ITEM_LIST, OWNER, "DD405BC2", "54F9ACE8", GROUP, "D869265F", "8DA771B7", "8EE00B00"].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let objects = [
+            object(0, 1, vec![0, 0]),
+            object(0, 2, vec![0, 0]),
+            object(1, 31, vec![0, 0]),
+            object(1, 32, vec![0, 0]),
+            object(2, 41, owner(31, 1)),
+            object(2, 42, owner(32, 2)),
+            object(3, 61, ends(31)),
+            object(3, 67, vec![0, 0]),
+            object(4, 62, ends(31)),
+            object(5, 63, vec![0, 0]),
+            object(5, 68, vec![0, 0]),
+            object(6, 64, ends(32)),
+            object(7, 65, ends(32)),
+            object(8, 66, ends(31)),
+        ];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // an extrude and the making of a component in the first, a group that starts with
+        // the second's work plane, its sketch, a position snapshot of the first, a group
+        // with nothing behind it
+        assert_eq!(
+            split(&design, &[61, 62, 63, 64, 65, 66, 68]).unwrap(),
+            vec![(1, vec![61], [1, 1, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0])]
+        );
+        // a feature that names no item list: no component is given the others
+        assert_eq!(split(&design, &[61, 67]).unwrap_err().code, "feature-component");
     }
 
     #[test]
@@ -1772,6 +2007,7 @@ mod tests {
             values: vec![("d6".into(), 14.0)],
             features: vec![Feature::Fillet { name: "Fillet1".into(), edges: vec![[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], radius: "d6".into() }],
             losses: Vec::new(),
+            ..History::default()
         };
         h.distinct(&mut ["d6".to_string()].into());
         assert_eq!(h.written(7, 2), vec![json!({ "type": "fillet", "id": 7, "name": "Fillet1", "component": 2,
@@ -1907,6 +2143,7 @@ mod tests {
             values: vec![("d1".into(), 2.5)],
             features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()) }],
             losses: Vec::new(),
+            ..History::default()
         };
         h.distinct(&mut ["d1".to_string()].into());
         assert!(matches!(&h.features[0], Feature::Extrude { offset: Some(offset), .. } if offset == "d1_2"));
