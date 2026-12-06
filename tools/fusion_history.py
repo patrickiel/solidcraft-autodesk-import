@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """What a Fusion design's streams say about its history, as docs/fusion/FORMAT.md "The history" reads it:
 the features in order, the parameters, each sketch's placement, points, lines and circles, each
-extrude's header, and each extrude's profile (outlines and regions as loops of curve pieces).
+extrude's header, each extrude's profile (outlines and regions as loops of curve pieces), and each
+fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets]
 
-Without a choice it prints all five. For studying the bytes only: the importer reads none of this.
+Without a choice it prints all six. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
 """
 import os
@@ -29,6 +30,11 @@ PARAMETER_LAYOUT = {5: (3, 5, 0), 6: (7, 5, 0), 7: (8, 9, 1), 8: (8, 10, 1), 9: 
 # Extrude: bytes in front of (operation, sides, c) by class version, when the header's second byte is 0;
 # four more when it is 1.
 EXTRUDE_LEAD = {5: 3, 6: 4, 7: 4, 8: 5}
+FILLET, EDGE_SET, RECIPE, STRAIGHT_EDGE, CIRCULAR_EDGE = 'A07D5F17', '4A557CE2', '7ACC2A03', '50AEE8B4', 'B0B3FA59'
+# Edge set: bytes in front of the reference to its edges, by class version.
+EDGE_SET_LEAD = {3: 6, 4: 7, 6: 7, 7: 7, 9: 8, 10: 10}
+# Selection of an edge: zero bytes in front of the reference to its recipe, by class version.
+EDGE_SELECTION_LEAD = {2: 3, 3: 4}
 
 
 def f64s(d, p, n):
@@ -288,9 +294,73 @@ def profiles(D, extrude_id):
                                     '' if kind == 3 else ' kind %d' % kind, ' secondary %d' % sec if sec else ''))
 
 
+def edge_copy(D, sel, V):
+    """The copy of the edge a selection (5662F619) keeps: (class, numbers in cm) or (class, None)."""
+    d = D.obj[sel]
+    p = 19 + EDGE_SELECTION_LEAD[V.get(FACES_PROFILE)]
+    recipe, _, p = D.ref(d, p)
+    if D.cls.get(recipe, '')[:8] != RECIPE or u32(d, p) != 1:
+        raise ValueError('no recipe where the layout has it')
+    _, p = s16(d, p + 4)
+    _, p = s16(d, p)
+    two, picked, copies = u32(d, p), u32(d, p + 4), u32(d, p + 8)
+    if two != 2 or copies != 1:
+        raise ValueError('counts %d %d %d' % (two, picked, copies))
+    copy, _, p = D.ref(d, p + 12)
+    c, e = D.cls.get(copy, '?')[:8], D.obj[copy]
+    n = {STRAIGHT_EDGE: 6, CIRCULAR_EDGE: 12}.get(c)
+    if n is None or len(e) != 21 + 8 * n + 5:
+        return c, copy, len(e), None
+    return c, copy, len(e), f64s(e, 21, n)
+
+
+def fillets(D, feats, roles, V):
+    for i in D.of(FILLET):
+        d = D.obj[i]
+        print('  fillet %d %s%s lead %s' % (i, feature_name(d), '' if i in feats else ' (not in the feature list)', d[19:25].hex()))
+        p = 21 if d[20] == 0 else 25
+        n = u32(d, p)
+        p += 4
+        for _ in range(n):
+            s, _, p = D.ref(d, p)
+            sd = D.obj.get(s)
+            if sd is None or D.cls.get(s, '')[:8] != EDGE_SET:
+                print('    unread: object %s is no edge set' % s)
+                break
+            v = V.get(EDGE_SET)
+            items = [t for t in dict.fromkeys(D.refs(s)) if D.cls.get(t, '')[:8] == ITEM]
+            lead = EDGE_SET_LEAD.get(v)
+            print('    edge set %d v%s %d bytes lead %s parameters %s' % (
+                s, v, len(sd), sd[19:19 + (lead or 10)].hex(' '), [roles.get(t, ('not read',)) for t in items]))
+            if lead is None:
+                print('      unread: class version')
+                continue
+            holder, _, q = D.ref(sd, 19 + lead)
+            if D.cls.get(holder, '')[:8] != PROFILE:
+                print('      no edges where the layout has them; other objects named: %s' % sorted(
+                    {D.cls.get(t, '?')[:8] for t in D.refs(s)} - {ITEM}))
+                continue
+            hd = D.obj[holder]
+            q = 21
+            for _ in range(u32(hd, q)):
+                sel, _, q = D.ref(hd, q + 4) if q == 21 else D.ref(hd, q)
+                try:
+                    c, copy, size, v6 = edge_copy(D, sel, V)
+                except Exception as e:
+                    print('      selection %d (%s) unread: %r' % (sel, D.cls.get(sel, '?')[:8], e))
+                    continue
+                if v6 is None:
+                    print('      selection %d copy %d class %s %d bytes: not read' % (sel, copy, c, size))
+                elif c == STRAIGHT_EDGE:
+                    print('      selection %d line   start %s vector %s' % (sel, v6[0:3], v6[3:6]))
+                else:
+                    print('      selection %d circle centre %s normal %s reference %s radius %r from %r to %r' % (
+                        sel, v6[0:3], v6[3:6], v6[6:9], v6[9], v6[10], v6[11]))
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles'}
+    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets'}
     if len(args) != 1:
         sys.exit(__doc__)
     zf = zipfile.ZipFile(args[0])
@@ -358,6 +428,9 @@ def main():
         for i in D.of(EXTRUDE):
             print('  extrude %d%s' % (i, '' if i in feats else ' (not in the feature list)'))
             profiles(D, i)
+    if 'fillets' in want:
+        print('\nfillets (class version %s; lengths in cm, the component\'s coordinates)' % V.get(FILLET))
+        fillets(D, feats, roles, V)
 
 
 if __name__ == '__main__':

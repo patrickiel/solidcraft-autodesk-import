@@ -286,13 +286,13 @@ pub fn design(args: &Args) -> Result<u8, String> {
     let about = &report["history"];
     match about["outcome"].as_str() {
         Some("history") => println!(
-            "feature history ({} sketches, {} extrudes, {} parameters): {}",
-            about["sketches"], about["extrudes"], about["params"],
+            "feature history ({} sketches, {} extrudes, {} fillets, {} parameters): {}",
+            about["sketches"], about["extrudes"], about["fillets"], about["params"],
             about["message"].as_str().unwrap_or("it gives exactly the stored solids")
         ),
         Some("partly") => println!(
-            "feature history of {} components ({} sketches, {} extrudes, {} parameters), exact solids of {} (the first, {}: {})",
-            about["components_history"], about["sketches"], about["extrudes"], about["params"], about["components_solids"],
+            "feature history of {} components ({} sketches, {} extrudes, {} fillets, {} parameters), exact solids of {} (the first, {}: {})",
+            about["components_history"], about["sketches"], about["extrudes"], about["fillets"], about["params"], about["components_solids"],
             about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()
         ),
         _ => println!("exact solids, no feature history ({}): {}", about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()),

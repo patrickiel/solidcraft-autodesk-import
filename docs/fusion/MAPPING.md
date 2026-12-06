@@ -347,8 +347,9 @@ component stays its solids):
   a design a feature belongs to is not read). The design may be a member of an archive that
   other designs place any number of times.
 
-- Every feature of the feature list is a sketch or an extrude, and one is an extrude
-  (`feature-kind` with the kinds named, `no-extrude`, `no-features`, `feature-list`).
+- Every feature of the feature list is a sketch, an extrude or a fillet, and one is an
+  extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+  `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles and arcs that lie in
   its plane (`sketch-not-found`, `sketch-curve` with the curve's kind, `sketch-3d`). A curve
   without a length is left out (loss `sketch-curves-without-length`).
@@ -359,11 +360,18 @@ component stays its solids):
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-faces`, `profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`).
+- Every fillet has the header that is read, and each of its edge sets is of one radius
+  above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
+  radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
+  layout that is read (`fillet-set`), with F = 1 where the layout has it (`fillet-chain`:
+  what 0 means is not proved), with its edges where the layout has them
+  (`fillet-selection`), each edge a selection whose copy is a straight or a circular edge
+  (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...).
 
 **What is written**
 
 - **Parameter** → a SolidCraft parameter: the user parameters, then the distance of each
-  extrude. The expression as typed when it is made only of numbers with a unit SolidCraft
+  extrude and the radius of each fillet. The expression as typed when it is made only of numbers with a unit SolidCraft
   reads as Fusion does (`mm`, `cm`, `m`, `in`, `ft`, `deg`, or none), names of parameters
   written, `+ - * /` and brackets; otherwise the stored value (cm × 10 = mm, radians as
   degrees) and the loss `parameter-value`. Each parameter is written after those its
@@ -383,6 +391,13 @@ component stays its solids):
   direction times the distance's sign is along the sketch's normal, the operation
   `new_body`, `join` or `cut`. Which bodies a join or cut acts on is not read (`9716F783`):
   every body it meets, and the check decides.
+- **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
+  and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
+  on each edge, the middle of the selection's copy of it (a straight edge: start + half
+  the vector; a circular edge: the point at the middle angle; cm × 10), `radius` as the
+  parameter's name (a length in mm when the parameter is not written). The tangent chain
+  is SolidCraft's default, on. The copy is the edge as it was when the fillet was made:
+  SolidCraft takes the edge nearest to the point, and the check decides.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed.
@@ -414,7 +429,7 @@ answer `history-not-checked`.
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies holds its own; `partly`: some do; `solids`),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
-solids, the sums of features, sketches, extrudes and parameters, the losses, the bodies
+solids, the sums of features, sketches, extrudes, fillets and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts), `components_history`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:
@@ -430,7 +445,9 @@ blocks the most designs (history)"); it changes no verdict.
 symmetric extrude (`b` = 3: the whole length is the distance when the measure field is 1,
 twice the distance when it is 2), two sides, an extent to an object or through all, a start
 offset, a taper, the operation `a` = 3, a profile of faces, sketch constraints and
-dimensions, splines, ellipses and points of class version 10, every other feature kind, and
+dimensions, splines, ellipses and points of class version 10, a fillet of a variable
+radius or a chord length, on a spline or an ellipse edge or with a selection that names no
+edges, every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
 
