@@ -142,3 +142,21 @@ distance (`docs/fusion/FORMAT.md` "Chamfer").
    as `chamfer-angle.f3d` and say on which face the 2 mm lie; then flipped as
    `chamfer-angle-flipped.f3d`.
 6. Give the volume Fusion shows for each.
+
+### 11. An extrude's start and extents
+
+Settles a start offset on an extrude that runs against its sketch's normal, the byte P of
+an extent to an object, and which face such an extent names (`docs/fusion/FORMAT.md`
+"Extrude": "Start offset", "Through all", "To an object").
+
+1. A box 40 × 40 × 10 mm from a sketch on XY, extruded upwards. Export as `ext-base.f3d`.
+2. A second sketch on XY: a circle of 10 mm diameter at the box's centre. Extrude it with
+   Start "Offset" 15 mm, Distance 5 mm, New Body: `ext-offset-up.f3d`. The same with the
+   direction flipped by the arrow (not by a negative distance): `ext-offset-flipped.f3d`.
+   Say between which heights each cylinder stands.
+3. From `ext-base.f3d`: the circle sketched on the box's top face, cut with Extent "To
+   Object", the box's bottom face: `ext-to-bottom.f3d`. The same sketch, cut "To Object"
+   to one of the box's side faces with the direction it needs: `ext-to-side.f3d`.
+4. From `ext-base.f3d`: the circle on XY, cut with Extent "All" upwards: `ext-all-up.f3d`;
+   a box made 10 mm downwards instead and the same cut "All" downwards: `ext-all-down.f3d`.
+5. Give the volume Fusion shows for each.

@@ -698,19 +698,46 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
 deleted features or those of other lists). Sample fully walked: object 374 of design 1 of
 `c548c7cd1103f0e1a0e4` (class version 8).
 
-- **Header**, from offset 19: `00`; a byte F; when F = 1 four more bytes (zeros); then 1
-  byte (class version 5), 2 (6 and 7) or 3 (8: `00 00 01`, the last two also `00 00` and
-  `01 00`); **u32 a, u32 b, u32 c**; 5 or 6 bytes (`00 01 00 00 00 00`); **3 f64, a unit
-  vector: the direction** in the coordinates of the component; 1 or 2 bytes; then the
-  reference to the first parameter item. The header is 53 bytes in most of class version
-  8 (10,051), 52 in versions 6 and 7, 51 or 47 in version 5; longer ones (59 to 104
-  bytes) hold a reference or a GUID text before a, b, c or between c and the direction
-  (extents to an object, a start offset from an object). `tools/fusion_history.py` reads
-  a, b, c in 15280 of the 16186 and the direction in 13221.
+- **Header, a fixed sequence of fields** from offset 19 (all 15150 listed extrudes of the
+  2412 designs parse so up to the profiles; a reference is `00` when null, else 11 bytes,
+  51 in stream version 3):
+  1. `00`; a byte F (1 in 14938, 0 in 212); when F = 1 four zero bytes.
+  2. A reference, **the object it starts from**: null, or a holder `2CA5A1CD` (859).
+  3. Lead bytes by class version: none (5), `00` (6 and 7), two (8: `00 01` in 10708,
+     `00 00` in 1993; not explained).
+  4. **u32 a, u32 b, u32 c** (below).
+  5. **A byte P**: 1 only when the first side's extent is to an object or all (1298 of
+     those 1914), else 0. With an extent through all on one side **P = 1 means the extrude
+     runs against the direction of field 7**, 0 along it ("Through all" below). Its
+     meaning with an extent to an object is not looked at.
+  6. A byte Q: 01; 00 in 19, all new bodies. Not explained.
+  7. **u32 the start: 0 the profile's plane (13877), 1 an offset from it (391), 2 an
+     object (882; 23 of them with no object in field 2)**; then **3 f64, a unit vector:
+     the direction** in the coordinates of the component.
+  8. Seven references: the **ProfileOffset** item (present exactly when the start is not
+     0); the **second side's distance** item (AgainstDistance for two sides; for a
+     symmetric extrude by a distance the AlongDistance item a second time); the **first
+     side's AlongDistance** item (null when that side has no distance); `0897AF07`; the
+     holder `2CA5A1CD` of the object the second side goes to; the **TaperAngle** item
+     (null in 11); the holder of the object the first side goes to.
+  9. **u32 t1, the first side's extent: 1 a distance (13236), 2 to an object (1583), 4
+     all (331)**.
+  10. A reference, the **Side1Offset** item (null unless t1 = 2); 8 bytes (zeros; other
+      values in the second u32 of a few); **u32 t2, the second side's extent** (0 with one
+      side, else 1 a distance, 2 to an object, 4 all); 6 bytes (zeros); a reference, the
+      second side's taper item (the TaperAngle item again when symmetric, Side2TaperAngle
+      for two sides; null for one side and in 29 older symmetric ones); a byte m0 (0; 1 in
+      434 one-side extrudes and 3 symmetric ones: not explained); **u32 the symmetric
+      measure** (below; 0 when not symmetric, a leftover 2 in 16 one-side extrudes); 11
+      zero bytes in class versions 7 and 8 only.
+  11. u32 the number of profiles (1; 2, 3 and 10 seen), that many references to holders
+      `2CA5A1CD`; then the body records and the rest ("After the header").
+  Fields 10 and 11 do not parse so in 77 of the 15150 (most with b = 2 and t1 = 2; 17 with
+  b = 1, t1 = 1 and 14 with b = 1, t1 = 2 of class version 8; 1 symmetric): not looked at.
 - **a, the operation**: 4 = a new body (a body record `D26351F0` names the extrude in 4393
   of 4395), **1 = join, 2 = cut**, 3 not proved (intersect by elimination). Over the 15193
-  listed extrudes: 4: 3666, 1: 4560, 2: 6088, 3: 20, header not read 859 (nearly all with
-  a ProfileOffset). Join and cut are settled by volume ("Checked by volume" below): in the
+  listed extrudes, without 859 that start from an object: 4: 3666, 1: 4560, 2: 6088, 3:
+  20. Join and cut are settled by volume ("Checked by volume" below): in the
   designs of sketches and one-side distance extrudes whose profiles are read, the sum of
   profile area × distance with + for 4 and 1 and − for 2 is the stored volume in 12 of the
   16 files that hold a 1 or a 2 (9 different designs; 3 of them hold cuts, 5 cut extrudes),
@@ -730,37 +757,73 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   `33077559a6a90050cd05`. In the validated designs: new body d > 0 in 37, < 0 in 2; join
   d > 0 in 17, < 0 in 2; cut d < 0 in 5 of 5 (a cut made from a face of the body goes
   against the normal).
-- **b, the sides**: 1 = one side (13430; roles AlongDistance, TaperAngle), 2 = two sides
-  (456; AgainstDistance or Side2Offset with Side2TaperAngle; design 7 of
-  `a1509ac8f21d558b353d`, object 5470), 3 = symmetric (448; one AlongDistance, or the
-  TaperAngle alone in 29: symmetric through all).
-- **Symmetric (b = 3): the distance is the whole length or the half, a field says which.**
-  The reference that stands 34 bytes behind the header's end (to the extent object) stands
-  a second time 69 bytes behind it; the u32 12 bytes after the start of that second
-  reference (offset 152 of the object in class version 8 with a 52-byte header; 2 bytes
-  later in class version 5) is **1 = the distance is the whole length** (plane ± d/2) or
-  **2 = the distance is each side's** (plane ± d, the body 2·d long). Checked on the
-  stored box of designs with one extrude: 1 → the box is d long in 5 of 5 (design 3 of
+- **b, the sides**: 1 = one side, 2 = two sides (AgainstDistance or Side2Offset with
+  Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470), 3 = symmetric (one
+  AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 = 4).
+- **Symmetric (b = 3): the distance is the whole length or the half, the measure of field
+  10 says which**: **1 = the distance is the whole length** (plane ± d/2), **2 = the
+  distance is each side's** (plane ± d, the body 2·d long); 1 in 163, 2 in 276. Checked on
+  the stored box of designs with one extrude: 1 → the box is d long in 5 of 5 (design 3 of
   `43c180f4a9531a95f395`, d 79 mm; `Railstops_x6`, `mini12864_spacer`, designs 7 and 103 of
   `fc149a5a...`), 2 → 2·d in 5 of 5 (`probe_retainer_bracket`,
   `rail_installation_guide_center_x2`, `Design 10 v1.f3d`, `exhaust_filter_mount_x2`,
   `belt_clamp_x2`); class version 5 with 1 → d in 4 of 4 (`7-2`, `7-3`, `7-4 Example
-  File`, `6-9 example file`). Over the symmetric extrudes with c = 2: 1: 137, 2: 247, 0:
-  17, not found at that place 18. A one-side extrude has no such field at that place.
-- **c**: 2: 12340, 1: 1184, 0: 810. With b = 1 it goes with the roles: 2 ↔ AlongDistance
-  (11482: the plain distance), 1 ↔ Side1Offset (about 1100: to an object), 0 ↔ the
-  TaperAngle alone (241: all) or Side1Offset (108). With b = 2 mostly 0. So **the kind of
-  the first side's extent: 2 a distance, 1 to an object, 0 all** fits; not checked against
-  a solid, and the 108 and the two-sided ones are not explained. An implementation takes
-  b = 1, c = 2 with the roles AlongDistance + TaperAngle and nothing else as "one side,
-  distance".
+  File`, `6-9 example file`). Checked by the solids of whole histories: 1 in design 3 of
+  `43c180f4a9531a95f395` and in `wheel_aligment_arm_left_20mm_offset.f3d` (object 817, with
+  a start offset: 4 mm in all about the plane 7 mm off the sketch), 2 in design 6 of
+  `cdd00e3067bc49fe6fc5` (object 653, 15 mm each side).
+- **c is not the extent's kind**; t1 is. (b, c, t1) over the listed extrudes: (1, 2, 1)
+  12413, (1, 1, 2) 1248, (3, 2, 1) 424, (2, 0, 1) 379, (1, 0, 4) 282, (1, 0, 2) 168,
+  (1, 2, 2) 125, (2, 1, 2) 33, (3, 0, 4) 29, (2, 1, 1) 20, (2, 0, 4) 19, (2, 0, 2) 8,
+  (1, 1, 4) 1, (2, 2, 2) 1. c = 2 goes with a first side by a distance in all but 126,
+  0 and 1 with the other extents and with two sides; what it says beside t1 is not
+  found.
+- **Start offset (start = 1)**: the extrude starts at the profile's plane moved by the
+  ProfileOffset **along the direction of field 7, the offset with its sign**, and runs
+  from there by its distance with its sign (a symmetric one lies about that moved plane).
+  Read off the stored solid of design 37 of `be3fb4177f31d1bea2e2` (a pulley: sketch
+  normal and direction +Y, offset 7.5 mm, distance 1 mm: its second flange is the stored
+  faces at y 7.5 and y 8.5). Checked by the solids of whole histories, the direction being
+  the sketch's normal in each: offset 2 mm with distance 3 mm, a join (design 3 of
+  `21f736adf7a654743a23` = 3 of `789231a1d7ed7ab35a3f`); offset 25 mm with distance
+  −2.2 mm, a cut (`wheel_aligment_arm_left_20mm_offset.f3d` object 610); offset −15 mm
+  with distance 4 mm, a cut (`Pin_height_adjuster.f3d` object 2746); offset 0 with −40 mm
+  (design 1 of `cdd00e3067bc49fe6fc5`). **Not proved: an offset with a direction against
+  the sketch's normal** (no such extrude in the designs whose history is checked).
+- **Through all (t1 = 4)**: no distance item; cuts in all but 1 of the 331. One side: **P
+  = 1 → against the direction of field 7, P = 0 → along it**. Checked by where the
+  design's stored solids lie from the sketch's plane along that direction, on 95 such
+  extrudes of the smallest designs: where all material lies on one side of the plane, P =
+  1 has it against the direction in 14 of 14 (`Design 2 v1.f3d` object 694: −146 to 0 mm;
+  `Tweezers.f3d` 787; `bowen_retainer`, `pcb_din_clip_x3`, `z_joint_lower_x4`), P = 0
+  along it in 7 of 8 (`Soft Jaw.f3d` object 438: 0 to 25.4 mm; designs 45 and 76 of
+  `d1d000b9f9f6258756fb`; `SINGLE Encoder.f3d` 10228); the one other
+  (`rear_vertext_upper_brace.f3d` object 5715, P = 0, material −44 to 0) is not
+  explained (features after it may have taken the material away). Checked by the solids
+  of a whole history: `Design 2 v1.f3d` (P = 1; written along the direction SolidCraft's
+  cut removes nothing). Symmetric through all (29, P = 0 in all): no history checked.
+- **To an object (t1 = 2)** and **from an object (start = 2)**: the holder `2CA5A1CD`
+  names a selection of faces `5662F619` (class version 2: a reference to a recipe
+  `7ACC2A03` whose text is `bounded_face_recipe_data`, two GUID texts, a reference to the
+  selection's copy `C46D3EEB`, one to the body record `D26351F0`). The copy `C46D3EEB`
+  (190 bytes) holds the same two GUID texts and no coordinates: **which face it is, is
+  not read**, so neither is where the extrude ends or starts. The extrude holds no
+  resulting length either (object 508 of design 13 of `c548c7cd1103f0e1a0e4`, walked
+  byte by byte: the Side1Offset item `0.00 mm` is its only length). Lead: the GUID texts
+  against the names of the faces in the stored solid's blob, and the recipe's numbers.
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
-  Side2TaperAngle + TaperAngle 389; TaperAngle alone 271 (to or through all);
+  Side2TaperAngle + TaperAngle 389; TaperAngle alone 271 (through all);
   ProfileOffset + Side1Offset 259; Side1WallThickness in a thin extrude.
-- **After the header**: the reference to the distance's item, a reference to `0897AF07`,
-  `00`, the taper's item, ..., a reference to **the profile** `2CA5A1CD`, a reference to
+- **How often, over the 15150 listed extrudes** (extrudes, designs that hold one; 1080
+  designs hold an extrude): one side by a distance from the profile's plane, no taper
+  11443, 1022; to an object 1028, 216; from an object 654, 160; symmetric 409, 197; two
+  sides 397, 124; through all 347, 149; start offset 274, 135; taper 131, 55; to an
+  object from an object 121, 52; to an object with a start offset 77, 48; all from an
+  object 75, 29; two sides to an object 52, 33; symmetric through all 29, 28; all with a
+  start offset 24, 18; symmetric with a start offset 6, 5.
+- **After the header**: a reference to
   the body record `D26351F0` when it makes a body (s8 GUID, a reference to the body
   `D3937028`, one to the extrude), an s8 GUID, the list of its parts, the name, states
   and times. With no body record there is `9716F783` (6148; the bodies it changes would
@@ -835,13 +898,15 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 - **Checked by the solids** (`fusion_core::history`, each design alone through
   `autodesk2sc FILE -o DIR` and through the plugin, the same on both): SolidCraft builds
   from the sketches and extrudes exactly the stored solids (body count; volume, area,
-  bounding box and centre of mass of each body) in 28 of the 49. That holds the sketch's
+  bounding box and centre of mass of each body) in 29 of the 49. That holds the sketch's
   placement, the direction rule (the header's direction times the distance's sign), the
   three operations and the profile's regions together, which the volume sum does not.
-  The other 21, by the first thing that stops them: 9 whose solids are not carried over
+  The other 20, by the first thing that stops them: 9 whose solids are not carried over
   when the member design is opened alone (`root-occurrence`: nothing to check against;
-  all members of a `.f3z`), 5 with a profile of faces, 3 with a header that is not read
-  (`Design 2 v1.f3d`, `Design 22 v1.f3d`, design 37 of `be3fb4177f31d1bea2e2`),
+  all members of a `.f3z`), 5 with a profile of faces, `Design 22 v1.f3d`, which starts from
+  an object, design 37 of `be3fb4177f31d1bea2e2`, whose history SolidCraft builds as two
+  bodies (the join of the flange that starts at an offset, face to face on the hub, does
+  not unite them; the stored solid is one),
   2 with a line of subclass `16DEFC4D` (designs 2 and 5 of `946b88961450785ccaed`; what the
   subclass adds is not read), 1 with a line that leaves its sketch's plane (design 7 of
   `cdd00e3067bc49fe6fc5`), and design 3
@@ -1314,11 +1379,12 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    the archive reader's limit). Joints are not looked at.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles and arcs, an extrude's operation (new body, join, cut), sides,
-   direction, distance with its sign, the symmetric measure, its profile as outlines of
+   direction, start, extents, distance with its sign, the symmetric measure, its profile as outlines of
    loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
    with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles
-   and arcs, extrudes of one side by a distance with a new body, join or cut, fillets of one
-   radius and chamfers of one distance on straight and circular edges): 28 of the 49 designs whose features are
+   and arcs, extrudes of one side or symmetric, by a distance or through all, from the profile's
+   plane or an offset, with a new body, join or cut, fillets of one
+   radius and chamfers of one distance on straight and circular edges): 29 of the 49 designs whose features are
    sketches and extrudes only, 14 of the 41 that add only fillets and 6 of the 38 that add chamfers, give exactly the
    stored solids in SolidCraft ("Checked by the solids", under "Extrude", "Fillet" and
    "Chamfer"). The feature kinds beside sketch and
@@ -1335,9 +1401,13 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       stored solid is what keeps a wrong history from the user.
    4. Suppression and the marker (a design made on purpose settles them; without them a
       history is given only when it equals the stored solids, which the check ensures).
-   5. The extents other than one distance: two sides, to an object, start offset, taper's
-      sign, `c` against a solid; `a` = 3 (`docs/TEST-FILES-WANTED.md`); a profile of
-      faces `5662F619`. The symmetric extent is read and waits only for its turn.
+   5. An extrude to an object or from one ("Extrude": which face the copy `C46D3EEB`
+      of a selection of faces `5662F619` means; 15 of the 131 designs of only sketches,
+      extrudes, fillets and chamfers stop there, 2 more at a start from an object), which
+      is also the profile of faces. Then two sides, the taper's sign, a start offset
+      against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
+      the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
+      not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`).
    6. Splines, ellipses, construction geometry (the attribute `EntityGenesis` and the
       subclasses of line and point are the leads), entities with z ≠ 0, a sketch on a
       face (the 6146 sketch features with no plane selection found).
@@ -1355,4 +1425,5 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
    volume); the gallery's `Boolean*` files for join and cut (new bodies only); one fixed
-   meaning of a symmetric distance.
+   meaning of a symmetric distance; `c` as the kind of the first side's extent (it is
+   t1); a length stored in an extrude to an object.

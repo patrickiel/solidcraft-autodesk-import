@@ -171,6 +171,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   The script writes it (MAPPING *Extrude*).
 - A join that touches nothing gives one body with two pieces; the check takes that as equal to
   the stored solid's two bodies (MAPPING "One body in several pieces").
+- A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
+  `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
+  side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
+  sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
+- A join that starts at a `start_offset` and only meets its body face to face there leaves two
+  bodies where Fusion has one (design 37 of the Fusion corpus's `be3fb4177f31d1bea2e2`: a
+  flange 7.5 mm above its sketch, on the hub's top); the self-check refuses it by the body count.
 - **Fillets.**
   - `solid.fillet` takes one radius: a fillet with several radius sets becomes one command per
     set, built one after the other, where Inventor solves them together (likely why the 20 mm

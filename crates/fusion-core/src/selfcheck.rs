@@ -1500,7 +1500,7 @@ mod tests {
             values: vec![("d2".into(), 2.0)],
             features: vec![
                 Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({ "points": [], "curves": [], "constraints": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 1.0]], distance: "d2".into(), positive: true, operation: "new_body" },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 1.0]], distance: "d2".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None },
             ],
             losses: vec![crate::structure::Loss { code: "sketch-fixed", count: 1, message: "fixed".into() }],
         }

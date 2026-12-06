@@ -28,9 +28,8 @@ OPERATIONS = {4: 'new body', 1: 'join', 2: 'cut', 3: '3 (not proved)'}
 ATTRIBUTE = b'IntrinsicMetaTypeuint64'
 # Parameter object: (bytes in front of the comment, bytes after the expression, extra text) by class version.
 PARAMETER_LAYOUT = {5: (3, 5, 0), 6: (7, 5, 0), 7: (8, 9, 1), 8: (8, 10, 1), 9: (12, 10, 1), 10: (12, 11, 1)}
-# Extrude: bytes in front of (operation, sides, c) by class version, when the header's second byte is 0;
-# four more when it is 1.
-EXTRUDE_LEAD = {5: 3, 6: 4, 7: 4, 8: 5}
+# Extrude: bytes between the reference to its start object and (operation, sides, c), by class version.
+EXTRUDE_LEAD = {5: 0, 6: 1, 7: 1, 8: 2}
 FILLET, EDGE_SET, RECIPE, STRAIGHT_EDGE, CIRCULAR_EDGE = 'A07D5F17', '4A557CE2', '7ACC2A03', '50AEE8B4', 'B0B3FA59'
 # Edge set: bytes in front of the reference to its edges, by class version.
 EDGE_SET_LEAD = {3: 6, 4: 7, 6: 7, 7: 7, 9: 8, 10: 10}
@@ -168,38 +167,44 @@ def circle(D, d):
 
 
 def extrude(D, i, roles, version):
+    """An extrude's header, field by field (FORMAT.md "Extrude")."""
     d = D.obj[i]
-    first = None
-    for p in range(19, min(len(d) - 11, 240)):
-        if d[p] == 1:
-            try:
-                t, _, _ = D.ref(d, p)
-            except Exception:
-                continue
-            if t and D.cls.get(t, '').startswith(ITEM):
-                first = p
-                break
-    out = dict(header=d[19:first].hex() if first else None,
-               parameters=[roles[r] for r in dict.fromkeys(D.refs(i)) if r in roles],
+    out = dict(parameters=[roles[r] for r in dict.fromkeys(D.refs(i)) if r in roles],
                body_records=sum(1 for b in D.of(BODY_RECORD) if i in D.refs(b)))
-    lead = EXTRUDE_LEAD.get(version) if first else None
-    if lead is not None and d[20] in (0, 1):
-        lead += 4 * d[20]
-        a, b, c = struct.unpack_from('<III', d, 19 + lead)
-        if 1 <= a <= 4 and 1 <= b <= 3 and c <= 2:
-            out['operation'], out['sides'], out['c'] = a, b, c
-        for end in (2, 1):
-            v = f64s(d, first - end - 24, 3)
-            if abs(sum(x * x for x in v) - 1) < 1e-9:
-                out['direction'] = v
-                break
-    if first and out.get('sides') == 3:
-        # The reference 34 bytes behind the header stands again 69 behind it; the u32 12 bytes after that.
-        q = d.find(d[first + 34:first + 45], first + 45)
-        if q > 0 and q + 16 <= len(d):
-            m = u32(d, q + 12)
+    role = lambda t: None if t is None else roles[t][0] if t in roles else D.cls.get(t, '?')[:8]
+    try:
+        p = 19
+        if d[p] != 0 or d[p + 1] not in (0, 1) or version not in EXTRUDE_LEAD:
+            raise ValueError('lead')
+        p += 2 + 4 * d[p + 1]
+        t, _, p = D.ref(d, p)
+        out['start object'] = t
+        p += EXTRUDE_LEAD[version]
+        a, b, c = struct.unpack_from('<III', d, p)
+        if not (1 <= a <= 4 and 1 <= b <= 3 and c <= 2):
+            raise ValueError('a, b, c')
+        out['operation'], out['sides'], out['c'] = a, b, c
+        out['P'], out['Q'], start = d[p + 12], d[p + 13], u32(d, p + 14)
+        out['start'] = {0: "the profile's plane", 1: 'an offset', 2: 'an object'}.get(start, 'unread: %d' % start)
+        out['direction'] = f64s(d, p + 18, 3)
+        if abs(sum(x * x for x in out['direction']) - 1) > 1e-9:
+            raise ValueError('direction')
+        p += 42
+        for k in ('offset', 'second distance', 'distance', None, 'second object', 'taper', 'object'):
+            t, _, p = D.ref(d, p)
+            if k and t is not None:
+                out[k] = role(t) if k not in ('second object', 'object') else t
+        extents = {0: 'none', 1: 'a distance', 2: 'to an object', 4: 'all'}
+        out['extent'] = extents.get(u32(d, p), 'unread: %d' % u32(d, p))
+        t, _, p = D.ref(d, p + 4)
+        out['second extent'] = extents.get(u32(d, p + 8), 'unread: %d' % u32(d, p + 8))
+        t, _, p = D.ref(d, p + 18)
+        m = u32(d, p + 1)
+        if b == 3:
             out['symmetric'] = {1: 'the distance is the whole length',
                                 2: 'the distance is each side'}.get(m, 'unread: %d' % m)
+    except Exception as e:
+        out['unread'] = repr(e)
     return out
 
 
