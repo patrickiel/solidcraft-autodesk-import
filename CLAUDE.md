@@ -316,9 +316,10 @@ The plan in force is `docs/roadmap.json`. The docs and the code name work by the
    smaller gaps of the stored-solid reader. Until then such parts import as the exact solid.
 7. Fusion: the milestone "Fusion designs (.f3d, .f3z)" of the roadmap. A design opens as its
    exact solids through the plugin and `autodesk2sc FILE.f3d -o DIR` (`fusion_core::import`,
-   `selfcheck`), each body confirmed by SolidCraft; its corpus is `corpus/fusion/`. A design
-   of one component whose timeline is sketches and one-side distance extrudes opens as that
-   history when SolidCraft builds exactly the stored solids from it (`fusion_core::history`,
-   `selfcheck::history`; `docs/fusion/MAPPING.md` "History"). Next is the top of "What
+   `selfcheck`), each body confirmed by SolidCraft; its corpus is `corpus/fusion/`. A
+   component whose design's timeline is sketches and one-side distance extrudes opens as that
+   history when SolidCraft builds exactly its stored solids from it, each component decided
+   alone, the others as their exact solids (`fusion_core::history`, `selfcheck::history`;
+   `docs/fusion/MAPPING.md` "History"). Next is the top of "What
    blocks the most designs (history)" of the check, with `docs/fusion/FORMAT.md` "Open
    questions" item 4.

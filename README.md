@@ -26,8 +26,8 @@ More in the [user guide](docs/GUIDE.md).
 
 ## Fusion
 
-Designs open as their exact solids, every component and body in its place. A design of one
-component made only of sketches and plain extrudes opens with that history, editable, when it
+Designs open as their exact solids, every component and body in its place. A component
+made only of sketches and plain extrudes opens with that history, editable, when it
 rebuilds the stored solids exactly; the rest of the timeline is not imported yet.
 
 <p align="center">
