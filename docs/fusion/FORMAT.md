@@ -994,8 +994,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 - **After the header**: a reference to
   the body record `D26351F0` when it makes a body (s8 GUID, a reference to the body
   `D3937028`, one to the extrude), an s8 GUID, the list of its parts, the name, states
-  and times. With no body record there is `9716F783` (6148; the bodies it changes would
-  fit: not read).
+  and times. With no body record there is `9716F783` (6148), the selection of a body by
+  its body record ("Combine"): the bodies it changes would fit, not read. An extrude that
+  makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
+  Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
   (2211) stands in for or beside it when the profile is not sketch curves (faces): not
   read.
@@ -1420,6 +1422,74 @@ where, is **not known** (the optional holder and b2 are the leads).
 in the zero bytes behind the tip angle; the diameter parameter as the diameter of a
 tapped hole.
 
+#### Combine
+
+Class `2A94257F`, class version 1 in every design; `python3 -I tools/fusion_history.py FILE
+--combines` prints what follows. All 1264 Combines the feature lists of the corpus hold
+read to their GUID with it (490 components, 257 designs).
+
+From byte 19: u8 0; u8 flag (1: a u32 count of attributes, 0 seen); **u32 the operation**;
+u32 count and that many references (to RemoveBody objects `4A782808` or null: "the list in
+front"); **u8 keep tools**; **u8 new component**; u32 count of (a reference to a `2E3AC990`
+or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; three bytes
+0 (1264 of 1264); the list of its parts, a number, the name and the common tail.
+
+- **The lists**: the first holds one holder `2CA5A1CD` for each **tool**, the last exactly
+  one holder, the **target**; between them two or three lists of body records `D26351F0`
+  (not by stream version). The last of these holds the tools when they are not kept (755
+  of 894; with keep tools it does not, 336 of 370); another holds the body records of
+  bodies the Combine itself makes (a cut that splits its target: record 1136 of `Design 7
+  v2.f3d`).
+- **A holder names a body**: u8 0; u8 flag, with 1 a u32 count of attributes (s8 name
+  `DcFeatureOperationIdFlag`, s8 type `IntrinsicMetaTypeuint64`, u64: the number the
+  Combine's pair list gives); u32 count and the references, one **selection `9716F783`**,
+  which refers to one **body record**. Body record: `00 00`; its GUID (s16, s8 in older
+  streams); two bytes; a reference to the body `D3937028`; a reference to the feature that
+  made it; s8 `259`; ...; its owner `C3423E04`. So a body is named by the record of the
+  feature that made it, not by the blob. Of the selections, 99 tools are of class
+  `5A1BF548` and 94 tools and 17 targets name no body record (10 name two): bodies an
+  earlier feature changed or moved; not read.
+- **The operation**: 0 join 765, 1 cut 495, 2 four times (by elimination intersect; not
+  proved: `out/fusion-extracted/d298efa5cb46fa5474c3/4.f3d`, `fc149a5a7d76ad524c1d/155.f3d`,
+  `946b88961450785ccaed/7.f3d`, `TinyEngineer.f3d`). By (operation, keep tools, new
+  component): (0,0,0) 713; (1,1,0) 326; (1,0,0) 167; (0,1,0) 39; (0,0,1) 11; (2,0,0) 3;
+  (1,1,1) 2; (0,1,1) 2; (2,1,0) 1. Tools: one 923, two 130, three 46, four 44, five 25, up
+  to 24.
+  - Cut, proved on stored solids: `Design 7 v2.f3d` (cut, tools kept): SolidCraft finds
+    nothing common to the stored target (5 726 936.026 mm³) and the stored tool
+    (88 815 341.85 mm³), and the target lies in two pieces either side of it.
+  - Join with the tools kept: `doudar__SmartSpin2k`, `bike mount v4.f3d`, Combine 6188:
+    the stored target (18 709.1232 mm³) and the kept tool have 7155.1769 mm³ in common,
+    the tool's whole volume, and both are stored.
+  - Join by a built history: the component `servo` of
+    `out/fusion-extracted/33077559a6a90050cd05/9.f3d` (two sketches, four extrudes, one
+    Combine joining the body of Extrude2 to that of Extrude1) builds in SolidCraft exactly
+    the stored body of the target's record (34 051.1448 mm³).
+- **A tool that is not kept stays in the blob as it last was.** In that component the blob
+  lists and stores two bodies: the target (34 051.1448 mm³) and the tool (33 938.0475 mm³,
+  the same box but 4 mm lower); the difference is the cylinder of 3 mm radius and 4 mm
+  height the target was before, 36π = 113.0973 mm³. In `46.f3d` (above) the target
+  (2259.0197 mm³) is stored beside its three tools (563.0546, 1329.3068, 46.3876 mm³),
+  all inside its box. The same design `9.f3d` stores 146 such bodies (the teeth of its
+  pulleys, patterned and joined).
+- **The two bytes of a body record**: the first is 1 on a body that is gone. Tools not
+  kept: `01 01` 6812 of 6812; tools kept `00 01` 277, `01 01` 82, `00 00` 31, `01 00` 14;
+  targets `00 01` 630, `01 01` 539, `00 00` 46, `01 00` 32 (a kept tool or a target with 1:
+  used up or removed by a later feature, not checked one by one). The second byte is not
+  understood (visibility is a lead).
+- **Bodies of another component**: the GUID is not zero and the list in front holds
+  entries in 125 Combines of no new component (GUID alone 11); with a new component 7
+  and 4, neither 4. Counted by the bodies' makers: in 437 of the 1264 a tool or the target
+  was made by no earlier feature of the Combine's component. Not read.
+- **Who made the bodies** (where a record is named): targets by an extrude of the
+  component with one record 576, with two or more 89, by a base feature outside the list
+  157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
+  extrudes with one record 432, base features of other components 412.
+- Open: the operation 2; which lump of an extrude that makes several bodies has which
+  record; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
+  selections `5A1BF548` and those that name no record; what the GUID and the list in front
+  say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
@@ -1564,7 +1634,10 @@ The chain is body object, blob object, container, component:
   key 45 of `31dcfa06e9a983d63bbc/7.f3d`. The box seldom holds an earlier state of the blob's
   history (10 of 169 on every sixth design; 4 of 1261 with a matrix).
 - A blob object also lists bodies that are empty now (no lump: 32; a tool body a combine
-  used up, key 13 of `09a07846423dc09621de/11.f3d`).
+  used up, key 13 of `09a07846423dc09621de/11.f3d`), **and bodies that are gone and still
+  stored as they last were**: the tools a Combine used up ("Combine"), a body RemoveBody
+  took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: not left
+  out yet).
 - **Name**: a body the user named has the name as s16 near the end, after two references
   and in front of four f32 (`Body1 (Context1)` in the 2026 file). Default names (`Body1`) are
   not stored: `Lego.f3d` holds no text `Body`. Where the number of a default name is, and a

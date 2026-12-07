@@ -222,3 +222,28 @@ hole is stored with (`docs/fusion/FORMAT.md` "Hole").
 5. From `hole-base.f3d`: a sketch on the top face with three points, one hole of 4 mm
    through all at the three points at once: `hole-points.f3d`.
 6. Give the volume Fusion shows for each.
+
+
+### 15. Combine
+
+Settles the operation 2, which lump of an extrude has which body record, the second byte
+of a body record and how bodies of another component are named (`docs/fusion/FORMAT.md`
+"Combine").
+
+1. Two boxes as two bodies, each from its own sketch on XY and its own extrude as a new
+   body: 40 × 30 × 10 mm at the origin's corner, 20 × 20 × 20 mm from (30, 10). Export as
+   `combine-base.f3d`.
+2. From it, each as its own file, Modify > Combine with the first box as target and the
+   second as tool: Join `combine-join.f3d`, Cut `combine-cut.f3d`, Intersect
+   `combine-intersect.f3d`; each of the three again with "Keep Tools" (`-keep`), and Join
+   with "New Component" (`combine-join-component.f3d`).
+3. From `combine-base.f3d`: hide the second box (the light bulb), nothing else:
+   `combine-hidden.f3d`.
+4. A new design: one sketch on XY with two rectangles apart (10 × 10 mm at the origin's
+   corner, 20 × 10 mm from (30, 0)), both extruded 5 mm in one extrude (two bodies); a
+   third box 60 × 4 × 4 mm from (0, 3) as a new body; Combine, Cut, target the larger of
+   the two, tool the third box: `combine-lumps.f3d`.
+5. A design with a component holding a box and the root holding a second box that
+   overlaps it; Combine, Cut, target the component's box, tool the root's:
+   `combine-across.f3d`.
+6. Give the bodies Fusion lists in each and their volumes.
