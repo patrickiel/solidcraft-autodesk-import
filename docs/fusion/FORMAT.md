@@ -1289,6 +1289,137 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   2202.3858 mm³) and bounding box but 0.63 mm² more area (3934.27 against 3933.64):
   not explained, the sketch is the lead, not the chamfer.
 
+#### Hole
+
+`tools/fusion_history.py FILE --holes`. 697 holes `1C037A07` in 195 designs (667 in a
+feature list, of 194 designs). The listed ones by stream and class version: (8, 7) 263,
+(5, 5) 220, (4, 5) 76, (5, 7) 46, (5, 6) 34, (3, 3) 17, (3, 4) 8, (7, 7) 2, (3, 5) 1.
+
+**Class versions 5 to 7**, from byte 19 (639 of the 667 are read so; not read: the 25 of
+versions 3 and 4, whose lead is another, two of `Concept Car` with a tap kind 275 and one
+of design 5 of `a47d...`):
+
+- u8 0; u8 flag; with the flag 1 a u32 count and that many attributes (s8 name, s8 type
+  `IntrinsicMetaTypedouble`, f64). The one name seen is
+  `SavedHoleDepthInNonDistanceExtentsCase` (cm): it stands in the 66 holes that have no
+  depth item and in no other.
+- u32 **tap kind**: 0 simple (508), 1 clearance (38), 2 tapped (93).
+- four bytes b0 to b3: `01 01 00 00` in 448, `01 01 01 00` in 149, `01 01 00 01` in 20,
+  `01 01 01 01` in 18, `00 01 00 00` in 2, `01 00 00 00` in 2 (`Arms_Body v1`). b3 is 1
+  in exactly the clearance holes. b2 is 1 in 122 of the 276 holes with a depth in class
+  version 5 and in 1 of 284 in version 7, and in 44 of the 66 without a depth (26 of 27
+  in version 7, 18 of 18 in version 5, 0 of 21 in version 6): **not understood**, and
+  neither are b0 and b1.
+- u32 1; four s16 texts, empty unless the hole is a clearance hole: the standard (`ISO`,
+  `Ansi Metric M Profile`), the fit (`Normal`), the size (`M2.5`), the fastener (`Socket
+  Head Cap Screw ISO 4762`).
+- u32 **shape**: 0 simple (512), 1 counterbore (95), 2 countersink (32); u8 (0; 1 in a
+  few, **not understood**); u32 **placement**: 0 (429), 1 (158), 2 (52); u32 n and n
+  picks of 19 bytes: a reference to an object `CB4F4CC2`, u32 a sketch entity's number,
+  u32 0. The picks are the sketch points the hole was put on (252 holes of placement 0
+  have them, no other placement has).
+- four references, each null when the shape has none: the items of the counterbore's
+  depth (role `CBDepth`) and diameter (`CBDiameter`), of the countersink's angle
+  (`CSAngle`) and diameter (`CSDiameter`).
+- u32 n (1 in 442 holes, 2 in 77, 4 in 79, up to 18) and n references to the **points**
+  `69EE2FA7`: one hole is drilled at each. They are as many as the picks, or fewer in
+  about 17 holes.
+- a reference to the **plane** `F2A7590D`; the item of the depth (`HoleDepth`; null in the
+  66 holes without a depth); the item of the diameter (`HoleDiameter`); a reference to
+  `3CDCCC70` (the bodies changed).
+- six references, null where they do not apply: a second point `69EE2FA7` (134 holes, all
+  of placement 1), the items of two distances (`RefDim1`, `RefDim2`), the holders
+  `2CA5A1CD` of two edges (placement 2: both edges and distances in 39 holes, the first
+  alone in 13), the thread `584D9526` (the 93 tapped holes, no other).
+- the item of the tip angle (`TipAngle`): 180° in 241 holes (a flat bottom), below it in
+  398 (118° in most).
+- then, by class version: 5: an optional reference to a holder, 8 zero bytes (stream 4)
+  or 12 (stream 5), u32 1, a reference to a holder; 6: the optional holder, 20 zero bytes,
+  u32 1, the holder; 7: u32 n and n holders (0 with a depth, 1 without, 2 once), 20 zero
+  bytes, u32 1, the holder. The zero bytes are zero in every hole: **no kind of extent
+  stands there**. The last holder names the bodies (its selections are `9716F783`, in
+  some `23FD...`). The optional one is there in every hole without a depth and in 144 of
+  those of version 5 with one (where b2 is 1); it names a face (`9716F783` over a copy
+  `C46D3EEB`) or a selection `5662F619`, or is empty.
+- an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
+  (the name as for an extrude).
+
+**The point `69EE2FA7`**: at byte 42 three f64, a point in the component's coordinates
+(cm); at 66 a u32: 17 in the points of 337 holes, 10 in 246 (exactly the holes with
+picks, followed by three f64 −1), 6 in 27 (25 of them placement 1), 1 in 26, 16777216 in
+3. Read as: 17 a point on a face, 10 a sketch point; the others **not understood**.
+
+**The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, an f64 at
+73 (the plane's offset along the normal in the holes of placement 2 looked at; 0 in
+others), a u32 at 81 (0 in 350, other values in the rest, not understood). The hole runs
+**against the normal** from its point. With sketch points the point is on the body's
+face, not in the sketch's plane, when the two differ (hole 4960 of design 8 of
+`43c180f4a9531a95f395`: point z = 0.6, plane through the origin, the body's faces at
+z = ±0.6).
+
+**The placements**
+
+- 0: at its points. Sketch points (picks, number 10) or points on a face (17).
+- 1: one point and the second point, which is the same place in every hole looked at. What
+  the second reference says (the centre of a round edge by the look: in `Design 9 v1.f3d`
+  both holes are concentric to an arc of the body) is **not proved**; 24 holes of
+  placement 1 have no second point.
+- 2: one point on a face, and its distances `RefDim1` and `RefDim2` from two straight
+  edges of that face. Each holder names one selection `5662F619` whose lead bytes are
+  `00 00 01` (`00 00 00` under a fillet or chamfer) and whose copy is the edge `50AEE8B4`
+  (start, vector). **The stored point is not the hole's place**: it is where the hole was
+  first put, and the place is the point of the plane that has the two distances from the
+  two lines, of the four such points the one nearest to the stored point. Hole 607 of
+  `Design 8 v1.f3d`: the point (25, 0, −68.301), edge 1 from (25, −20, −93.301) along z
+  with 19.091, edge 2 from (25, −20, −43.301) along y with 25; the stored solid has the
+  hole's cylinder (radius 10) on the axis y = −0.909, z = −68.301: −20 + 19.091 and
+  −43.301 − 25.
+
+**The extent** is the depth item, or none: a hole without one goes through all in the
+one looked at (hole 4960 above: the cylinder runs from z = +0.6 to −0.6, and the saved
+depth is that 1.2). Whether a hole to an object is told apart from one through all, and
+where, is **not known** (the optional holder and b2 are the leads).
+
+**Evidence**
+
+- `Design 9 v1.f3d` (stream 5, version 5, placement 1): points (−11, −20, 20) with the
+  normal (0, −1, 0) and (20, 11, 20) with (1, 0, 0), diameter 7.5; the stored solid has
+  cylinders of radius 3.75 along y through x = −11, z = 20 and along x through y = 11,
+  z = 20.
+- `Chip Hook.f3d`, hole 990: point (8.89, 0, 0), normal (1, 0, 0); the stored solid has a
+  cone of half angle 59° on the x axis, running to −x: the tip angle is the drill point's
+  full angle (118°).
+- **A tapped hole's cylinder is not its diameter parameter**: hole 616 there has
+  `HoleDiameter` 0.202 in (5.1308 mm), the stored cylinder a radius of 2.55905 mm
+  (5.1181 mm). Where the stored diameter comes from (the thread `584D9526` is the lead)
+  is not read.
+- **By the solids, built by SolidCraft from the history and equal to the stored ones**:
+  `Design 9 v1.f3d` (two holes of placement 1 with a depth and a flat bottom),
+  `Design 8 v1.f3d` and `Design 11 v1.f3d` (placement 2), the component `PCB` of design 2
+  of `d1d000b9f9f6258756fb` (8 holes at sketch points, no depth: through all) and `Heat
+  Bed` of its design 91 (7 countersunk holes at sketch points, no depth).
+- **By hand**, `Design 9 v1.f3d`: each hole (diameter 75 mm, depth 225 mm, flat) runs
+  inside a boss of radius 62.5 mm and length 225 mm, so it takes π · 37.5² · 225 =
+  994 019.55 mm³. The history rolled to the feature before the holes measures
+  14 641 961.087 mm³, after Hole1 13 647 941.537, after Hole2 12 653 921.986: 994 019.550
+  less each time, and the stored solid has 12 653 921.986 mm³.
+- **b2 = 1 beside a depth does not make the depth void**: the holes of the three designs
+  above have it, and their depth is the one the stored solid has (each goes through its
+  body, and the depth is that length).
+- **Open**, design 57 of `d1d000b9f9f6258756fb` (counterbored holes with a depth of 20 mm
+  through profiles 20 mm thick, tip angle 118°, b2 = 1): `2020 Top Cross Member` builds
+  with the stored volume (51 551.48995 against 51 551.48995 mm³) but 0.034 mm² less area
+  (61 059.427 against 61 059.461; the holes cross the profile's bore), and `2020 Forward
+  Cross Member` builds 298.34 mm³ short (45 471.98 against 45 770.32): two of its holes
+  run from z = −10 upwards, two from x = 10 towards −x, each stored with one cylinder of
+  radius 2.75 and one of 4.5. Which hole ends earlier in the file than its depth says is
+  not found. A drill point's cone and a counterbore with a depth are so far proved by no
+  solid.
+
+**Ruled out**: the stored point as the place of a hole of placement 2; a kind of extent
+in the zero bytes behind the tip angle; the diameter parameter as the diameter of a
+tapped hole.
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
@@ -1591,8 +1722,15 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       a distance and an angle, what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the second and third holder (picks that are no edges), the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
-   9. Constraints and dimensions as rules (a dimension's parameter is known through its
-      item), then the next kinds by count: WorkPlane, Combine, Hole.
+   9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
+      optional holder are the leads), b0, b1 and the byte behind the shape, the diameter
+      of a tapped hole (the thread `584D9526`), class versions 3 and 4, the point
+      numbers 6, 1 and 16777216, what the second reference of placement 1 names and the
+      24 holes without one, placement 2 with one edge, fewer points than picks, the two
+      cross members of design 57 of `d1d000b9f9f6258756fb`
+      (`docs/TEST-FILES-WANTED.md`).
+   10. Constraints and dimensions as rules (a dimension's parameter is known through its
+      item), then the next kinds by count: Mirror, RectangularPattern, WorkPlane, Combine.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by

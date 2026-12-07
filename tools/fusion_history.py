@@ -2,12 +2,13 @@
 """What a Fusion design's streams say about its history, as docs/fusion/FORMAT.md "The history" reads it:
 the features in order, the parameters, each sketch's placement, points, lines and circles, each
 extrude's header, each extrude's profile (outlines and regions as loops of curve pieces), each
-fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it), and each
-chamfer's header and sets (kind, parameters, edges and the picks that are no edges).
+fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it), each
+chamfer's header and sets (kind, parameters, edges and the picks that are no edges), and each hole
+(tap kind, shape, placement, points, plane, parameters by role, what follows the tip angle).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--base-features]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--holes] [--base-features]
 
-Without a choice it prints all seven. For studying the bytes only: the importer reads none of this.
+Without a choice it prints all eight. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
 """
 import os
@@ -482,6 +483,118 @@ def chamfers(D, feats, roles, V):
                 holder_edges(D, h, V)
 
 
+HOLE, HOLE_POINT, HOLE_PLANE, SKETCH_POINT_PICK, THREAD = '1C037A07', '69EE2FA7', 'F2A7590D', 'CB4F4CC2', '584D9526'
+TAP_KINDS = {0: 'simple', 1: 'clearance', 2: 'tapped'}
+HOLE_SHAPES = {0: 'simple', 1: 'counterbore', 2: 'countersink'}
+HOLE_PLACEMENTS = {0: 'points', 1: 'one point and a second reference to a point', 2: 'a point and distances from edges'}
+
+
+def hole(D, i, roles):
+    """A hole (1C037A07, class versions 5 to 7) as FORMAT.md "Hole" reads it."""
+    d = D.obj[i]
+    if d[19] != 0 or d[20] > 1:
+        raise ValueError('lead %s' % d[19:21].hex())
+    p, saved = 21, {}
+    if d[20]:
+        n = u32(d, p)
+        p += 4
+        for _ in range(n):
+            name, p = s8(d, p)
+            kind, p = s8(d, p)
+            if kind != 'IntrinsicMetaTypedouble':
+                raise ValueError('attribute type %s' % kind)
+            saved[name] = f64s(d, p, 1)[0]
+            p += 8
+    tap, flags, one = u32(d, p), d[p + 4:p + 8].hex(), u32(d, p + 8)
+    p += 12
+    texts = []
+    for _ in range(4):
+        t, p = s16(d, p)
+        texts.append(t)
+    shape, byte, placement, n = u32(d, p), d[p + 4], u32(d, p + 5), u32(d, p + 9)
+    p += 13
+    if tap not in TAP_KINDS or shape not in HOLE_SHAPES or placement not in HOLE_PLACEMENTS or n > 10000:
+        raise ValueError('tap %d shape %d placement %d count %d' % (tap, shape, placement, n))
+    picks = []
+    for _ in range(n):
+        pick, _, p = D.ref(d, p)
+        picks.append((pick, u32(d, p), u32(d, p + 4)))
+        p += 8
+    named = {}
+
+    def item(what):
+        nonlocal p
+        named[what], _, p = D.ref(d, p)
+
+    for what in ('cb depth', 'cb diameter', 'cs angle', 'cs diameter'):
+        item(what)
+    n = u32(d, p)
+    p += 4
+    if not 1 <= n <= 10000:
+        raise ValueError('%d points' % n)
+    points = []
+    for _ in range(n):
+        t, _, p = D.ref(d, p)
+        points.append(t)
+    for what in ('plane', 'depth', 'diameter', 'bodies changed', 'second point', 'distance 1', 'distance 2',
+                 'edge 1', 'edge 2', 'thread', 'tip angle'):
+        item(what)
+    for what, g in (('plane', HOLE_PLANE), ('diameter', ITEM), ('tip angle', ITEM)):
+        if D.cls.get(named[what], '')[:8] != g:
+            raise ValueError('%s is object %s' % (what, named[what]))
+    if any(D.cls.get(t, '')[:8] != HOLE_POINT for t in points):
+        raise ValueError('a point is no hole point')
+    end = d.find(b'\x24\0\0\0', p)
+    return dict(saved=saved, tap=tap, flags=flags, one=one, texts=texts, shape=shape, byte=byte, placement=placement,
+                picks=picks, points=points, named=named, tail=d[p:end].hex(' ') if 0 <= end - p < 80 else 'not found')
+
+
+def hole_point(D, t):
+    """A hole's point (69EE2FA7): (the point in cm, the u32 after it)."""
+    d = D.obj[t]
+    return f64s(d, 42, 3), u32(d, 66)
+
+
+def hole_plane(D, t):
+    """A hole's plane (F2A7590D): (the u32 in front, a point, the normal, the offset along it, the u32 after
+    them), or the bytes when the normal is no unit vector."""
+    d = D.obj[t]
+    n = f64s(d, 49, 3)
+    if abs(sum(c * c for c in n) - 1) > 1e-9:
+        return 'unread: %s' % d[19:101].hex(' ')
+    return 'kind %d point %s normal %s offset %r number %d' % (u32(d, 21), f64s(d, 25, 3), n, f64s(d, 73, 1)[0], u32(d, 81))
+
+
+def holes(D, feats, roles, V):
+    for i in D.of(HOLE):
+        head = '  hole %d %s%s' % (i, feature_name(D.obj[i]), '' if i in feats else ' (not in the feature list)')
+        try:
+            h = hole(D, i, roles)
+        except Exception as e:
+            print('%s unread: %r' % (head, e))
+            continue
+        n = h['named']
+        print('%s tap %s, %s, placement %d (%s)%s' % (head, TAP_KINDS[h['tap']], HOLE_SHAPES[h['shape']], h['placement'],
+                                                    HOLE_PLACEMENTS[h['placement']], ' saved %s' % h['saved'] if h['saved'] else ''))
+        print('    flags %s one %d byte %d texts %s' % (h['flags'], h['one'], h['byte'], [t for t in h['texts'] if t]))
+        print('    ' + ', '.join('%s %s' % (k, roles.get(n[k], ('not read',))[:3]) for k in (
+            'diameter', 'depth', 'tip angle', 'cb diameter', 'cb depth', 'cs diameter', 'cs angle', 'distance 1', 'distance 2')
+            if n[k] is not None))
+        for t in h['points']:
+            print('    point %d at %s number %d' % ((t,) + hole_point(D, t)))
+        if n['second point'] is not None:
+            s = n['second point']
+            print('    second point %d (%s)%s' % (s, D.cls.get(s, '?')[:8], ' at %s' % (hole_point(D, s)[0],) if D.cls.get(s, '')[:8] == HOLE_POINT else ''))
+        print('    plane %d: %s' % (n['plane'], hole_plane(D, n['plane'])))
+        for k in ('edge 1', 'edge 2'):
+            if n[k] is not None:
+                print('    %s (holder %d)' % (k, n[k]))
+                holder_edges(D, n[k], V)
+        if h['picks']:
+            print('    sketch points picked (object, number, zero): %s' % h['picks'])
+        print('    thread %s, bodies changed %s, after the tip angle: %s' % (n['thread'], n['bodies changed'], h['tail']))
+
+
 BASE_FEATURE, BODY_RECORD, BODY, COMPONENT = 'D7015B81', 'D26351F0', 'D3937028', 'C3423E04'
 BLOBS = ('74CA4562', '40DCC3F4')            # the blob objects of a .smbh, of a .smb
 BUILT = (SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER)
@@ -527,7 +640,7 @@ def base_features(D, feats):
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
-    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets', 'chamfers'}
+    want = {a[2:] for a in sys.argv[1:] if a.startswith('--')} or {'features', 'parameters', 'sketches', 'extrudes', 'profiles', 'fillets', 'chamfers', 'holes'}
     if len(args) != 1:
         sys.exit(__doc__)
     zf = zipfile.ZipFile(args[0])
@@ -604,6 +717,9 @@ def main():
     if 'chamfers' in want:
         print('\nchamfers (class version %s; lengths in cm, the component\'s coordinates)' % V.get(CHAMFER))
         chamfers(D, feats, roles, V)
+    if 'holes' in want:
+        print('\nholes (class version %s; lengths in cm, the component\'s coordinates)' % V.get(HOLE))
+        holes(D, feats, roles, V)
 
 
 if __name__ == '__main__':
