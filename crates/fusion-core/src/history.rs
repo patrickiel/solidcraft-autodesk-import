@@ -35,6 +35,8 @@ const CHAMFER: &str = "F757D611";
 const HOLE: &str = "1C037A07";
 const HOLE_POINT: &str = "69EE2FA7";
 const HOLE_PLANE: &str = "F2A7590D";
+const COMBINE: &str = "2A94257F";
+const BODY_SELECTION: &str = "9716F783";
 const BASE_FEATURE: &str = "D7015B81";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -182,6 +184,19 @@ pub enum Feature {
         all: bool,
         /// Where it starts, from the sketch's plane along its normal, as an expression.
         offset: Option<String>,
+        /// The names of the bodies it makes, when a Combine names one of them; else none.
+        bodies: Vec<String>,
+    },
+    /// A Combine: the tools joined to the target or cut from it.
+    Combine {
+        name: String,
+        /// `join` or `cut`.
+        operation: &'static str,
+        /// The bodies by the names their extrudes give them.
+        target: String,
+        tools: Vec<String>,
+        /// The tools stay as bodies.
+        keep: bool,
     },
     Fillet {
         name: String,
@@ -327,7 +342,7 @@ impl History {
                         *size = swapped(size);
                     }
                 }
-                Feature::Sketch { .. } => {}
+                Feature::Sketch { .. } | Feature::Combine { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -354,7 +369,7 @@ impl History {
                     },
                     "sketch": sketch, "component": component,
                 }),
-                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset } => {
+                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset, bodies } => {
                     let direction = match (symmetric, positive) {
                         (Some(_), _) => "symmetric",
                         (None, true) => "positive",
@@ -370,12 +385,21 @@ impl History {
                     if let Some(offset) = offset {
                         extent["start_offset"] = json!(offset);
                     }
-                    json!({
+                    let mut feature = json!({
                         "type": "extrude", "id": id, "name": name, "sketch": first + *sketch as u64,
                         "profiles": { "type": "points", "points": points },
                         "extent": extent, "operation": operation, "component": component,
-                    })
+                    });
+                    // SolidCraft names its bodies itself unless a Combine has to find them
+                    if !bodies.is_empty() {
+                        feature["body_names"] = json!(bodies);
+                    }
+                    feature
                 }
+                Feature::Combine { name, operation, target, tools, keep } => json!({
+                    "type": "combine", "id": id, "name": name, "operation": operation, "target": target,
+                    "tools": tools, "keep_tools": keep, "component": component,
+                }),
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
@@ -1002,6 +1026,120 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         c.u32()
     })();
     Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure })
+}
+
+/// A Combine's header (docs/fusion/FORMAT.md "Combine").
+#[derive(Debug, PartialEq)]
+struct CombineRecord {
+    /// 0 join, 1 cut, 2 by elimination intersect (not proved).
+    operation: u32,
+    keep: bool,
+    /// The result goes into a component of its own.
+    component: bool,
+    /// It names bodies of other components: the list in front holds something, or the
+    /// GUID is set.
+    foreign: bool,
+    /// One holder for each tool, and the target's.
+    tools: Vec<u64>,
+    target: u64,
+}
+
+fn combine_record(design: &Design, id: u64) -> Option<CombineRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let list = |c: &mut Cursor| -> Option<Vec<Option<u64>>> {
+        let n = c.count(1)?;
+        (0..n).map(|_| Some(design.reference(c)?.id())).collect()
+    };
+    let operation = c.u32()?;
+    let removed = list(&mut c)?;
+    let (keep, component) = (c.u8()?, c.u8()?);
+    if operation > 2 || keep > 1 || component > 1 {
+        return None;
+    }
+    for _ in 0..c.count(9)? {
+        design.reference(&mut c)?;
+        c.take(8)?;
+    }
+    // lists up to the GUID: the tools' holders, body records, the target's holder
+    let mut lists = Vec::new();
+    let guid = loop {
+        let at = d.get(c.p..c.p + 22)?;
+        if at[..4] == 36u32.to_le_bytes() && at[4] > 1 && at[5] == 0 && at[20] == b'-' {
+            break c.s16()?;
+        }
+        lists.push(list(&mut c)?);
+        if lists.len() > 8 {
+            return None;
+        }
+    };
+    if c.take(3)? != [0, 0, 0] || lists.len() < 3 {
+        return None;
+    }
+    let holders = |l: &[Option<u64>]| l.iter().map(|h| h.filter(|h| design.group(*h) == PROFILE)).collect::<Option<Vec<u64>>>();
+    let tools = holders(&lists[0]).filter(|l| !l.is_empty())?;
+    let target = holders(&lists[lists.len() - 1]).filter(|l| l.len() == 1)?[0];
+    let foreign = !removed.is_empty() || guid.chars().any(|c| c != '0' && c != '-');
+    Some(CombineRecord { operation, keep: keep == 1, component: component == 1, foreign, tools, target })
+}
+
+/// A body record's body, the feature that made it, and whether its first byte says the
+/// body is gone (used up or removed later).
+fn body_record(design: &Design, id: u64) -> Option<(u64, u64, bool)> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    // its GUID, as wide text or as bytes
+    if *d.get(c.p + 5)? == 0 {
+        c.s16()?;
+    } else {
+        c.s8()?;
+    }
+    let gone = c.take(2)?[0] == 1;
+    let body = design.reference(&mut c)?.id().filter(|b| design.group(*b) == BODY)?;
+    Some((body, design.reference(&mut c)?.id()?, gone))
+}
+
+/// The one body record the holder of a Combine's body names.
+fn held_body(design: &Design, holder: u64) -> Option<u64> {
+    let d = design.bytes(holder);
+    let mut c = Cursor { d, p: structure::header(d, holder)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    // in front of the list the holder's attributes: a name, a type, a number
+    match c.u8()? {
+        0 => {}
+        1 => {
+            for _ in 0..c.count(16)? {
+                c.s8()?;
+                if c.s8()? != "IntrinsicMetaTypeuint64" {
+                    return None;
+                }
+                c.take(8)?;
+            }
+        }
+        _ => return None,
+    }
+    if c.count(11)? != 1 {
+        return None;
+    }
+    let selection = design.reference(&mut c)?.id()?;
+    if design.group(selection) != BODY_SELECTION {
+        return None;
+    }
+    let records = design.refs_of(selection, BODY_RECORD);
+    (records.len() == 1).then(|| records[0])
 }
 
 /// The expression `text` as SolidCraft reads it, when it is made of numbers with the units
@@ -1738,11 +1876,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
         return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
     }
-    // every feature a sketch, an extrude, a fillet, a chamfer or a hole
+    // every feature a sketch, an extrude, a fillet, a chamfer, a hole or a Combine
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -1795,8 +1933,82 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
+    // the body records each feature made, when a Combine has to find bodies
+    let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
+    if list.iter().any(|f| design.group(*f) == COMBINE) {
+        for r in design.of(BODY_RECORD) {
+            if let Some((_, maker, _)) = body_record(design, r) {
+                records.entry(maker).or_default().push(r);
+            }
+        }
+    }
+    // the extrudes that made a new body: where they stand in the history
+    let mut makers: HashMap<u64, usize> = HashMap::new();
+    // the bodies a Combine used up
+    let mut gone: BTreeSet<u64> = BTreeSet::new();
     for (place, &f) in list.iter().enumerate() {
         let d = design.bytes(f);
+        if design.group(f) == COMBINE {
+            let me = |what: &str| format!("the Combine {} (object {f}) {what}", named(d, "Combine", place));
+            let Some(c) = combine_record(design, f).filter(|_| design.class_version(f) == 1) else {
+                return Err(refusal("combine-kind", "header not read", me("has a header that is not read")));
+            };
+            let operation = match c.operation {
+                0 => "join",
+                1 => "cut",
+                _ => return Err(refusal("combine-kind", "intersect", me("has the operation 2, whose meaning is not proved"))),
+            };
+            if c.component {
+                return Err(refusal("combine-component", "new component", me("puts its result into a new component")));
+            }
+            if c.foreign {
+                return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component")));
+            }
+            let mut used = Vec::with_capacity(c.tools.len() + 1);
+            for holder in std::iter::once(c.target).chain(c.tools.iter().copied()) {
+                let Some(record) = held_body(design, holder) else {
+                    return Err(refusal("combine-body", "body not found", me("names a body that is not found (a body an earlier feature changed or moved)")));
+                };
+                let Some((_, maker, _)) = body_record(design, record) else {
+                    return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
+                };
+                if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
+                    return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up")));
+                }
+                if !list[..place].contains(&maker) {
+                    return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
+                }
+                if !makers.contains_key(&maker) {
+                    let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
+                    return Err(refusal("combine-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
+                }
+                used.push((record, maker));
+            }
+            let body = |record: u64| format!("Body {record}");
+            for &(_, maker) in &used {
+                let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                // which of an extrude's several bodies is which is not read: right only
+                // when a join takes them all
+                let all = made.iter().all(|r| used.iter().any(|u| u.0 == *r));
+                if made.len() > 1 && !(operation == "join" && !c.keep && all) {
+                    return Err(refusal("combine-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
+                }
+                if let Feature::Extrude { bodies, .. } = &mut out.features[makers[&maker]] {
+                    *bodies = made.iter().map(|r| body(*r)).collect();
+                }
+            }
+            if !c.keep {
+                gone.extend(used[1..].iter().map(|u| u.0));
+            }
+            out.features.push(Feature::Combine {
+                name: unique(named(d, "Combine", place)),
+                operation,
+                target: body(used[0].0),
+                tools: used[1..].iter().map(|u| body(u.0)).collect(),
+                keep: c.keep,
+            });
+            continue;
+        }
         if design.group(f) == SKETCH_FEATURE {
             let Some(object) = shared.sketch_of.get(&f).copied().flatten() else { continue };
             let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
@@ -2091,7 +2303,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             offsets.push((out.features.len(), offset));
         }
+        if operation == "new_body" {
+            makers.insert(f, out.features.len());
+        }
         out.features.push(Feature::Extrude {
+            bodies: Vec::new(),
             name: unique(named(d, "Extrude", place)),
             sketch: sketch.place,
             points,
@@ -2137,7 +2353,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } => {}
         }
     }
     for (k, key, p) in hole_sizes {
@@ -2201,6 +2417,21 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     Some(out)
 }
 
+/// The body objects the Combines of the design's feature list used up: the tools of each
+/// that does not keep them, when the body's record says it is gone (docs/fusion/FORMAT.md
+/// "Combine"). The blob still stores such a body as it last was.
+pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
+    let mut out = BTreeSet::new();
+    let Ok(design) = Design::new(meta, bulk) else { return out };
+    let Ok(list) = feature_list(&design) else { return out };
+    for &f in list.iter().filter(|f| design.group(**f) == COMBINE) {
+        let Some(c) = combine_record(&design, f).filter(|c| !c.keep) else { continue };
+        let records = c.tools.iter().filter_map(|h| held_body(&design, *h));
+        out.extend(records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0));
+    }
+    out
+}
+
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
@@ -2239,7 +2470,7 @@ mod tests {
                 json!({ "name": "d1_2", "expr": "d1 * 2", "unit": "mm" }),
             ],
             values: vec![("d1".into(), 2.5), ("d11".into(), 2.75), ("d1_2".into(), 5.0)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, bodies: vec![] }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -2549,7 +2780,7 @@ mod tests {
         let h = History {
             features: vec![
                 Feature::Sketch { name: "Sketch1".into(), plane: Some([[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]), sketch: json!({ "points": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None, bodies: vec![] },
             ],
             ..History::default()
         };
@@ -2568,7 +2799,7 @@ mod tests {
             let h = History {
                 features: vec![Feature::Extrude {
                     name: "Extrude1".into(), sketch: 0, points: vec![], distance: if all { String::new() } else { "d1".into() },
-                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from),
+                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), bodies: vec![],
                 }],
                 ..History::default()
             };
@@ -2589,7 +2820,7 @@ mod tests {
         let mut h = History {
             params: vec![json!({ "name": "d1", "expr": "2.5 mm", "unit": "mm" })],
             values: vec![("d1".into(), 2.5)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()) }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()), bodies: vec![] }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -2601,5 +2832,128 @@ mod tests {
     fn streams_that_are_not_a_design_are_refused_by_name() {
         assert_eq!(read(b"", b"").unwrap_err().code, "streams");
         assert_eq!(of_design(b"not a zip").unwrap_err().code, "streams");
+    }
+
+    /// A Combine 10 with the tools' holders 12 and 13 and the target's 14; each holder names
+    /// a selection (22 to 24) of one body record (32 to 34: bodies 42 to 44, made by 50);
+    /// `foreign`: the list in front holds an entry and the GUID is set.
+    fn combine_streams(operation: u32, keep: bool, component: bool, foreign: bool, gone: bool) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, s8, streams};
+        let version = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, version)));
+            out
+        };
+        let mut combine = vec![0, 0];
+        combine.extend(operation.to_le_bytes());
+        combine.extend(if foreign { list(&[50]) } else { list(&[]) });
+        combine.extend([keep as u8, component as u8]);
+        combine.extend(1u32.to_le_bytes());
+        combine.push(0);
+        combine.extend(312u64.to_le_bytes());
+        for l in [&[12u64, 13][..], &[], &[33], &[14]] {
+            combine.extend(list(l));
+        }
+        combine.extend(s16(if foreign { "0a000000-0000-0000-0000-000000000001" } else { "00000000-0000-0000-0000-000000000000" }));
+        combine.extend([0, 0, 0]);
+        // a holder with an attribute in front of its list
+        let holder = |selection: u64| {
+            let mut out = vec![0, 1];
+            out.extend(1u32.to_le_bytes());
+            out.extend(s8("DcFeatureOperationIdFlag"));
+            out.extend(s8("IntrinsicMetaTypeuint64"));
+            out.extend(312u64.to_le_bytes());
+            out.extend(list(&[selection]));
+            out
+        };
+        let record = |body: u64, gone: bool| {
+            let mut out = vec![0, 0];
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            out.extend([gone as u8, 1]);
+            out.extend(plain(body, version));
+            out.extend(plain(50, version));
+            out
+        };
+        let selection = |record: u64| [vec![0, 0], plain(record, version)].concat();
+        streams(
+            version,
+            &[
+                ("2A94257F-0000-0000-0000-000000000000", 10, "", combine),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", holder(22)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", holder(23)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", holder(24)),
+                ("9716F783-0000-0000-0000-000000000000", 22, "", selection(32)),
+                ("9716F783-0000-0000-0000-000000000000", 23, "", selection(33)),
+                ("9716F783-0000-0000-0000-000000000000", 24, "", selection(34)),
+                ("D26351F0-0000-0000-0000-000000000000", 32, "", record(42, gone)),
+                ("D26351F0-0000-0000-0000-000000000000", 33, "", record(43, gone)),
+                ("D26351F0-0000-0000-0000-000000000000", 34, "", record(44, false)),
+                ("D3937028-0000-0000-0000-000000000000", 42, "", vec![0, 0]),
+                ("D3937028-0000-0000-0000-000000000000", 43, "", vec![0, 0]),
+                ("D3937028-0000-0000-0000-000000000000", 44, "", vec![0, 0]),
+                ("DD405BC2-0000-0000-0000-000000000000", 50, "", vec![0, 0]),
+                ("2F4C1849-0000-0000-0000-000000000000", 60, "", [vec![0, 0, 0], list(&[50, 10])].concat()),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn the_tools_a_combine_used_up_are_told_by_their_records() {
+        let gone = |keep, gone| {
+            let (meta, bulk) = combine_streams(0, keep, false, false, gone);
+            used_up(&structure::meta(&meta).unwrap(), &bulk).into_iter().collect::<Vec<u64>>()
+        };
+        // the tools' bodies, not the target's
+        assert_eq!(gone(false, true), [42, 43]);
+        // kept tools stay, and so does a tool whose record does not say that it is gone
+        assert_eq!(gone(true, true), [0u64; 0]);
+        assert_eq!(gone(false, false), [0u64; 0]);
+    }
+
+    #[test]
+    fn a_combine_gives_its_operation_its_options_and_its_bodies() {
+        let read = |operation, keep, component, foreign| {
+            let (meta, bulk) = combine_streams(operation, keep, component, foreign, true);
+            let meta = structure::meta(&meta).unwrap();
+            combine_record(&Design::new(&meta, &bulk).unwrap(), 10)
+        };
+        let record = |operation, keep, component, foreign| Some(CombineRecord { operation, keep, component, foreign, tools: vec![12, 13], target: 14 });
+        assert_eq!(read(0, false, false, false), record(0, false, false, false));
+        assert_eq!(read(1, true, false, false), record(1, true, false, false));
+        assert_eq!(read(2, false, true, false), record(2, false, true, false));
+        assert_eq!(read(0, false, false, true), record(0, false, false, true));
+        // an operation that is not known: not read
+        assert_eq!(read(3, false, false, false), None);
+        // a holder names one selection of one body record, which names its body and its maker
+        let (meta, bulk) = combine_streams(0, false, false, false, true);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(held_body(&design, 12), Some(32));
+        assert_eq!(held_body(&design, 14), Some(34));
+        assert_eq!(body_record(&design, 32), Some((42, 50, true)));
+        assert_eq!(body_record(&design, 34), Some((44, 50, false)));
+        // what is no holder of a body, and what is no body record
+        assert_eq!(held_body(&design, 22), None);
+        assert_eq!(body_record(&design, 42), None);
+    }
+
+    #[test]
+    fn a_combine_and_the_names_of_its_bodies_are_written() {
+        let extrude = |name: &str, bodies: Vec<String>| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, bodies };
+        let h = History {
+            features: vec![
+                extrude("Extrude1", vec!["Body 34".into()]),
+                extrude("Extrude2", vec![]),
+                Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 34".into(), tools: vec!["Body 32".into(), "Body 33".into()], keep: true },
+            ],
+            ..History::default()
+        };
+        let written = h.written(4, 2);
+        assert_eq!(written[0]["body_names"], json!(["Body 34"]));
+        // an extrude no Combine names leaves the names to SolidCraft
+        assert_eq!(written[1].get("body_names"), None);
+        assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
     }
 }
