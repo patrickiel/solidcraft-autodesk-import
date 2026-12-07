@@ -681,7 +681,8 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("params", h.params.len())] {
+    let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -841,7 +842,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         "components_history": kept.len(),
         "components_base": base,
         "components_solids": all.len() - kept.len() - base,
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1055,7 +1056,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole")] {
+        for (key, noun) in [("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }
@@ -1521,7 +1522,7 @@ mod tests {
             values: vec![("d2".into(), 2.0)],
             features: vec![
                 Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({ "points": [], "curves": [], "constraints": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 1.0]], distance: "d2".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 1.0]], distance: "d2".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, bodies: vec![] },
             ],
             losses: vec![crate::structure::Loss { code: "sketch-fixed", count: 1, message: "fixed".into() }],
             ..History::default()

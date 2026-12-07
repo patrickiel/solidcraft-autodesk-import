@@ -4,9 +4,11 @@ the features in order, the parameters, each sketch's placement, points, lines an
 extrude's header, each extrude's profile (outlines and regions as loops of curve pieces), each
 fillet's edge sets (lead bytes, parameters, and each edge as the selection's copy has it), each
 chamfer's header and sets (kind, parameters, edges and the picks that are no edges), and each hole
-(tap kind, shape, placement, points, plane, parameters by role, what follows the tip angle).
+(tap kind, shape, placement, points, plane, parameters by role, what follows the tip angle);
+with --combines each Combine (operation, keep tools, new component, its tools and its target
+down to the body records, their bodies and the features that made them).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--holes] [--base-features]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--holes] [--combines] [--base-features]
 
 Without a choice it prints all eight. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
@@ -595,6 +597,122 @@ def holes(D, feats, roles, V):
         print('    thread %s, bodies changed %s, after the tip angle: %s' % (n['thread'], n['bodies changed'], h['tail']))
 
 
+COMBINE, BODY_SELECTION, REMOVE_BODY = '2A94257F', '9716F783', '4A782808'
+COMBINE_OPERATIONS = {0: 'join', 1: 'cut', 2: 'intersect'}
+NO_GUID = '00000000-0000-0000-0000-000000000000'
+
+
+def reference_list(D, d, p):
+    n = u32(d, p)
+    p += 4
+    if n > 100000:
+        raise ValueError('a count of %d at %d' % (n, p - 4))
+    out = []
+    for _ in range(n):
+        t, _, p = D.ref(d, p)
+        out.append(t)
+    return out, p
+
+
+def combine(D, i):
+    """A Combine's header: the operation, the references to RemoveBody objects, the bytes
+    keep tools and new component, the lists up to its GUID (first: one holder for each
+    tool; last: the target's holder; between: body records)."""
+    d = D.obj[i]
+    if d[19] != 0 or d[20] > 1:
+        raise ValueError('lead bytes %s' % d[19:21].hex())
+    p = 21
+    if d[20]:
+        if u32(d, p):
+            raise ValueError('%d attributes' % u32(d, p))
+        p += 4
+    operation = u32(d, p)
+    removed, p = reference_list(D, d, p + 4)
+    keep, component = d[p], d[p + 1]
+    n = u32(d, p + 2)
+    p += 6
+    if n > 10000:
+        raise ValueError('a count of %d' % n)
+    earlier = []
+    for _ in range(n):
+        t, _, p = D.ref(d, p)
+        earlier.append((t, u64(d, p)))
+        p += 8
+    lists = []
+    while not (u32(d, p) == 36 and d[p + 5] == 0 and d[p + 4 + 16] == ord('-')):
+        l, p = reference_list(D, d, p)
+        lists.append(l)
+        if len(lists) > 8:
+            raise ValueError('more than eight lists')
+    guid, p = s16(d, p)
+    if len(lists) < 2 or len(lists[-1]) != 1:
+        raise ValueError('lists of %s' % [len(l) for l in lists])
+    return dict(operation=operation, removed=removed, keep=keep, component=component, earlier=earlier,
+                tools=lists[0], records=lists[1:-1], target=lists[-1][0], guid=guid, after=d[p:p + 3].hex())
+
+
+def body_record(D, r):
+    """A body record: the byte pair after its GUID, its body object, the feature that made
+    it, its owner."""
+    d = D.obj[r]
+    wide = u32(d, 21) == 36 and d[26] == 0
+    _, p = (s16 if wide else s8)(d, 21)
+    pair = d[p:p + 2].hex()
+    body, _, p = D.ref(d, p + 2)
+    maker, _, p = D.ref(d, p)
+    return dict(pair=pair, body=body, maker=maker, owner=D.last_ref(d))
+
+
+def held_bodies(D, holder):
+    """What a holder of bodies names: [(class of the selection, its body records)]."""
+    return [(D.cls.get(s, '?')[:8], [r for r in D.refs(s) if D.cls.get(r, '').startswith(BODY_RECORD)])
+            for s in D.refs(holder) if D.cls.get(s, '')[:8] in (BODY_SELECTION, '5A1BF548', FACES_PROFILE, SELECTION)]
+
+
+def combines(D, feats, V):
+    names = {f: feature_name(D.obj[f]) for f in feats}
+
+    def record(r):
+        try:
+            b = body_record(D, r)
+        except Exception as e:
+            return 'record %d unread: %r' % (r, e)
+        m = b['maker']
+        return 'record %d (bytes %s, body %s, made by %s %s %r%s, owner %s)' % (
+            r, b['pair'], b['body'], D.cls.get(m, '?')[:8], m, names.get(m),
+            '' if m in feats else ' not in the feature list', b['owner'])
+
+    def holder(h):
+        for k, records in held_bodies(D, h):
+            print('      holder %d: selection %s' % (h, k))
+            for r in records:
+                print('        ' + record(r))
+
+    for i in D.of(COMBINE):
+        print('  combine %d %r%s, its item list %s' % (i, feature_name(D.obj[i]), '' if i in feats else ' (not in the feature list)', D.last_ref(D.obj[i])))
+        try:
+            c = combine(D, i)
+        except Exception as e:
+            print('    unread: %r' % (e,))
+            continue
+        print('    operation %s (%s), keep tools %d, new component %d, GUID %s, then %s' % (
+            c['operation'], COMBINE_OPERATIONS.get(c['operation'], '?'), c['keep'], c['component'],
+            'zero' if c['guid'] == NO_GUID else c['guid'], c['after']))
+        if c['removed']:
+            print('    first list: %s' % [(t, D.cls.get(t, '?')[:8]) for t in c['removed']])
+        if c['earlier']:
+            print('    pairs (object, number): %s' % [(t, D.cls.get(t, '?')[:8] if t is not None else None, n) for t, n in c['earlier']])
+        print('    tools (%d)' % len(c['tools']))
+        for h in c['tools']:
+            holder(h)
+        print('    target')
+        holder(c['target'])
+        for k, l in enumerate(c['records']):
+            print('    list %d of body records (%d)' % (k + 1, len(l)))
+            for r in l:
+                print('      ' + record(r))
+
+
 BASE_FEATURE, BODY_RECORD, BODY, COMPONENT = 'D7015B81', 'D26351F0', 'D3937028', 'C3423E04'
 BLOBS = ('74CA4562', '40DCC3F4')            # the blob objects of a .smbh, of a .smb
 BUILT = (SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER)
@@ -720,6 +838,9 @@ def main():
     if 'holes' in want:
         print('\nholes (class version %s; lengths in cm, the component\'s coordinates)' % V.get(HOLE))
         holes(D, feats, roles, V)
+    if 'combines' in want:
+        print('\ncombines (class version %s)' % V.get(COMBINE))
+        combines(D, feats, V)
 
 
 if __name__ == '__main__':

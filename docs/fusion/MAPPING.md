@@ -6,7 +6,7 @@ solids alone. In force: the command line writes a file as a design of its exact 
 ("Writing a design"), the plugin opens a `.f3d` or `.f3z` as the same design
 ("The plugin's loop"), and the check opens both ("Checking the opened design",
 "Checking the plugin"). A component whose design's timeline holds only sketches and
-the extrudes, fillets, chamfers and holes that are read comes in as that history when it gives the solids stored for it
+the extrudes, fillets, chamfers, holes and Combines that are read comes in as that history when it gives the solids stored for it
 ("History"); every other component as its exact solids. A rule is written here once
 [FORMAT.md](FORMAT.md) holds the bytes it needs.
 
@@ -89,6 +89,11 @@ SolidCraft opens the design.
   and one import feature of its component, named after the component (a body's own name is
   not read; SolidCraft numbers equal names: `Cube`, `Cube (2)`). A body is where its blob
   has it.
+- **A tool a Combine used up is not in the design** (FORMAT.md "Combine"): a body that
+  is the tool of a Combine of the feature list that does not keep its tools, and whose
+  body record says it is gone, is left out though its blob lists and stores it, counted
+  as `info` (`body-used-up`). A tool whose holder does not name one body record is not
+  found and stays.
 - **What the timeline removed is not in the design and is no loss** (owner's rule: nothing
   lost in silence, so it is counted, as `info`, and the report's `totals.removed` has it by
   code): an occurrence the reader marks `removed`; and what only such occurrences would
@@ -381,8 +386,8 @@ component stays its solids):
   named). The body a base feature gives the next feature is in the component's `.smb`,
   but which of its records it is is not read (FORMAT.md "Base features", open): until
   then nothing is written from it, and the component is its exact final solids.
-- Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer or a
-  hole, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+- Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
+  hole or a Combine, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles and arcs that lie in
   its plane (`sketch-not-found`, `sketch-curve` with the curve's kind, `sketch-3d`). A curve
@@ -460,7 +465,9 @@ component stays its solids):
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
     direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not read (`9716F783`):
-  every body it meets, and the check decides.
+  every body it meets, and the check decides. An extrude that makes a new body gives its
+  bodies names (`body_names`: `Body` and the id of the body record) only when a Combine
+  names one of them; else SolidCraft names them.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
@@ -472,6 +479,15 @@ component stays its solids):
   fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written); the same distance on both faces, the tangent
   chain SolidCraft's default.
+- **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
+  `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
+  Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
+  a GUID that is set or a list in front that holds entries, a body no earlier feature of
+  the component made (`combine-component`); a holder that does not name one selection
+  `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
+  body made by anything but an extrude with the operation new body, and one of the several
+  bodies of one extrude unless a join that keeps no tools takes them all
+  (`combine-body`, with what).
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
