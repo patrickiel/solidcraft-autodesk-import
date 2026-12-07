@@ -8,7 +8,7 @@
 //! the history gives the stored solids is not decided here (`selfcheck::history`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
@@ -32,6 +32,9 @@ const FACES_PROFILE: &str = "5662F619";
 const FILLET: &str = "A07D5F17";
 const EDGE_SET: &str = "4A557CE2";
 const CHAMFER: &str = "F757D611";
+const HOLE: &str = "1C037A07";
+const HOLE_POINT: &str = "69EE2FA7";
+const HOLE_PLANE: &str = "F2A7590D";
 const BASE_FEATURE: &str = "D7015B81";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -195,6 +198,23 @@ pub enum Feature {
         /// The distance as an expression (a parameter's name or a length).
         distance: String,
     },
+    /// One hole: a feature of the file with several points is one of these for each.
+    Hole {
+        name: String,
+        /// Where its axis enters, the component's coordinates in mm.
+        position: [f64; 3],
+        /// Into the material, a unit vector.
+        direction: [f64; 3],
+        /// The diameter as an expression (a parameter's name or a length).
+        diameter: String,
+        /// The depth of the full diameter; none: through all.
+        depth: Option<String>,
+        /// SolidCraft's form: `simple`, `drilled`, `counterbore` or `countersink`.
+        form: &'static str,
+        /// The form's sizes by SolidCraft's keys (`tip_angle`, `cb_diameter`, `cb_depth`,
+        /// `cs_diameter`, `cs_angle`), each an expression.
+        sizes: Vec<(&'static str, String)>,
+    },
 }
 
 /// The history of a design, ready to write.
@@ -298,6 +318,15 @@ impl History {
                 }
                 Feature::Fillet { radius, .. } => *radius = swapped(radius),
                 Feature::Chamfer { distance, .. } => *distance = swapped(distance),
+                Feature::Hole { diameter, depth, sizes, .. } => {
+                    *diameter = swapped(diameter);
+                    if let Some(depth) = depth {
+                        *depth = swapped(depth);
+                    }
+                    for (_, size) in sizes {
+                        *size = swapped(size);
+                    }
+                }
                 Feature::Sketch { .. } => {}
             }
         }
@@ -354,6 +383,21 @@ impl History {
                 Feature::Chamfer { name, edges, distance } => json!({
                     "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
                 }),
+                Feature::Hole { name, position, direction, diameter, depth, form, sizes } => {
+                    let mut hole = json!({ "type": form });
+                    for (key, size) in sizes {
+                        hole[*key] = json!(size);
+                    }
+                    let mut feature = json!({
+                        "type": "hole", "id": id, "name": name, "position": position, "direction": direction,
+                        "diameter": diameter, "hole": hole, "component": component,
+                    });
+                    // without a depth SolidCraft drills through all
+                    if let Some(depth) = depth {
+                        feature["depth"] = json!(depth);
+                    }
+                    feature
+                }
             });
         }
         out
@@ -1153,10 +1197,11 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static s
 /// One point on the edge the selection `id` names, in mm: the middle of a straight edge or
 /// of an arc of a circle, as the selection's own copy of the edge has it. The refusal is
 /// (what, the sentence's end).
-fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, String)> {
-    let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
+/// The copy of the edge or face the selection `id` names; `marked`: its third lead byte
+/// may be 1, as in the selections a hole measures from.
+fn selection_copy(design: &Design, id: u64, marked: bool) -> Option<u64> {
     let d = design.bytes(id);
-    let read = || -> Option<u64> {
+    {
         let (_, p) = structure::header(d, id)?;
         let mut c = Cursor { d, p };
         let lead = match design.class_version(id) {
@@ -1164,7 +1209,8 @@ fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, Strin
             3 => 4,
             _ => return None,
         };
-        if c.take(lead)?.iter().any(|b| *b != 0) {
+        let lead = c.take(lead)?;
+        if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
             return None;
         }
         design.reference(&mut c)?.id().filter(|r| design.group(*r) == RECIPE)?;
@@ -1178,8 +1224,13 @@ fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, Strin
             return None;
         }
         design.reference(&mut c)?.id()
-    };
-    let copy = read().ok_or_else(|| unread("selection of another layout"))?;
+    }
+}
+
+/// A point in the middle of the edge the selection `id` names, mm.
+fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, String)> {
+    let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
+    let copy = selection_copy(design, id, false).ok_or_else(|| unread("selection of another layout"))?;
     let e = design.bytes(copy);
     let start = structure::header(e, copy).map(|h| h.1 + 2).filter(|s| e.len() >= *s).ok_or_else(|| unread("copy without header"))?;
     let tail = |n: usize| e.len() == start + 8 * n + 5 && e[start - 2..start] == [0, 0];
@@ -1212,19 +1263,21 @@ fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, Strin
     }
 }
 
+/// The selections the object `holder` lists.
+fn held(design: &Design, holder: u64) -> Option<Vec<u64>> {
+    let d = design.bytes(holder);
+    let (_, p) = structure::header(d, holder)?;
+    let mut c = Cursor { d, p };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    let n = c.count(11)?;
+    (0..n).map(|_| design.reference(&mut c)?.id()).collect()
+}
+
 /// The edges the object `holder` lists, a point on each.
 fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
-    let d = design.bytes(holder);
-    let read = || -> Option<Vec<u64>> {
-        let (_, p) = structure::header(d, holder)?;
-        let mut c = Cursor { d, p };
-        if c.take(2)? != [0, 0] {
-            return None;
-        }
-        let n = c.count(11)?;
-        (0..n).map(|_| design.reference(&mut c)?.id()).collect()
-    };
-    let list = read().filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
+    let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
     if let Some(other) = list.iter().find(|s| design.group(**s) != FACES_PROFILE) {
         return Err(("not an edge", format!("names something that is no edge (object {other})")));
     }
@@ -1341,6 +1394,166 @@ fn chamfer_set(
 /// The component each of `objects` (features, parameter items) stands in, by the item list
 /// its last reference names (FORMAT.md "Which component a feature belongs to"); none for a
 /// timeline group, which holds no such reference.
+/// A hole as its object says it (FORMAT.md "Hole"), class versions 5 to 7.
+#[derive(Debug, PartialEq)]
+struct HoleRecord {
+    /// 0 simple, 1 clearance, 2 tapped.
+    tap: u32,
+    flags: [u8; 4],
+    /// 0 simple, 1 counterbore, 2 countersink.
+    shape: u32,
+    byte: u8,
+    /// 0 at points, 1 at a point with a second reference, 2 at distances from edges.
+    placement: u32,
+    /// The items of the counterbore's depth and diameter, of the countersink's angle and
+    /// diameter.
+    counterbore: [Option<u64>; 2],
+    countersink: [Option<u64>; 2],
+    points: Vec<u64>,
+    plane: Option<u64>,
+    depth: Option<u64>,
+    diameter: Option<u64>,
+    second: Option<u64>,
+    distances: [Option<u64>; 2],
+    edges: [Option<u64>; 2],
+    thread: Option<u64>,
+    tip: Option<u64>,
+}
+
+fn hole_record(design: &Design, id: u64) -> Option<HoleRecord> {
+    (5..=7).contains(&design.class_version(id)).then(|| hole_fields(design, id))?
+}
+
+/// The fields of a hole of class version 5 to 7.
+fn hole_fields(design: &Design, id: u64) -> Option<HoleRecord> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => {
+            for _ in 0..c.count(16)? {
+                c.s8()?;
+                if c.s8()? != "IntrinsicMetaTypedouble" {
+                    return None;
+                }
+                c.f64()?;
+            }
+        }
+        _ => return None,
+    }
+    let tap = c.u32()?;
+    let flags: [u8; 4] = c.take(4)?.try_into().ok()?;
+    c.u32()?;
+    for _ in 0..4 {
+        c.s16()?;
+    }
+    let (shape, byte, placement) = (c.u32()?, c.u8()?, c.u32()?);
+    if tap > 2 || shape > 2 || placement > 2 {
+        return None;
+    }
+    for _ in 0..c.count(19)? {
+        design.reference(&mut c)?.id()?;
+        c.take(8)?;
+    }
+    let next = |c: &mut Cursor| -> Option<Option<u64>> { Some(design.reference(c)?.id()) };
+    let counterbore = [next(&mut c)?, next(&mut c)?];
+    let countersink = [next(&mut c)?, next(&mut c)?];
+    let n = c.count(11)?;
+    let points: Vec<u64> = (0..n).map(|_| next(&mut c)?).collect::<Option<_>>()?;
+    let (plane, depth, diameter) = (next(&mut c)?, next(&mut c)?, next(&mut c)?);
+    next(&mut c)?;
+    let second = next(&mut c)?;
+    let distances = [next(&mut c)?, next(&mut c)?];
+    let edges = [next(&mut c)?, next(&mut c)?];
+    let (thread, tip) = (next(&mut c)?, next(&mut c)?);
+    let is = |object: Option<u64>, group: &str| object.is_none_or(|o| design.group(o) == group);
+    let items = [counterbore[0], counterbore[1], countersink[0], countersink[1], depth, diameter, distances[0], distances[1], tip];
+    let right = !points.is_empty()
+        && points.iter().all(|t| design.group(*t) == HOLE_POINT)
+        && items.iter().all(|i| is(*i, ITEM))
+        && is(plane, HOLE_PLANE)
+        && is(second, HOLE_POINT)
+        && edges.iter().all(|e| is(*e, PROFILE));
+    right.then_some(HoleRecord { tap, flags, shape, byte, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+}
+
+/// A hole's point (cm) and the number behind it: 17 a point on a face, 10 a sketch point.
+fn hole_point(design: &Design, id: u64) -> Option<([f64; 3], u32)> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p: p + 23 };
+    let point: [f64; 3] = f64s(&mut c)?;
+    let number = c.u32()?;
+    point.iter().all(|v| v.is_finite()).then_some((point, number))
+}
+
+/// The normal of a hole's plane, a unit vector.
+fn hole_normal(design: &Design, id: u64) -> Option<[f64; 3]> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p: p + 2 };
+    if c.u32()? != 8 {
+        return None;
+    }
+    let v: [f64; 6] = f64s(&mut c)?;
+    let normal = [v[3], v[4], v[5]];
+    ((dot(normal, normal) - 1.0).abs() < 1e-9).then_some(normal)
+}
+
+/// The straight edge the holder `holder` names alone: its start and its vector, cm.
+fn straight_edge(design: &Design, holder: u64) -> Option<([f64; 3], [f64; 3])> {
+    let list = held(design, holder)?;
+    let [selection] = list[..] else { return None };
+    let copy = selection_copy(design, selection, true).filter(|c| design.group(*c) == STRAIGHT_EDGE)?;
+    let e = design.bytes(copy);
+    let (_, p) = structure::header(e, copy)?;
+    if e.len() != p + 2 + 48 + 5 {
+        return None;
+    }
+    let v: [f64; 6] = f64s(&mut Cursor { d: e, p: p + 2 })?;
+    Some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
+}
+
+/// The point in the plane through `near` across `normal` that stands `distances[k]` from
+/// the line `edges[k]` (start, vector; in that plane) for both k: of the four such points
+/// the one nearest to `near`, the place the hole was first put at (FORMAT.md "Hole").
+/// None when the lines do not lie in the plane, run alike, or two points are as near.
+fn from_edges(near: [f64; 3], normal: [f64; 3], edges: [([f64; 3], [f64; 3]); 2], distances: [f64; 2]) -> Option<[f64; 3]> {
+    let mut across = [[0.0; 3]; 2];
+    for (k, (_, v)) in edges.iter().enumerate() {
+        let length = dot(*v, *v).sqrt();
+        if length < 1e-9 || dot(*v, normal).abs() > 1e-7 * length {
+            return None;
+        }
+        let w = cross(normal, *v);
+        across[k] = w.map(|c| c / length);
+    }
+    // P = near + a u + b v in the plane: two equations across the lines
+    let det = dot(cross(across[0], across[1]), normal);
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let mut found: Vec<(f64, [f64; 3])> = Vec::new();
+    for signs in [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]] {
+        // across[k] . (P - near) = r[k]
+        let r = [0, 1].map(|k| {
+            let from = [0, 1, 2].map(|i| edges[k].0[i] - near[i]);
+            dot(across[k], from) + signs[k] * distances[k]
+        });
+        // P - near = (r0 (w1 x n) + r1 (n x w0)) / det
+        let (a, b) = (cross(across[1], normal), cross(normal, across[0]));
+        let point = [0, 1, 2].map(|i| near[i] + (r[0] * a[i] + r[1] * b[i]) / det);
+        let away = [0, 1, 2].map(|i| point[i] - near[i]);
+        found.push((dot(away, away).sqrt(), point));
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    (found[1].0 - found[0].0 > 1e-6).then_some(found[0].1)
+}
+
 fn components_of(design: &Design, objects: &[u64]) -> Vec<Option<u64>> {
     let mut of_list: HashMap<u64, u64> = HashMap::new();
     for owner in design.of(OWNER) {
@@ -1525,11 +1738,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
         return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
     }
-    // every feature a sketch, an extrude, a fillet or a chamfer
+    // every feature a sketch, an extrude, a fillet, a chamfer or a hole
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -1570,6 +1783,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut wanted: Vec<&Parameter> = Vec::new();
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
+    // (the feature, SolidCraft's key of a hole's size, its parameter)
+    let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
         let mut own = name.clone();
@@ -1665,6 +1880,109 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 distances.push((out.features.len(), distance));
                 out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new() });
+            }
+            continue;
+        }
+        if design.group(f) == HOLE {
+            let me = |what: &str| format!("the hole {} (object {f}) {what}", named(d, "Hole", place));
+            let Some(h) = hole_record(&design, f) else {
+                return Err(refusal("hole-layout", &format!("class version {}", design.class_version(f)), me("has a layout that is not read")));
+            };
+            if h.tap == 2 || h.thread.is_some() {
+                return Err(refusal("hole-tapped", "", me("is tapped: the diameter the stored solid has for such a hole is not its parameter's")));
+            }
+            if h.flags[0] != 1 || h.flags[1] != 1 || h.byte != 0 {
+                return Err(refusal("hole-kind", "a setting not known", me("has a setting that is not understood")));
+            }
+            let size = |item: Option<u64>, role: &str| by_item.get(&item?).copied().filter(|p| p.role == role && p.value.is_finite() && p.value > 1e-8);
+            let Some(diameter) = size(h.diameter, "HoleDiameter") else {
+                return Err(refusal("hole-size", "diameter", me("has a diameter that is not read")));
+            };
+            let depth = match h.depth {
+                None => None,
+                Some(item) => match size(Some(item), "HoleDepth") {
+                    Some(depth) => Some(depth),
+                    None => return Err(refusal("hole-extent", "depth not read", me("has a depth that is not read"))),
+                },
+            };
+            let Some(tip) = size(h.tip, "TipAngle") else {
+                return Err(refusal("hole-size", "tip angle", me("has a tip angle that is not read")));
+            };
+            let mut sizes: Vec<(&'static str, &Parameter)> = Vec::new();
+            let form = match h.shape {
+                0 => "simple",
+                1 => match (size(h.counterbore[1], "CBDiameter"), size(h.counterbore[0], "CBDepth")) {
+                    (Some(wide), Some(deep)) => {
+                        sizes.extend([("cb_diameter", wide), ("cb_depth", deep)]);
+                        "counterbore"
+                    }
+                    _ => return Err(refusal("hole-size", "counterbore", me("has a counterbore whose sizes are not read"))),
+                },
+                _ => match (size(h.countersink[1], "CSDiameter"), size(h.countersink[0], "CSAngle")) {
+                    (Some(wide), Some(angle)) if angle.value < PI - 1e-9 => {
+                        sizes.extend([("cs_diameter", wide), ("cs_angle", angle)]);
+                        "countersink"
+                    }
+                    _ => return Err(refusal("hole-size", "countersink", me("has a countersink whose sizes are not read"))),
+                },
+            };
+            // a drill point below 180 degrees ends a hole that has a depth
+            let pointed = depth.is_some() && tip.value < PI - 1e-9;
+            if pointed {
+                sizes.push(("tip_angle", tip));
+            }
+            let form = if pointed && form == "simple" { "drilled" } else { form };
+            let Some(normal) = h.plane.and_then(|plane| hole_normal(&design, plane)) else {
+                return Err(refusal("hole-position", "plane not read", me("has a plane that is not read")));
+            };
+            let mut points: Vec<[f64; 3]> = Vec::new();
+            for &t in &h.points {
+                match hole_point(&design, t) {
+                    Some((point, 10 | 17)) => points.push(point),
+                    Some((_, number)) => return Err(refusal("hole-position", "point of another kind", me(&format!("stands at a point of a kind that is not understood ({number})")))),
+                    None => return Err(refusal("hole-position", "point not read", me("has a point that is not read"))),
+                }
+            }
+            match h.placement {
+                0 => {}
+                1 => {
+                    // a point with a second reference: the two are one place where a solid proves it
+                    let same = h.second.and_then(|t| hole_point(&design, t)).is_some_and(|(second, _)| (0..3).all(|k| (second[k] - points[0][k]).abs() < 1e-7));
+                    if points.len() != 1 || !same {
+                        return Err(refusal("hole-position", "second reference", me("is placed by a second reference that is not its point")));
+                    }
+                }
+                _ => {
+                    let edge = |k: usize| h.edges[k].and_then(|holder| straight_edge(&design, holder));
+                    let distance = |k: usize| by_item.get(&h.distances[k]?).copied().filter(|p| p.role == ["RefDim1", "RefDim2"][k] && p.value.is_finite());
+                    let (Some(e0), Some(e1), Some(d0), Some(d1), 1) = (edge(0), edge(1), distance(0), distance(1), points.len()) else {
+                        return Err(refusal("hole-position", "distances from edges", me("is placed by distances from edges that are not two straight edges with a distance each")));
+                    };
+                    let Some(point) = from_edges(points[0], normal, [e0, e1], [d0.value, d1.value]) else {
+                        return Err(refusal("hole-position", "distances from edges", me("is placed by distances from two edges that give no one place")));
+                    };
+                    points[0] = point;
+                }
+            }
+            for p in [diameter].into_iter().chain(depth).chain(sizes.iter().map(|s| s.1)) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+            }
+            for point in points {
+                let at = out.features.len();
+                hole_sizes.push((at, "diameter", diameter));
+                hole_sizes.extend(depth.map(|p| (at, "depth", p)));
+                hole_sizes.extend(sizes.iter().map(|(key, p)| (at, *key, *p)));
+                out.features.push(Feature::Hole {
+                    name: unique(named(d, "Hole", place)),
+                    position: point.map(|c| num(c * MM)),
+                    direction: normal.map(|c| num(-c)),
+                    diameter: String::new(),
+                    depth: None,
+                    form,
+                    sizes: Vec::new(),
+                });
             }
             continue;
         }
@@ -1819,7 +2137,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } => {}
+        }
+    }
+    for (k, key, p) in hole_sizes {
+        let size = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        if let Feature::Hole { diameter, depth, sizes, .. } = &mut out.features[k] {
+            match key {
+                "diameter" => *diameter = size,
+                "depth" => *depth = Some(size),
+                _ => sizes.push((key, size)),
+            }
         }
     }
     for (k, p) in offsets {
@@ -2022,6 +2350,126 @@ mod tests {
         };
         assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
             "edges": [[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], "distance": "d4" })]);
+    }
+
+    #[test]
+    fn a_hole_is_written_with_its_place_its_direction_and_its_form() {
+        let hole = |depth: Option<&str>, form, sizes| Feature::Hole {
+            name: "Hole1".into(),
+            position: [250.0, -9.09, -683.01],
+            direction: [-1.0, 0.0, 0.0],
+            diameter: "d9".into(),
+            depth: depth.map(String::from),
+            form,
+            sizes,
+        };
+        let mut h = History {
+            params: vec![json!({ "name": "d9", "expr": "200 mm", "unit": "mm" }), json!({ "name": "d10", "expr": "300 mm", "unit": "mm" })],
+            values: vec![("d9".into(), 200.0), ("d10".into(), 300.0)],
+            features: vec![
+                hole(Some("d8"), "drilled", vec![("tip_angle", "118 deg".to_string())]),
+                hole(None, "counterbore", vec![("cb_diameter", "d10".to_string()), ("cb_depth", "3 mm".to_string())]),
+            ],
+            ..History::default()
+        };
+        h.distinct(&mut ["d9".to_string(), "d10".to_string()].into());
+        assert_eq!(h.written(4, 2), vec![
+            json!({ "type": "hole", "id": 4, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "depth": "d8", "hole": { "type": "drilled", "tip_angle": "118 deg" } }),
+            // no depth: through all
+            json!({ "type": "hole", "id": 5, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "hole": { "type": "counterbore", "cb_diameter": "d10_2", "cb_depth": "3 mm" } }),
+        ]);
+    }
+
+    /// Hole 607 of `Design 8 v1.f3d`: the place is the one with the two distances from the
+    /// two edges, not the stored point.
+    #[test]
+    fn a_hole_at_distances_from_two_edges_stands_at_the_nearest_of_the_four_places() {
+        let near = [25.0, 0.0, -68.301];
+        let normal = [1.0, 0.0, 0.0];
+        let along_z = ([25.0, -20.0, -93.301], [0.0, 0.0, 50.0]);
+        let along_y = ([25.0, -20.0, -43.301], [0.0, 40.0, 0.0]);
+        let at = from_edges(near, normal, [along_z, along_y], [19.091, 25.0]).unwrap();
+        assert!((at[0] - 25.0).abs() < 1e-9 && (at[1] + 0.909).abs() < 1e-9 && (at[2] + 68.301).abs() < 1e-9, "{at:?}");
+        // edges that run alike, an edge off the plane, two places as near: no place
+        assert_eq!(from_edges(near, normal, [along_z, along_z], [19.091, 25.0]), None);
+        assert_eq!(from_edges(near, normal, [([25.0, 0.0, 0.0], [1.0, 0.0, 1.0]), along_y], [19.091, 25.0]), None);
+        assert_eq!(from_edges([25.0, -20.0, -68.301], normal, [along_z, along_y], [19.091, 25.0]), None);
+    }
+
+    /// A hole's fields as class versions 5 to 7 write them up to the tip angle: the
+    /// saved depth when `saved`, the tap kind, shape and placement, one point.
+    fn hole_streams(saved: bool, tap: u32, shape: u32, placement: u32, depth: Option<u64>) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, s8, streams};
+        let version = 8;
+        let slot = |id: Option<u64>| id.map_or(vec![0], |id| plain(id, version));
+        let mut hole = vec![0, saved as u8];
+        if saved {
+            hole.extend(1u32.to_le_bytes());
+            hole.extend(s8("SavedHoleDepthInNonDistanceExtentsCase"));
+            hole.extend(s8("IntrinsicMetaTypedouble"));
+            hole.extend(1.2f64.to_le_bytes());
+        }
+        hole.extend(tap.to_le_bytes());
+        hole.extend([1, 1, 0, 0]);
+        hole.extend(1u32.to_le_bytes());
+        (0..4).for_each(|_| hole.extend(s16("")));
+        hole.extend(shape.to_le_bytes());
+        hole.push(0);
+        hole.extend(placement.to_le_bytes());
+        hole.extend(0u32.to_le_bytes());
+        // counterbore depth and diameter, countersink angle and diameter
+        for item in [(shape == 1).then_some(20), (shape == 1).then_some(21), (shape == 2).then_some(22), (shape == 2).then_some(23)] {
+            hole.extend(slot(item));
+        }
+        hole.extend(1u32.to_le_bytes());
+        hole.extend(plain(30, version));
+        // plane, depth, diameter, bodies, second point, two distances, two edges, thread, tip
+        for item in [Some(31), depth, Some(25), None, (placement == 1).then_some(30), None, None, None, None, None, Some(26)] {
+            hole.extend(slot(item));
+        }
+        let mut point = vec![0; 23];
+        [1.0f64, 2.0, 0.6].iter().for_each(|v| point.extend(v.to_le_bytes()));
+        point.extend(17u32.to_le_bytes());
+        let mut plane = vec![0, 0];
+        plane.extend(8u32.to_le_bytes());
+        [0.0f64, 0.0, 0.0, 0.0, 0.0, 1.0].iter().for_each(|v| plane.extend(v.to_le_bytes()));
+        let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0, 0]);
+        streams(
+            version,
+            &[
+                ("1C037A07-0000-0000-0000-000000000000", 10, "", hole),
+                item(20), item(21), item(22), item(23), item(24), item(25), item(26),
+                ("69EE2FA7-0000-0000-0000-000000000000", 30, "", point),
+                ("F2A7590D-0000-0000-0000-000000000000", 31, "", plane),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_hole_gives_its_kind_its_items_its_points_and_its_plane() {
+        let (meta, bulk) = hole_streams(false, 0, 1, 1, Some(24));
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let h = hole_fields(&design, 10).unwrap();
+        assert_eq!((h.tap, h.flags, h.shape, h.byte, h.placement), (0, [1, 1, 0, 0], 1, 0, 1));
+        assert_eq!((h.counterbore, h.countersink), ([Some(20), Some(21)], [None, None]));
+        assert_eq!((h.points, h.plane, h.depth, h.diameter, h.second), (vec![30], Some(31), Some(24), Some(25), Some(30)));
+        assert_eq!((h.distances, h.edges, h.thread, h.tip), ([None, None], [None, None], None, Some(26)));
+        assert_eq!(hole_point(&design, 30), Some(([1.0, 2.0, 0.6], 17)));
+        assert_eq!(hole_normal(&design, 31), Some([0.0, 0.0, 1.0]));
+        // the builder's classes are of version 2: such a hole is not read
+        assert!(hole_record(&design, 10).is_none());
+
+        // without a depth the saved depth stands before the tap kind
+        let (meta, bulk) = hole_streams(true, 2, 2, 0, None);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let h = hole_fields(&design, 10).unwrap();
+        assert_eq!((h.tap, h.shape, h.placement, h.depth, h.second), (2, 2, 0, None, None));
+        assert_eq!((h.counterbore, h.countersink), ([None, None], [Some(22), Some(23)]));
     }
 
     /// A chamfer of class version 2 with the byte B and one set, and that set: the lead

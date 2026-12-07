@@ -680,7 +680,8 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
     let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("fillets", fillets), ("chamfers", chamfers), ("params", h.params.len())] {
+    let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -840,7 +841,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         "components_history": kept.len(),
         "components_base": base,
         "components_solids": all.len() - kept.len() - base,
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1054,7 +1055,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("fillets", "fillet"), ("chamfers", "chamfer")] {
+        for (key, noun) in [("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }

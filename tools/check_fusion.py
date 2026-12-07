@@ -661,7 +661,7 @@ def plugin_markdown(rows):
 
 def history_of(about):
     """What a row keeps of the importer's `history` (fusion_core::selfcheck::history)."""
-    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'fillets', 'chamfers', 'params', 'stored', 'built')
+    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'fillets', 'chamfers', 'holes', 'params', 'stored', 'built')
     out = {k: about[k] for k in keys if about.get(k) not in (None, '')}
     parts = [{k: c[k] for k in ('name',) + keys[:4] if c.get(k) not in (None, '')} for c in about.get('components') or []]
     if parts: out['components'] = parts
@@ -754,7 +754,7 @@ def history_markdown(rows):
     """The report's part on the history; empty when no file's history was asked."""
     if not history_counts(rows)[0]: return []
     out = ['## Feature history', '', history_summary(rows), '']
-    out += ['A component with solid bodies comes in as its feature history (parameters, sketches, extrudes, fillets, chamfers) only when SolidCraft built that history and it '
+    out += ['A component with solid bodies comes in as its feature history (parameters, sketches, extrudes, fillets, chamfers, holes) only when SolidCraft built that history and it '
             'gives exactly the solids the file stores for it: body count, volume, area, bounding box and centre of mass; every other component comes in as '
             'its exact solids, with the first reason the importer found. A file is counted as checked history when every such component of it is. '
             'This part changes no verdict above.', '']
@@ -766,7 +766,7 @@ def history_markdown(rows):
     got = sorted((r for r in rows if is_history((r.get('opened') or {}).get('history'))), key=key)
     if got:
         out += ['### Files that come in as checked history (%d)' % len(got), '']
-        out += ['- `%s`: %s sketches, %s extrudes, %s fillets, %s chamfers, %s parameters' % ((r['file'],) + tuple(r['opened']['history'].get(k, 0) for k in ('sketches', 'extrudes', 'fillets', 'chamfers', 'params'))) for r in got] + ['']
+        out += ['- `%s`: %s sketches, %s extrudes, %s fillets, %s chamfers, %s holes, %s parameters' % ((r['file'],) + tuple(r['opened']['history'].get(k, 0) for k in ('sketches', 'extrudes', 'fillets', 'chamfers', 'holes', 'params'))) for r in got] + ['']
     some = sorted((r for r in rows if is_partly((r.get('opened') or {}).get('history'))), key=key)
     if some:
         out += ['### Files with the checked history of some components (%d)' % len(some), '']

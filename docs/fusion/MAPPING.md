@@ -6,7 +6,7 @@ solids alone. In force: the command line writes a file as a design of its exact 
 ("Writing a design"), the plugin opens a `.f3d` or `.f3z` as the same design
 ("The plugin's loop"), and the check opens both ("Checking the opened design",
 "Checking the plugin"). A component whose design's timeline holds only sketches and
-the extrudes, fillets and chamfers that are read comes in as that history when it gives the solids stored for it
+the extrudes, fillets, chamfers and holes that are read comes in as that history when it gives the solids stored for it
 ("History"); every other component as its exact solids. A rule is written here once
 [FORMAT.md](FORMAT.md) holds the bytes it needs.
 
@@ -381,8 +381,8 @@ component stays its solids):
   named). The body a base feature gives the next feature is in the component's `.smb`,
   but which of its records it is is not read (FORMAT.md "Base features", open): until
   then nothing is written from it, and the component is its exact final solids.
-- Every feature of the feature list is a sketch, an extrude, a fillet or a chamfer, and one is an
-  extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+- Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer or a
+  hole, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles and arcs that lie in
   its plane (`sketch-not-found`, `sketch-curve` with the curve's kind, `sketch-3d`). A curve
@@ -414,11 +414,25 @@ component stays its solids):
   and L = 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`: what 0
   means is not proved), with edges and nothing else picked (`chamfer-selection` with `no
   edges` or `several selections`), each edge as for a fillet (`chamfer-edge`).
+- Every hole (FORMAT.md "Hole") is of class version 5 to 7 with the layout read
+  (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
+  diameter is not the parameter's), with b0 = b1 = 1 and the byte behind the shape 0
+  (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
+  one, and the sizes of its counterbore or countersink read under their roles and above 0
+  (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
+  `hole-extent` with `depth not read`), and stands where the bytes say it for certain
+  (`hole-position`): its plane is read (`plane not read`), each point is one on a face or
+  a sketch point (`point not read`, `point of another kind`); with placement 1 it is one
+  point and the second point is the same place (`second reference`); with placement 2 it
+  is one point, two straight edges in the hole's plane that do not run alike and a
+  distance from each, and one of the four places they give is nearest to the stored
+  point (`distances from edges`).
 
 **What is written**
 
 - **Parameter** → a SolidCraft parameter: the user parameters, then the distance of each
-  extrude and the radius of each fillet. The expression as typed when it is made only of numbers with a unit SolidCraft
+  extrude, the radius of each fillet, the distance of each chamfer and the sizes of each
+  hole. The expression as typed when it is made only of numbers with a unit SolidCraft
   reads as Fusion does (`mm`, `cm`, `m`, `in`, `ft`, `deg`, or none), names of parameters
   written, `+ - * /` and brackets; otherwise the stored value (cm × 10 = mm, radians as
   degrees) and the loss `parameter-value`. Each parameter is written after those its
@@ -458,6 +472,21 @@ component stays its solids):
   fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written); the same distance on both faces, the tangent
   chain SolidCraft's default.
+- **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
+  under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
+  with placement 2 the point that has the two distances from the two edges and is nearest
+  to the stored one),
+  `direction` against the normal of the hole's plane, `diameter` and, where the hole has
+  one, `depth` as the parameters' names (a length in mm when a parameter is not written);
+  without a depth item no `depth`: through all. Whether such a hole ends at an object
+  instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
+  with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
+  `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
+  `cs_angle` (both with `tip_angle` under the same condition). SolidCraft's hole has
+  these meanings (the depth is the full diameter's, the angles are full angles:
+  `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
+  fit, size and fastener are texts nothing follows and are not written. Which bodies it
+  drills is not read: every body under it, and the check decides.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed.
@@ -491,7 +520,7 @@ The report (`history` in `NAME.report.json` and in the plugin's `details`): `out
 `partly`: some do; `solids`: none, with the reason `base-features-only` when no component
 has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
-solids, the sums of features, sketches, extrudes, fillets, chamfers and parameters, the losses, the bodies
+solids, the sums of features, sketches, extrudes, fillets, chamfers, holes and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts, and `left_out`: the entries without geometry that were not built, by
 kind; `base` for one of base features only), `components_history`,
