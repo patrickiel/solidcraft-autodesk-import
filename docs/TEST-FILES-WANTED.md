@@ -198,3 +198,27 @@ snapshot store, and where a sketch on a work plane has its origin.
    Offset Plane, 25 mm from XY; a sketch on that plane with a circle of 10 mm at (10, 10),
    extruded 5 mm upwards as a new body. Export as `plane-offset.f3d`. Say between which
    heights the cylinder stands.
+
+
+### 14. Holes
+
+Settles what tells a hole's extent (a depth, through all, to an object), the bytes b0 to
+b2, how a drill point and a counterbore count into the depth, and the diameter a tapped
+hole is stored with (`docs/fusion/FORMAT.md` "Hole").
+
+1. A box 40 × 30 × 20 mm from a sketch on XY, extruded upwards. Export as `hole-base.f3d`.
+2. From it, each as its own file, one hole of 6 mm diameter on the top face, 10 mm from
+   the two edges at the origin's corner (placement "From edges"): Extent "Distance" 8 mm
+   with a flat bottom: `hole-flat.f3d`; the same with a drill point of 118°:
+   `hole-tip.f3d`; Extent "All": `hole-all.f3d`; Extent "To", the box's bottom face:
+   `hole-to.f3d`.
+3. From `hole-base.f3d`: a counterbored hole, 6 mm, counterbore 10 mm wide and 4 mm deep,
+   Distance 12 mm, drill point 118°: `hole-counterbore.f3d`. A countersunk one, 6 mm,
+   countersink 12 mm at 90°, Distance 12 mm, flat: `hole-countersink.f3d`.
+4. From `hole-base.f3d`: a tapped hole M6 × 1, Distance 12 mm, thread to full depth, not
+   modelled: `hole-tapped.f3d`; the same with the thread modelled:
+   `hole-tapped-modelled.f3d`. A clearance hole for M6, fit "Normal", through all:
+   `hole-clearance.f3d`.
+5. From `hole-base.f3d`: a sketch on the top face with three points, one hole of 4 mm
+   through all at the three points at once: `hole-points.f3d`.
+6. Give the volume Fusion shows for each.
