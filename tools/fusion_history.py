@@ -6,9 +6,12 @@ fillet's edge sets (lead bytes, parameters, and each edge as the selection's cop
 chamfer's header and sets (kind, parameters, edges and the picks that are no edges), and each hole
 (tap kind, shape, placement, points, plane, parameters by role, what follows the tip angle);
 with --combines each Combine (operation, keep tools, new component, its tools and its target
-down to the body records, their bodies and the features that made them).
+down to the body records, their bodies and the features that made them); with --faces the
+face each extrude starts from or goes to (the selection, its recipe's entries of tags, and
+every face of the file's solid blobs that carries the tags of the first entry, with its
+surface).
 
-    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--holes] [--combines] [--base-features]
+    python3 -I tools/fusion_history.py FILE.f3d [--features] [--parameters] [--sketches] [--extrudes] [--profiles] [--fillets] [--chamfers] [--holes] [--combines] [--base-features] [--faces]
 
 Without a choice it prints all eight. For studying the bytes only: the importer reads none of this.
 A record this reader cannot follow is printed as `unread` with its reason, never left out.
@@ -718,6 +721,143 @@ BLOBS = ('74CA4562', '40DCC3F4')            # the blob objects of a .smbh, of a 
 BUILT = (SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER)
 
 
+def blob_records(b):
+    """A solid blob's records as (name, tokens), a token (kind, value) (docs/inventor/FORMAT.md
+    section 6; FORMAT.md "The solids")."""
+    wide = b[14:15] == b'8'
+    n, q = (8, '<q') if wide else (4, '<i')
+    p = 15 + 4 * n
+    recs, cur, name = [], None, []
+    while p < len(b):
+        t = b[p]
+        p += 1
+        if t in (0x04, 0x15, 0x0c):
+            tok = ('r' if t == 0x0c else 'i', struct.unpack_from(q, b, p)[0])
+            p += n
+        elif t == 0x06:
+            tok = ('f', struct.unpack_from('<d', b, p)[0])
+            p += 8
+        elif t in (0x07, 0x08, 0x12, 0x09):
+            w = {0x07: 1, 0x08: 2}.get(t, 4)
+            l = int.from_bytes(b[p:p + w], 'little')
+            tok = ('s', b[p + w:p + w + l].decode('latin1'))
+            p += w + l
+        elif t in (0x0a, 0x0b, 0x0f, 0x10):
+            tok = ('m', t)
+        elif t == 0x11:
+            if cur is not None:
+                recs.append(cur)
+                cur = None
+            continue
+        elif t in (0x0d, 0x0e):
+            name.append(b[p + 1:p + 1 + b[p]].decode('latin1'))
+            p += 1 + b[p]
+            if t == 0x0d:
+                if cur is not None:
+                    recs.append(cur)
+                cur = ('-'.join(name), [])
+                name = []
+                if cur[0].startswith('End-of-'):
+                    break
+            continue
+        elif t in (0x13, 0x14):
+            tok = ('v', struct.unpack_from('<3d', b, p))
+            p += 24
+        elif t == 0x16:
+            tok = ('v', struct.unpack_from('<2d', b, p))
+            p += 16
+        elif t == 0x17:
+            tok = ('i', struct.unpack_from('<q', b, p)[0])
+            p += 8
+        else:
+            raise ValueError('tag %02x at %d' % (t, p - 1))
+        if cur is not None:
+            cur[1].append(tok)
+    return recs
+
+
+def tagged_faces(recs):
+    """Each face of a blob that carries tag attributes: (record number, its tags as (text,
+    ids), its surface record) (FORMAT.md "The face a selection names")."""
+    tags = {}
+    for name, t in recs:
+        if name == 'ATTRIB_CUSTOM-attrib' and len(t) > 5 and t[5] == ('s', 'generic_tag_attrib_def'):
+            try:
+                i = next(k for k, x in enumerate(t) if x == ('s', 'generic_tag_attrib_def '))
+                count, i = t[i + 1][1], i + 2
+                for _ in range(count):
+                    k = t[i + 3][1]
+                    tags.setdefault(t[4][1], []).append((t[i + 1][1], [t[i + 4 + j][1] for j in range(k)]))
+                    i += 5 + k
+            except (StopIteration, IndexError, TypeError):
+                tags.setdefault(t[4][1], []).append(('unread', []))
+    out = []
+    for n, (name, t) in enumerate(recs):
+        if name == 'face' and n in tags:
+            surface = next((recs[x[1]] for x in t if x[0] == 'r' and 0 <= x[1] < len(recs)
+                            and recs[x[1]][0].endswith('surface')), ('none', []))
+            out.append((n, tags[n], surface))
+    return out
+
+
+def recipe(D, i):
+    """A recipe's entries, each a list of tags (text, ids), and its name."""
+    d = D.obj[i]
+    p = 21
+    _, _, n = struct.unpack_from('<III', d, p)
+    p += 12
+    entries = []
+    for _ in range(n):
+        k = u32(d, p)
+        p += 4
+        entry = []
+        for _ in range(k):
+            l = u32(d, p)
+            text = d[p + 4:p + 4 + l].decode('latin1')
+            p += 4 + l
+            m = u32(d, p + 4)
+            entry.append((text, list(struct.unpack_from('<%di' % m, d, p + 8))))
+            p += 12 + 4 * m
+        entries.append(entry)
+    name, p = s8(d, p + 4)
+    return entries, name
+
+
+def faces(D, zf, feats, roles, V):
+    """The object each extrude starts from or goes to, down to the stored faces of its tags."""
+    stored = []
+    for n in zf.namelist():
+        if n.endswith(('.smb', '.smbh')):
+            try:
+                stored += [(os.path.basename(n),) + f for f in tagged_faces(blob_records(zf.read(n)))]
+            except Exception as e:
+                print('  blob %s unread: %r' % (os.path.basename(n), e))
+    print('  %d faces with tags in the solid blobs' % len(stored))
+    for i in D.of(EXTRUDE):
+        e = extrude(D, i, roles, V.get(EXTRUDE))
+        for use, holder in (('from', e.get('start object')), ('to', e.get('object')), ('second side to', e.get('second object'))):
+            if holder is None:
+                continue
+            print('  extrude %d %s %s: holder %d' % (i, feature_name(D.obj[i]), use, holder))
+            for s in dict.fromkeys(r for r in D.refs(holder) if D.cls.get(r, '')[:8] not in (EXTRUDE, '2DF7DA30', '5FBE538E', '6CCF41D5', '3A6D1E62', '23FD63FB')):
+                refs = list(dict.fromkeys(D.refs(s)))
+                print('    selection %d class %s, body records %s' % (s, D.cls[s][:8], [r for r in refs if D.cls[r][:8] == BODY_RECORD]))
+                for r in refs:
+                    if D.cls[r][:8] != RECIPE:
+                        continue
+                    try:
+                        entries, name = recipe(D, r)
+                    except Exception as x:
+                        print('      recipe %d unread: %r' % (r, x))
+                        continue
+                    print('      recipe %d %s: %s' % (r, name, entries))
+                    first = entries[0] if entries else []
+                    for blob, n, tags, (kind, t) in stored:
+                        if len(tags) == len(first) and all(x in tags for x in first):
+                            print('      %s face #%d %s %s' % (blob, n, kind, ' '.join(
+                                '(%s)' % ' '.join('%.9g' % c for c in x[1]) for x in t if x[0] == 'v')))
+
+
 def body_tag(d):
     """The tag text of a body object: null, BASEFEAT_DM_BODY_REF (the timeline's body of
     a base feature), BASEFEAT_PM_BODY_REF (the base feature's own)."""
@@ -841,6 +981,9 @@ def main():
     if 'combines' in want:
         print('\ncombines (class version %s)' % V.get(COMBINE))
         combines(D, feats, V)
+    if 'faces' in want:
+        print('\nfaces extrudes start from or go to (lengths in cm, the component\'s coordinates)')
+        faces(D, zf, feats, roles, V)
 
 
 if __name__ == '__main__':

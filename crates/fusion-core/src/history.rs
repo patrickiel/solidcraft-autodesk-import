@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 
+use autodesk_core::brep::{Surface, TaggedFace};
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
@@ -184,6 +185,9 @@ pub enum Feature {
         all: bool,
         /// Where it starts, from the sketch's plane along its normal, as an expression.
         offset: Option<String>,
+        /// A point of the plane it starts in instead of the sketch's, the component's
+        /// coordinates in mm: the plane is parallel to the sketch's.
+        from: Option<[f64; 3]>,
         /// The names of the bodies it makes, when a Combine names one of them; else none.
         bodies: Vec<String>,
     },
@@ -369,7 +373,7 @@ impl History {
                     },
                     "sketch": sketch, "component": component,
                 }),
-                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset, bodies } => {
+                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset, from, bodies } => {
                     let direction = match (symmetric, positive) {
                         (Some(_), _) => "symmetric",
                         (None, true) => "positive",
@@ -384,6 +388,9 @@ impl History {
                     }
                     if let Some(offset) = offset {
                         extent["start_offset"] = json!(offset);
+                    }
+                    if let Some(from) = from {
+                        extent["from"] = json!(from);
                     }
                     let mut feature = json!({
                         "type": "extrude", "id": id, "name": name, "sketch": first + *sketch as u64,
@@ -773,6 +780,8 @@ fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
 /// A sketch as read: its feature, its sketch object, its plane and its curves.
 struct Sketch {
     place: usize,
+    /// A point of its plane, mm.
+    origin: [f64; 3],
     normal: [f64; 3],
     curves: Vec<Curve>,
 }
@@ -960,6 +969,13 @@ struct ExtrudeHeader {
     taper: Option<u64>,
     /// The first side's extent: 1 a distance, 2 to an object, 4 all.
     extent: u32,
+    /// The holders of the object it starts from and of those its first and its second side
+    /// go to.
+    start_object: Option<u64>,
+    to_object: Option<u64>,
+    second_object: Option<u64>,
+    /// The item of the first side's offset from its object; `None`: not read.
+    to_offset: Option<Option<u64>>,
     /// A symmetric extrude's measure: 1 the distance is the whole length, 2 each side's;
     /// none when the fields behind the extent are not read.
     measure: Option<u32>,
@@ -979,7 +995,7 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         _ => return None,
     }
     // the object it starts from, when it starts from one
-    design.reference(&mut c)?;
+    let start_object = design.reference(&mut c)?.id();
     c.take(match design.class_version(id) {
         5 => 0,
         6 | 7 => 1,
@@ -1008,24 +1024,108 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     let (offset, against, along) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
     design.reference(&mut c)?;
     // the object the second side goes to
-    design.reference(&mut c)?;
+    let second_object = design.reference(&mut c)?.id();
     let taper = item(&mut c)?;
     // the object the first side goes to
-    design.reference(&mut c)?;
+    let to_object = design.reference(&mut c)?.id();
     let extent = c.u32()?;
     if ![1, 2, 4].contains(&extent) {
         return None;
     }
+    let mut to_offset = None;
     let measure = (|| {
         // the first side's offset from its object, 8 bytes, the second side's extent, 6 bytes
-        item(&mut c)?;
+        to_offset = Some(item(&mut c)?);
         c.take(18)?;
         // the second side's taper angle
         item(&mut c)?;
         c.u8()?;
         c.u32()
     })();
-    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure })
+    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, start_object, to_object, second_object, to_offset })
+}
+
+/// The tags of the face the recipe `id` names (docs/fusion/FORMAT.md "The face a selection
+/// names"): its first entry, when the recipe is a face's and laid out as read.
+fn recipe_face(design: &Design, id: u64) -> Option<Vec<(String, Vec<i32>)>> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    recipe_tags(d, p)
+}
+
+fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
+    let mut c = Cursor { d, p };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    c.take(8)?;
+    let entries = c.count(4)?;
+    let mut first = None;
+    for _ in 0..entries {
+        let mut entry = Vec::new();
+        for _ in 0..c.count(16)? {
+            let text = c.s8()?;
+            if text.is_empty() || !text.bytes().all(|b| b.is_ascii_graphic()) {
+                return None;
+            }
+            c.u32()?;
+            let numbers = c.count(4)?;
+            let numbers = (0..numbers).map(|_| c.u32().map(|n| n as i32)).collect::<Option<Vec<i32>>>()?;
+            if c.u32()? != 0 {
+                return None;
+            }
+            entry.push((text, numbers));
+        }
+        first.get_or_insert(entry);
+    }
+    if c.u32()? != 0 || c.s8()? != "bounded_face_recipe_data" {
+        return None;
+    }
+    first.filter(|f| !f.is_empty())
+}
+
+/// The plane of the stored faces that carry exactly the tags `tags`, as (a point in mm, the
+/// unit normal), or (what, the sentence's end) when they do not give one plane.
+fn tagged_plane(faces: &[TaggedFace], tags: &[(String, Vec<i32>)]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+    let mut found: Option<([f64; 3], [f64; 3])> = None;
+    for face in faces.iter().filter(|f| same(&f.tags)) {
+        let Some(Surface::Plane { origin, normal, .. }) = &face.surface else {
+            return Err(("face not planar", "names a face that is not planar"));
+        };
+        match found {
+            None => found = Some((*origin, *normal)),
+            Some((o, n)) => {
+                let off = dot([origin[0] - o[0], origin[1] - o[1], origin[2] - o[2]], n);
+                if (dot(n, *normal).abs() - 1.0).abs() > 1e-9 || off.abs() > 1e-6 {
+                    return Err(("face stored in several places", "names a face the design stores in several places"));
+                }
+            }
+        }
+    }
+    found.ok_or(("face not stored", "names a face the design stores no copy of"))
+}
+
+/// The plane of the one face the object `holder` of an extrude lists ([`tagged_plane`]).
+fn held_plane(design: &Design, shared: &Shared, holder: Option<u64>) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let Some(selections) = holder.and_then(|h| held(design, h)) else {
+        return Err(("object not read", "names an object that is not read"));
+    };
+    let [selection] = selections[..] else {
+        return Err(("not one object", "names no object or several"));
+    };
+    match design.group(selection) {
+        FACES_PROFILE => {}
+        BODY_SELECTION => return Err(("a body", "names a body")),
+        _ => return Err(("selection of another class", "names an object by a selection that is not read")),
+    }
+    let [recipe] = design.refs_of(selection, RECIPE)[..] else {
+        return Err(("face not read", "names an object whose recipe is not found"));
+    };
+    let Some(tags) = recipe_face(design, recipe) else {
+        return Err(("face not read", "names an object whose recipe is not read or is no face's"));
+    };
+    tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)
 }
 
 /// A Combine's header (docs/fusion/FORMAT.md "Combine").
@@ -1740,7 +1840,10 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
 }
 
 /// What the components of a design share.
-struct Shared {
+struct Shared<'a> {
+    /// The tagged faces of the design's model blobs, read when a feature names a face.
+    faces: &'a dyn Fn() -> Vec<TaggedFace>,
+    stored: std::cell::OnceCell<Vec<TaggedFace>>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -1770,6 +1873,12 @@ fn words(text: &str) -> Vec<&str> {
 /// that has an entry in the timeline, or why it is not written; the components in the
 /// order of their first entry. An error: nothing of the design's history is read.
 pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
+    read_with(meta_stream, bulk, &Vec::new)
+}
+
+/// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
+/// for once when a feature names a face.
+pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -1800,6 +1909,8 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
         }
     }
     let mut shared = Shared {
+        faces,
+        stored: std::cell::OnceCell::new(),
         all,
         unread_parameters,
         item_components,
@@ -1921,6 +2032,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut wanted: Vec<&Parameter> = Vec::new();
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
+    // the extrudes that start from a face and those that go to one
+    let (mut from_faces, mut to_faces) = (0, 0);
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -2021,7 +2134,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 plane: plane.map(|p| p.map(|v| v.map(num))),
                 sketch: tables(&own),
             });
-            sketches.insert(object, Sketch { place: out.features.len() - 1, normal, curves: own });
+            sketches.insert(object, Sketch { place: out.features.len() - 1, origin: plane.map_or([0.0; 3], |p| p[0]), normal, curves: own });
             continue;
         }
         if design.group(f) == FILLET {
@@ -2212,13 +2325,36 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if header.sides == 2 {
             return Err(refusal("extrude-sides", "two sides", me("is of two sides")));
         }
-        if header.start == 2 {
-            return Err(refusal("extrude-start", "from an object", me("starts from an object")));
+        // the planes of the faces it starts from and goes to
+        let from = match header.start {
+            2 => Some(held_plane(design, shared, header.start_object).map_err(|(what, why)| refusal("extrude-start", &format!("from an object: {what}"), me(&format!("starts from an object and {why}"))))?),
+            _ => None,
+        };
+        let to = match header.extent {
+            2 => Some(held_plane(design, shared, header.to_object).map_err(|(what, why)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}"))))?),
+            _ => None,
+        };
+        if header.sides != 1 && (from.is_some() || to.is_some()) {
+            return Err(refusal("extrude-sides", "symmetric from or to an object", me("is symmetric and starts from an object or goes to one")));
         }
-        if header.extent == 2 {
-            return Err(refusal("extrude-extent", "to an object", me("goes to an object")));
+        // how far past the face it goes to it ends, mm
+        let mut past = 0.0;
+        if to.is_some() {
+            if header.start == 1 {
+                return Err(refusal("extrude-extent", "to an object: from an offset", me("goes to an object from an offset")));
+            }
+            past = match header.to_offset {
+                Some(None) => 0.0,
+                Some(Some(item)) => match by_item.get(&item).filter(|p| p.role == "Side1Offset") {
+                    Some(p) => p.value * MM,
+                    None => return Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
+                },
+                None => return Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
+            };
         }
-        if design.refs(f).iter().any(|r| design.group(*r) == FACES_PROFILE) {
+        // a face in another of its holders than those of its start and its extents is its profile
+        let ends = [header.start_object, header.to_object, header.second_object];
+        if design.refs_of(f, PROFILE).iter().any(|h| !ends.contains(&Some(*h)) && !design.refs_of(*h, FACES_PROFILE).is_empty()) {
             return Err(refusal("profile-faces", "", me("has a profile that is not sketch curves (faces)")));
         }
         // each parameter where the header names its item, with the role of that place
@@ -2234,12 +2370,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let taper = at(header.taper, "TaperAngle")?;
         let all = header.extent == 4;
         let second = if header.sides == 3 && !all { header.along } else { None };
-        if offset.is_some() != (header.start == 1) || distance.is_some() == all || (header.against_direction && !(all && header.sides == 1)) || header.against != second || taper.is_none() {
+        if offset.is_some() != (header.start == 1 || header.start == 2) || distance.is_some() != (header.extent == 1) || (header.against_direction && !((all || to.is_some()) && header.sides == 1)) || header.against != second || taper.is_none() {
             return Err(refusal("extrude-extent", "parameters", me("has other parameters than its start and its extent ask for")));
         }
         if taper.is_some_and(|t| t.value.abs() > 1e-12) {
             return Err(refusal("extrude-taper", "", me("has a taper angle")));
         }
+        // a start at an offset from a face: which way it counts is not proved
+        let offset = match (offset, from.is_some()) {
+            (Some(o), true) if o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset", me("starts at an offset from an object"))),
+            (_, true) => None,
+            (o, false) => o,
+        };
         if distance.is_some_and(|d| d.value.abs() * MM < 1e-7) {
             return Err(refusal("extrude-extent", "no length", me("has no length")));
         }
@@ -2306,14 +2448,35 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if operation == "new_body" {
             makers.insert(f, out.features.len());
         }
+        // a face it starts from or goes to: where its plane lies along the sketch's normal
+        let level = |plane: Option<([f64; 3], [f64; 3])>, code: &'static str, what: &str| match plane {
+            None => Ok(None),
+            Some((_, n)) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
+            Some((o, _)) => Ok(Some(dot([o[0] - sketch.origin[0], o[1] - sketch.origin[1], o[2] - sketch.origin[2]], sketch.normal))),
+        };
+        let from = level(from, "extrude-start", "from")?;
+        let to = level(to, "extrude-extent", "to")?;
+        // the offset from the face counts the way the extrude runs
+        let length = to.map(|to| to - from.unwrap_or(0.0));
+        if length.is_some_and(|l| l.abs() < 1e-7) {
+            return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
+        }
+        let length = length.map(|l| l + l.signum() * past);
+        if length.is_some_and(|l| l.abs() < 1e-7 || (l > 0.0) != (l - l.signum() * past > 0.0)) {
+            return Err(refusal("extrude-extent", "no length", me("ends at an offset from its face that leaves it no length")));
+        }
+        from_faces += usize::from(from.is_some());
+        to_faces += usize::from(to.is_some());
         out.features.push(Feature::Extrude {
             bodies: Vec::new(),
             name: unique(named(d, "Extrude", place)),
             sketch: sketch.place,
             points,
-            distance: String::new(),
-            // a distance's sign says the side, the header's byte that of an extent without one
-            positive: along * distance.map_or(if header.against_direction { -1.0 } else { 1.0 }, |d| d.value) > 0.0,
+            distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
+            from: from.map(|t| [0, 1, 2].map(|k| num(sketch.origin[k] + t * sketch.normal[k]))),
+            // a distance's sign says the side, the header's byte that of an extent without
+            // one, the face's place that of an extent to a face
+            positive: length.unwrap_or(along * distance.map_or(if header.against_direction { -1.0 } else { 1.0 }, |d| d.value)) > 0.0,
             operation,
             symmetric,
             all,
@@ -2380,6 +2543,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             out.losses.push(Loss { code, count, message: message.to_string() });
         }
     };
+    lose("extrude-from-face", from_faces, "an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
+    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its lines, circles and arcs fixed where the file has them");
     lose("parameters-of-sketches", own.saturating_sub(features), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
@@ -2435,7 +2600,20 @@ pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read(&meta, &bulk)
+    read_with(&meta, &bulk, &|| stored_faces(data))
+}
+
+/// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
+/// as they read: beside the bodies, these blobs keep a copy of each face a feature names.
+fn stored_faces(data: &[u8]) -> Vec<TaggedFace> {
+    let mut out = Vec::new();
+    for member in crate::blob_members(data).unwrap_or_default().iter().filter(|m| !m.history) {
+        let Ok(blob) = member.read(data) else { continue };
+        if let Ok((parsed, stream)) = crate::parsed(&blob) {
+            out.extend(autodesk_core::brep::tagged_faces(&parsed, &stream));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2470,7 +2648,7 @@ mod tests {
                 json!({ "name": "d1_2", "expr": "d1 * 2", "unit": "mm" }),
             ],
             values: vec![("d1".into(), 2.5), ("d11".into(), 2.75), ("d1_2".into(), 5.0)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, bodies: vec![] }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![] }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -2780,7 +2958,7 @@ mod tests {
         let h = History {
             features: vec![
                 Feature::Sketch { name: "Sketch1".into(), plane: Some([[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]), sketch: json!({ "points": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None, bodies: vec![] },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None, from: None, bodies: vec![] },
             ],
             ..History::default()
         };
@@ -2799,7 +2977,7 @@ mod tests {
             let h = History {
                 features: vec![Feature::Extrude {
                     name: "Extrude1".into(), sketch: 0, points: vec![], distance: if all { String::new() } else { "d1".into() },
-                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), bodies: vec![],
+                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), from: None, bodies: vec![],
                 }],
                 ..History::default()
             };
@@ -2820,12 +2998,12 @@ mod tests {
         let mut h = History {
             params: vec![json!({ "name": "d1", "expr": "2.5 mm", "unit": "mm" })],
             values: vec![("d1".into(), 2.5)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()), bodies: vec![] }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()), from: None, bodies: vec![] }],
             losses: Vec::new(),
             ..History::default()
         };
         h.distinct(&mut ["d1".to_string()].into());
-        assert!(matches!(&h.features[0], Feature::Extrude { offset: Some(offset), .. } if offset == "d1_2"));
+        assert!(matches!(&h.features[0], Feature::Extrude { offset: Some(offset), from: None, .. } if offset == "d1_2"));
     }
 
     #[test]
@@ -2941,7 +3119,7 @@ mod tests {
 
     #[test]
     fn a_combine_and_the_names_of_its_bodies_are_written() {
-        let extrude = |name: &str, bodies: Vec<String>| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, bodies };
+        let extrude = |name: &str, bodies: Vec<String>| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies };
         let h = History {
             features: vec![
                 extrude("Extrude1", vec!["Body 34".into()]),
@@ -2955,5 +3133,62 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    /// A recipe's bytes behind its header: entries of tags, then the name.
+    fn recipe(entries: &[&[(&str, &[i32])]], name: &str) -> Vec<u8> {
+        let mut d = vec![0, 0];
+        d.extend(1u32.to_le_bytes());
+        d.extend(3u32.to_le_bytes());
+        d.extend((entries.len() as u32).to_le_bytes());
+        for entry in entries {
+            d.extend((entry.len() as u32).to_le_bytes());
+            for (text, ids) in *entry {
+                d.extend((text.len() as u32).to_le_bytes());
+                d.extend(text.bytes());
+                d.extend(0u32.to_le_bytes());
+                d.extend((ids.len() as u32).to_le_bytes());
+                for id in *ids {
+                    d.extend(id.to_le_bytes());
+                }
+                d.extend(0u32.to_le_bytes());
+            }
+        }
+        d.extend(0u32.to_le_bytes());
+        d.extend((name.len() as u32).to_le_bytes());
+        d.extend(name.bytes());
+        d.extend([0; 8]);
+        d
+    }
+
+    #[test]
+    fn a_recipe_gives_the_tags_of_its_first_entry() {
+        let d = recipe(&[&[("2", &[305]), ("14", &[305, -7])], &[("4", &[305])]], "bounded_face_recipe_data");
+        assert_eq!(recipe_tags(&d, 0), Some(vec![("2".to_string(), vec![305]), ("14".to_string(), vec![305, -7])]));
+        // an edge's recipe, one without an entry and one cut short are no face's
+        assert_eq!(recipe_tags(&recipe(&[&[("2", &[305])]], "edge_recipe_data"), 0), None);
+        assert_eq!(recipe_tags(&recipe(&[], "bounded_face_recipe_data"), 0), None);
+        assert_eq!(recipe_tags(&d[..d.len() - 20], 0), None);
+    }
+
+    #[test]
+    fn the_face_of_a_tag_set_is_one_plane_or_none() {
+        let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
+        let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) };
+        let faces = vec![
+            plane(15.0, vec![tag("2", 305)]),
+            // the same face in another stored body: the other way up, at another point
+            TaggedFace { tags: vec![tag("2", 305)], surface: Some(Surface::Plane { origin: [7.0, 0.0, 15.0], normal: [0.0, 0.0, -1.0], u: [1.0, 0.0, 0.0] }) },
+            // a face with one tag more is another face
+            plane(3.0, vec![tag("2", 305), tag("4", 305)]),
+            plane(4.0, vec![tag("5", 1)]),
+            plane(5.0, vec![tag("5", 1)]),
+            TaggedFace { tags: vec![tag("6", 1)], surface: None },
+        ];
+        assert_eq!(tagged_plane(&faces, &[tag("2", 305)]), Ok(([1.0, 2.0, 15.0], [0.0, 0.0, 1.0])));
+        assert_eq!(tagged_plane(&faces, &[tag("4", 305), tag("2", 305)]).map(|p| p.0[2]), Ok(3.0));
+        assert_eq!(tagged_plane(&faces, &[tag("5", 1)]).unwrap_err().0, "face stored in several places");
+        assert_eq!(tagged_plane(&faces, &[tag("6", 1)]).unwrap_err().0, "face not planar");
+        assert_eq!(tagged_plane(&faces, &[tag("9", 1)]).unwrap_err().0, "face not stored");
     }
 }

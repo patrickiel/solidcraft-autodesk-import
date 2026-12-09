@@ -394,14 +394,26 @@ component stays its solids):
   without a length is left out (loss `sketch-curves-without-length`).
 - Every extrude has the header that is read (`extrude-header`), operation new body, join
   or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
-  `symmetric` when its measure is neither 1 nor 2), a start at its profile's plane or at an
-  offset from it (`extrude-start` with `from an object`, or `offset against the normal`: an
-  offset other than 0 where the direction is against the sketch's normal, which no file
-  proves), an extent by a distance or through all (`extrude-extent` with `to an object`:
-  which face is meant is not read, and a length it amounts to is stored nowhere; `no
-  length`; `parameters` when the items the header names are not the ones its start and
-  extent ask for), taper 0 (`extrude-taper`) and its direction along the sketch's normal
-  (`extrude-direction`). These are asked in this order, before the profile.
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
+  start at its profile's plane, at an offset from it or from a face (`extrude-start` with
+  `offset against the normal`: an offset other than 0 where the direction is against the
+  sketch's normal, which no file proves; or with `from an object: ` and why the face
+  below is not had), an extent by a distance, through all or to a face (`extrude-extent`
+  with `to an object: ` and why; `no length`; `parameters` when the items the header
+  names are not the ones its start and extent ask for), taper 0 (`extrude-taper`) and its
+  direction along the sketch's normal (`extrude-direction`). These are asked in this
+  order, before the profile.
+- **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
+  names") is had only when all of this holds; else the component is refused with what
+  fails: the holder is read and names one selection (`object not read`, `not one
+  object`), of a face (`a body`, `selection of another class`), whose recipe is a face's
+  and is read (`face not read`); the faces of the design's `.smb` blobs that carry
+  exactly the tags of the recipe's first entry exist (`face not stored`), are planes
+  (`face not planar`) and lie in one plane (`face stored in several places`); that plane
+  is parallel to the sketch (`face not parallel to the sketch`). A start at an offset
+  other than 0 from the face (`with an offset`), an extent to a face from a start offset
+  (`from an offset`) and an offset from the face that is not read (`offset not read`) are
+  refused too.
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-faces`, `profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`).
@@ -468,6 +480,17 @@ component stays its solids):
   every body it meets, and the check decides. An extrude that makes a new body gives its
   bodies names (`body_names`: `Body` and the id of the body record) only when a Combine
   names one of them; else SolidCraft names them.
+  - from a face: `from`, the point of the sketch's origin moved along the sketch's normal
+    into the face's plane (SolidCraft starts at the plane through it parallel to the
+    sketch); the distance and its direction as from the profile's plane. The start no
+    longer follows the face: loss `extrude-from-face` (degraded), counted by extrudes.
+  - to a face: a `distance` in mm, from the start (the profile's plane or the face it
+    starts from) to the face's plane and on by the Side1Offset the way the extrude runs;
+    the direction `positive` when that way is along the sketch's normal. SolidCraft's own
+    extent to a face (`to`, a point) is not written: the file's face is a plane, not a
+    point on a face that the rebuilt body is known to have. The length no longer follows
+    the face: loss `extrude-to-face` (degraded). The check against the stored solids
+    decides as for every history.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
@@ -551,9 +574,11 @@ components and the components themselves, the components of base features only a
 blocks the most designs (history)"); it changes no verdict.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude of two sides, to an object or from one (the face is not read; it is never written
-as the length it amounts to), with a start offset against the sketch's normal, a taper,
-the operation `a` = 3, a profile of faces, sketch constraints and
+extrude of two sides, to an object or from one whose face is not had as one plane
+parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
+against the sketch's normal, a taper,
+the operation `a` = 3, a profile of faces (SolidCraft's extrude takes sketch regions only,
+and the face's outline is not read: refused, `profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are

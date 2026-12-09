@@ -746,9 +746,9 @@ which bodies one owns. Not read: the rest of the object.
     one key, the last is the body), and the box is no check of a body's place ("Bodies").
   - The blob holds no GUID text that a design object has (0 in both blobs of
     `cover-empty v2.f3d`). Its records carry `ATTRIB_CUSTOM` attributes named
-    `generic_tag_attrib_def` (248 in that `.smb`) and `sketch_attrib_def` (48): which
-    bodies carry which was not looked at; a tag attribute on the body is the next thing
-    to read.
+    `generic_tag_attrib_def` (248 in that `.smb`) and `sketch_attrib_def` (48). The tag
+    attribute is read on faces ("The face a selection names"); on a body it is the next
+    thing to read.
   - The `.smbh` may hold the same state among its earlier states (not looked at): "the
     first f64 of a `.smbh`" and its history are open in section 2.
   A file made on purpose settles it: `docs/TEST-FILES-WANTED.md`.
@@ -971,14 +971,27 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   of a whole history: `Design 2 v1.f3d` (P = 1; written along the direction SolidCraft's
   cut removes nothing). Symmetric through all (29, P = 0 in all): no history checked.
 - **To an object (t1 = 2)** and **from an object (start = 2)**: the holder `2CA5A1CD`
-  names a selection of faces `5662F619` (class version 2: a reference to a recipe
-  `7ACC2A03` whose text is `bounded_face_recipe_data`, two GUID texts, a reference to the
-  selection's copy `C46D3EEB`, one to the body record `D26351F0`). The copy `C46D3EEB`
-  (190 bytes) holds the same two GUID texts and no coordinates: **which face it is, is
-  not read**, so neither is where the extrude ends or starts. The extrude holds no
-  resulting length either (object 508 of design 13 of `c548c7cd1103f0e1a0e4`, walked
-  byte by byte: the Side1Offset item `0.00 mm` is its only length). Lead: the GUID texts
-  against the names of the faces in the stored solid's blob, and the recipe's numbers.
+  names one selection, of a face `5662F619` in most ("The face a selection names" says
+  which face and where it lies). The extrude holds no resulting length (object 508 of
+  design 13 of `c548c7cd1103f0e1a0e4`, walked byte by byte: the Side1Offset item
+  `0.00 mm` is its only length).
+  - **From an object** has a ProfileOffset item as a start offset has (0 in most): the
+    start is that far from the face; which way a value that is not 0 counts is not
+    proved. Its AlongDistance counts from the face along the direction, as from the
+    profile's plane. Proved by the solids: `Design 22 v1.f3d` (Ahmedshaikh77), sketch in
+    the plane y = 0, direction +y: extrude 1334 from the face in y = −50 mm by 10 mm
+    makes the stored body in y from −50 to −40 (20000 mm³); 1392 from the face in y = 50
+    by −10 mm the one in y from 40 to 50; 1442 from the face in z = −15 by 12 mm is
+    joined. The whole history gives the five stored solids exactly. `BFO9000-Case v4.f3d`
+    object 4967 (cut from the face in z = 15 mm by `-Height + 2 mm`): exact too.
+  - **To an object** has a Side1Offset item: the extrude ends that far past the face,
+    counted the way it runs (a negative value ends before the face). One proof:
+    `Soft Jaw.f3d` object 494, sketch in y = 0, direction +y, face in y = 25.4 mm,
+    Side1Offset −0.475 in: a cut from 0 to 13.335 mm gives the stored centre of mass to
+    1e-7 mm and the volume to 0.09 of 182647 mm³ (the rest is its chamfer). The byte P
+    turns the direction as with through all: `Slider_bottom.f3d` object 536, P = 1,
+    direction −x, face in x = +28 mm (the history as a whole does not give the stored
+    solid there: not a proof).
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
@@ -999,8 +1012,12 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
   Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
-  (2211) stands in for or beside it when the profile is not sketch curves (faces): not
-  read.
+  (2211) stands in for or beside it when the profile is not sketch curves (faces): the
+  face is found as "The face a selection names" says, its outline is not read (lead: the
+  face's loops in the copy the `.smb` keeps). The extrude names the holders of its start
+  object and of the objects its two sides go to in its header; a holder of faces that is
+  none of these is the profile's. An extrude that changes bodies has one more holder, of
+  selections of bodies `9716F783` (below): not a profile.
   - **Which sketch**: the selection holds, after its GUID text, an s16 of digits (the
     sketch's id text, `1_198`): the number after the `_` is the object id of the sketch
     `44A64366`. The curves a piece names are those whose last reference is that sketch
@@ -1177,9 +1194,78 @@ then `00 00 00 01 00`:
   the look), `C46D3EEB` (above), `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
-**The recipe `7ACC2A03`** names the edge by what made it: entries of (u32 1, u32 1, u32
-face number, u8 0, u32 1, u32 id of a body record, u32 0), s8 `edge_recipe_data`. Not
-read: the copy says where the edge is.
+**The recipe `7ACC2A03`** names the edge by the faces that meet in it ("The face a
+selection names" has the layout), s8 `edge_recipe_data`. Not read for an edge: the copy
+says where the edge is.
+
+#### The face a selection names
+
+A selection `5662F619` of a face (class version 2) holds a reference to its recipe
+`7ACC2A03`, two GUID texts, a reference to its copy `C46D3EEB` and one to the body record
+`D26351F0` of the body the face was picked on.
+
+**The copy `C46D3EEB`** (190 bytes) holds no geometry: after the head a u64 that counts
+up through the design's copies, the same two GUID texts, u32 2, u32 0. Ruled out as the
+face's place.
+
+**The recipe `7ACC2A03`**, behind the 19-byte head (empty name): `00 00`, u32 1, u32 3,
+u32 count of entries; an entry is a u32 count of tags; a tag is a u32 length and that
+many characters (digits: `4`, `14`), u32 0, u32 count of ids, the ids (i32), u32 0.
+After the entries u32 0, an s8 name, then numbers of the topology (not read). The names:
+`bounded_face_recipe_data` (a face), `edge_recipe_data`, `vertex_recipe_data`,
+`face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
+entry of a face's recipe is the picked face's tags**; the entries after it are other
+faces (those around it by the look: `Design 22 v1.f3d` recipe 1348: `4` first, then `1`,
+`5`, `3`, `2`, all with the id 301). Some recipes have another layout and do not parse
+this way (of the rows below: 98 to, 23 from, 848 profile): not read.
+
+**The tags are on the faces of the stored solids.** A face record of a blob carries
+`ATTRIB_CUSTOM-attrib` records whose text is `generic_tag_attrib_def`: after the five
+fields of an attribute's head that text, three integers (3 3 −1), the text again with a
+blank, a count, then for each tag (a length, the text, an integer, a count of ids, the
+ids, 0). A face can carry several tags; a face that a later feature split is stored as
+several faces with the same tags, in one surface.
+
+**Where the face is.** A component's `.smb` holds, beside its bodies, bodies that keep
+the faces that were picked (often a body of one face), with the tags they had; the
+`.smbh` body has the face under the same tags when it is still there. So: the faces of
+the design's `.smb` blobs whose tags are exactly those of the recipe's first entry (the
+same tags, no other) are the picked face, each time it was kept. Evidence:
+
+- `Design 22 v1.f3d`: the start faces of extrudes 1334, 1392 and 1442 have the tags
+  (`4`, 301), (`6`, 301), (`2`, 301); the `.smb` has under them the planes through
+  (0 −5 0) with normal (0 −1 0), (−10 5 0) with (0 1 0) and (−5 0 −1.5) with (0 0 1) cm,
+  each twice; the `.smbh` has the first two. The extrudes built from those planes give
+  the stored solids exactly ("Extrude").
+- `out/fusion-extracted/cf946d50375d1a5db81a/7.f3d`: the picked face is gone from the
+  final body and kept in the `.smb`. The `.smbh` body alone is not enough.
+- `python3 -I tools/fusion_history.py FILE --faces` lists it for every extrude.
+
+**Counts**, over 2382 designs (members of `.f3z` counted), a row for each use of an
+extrude, by what the tags find in the `.smb` (counted with a reader that did not find the
+surface of some faces: "surface not found"):
+
+| | to | from | second side to | profile |
+|---|---|---|---|---|
+| one plane, parallel to the sketch | 685 | 490 | 19 | 827 |
+| one plane, not parallel | 48 | 24 | | 205 |
+| several planes | 8 | 13 | | |
+| a cone or cylinder | 65 | few | | few |
+| a sphere, torus, spline | about 12 | few | | few |
+| surface not found (with or without a plane beside it) | 220 | 119 | | 688 |
+| no face with the tags stored | 227 | 104 | | 623 |
+| recipe of another layout | 98 | 23 | | 848 |
+| a vertex's recipe | 42 | | | |
+| a selection of class `5A1BF548` (not read) | 118 | 71 | | 535 |
+| a selection of a body `9716F783` | 9 | | | |
+| no body record | 19 | | | |
+
+**Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
+number does not say; the tags do, and where they find faces in several surfaces nothing
+decides); the recipes of the other layout; the class `5A1BF548`; the topology numbers
+after a recipe's name; why 227 picked faces are in no blob (the face may be a
+construction plane's or of another component: not looked at); an object that is a
+vertex (the extent goes to the plane through it by the look).
 
 **Evidence**
 
@@ -1777,10 +1863,9 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       stored solid is what keeps a wrong history from the user.
    4. Suppression and the marker (a design made on purpose settles them; without them a
       history is given only when it equals the stored solids, which the check ensures).
-   5. An extrude to an object or from one ("Extrude": which face the copy `C46D3EEB`
-      of a selection of faces `5662F619` means; 15 of the 131 designs of only sketches,
-      extrudes, fillets and chamfers stop there, 2 more at a start from an object), which
-      is also the profile of faces. Then two sides, the taper's sign, a start offset
+   5. An extrude to or from an object where "The face a selection names" does not give
+      one plane parallel to the sketch (its "Open"), the sign of a start offset from a
+      face, and the outline of a profile that is a face. Then two sides, the taper's sign, a start offset
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`).
