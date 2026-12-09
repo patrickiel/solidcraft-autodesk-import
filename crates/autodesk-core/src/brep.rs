@@ -5058,6 +5058,124 @@ pub fn named(parsed: &Parsed, node: &[u8]) -> Named {
     out
 }
 
+/// The text of the general attribute records that tag the entities of a Fusion design's
+/// blobs (docs/fusion/FORMAT.md "The face a selection names").
+const TAG_ATTRIBUTE: &[u8] = b"generic_tag_attrib_def";
+
+/// A face of a stream with the tags hung on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaggedFace {
+    /// Each tag: its text and its numbers, in the order written.
+    pub tags: Vec<(String, Vec<i32>)>,
+    /// None when the surface is of a kind that is not carried over. Lengths in mm.
+    pub surface: Option<Surface>,
+}
+
+impl Reader<'_> {
+    /// The tags of the tag attribute records on record `number`; none when one of them is
+    /// not laid out as read.
+    fn face_tags(&self, number: usize) -> Option<Vec<(String, Vec<i32>)>> {
+        let fields = |n: usize| {
+            self.stream.records.get(n).map(|r| Fields {
+                data: self.stream.data,
+                at: r.fields.start,
+                end: r.fields.end,
+            })
+        };
+        let mut out = Vec::new();
+        let mut at = fields(number).and_then(|mut f| f.reference().ok().flatten());
+        let mut seen = 0;
+        while let Some(a) = at {
+            seen += 1;
+            let (Some(record), Some(mut f)) = (self.stream.records.get(a), fields(a)) else {
+                break;
+            };
+            if seen > self.stream.records.len() || !record.name.ends_with("attrib") {
+                break;
+            }
+            let mut head = || -> Field<Option<usize>> {
+                f.reference()?;
+                f.int()?;
+                let next = f.reference()?;
+                f.reference()?;
+                f.reference()?;
+                Ok(next)
+            };
+            let Ok(next) = head() else { break };
+            at = next;
+            if record.name != CUSTOM_ATTRIBUTE
+                || !matches!(f.next(), Ok(Value::Text(t)) if t == TAG_ATTRIBUTE)
+            {
+                continue;
+            }
+            // three numbers, the text again, the count; each tag: its text's length, the
+            // text, a number, the count of its numbers, they, 0
+            let mut read = || -> Field<Vec<(String, Vec<i32>)>> {
+                for _ in 0..3 {
+                    f.int()?;
+                }
+                let Value::Text(_) = f.next()? else {
+                    return Err(());
+                };
+                let count = f.int()?;
+                let mut tags = Vec::new();
+                for _ in 0..count {
+                    let length = f.int()?;
+                    let Value::Text(text) = f.next()? else {
+                        return Err(());
+                    };
+                    if text.len() != length as usize {
+                        return Err(());
+                    }
+                    f.int()?;
+                    let numbers = f.int()?;
+                    let numbers = (0..numbers)
+                        .map(|_| f.int())
+                        .collect::<Field<Vec<i32>>>()?;
+                    if f.int()? != 0 {
+                        return Err(());
+                    }
+                    tags.push((String::from_utf8_lossy(text).into_owned(), numbers));
+                }
+                Ok(tags)
+            };
+            out.extend(read().ok()?);
+        }
+        Some(out)
+    }
+}
+
+/// Every face of the current model of `node` (split as `parsed`) that carries tags, whatever
+/// body it belongs to. A face whose tags are not laid out as read is left out.
+pub fn tagged_faces(parsed: &Parsed, node: &[u8]) -> Vec<TaggedFace> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    let mut out = Vec::new();
+    for number in 0..reader.stream.records.len() {
+        if reader.stream.records[number].name != "face" {
+            continue;
+        }
+        let Ok(mut f) = reader.fields(number, "face") else {
+            continue;
+        };
+        let mut read = || -> Field<Option<usize>> {
+            for _ in 0..4 {
+                f.reference()?;
+            }
+            f.reference()
+        };
+        let Ok(surface) = read() else { continue };
+        let tags = reader.face_tags(number).unwrap_or_default();
+        if tags.is_empty() {
+            continue;
+        }
+        let surface = surface
+            .and_then(|s| reader.surface(s).ok())
+            .map(|i| reader.out.surfaces[i].clone());
+        out.push(TaggedFace { tags, surface });
+    }
+    out
+}
+
 /// For the tests on Inventor fixtures: the identifiers of the part's solid bodies, by
 /// Inventor's own reading of the descriptors given as their bytes.
 #[cfg(test)]
