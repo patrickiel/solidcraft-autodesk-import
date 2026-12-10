@@ -964,6 +964,13 @@ face that runs on from the named cylinder); on 1 (`Arm - effector joint.ipt` `Ch
 pair of faces gives the stored distances. Booleans 5 and 6 are true in all, boolean 9 is true
 in 35 of the 411 and in 367 of kind 0; no link with the first face was found.
 
+**The cut on an edge where two curved faces meet** is at the distance from the edge on both
+faces, as on straight edges. `PLS-P642H0588A00_M.ipt` (2020; 9 parts of that family)
+`Chamfer1`, kind 0, 0.313 mm, on the two rims where a hole of diameter 6 crosses a cylinder
+of radius 12.5: the face the chamfer left is a spline surface, and its two long edges lie
+0.3129 to 0.3144 mm from the old rim at the quarter points, measured on each face. The step
+takes 1.8947 mm³ (half the distance squared times the rims' length gives 1.83 to 1.89).
+
 On an edge where the faces do not meet at a right angle and one of them is curved the measured
 distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.127 mm for
 0.127): how the distance is measured there is not known.
@@ -1821,6 +1828,20 @@ fillet or chamfer with edge items; 6351 such features.
 - In the model as it was just before that step, 38484 of the 38500 edge ids of those
   features stand on at least one edge, always with the id's own key (39611 edges). 476 ids
   stand on several edges (2 to 9): the edge the id names had been cut into pieces.
+- **A piece without the id is cut too.** An edge that earlier features cut into pieces can
+  carry the id on one piece only, and the chamfer's step still removes every piece.
+  `Ribbon Cable Connector.ipt` (7 files of 3 names, releases 2016 to 2022) `Chamfer4`
+  (10.71 by 0.03 mm): the body before the step has two edges on the line y = -3.03, z = 0,
+  x from 7.99 to 8.665 and from -8.665 to -7.99, between the same two planes (the face with
+  key 4767 is one face for both; the other side is two faces on one plane); only the first
+  carries id 5582, the step removes both and takes 0.5091 mm³, twice what the one piece
+  gives. `474-8204.ipt`, `474-8205.ipt` (2015) `Chamfer2`: the ids of keys 144 and 164 each
+  have a second piece without attribute (x = 13, y from -4.62 to 15.5, z = 0; x = 13, y
+  from -15.5 to -11.12, z = 34) that the step removes; with them the cut is 158.50 for the
+  file's 159.86 mm³, without them 147.09. In 75 of the 2933 corpus parts with a chamfer (66
+  names) at least one edge id of a chamfer has such a piece: an edge of the body before the
+  step, gone after it, lying on both surfaces of the named edge between faces that look the
+  same way.
 - The feature's step removes the edge in 39583 of the 39611 cases and changes it in 10.
   In 18 (3 names: `Engine Case Rear.ipt`, `front side plate r.ipt`, `Housing of gripper.ipt`)
   the edge is neither removed nor changed: the feature did not work on it.
