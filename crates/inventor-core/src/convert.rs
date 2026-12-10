@@ -7323,6 +7323,8 @@ impl<'a> Converter<'a> {
         let before = self.edges_before(number);
         // the keys of every edge the feature names, and those located without a name
         let mut listed: HashSet<u32> = HashSet::new();
+        // the edges of all its sets on the file's body before it
+        let mut listed_at: Vec<V3> = Vec::new();
         for &sn in sets {
             if let Some(Body::FilletSet { edges, .. }) =
                 m.get_as(sn, n::FILLET_SET).map(|r| &r.body)
@@ -7331,6 +7333,9 @@ impl<'a> Converter<'a> {
                     m.get_as(*edges, n::EDGE_COLLECTION).map(|r| &r.body)
                 {
                     listed.extend(items.iter().flat_map(|&item| self.edge_keys(item)));
+                    for &item in items {
+                        listed_at.extend(self.given(&before, item).points);
+                    }
                 }
             }
         }
@@ -7364,12 +7369,16 @@ impl<'a> Converter<'a> {
                 continue;
             };
             let mut edges: Vec<V3> = Vec::new();
+            // the edges as the file's body before the feature has them, while every edge of
+            // the set is one of those
+            let mut on_body: Option<Vec<V3>> = Some(Vec::new());
             let mut unnamed = 0;
             for &item in items {
                 let r = set.map_or(0, |(_, r)| r);
                 if matches!(m.get_as(item, n::EDGE_ITEM).map(|r| &r.body), Some(Body::EdgeItem { ids }) if ids.is_empty())
                 {
                     unnamed += 1;
+                    on_body = None;
                     continue;
                 }
                 let given = self.given(&before, item);
@@ -7385,12 +7394,16 @@ impl<'a> Converter<'a> {
                 }
                 if given.kept > 0 || !given.points.is_empty() {
                     for p in given.points {
+                        if let Some(points) = on_body.as_mut() {
+                            points.push(p);
+                        }
                         if !edges.contains(&vec3(p)) {
                             edges.push(vec3(p));
                         }
                     }
                     continue;
                 }
+                on_body = None;
                 let left = self.rounded(number, item, r).or_else(|why| {
                     match self.rounded_between(number, item, r) {
                         Ok(p) => Ok(p),
@@ -7453,13 +7466,30 @@ impl<'a> Converter<'a> {
                 );
             }
             if !edges.is_empty() {
+                let feature = self.m.get(number).and_then(|r| r.index);
+                let tangent_chain = match on_body.filter(|points| !points.is_empty()) {
+                    Some(points) => {
+                        let others: Vec<V3> = listed_at
+                            .iter()
+                            .copied()
+                            .filter(|p| !points.contains(p))
+                            .collect();
+                        let (chain, pieces) = self.chain_of(feature, &points, &others);
+                        for piece in pieces {
+                            if !edges.contains(&vec3(piece)) {
+                                edges.push(vec3(piece));
+                            }
+                        }
+                        chain
+                    }
+                    None => true,
+                };
                 made += 1;
                 let name = if made == 1 {
                     name.to_string()
                 } else {
                     format!("{name}_{made}")
                 };
-                let feature = self.m.get(number).and_then(|r| r.index);
                 // asked another way, because SolidCraft refused it as the file has it
                 let way = self
                     .fillet_ways
@@ -7470,7 +7500,7 @@ impl<'a> Converter<'a> {
                     name: name.clone(),
                     edges,
                     radius: radius.clone(),
-                    tangent_chain: true,
+                    tangent_chain,
                     feature,
                 };
                 match way.and_then(|way| fillet.asked(way)) {
@@ -7490,6 +7520,66 @@ impl<'a> Converter<'a> {
         }
         self.built.push((number, Built::new(name, Kind::Fillet)));
         Ok(())
+    }
+
+    /// Whether SolidCraft's tangent chain is left on for a fillet set whose edges are all
+    /// edges of the file's body before the feature (their middles: `points`), and the points
+    /// to pick besides when it is not (MAPPING.md "Fillet", where the chain would round
+    /// more). `others`: the edges of the feature's other sets.
+    fn chain_of(&self, feature: Option<u32>, points: &[V3], others: &[V3]) -> (bool, Vec<V3>) {
+        let Some((index, around)) =
+            feature.and_then(|index| Some((index, (self.around)(index).ok()?)))
+        else {
+            return (true, Vec::new());
+        };
+        let same = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() <= 1e-9);
+        let mut pieces: Vec<V3> = Vec::new();
+        for &at in points {
+            for solid in &around.before {
+                for piece in crate::blend::pieces(solid, &around.after, at) {
+                    if !points.contains(&piece) && !pieces.contains(&piece) {
+                        pieces.push(piece);
+                    }
+                }
+            }
+        }
+        let all: Vec<V3> = points.iter().chain(&pieces).copied().collect();
+        // the step made a round face for each edge it names and no more (it rounded no
+        // edge besides); the edge one of them
+        // runs on into is gone all the same (the round took its place), and one further
+        // along is in the body after the step as it was
+        let made = around
+            .after
+            .iter()
+            .flat_map(|a| &a.faces)
+            .filter(|f| f.blends.iter().any(|b| b.0 == index))
+            .count();
+        let left = made <= all.len() + others.len()
+            && around.before.iter().any(|solid| {
+                let mut reached = all.clone();
+                loop {
+                    let first = reached.len() == all.len();
+                    let next = crate::blend::runs_on(solid, &reached);
+                    if next.is_empty() {
+                        return false;
+                    }
+                    let kept = |p: &V3| {
+                        around
+                            .after
+                            .iter()
+                            .any(|a| a.inner.iter().any(|m| same(m[1], *p)))
+                    };
+                    if next.iter().any(kept) {
+                        return !first;
+                    }
+                    reached.extend(next);
+                }
+            });
+        if left {
+            (false, pieces)
+        } else {
+            (true, Vec::new())
+        }
     }
 
     /// The edges that carried an edge id in the file's body just before the fillet or chamfer

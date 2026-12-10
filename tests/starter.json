@@ -738,6 +738,17 @@
     "features_built": 17,
     "max_losses": 109
    }
+  },
+  {
+   "file": "corpus/inventor/files/github/Aswani254__Boron-Ultima/hotend mount.ipt",
+   "expect": {
+    "release": 2020,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "inside",
+    "features_built": 10,
+    "max_losses": 3
+   }
   }
  ]
 }
