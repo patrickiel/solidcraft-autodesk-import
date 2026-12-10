@@ -659,6 +659,97 @@ pub fn pieces(before: &Solid, after: &[Solid], at: V3) -> Vec<V3> {
     out
 }
 
+/// The direction in which the edge `edge` of `solid` leaves its end `vertex` (unit), when its
+/// curve gives it: a line, a circle or an ellipse, or a spline that ends at that point.
+fn leaving(solid: &Solid, edge: usize, vertex: usize) -> Option<V3> {
+    let e = solid.edges.get(edge)?;
+    if e.start == e.end {
+        return None;
+    }
+    let p = *solid.points.get(vertex)?;
+    // along the curve at `p`; the edge runs that way from its start when `forward`
+    let along = match solid.curves.get(e.curve)? {
+        Curve::Line { direction, .. } => unit(*direction)?,
+        Curve::Ellipse {
+            centre,
+            normal,
+            major,
+            radius,
+            ratio,
+        } => {
+            let minor = cross(*normal, *major);
+            let d = sub(p, *centre);
+            let (x, y) = (dot(d, *major) / radius, dot(d, minor) / (radius * ratio));
+            unit(add(mul(*major, -y * radius), mul(minor, x * radius * ratio)))?
+        }
+        Curve::Spline { points, .. } => {
+            let (first, last) = (*points.first()?, *points.last()?);
+            let near = |q: V3| length(sub(q, p)) <= 1e-9 * (1.0 + length(p));
+            let n = points.len();
+            if n < 2 {
+                return None;
+            }
+            // a clamped spline leaves its end along the first leg of its control points
+            let leg = if near(first) && (vertex == e.start) == e.forward {
+                sub(points[1], first)
+            } else if near(last) && (vertex == e.end) == e.forward {
+                sub(last, points[n - 2])
+            } else {
+                return None;
+            };
+            unit(leg)?
+        }
+    };
+    let from_start = if e.forward { along } else { mul(along, -1.0) };
+    Some(if vertex == e.start {
+        from_start
+    } else {
+        mul(from_start, -1.0)
+    })
+}
+
+/// The middles of the edges of `solid` that are not among those whose middles are `picked`
+/// and into which one of those runs on smoothly at an end (MAPPING.md "Fillet": SolidCraft's
+/// tangent chain would round them too).
+pub fn runs_on(solid: &Solid, picked: &[V3]) -> Vec<V3> {
+    let is_picked = |e: usize| {
+        solid
+            .inner
+            .get(e)
+            .is_some_and(|m| picked.iter().any(|&p| length(sub(m[1], p)) <= 1e-9))
+    };
+    let chosen: Vec<usize> = (0..solid.edges.len()).filter(|&e| is_picked(e)).collect();
+    let mut next = Vec::new();
+    let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (e, edge) in solid.edges.iter().enumerate() {
+        at.entry(edge.start).or_default().push(e);
+        if edge.end != edge.start {
+            at.entry(edge.end).or_default().push(e);
+        }
+    }
+    for &e in &chosen {
+        let edge = &solid.edges[e];
+        for vertex in [edge.start, edge.end] {
+            let Some(out) = leaving(solid, e, vertex) else {
+                continue;
+            };
+            for &other in at.get(&vertex).into_iter().flatten() {
+                if other == e || chosen.contains(&other) {
+                    continue;
+                }
+                if leaving(solid, other, vertex).is_some_and(|d| dot(d, out) <= -1.0 + SMOOTH) {
+                    next.push(solid.inner[other][1]);
+                }
+            }
+        }
+    }
+    next
+}
+
+/// Two edges run on smoothly into each other when the directions in which they leave their
+/// common end are opposite within about 1e-4 rad (1 - cos).
+const SMOOTH: f64 = 5e-9;
+
 /// The least difference between the z of two outward normals that is taken as one.
 pub const LEAD: f64 = 1e-6;
 
@@ -908,6 +999,47 @@ mod tests {
 
     /// bar.ipt (Inventor 2024, names in `ATTRIB_CUSTOM` records): Fillet2 (index 4067) rounds
     /// with 5 mm the rim of a hole of radius 7.5 about (-250, 96.983) through the 30 mm plate.
+    #[test]
+    fn an_edge_that_runs_on_smoothly() {
+        // a line along x, a quarter circle that takes it over at (10, 0, 0), a line across
+        // at the origin
+        let line = |direction: V3| Curve::Line {
+            origin: [0.0; 3],
+            direction,
+        };
+        let solid = Solid {
+            points: vec![[0.0; 3], [10.0, 0.0, 0.0], [15.0, 5.0, 0.0], [0.0, 7.0, 0.0]],
+            curves: vec![
+                line([1.0, 0.0, 0.0]),
+                Curve::Ellipse {
+                    centre: [10.0, 5.0, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius: 5.0,
+                    ratio: 1.0,
+                },
+                line([0.0, 1.0, 0.0]),
+            ],
+            edges: vec![
+                crate::brep::Edge { start: 0, end: 1, curve: 0, forward: true },
+                crate::brep::Edge { start: 2, end: 1, curve: 1, forward: false },
+                crate::brep::Edge { start: 3, end: 0, curve: 2, forward: false },
+            ],
+            inner: vec![
+                [[2.5, 0.0, 0.0], [5.0, 0.0, 0.0], [7.5, 0.0, 0.0]],
+                [[0.0; 3], [13.5, 1.5, 0.0], [0.0; 3]],
+                [[0.0; 3], [0.0, 3.5, 0.0], [0.0; 3]],
+            ],
+            ..Solid::default()
+        };
+        let (x, arc, y) = ([5.0, 0.0, 0.0], [13.5, 1.5, 0.0], [0.0, 3.5, 0.0]);
+        assert_eq!(runs_on(&solid, &[x]), vec![arc]);
+        assert_eq!(runs_on(&solid, &[x, arc]), Vec::<V3>::new());
+        assert_eq!(runs_on(&solid, &[y]), Vec::<V3>::new());
+        assert_eq!(runs_on(&solid, &[arc]), vec![x]);
+        assert_eq!(runs_on(&solid, &[[1.0, 1.0, 1.0]]), Vec::<V3>::new());
+    }
+
     #[test]
     fn round_of_a_hole_rim() {
         let solid = fixture("bar.ipt");

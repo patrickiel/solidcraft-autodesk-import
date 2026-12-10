@@ -928,6 +928,12 @@ known. They do not tell which fillets SolidCraft can build: the 114 distinct fil
 A set (`aad64116`) is 38 bytes long in 2519 sets and 46, 50 or 54 in the others: after the
 references `edges` and `radius` come two more references in the short form and more fields in
 the long ones; not decoded. 4277 fillets have one set, 140 two, 9 three.
+Open: two fillets round an edge with the arc's centre on the edge itself, so the step takes
+π/4 · r² of material along the edge and not (1 - π/4) · r²: `Base.ipt` (2023) `Fillet2`,
+10 mm, takes 15707.96 mm³ (an ordinary round: 4292.04); `GT2 60T Pulley Powge.ipt` (2020),
+0.6 mm on a rim of radius 12.5 between a cylinder and a plane, makes a torus face of radii
+12.5 and 0.6 and takes 21.75 mm³ (6.00). What in the feature tells them from an ordinary
+round was not looked for; the booleans above and the long sets are the first places.
 
 **Chamfer**: a feature with 12 or 13 properties whose property 0 is an edge collection
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
@@ -1842,6 +1848,19 @@ fillet or chamfer with edge items; 6351 such features.
   names) at least one edge id of a chamfer has such a piece: an edge of the body before the
   step, gone after it, lying on both surfaces of the named edge between faces that look the
   same way.
+- **A fillet's ids do not say how far its round runs on.** `hotend mount.ipt` (2020)
+  `Fillet2` (0.5 mm): its two items stand on two lines of 29.5 mm that meet at the origin
+  (ids 635 and 569 on one, 571 and 591 on the other). The far end of each runs on smoothly
+  into the quarter circle that an earlier round of 0.5 mm left, and that into a further
+  edge; no id of the fillet stands on either. The step makes two cylinder faces (keys 45
+  and 48) and takes 3.1831 mm³: the two lines only; the arc is gone after it (the round's
+  end takes its place), the edge beyond is as it was. Other fillets round edges no id
+  stands on that run on smoothly from a named one (their steps make more round faces than
+  they name edges). Which of the fillet's booleans, if any, says whether the round follows
+  smooth edges is open. The sets of one fillet are built in one step: `M178-4001-XX.ipt`
+  (2022, 5 files) `Fillet1` has a set of 1.905 mm and one of 3.81 mm with 8 ids each, every
+  id on an edge of the body before the step, which makes 16 round faces and takes
+  1222.90 mm³.
 - The feature's step removes the edge in 39583 of the 39611 cases and changes it in 10.
   In 18 (3 names: `Engine Case Rear.ipt`, `front side plate r.ipt`, `Housing of gripper.ipt`)
   the edge is neither removed nor changed: the feature did not work on it.
