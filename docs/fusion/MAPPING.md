@@ -362,15 +362,28 @@ component stays its solids):
   alone: `history::read` gives a history or a refusal for each component that has a
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
-  component's history or none (`several-components`). A component with no feature of its
-  own is `no-features`: its bodies came from another component's feature or the design
-  has no feature list. A sketch of another component under an extrude is `profile-sketch`.
+  component's history or none (`several-components`). A sketch of another component
+  under an extrude is `profile-sketch`.
+- **A component with no feature in the feature list that makes or changes a body has
+  the features of its item list that the timeline alone holds**, in the timeline's order
+  (FORMAT.md "Features the feature list leaves out"; `history::unlisted`), and is then
+  read and refused as any other: the parts of a PCB design, whose sketches and extrudes
+  the list leaves out, get their history; an unlisted base feature alone is
+  `base-features-only` below; the other kinds are `feature-kind` with their names
+  (`DerivedBaseFeature`, `BaseFeature`, `Box`, `PCBExtrude`, `JointOrigin`, ...). When a
+  listed ComponentFromBodies refers to its base feature, the component is
+  `bodies-of-another-component` (`ComponentFromBodies`): its bodies were made in the
+  parent, and a history is not read across components. A component with listed features
+  keeps exactly those: what the timeline holds beside them is not added, and the
+  self-check refuses the history when it needed one of them. `no-features` is left for
+  a component whose item list holds no feature at all (`of the component`) and for a
+  design without a feature list.
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"): the making or placing of a component (nothing is lost: the occurrence is
   in the design where the file places it), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
-  not grouped) and work planes, axes and points (`work-geometry`; a sketch made on a work
-  plane stands on the plane of its own placement). They are counted with the component
+  not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
+  plane stands on the plane of its own placement) and canvases (`canvases`). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
   `left_out` names them by kind. That they change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored

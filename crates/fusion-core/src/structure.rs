@@ -228,6 +228,8 @@ fn utf16(bytes: &[u8]) -> Option<String> {
 pub struct Class {
     /// The GUID in upper case.
     pub guid: String,
+    /// The GUID of its base class in upper case; empty: none.
+    pub base: String,
     pub version: u32,
     /// The ids of the objects of exactly this class.
     pub objects: Vec<u64>,
@@ -273,11 +275,12 @@ fn read_meta(data: &[u8]) -> Option<Meta> {
     let mut classes = Vec::with_capacity(count);
     for _ in 0..count {
         let guid = c.s8()?.to_ascii_uppercase();
-        c.s8()?;
+        let base = c.s8()?.to_ascii_uppercase();
         let version = c.u32()?;
         c.s8()?;
         classes.push(Class {
             guid,
+            base,
             version,
             objects: c.ids()?,
         });
@@ -570,7 +573,7 @@ fn references_to(d: &[u8], ids: &BTreeSet<u64>, version: u32) -> BTreeSet<u64> {
 }
 
 /// The items of the timeline `d`: two bytes, its owner, a byte, a count and the references.
-fn timeline_items(d: &[u8], id: u64, version: u32) -> Option<Vec<u64>> {
+pub(crate) fn timeline_items(d: &[u8], id: u64, version: u32) -> Option<Vec<u64>> {
     let (_, at) = header(d, id)?;
     let mut c = Cursor { d, p: at + 2 };
     reference(&mut c, version)?;

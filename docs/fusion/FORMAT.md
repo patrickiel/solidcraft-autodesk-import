@@ -611,9 +611,59 @@ component of the feature is that of its bodies for Extrude 1042 of 1042, Combine
 does object 1517 of `out/fusion-extracted/4493bbb4944cdf004a2a/79.f3d`): a base feature
 can hold bodies of a component below its own.
 
-A component with bodies and no feature of its own got them from a feature of another
-component (ComponentFromBodies, PasteInstance, PasteBodies in the parent's list) or is of
-a design without a feature list.
+A component with bodies and no feature of its own in the feature list has its features
+in the timeline alone ("Features the feature list leaves out") or is of a design without a
+feature list.
+
+#### Features the feature list leaves out
+
+**The feature list does not hold every feature.** A timeline `B65B5682` also lists
+objects of feature classes that no feature list `2F4C1849` names. They are built like the
+listed ones: their last reference is the item list of their component, they carry a kind
+name and number, and the body records `D26351F0` name them as makers. What tells a
+feature from the other timeline items (parameter items, selections, placements) is its
+class: **every feature class derives from `A2052F46`** through the base GUIDs of the
+class table (Sketch, Extrude, BaseFeature, `54F9ACE8`, Hole, ...; the timeline group
+`A917FE80` does not, and is in no timeline).
+
+Surveyed on the 134 files in which a component with solid bodies has no body-making
+feature in the list (2091 such components with bodies in a blob, counted over all
+designs of a `.f3z`): in 2089 the item list holds unlisted features, all of them in a
+timeline, never in two; the other 2 hold none (`PrintNC-V3.0.f3d`, component 799456).
+By what the unlisted features of the component are (components / files, smallest
+sample):
+
+| Kind | Components / files | Sample |
+|---|---|---|
+| Derived: a base feature of class `B1E5B971` (base `D7015B81`; named `Derived Base Feature`, `DerivedBaseFeature`, `Operación base derivada`), alone 697/26, with JointOrigin 118/18, Thread 12/6, Fillet and RectangularPattern 6/6. The component's occurrences are made by DerivedInstance, MirrorComponent or PasteInstance | 956 / 36 | `VoronDesign__Voron-Trident/CAD/native_assemblies/deck_wire_covers.f3d`, component 18517 |
+| Electronics part, Sketch and Extrude only: the package of a PCB design (feature `B0EEF272` `PCB` in the root's list) | 363 / 34 | `adafruit__Adafruit_CAD_Parts/1487 NeoMatrix 8x8/1487 NeoMatrix 8x8.f3d`, component 2646 `1X03`: sketch feature 2721, extrude 2751, item list 2670; the feature list 36 holds only `54F9ACE8` and the PCB feature 235, the timeline 29 has 403 items |
+| Electronics part, BaseFeature with Sketch and Extrude | 324 / 34 | the same file, component 1424 `WS2812B` |
+| Moved: a BaseFeature that a listed ComponentFromBodies `56225BC7` of the parent refers to; alone 207/50, with JointOrigin 70/21, a few with Hole, Fillet, Chamfer, OffsetFaces, RemoveBody or Extrude after it | 291 / 69 | `Lab-05-build-a-bottom-up-component-assembly/4-2 Sample File.f3d`, component 561 `Oval`: base feature 624, ComponentFromBodies 623; with JointOrigin `paulsamuel-w-e__Fusion-360-Projects/Slider Joint Trial.f3d` |
+| BaseFeature alone, no listed feature refers to it (3D models of electronics packages; occurrences without a creation item) | 70 / 12 | `MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Fusion Electronics/Fusion with Eagle/Tutorial_4/tutorial4 v1.f3d`, component 421 `LED5MM` |
+| The board of a PCB design: Canvas `0EE4A83E`, Sketch, Extrude; the PCB feature refers to them. With Combine, Decal or JointOrigin 7/4 more | 31 / 31 | `1487 NeoMatrix 8x8.f3d`, component 242 `Board` |
+| Box `F193B033` | 24 / 6 | `.../Fusion with Eagle/Tutorial_3/tutorial3 v1.f3d`, component 517 `DO41-10` |
+| `PCBExtrude` (classes `2BB91A84`, `94B9F77E`), with `PCBHole` `3E2187AA` 4/2 | 23 / 6 | `.../Tutorial_1/Schematic practice v1.f3d`, components 366 `1-copper` (object 429) and 235 `Board` (325; its PCBHoles 741 to 867 are listed) |
+
+- **Not only these components.** Of the 5390 components of the same files that do have a
+  listed body-making feature, 3301 hold unlisted features too: JointOrigin 2572,
+  BaseFeature 564, RemoveBody 422, Move 125, Extrude 122, Derived Base Feature 84, Thread
+  80, RemoveInstance 60, Chamfer 49, ReparentDecal 48, Fillet 31, RectangularPattern 18,
+  DeleteFace 16.
+- **A feature that changes bodies of several components has one object in each.**
+  `Storage Bin _ Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-storage-bin...`):
+  `Hole 1` is object 15326 in the item list of `Side`, listed, and 15435 in that of
+  `Side (1)`, unlisted, with the same name, number and length (707 bytes) and the next
+  place in the timeline; `Hole 2` 15710 and 15819, `Hole 3` 16180, `Hole 1` of `Front`
+  16797 and of `Back` 17158. The list holds the first of them.
+- `78B9DEFC` (`CreateComponent`) is a timeline item of a feature class that no feature
+  list holds (584 in the first 60 of the files); `8DBAF917` (no name) 89.
+- **Open**: whether Fusion shows the unlisted features in its timeline (the PCB design's
+  are computed from the board file, by the look of it), and what the feature list's
+  choice is. What is confirmed is the solids: built from its unlisted sketches and
+  extrudes, in the timeline's order, a component gives exactly its stored solids in
+  SolidCraft: all 139 electronics parts of Sketch and Extrude only in the 20 smallest of
+  the 34 files. The boards of the same files are not built: their extrude's header is
+  not read (`extrude-header`).
 
 **The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
 lists the same features with their parts. Of 467 designs whose timeline holds items, the
@@ -650,6 +700,10 @@ extrudes, fillets and chamfers).
   beside sketches, extrudes, fillets and chamfers only is refused for another reason
   (a spline, a profile), so none was built. What speaks for it is the missing body
   record and its place beside the entries that make components.
+- **Canvas** `0EE4A83E`: a picture on a plane, in the item list of its component; no
+  body record names one. **Not confirmed on a stored solid**: the 31 boards of PCB
+  designs that hold one beside a sketch and an extrude are refused for the extrude's
+  header.
 - **Timeline group**: above. It is no feature: its members are in the list on their
   own. Not confirmed on a stored solid either (the 9 components that hold one are
   refused for a spline or a kind not read).
