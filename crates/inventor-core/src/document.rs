@@ -862,6 +862,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     }
                     feature.insert("points".into(), Value::Object(points));
                 }
+                if h.from_plane {
+                    feature.insert("measure_from".into(), json!("position"));
+                }
                 (&h.name, feature)
             }
             Step::Pattern(p) => {
@@ -2311,6 +2314,7 @@ pub(crate) mod tests {
                 diameter: "d8".into(),
                 depth: "d9".into(),
             },
+            from_plane: false,
         };
         part.steps.push(Step::Hole(hole.clone()));
         hole.name = "Hole2".into();
@@ -2318,6 +2322,9 @@ pub(crate) mod tests {
         hole.end = HoleEnd::To([1.0, 2.0, -4.0]);
         hole.tip_angle = None;
         hole.form = HoleForm::Plain;
+        part.steps.push(Step::Hole(hole.clone()));
+        hole.name = "Hole3".into();
+        hole.from_plane = true;
         part.steps.push(Step::Hole(hole));
         let d = write(&part, "plate").json;
         assert_eq!(
@@ -2334,6 +2341,8 @@ pub(crate) mod tests {
                     "diameter": "d5", "hole": { "type": "simple" }, "to": [1.0, 2.0, -4.0],
                     "id": 5, "name": "Hole2" })
         );
+        assert_eq!(d["features"][4].get("measure_from"), None);
+        assert_eq!(d["features"][5]["measure_from"], "position");
     }
 
     fn fixture(name: &str) -> Part {

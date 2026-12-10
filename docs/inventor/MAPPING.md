@@ -1004,14 +1004,14 @@ and `bar.ipt` need an extrude "to a face" first.
   feature was reported lost.
 
 **Hole** → `solid.hole {sketch, points, single?, direction? | position, direction, diameter,
-depth? | to?, type, tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?, name}`
-(document: `{"type": "hole", position, direction, diameter, depth? | to?, "hole": {type,
-tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?}, "points"?: {ids, sketch,
-single?}}`). SolidCraft's hole has the meanings of Inventor's (checked on 0.44.1 on a box,
+depth? | to?, type, tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?,
+measure_from?, name}` (document: `{"type": "hole", position, direction, diameter, depth? |
+to?, "hole": {type, tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?}, "points"?:
+{ids, sketch, single?}, measure_from?}`). SolidCraft's hole has the meanings of Inventor's (checked on 0.44.1 on a box,
 volumes against the formulas): `depth` is the length of the full-diameter cylinder from the
 start, a counterbore lies inside it, the cone of the drill point (`tip_angle`, the full angle)
 beyond it; a countersink has `cs_diameter` at the start and the full angle `cs_angle`; without
-`depth` the hole goes through all. A cut stands in its place in one case only (*Where a hole
+`depth` the hole goes through all. Cuts stand in its place in one case only (*Where a hole
 starts*, below); a revolved cut never.
 
 - `diameter` = the diameter parameter's name, for a tapped hole too (it is the diameter of the
@@ -1053,48 +1053,66 @@ starts*, below); a revolved cut never.
   SolidCraft's hole starts where its axis enters the body, measures its depths from there
   and leaves what other faces bound beside the axis above that place
   (docs/WORKING-NOTES.md). The two are the same hole unless a centre lies in the air above
-  the body. For a hole at sketch points the importer asks the bodies the file had just
+  the body or inside its material. For a hole at sketch points the importer asks the bodies the file had just
   before the hole (the history kept with the stored solid) what lies at each centre just
   behind the plane (`drill::Bodies::start`): the faces the axis passes through, each a way
   into the material or out of it, on flat faces and on round cylinders and cones.
-  - On a face of the body, inside the body, in the hollow of an earlier hole (the axis never
-    enters material: SolidCraft then starts in the plane too), or not told → `solid.hole` as
+  - On a face of the body, in the hollow of an earlier hole (the axis never enters
+    material: SolidCraft then starts in the plane too), or not told → `solid.hole` as
     above.
   - In the air, the axis entering the body further on, a hole through all or to a plane, and
     nothing beside → `solid.hole`: the same body. *Beside* is: an edge of the body, or the
     inside of a round-cylinder face at its point nearest to the axis, within the hole's
-    cylinder between the plane and where the axis enters; or the axis enters by a round face
+    cylinder (of the counterbore's or countersink's diameter when it has one) between the
+    plane and where the axis enters; or the axis enters by a round face
     that does not lie across it there (within a thousandth of a radian). A flat face tilted
     against the axis is none: SolidCraft drills it whole.
-  - In the air otherwise (a depth, or something beside): SolidCraft's hole would be another
-    one.
-    - A plain hole (no counterbore, countersink or drill point), through all or by its
-      depth, whose sketch holds no curve that bounds a region → a cut, the same body: for
-      each centre a circle `c<n>` about the centre's point with a diameter dimension = the
-      diameter parameter is added to the hole's sketch, then `solid.extrude {sketch,
-      profiles: [the centres], operation: "cut", direction, through_all | distance: the
-      depth parameter, name}`. It keeps the hole's name (mirrors and patterns name it), its
-      diameter and depth stay parameters and it follows its sketch points. Loss
-      `hole-as-cut` (degraded): not a hole feature. Not done when a circle would touch
-      another of them or one drawn for an earlier hole of that sketch (the regions would
-      not be the holes), nor in a sketch with profile curves (a circle would divide the
-      regions an earlier feature picked).
-    - Any other hole stays `solid.hole` with loss `hole-start` (degraded): its depths count
-      from the face it enters and what stands beside it stays, so the body is not the
-      file's. The comparison with the stored solid then gives the exact body in the plugin.
+  - In the air otherwise (a depth, a counterbore, countersink or drill point, or something
+    beside), or inside the material (SolidCraft's hole then starts at the face behind the
+    plane: a through hole drills the whole body, a depth counts from that face):
+    SolidCraft's hole would be another one. In this order:
+    - Not plain (a counterbore or a drill point; no countersink), no centre inside and
+      nothing beside any → `solid.hole` with `measure_from: "position"` (script and
+      document): the depths count from the centre in the plane. The same body, a hole
+      feature, no loss.
+    - Through all or by its depth, no countersink → cuts, the same body. For each centre a
+      circle `c<n>` with a diameter dimension = the diameter parameter, and for a
+      counterbore a second one of its diameter; into the hole's sketch about the centre's
+      point when that sketch holds no curve that bounds a region (a circle would divide the
+      regions an earlier feature picked), otherwise into a sketch `name_sketch` of the
+      hole's own in the same frame, hidden, the first circles at the centres' coordinates,
+      the second about `c<k>.center`. Then
+      - `solid.extrude {sketch, profiles: [the centres], operation: "cut", direction,
+        through_all | distance: the depth parameter, name}`;
+      - a counterbore: `name_<n>`, the same cut with `profiles` = each centre and a point
+        between the two circles, `distance` = the counterbore's depth parameter;
+      - a drill point: `name_<n>`, the cut of the centres with `from` = the first centre
+        moved by the depth along the direction, `distance: "<diameter> / 2 / tan(<point
+        angle> / 2)"`, `taper: "-<point angle> / 2"`: the cone from the bore's end to its
+        tip. `from` is a fixed point: it does not follow the depth parameter.
+      The first cut keeps the hole's name (mirrors and patterns name it; the others are
+      its further steps). Loss `hole-as-cut` (degraded): not a hole feature; it says when
+      the sketch is the hole's own (the centres no longer follow their sketch points) and
+      when the drill point starts at a fixed place. Not done when a circle would touch
+      one of another centre or one drawn for an earlier hole in the same sketch (the
+      regions would not be the holes).
+    - Any other hole (a countersink, an end at a plane, touching circles) stays
+      `solid.hole` with loss `hole-start` (degraded), which says whether the plane lies in
+      the air or inside the material: the body is not the file's. The comparison with the
+      stored solid then gives the exact body in the plugin.
   - Not told, and so left as it was: an earlier feature is lost (the body is not the
     file's); the history has no step of the hole or a body before it cannot be read; the
     axis passes through an edge, runs in a face, or passes the box of a face that is neither
     flat nor on a round cylinder or cone (sphere, torus, spline, elliptical cone); the faces
     it passes do not come as in, out, in, out. A hole with a placement is not asked
     (SolidCraft takes its point only on a face).
-  - Open: a centre inside the material with SolidCraft's through hole, which drills the
-    whole body there, both ways (FORMAT.md "Hole", open); a round face the axis enters
+  - Open: a countersink or an end at a plane with a centre in the air or inside (a tapered
+    cut from the plane would be the countersink; not tried); a round face the axis enters
     beside its top line when the centre is on it; material beside the axis that only a
     sphere, torus, cone or spline face bounds.
 - Not carried over (`feature-error`): no body yet; the body's box lies wholly behind the start
   ("it runs away from the body"); a hole by a depth or to a plane whose start plane lies off
-  the body's box and that cannot be the cut above; an extended start (property 27);
+  the body's box and that can be neither the hole from its position nor the cuts above; an extended start (property 27);
   properties 22, 23 or 26 set.
 
 **Shell** (FORMAT.md "Shell") → `solid.shell {faces: [[x, y, z], ...], thickness, direction?,

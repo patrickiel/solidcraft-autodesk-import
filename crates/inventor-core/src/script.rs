@@ -682,6 +682,9 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 for (key, value) in hole_form(h) {
                     params.insert(key.into(), json!(value));
                 }
+                if h.from_plane {
+                    params.insert("measure_from".into(), json!("position"));
+                }
                 params.insert("name".into(), json!(h.name));
                 bodies(part, &h.name, &mut params);
                 out.push(command("solid.hole", Value::Object(params)));
@@ -1282,6 +1285,7 @@ mod tests {
             end: HoleEnd::Through,
             tip_angle: None,
             form: HoleForm::Plain,
+            from_plane: false,
         };
         part.steps.push(Step::Hole(hole.clone()));
         assert_eq!(last(&part)["params"]["targets"], json!(["*"]));
@@ -1390,6 +1394,7 @@ mod tests {
             end: HoleEnd::Depth("d6".into()),
             tip_angle: Some("d7".into()),
             form: HoleForm::Plain,
+            from_plane: false,
         };
         part.steps.push(Step::Hole(hole.clone()));
         let last = super::write(&part, "p").pop().unwrap();
@@ -1420,13 +1425,18 @@ mod tests {
         hole.points = None;
         hole.end = HoleEnd::To([1.0, 2.0, -4.0]);
         hole.form = HoleForm::Plain;
-        part.steps.push(Step::Hole(hole));
+        part.steps.push(Step::Hole(hole.clone()));
         let last = super::write(&part, "p").pop().unwrap();
         assert_eq!(
             last["params"],
             json!({ "position": [1.0, 2.0, 3.0], "direction": [0.0, 0.0, -1.0], "diameter": "d5",
                     "to": [1.0, 2.0, -4.0], "type": "simple", "name": "Hole1" })
         );
+        // its depths from the plane of the centres, not from the face it enters by
+        hole.from_plane = true;
+        part.steps.push(Step::Hole(hole));
+        let last = super::write(&part, "p").pop().unwrap();
+        assert_eq!(last["params"]["measure_from"], "position");
     }
 
     /// `Hole2` of the fixture: one centre (the centre of an arc of `Sketch9`), through all,
