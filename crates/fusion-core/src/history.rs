@@ -50,20 +50,29 @@ const ITEM_LIST: &str = "3A6D1E62";
 const OWNER: &str = "C3423E04";
 const COMPONENT: &str = "E03784ED";
 const GROUP: &str = "A917FE80";
+const TIMELINE: &str = "B65B5682";
+/// The class every feature derives from (FORMAT.md "Features the feature list leaves out").
+const FEATURE: &str = "A2052F46";
+/// The feature that brings bodies made in another component into a new one, as a base
+/// feature there: ComponentFromBodies.
+const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 6] = [
+const NEUTRAL: [(&str, &str); 7] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
     ("D869265F", "work-geometry"),
     ("803DEC43", "work-geometry"),
     ("5F40832C", "work-geometry"),
+    ("0EE4A83E", "canvases"),
 ];
 /// The refusal of a timeline of base features only: its bodies have no history in the
 /// file, so the stored solids are all there is to import.
 pub const BASE_ONLY: &str = "base-features-only";
+/// The refusal of a component whose bodies a feature of another component brought into it.
+const MOVED: &str = "bodies-of-another-component";
 const CHAMFER_SET: &str = "0D383DB2";
 const RECIPE: &str = "7ACC2A03";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
@@ -81,7 +90,7 @@ const CURVES_NOT_READ: [(&str, &str); 6] = [
 /// (FORMAT.md "Splines", "Ellipses"): the handle of a spline, an axis of an ellipse.
 const HELPER_LINES: [&str; 2] = ["AE42BAB6", "58751243"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 44] = [
+const KINDS: [(&str, &str); 50] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -126,6 +135,12 @@ const KINDS: [(&str, &str); 44] = [
     ("6AA4C36C", "Cylinder"),
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
+    ("B1E5B971", "DerivedBaseFeature"),
+    ("B0EEF272", "PCB"),
+    ("78B9DEFC", "CreateComponent"),
+    ("2BB91A84", "PCBExtrude"),
+    ("94B9F77E", "PCBExtrude"),
+    ("3E2187AA", "PCBHole"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -445,6 +460,8 @@ struct Design<'a> {
     objects: HashMap<u64, &'a [u8]>,
     /// The first group of each object's class GUID and the class version.
     class: HashMap<u64, (&'a str, u32)>,
+    /// The first group of the GUID of each class's base class.
+    base: HashMap<&'a str, &'a str>,
     ids: BTreeSet<u64>,
 }
 
@@ -452,8 +469,10 @@ impl<'a> Design<'a> {
     fn new(meta: &'a Meta, bulk: &'a [u8]) -> Result<Self, String> {
         let objects = structure::objects(meta, bulk)?;
         let mut class = HashMap::with_capacity(objects.len());
+        let mut base = HashMap::with_capacity(meta.classes.len());
         for c in &meta.classes {
             let group = c.guid.split('-').next().unwrap_or_default();
+            base.insert(group, c.base.split('-').next().unwrap_or_default());
             for id in &c.objects {
                 class.insert(*id, (group, c.version));
             }
@@ -463,12 +482,26 @@ impl<'a> Design<'a> {
             version: meta.version,
             objects,
             class,
+            base,
             ids,
         })
     }
 
     fn group(&self, id: u64) -> &'a str {
         self.class.get(&id).map_or("", |c| c.0)
+    }
+
+    /// Whether the object `id` is of a class that derives from the feature's.
+    fn is_feature(&self, id: u64) -> bool {
+        let mut group = self.group(id);
+        for _ in 0..16 {
+            match self.base.get(group) {
+                _ if group == FEATURE => return true,
+                Some(base) => group = base,
+                None => return false,
+            }
+        }
+        false
     }
 
     fn class_version(&self, id: u64) -> u32 {
@@ -1966,6 +1999,58 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
     Ok(out)
 }
 
+/// Gives each component that holds no feature of the feature list `list` that makes or
+/// changes a body the features of its item list that only the timeline holds, in the
+/// timeline's order (FORMAT.md "Features the feature list leaves out"). Returns the
+/// components whose bodies such a base feature holds because a feature of the list
+/// brought them from another component, with that feature's kind.
+fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, &'static str> {
+    let listed: BTreeSet<u64> = list.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut items: Vec<u64> = Vec::new();
+    for timeline in design.of(TIMELINE) {
+        let all = structure::timeline_items(design.bytes(timeline), timeline, design.version).unwrap_or_default();
+        items.extend(all.into_iter().filter(|i| !listed.contains(i) && design.is_feature(*i) && seen.insert(*i)));
+    }
+    let full: BTreeSet<u64> = parts.iter().filter(|p| !p.1.is_empty()).map(|p| p.0).collect();
+    let mut bases: HashMap<u64, u64> = HashMap::new();
+    for (&f, component) in items.iter().zip(components_of(design, &items)) {
+        let Some(component) = component.filter(|c| !full.contains(c)) else { continue };
+        let at = match parts.iter().position(|x| x.0 == component) {
+            Some(at) => at,
+            None => {
+                parts.push((component, Vec::new(), [0; NEUTRAL.len()]));
+                parts.len() - 1
+            }
+        };
+        let group = design.group(f);
+        match NEUTRAL.iter().position(|n| n.0 == group) {
+            Some(n) => parts[at].2[n] += 1,
+            None => parts[at].1.push(f),
+        }
+        if group == BASE_FEATURE {
+            bases.insert(f, component);
+        }
+    }
+    let mut moved = HashMap::new();
+    for &f in list.iter().filter(|f| design.group(**f) == MOVER) {
+        let kind = KINDS.iter().find(|k| k.0 == MOVER).map_or("", |k| k.1);
+        for component in design.refs_of(f, BASE_FEATURE).iter().filter_map(|b| bases.get(b)) {
+            moved.entry(*component).or_insert(kind);
+        }
+    }
+    moved
+}
+
+/// The features of each component of the design: those of the feature list ([`split`])
+/// and, for a component that has none there, those only the timeline holds ([`unlisted`]).
+fn parts_of(design: &Design) -> Result<(Split, HashMap<u64, &'static str>), Refusal> {
+    let list = feature_list(design)?;
+    let mut parts = split(design, &list)?;
+    let moved = unlisted(design, &list, &mut parts);
+    Ok((parts, moved))
+}
+
 /// What the components of a design share.
 struct Shared<'a> {
     /// The tagged faces of the design's model blobs, read when a feature names a face.
@@ -2010,8 +2095,7 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
-    let list = feature_list(&design)?;
-    let parts = split(&design, &list)?;
+    let (parts, moved) = parts_of(&design)?;
     // the parameters, each with the component of its item; a user parameter has none
     let mut all: Vec<Parameter> = Vec::new();
     let mut unread_parameters = 0;
@@ -2099,7 +2183,11 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
     }
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
     for (component, features, neutral) in &parts {
-        out.push((*component, component_history(&design, &shared, *component, features, neutral, None)));
+        let history = match moved.get(component) {
+            Some(kind) => Err(refusal(MOVED, kind, format!("the component's bodies were made in another component and brought here by {kind}: their history is that component's, and it is not read across components"))),
+            None => component_history(&design, &shared, *component, features, neutral, None),
+        };
+        out.push((*component, history));
     }
     // what belongs to no component goes with the first history: the user parameters that
     // no feature's parameter names, the parameters that are not read
@@ -2708,6 +2796,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "position-snapshots" => "the timeline's position snapshots are not imported: every occurrence stands where the file places it now",
             "timeline-groups" => "the timeline's groups are not imported: their features come in the timeline's order, not grouped",
             "work-geometry" => "the timeline's work planes, axes and points are not imported: a sketch made on one stands on its own plane, where the file has it",
+            "canvases" => "the timeline's canvases (pictures on a plane) are not imported",
             _ => continue,
         };
         match out.losses.iter_mut().find(|l| l.code == *code) {
@@ -2725,9 +2814,8 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
     let meta = structure::meta(&meta).ok()?;
     let design = Design::new(&meta, &bulk).ok()?;
-    let list = feature_list(&design).ok()?;
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
-    for (component, features, _) in split(&design, &list).ok()? {
+    for (component, features, _) in parts_of(&design).ok()?.0 {
         let bases = features.iter().filter(|&&f| design.group(f) == BASE_FEATURE);
         out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).collect());
     }
@@ -2856,10 +2944,61 @@ mod tests {
         // with nothing behind it
         assert_eq!(
             split(&design, &[61, 62, 63, 64, 65, 66, 68]).unwrap(),
-            vec![(1, vec![61], [1, 1, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0])]
+            vec![(1, vec![61], [1, 1, 0, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0, 0])]
         );
         // a feature that names no item list: no component is given the others
         assert_eq!(split(&design, &[61, 67]).unwrap_err().code, "feature-component");
+    }
+
+    #[test]
+    fn a_component_without_listed_features_gets_those_the_timeline_alone_holds() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
+        let owner = |list: u64, component: u64| [vec![0, 0], plain(list, v), plain(component, v)].concat();
+        let mut timeline = [vec![0, 0], plain(41, v), vec![1], 7u32.to_le_bytes().to_vec()].concat();
+        [71, 99, 80, 72, 74, 76, 61].iter().for_each(|&i| timeline.extend(plain(i, v)));
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E", TIMELINE, "D91D429C"].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let objects = [
+            object(0, 1, vec![0, 0]),
+            object(0, 3, vec![0, 0]),
+            object(0, 4, vec![0, 0]),
+            object(1, 31, vec![0, 0]),
+            object(1, 33, vec![0, 0]),
+            object(1, 34, vec![0, 0]),
+            object(2, 41, owner(31, 1)),
+            object(2, 43, owner(33, 3)),
+            object(2, 44, owner(34, 4)),
+            object(3, 61, ends(31)),
+            object(3, 72, ends(33)),
+            object(3, 76, ends(31)),
+            object(4, 71, ends(33)),
+            object(5, 74, ends(34)),
+            object(6, 75, [vec![0, 0], plain(74, v), plain(31, v)].concat()),
+            object(7, 80, ends(33)),
+            object(8, 90, timeline),
+            object(9, 99, ends(33)),
+        ];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        for group in [EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E"] {
+            design.base.insert(group, FEATURE);
+        }
+        // the list holds an extrude of the first component and the feature that made the
+        // third of a body; the timeline alone a sketch, a canvas and an extrude of the
+        // second, a parameter item (no feature), the third's base feature and an extrude
+        // of the first, which has a listed feature and stays as the list has it
+        let list = [61, 75];
+        let mut parts = split(&design, &list).unwrap();
+        let moved = unlisted(&design, &list, &mut parts);
+        assert_eq!(
+            parts,
+            vec![(1, vec![61, 75], [0; 7]), (3, vec![71, 72], [0, 0, 0, 0, 0, 0, 1]), (4, vec![74], [0; 7])]
+        );
+        assert_eq!(moved, HashMap::from([(4, "ComponentFromBodies")]));
     }
 
     #[test]
