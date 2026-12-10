@@ -161,7 +161,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A centre on a face whose hole reaches over a lower step beside it: equal.
   - An axis that never enters material (along a smaller hole that is already there, the
     plane on the face or 4 mm above it, through one wall or two): it starts in the sketch
-    plane, depths from there: equal.
+    plane, depths from there: equal. Which way it drills there, no `direction` given: a
+    hole at several points against the sketch's normal, also into the air (a sketch on XY,
+    the body above it: nothing removed; `flip: true` drills the body, a `direction`
+    without `single` changes nothing); a `single` hole into the body.
   - A sketch point inside the material (a block 10 thick, the plane at 6): a through hole
     drills the whole block, both ways (125.66 mm³, not 75.40 or 50.27), with `flip` too. A
     depth, a counterbore, a countersink and a drill point start at the face behind the

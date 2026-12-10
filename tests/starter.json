@@ -683,6 +683,28 @@
     "features_built": 6,
     "max_losses": 4
    }
+  },
+  {
+   "file": "corpus/inventor/files/nhtsa-thor-50m/Upper Thorax Spacer Block (VRTC Pinned).ipt",
+   "expect": {
+    "release": 2018,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "match",
+    "features_built": 8,
+    "max_losses": 13
+   }
+  },
+  {
+   "file": "corpus/inventor/files/github/mesoSPIM__benchtop-hardware/Benchtop-2024(default-version)/custom-parts/sample_handling/immersion-chamber-mounting/RadianDyes-PDT(small)/RD-PDT-S-to-M4-bolts-Base-H10mm.ipt",
+   "expect": {
+    "release": 2023,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "match",
+    "features_built": 6,
+    "max_losses": 108
+   }
   }
  ]
 }
