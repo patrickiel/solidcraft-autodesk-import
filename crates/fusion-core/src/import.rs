@@ -714,6 +714,8 @@ impl Read {
                 continue;
             };
             about["name"] = json!(plan.components[c].name);
+            // the component's id in the document: what the history's report names it by
+            about["component_id"] = json!(written.component_ids.get(c).copied().flatten());
             about["feature"] = json!(feature);
             about["step"] = json!(file);
             about["solids"] = json!(solids);
