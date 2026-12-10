@@ -491,9 +491,9 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | origin plane | `8D424E29` (s16 `XY`, `XZ`, `YZ`) | |
 | sketch point | `C2CEDAE7`; subclass `00D157C2` | |
 | what meets at a point | `362B7EC3` | |
-| sketch line | `DCA267ED`; subclasses `16DEFC4D`, `F279874A`, `AE42BAB6`, `EA3B930A`, `58751243` | |
+| sketch line | `DCA267ED`; subclasses `16DEFC4D`, `F279874A`, `EA3B930A`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis) | |
 | sketch circle and arc | `F0130424` | |
-| sketch spline | `D82E012F` | `EE518F9E` |
+| sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105` | `EE518F9E` |
 | sketch ellipse and elliptic arc | `FF23079A` | |
 | sketch constraint | `60403D47`; subclass `40800FB9` | |
 | sketch dimension | `8C780195` (linear), `664AD49F` (diameter) | |
@@ -848,10 +848,97 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     157,956; counter-clockwise about the normal from the reference direction, not checked
     against a solid), then a reference to its centre point. Centre = centre point in
     219,033 of 219,033 on streams 4 to 8.
-  - Not read: spline `D82E012F` (42,354; a knot list is visible), ellipse `FF23079A`
-    (2746; centre, axes, two radii and angles by the look), `111A78C2` (22), `EE518F9E`
-    (10), `CC039B2C` (1), the subclasses of line and point (which may be construction or
-    projected geometry: open), and the extra attributes `PCBCurve`, `PCBLayer`, `PCBLoop`.
+  - **Spline** `D82E012F` (42,354, class version 3 in all): attributes `crv_primary_id`,
+    `crv_secondary_id`; then
+    - 8 bytes (`ff` × 8 in 22,310, else a small number: not explained);
+    - the head of a second part: `03 00 00 00`, three digits, **the spline's own id**,
+      u32 0;
+    - a reference to a `2243F105` object; u32 0; f64 (0 in most, > 0 in about 1,300: not
+      explained);
+    - 5 bytes (`00 00 00 00 01` about 40,800; `00 00 00 00 00` 535; `03 00 00 00 01`
+      205; `05 00 00 00 01` 7), **or 1 byte in most splines of stream 3** (`01` 731, `00`
+      9; 6 of stream 3 have the 5): which of the two is told by what follows only;
+    - three references: the curve object `F81C561A`, the **end** point, the **start**
+      point (`C2CEDAE7`; the end point is the last control point and the start point the
+      first in 41,474, not in 81; 15 have null point references);
+    - 2 bytes (`01 00` in most, `00 00` 67, `01 01` seen), **u32 the degree**, f64 1e-9
+      (in all: the mark the lists are found by);
+    - three lists, each **u32 count, u32 room (≥ count), u32 8**, then count numbers
+      (the room is not filled: object 1549 of `MountainBike.f3d` has knots 101 of 190,
+      weights and points 95 of 190): the **knots**, the **weights** (count 0 in 23,847,
+      all 1 in 17,641, rational in 79), the **control points** as 3 f64 each, cm;
+    - a tail of 119 to 159 bytes (319 on stream 3): f64 about 1e-12, `01 01`, …, f64 1,
+      references, the owner. Not read.
+
+    Knots = points + degree + 1 in all. Degree 3: 28,195; 5: 9,283; 2: 4,088; 1: 1. The
+    knot range is not always 0 to 1 (object 331 of `[a]_latch.f3d`: 0 to 0.9095542).
+    Inner knots of the degree's multiplicity are common (pieces that meet with a corner
+    or a tangent only: object 2297 of `Cable Chain Guide for Centre Gantry v9.f3d`). 19
+    are closed (first point = last: object 693 of `LeMond Promaster.f3d`), 9 do not start or end with degree + 1 equal knots
+    (object 194673 of design 2 of `09a07846423dc09621de`), 469 leave the sketch's plane.
+    **Against the stored solid**: spline 331 of `[a]_latch.f3d` (degree 3, 10 points,
+    sketch placement origin 0, x (0,1,0), y (0,0,1)) and the edge the extrude left at
+    x = 5.3 mm lie within 0.000822 mm of each other with the same ends; the stored edge
+    is a refit (13 points, other inner knots; the solid's tolerance is 0.005 mm), so
+    points and knots are not the same numbers. An edge stored with the sketch's own
+    points has not been found. **No profile bounded by a spline or an ellipse is
+    checked by a built history**: in the 2412 designs one profile with such a curve is
+    reached at all (the ellipse of extrude 1650 of `Device Clip.f3d`, whose component a
+    fillet stops); the components that come in hold their splines in sketches whose
+    profiles are lines, circles and arcs (design 19 of `641992bb91ff0366c027`: 94
+    splines). What SolidCraft makes of a stored spline is in `docs/WORKING-NOTES.md`.
+  - **A spline's handle** `AE42BAB6` (a line subclass, 406): a reference to a `362B7EC3`
+    object that names the handle and a spline, then the line's numbers (start, end −
+    start, …). 387 of the 403 whose numbers are read pass through a point of a spline of
+    their sketch along its tangent there; 12 touch no spline that is read and 4 one
+    without being tangent (design 1 of `e9f0e066150def5c563b` object 6259). Owned by the
+    sketch, with a `crv_primary_id` of its own; named by `4224E565`.
+  - **Ellipse and elliptic arc** `FF23079A` (2746, class version 2): 13 f64 = **centre,
+    direction of the first half-axis, direction of the second, first radius, second
+    radius, start angle, end angle**; point(t) = centre + a cos t · m + b sin t · n. Then
+    five references: the centre point, the point at the end angle, two axis lines
+    `58751243` (null in 2720), the point at the start angle. Centre = centre point in
+    2654 of 2654; the two end points are the curve at its angles in 2455 of 2455 arcs
+    (points of class version 11). A whole ellipse runs 0 to 2π and has null end points
+    (213). End > start and end − start ≤ 2π in all; the start is in 0 to 2π in all but
+    one. m × n is +z in 2727 and −z in 5 (whole ellipses: object 67149 of design 3 of
+    `235cd3591bf547e48203`); 4 are off the plane (object 2398 of
+    `BKHM12_BF12_Risers.f3d` of PrintNC). The first radius is the longer in 2732, the
+    shorter in 4 (object 488 of design 68 of `d1d000b9f9f6258756fb`). The two directions
+    are square to 1e-8 only in the 10 near-circles of design 2 of `337d813052be66b94447`.
+    **Against the stored solid**: ellipse 590 of design 69 of `d1d000b9f9f6258756fb`
+    (centre (0,0), m (0,1), n (−1,0), radii 0.6 and 0.35 cm; sketch placement origin
+    (−0.08,0,0) cm, x (0,−1,0), y (0,0,1)) is the edge of its extrude in the stored
+    solid: `ELLIPSE` of 6.0 and 3.5 mm at (−0.8,0,0) and (0,0,0), major direction (0,0,1),
+    normal (1,0,0). No ellipse of the corpus is checked by a built history yet (the
+    components that hold one are refused for something else).
+  - **An ellipse's axis** `58751243` (a line subclass, 52, all named by an ellipse): a
+    reference, then the line's numbers: the whole axis (2 × radius along the half-axis'
+    direction) in 46 of the 52; 6 were not matched (ellipse 26642 of design 3 of
+    `235cd3591bf547e48203`). Owned by the sketch, with a `crv_primary_id` of its own.
+  - **A cut ellipse in a profile**: the pieces are numbered along the angle from the
+    start angle, as a circle's. Design 100 of `d1d000b9f9f6258756fb`, ellipse 6447 (m
+    (0,1), n (−1,0)) cut at its angles 0 and π by lines 6682 and 6690: the outline of
+    extrude 6525 takes "piece 2 of 2" with the lines to its left (the far half, π to
+    2π: the ellipse and the area between it and the lines), its region 1 "piece 1 of 2"
+    (0 to π, the near half).
+  - **A stale curve id**: the profile of extrude 543 of design 69 of
+    `d1d000b9f9f6258756fb` names curve 126; the sketch holds circle 124, ellipse 128 and
+    its axes 131 and 134, and no object of the design has the id 126 (the same in design
+    56). The stored solid has the ellipse as the sketch has it now.
+    One more case of "a profile may be stale" below.
+  - `CC039B2C` (93 objects in 89 designs) **is no sketch entity** in 91: an object of
+    32 bytes (head, id, empty name, `00` × 7, `01`, `00` × 5; object 187 in most
+    designs), without attributes, owned by no sketch. Two are long and hold a
+    `crv_primary_id` (object 52772 of design 2 of `0594fe09b788b7a6a823`, object 23810
+    of design 3 of `c05788092c6ae8846bd8`): not looked at.
+  - Not read: `111A78C2` (22; owned by a sketch, named by `362B7EC3` and constraints),
+    `EE518F9E` (10, stream 8; owned by a sketch, named by `2243F105`, `4224E565` and
+    `F81C561A`: a spline by its company), the line subclasses `16DEFC4D` (named by
+    `8B369926`), `F279874A` (named by `73762C3B`) and `EA3B930A` (named by `F0B1AFA3`),
+    each owned by a sketch with a `crv_primary_id` (construction or projected geometry:
+    open; what names them is the lead), the subclass of point, and the extra attributes
+    `PCBCurve`, `PCBLayer`, `PCBLoop`.
   - 172,741 of the 532,757 points of stream 8 have z ≠ 0: projected or 3D geometry, not
     looked at. Which entity is construction geometry is not found.
 - **Constraint** `60403D47`: a list of references to its entities, a u64 attribute, a
@@ -1840,11 +1927,11 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    whose design folder is not the active one; a `BulkStream.dat` above 512 MiB (one design:
    the archive reader's limit). Joints are not looked at.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
-   points, lines, circles and arcs, an extrude's operation (new body, join, cut), sides,
+   points, lines, circles, arcs, splines and ellipses, an extrude's operation (new body, join, cut), sides,
    direction, start, extents, distance with its sign, the symmetric measure, its profile as outlines of
    loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
-   with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles
-   and arcs, extrudes of one side or symmetric, by a distance or through all, from the profile's
+   with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles,
+   arcs, splines and ellipses, extrudes of one side or symmetric, by a distance or through all, from the profile's
    plane or an offset, with a new body, join or cut, fillets of one
    radius and chamfers of one distance on straight and circular edges): 29 of the 49 designs whose features are
    sketches and extrudes only, 14 of the 41 that add only fillets and 6 of the 38 that add chamfers, give exactly the
@@ -1869,9 +1956,13 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`).
-   6. Splines, ellipses, construction geometry (the attribute `EntityGenesis` and the
-      subclasses of line and point are the leads), entities with z ≠ 0, a sketch on a
-      face (the 6146 sketch features with no plane selection found).
+   6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
+      ("Entities"), construction geometry (the attribute `EntityGenesis` and the
+      subclass of point are the leads), entities with z ≠ 0, a sketch on a
+      face (the 6146 sketch features with no plane selection found). Of a spline: its
+      first 8 bytes, the f64 behind the `2243F105` reference, the 5 or 1 bytes before
+      the curve object, the two flag bytes, the tail, `EE518F9E`; an edge stored with a
+      sketch spline's own points. The two long `CC039B2C`.
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
       it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
       splines and ellipses, the 94-byte straight copy, selections of class version 1,
