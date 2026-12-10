@@ -227,9 +227,9 @@ class Kinds(unittest.TestCase):
         self.assertIn('class="plugin"><title>run 3: plugin exact 33.3 %</title>', text)
         self.assertNotIn('run 2: plugin exact', text)               # a run without the stage leaves a gap
         with mock.patch.object(progress.record_run, 'fusion_release', return_value=False):
-            self.assertIn('no history yet; in the plugin from the next release', self.page())
+            self.assertIn('exactly those solids; in the plugin from the next release', self.page())
         with mock.patch.object(progress.record_run, 'fusion_release', return_value='v0.3.0'):
-            self.assertIn('no history yet; in the plugin since v0.3.0', self.page())
+            self.assertIn('exactly those solids; in the plugin since v0.3.0', self.page())
 
     def test_page_without_an_assembly_run(self):
         text = self.page()

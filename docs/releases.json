@@ -127,5 +127,19 @@
    "assemblies exact": 5841
   },
   "accepted_drop": "One assembly that was exact ran out of the check's 300 s in both passes; it is the check's time limit on a very large assembly, not a finding on the design"
+ },
+ {
+  "version": "0.3.3",
+  "solidcraft": "0.54.1",
+  "about": "design document `solidcraft/77`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and `evaluate@0.2`",
+  "run": 71,
+  "run_commit": "7e3217b",
+  "date": "2026-12-10",
+  "counts": {
+   "parts exact": 7224,
+   "parts within tolerance": 72,
+   "distinct parts exact": 4507,
+   "assemblies exact": 5842
+  }
  }
 ]

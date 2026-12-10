@@ -180,7 +180,7 @@ def notes(version, sc, about, run, entry_before, changes, accept_drop, fusion=No
              "## Files", "",
              "- `autodesk-import.zip`: the plugin. SolidCraft > Preferences > Plugins > Install plugin…, "
              "then File > Open an Inventor part or assembly (`.ipt`, `.iam`) or a Fusion design (`.f3d`, `.f3z`: "
-             "its exact solids, no history yet).",
+             "its exact solids, and a component's feature history where it gives exactly those solids).",
              "- `batch-import.sh` (Linux, macOS) and `batch-import.cmd` (Windows): import every part of a "
              "folder with the installed plugin, `NAME.sc` beside each `NAME.ipt`.",
              "- `inventor-import-mapping.html`: the offline editor of `inventor-import.json`, the "

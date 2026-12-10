@@ -1402,7 +1402,7 @@ def page(runs, rm, run, commits, now, out=OUT, issues=None):
     inventor_tiles = (headline(runs) + assemblies_headline(runs) if runs
                       else '<section class="kpi empty"><p class="dim">No corpus run recorded yet.</p></section>')
     overview = (system_block('Inventor', 'parts and assemblies open in the plugin', 'inventor', inventor_tiles)
-                + system_block('Fusion', f'files open as their exact solids, no history yet; {record_run.fusion_plugin_words(record_run.fusion_release())}',
+                + system_block('Fusion', f'files open as their exact solids, a component with its feature history where that gives exactly those solids; {record_run.fusion_plugin_words(record_run.fusion_release())}',
                                'fusion', fusion_headline(rm)))
     inventor = (''.join(who_card(who_out, k) for k in ('parts', 'assemblies')) + inventor_cards
                 + (''.join(parts_card(s) for s in run.values()) or none)
