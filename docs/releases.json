@@ -141,5 +141,19 @@
    "distinct parts exact": 4507,
    "assemblies exact": 5842
   }
+ },
+ {
+  "version": "0.3.4",
+  "solidcraft": "0.54.1",
+  "about": "design document `solidcraft/77`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and `evaluate@0.2`",
+  "run": 72,
+  "run_commit": "5b7bba5",
+  "date": "2026-12-10",
+  "counts": {
+   "parts exact": 7281,
+   "parts within tolerance": 73,
+   "distinct parts exact": 4556,
+   "assemblies exact": 5842
+  }
  }
 ]
