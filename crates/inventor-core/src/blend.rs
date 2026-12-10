@@ -600,6 +600,65 @@ pub fn edge_at(solid: &Solid, at: V3) -> Option<Between> {
     })
 }
 
+/// The middles of the other pieces of the edge of `before` whose middle is `at` that are gone
+/// in `after`: edges that run where the surfaces of that edge's two faces meet, between faces
+/// that look the same way there, and that no solid of `after` has any more (FORMAT.md "Edges
+/// that a feature refers to": a chamfer cuts every piece of the edge its id names, also those
+/// the id does not stand on).
+pub fn pieces(before: &Solid, after: &[Solid], at: V3) -> Vec<V3> {
+    if after.is_empty() {
+        return Vec::new();
+    }
+    let Some(given) = edge_at(before, at) else {
+        return Vec::new();
+    };
+    let sides = Sides::new(before);
+    let gone = |m: V3| {
+        after
+            .iter()
+            .all(|s| s.inner.iter().all(|i| length(sub(i[1], m)) > 1e-9))
+    };
+    // whether `face` is, at `p`, the surface of the given edge's face `of` seen the same way
+    let same = |face: usize, of: usize, p: V3| -> bool {
+        let Some(surface) = before.surfaces.get(before.faces[of].surface) else {
+            return false;
+        };
+        let (Some((foot, _)), Some(n), Some(own)) = (
+            nearest(surface, p),
+            outward(before, of, p),
+            outward(before, face, p),
+        ) else {
+            return false;
+        };
+        length(sub(foot, p)) <= 1e-7 * (1.0 + length(p)) && length(sub(n, own)) <= 1e-7
+    };
+    let mut out = Vec::new();
+    for (e, edge) in before.edges.iter().enumerate() {
+        let Some(inner) = before.inner.get(e) else {
+            continue;
+        };
+        let middle = inner[1];
+        if length(sub(middle, at)) <= 1e-9 || !gone(middle) || out.contains(&middle) {
+            continue;
+        }
+        let Some([a, b]) = sides.users.get(&e).map(|u| u.as_slice()) else {
+            continue;
+        };
+        let mut places = inner.to_vec();
+        places.push(before.points[edge.start]);
+        places.push(before.points[edge.end]);
+        let [first, second] = given.faces;
+        if [(a, b), (b, a)].iter().any(|&(&x, &y)| {
+            places
+                .iter()
+                .all(|&p| same(x, first, p) && same(y, second, p))
+        }) {
+            out.push(middle);
+        }
+    }
+    out
+}
+
 /// The least difference between the z of two outward normals that is taken as one.
 pub const LEAD: f64 = 1e-6;
 
@@ -818,6 +877,33 @@ mod tests {
         assert_eq!(found.whole, solid.edges[e].start == solid.edges[e].end);
         assert_eq!(found.turned().turned(), found);
         assert!(edge_at(&solid, [1e6, 0.0, 0.0]).is_none());
+    }
+
+    /// bar.ipt: no edge has a further piece while the body stays as it is; with another
+    /// body after it, only edges on the same two surfaces are pieces of an edge.
+    #[test]
+    fn the_other_pieces_of_an_edge() {
+        let solid = fixture("bar.ipt");
+        let other = Solid {
+            inner: Vec::new(),
+            ..solid.clone()
+        };
+        for e in 0..solid.edges.len() {
+            let at = solid.inner[e][1];
+            assert!(pieces(&solid, std::slice::from_ref(&solid), at).is_empty());
+            assert!(pieces(&solid, &[], at).is_empty());
+            let Some(edge) = edge_at(&solid, at) else {
+                continue;
+            };
+            for piece in pieces(&solid, std::slice::from_ref(&other), at) {
+                assert_ne!(piece, at);
+                for face in edge.faces {
+                    let surface = &solid.surfaces[solid.faces[face].surface];
+                    let (foot, _) = nearest(surface, piece).expect("a foot");
+                    assert!(close_to(foot, piece));
+                }
+            }
+        }
     }
 
     /// bar.ipt (Inventor 2024, names in `ATTRIB_CUSTOM` records): Fillet2 (index 4067) rounds
