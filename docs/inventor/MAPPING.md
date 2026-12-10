@@ -1465,7 +1465,13 @@ of the file's body, and SolidCraft takes the nearest edge of the body it has bui
   `index` as its only maker; the model is put back to what it was before that step.
 - For every id of the edge item: each edge whose attribute has that id and the id's key gives
   the point half-way along it. An id that stands on several edges (the named edge had been cut
-  into pieces) gives a point for each. The points are taken as the records have them, so no
+  into pieces) gives a point for each. A chamfer also gets a point for each piece the id
+  does not stand on (FORMAT.md "A piece without the id is cut too"; `blend::pieces`): every
+  edge of the body before the step that no body after it has, that lies with its ends and
+  inner points on the surfaces of both faces of the named edge, between faces that look the
+  same way there. SolidCraft may refuse the chamfer with the further piece (`Ribbon Cable
+  Connector-01.ipt`: "the chamfer is larger than the faces beside its edges allow");
+  it is then left out and named (`feature-refused`). The points are taken as the records have them, so no
   `transform` record of the stream may be other than the identity.
 - An edge that the feature's step neither removed nor changed was not worked on in the file:
   it is not picked, loss `edge-name` ("the file's own body still has the edge after the
@@ -2186,6 +2192,7 @@ DIFFERS, and no dropped loss item of a feature, sketch, mirror source or edge (`
 | A pattern leaves copies out | 16 / 4 | the pattern's change is a whole number of copies less in the file (`M178-1001.ipt`: 9 for 11 times 923.42 mm³); the list `8d6ef0be` names the copies | SolidCraft has no way to leave a copy out; the importer could write several patterns | named (`pattern-skipped`) |
 | A fillet builds another round | 16 / 8 | `Hinge-Kikplate.ipt` (radius as wide as the face), `M178-4001-XX.ipt`, `Base.ipt`, `tampa 2.ipt` | SolidCraft's presumably (WORKING-NOTES, fillets); not separated | located |
 | A chamfer at a corner | 6 / 6 | where three chamfered edges meet Inventor cuts the point off with a corner face (d³ / 12 more for a right corner); SolidCraft lets the three planes meet in a point. `kloc.ipt`: 40.3333 for 40.2500 mm³ (0.5 mm, 8 corners), `Back cover for servo motor 250 W.ipt`: 290.6667 for 288 (2 mm, 4 corners); the other four have other corners and are presumed | SolidCraft's (repro) | located |
+| A chamfer on an edge between two curved faces | 9 / 9 | `PLS-P642H0588A00_M.ipt` and 8 of its family: 0.313 mm on the rims of a hole across a cylinder. The file's cut lies 0.313 mm from the rim on both faces and takes 1.8947 mm³; SolidCraft takes 1.5283 (0.1 mm: 0.1506 for about 0.189; 1 mm: 17.508 for about 18.9; one rim: exactly half). The cut face is a spline surface, which `blend::cut_edge` does not measure, so no loss is named before the build. Presumably the same: `Spool Drive Spindle.ipt`, `Tambourine.ipt`, `canon_support_entree.ipt` | SolidCraft's (no repro yet) | located |
 | A hole removes another volume | 6 / 6 | blind holes remove 11 to 13 % more than the file (`dipoleArmRest.ipt`, `flywheel.ipt`), a counterbore almost twice as much (`Wheels1.ipt`: 300 for 159 mm³) | open (ours first) | located |
 | A mirror | 4 / 4 | `HB01b.ipt`: the mirror adds nothing in the file and a second body here; `Aluminum Tube Bent ....ipt`: two bodies for one | ours: the copy of a `new` step was a body of its own | settled for the step that makes the only body (*Mirror*): both parts are EXACT |
 | Several bodies | 3 / 3 | a join gives one body where the file has two with the same volume (`Arm - effector hinge.ipt`) | ours | settled (*Several bodies*); the hinge departs at `Hole4` by 0.003 mm of the centre of mass |

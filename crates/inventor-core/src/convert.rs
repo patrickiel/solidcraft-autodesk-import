@@ -8123,7 +8123,17 @@ impl<'a> Converter<'a> {
         let mut edges: [Vec<V3>; 2] = [Vec::new(), Vec::new()];
         let mut lost: Vec<(&'static str, String)> = Vec::new();
         for &item in items {
-            let given = self.given(&before, item);
+            let mut given = self.given(&before, item);
+            // the pieces of the edge that its id does not stand on are cut with it
+            for at in given.points.clone() {
+                for solid in &earlier {
+                    for piece in crate::blend::pieces(solid, &after, at) {
+                        if !given.points.contains(&piece) {
+                            given.points.push(piece);
+                        }
+                    }
+                }
+            }
             if given.kept > 0 {
                 lost.push((
                     "edge-name",

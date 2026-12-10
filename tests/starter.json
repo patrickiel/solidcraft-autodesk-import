@@ -727,6 +727,17 @@
     "features_built": 1,
     "max_losses": 2
    }
+  },
+  {
+   "file": "corpus/inventor/files/autodesk-inkjet-printer/Inkjet Printer Prototype/Libraries/Content Center Files/en-US/Ribbon Cable Connector/Ribbon Cable Connector-05.ipt",
+   "expect": {
+    "release": 2019,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "match",
+    "features_built": 17,
+    "max_losses": 109
+   }
   }
  ]
 }
