@@ -75,14 +75,19 @@ Of the parts that differ where a hole is the first feature to depart from the st
 (47 in run 71), a centre inside the material or in the air above the body is settled for
 plain, counterbored and drill-pointed holes, also where the axis first meets an edge, a
 round face it touches, a wall it runs in or a sphere, torus or spline face
-(`docs/inventor/MAPPING.md` "Where a hole starts"). What is left, by count: a hole that
-starts on a face and departs all the same (about 13: the axis meets a round face or an edge
-further on in 7 of them), a countersink or an end at a plane with the centre off a face, and
-holes behind an earlier loss.
+(`docs/inventor/MAPPING.md` "Where a hole starts"), and so are a hole whose sketch projects
+a rim the hole itself changes ("Projected curves", rule 5) and a hole of several centres in
+the hollow of an earlier one. What is left of the holes that start on a face and depart all
+the same (14 looked at, 7 equal now): the sketch solver puts the centre elsewhere, a
+dimension solved to the other side or a point left free (3: `holder 2020`, `472-5738-`,
+`Rib Guide Lower, RH`); the centres are right and `solid.hole` removes less than a cut from
+the plane (3: `lasermount`, `472-2121`, `Schneidführung`; cause not found); one behind an
+earlier loss. Then a countersink or an end at a plane with the centre off a face, and holes
+behind an earlier loss.
 Among the 72 parts that differ
 with only `sketch-face`, `projection` and losses that cannot change the solid, the other first
-departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the holes that
-start on a face and depart, then those groups.
+departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the hole centres
+the solver puts elsewhere, then those groups.
 
 ## What blocks the most
 

@@ -380,6 +380,10 @@ pub(crate) struct Converter<'a> {
     around: &'a dyn Fn(u32) -> Result<Around, String>,
     /// what `edges_then` answered, by the feature asked for
     then: RefCell<HashMap<Option<u32>, Rc<Result<Vec<IdEdge>, String>>>>,
+    /// what `around` answered last, with the `index` asked for
+    around_last: RefCell<Option<(u32, Rc<Result<Around, String>>)>>,
+    /// whether the feature being converted is a hole
+    drilling: bool,
     /// the feature being converted (node number); none once all are done
     current: Option<u32>,
     /// the cylinders of the holes written so far, but for countersunk ones and those with a
@@ -632,6 +636,8 @@ impl<'a> Converter<'a> {
             edges_then,
             around,
             then: RefCell::new(HashMap::new()),
+            around_last: RefCell::new(None),
+            drilling: false,
             current: None,
             hole_walls: Vec::new(),
             opened: Vec::new(),
@@ -2584,6 +2590,55 @@ impl<'a> Converter<'a> {
         found
     }
 
+    /// The bodies just before and just after the step of the feature with this `index`.
+    fn around_of(&self, index: u32) -> Rc<Result<Around, String>> {
+        let mut last = self.around_last.borrow_mut();
+        match &*last {
+            Some((of, around)) if *of == index => around.clone(),
+            _ => {
+                let around = Rc::new((self.around)(index));
+                *last = Some((index, around.clone()));
+                around
+            }
+        }
+    }
+
+    /// The bodies the file had just before the hole being converted, when its history
+    /// tells them all: an edge of the final body that none of them has is one the hole or
+    /// a later feature makes (a hole's faces carry no name that would say so).
+    fn before_hole(&self) -> Option<Rc<Result<Around, String>>> {
+        if !self.drilling {
+            return None;
+        }
+        let index = self.m.get(self.current?).and_then(|r| r.index)?;
+        let around = self.around_of(index);
+        match &*around {
+            Ok(a) if a.left_out.is_empty() && !a.before.is_empty() => Some(around),
+            _ => None,
+        }
+    }
+
+    /// Whether one of `solids` has an edge through `p`: on its curve, and no farther from
+    /// its middle than its ends are unless it is closed.
+    fn has_edge_at(solids: &[Solid], p: V3, tol: f64) -> bool {
+        solids.iter().any(|solid| {
+            solid.edges.iter().zip(&solid.inner).any(|(e, inner)| {
+                let (Some(&s), Some(&t), Some(curve)) = (
+                    solid.points.get(e.start),
+                    solid.points.get(e.end),
+                    solid.curves.get(e.curve),
+                ) else {
+                    return false;
+                };
+                if crate::brep::distance_from_curve(curve, p) > tol {
+                    return false;
+                }
+                let far = |q: V3| dot(sub(q, inner[1]), sub(q, inner[1])).sqrt();
+                near(s, t, tol) || far(p) <= far(s).max(far(t)) + tol
+            })
+        })
+    }
+
     /// The edges that carried an edge id in the file's body at the place of the sketches
     /// being written: just before the feature being converted, or at the end.
     fn edges_now(&self) -> Rc<Result<Vec<IdEdge>, String>> {
@@ -2870,6 +2925,7 @@ impl<'a> Converter<'a> {
             }
         }
         let mut later = false;
+        let before = self.before_hole();
         for (i, e) in solid.edges.iter().enumerate() {
             let (Some(&s), Some(&t)) = (solid.points.get(e.start), solid.points.get(e.end)) else {
                 continue;
@@ -2891,6 +2947,13 @@ impl<'a> Converter<'a> {
             }) {
                 later = true;
                 continue;
+            }
+            // a hole's faces have no such name: the body just before the hole says it
+            if let Some(Ok(around)) = before.as_deref() {
+                if !Self::has_edge_at(&around.before, at, tol) {
+                    later = true;
+                    continue;
+                }
             }
             // the body so far must reach there
             let reach = 1e-3 + 1e-6 * dot(sub(hi, lo), sub(hi, lo)).sqrt();
@@ -4821,6 +4884,7 @@ impl<'a> Converter<'a> {
             });
             let (mark, lost) = (self.out.steps.len(), self.out.losses.len());
             self.current = Some(f.number);
+            self.drilling = matches!(kind, Kind::Hole);
             let result = match (kind, &f.body) {
                 (Kind::Extrude, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
@@ -4946,6 +5010,7 @@ impl<'a> Converter<'a> {
             }
         }
         self.current = None;
+        self.drilling = false;
     }
 
     /// The body nodes a feature names in its list of bodies (the first such list among its
@@ -8650,7 +8715,8 @@ impl<'a> Converter<'a> {
             return None;
         }
         let index = self.m.get(number).and_then(|r| r.index)?;
-        let around = (self.around)(index).ok()?;
+        let around = self.around_of(index);
+        let around = around.as_ref().as_ref().ok()?;
         if !around.left_out.is_empty() || around.before.is_empty() {
             return None;
         }
@@ -9107,6 +9173,13 @@ impl<'a> Converter<'a> {
                 from_plane,
             })
         };
+        // an axis that never enters material: SolidCraft drills a hole of several points
+        // against the sketch's normal there, whatever lies that way
+        let hollow = starts.as_ref().is_some_and(|starts| {
+            starts
+                .iter()
+                .any(|s| matches!(s, Start::Air { enters: None, .. }))
+        });
         let mut b = Built::new(name, Kind::Hole);
         match points {
             None => {
@@ -9129,7 +9202,7 @@ impl<'a> Converter<'a> {
                     .push(make(name.to_string(), Some((sketch, ids)), true, start));
             }
             // all of the body lies in front of the plane: SolidCraft drills every point into it
-            Some(points) if near_end > -1e-6 => {
+            Some(points) if near_end > -1e-6 && !hollow => {
                 self.out
                     .steps
                     .push(make(name.to_string(), Some(points), false, start));

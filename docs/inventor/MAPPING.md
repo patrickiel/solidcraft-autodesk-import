@@ -380,6 +380,22 @@ onto the curve exactly as the sketch stores it:
      is left for the links it cannot answer.
      The check against the stored solid at the end catches a wrong edge when the curve
      shapes the body.
+   - **In a sketch of a hole the body just before the hole is asked too.** A hole's faces
+     carry no name, so the rim the hole itself makes passed as an edge that is there; it
+     lies in the sketch plane or nearer to it than the rim that was projected, and
+     SolidCraft, which has no edge there yet, took another one: the centres tied to the
+     projected circles then stood elsewhere. An edge of the final body is used only when
+     one of the bodies the file had just before the hole's step (`brep::read_around`, as
+     for "Where a hole starts") has an edge through its point: on that edge's curve, and
+     no farther from its middle than its ends are unless it is closed. Not asked when the
+     history has no step of the hole, a body before it cannot be read or the feature is
+     no hole. `10_Lid_2x1_v3.ipt` `Hole4`: its sketch projects the four rims of `Hole3` on
+     the far side of the part; for two of them the point given was on the rims `Hole4`
+     makes in its own plane, SolidCraft projected an edge of a fillet and a line, and the
+     four holes stood at three wrong places. `Upper Thorax Spacer Block (VRTC Pinned).ipt`
+     `Hole5` (4 mm, drill point 118°, about two bores of 2.5): the point was on the circle
+     where the drill point's cone meets the bore, 5.4506 mm behind the plane; now it is
+     on the bore's far rim.
 6. A whole circle is picked at 2 radians from its x direction: SolidCraft puts the seam of a
    round face at angle 0, and a point there is as near to the seam's straight edge as to the
    circle.
@@ -1036,6 +1052,12 @@ starts*, below); a revolved cut never.
   - several centres and the whole box of the body so far lies in front of the plane (seen along
     the direction) → one `solid.hole` with `sketch, points: [ids]` and no direction: SolidCraft
     drills each point into the material beside the sketch plane, which is that side.
+  - several centres, the box in front, and at a centre the axis never enters material (the
+    hollow of an earlier hole; "Where a hole starts" tells it) → one `solid.hole` per centre
+    as in the next item: with nothing at the point SolidCraft drills a hole of several points
+    against the sketch's normal, into the air when the body lies the other way
+    (`RD-PDT-S-to-M4-bolts-Base-H10mm.ipt` `Hole5`: two bores of 8 mm, 8 deep, about two
+    through holes of 4.2; the one hole removed nothing, the file 582.58 mm³).
   - several centres and the body's box reaches behind the plane → one `solid.hole` per centre,
     each `single` with the direction, named `name`, `name_2`, ... (a mirror of the feature
     mirrors all of them). Without `single` SolidCraft chooses the side itself (against the
