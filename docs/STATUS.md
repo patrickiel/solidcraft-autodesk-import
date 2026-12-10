@@ -4,24 +4,25 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-06, Inventor's run 70 and Fusion's run 7 on SolidCraft 0.54.1 (design
-document `solidcraft/77`), each after its timeout retries. New since run 69: a part's work
-planes, axes and points, and the occurrences an assembly hides. The counts stand as before but
-for files at the check's time limit: one assembly that was exact ran out of 300 s twice (one of
-five that did so freshly; run 69 kept no list by file to say which), three more parts (24, not 21;
-none of them exact before) did the same, and three more Fusion designs give their solids.
+Last update: 2026-12-10, Inventor's run 71 and Fusion's run 8 on SolidCraft 0.54.1 (design
+document `solidcraft/77`), each after its timeout retries. New since run 70 and run 7: Fusion's
+history is decided component by component, with holes, Combines, extrudes from and to a planar
+face, sketch splines and ellipses; the tool bodies a Combine used up are left out by name
+(`body-used-up`); a design with histories is checked as it is handed over. Inventor's importer
+is unchanged; its counts moved only for files at the check's time limit.
 
 ## Where it stands
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 7224 exact, 72 within tolerance, 5135 import only, 3975 differ, 479 no reference, 768 no solid, 1 rebuild failed, 24 timeout, 38 error |
-| The plugin would give | | 7288 history, 5130 import only, 4003 exact body, 1228 history unchecked, 67 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5841 exact, 1326 incomplete, 5 differ, 1034 no reference, 55 timeout, 43 error |
+| Inventor parts (`.ipt`) | 17716 | 7224 exact, 72 within tolerance, 5135 import only, 3977 differ, 480 no reference, 768 no solid, 1 rebuild failed, 21 timeout, 38 error |
+| The plugin would give | | 7288 history, 5130 import only, 4007 exact body, 1229 history unchecked, 62 not known |
+| Inventor assemblies (`.iam`) | 8304 | 5842 exact, 1341 incomplete, 5 differ, 1034 no reference, 39 timeout, 43 error |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2158 solids, 39 incomplete, 87 no reference, 97 no solid, 1 timeout, 1 error |
-| Fusion files opened as designs | 691 | 525 exact, 139 incomplete, 0 differ, 10 no reference, 7 no solid, 9 timeout, 1 error |
-| Fusion files through the plugin | 691 | 520 exact, 119 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 37 timeout |
+| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 34 incomplete, 86 no reference, 97 no solid, 4 timeout, 1 error |
+| Fusion files opened as designs | 691 | 526 exact, 130 incomplete, 0 differ, 9 no reference, 7 no solid, 18 timeout, 1 error |
+| Fusion files through the plugin | 691 | 523 exact, 117 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 36 timeout |
+| Fusion files with feature history | 682 | 29 as checked history, 39 with that of some components (117 of 9943 components with a history to import hold it; through the plugin 92 of 4221) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -48,22 +49,26 @@ the solids that assembly features changed, the weld beads, the assembly's own wo
 
 ## Now
 
-The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json` comes first (owner,
-2026-12-02): the release of Fusion in the plugin as exact solids; beside it the top of "What blocks the most designs (opened)".
-Its history has begun: a component whose design's timeline is sketches and the extrudes, fillets,
-chamfers and holes `docs/fusion/MAPPING.md` "History" names opens as that history when it gives its stored solids, each component decided alone
-and the others as their exact solids (28 of the corpus's 49 such designs opened alone, the
-same through the plugin; 9 of them are `.f3d` files, the other 19 members of 13 `.f3z`
-archives). Inside their archives 14 of those 19 open as history, on both routes; 1 is not
-placed by its archive (`ESP32_TouchDown_Case.f3z`: occurrences of stream versions 2 to 4,
-`docs/fusion/FORMAT.md` "Open questions"); 4 are in archives that did not open within 30
-minutes on one core of a loaded machine (`CNC-Router v34.f3z` and the three of
-`ftc-cad-archive`). Next for the history: the feature
-kinds beside sketch and extrude, by "What blocks the most designs (history)" of
-`out/fusion/check-fusion.md` after the next full run (in the archives almost every other
-component is held back by `feature-kind`: BaseFeature, Fillet, Chamfer, Hole first); a
-design whose own structure holds several components; then `docs/fusion/FORMAT.md` "Open
-questions" item 4.
+The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json` is delivered with the
+release that follows run 8: a design opens as its exact solids, and a component as its feature
+history when SolidCraft builds exactly its stored solids from it (sketches with lines, arcs,
+circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
+holes, Combines: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
+checked as it is handed over. Open for the history, by "What blocks the most designs
+(history)" of `out/fusion/check-fusion.md` (files, run 8): components without features of
+their own 134, BaseFeature beside other kinds 128, Move 127, Mirror 109, Split 106,
+OffsetFaces 93, CircularPattern 92, ComponentFromBodies 89, Revolve 87. Also open:
+- no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
+  (`docs/TEST-FILES-WANTED.md`);
+- a profile that is a face (`profile-faces`), an extrude not along its sketch's normal
+  (`extrude-direction`), the line subclasses of a sketch (`sketch-curve`);
+- `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
+  extrude becomes which body);
+- bodies a RemoveBody removed are still imported; a suppressed Combine is not decoded
+  (`body-used-up` rests on one byte of the body record);
+- position snapshots and timeline groups are skipped without a proof on a stored solid (the
+  self-check decides each component);
+- 18 files opened as designs get no result in 300 s, twice (9 in run 7): not looked into.
 
 After it the milestone "Inventor parts: history that matches": the histories that differ.
 Of the parts that differ where a hole is the first feature to depart from the stored history
@@ -100,8 +105,8 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
   13, edge shared by more than two faces 12, body not closed 12, `cyl_spl_sur` 10;
   occurrences not read 22. The body reasons are Inventor's too: one fix in the shared reader
   moves both.
-- **Time and memory** (run 70): 55 assemblies and 24 parts get no result in 300 s, twice (run 66
-  on 0.52.0: 7 and 12); 9 Fusion files opened as designs and 37 through the plugin (run 7; a Fusion run
+- **Time and memory** (run 71): 39 assemblies and 21 parts get no result in 300 s, twice (run 66
+  on 0.52.0: 7 and 12); 18 Fusion files opened as designs and 36 through the plugin (run 8; a Fusion run
   with the plugin stage on 8 jobs reached the cap and doubled the timeouts: 4 jobs). On 0.54.1 one large assembly takes about 3 GB in SolidCraft:
   six jobs reached the run's cap twice, so the assemblies were measured with `--jobs 4`. The 5
   assemblies that differ are none of them a wrong model: their designs are larger than SolidCraft's

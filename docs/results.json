@@ -3648,5 +3648,89 @@
    },
    "seconds": 7335
   }
+ },
+ {
+  "run": 71,
+  "date": "2026-12-10",
+  "time": "12:53",
+  "commit": "7e3217b",
+  "change": "Unchanged importer for Inventor; measured again for the release",
+  "parts": 17716,
+  "exact": 7224,
+  "within_tolerance": 72,
+  "import_only": 5135,
+  "differs": 3977,
+  "no_reference": 480,
+  "no_solid": 768,
+  "other": 60,
+  "distinct_parts": 11978,
+  "distinct_exact": 4507,
+  "percent": {
+   "exact": 40.78,
+   "within_tolerance": 0.41,
+   "import_only": 28.99,
+   "differs": 22.45,
+   "no_reference": 2.71,
+   "no_solid": 4.34,
+   "other": 0.34,
+   "distinct_exact": 37.63,
+   "plugin_history": 41.14
+  },
+  "plugin": {
+   "history": 7288,
+   "import_only": 5130,
+   "exact_body": 4007,
+   "history_unchecked": 1229,
+   "not_known": 62,
+   "exact_but_exact_body": 32
+  },
+  "seconds": 916,
+  "solidcraft": "0.54.1",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5842,
+   "incomplete": 1341,
+   "differs": 5,
+   "no_reference": 1034,
+   "timeout": 39,
+   "error": 43,
+   "percent": {
+    "exact": 70.35,
+    "incomplete": 16.15,
+    "differs": 0.06,
+    "no_reference": 12.45,
+    "timeout": 0.47,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 253266,
+    "placed": 225586,
+    "suppressed": 146,
+    "left_out": 27112,
+    "left_out_by_reason": {
+     "part-no-solid": 14473,
+     "part-not-found": 9598,
+     "occurrence-no-document": 2346,
+     "occurrence-over-placements": 471,
+     "part-solid-refused": 167,
+     "document-inside": 25,
+     "occurrence-no-placement": 17,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 348205,
+    "measured": 275535,
+    "placement_only": 71446,
+    "not_compared": 1251
+   },
+   "constraints": {
+    "read": 230586,
+    "written": 64467,
+    "refused": 11087,
+    "not_imported": 155032
+   },
+   "seconds": 2773
+  }
  }
 ]
