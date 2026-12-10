@@ -1323,13 +1323,39 @@ lie on the curve, e.g. where another curve crosses it (`KickplateVessel.ipt`: a 
   two ways from `start` to `end` is meant.
 - A circle that is a loop by itself has no points: `start` and `end` are 0.
 - `flags` bit 0x8: set on an **outer** loop (the outline of an area that belongs to the profile),
-  clear on an **inner** loop (a hole). The first loop of a bound always has it. Of 1009 inner
-  loops 1004 lie inside an outer loop of the same bound. Bit 0x10 is set on some loops; its
-  meaning is not known.
+  clear on an **inner** loop (a hole). Of 1009 inner loops 1004 lie inside an outer loop of the
+  same bound. Bit 0x10 is set on some loops; its meaning is not known.
+- The order of the loops in a bound does not say which hole belongs to which outer loop. Most
+  bounds list each outer loop with its holes after it, but `00_Microlinearmotor.ipt`
+  (`Extrusion1`) lists four outer loops and then three holes, the first of which lies in the
+  second outer loop and is a hole of the solid; and `30_Cube_Z_Focus_Drylin_NEMA_slide_part1.ipt`
+  (`Extrusion7`) starts with a hole. Reading a bound as "outer loop, then its holes, up to the
+  next outer loop" turned more than 90 parts whose history equals the stored solid into wrong
+  bodies.
 - Outer loops overlap and nest freely: `Joint.ipt` has a rectangle and a circle about each of
   its ends as three outer loops (the solid is the slot shape they cover together), `Exhaust.ipt`
   a disc and a smaller disc inside it. So the profile is the area the outer loops cover together,
   less the holes; an outer loop inside a hole is material again (8 seen).
+- **A hole that is also an outline.** When the area inside a hole belongs to the profile as
+  well, the bound holds the same pieces of curve twice: as an inner loop (a circle with
+  `forward` 0) and as an outer loop (`forward` 1). `bearingHousing.ipt` (2020, `Extrusion2`):
+  circle r 6.5 outer, circle r 5 inner, circle r 5 outer; the step adds the full disc
+  (929.13 mm³ = π·6.5²·7), not the ring. `ShareSketch.ipt` (2023, `Extrusion1`): an outline,
+  three circles as inner loops, then the same three as outer loops; the step is the outline
+  with no hole (3571.3 mm³). `50_ETL_Top_Seal_v1.ipt` (2022, `Extrusion2`): eleven loops of
+  concentric circles, r 5.8 and r 8 each once inner and once outer, r 5.3 and r 2.15 only
+  inner; the step has the holes r 5.3 and r 2.15 and no others. So such an inner loop takes
+  nothing away. 82 parts of the corpus hold one (Inventor 2020 to 2026; none seen in an older
+  release); 58 of them gave another body before this was known.
+- The same loop twice with the same kind: an outer loop listed twice in 14 parts (nothing
+  follows from it), an inner loop twice in 3. `30_Cube_Z_Focus_Drylin_NEMA_slide_part1.ipt`
+  (`Extrusion7`: hole, outline, the same hole) has the hole in its solid. **Open:** `Lever.ipt`
+  (2022, `Extrusion3`: a rectangle twice as outer loop, then a circle r 5 twice as inner loop;
+  the sketch has a circle r 4 inside it) adds the full box 180 × 12 × 10 = 21600 mm³ with no
+  hole; `extruder motor mount.ipt` (2020, `Extrusion9`: outer, inner, the same outer, the same
+  inner) has not been compared at that feature. What tells these from a plain hole is not
+  known; the loop records' own bytes (header ids 24 apart in each pair, `position` 0 to 3)
+  show nothing.
 - An inner loop that lies beside its outer loop and not in it occurs (5 seen, `KickplateVessel.ipt`:
   a thin half ring as the outer loop and the half disc it bends around as an inner loop; the
   solid is the half ring). It takes nothing away.
