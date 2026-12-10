@@ -561,6 +561,24 @@ fn corners(b: &[V3; 2]) -> Vec<V3> {
         .collect()
 }
 
+/// A loop of a profile by the pieces of curves it runs along, the same whichever way round
+/// it runs: of each entity reference the curve, its two points and, for a piece that is not
+/// a whole circle, on which side of them it lies (FORMAT.md "Loops").
+fn loop_key(refs: impl Iterator<Item = (u32, u32, u32, bool)>) -> Vec<(u32, u32, u32, bool)> {
+    let mut key: Vec<_> = refs
+        .map(|(entity, start, end, forward)| {
+            (
+                entity,
+                start.min(end),
+                start.max(end),
+                start != end && (forward != (start > end)),
+            )
+        })
+        .collect();
+    key.sort_unstable();
+    key
+}
+
 fn pair(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
@@ -6915,6 +6933,8 @@ impl<'a> Converter<'a> {
     fn profiles(&self, st: &SketchState, bounds: &[(u32, &[u32])], b: &mut Built) -> R<Vec<V2>> {
         let m = self.m;
         let mut loops = Vec::new();
+        // each loop by the pieces of curves it runs along, whichever way round
+        let mut seen: Vec<(Vec<(u32, u32, u32, bool)>, bool)> = Vec::new();
         for &(sketch, items) in bounds {
             if sketch != st.number {
                 return Err("its profile spans several sketches".into());
@@ -6924,6 +6944,31 @@ impl<'a> Converter<'a> {
                 else {
                     return Err("a loop of its profile could not be read".into());
                 };
+                let key = loop_key(items.iter().filter_map(|&i| {
+                    match m.get(i).map(|r| &r.body) {
+                        Some(Body::EntityReference { entity, start, end, forward, .. }) => {
+                            Some((*entity, *start, *end, *forward))
+                        }
+                        _ => None,
+                    }
+                }));
+                seen.push((key, *outer));
+            }
+        }
+        let mut at = 0;
+        for &(_, items) in bounds {
+            for &l in items {
+                let Some(Body::Loop { items, outer }) = m.get_as(l, n::LOOP).map(|r| &r.body)
+                else {
+                    return Err("a loop of its profile could not be read".into());
+                };
+                let (key, _) = &seen[at];
+                at += 1;
+                // a hole whose curve is also the outline of an area of the profile takes
+                // nothing away: the area in it is chosen too (FORMAT.md "Loops")
+                if !*outer && !key.is_empty() && seen.iter().any(|(k, o)| *o && k == key) {
+                    continue;
+                }
                 let (pieces, poly) = self.profile_loop(st, items, &mut b.pieces, "profile")?;
                 if *outer {
                     b.outer.push(poly);
@@ -9266,6 +9311,19 @@ impl<'a> Converter<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loop_is_the_same_whichever_way_round_it_runs() {
+        // a circle by itself: as a hole against its direction, as an outline along it
+        assert_eq!(loop_key([(5, 0, 0, false)].into_iter()), loop_key([(5, 0, 0, true)].into_iter()));
+        // three lines, and the same three the other way round
+        let one = [(1, 10, 11, true), (2, 11, 12, true), (3, 12, 10, false)];
+        let other = [(3, 10, 12, true), (2, 12, 11, false), (1, 11, 10, false)];
+        assert_eq!(loop_key(one.into_iter()), loop_key(other.into_iter()));
+        // the two ways along an arc between the same points are two loops
+        assert_ne!(loop_key([(7, 1, 2, true)].into_iter()), loop_key([(7, 1, 2, false)].into_iter()));
+        assert_ne!(loop_key([(5, 0, 0, true)].into_iter()), loop_key([(6, 0, 0, true)].into_iter()));
+    }
 
     #[test]
     fn names_solidcraft_keeps_for_itself_are_not_parameter_names() {

@@ -656,7 +656,9 @@ done.
 outer loops and holes (FORMAT.md "Loops"). The area meant is: a point belongs to the profile
 when the smallest loop around it (by area) is an outer loop. So outer loops that overlap or
 nest count together, a hole takes away what lies in it, and an outer loop inside a hole is
-material again.
+material again. A hole whose pieces of curve are also an outer loop of the profile is left
+out first: the area in it is chosen too, and the two loops have the same area, so the order
+in the file would decide.
 
 SolidCraft sees a sketch as regions: the pieces into which all its curves that are not
 construction geometry cut the plane. A loop of the file need not be one region (another curve
