@@ -72,13 +72,15 @@ OffsetFaces 93, CircularPattern 92, ComponentFromBodies 89, Revolve 87. Also ope
 
 After it the milestone "Inventor parts: history that matches": the histories that differ.
 Of the parts that differ where a hole is the first feature to depart from the stored history
-(62 in run 64), 49 still differ: a centre inside the material (SolidCraft's through hole then
-drills the whole body, both ways), counterbores, countersinks and drill points over the air
-(loss `hole-start`), axes through a sphere, torus or spline face, and holes behind an earlier
-loss (`docs/inventor/MAPPING.md` "Where a hole starts", open items). Among the 72 parts that differ
+(47 in run 71), a centre inside the material or in the air above the body is settled for
+plain, counterbored and drill-pointed holes (`docs/inventor/MAPPING.md` "Where a hole starts").
+What is left, by count: an axis along a round face, through an edge or through a sphere, torus
+or spline face (about 17), a hole that starts on a face and departs all the same (about 6), a
+countersink or an end at a plane with the centre off a face, and holes behind an earlier loss.
+Among the 72 parts that differ
 with only `sketch-face`, `projection` and losses that cannot change the solid, the other first
-departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: holes with a centre
-inside the material, then those groups.
+departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the holes whose
+start is not read (the first group above), then those groups.
 
 ## What blocks the most
 

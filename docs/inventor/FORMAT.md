@@ -1034,9 +1034,24 @@ The other positions are null. All parameters are always there; the kind says whi
   beside the axis; in a bore, the plane through the bore's axis (`Synchrone
   RiemenscheibeT5_z48.ipt` `Bohrung2`); on an edge of the body; and the axis through a face
   that was not followed (a sphere, a torus, a spline face).
-  **Open:** a centre inside the material (the plane runs through the body there:
-  `22-134.ipt` `Hole1`, through; `KURBEL PART 8.ipt` `Hole3`, blind). Whether a through hole
-  then leaves what lies behind the plane was not looked at.
+  **A centre inside the material** (the plane runs through the body there): the hole runs
+  one way from the plane all the same, and what lies behind the plane stays. Evidence, the
+  body of the history before and after the hole's step:
+  - `22-134.ipt` `Hole1` (plain, through; samples 2016 to 2022): a block z 0 to 56, the plane
+    at z 48, the hole of diameter 9 towards +z. The step takes 508.938 mm³ = π · 4.5² · 8,
+    the cylinder from 48 to 56; the stored solid has its circles at 48 and 56 and none below.
+    (A later cut removes what lies under the plane, so the final solid does not show it.)
+  - `KURBEL PART 8.ipt` `Hole3` (diameter 4, depth 11, point 118°): the plane lies 0.134 mm
+    under the top line of a round face of radius 15. The step leaves the sliver between
+    plane and face as a skin over the hole: a flat disc in the plane is a new face (the
+    step adds 141.55 mm² and 4 faces, where drilling the round face adds 116.17 mm² and 3).
+  - `FAB-OX0005-GoniometerSpacer.ipt` `Hole4` (counterbore, through, two of four centres
+    inside) and `20_Cube_Insert_Fibercombiner_FPC_v3.ipt` `Bohrung3` (counterbore with drill
+    point, by depth, two centres inside, one 5.57 mm in the air): cuts from the plane, one
+    way (bore, counterbore by its depth from the plane, the cone behind the bore's depth),
+    rebuild the stored solid; drilling both ways does not.
+  In the corpus a centre inside the material is rare: 9 of 2685 parts with a hole whose
+  history rebuilds have one (`STM_Rear.ipt` `구멍1` the other).
 - **Counterbore** (kind 2): a cylinder of diameter (3) from the plane down to depth (4).
   **Countersink** (kind 1): a cone that has diameter (3) in the plane and the full angle (5).
   **Spotface** (kind 3, `Combustion C-Ring.ipt` `Hole4`): a cylinder of diameter (3) and depth

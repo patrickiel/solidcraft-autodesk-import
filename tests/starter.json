@@ -639,6 +639,28 @@
     "features_built": 3,
     "max_losses": 4
    }
+  },
+  {
+   "file": "corpus/inventor/files/github/AyushGarla__3D-Simulations/KURBEL PART 8.ipt",
+   "expect": {
+    "release": 2022,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "contains",
+    "features_built": 5,
+    "max_losses": 4
+   }
+  },
+  {
+   "file": "corpus/inventor/files/github/UNfassbarer__Inventor-Auto-CAD/Autodesk Inventor/Projekte/Abi 21 Wellenspannvorrichtung/02-Prisma.ipt",
+   "expect": {
+    "release": 2019,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "match",
+    "features_built": 3,
+    "max_losses": 3
+   }
   }
  ]
 }

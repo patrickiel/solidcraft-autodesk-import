@@ -143,8 +143,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the To object", "the To object is where the extrude starts".
 - `from` with `distance`: starts in the plane through the point and runs `distance` along
   `direction`, `distance2` the other way; saved as `"from"` beside `"distance"` in `extent`.
-- **Where `solid.hole` starts** (0.52.0, on blocks and bars of our own; `single`,
-  `direction`, a list of points and `old_surface_start` change none of it). Inventor drills
+- **Where `solid.hole` starts** (0.52.0, the last three items 0.54.1; on blocks and bars
+  of our own; `single`, `direction`, a list of points and `old_surface_start` change none
+  of it). Inventor drills
   from the sketch plane; "equal" below is: equal to a cut extrude of the hole's circle from
   the plane, which removes the cylinder from the plane on in every case tried.
   - It starts where its axis enters the body, and a depth counts from there: a centre 4 mm
@@ -162,7 +163,21 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     plane on the face or 4 mm above it, through one wall or two): it starts in the sketch
     plane, depths from there: equal.
   - A sketch point inside the material (a block 10 thick, the plane at 6): a through hole
-    drills the whole block, both ways (125.66 mm³, not 75.40 or 50.27), with `flip` too.
+    drills the whole block, both ways (125.66 mm³, not 75.40 or 50.27), with `flip` too. A
+    depth, a counterbore, a countersink and a drill point start at the face behind the
+    plane (depth 3: z 7 to 10), not in the plane as the command's help says. A cut extrude
+    of the circle is the one-way hole (through all 75.40, depth 3: z 3 to 6).
+  - `measure_from: "position"` (saved as `"measure_from"` in the feature) counts the depths
+    from the centre in its plane when that lies in the air: depth, counterbore, drill point
+    and `to` come out as cuts from the plane do (plane 4 above the block, counterbore 7 x 6,
+    depth 8: 102.1018 mm³; two points: twice that), a countersink does not (it is made at
+    the face: 330.91 where 57.6 is asked). With the centre inside the material it drills
+    from the face behind the plane to position + depth (87.96): no use there.
+  - The cone of a drill point as a cut: the hole's circle, `from` the point where the bore
+    ends, `distance: "dia / 2 / tan(tip / 2)"`, `taper: "-tip / 2"` (37.6991 + 5.0338 as the
+    formulas give; the same with the sketch normal either way and the cut in either
+    direction). Expressions with `tan()` and parameters are taken in both fields. A `from`
+    point on the bore's flat end is saved with that face's name.
 - `solid.hole` refuses Inventor's rounded minor diameter as a tap drill (M4x0.7, M6x1); a
   `position` on no face is refused.
 - `solid.hole` at several points of a sketch on a face drills that face's body alone (warning "2

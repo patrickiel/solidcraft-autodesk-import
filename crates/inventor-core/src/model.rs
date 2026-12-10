@@ -889,6 +889,9 @@ pub struct Hole {
     /// The parameter that gives the full angle of the drill point; `None` for a flat bottom.
     pub tip_angle: Option<String>,
     pub form: HoleForm,
+    /// The depths count from the centre in the sketch plane, which may lie above the body
+    /// (SolidCraft's `measure_from: "position"`); otherwise from the face the hole enters by.
+    pub from_plane: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

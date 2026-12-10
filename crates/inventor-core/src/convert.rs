@@ -8663,23 +8663,32 @@ impl<'a> Converter<'a> {
         )
     }
 
-    /// A plain hole as a cut of circles drawn into its sketch about its centres, when the
-    /// sketch can take them: it holds no curve that bounds a region (a circle would divide
-    /// the regions an earlier feature picked), and the new circles neither touch each other
-    /// nor the circles of an earlier hole made this way. Returns the profile points.
+    /// The circles of a hole made as cuts, about its centres: drawn into its sketch when
+    /// that holds no curve that bounds a region (a circle would divide the regions an
+    /// earlier feature picked), otherwise into a sketch of the hole's own in the same
+    /// plane, named `own`, the centres fixed there. Not when the new circles touch those of
+    /// another centre or the circles of an earlier hole in the same sketch. `rings` are
+    /// the diameter parameters with their radii (mm), each wider than the one before.
+    /// Returns the name of the sketch that has the circles.
     fn hole_circles(
         &mut self,
         slot: usize,
         ids: &[String],
         flats: &[V2],
-        diameter: &str,
-        radius: f64,
-    ) -> Option<Vec<V2>> {
+        rings: &[(&str, f64)],
+        own: &str,
+    ) -> Option<String> {
         let st = &self.sketches[slot];
-        if !st.shapes.is_empty() {
+        if rings.windows(2).any(|w| w[1].1 < w[0].1 + 1e-6) {
             return None;
         }
-        let name = st.name.clone();
+        let radius = rings.last()?.1;
+        let shared = st.shapes.is_empty();
+        let name = if shared {
+            st.name.clone()
+        } else {
+            own.to_string()
+        };
         let apart =
             |a: V2, ra: f64, b: V2, rb: f64| (a[0] - b[0]).hypot(a[1] - b[1]) > ra + rb + 1e-6;
         let earlier = self.hole_cuts.get(&name).cloned().unwrap_or_default();
@@ -8690,6 +8699,20 @@ impl<'a> Converter<'a> {
                 return None;
             }
         }
+        if !shared {
+            let frame = self.out.steps.iter().find_map(|s| match s {
+                Step::Sketch(s) if s.name == st.name => Some(s.frame),
+                _ => None,
+            })?;
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: name.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items: Vec::new(),
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+        }
         let items = self.out.steps.iter_mut().find_map(|s| match s {
             Step::Sketch(s) if s.name == name => Some(&mut s.items),
             _ => None,
@@ -8698,28 +8721,35 @@ impl<'a> Converter<'a> {
             .iter()
             .filter(|i| matches!(i, Item::Circle { .. } | Item::ProjectedCircle { .. }))
             .count();
-        for (id, &at) in ids.iter().zip(flats) {
-            count += 1;
-            let circle = format!("c{count}");
-            items.push(Item::Circle {
-                id: circle.clone(),
-                center: Place::Id(id.clone()),
-                center_at: at,
-                radius: num(radius),
-                construction: false,
-            });
-            items.push(Item::Constraint(Constraint::Dimension {
-                entities: vec![circle],
-                measure: Some(Measure::Diameter),
-                parameter: diameter.to_string(),
-                value: radius * 2.0,
-            }));
+        for (ring, &(diameter, radius)) in rings.iter().enumerate() {
+            for (k, (id, &at)) in ids.iter().zip(flats).enumerate() {
+                count += 1;
+                let circle = format!("c{count}");
+                items.push(Item::Circle {
+                    id: circle.clone(),
+                    center: match (shared, ring) {
+                        (true, _) => Place::Id(id.clone()),
+                        (false, 0) => Place::At(at),
+                        // about the centre of this centre's first circle
+                        (false, _) => Place::Id(format!("c{}.center", k + 1)),
+                    },
+                    center_at: at,
+                    radius: num(radius),
+                    construction: false,
+                });
+                items.push(Item::Constraint(Constraint::Dimension {
+                    entities: vec![circle],
+                    measure: Some(Measure::Diameter),
+                    parameter: diameter.to_string(),
+                    value: radius * 2.0,
+                }));
+            }
         }
         self.hole_cuts
-            .entry(name)
+            .entry(name.clone())
             .or_default()
             .extend(flats.iter().map(|&c| (c, radius)));
-        Some(flats.to_vec())
+        Some(name)
     }
 
     /// Docs: FORMAT.md "Hole", MAPPING.md "Hole".
@@ -8782,6 +8812,8 @@ impl<'a> Converter<'a> {
         let direction = if along { normal } else { mul(normal, -1.0) };
         // the radius of the hole and of its counterbore, mm
         let (bore, wide) = (value(1) * 5.0, value(3) * 5.0);
+        // how deep a blind hole is, mm
+        let deep = value(2) * 10.0;
         let start = centres[0];
 
         let blind = |i: usize| {
@@ -8850,10 +8882,18 @@ impl<'a> Converter<'a> {
         // enters the body: another hole when a centre is in the air (MAPPING.md "Hole")
         let plain = form == HoleForm::Plain && tip_angle.is_none();
         let starts = match &points {
+            // within its widest cylinder: what stands beside a counterbore counts too
+            Some(_) if form != HoleForm::Plain => {
+                self.hole_starts(number, &centres, direction, bore.max(wide))
+            }
             Some(_) => self.hole_starts(number, &centres, direction, bore),
             None => None,
         };
         let off = near_end > 1e-6 && end != HoleEnd::Through;
+        // a centre in the material: SolidCraft's hole drills what lies behind the plane too
+        let inside = starts
+            .as_ref()
+            .is_some_and(|starts| starts.iter().any(|s| matches!(s, Start::Inside)));
         // how far above the body the first centre that is drilled otherwise lies
         let other = starts.as_ref().and_then(|starts| {
             starts.iter().find_map(|s| match *s {
@@ -8864,48 +8904,117 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
         });
-        if off || other.is_some() {
+        let mut from_plane = false;
+        if off || inside || other.is_some() {
             let above = match other {
+                _ if inside => "inside the material".to_string(),
                 Some(gap) => format!("{} mm above the body", text(gap)),
                 None => "off the body".to_string(),
             };
+            // a hole that counts its depths from the plane is the file's when every axis
+            // enters the body by a face with nothing beside it above; a countersink is
+            // made at that face all the same (WORKING-NOTES.md "Where `solid.hole` starts")
+            let as_hole = !matches!(form, HoleForm::Countersink { .. })
+                && starts.as_ref().is_some_and(|starts| {
+                    starts.iter().all(|s| {
+                        matches!(
+                            s,
+                            Start::Face
+                                | Start::Air {
+                                    enters: Some(_),
+                                    beside: false
+                                }
+                        )
+                    })
+                });
+            let mut rings = vec![(diameter.as_str(), bore)];
+            if let HoleForm::Counterbore { diameter, .. } = &form {
+                rings.push((diameter.as_str(), wide));
+            }
             let cut = match (&points, &flats, &end) {
-                (Some((sketch, ids)), Some((slot, at)), HoleEnd::Through | HoleEnd::Depth(_))
-                    if plain =>
-                {
-                    self.hole_circles(*slot, ids, at, &diameter, bore)
-                        .map(|profiles| (sketch.clone(), profiles, self.sketches[*slot].flip))
+                _ if as_hole && !plain => None,
+                _ if matches!(form, HoleForm::Countersink { .. }) => None,
+                (Some((sketch, ids)), Some((slot, at)), HoleEnd::Through | HoleEnd::Depth(_)) => {
+                    self.hole_circles(*slot, ids, at, &rings, &format!("{name}_sketch"))
+                        .map(|drawn| {
+                            (drawn != *sketch, drawn, at.clone(), self.sketches[*slot].flip)
+                        })
                 }
                 _ => None,
             };
-            if let Some((sketch, profiles, flip)) = cut {
-                self.out.steps.push(Step::Extrude(Extrude {
-                    name: name.to_string(),
-                    sketch,
-                    profiles,
-                    operation: Operation::Cut,
-                    direction: if along != flip {
-                        Direction::Positive
-                    } else {
-                        Direction::Negative
-                    },
-                    distance: match &end {
-                        HoleEnd::Depth(depth) => Some(depth.clone()),
-                        _ => None,
-                    },
-                    distance2: None,
-                    to: None,
-                    from: None,
-                    taper: None,
-                }));
+            if let Some((own, sketch, at, flip)) = cut {
+                let step = |name: String, profiles: Vec<V2>, distance, from, taper| {
+                    Step::Extrude(Extrude {
+                        name,
+                        sketch: sketch.clone(),
+                        profiles,
+                        operation: Operation::Cut,
+                        direction: if along != flip {
+                            Direction::Positive
+                        } else {
+                            Direction::Negative
+                        },
+                        distance,
+                        distance2: None,
+                        to: None,
+                        from,
+                        taper,
+                    })
+                };
+                let depth = match &end {
+                    HoleEnd::Depth(depth) => Some(depth.clone()),
+                    _ => None,
+                };
+                let mut b = Built::new(name, Kind::Hole);
+                let mut steps = vec![step(name.to_string(), at.clone(), depth, None, None)];
+                if let HoleForm::Counterbore { depth, .. } = &form {
+                    // the disc of the bore and the ring about it
+                    let profiles = at
+                        .iter()
+                        .flat_map(|&c| [c, [c[0] + (bore + wide) / 2.0, c[1]]])
+                        .collect();
+                    b.more.push(format!("{name}_{}", steps.len() + 1));
+                    steps.push(step(
+                        b.more[b.more.len() - 1].clone(),
+                        profiles,
+                        Some(depth.clone()),
+                        None,
+                        None,
+                    ));
+                }
+                if let Some(tip) = &tip_angle {
+                    // the drill point: a cut that narrows to nothing from where the bore ends
+                    b.more.push(format!("{name}_{}", steps.len() + 1));
+                    steps.push(step(
+                        b.more[b.more.len() - 1].clone(),
+                        at.clone(),
+                        Some(format!("{diameter} / 2 / tan({tip} / 2)")),
+                        Some(vec3(add(start, mul(direction, deep)))),
+                        Some(format!("-{tip} / 2")),
+                    ));
+                }
+                self.out.steps.extend(steps);
+                let what = match (b.more.len(), &tip_angle) {
+                    (0, _) => "a cut of circles of its diameter".to_string(),
+                    (n, None) => format!("{} cuts of circles of its diameters", n + 1),
+                    (n, Some(_)) => format!(
+                        "{} cuts of circles of its diameters, the one of its drill point \
+                         from a fixed place",
+                        n + 1
+                    ),
+                };
                 self.lose(
                     "degraded",
                     name,
                     format!(
                         "{name} is drilled from the plane of its sketch, which lies {above} at \
                          a centre; SolidCraft's hole starts where it enters the body, so \
-                         {name} is a cut of circles of its diameter in that sketch: the same \
-                         body, not a hole feature"
+                         {name} is {what} {}: the same body, not a hole feature",
+                        if own {
+                            "in a sketch of its own in that plane, its centres fixed there"
+                        } else {
+                            "in that sketch"
+                        }
                     ),
                     "hole-as-cut",
                 );
@@ -8920,27 +9029,42 @@ impl<'a> Converter<'a> {
                         "hole-thread",
                     );
                 }
-                self.built.push((number, Built::new(name, Kind::Hole)));
+                self.built.push((number, b));
                 return Ok(());
             }
-            if off {
+            if as_hole {
+                from_plane = true;
+            } else if off {
                 return Err(
                     "it starts off the body: SolidCraft measures a hole's depth from the \
                      body's surface, Inventor from the plane of the hole"
                         .into(),
                 );
+            } else if inside {
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} is drilled one way from the plane of its sketch, which lies \
+                         inside the material at a centre; SolidCraft's hole starts where it \
+                         enters the body, so it drills what lies behind that plane too and \
+                         the body is not the file's"
+                    ),
+                    "hole-start",
+                );
+            } else {
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} is drilled from the plane of its sketch, which lies {above} at a \
+                         centre; SolidCraft's hole starts where it enters the body: its depths \
+                         count from there and what stands beside it above that face stays, so the \
+                         body is not the file's"
+                    ),
+                    "hole-start",
+                );
             }
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "{name} is drilled from the plane of its sketch, which lies {above} at a \
-                     centre; SolidCraft's hole starts where it enters the body: its depths \
-                     count from there and what stands beside it above that face stays, so the \
-                     body is not the file's"
-                ),
-                "hole-start",
-            );
         }
 
         // the cylinders SolidCraft will make, for a chamfer on their rims; not those of a
@@ -8967,6 +9091,7 @@ impl<'a> Converter<'a> {
                 end: end.clone(),
                 tip_angle: tip_angle.clone(),
                 form: form.clone(),
+                from_plane,
             })
         };
         let mut b = Built::new(name, Kind::Hole);
