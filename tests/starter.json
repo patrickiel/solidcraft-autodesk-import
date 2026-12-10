@@ -705,6 +705,28 @@
     "features_built": 6,
     "max_losses": 108
    }
+  },
+  {
+   "file": "corpus/inventor/files/github/omicronrobot__mechanicalDesign/src/bearingHousing.ipt",
+   "expect": {
+    "release": 2020,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "contains",
+    "features_built": 3,
+    "max_losses": 1
+   }
+  },
+  {
+   "file": "corpus/inventor/files/autodesk-cert-prep-2025/Inventor CP2024/ShareSketch.ipt",
+   "expect": {
+    "release": 2023,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "contains",
+    "features_built": 1,
+    "max_losses": 2
+   }
   }
  ]
 }
