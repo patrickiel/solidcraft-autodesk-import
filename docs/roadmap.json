@@ -216,6 +216,10 @@
         {
           "text": "Stored solid: a transform on the body, a body outside the stream, the remaining spline surface kinds",
           "state": "not started"
+        },
+        {
+          "text": "Holes whose axis first meets an edge, a round face it touches or a sphere, torus or spline face",
+          "state": "done"
         }
       ]
     },

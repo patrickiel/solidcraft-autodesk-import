@@ -1055,8 +1055,29 @@ starts*, below); a revolved cut never.
   (docs/WORKING-NOTES.md). The two are the same hole unless a centre lies in the air above
   the body or inside its material. For a hole at sketch points the importer asks the bodies the file had just
   before the hole (the history kept with the stored solid) what lies at each centre just
-  behind the plane (`drill::Bodies::start`): the faces the axis passes through, each a way
-  into the material or out of it, on flat faces and on round cylinders and cones.
+  behind the plane (`drill::Bodies::start`), from what the axis meets on its whole line:
+  - a face it passes through, a way into the material or out of it: flat faces and round
+    cylinders and cones;
+  - what hides the material where it is met: an edge, a face the axis runs in, a round face
+    it runs along or touches, a face that is neither flat nor on a round cylinder or cone.
+    A sphere or torus face hides only where the line meets its whole surface (the face may
+    not reach there), a spline or elliptical face over the whole stretch of its box.
+  Only what lies at the centre or is the first thing behind it decides; what the axis
+  meets further on does not.
+  - At the centre itself: a face passed there tells both sides. With no face there, or with
+    something that hides it, the two points a ten-thousandth of a millimetre behind and
+    before the plane are asked: a ray from the point, the faces it passes counted in and
+    out (eight directions in turn; one is taken when nothing hides on it, no face lies at
+    the point and the faces alternate). Material behind and air before is *on a face*,
+    material on both sides *inside*, air behind *in the air*.
+  - In the air, the first thing behind the plane: a face that is a way in → the axis
+    enters there. An edge with material right behind it (asked the same way) → it enters
+    there, and not across a face unless every face of that edge lies across the axis.
+    Anything else that hides (the axis touches a round face, runs in a wall, passes a
+    spline face) → *hidden*: whether and where it enters is not told. A sphere or torus
+    surface with air still behind it was not the face: the next thing is asked.
+
+  Then:
   - On a face of the body, in the hollow of an earlier hole (the axis never enters
     material: SolidCraft then starts in the plane too), or not told → `solid.hole` as
     above.
@@ -1068,7 +1089,7 @@ starts*, below); a revolved cut never.
     that does not lie across it there (within a thousandth of a radian). A flat face tilted
     against the axis is none: SolidCraft drills it whole.
   - In the air otherwise (a depth, a counterbore, countersink or drill point, or something
-    beside), or inside the material (SolidCraft's hole then starts at the face behind the
+    beside), hidden, or inside the material (SolidCraft's hole then starts at the face behind the
     plane: a through hole drills the whole body, a depth counts from that face):
     SolidCraft's hole would be another one. In this order:
     - Not plain (a counterbore or a drill point; no countersink), no centre inside and
@@ -1099,17 +1120,19 @@ starts*, below); a revolved cut never.
     - Any other hole (a countersink, an end at a plane, touching circles) stays
       `solid.hole` with loss `hole-start` (degraded), which says whether the plane lies in
       the air or inside the material: the body is not the file's. The comparison with the
-      stored solid then gives the exact body in the plugin.
+      stored solid then gives the exact body in the plugin. A hole that is only hidden
+      stays `solid.hole` with no loss: it may be the same one (the cuts above are made
+      for it because they are the file's hole either way).
   - Not told, and so left as it was: an earlier feature is lost (the body is not the
-    file's); the history has no step of the hole or a body before it cannot be read; the
-    axis passes through an edge, runs in a face, or passes the box of a face that is neither
-    flat nor on a round cylinder or cone (sphere, torus, spline, elliptical cone); the faces
-    it passes do not come as in, out, in, out. A hole with a placement is not asked
-    (SolidCraft takes its point only on a face).
+    file's); the history has no step of the hole or a body before it cannot be read; at the
+    centre the axis passes an edge, runs in a face or passes a spline face's box and no ray
+    tells the points beside it; the first face behind a centre in the air is a way out. A
+    hole with a placement is not asked (SolidCraft takes its point only on a face).
   - Open: a countersink or an end at a plane with a centre in the air or inside (a tapered
     cut from the plane would be the countersink; not tried); a round face the axis enters
     beside its top line when the centre is on it; material beside the axis that only a
-    sphere, torus, cone or spline face bounds.
+    sphere, torus, cone or spline face bounds; a hidden hole becomes cuts also where
+    SolidCraft's hole would be the same (13 parts of the corpus that were equal as holes).
 - Not carried over (`feature-error`): no body yet; the body's box lies wholly behind the start
   ("it runs away from the body"); a hole by a depth or to a plane whose start plane lies off
   the body's box and that can be neither the hole from its position nor the cuts above; an extended start (property 27);

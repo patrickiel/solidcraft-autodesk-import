@@ -1034,6 +1034,25 @@ The other positions are null. All parameters are always there; the kind says whi
   beside the axis; in a bore, the plane through the bore's axis (`Synchrone
   RiemenscheibeT5_z48.ipt` `Bohrung2`); on an edge of the body; and the axis through a face
   that was not followed (a sphere, a torus, a spline face).
+  **A centre in the air whose axis does not enter by a face it crosses**: the same cylinder
+  one way from the plane; where the axis first touches the body plays no part. Evidence:
+  the cylinder cut from the plane, through all or by the depth, rebuilds the stored solid
+  where a hole started at the body does not, on
+  - the axis touching a round face before it enters, or only touching it: `474-5161.ipt`
+    `Hole2` (2015; radius 6.025, the plane 16 mm off, the axis tangent to a round face and
+    never inside the material: the hole takes a groove out of it),
+    `30_Adapter_neje_to_cube_bd_v3.ipt` (2019; tangent 3.475 mm behind the plane, into the
+    material at 5);
+  - the axis meeting an edge first, or running in a wall face: `Combustion Cap.ipt` (2019),
+    `FAB-OX0007-LensMount40mm.Lower.Derived.ipt` (2020; the axis lies in a flat wall from
+    7.07 to 15.56 mm behind the plane: half the cylinder is taken out of the wall);
+  - the axis meeting a sphere, torus or spline face first: `Cable_Cover.ipt`, `Cover_G2.ipt`
+    (2016), `Inner.ipt` (2014), `472-4830.ipt` (2015).
+  Not seen: a release from 2022 on with such a hole as the only thing that departs
+  (`20_Cube_Insert_Beamsplittercube_motorized_cube_base.ipt`, `10_Lid_el_2x1_v2.ipt`, both
+  2022, and `Барабан.ipt`, 2025, have one and differ for another reason too). Open:
+  `472-6812-2_Housing Shoulder_Right.ipt` `Hole4` (2020; depth with a drill point, the
+  plane 9.525 mm above the body): the cuts from the plane leave 0.0011 % of the volume.
   **A centre inside the material** (the plane runs through the body there): the hole runs
   one way from the plane all the same, and what lies behind the plane stays. Evidence, the
   body of the history before and after the hole's step:

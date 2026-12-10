@@ -8901,14 +8901,27 @@ impl<'a> Converter<'a> {
                     enters: Some(gap),
                     beside,
                 } if !plain || beside || matches!(end, HoleEnd::Depth(_)) => Some(gap),
+                Start::Hidden(gap) => Some(gap),
                 _ => None,
             })
         });
+        // only what hides the material says so: SolidCraft's hole may be the same one
+        let untold = other.is_some()
+            && !starts.as_ref().is_some_and(|starts| {
+                starts.iter().any(|s| match *s {
+                    Start::Air {
+                        enters: Some(_),
+                        beside,
+                    } => !plain || beside || matches!(end, HoleEnd::Depth(_)),
+                    _ => false,
+                })
+            });
         let mut from_plane = false;
         if off || inside || other.is_some() {
             let above = match other {
                 _ if inside => "inside the material".to_string(),
-                Some(gap) => format!("{} mm above the body", text(gap)),
+                Some(gap) if gap > 1e-6 => format!("{} mm above the body", text(gap)),
+                Some(_) => "beside the body".to_string(),
                 None => "off the body".to_string(),
             };
             // a hole that counts its depths from the plane is the file's when every axis
@@ -9052,7 +9065,7 @@ impl<'a> Converter<'a> {
                     ),
                     "hole-start",
                 );
-            } else {
+            } else if !untold {
                 self.lose(
                     "degraded",
                     name,

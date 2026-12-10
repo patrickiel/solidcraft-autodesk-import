@@ -73,14 +73,16 @@ OffsetFaces 93, CircularPattern 92, ComponentFromBodies 89, Revolve 87. Also ope
 After it the milestone "Inventor parts: history that matches": the histories that differ.
 Of the parts that differ where a hole is the first feature to depart from the stored history
 (47 in run 71), a centre inside the material or in the air above the body is settled for
-plain, counterbored and drill-pointed holes (`docs/inventor/MAPPING.md` "Where a hole starts").
-What is left, by count: an axis along a round face, through an edge or through a sphere, torus
-or spline face (about 17), a hole that starts on a face and departs all the same (about 6), a
-countersink or an end at a plane with the centre off a face, and holes behind an earlier loss.
+plain, counterbored and drill-pointed holes, also where the axis first meets an edge, a
+round face it touches, a wall it runs in or a sphere, torus or spline face
+(`docs/inventor/MAPPING.md` "Where a hole starts"). What is left, by count: a hole that
+starts on a face and departs all the same (about 13: the axis meets a round face or an edge
+further on in 7 of them), a countersink or an end at a plane with the centre off a face, and
+holes behind an earlier loss.
 Among the 72 parts that differ
 with only `sketch-face`, `projection` and losses that cannot change the solid, the other first
-departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the holes whose
-start is not read (the first group above), then those groups.
+departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the holes that
+start on a face and depart, then those groups.
 
 ## What blocks the most
 

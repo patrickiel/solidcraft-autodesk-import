@@ -661,6 +661,28 @@
     "features_built": 3,
     "max_losses": 3
    }
+  },
+  {
+   "file": "corpus/inventor/files/nhtsa-thor-05f/474-5161.ipt",
+   "expect": {
+    "release": 2015,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "contains",
+    "features_built": 11,
+    "max_losses": 5
+   }
+  },
+  {
+   "file": "corpus/inventor/files/autodesk-jet-engine/Jet Engine Model/Workspace/Front Compression Fan/Combustion Cap.ipt",
+   "expect": {
+    "release": 2019,
+    "rebuild": true,
+    "reference": "exact",
+    "shape": "contains",
+    "features_built": 6,
+    "max_losses": 4
+   }
   }
  ]
 }

@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Inventor parts: history that matches
 
-**In progress**, 2 of 7 steps done.
+**In progress**, 3 of 8 steps done.
 
 Parts that open as the exact solid today because their history differs from it get their history: the stored-solid gaps and the history that differs.
 
@@ -86,6 +86,7 @@ Parts that open as the exact solid today because their history differs from it g
 - ⬜ History that differs: extrude extents
 - ⬜ Small leftovers: the solid the thin-face guard holds back, the closed-spline trade, the part near the time limit
 - ⬜ Stored solid: a transform on the body, a body outside the stream, the remaining spline surface kinds
+- ✅ Holes whose axis first meets an edge, a round face it touches or a sphere, torus or spline face
 
 ## 6. Inventor parts: more feature kinds
 
