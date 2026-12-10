@@ -1634,6 +1634,10 @@ loop".
 - `tools/check.py` turns pictures on and the cache off for a small set; `--no-pictures` keeps the
   cache in use. The report's `file` is relative when the set was given as a relative path.
 - `tools/starter.py` has no `--help`: any call runs the starter parts and writes `out/starter`.
+- `tools/starter.py --record` rewrites `max_losses` of about twenty older entries too: append only
+  the new entries and restore the rest.
+- `tools/progress.py` writes `out/progress.html` and `out/issues.json` into the checkout it is run
+  from: an agent in a worktree does not run it.
   `--record` lowers `max_losses` for every part that improved, not only the agent's own; that is
   intended.
 - A script with `file.insert_step` runs only where its `imported/N.step` files lie: `autodesk2sc
