@@ -3732,5 +3732,89 @@
    },
    "seconds": 2773
   }
+ },
+ {
+  "run": 72,
+  "date": "2026-12-10",
+  "time": "23:14",
+  "commit": "5b7bba5",
+  "change": "Holes drilled one way from their plane and their start read past what lies behind; a profile hole that is also an outline; every piece of a chamfer's edge; a fillet without the tangent chain where the file ends the round",
+  "parts": 17716,
+  "exact": 7281,
+  "within_tolerance": 73,
+  "import_only": 5135,
+  "differs": 3919,
+  "no_reference": 480,
+  "no_solid": 768,
+  "other": 60,
+  "distinct_parts": 11978,
+  "distinct_exact": 4556,
+  "percent": {
+   "exact": 41.1,
+   "within_tolerance": 0.41,
+   "import_only": 28.99,
+   "differs": 22.12,
+   "no_reference": 2.71,
+   "no_solid": 4.34,
+   "other": 0.34,
+   "distinct_exact": 38.04,
+   "plugin_history": 41.45
+  },
+  "plugin": {
+   "history": 7344,
+   "import_only": 5130,
+   "exact_body": 3951,
+   "history_unchecked": 1230,
+   "not_known": 61,
+   "exact_but_exact_body": 33
+  },
+  "seconds": 1581,
+  "solidcraft": "0.54.1",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5842,
+   "incomplete": 1342,
+   "differs": 5,
+   "no_reference": 1034,
+   "timeout": 38,
+   "error": 43,
+   "percent": {
+    "exact": 70.35,
+    "incomplete": 16.16,
+    "differs": 0.06,
+    "no_reference": 12.45,
+    "timeout": 0.46,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 253266,
+    "placed": 225586,
+    "suppressed": 146,
+    "left_out": 27112,
+    "left_out_by_reason": {
+     "part-no-solid": 14473,
+     "part-not-found": 9598,
+     "occurrence-no-document": 2346,
+     "occurrence-over-placements": 471,
+     "part-solid-refused": 167,
+     "document-inside": 25,
+     "occurrence-no-placement": 17,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 436767,
+    "measured": 281197,
+    "placement_only": 154346,
+    "not_compared": 1251
+   },
+   "constraints": {
+    "read": 230586,
+    "written": 64467,
+    "refused": 11087,
+    "not_imported": 155032
+   },
+   "seconds": 1048
+  }
  }
 ]

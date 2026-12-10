@@ -4,7 +4,7 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-10, Inventor's run 71 and Fusion's run 8 on SolidCraft 0.54.1 (design
+Last update: 2026-12-10, Inventor's run 72 and Fusion's run 8 on SolidCraft 0.54.1 (design
 document `solidcraft/77`), each after its timeout retries. New since run 70 and run 7: Fusion's
 history is decided component by component, with holes, Combines, extrudes from and to a planar
 face, sketch splines and ellipses; the tool bodies a Combine used up are left out by name
@@ -15,9 +15,9 @@ is unchanged; its counts moved only for files at the check's time limit.
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 7224 exact, 72 within tolerance, 5135 import only, 3977 differ, 480 no reference, 768 no solid, 1 rebuild failed, 21 timeout, 38 error |
-| The plugin would give | | 7288 history, 5130 import only, 4007 exact body, 1229 history unchecked, 62 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5842 exact, 1341 incomplete, 5 differ, 1034 no reference, 39 timeout, 43 error |
+| Inventor parts (`.ipt`) | 17716 | 7281 exact, 73 within tolerance, 5135 import only, 3919 differ, 480 no reference, 768 no solid, 1 rebuild failed, 21 timeout, 38 error |
+| The plugin would give | | 7344 history, 5130 import only, 3951 exact body, 1230 history unchecked, 61 not known |
+| Inventor assemblies (`.iam`) | 8304 | 5842 exact, 1342 incomplete, 5 differ, 1034 no reference, 38 timeout, 43 error |
 
 | Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 34 incomplete, 86 no reference, 97 no solid, 4 timeout, 1 error |
 | Fusion files opened as designs | 691 | 526 exact, 130 incomplete, 0 differ, 9 no reference, 7 no solid, 18 timeout, 1 error |
@@ -84,10 +84,16 @@ dimension solved to the other side or a point left free (3: `holder 2020`, `472-
 the plane (3: `lasermount`, `472-2121`, `Schneidführung`; cause not found); one behind an
 earlier loss. Then a countersink or an end at a plane with the centre off a face, and holes
 behind an earlier loss.
-Among the 72 parts that differ
-with only `sketch-face`, `projection` and losses that cannot change the solid, the other first
-departures are an extrude 12, a fillet 10, a chamfer 7, a mirror 3. Next: the hole centres
-the solver puts elsewhere, then those groups.
+Of the other first departures (`tools/depart.py` on the 210 parts of run 71 that named one,
+`docs/inventor/MAPPING.md` "Where a rebuild departs"), the largest cause of each kind that is
+ours is settled: a profile hole that is also an outline, every piece of a chamfer's edge, a
+fillet whose round the file ends before a smooth run. Open, by parts: extrudes with the
+stand-in for "to next face" or `feature-bodies` 26, VE-150/151 Cladding compared at the wrong
+step 10, Processor Heat Sink Mounting 5; chamfers on an edge between two curved faces 9 and
+corner faces 5 (SolidCraft's), 11 not examined; fillets as wide as the face beside the edge
+13 (SolidCraft's), the second set's tangent chain 5 (`M178-4001-XX` against `Engine Piston`),
+a round with its centre on the edge 2, 5 not sorted. Next: the step "projected edges and
+sketches on faces".
 
 ## What blocks the most
 
@@ -114,7 +120,7 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
   13, edge shared by more than two faces 12, body not closed 12, `cyl_spl_sur` 10;
   occurrences not read 22. The body reasons are Inventor's too: one fix in the shared reader
   moves both.
-- **Time and memory** (run 71): 39 assemblies and 21 parts get no result in 300 s, twice (run 66
+- **Time and memory** (run 72): 38 assemblies and 21 parts get no result in 300 s, twice (run 66
   on 0.52.0: 7 and 12); 18 Fusion files opened as designs and 36 through the plugin (run 8; a Fusion run
   with the plugin stage on 8 jobs reached the cap and doubled the timeouts: 4 jobs). On 0.54.1 one large assembly takes about 3 GB in SolidCraft:
   six jobs reached the run's cap twice, so the assemblies were measured with `--jobs 4`. The 5

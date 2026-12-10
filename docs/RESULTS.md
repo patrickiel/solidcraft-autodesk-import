@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 71, 10 December 2026
+## Latest: run 72, 10 December 2026
 
-Unchanged importer for Inventor; measured again for the release.
+Holes drilled one way from their plane and their start read past what lies behind; a profile hole that is also an outline; every piece of a chamfer's edge; a fillet without the tangent chain where the file ends the round.
 
 ### Parts (.ipt)
 
@@ -14,17 +14,17 @@ Unchanged importer for Inventor; measured again for the release.
 
 | Result | Parts | Share |
 |---|---:|---:|
-| **Correct** | **13199** | **74.5 %** |
-| &emsp;Exact | 7224 | 40.8 % |
-| &emsp;Within tolerance | 72 | 0.4 % |
+| **Correct** | **13257** | **74.8 %** |
+| &emsp;Exact | 7281 | 41.1 % |
+| &emsp;Within tolerance | 73 | 0.4 % |
 | &emsp;Import only | 5135 | 29.0 % |
 | &emsp;No solid in the file | 768 | 4.3 % |
-| **Differs (exact solid, no history)** | **3977** | **22.4 %** |
+| **Differs (exact solid, no history)** | **3919** | **22.1 %** |
 | **Unchecked or failed** | **540** | **3.0 %** |
 | &emsp;No reference | 480 | 2.7 % |
 | &emsp;Other | 60 | 0.3 % |
 
-Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4507 exact (37.6 %).
+Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4556 exact (38.0 %).
 
 ### Assemblies (.iam)
 
@@ -33,16 +33,16 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 | Result | Assemblies | Share |
 |---|---:|---:|
 | **Exact** | **5842** | **70.4 %** |
-| **Incomplete (occurrences left out)** | **1341** | **16.1 %** |
+| **Incomplete (occurrences left out)** | **1342** | **16.2 %** |
 | **Differs** | **5** | **0.1 %** |
-| **Unchecked or failed** | **1116** | **13.4 %** |
+| **Unchecked or failed** | **1115** | **13.4 %** |
 | &emsp;No reference | 1034 | 12.5 % |
-| &emsp;Timeout | 39 | 0.5 % |
+| &emsp;Timeout | 38 | 0.5 % |
 | &emsp;Error | 43 | 0.5 % |
 
 Occurrences: 253266 read, 225586 placed, 146 suppressed (not placed, as Inventor shows them), 27112 left out; the most by reason: `part-no-solid` 14473, `part-not-found` 9598, `occurrence-no-document` 2346, `occurrence-over-placements` 471, `part-solid-refused` 167, `document-inside` 25, `occurrence-no-placement` 17, `weld-beads-not-placed` 15.
 
-Placed bodies: 348205; 275535 measured, 71446 placement only, 1251 not compared.
+Placed bodies: 436767; 281197 measured, 154346 placement only, 1251 not compared.
 
 Constraints: 230586 read, 64467 written, 11087 refused by SolidCraft, 155032 not imported.
 
@@ -54,6 +54,7 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 72 | 2026-12-10 | 17716 | **74.8 %** | 41.1 % | 29.0 % | 22.1 % | 2.7 % | 4.3 % | 0.3 % | 41.5 % |
 | 71 | 2026-12-10 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
 | 70 | 2026-12-06 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.4 % | 41.1 % |
 | 69 | 2026-12-05 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
@@ -134,6 +135,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 72 | 2026-12-10 | 8304 | **70.4 %** | 16.2 % | 0.1 % | 12.5 % | 0.5 % | 0.5 % | 225586 of 253266 | 281197 of 436767 | 64467 of 230586 | – |
 | 71 | 2026-12-10 | 8304 | **70.4 %** | 16.1 % | 0.1 % | 12.5 % | 0.5 % | 0.5 % | 225586 of 253266 | 275535 of 348205 | 64467 of 230586 | – |
 | 70 | 2026-12-06 | 8304 | **70.3 %** | 16.0 % | 0.1 % | 12.5 % | 0.7 % | 0.5 % | 222542 of 249560 | 269673 of 336784 | 63338 of 228470 | – |
 | 69 | 2026-12-05 | 8304 | **70.4 %** | 15.9 % | 0.1 % | 12.5 % | 0.7 % | 0.5 % | 223515 of 251103 | 268244 of 333114 | 64230 of 228152 | – |
@@ -167,6 +169,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 72** (`5b7bba5`): Holes drilled one way from their plane and their start read past what lies behind; a profile hole that is also an outline; every piece of a chamfer's edge; a fillet without the tangent chain where the file ends the round
 - **Run 71** (`7e3217b`): Unchanged importer for Inventor; measured again for the release
 - **Run 70** (`65862b2`): Parts' work planes, axes and points; hidden occurrences of an assembly
 - **Run 69** (`460cacb`): The plugin sets itself no limit; a process ended by a signal is no result
