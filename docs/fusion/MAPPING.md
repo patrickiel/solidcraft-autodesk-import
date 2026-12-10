@@ -198,7 +198,8 @@ importer, and other values add an approval step or fail `plugin check`.
    they are unchecked (`solids-unchecked`).
 5. **The history** ("History"): each component whose history was read is staged alone,
    its features in place of the import features, and compared with its bodies of step 3;
-   then the whole design with the histories that passed is staged once.
+   then the design as it is handed over, the histories that passed with the solids of the
+   other components, is staged once.
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -316,7 +317,14 @@ body of the design SolidCraft then holds is measured where it stands. The bodies
 compared with those the command line places (the second stage's expectations), each used
 once, by what a body is and where it stands (`check_assembly.judge`: volume, area, centre of
 mass, the box as "bbox only"), never by name: the plugin's design names its bodies as the
-command line's only while it places the same ones.
+command line's only while it places the same ones. The bodies of a component that holds its
+checked history in the plugin's report (`details.history.components`, tied to the command
+line's bodies by the component's id in the document: `component_id` of the report's
+`parts`) are built by SolidCraft from the features: they are held to the limits that kept
+the history ("History", step 5: `check_assembly.history_limits`, as a part's history in an
+Inventor assembly), counted in `bodies.by_history`; every other body is the stored solid
+itself (1e-6). The second stage opens the exact solids only, so this stage is the one that
+sees a built body in the design.
 
 PLUGIN EXACT: every body the command line places, nothing else, and the report names nothing
 left out. PLUGIN INCOMPLETE: every body in the design is one the command line places; bodies
@@ -543,7 +551,9 @@ component stays its solids):
   drills is not read: every body under it, and the check decides.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
-  they are placed.
+  they are placed. The histories are written in front of the import features of the other
+  components: SolidCraft finds the edge a point names among the bodies of every component,
+  each in its own space, so a solid imported before a fillet can take its pick.
 - A parameter name that a component written before already has gets `_2`, `_3`, ...
   (SolidCraft's parameters are the design's; loss `parameter-renamed`).
 
@@ -562,12 +572,15 @@ bodies the first that fails is its reason in the report):
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)
    (`history-differs`, with what differs).
 
-Then, when the design has more than that one component at the origin, the whole design
-with the histories that passed is opened once: every feature builds, and each built body
-stands at each placement of its component (volume and area 1e-5 relative, the centre of
-mass moved by the placement within 0.001 mm). When it does not, every component keeps its
-solids (`history-rebuild`, or `history-differs` with what `placed bodies`); without an
-answer `history-not-checked`.
+Then the design as it is handed over, the histories that passed with the exact solids of
+the other components, is opened once: every feature of the histories builds (what SolidCraft says of an import
+feature is not theirs), each built body stands at each
+placement of its component, and each solid of the other components is there as SolidCraft
+measured it alone, at each placement of its component (volume and area 1e-5 relative, the
+centre of mass moved by the placement within 0.001 mm), with no body more (unless a solid
+was not measured alone). When it does not, every component keeps its solids
+(`history-rebuild`, or `history-differs` with what `placed bodies` or `bodies of other
+components`); without an answer `history-not-checked`.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;

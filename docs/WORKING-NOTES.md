@@ -215,6 +215,17 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A fillet or chamfer edge point where edges of two bodies lie: the command refuses ("... lies
   on edges of 2 bodies, Body1 and Body2: name the one to chamfer with `body`"), a document
   feature takes the first body without a remark (`6807-outer.ipt` `Chamfer2`).
+- A fillet's edge point is looked up among the bodies of every component, each in its own
+  space, not in the feature's component: in a design of several components a solid imported
+  before takes the pick of another component's fillet when its edge is nearer
+  (`RCM_f360_archive.f3z`: `Fillet1` of `Motor Mounts v1` rounded `2 pole terminal block v7
+  (1)`, 169.87 → 160.18 mm³, and left its own body at 17619.60 for 17608.01 mm³; no error).
+  The histories are written in front of the import features, and the design as handed
+  over is the one checked (MAPPING.md "History").
+- A fillet SolidCraft rebuilds can have the stored volume to 1e-9 and another area: 3.0e-6
+  relative on `wheel_aligment_arm_left_20mm_offset.f3d` (48 faces stored, 50 built), 2.5e-6
+  on `Shorty SuperPinda Mount v1` of `RCM_f360_archive.f3z`. A check of a design that holds
+  histories compares such a body by `check_assembly.history_limits`, not as the stored solid.
 - **Chamfers at a corner.** Where three chamfered edges meet SolidCraft lets the three planes
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
   (`kloc.ipt`: -40.25 against -40.333 mm³). No option of `solid.chamfer` changes it. Repro:

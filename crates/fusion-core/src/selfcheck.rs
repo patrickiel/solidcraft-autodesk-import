@@ -541,21 +541,24 @@ fn alone_document(name: &str, h: &History) -> Value {
 
 /// The design `solids` (the document of exact solids) with each history of `kept` (the
 /// component's id and its history) in place of that component's import features, and their
-/// parameters. `imports`: whether the import features of the other components stay (they do
-/// in the design; SolidCraft is asked without them).
-fn history_document(solids: &Value, kept: &[(u64, &History)], imports: bool) -> Option<Value> {
+/// parameters. The histories stand in front of the import features of the other components:
+/// SolidCraft finds the edge a fillet or chamfer names by a point among the bodies of every
+/// component, each in its own space, so a solid imported before would take the pick
+/// (`RCM_f360_archive.f3z`: a fillet of `Motor Mounts` rounded a terminal block instead).
+fn history_document(solids: &Value, kept: &[(u64, &History)]) -> Option<Value> {
     let features = solids["features"].as_array()?;
     let mut next = highest(solids) + 1;
     let mut out = serde_json::Map::new();
     for (key, value) in solids.as_object()? {
         match key.as_str() {
             "features" => {
-                let stays = |f: &&Value| f["type"] != "import" || (imports && !kept.iter().any(|(c, _)| f["component"].as_u64() == Some(*c)));
-                let mut all: Vec<Value> = features.iter().filter(stays).cloned().collect();
+                let stays = |f: &&Value| f["type"] != "import" || !kept.iter().any(|(c, _)| f["component"].as_u64() == Some(*c));
+                let mut all: Vec<Value> = Vec::new();
                 for (component, h) in kept {
                     all.extend(h.written(next, *component));
                     next += h.features.len() as u64;
                 }
+                all.extend(features.iter().filter(stays).cloned());
                 out.insert(key.clone(), Value::Array(all));
             }
             "params" => {
@@ -572,8 +575,11 @@ fn history_document(solids: &Value, kept: &[(u64, &History)], imports: bool) -> 
 
 /// What SolidCraft said of a history it opened, when it does not stand as built: a feature
 /// with an error or a warning, a parameter kept as typed without the file's value.
-fn not_built(reply: &Value, values: &[(String, f64)]) -> Option<(&'static str, String)> {
-    let failed = reply["timeline"].as_array().into_iter().flatten().find_map(|f| {
+/// `features`: how many features, the first of the timeline, are the history's (the import
+/// features behind them say of a solid what they say in the design of exact solids, and
+/// their bodies are compared).
+fn not_built(reply: &Value, values: &[(String, f64)], features: usize) -> Option<(&'static str, String)> {
+    let failed = reply["timeline"].as_array().into_iter().flatten().take(features).find_map(|f| {
         let said = [&f["error"], &f["warning"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()))?;
         Some((f["name"].as_str().unwrap_or_default().to_string(), said.to_string()))
     });
@@ -588,23 +594,30 @@ fn not_built(reply: &Value, values: &[(String, f64)]) -> Option<(&'static str, S
     })
 }
 
-/// Whether the bodies `got` of the opened design are the bodies `built` of each component's
-/// history, each where a placement of its component has it: one body of its own for each,
-/// with the volume, the area and the centre of mass moved by the placement.
-fn placed(built: &[(&[Value], &[([[f64; 3]; 3], [f64; 3])])], got: &[Value]) -> bool {
+/// The bodies of one component and where the design has it.
+type Placed<'a> = (&'a [Value], &'a [([[f64; 3]; 3], [f64; 3])]);
+
+/// Whether the bodies `got` of the opened design are the bodies of its components, each where
+/// a placement of its component has it and nothing else: `built` those SolidCraft built of
+/// each history alone, `stored` the solids of the other components as SolidCraft measured
+/// each alone (a report's `alone` bodies). One body of its own for each, with the volume,
+/// the area and the centre of mass moved by the placement. `more`: the design holds bodies
+/// that were not measured alone, so bodies may be left.
+fn placed(built: &[Placed], stored: &[Placed], more: bool, got: &[Value]) -> bool {
     let mut free: Vec<&Value> = got.iter().collect();
-    for (bodies, placements) in built {
+    let all = built.iter().map(|b| (b, ["volume_mm3", "area_mm2", "center_of_mass"])).chain(stored.iter().map(|s| (s, ["volume", "area", "center"])));
+    for ((bodies, placements), [volume, area, center]) in all {
         for (r, t) in placements.iter() {
             for b in bodies.iter() {
-                let c: Vec<f64> = b["center_of_mass"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+                let c: Vec<f64> = b[center].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
                 if c.len() != 3 {
                     return false;
                 }
                 let moved: Vec<f64> = (0..3).map(|i| (0..3).map(|x| r[i][x] * c[x]).sum::<f64>() + t[i]).collect();
                 let same = |g: &&Value| {
-                    let relative = |key: &str| matches!((b[key].as_f64(), g[key].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0));
+                    let relative = |want: &str, got: &str| matches!((b[want].as_f64(), g[got].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0));
                     let at: Vec<f64> = g["center_of_mass"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-                    relative("volume_mm3") && relative("area_mm2") && at.len() == 3 && at.iter().zip(&moved).all(|(a, b)| (a - b).abs() <= ABS)
+                    relative(volume, "volume_mm3") && relative(area, "area_mm2") && at.len() == 3 && at.iter().zip(&moved).all(|(a, b)| (a - b).abs() <= ABS)
                 };
                 match free.iter().position(same) {
                     Some(k) => {
@@ -615,7 +628,7 @@ fn placed(built: &[(&[Value], &[([[f64; 3]; 3], [f64; 3])])], got: &[Value]) -> 
             }
         }
     }
-    free.is_empty()
+    more || free.is_empty()
 }
 
 /// A component of [`history`] with what was decided for it.
@@ -626,6 +639,8 @@ struct Decided {
     history: Option<History>,
     /// What SolidCraft built of the history alone; `None`: it was not asked or did not answer.
     built: Option<Vec<Value>>,
+    /// Its solids in the design as SolidCraft measured each alone; `None`: not every one.
+    stored: Option<Vec<Value>>,
     placements: Vec<([[f64; 3]; 3], [f64; 3])>,
 }
 
@@ -652,6 +667,7 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         about: json!({ "name": name, "component": component, "outcome": "solids", "checked": false }),
         history: None,
         built: None,
+        stored: stored.clone(),
         placements,
     };
     let h = match history {
@@ -702,7 +718,7 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
             return out;
         }
     };
-    if let Some((code, why)) = not_built(&reply, &values) {
+    if let Some((code, why)) = not_built(&reply, &values, usize::MAX) {
         out.refuse(true, code, "", why, keep);
         return out;
     }
@@ -722,8 +738,10 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
 /// Decides, component by component, whether the design holds feature histories: a
 /// component with solid bodies holds its history when [`decide`] says so (`histories`: the
 /// components of the design `solids`, its document of exact solids), the others keep their
-/// exact solids. The design with the histories is then opened once more: each built body
-/// must stand where the file places its component, or every component keeps its solids.
+/// exact solids. The design with the histories, as it is handed over, is then opened once
+/// more: each built body must stand where the file places its component and each solid of
+/// the other components must be as it was measured alone, or every component keeps its
+/// solids.
 /// `keep` (the option `content` = `history`): a history that was read is given although it
 /// differs or is not checked.
 pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Option<&mut dyn Host>, keep: bool) -> Historied {
@@ -767,34 +785,36 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
             }
         }
     }
-    let write = |all: &[Decided], imports: bool| {
+    let write = |all: &[Decided]| {
         let kept: Vec<(u64, &History)> = all.iter().filter_map(|d| Some((d.component, d.history.as_ref()?))).collect();
         match kept.is_empty() {
             true => None,
-            false => history_document(solids, &kept, imports),
+            false => history_document(solids, &kept),
         }
     };
-    // the design as it will be, without the solids of the other components: every built
-    // body where its component is placed
+    // the design as it will be, with the solids of the other components: every built body
+    // where its component is placed, and every solid as it was measured alone
     let mut whole: Option<(bool, &'static str, &str, String)> = None;
     let asked = all.iter().any(|d| d.history.is_some()) && all.iter().all(|d| d.history.is_none() || d.built.is_some());
     if let (true, Some(host)) = (asked, host.as_mut()) {
-        match write(&all, false) {
+        match write(&all) {
             None => whole = Some((false, "history-not-written", "", "the design's history could not be written".into())),
             Some(document) => match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
                 Err(why) => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
                 Ok(reply) => {
                     let values: Vec<(String, f64)> = all.iter().filter_map(|d| d.history.as_ref()).flat_map(|h| h.values.iter().cloned()).collect();
-                    let built: Vec<(&[Value], &[([[f64; 3]; 3], [f64; 3])])> = all
-                        .iter()
-                        .filter(|d| d.history.is_some())
-                        .filter_map(|d| Some((d.built.as_deref()?, d.placements.as_slice())))
-                        .collect();
+                    let built: Vec<Placed> = all.iter().filter(|d| d.history.is_some()).filter_map(|d| Some((d.built.as_deref()?, d.placements.as_slice()))).collect();
+                    let others = || all.iter().filter(|d| d.history.is_none());
+                    let stored: Vec<Placed> = others().filter_map(|d| Some((d.stored.as_deref()?, d.placements.as_slice()))).collect();
+                    let more = others().any(|d| d.stored.is_none());
                     let bodies: Vec<Value> = reply["bodies"].as_array().cloned().unwrap_or_default();
-                    if let Some((code, why)) = not_built(&reply, &values) {
+                    let features = all.iter().filter_map(|d| d.history.as_ref()).map(|h| h.features.len()).sum();
+                    if let Some((code, why)) = not_built(&reply, &values, features) {
                         whole = Some((true, code, "", why));
-                    } else if !placed(&built, &bodies) {
+                    } else if !placed(&built, &[], true, &bodies) {
                         whole = Some((true, "history-differs", "placed bodies", "the histories, placed in the design, do not give the bodies where the file has them".into()));
+                    } else if !placed(&built, &stored, more, &bodies) {
+                        whole = Some((true, "history-differs", "bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones".into()));
                     }
                 }
             },
@@ -812,7 +832,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
             }
         }
     }
-    let document = write(&all, true);
+    let document = write(&all);
     if document.is_none() {
         for d in all.iter_mut().filter(|d| d.history.is_some()) {
             d.refuse(false, "history-not-written", "", "the design's history could not be written".into(), false);
@@ -1505,13 +1525,19 @@ mod tests {
             design(&mut bytes).map_err(|e| e.to_string())?;
             let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
             self.asked += 1;
-            // SolidCraft is never given the solids again
-            let features = design["features"].as_array().unwrap();
-            assert!(features.iter().all(|f| f["type"] != "import"));
-            // a component alone is a design of its own, named as the component
+            // a component alone is a design of its own, named as the component, without a
+            // solid; the design is the one handed over, the histories in front of the solids
             let alone = design["name"] != "the design";
+            let kinds: Vec<bool> = design["features"].as_array().unwrap().iter().map(|f| f["type"] == "import").collect();
+            assert!(kinds.windows(2).all(|w| w[0] <= w[1]) && !(alone && kinds.contains(&true)));
             self.last = design;
-            let timeline = json!([{ "name": "Sketch1", "error": null }, { "name": "Extrude1", "error": self.error }]);
+            let mut timeline = vec![json!({ "name": "Sketch1", "error": null }), json!({ "name": "Extrude1", "error": self.error })];
+            if !alone {
+                // every history, then the solids: what SolidCraft says of a solid is not the history's
+                let histories = kinds.iter().filter(|import| !**import).count() / 2;
+                timeline = timeline.iter().cycle().take(2 * histories).cloned().collect();
+                timeline.extend(kinds.iter().filter(|import| **import).map(|_| json!({ "name": "a", "error": null, "warning": "seam edges added" })));
+            }
             let bodies = match (alone, &self.whole) {
                 (false, Some(whole)) => whole.clone(),
                 _ => self.bodies.clone(),
@@ -1647,7 +1673,8 @@ mod tests {
                 import::Candidate { bodies: 0, stored: Some(vec![]), ..candidate(13, "empty", Err(Refusal { code: "no-features", what: String::new(), message: "m".into() })) },
             ]
         };
-        let whole = json!([built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [-1.0, 1.0, 6.0])]);
+        // (the solid of `top` and the body of `b` are both at the origin)
+        let whole = json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [-1.0, 1.0, 6.0])]);
         let value = json!([{ "name": "d2", "value": 2.0 }, { "name": "d2_2", "value": 2.0 }]);
         let mut host = Builds { bodies: json!([built(8.0, [1.0; 3])]), parameters: value, error: None, whole: Some(whole), asked: 0, last: Value::Null };
         let got = history(all(), &solids, Some(&mut host), false);
@@ -1657,8 +1684,9 @@ mod tests {
         assert_eq!(got.report["timelines_without_solid"], json!(["sketches"]));
         let outcomes: Vec<&Value> = got.report["components"].as_array().unwrap().iter().map(|c| &c["outcome"]).collect();
         assert_eq!(outcomes, ["solids", "history", "history"]);
-        // each history alone, then the design once
+        // each history alone, then the design as it is handed over
         assert_eq!(host.asked, 3);
+        assert_eq!(host.last, *got.document.as_ref().unwrap());
         // the second component's parameter has a name of its own, in its extrude too
         let codes: Vec<&Value> = got.report["loss"].as_array().unwrap().iter().map(|l| &l["code"]).collect();
         assert_eq!(codes, ["sketch-fixed", "parameter-renamed"]);
@@ -1667,8 +1695,8 @@ mod tests {
         assert_eq!(document["params"], json!([{ "name": "d2", "expr": "2 mm", "unit": "mm" }, { "name": "d2_2", "expr": "2 mm", "unit": "mm" }]));
         let features = document["features"].as_array().unwrap();
         let said: Vec<(&str, u64, u64)> = features.iter().map(|f| (f["type"].as_str().unwrap(), f["id"].as_u64().unwrap(), f["component"].as_u64().unwrap())).collect();
-        assert_eq!(said, [("import", 1, 4), ("sketch", 12, 5), ("extrude", 13, 5), ("sketch", 14, 6), ("extrude", 15, 6)]);
-        assert_eq!((&features[2]["extent"]["distance"], &features[4]["extent"]["distance"], &features[4]["sketch"]), (&json!("d2"), &json!("d2_2"), &json!(14)));
+        assert_eq!(said, [("sketch", 12, 5), ("extrude", 13, 5), ("sketch", 14, 6), ("extrude", 15, 6), ("import", 1, 4)]);
+        assert_eq!((&features[1]["extent"]["distance"], &features[3]["extent"]["distance"], &features[3]["sketch"]), (&json!("d2"), &json!("d2_2"), &json!(14)));
         // the user is told which components hold what
         let checked = Checked { outcome: Outcome::Checked, staged: 0, bytes_staged: 0, confirmed: 3, not_confirmed: 0 };
         let told = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
@@ -1679,11 +1707,34 @@ mod tests {
         assert!(told["summary"].as_str().unwrap().starts_with("Fusion design with the feature history of 2 of 3 components"));
         assert_eq!(told["details"]["design"], "history of some components, exact solids of the others");
         // a body that is not where its component is placed: every component keeps its solids
-        host.whole = Some(json!([built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [1.0, 1.0, 6.0])]));
+        host.whole = Some(json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [1.0, 1.0, 6.0])]));
         let got = history(all(), &solids, Some(&mut host), false);
         assert_eq!((&got.report["outcome"], &got.report["components_history"]), (&json!("solids"), &json!(0)));
         assert_eq!(got.report["components"][1]["what"], "placed bodies");
         assert!(got.document.is_none());
+        // a feature of a history changed the solid of another component (a fillet's point
+        // found its edge there), or made a body more: every component keeps its solids
+        for whole in [
+            json!([built(7.5, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [-1.0, 1.0, 6.0])]),
+            json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [-1.0, 1.0, 6.0]), built(0.5, [1.0; 3])]),
+        ] {
+            host.whole = Some(whole);
+            let got = history(all(), &solids, Some(&mut host), false);
+            assert_eq!((&got.report["outcome"], &got.report["components_history"]), (&json!("solids"), &json!(0)));
+            assert_eq!((&got.report["components"][1]["reason"], &got.report["components"][1]["what"]), (&json!("history-differs"), &json!("bodies of other components")));
+            assert_eq!(got.report["components"][0]["reason"], "feature-kind");
+            assert!(got.document.is_none());
+            // the option keeps the histories, named
+            let got = history(all(), &solids, Some(&mut host), true);
+            assert_eq!((&got.report["outcome"], &got.report["components"][2]["what"]), (&json!("partly"), &json!("bodies of other components")));
+        }
+        // a solid that was not measured alone cannot be told from a body more
+        let unmeasured = || {
+            let mut all = all();
+            all[0].stored = None;
+            all
+        };
+        assert_eq!(history(unmeasured(), &solids, Some(&mut host), false).report["outcome"], "partly");
     }
 
     #[test]
@@ -1697,7 +1748,7 @@ mod tests {
         let checked = Checked { outcome: Outcome::Checked, staged: 0, bytes_staged: 0, confirmed: 2, not_confirmed: 0 };
         let codes = |told: &Value| -> Vec<String> { told["items"].as_array().unwrap().iter().map(|i| format!("{} {}", i["severity"].as_str().unwrap(), i["code"].as_str().unwrap())).collect() };
         // beside a history: the design is its history, the base component is named apart
-        let whole = json!([built(8.0, [1.0; 3])]);
+        let whole = json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3])]);
         let mut host = Builds { bodies: json!([built(8.0, [1.0; 3])]), parameters: json!([{ "name": "d2", "value": 2.0 }]), error: None, whole: Some(whole), asked: 0, last: Value::Null };
         let got = history(vec![candidate(4, "top", Err(base.clone())), candidate(5, "b", Ok(a_history()))], &solids, Some(&mut host), false);
         assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("history"), &json!(true), &Value::Null));
@@ -1705,7 +1756,7 @@ mod tests {
         assert_eq!((&got.report["components"][0]["outcome"], &got.report["components"][0]["reason"]), (&json!("base"), &json!("base-features-only")));
         let features = got.document.unwrap()["features"].as_array().unwrap().clone();
         let said: Vec<(&str, u64)> = features.iter().map(|f| (f["type"].as_str().unwrap(), f["component"].as_u64().unwrap())).collect();
-        assert_eq!(said, [("import", 4), ("sketch", 5), ("extrude", 5)]);
+        assert_eq!(said, [("sketch", 5), ("extrude", 5), ("import", 4)]);
         let said = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
         assert_eq!(codes(&said), ["info history-checked", "degraded sketch-fixed", "info base-features"]);
         assert!(said["summary"].as_str().unwrap().starts_with("Fusion design with the feature history of 1 of 2 components"), "{}", said["summary"]);
