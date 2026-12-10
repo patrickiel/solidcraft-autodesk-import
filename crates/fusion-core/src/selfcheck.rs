@@ -945,6 +945,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "parameter-unit" => ("Parameter of a unit that is not carried over", "parameter", "dropped"),
         "parameters-unread" => ("Parameter not read", "parameter", "dropped"),
         "sketch-curves-without-length" => ("Sketch curve without a length", "curve", "dropped"),
+        "sketch-helper-lines" => ("Handles of splines and axes of ellipses left out", "line", "dropped"),
+        "sketch-ellipse-pieces" => ("Piece of an ellipse drawn as a spline", "curve", "degraded"),
         _ => ("Not carried over", "case", "dropped"),
     }
 }

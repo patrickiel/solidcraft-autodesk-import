@@ -56,6 +56,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     with the ellipse's and the projections' points). A point by coordinates on an existing point
     gets a coincident constraint by itself. Exact for degrees 2 to 5, inner repeated knots and
     conics.
+  - In a design document the same curves are `{"type":"ellipse","c","m","r"}` (points `c`
+    centre and `m` end of the major axis, `r` the minor radius) and `{"type":"spline",
+    "control":true,"degree","nurbs":{"knots","weights"?},"pts"}`; with all points `fixed`
+    both extrude exactly (ellipse 6 × 3.5 × 5 mm: π·a·b·h; half of it as a rational
+    degree 2 spline closed by a line: half that; six splines as Fusion stores them, degrees
+    2, 3 and 5, closed or closed by a line: the integrated area × height to 9 digits).
   - A closed spline (first control point = last) bounds a region; `profiles: [{point}]` picks
     regions bounded by splines and ellipses as it does others.
   - **Fillets beside a face cut by a spline are slow** (`Bottom - Anvil.ipt`: one parabola in a

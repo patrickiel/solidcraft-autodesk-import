@@ -252,3 +252,25 @@ of a body record and how bodies of another component are named (`docs/fusion/FOR
    overlaps it; Combine, Cut, target the component's box, tool the root's:
    `combine-across.f3d`.
 6. Give the bodies Fusion lists in each and their volumes.
+
+
+### 16. Sketch splines and ellipses in a profile
+
+Settles a profile bounded by a spline, an ellipse or an elliptic arc (no corpus file
+builds one), the numbering of the pieces of a cut ellipse, and the line subclasses
+`16DEFC4D`, `F279874A`, `EA3B930A` (`docs/fusion/FORMAT.md` "Entities").
+
+1. A sketch on XY with one ellipse, centre (0, 0), major radius 12 mm along a line 30° to
+   X, minor radius 7 mm; extruded 5 mm as a new body: `ellipse.f3d`.
+2. The same ellipse and a line through its centre along the major axis, cutting it in two;
+   one half extruded 5 mm: `ellipse-half.f3d`. Again with a second line along the minor
+   axis and one quarter extruded: `ellipse-quarter.f3d`.
+3. A sketch with a fit point spline through (0, 0), (10, 8), (20, 3), (30, 10) and lines
+   from (30, 10) to (30, -5), to (0, -5) and to (0, 0); extruded 5 mm: `spline-fit.f3d`.
+   The same with a control point spline over the four points: `spline-control.f3d`.
+4. A closed fit point spline through (0, 0), (20, 5), (25, 20), (5, 22), extruded 5 mm:
+   `spline-closed.f3d`.
+5. A sketch with a centre line, a line made construction, a projected edge of a box and a
+   line of a rectangle, the rectangle extruded 5 mm: `line-kinds.f3d`; say which line is
+   which.
+6. Give the volume Fusion shows for each.

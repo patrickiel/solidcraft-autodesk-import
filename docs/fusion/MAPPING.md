@@ -389,9 +389,16 @@ component stays its solids):
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
   hole or a Combine, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
-- Every sketch is found by its feature and holds only lines, circles and arcs that lie in
-  its plane (`sketch-not-found`, `sketch-curve` with the curve's kind, `sketch-3d`). A curve
-  without a length is left out (loss `sketch-curves-without-length`).
+- Every sketch is found by its feature and holds only lines, circles, arcs, splines,
+  ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
+  `sketch-curve` with what stops it: `line` for a line of a subclass not read (`16DEFC4D`,
+  `F279874A`, `EA3B930A`), `curve` for another class or a curve without its sketch, `curve
+  not read` for a spline or ellipse whose record does not read, `spline SolidCraft's sketch
+  does not take` with the reason: degree above 9, weights with a degree other than 2, knots
+  that do not fit or are not clamped). A curve without a length is left out (loss
+  `sketch-curves-without-length`). The handles of splines and the axis lines of ellipses
+  (`AE42BAB6`, `58751243`) are left out (loss `sketch-helper-lines`); a `CC039B2C` object
+  without a curve id is no sketch entity.
 - Every extrude has the header that is read (`extrude-header`), operation new body, join
   or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
   `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
@@ -461,6 +468,14 @@ component stays its solids):
 - **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
+  A spline is written as stored: `spline` with `control`, its degree, knots and control
+  points. A whole ellipse is an `ellipse` (centre, the end of its longer half-axis, the
+  shorter radius). An elliptic arc is the same curve as a rational spline of degree 2,
+  because SolidCraft's sketch has no ellipse with ends (loss `sketch-ellipse-pieces`,
+  degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
+  ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
+  No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
+  history yet; the check decides each one as for every history.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions`; a point inside the outer loop and outside every hole), the

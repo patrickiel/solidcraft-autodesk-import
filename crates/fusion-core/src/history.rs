@@ -9,8 +9,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
+use std::rc::Rc;
 
 use autodesk_core::brep::{Surface, TaggedFace};
+use autodesk_core::curve::{Flat, Nurbs};
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
@@ -25,6 +27,9 @@ const SKETCH: &str = "44A64366";
 const PLACEMENT: &str = "7B6C3C2D";
 const LINE: &str = "DCA267ED";
 const CIRCLE: &str = "F0130424";
+const SPLINE: &str = "D82E012F";
+const ELLIPSE: &str = "FF23079A";
+const SPLINE_CURVE: &str = "F81C561A";
 const EXTRUDE: &str = "DD405BC2";
 const PROFILE: &str = "2CA5A1CD";
 const SELECTION: &str = "4BD53E5A";
@@ -64,18 +69,17 @@ const RECIPE: &str = "7ACC2A03";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
 const CIRCULAR_EDGE: &str = "B0B3FA59";
 /// Sketch curves that are not read: (class, what it is).
-const CURVES_NOT_READ: [(&str, &str); 10] = [
-    ("D82E012F", "spline"),
-    ("FF23079A", "ellipse"),
+const CURVES_NOT_READ: [(&str, &str); 6] = [
     ("111A78C2", "curve of class 111A78C2"),
     ("EE518F9E", "curve of class EE518F9E"),
     ("CC039B2C", "curve of class CC039B2C"),
     ("16DEFC4D", "line of subclass 16DEFC4D"),
     ("F279874A", "line of subclass F279874A"),
-    ("AE42BAB6", "line of subclass AE42BAB6"),
     ("EA3B930A", "line of subclass EA3B930A"),
-    ("58751243", "line of subclass 58751243"),
 ];
+/// The lines Fusion draws with a curve to shape it, which are no geometry of the sketch
+/// (FORMAT.md "Splines", "Ellipses"): the handle of a spline, an axis of an ellipse.
+const HELPER_LINES: [&str; 2] = ["AE42BAB6", "58751243"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
 const KINDS: [(&str, &str); 44] = [
     ("54F9ACE8", "component made or placed"),
@@ -638,6 +642,10 @@ struct Curve {
     primary: Option<u64>,
     secondary: Option<u64>,
     piece: Piece,
+    /// A whole ellipse: its centre, the end of its longer half-axis, its shorter one.
+    ellipse: Option<(V2, V2, f64)>,
+    /// A piece of an ellipse, written as a spline.
+    elliptic: bool,
 }
 
 fn attribute(d: &[u8], name: &[u8]) -> Option<u64> {
@@ -654,12 +662,114 @@ fn fields(d: &[u8]) -> Option<usize> {
 /// How far a length may be from zero and count as zero, in cm.
 const FLAT: f64 = 1e-9;
 
-/// A line or a circle of a sketch: `Ok(None)` when it has no length.
+/// The spline a sketch's spline entity holds (FORMAT.md "Splines"), in cm, and whether it
+/// lies in the sketch's plane.
+fn spline(design: &Design, id: u64, c: &mut Cursor) -> Option<(Nurbs, bool)> {
+    // a number, then the head of the entity's second part: an object head with its own id
+    c.take(8)?;
+    let head = c.take(19)?;
+    if head[..4] != [3, 0, 0, 0] || head[7..15] != id.to_le_bytes() || head[15..] != [0; 4] {
+        return None;
+    }
+    design.reference(c)?;
+    if c.u32()? != 0 {
+        return None;
+    }
+    c.f64()?;
+    // one byte, or four more in front of it: the one after which the curve's object comes
+    let at = c.p;
+    let mut found = None;
+    for lead in [4, 0] {
+        let mut t = Cursor { d: c.d, p: at };
+        let fits = t.take(lead + 1).is_some()
+            && design.reference(&mut t).and_then(Ref::id).is_some_and(|o| design.group(o) == SPLINE_CURVE)
+            && (0..2).all(|_| design.reference(&mut t).is_some())
+            && t.take(2).is_some()
+            && t.u32().is_some()
+            && t.f64() == Some(1e-9);
+        if fits {
+            found = Some(t.p - 14);
+            break;
+        }
+    }
+    c.p = found?;
+    c.take(2)?;
+    let degree = c.u32()? as usize;
+    c.f64()?;
+    // each list: its count, the room it was given, the size of a number
+    let list = |c: &mut Cursor, width: usize| -> Option<Vec<f64>> {
+        let (n, room, size) = (c.u32()? as usize, c.u32()? as usize, c.u32()?);
+        if room < n || size != 8 || n.checked_mul(8 * width)? > c.d.len() - c.p {
+            return None;
+        }
+        (0..n * width).map(|_| c.f64()).collect()
+    };
+    let (knots, weights, points) = (list(c, 1)?, list(c, 1)?, list(c, 3)?);
+    let flat = points.chunks_exact(3).all(|p| p[2].abs() <= FLAT);
+    Some((
+        Nurbs {
+            degree,
+            knots,
+            weights: if weights.iter().all(|&w| w == 1.0) { Vec::new() } else { weights },
+            points: points.chunks_exact(3).map(|p| [p[0], p[1]]).collect(),
+        },
+        flat,
+    ))
+}
+
+/// A curve of a sketch: `Ok(None)` when it has no length.
 fn curve(design: &Design, id: u64) -> Result<Option<Curve>, String> {
     let d = design.bytes(id);
     let unread = || format!("object {id} is not read");
     let mut c = Cursor { d, p: fields(d).ok_or_else(unread)? };
-    let piece = if design.group(id) == LINE {
+    let mut ellipse = None;
+    let piece = if design.group(id) == SPLINE {
+        let (curve, flat) = spline(design, id, &mut c).ok_or_else(|| format!("the spline {id} is not read"))?;
+        if !flat {
+            return Err(format!("the spline {id} leaves the sketch's plane"));
+        }
+        if let Some(why) = curve.refused() {
+            return Err(format!("a sketch holds {why} (object {id})"));
+        }
+        Piece::whole(&Rc::new(Flat::new(curve.moved(|p| [p[0] * MM, p[1] * MM]))))
+    } else if design.group(id) == ELLIPSE {
+        // centre, the direction of the first half-axis, of the second, the two half-axes,
+        // the angles it runs between
+        let v: [f64; 13] = f64s(&mut c).ok_or_else(unread)?;
+        design.reference(&mut c).ok_or_else(unread)?;
+        if v[2].abs() > FLAT || v[5].abs() > FLAT || v[8].abs() > FLAT {
+            return Err(format!("the ellipse {id} is not in the sketch's plane"));
+        }
+        let (m, n, a, b) = ([v[3], v[4]], [v[6], v[7]], v[9] * MM, v[10] * MM);
+        let turn = m[0] * n[1] - m[1] * n[0];
+        let sweep = v[12] - v[11];
+        let fits = (m[0].hypot(m[1]) - 1.0).abs() <= 1e-6
+            && (turn.abs() - 1.0).abs() <= 1e-6
+            && a.is_finite()
+            && b.is_finite()
+            && a > 1e-7
+            && b > 1e-7
+            && sweep > 0.0
+            && sweep <= TAU + 1e-9;
+        if !fits {
+            return Err(format!("the ellipse {id} is not read"));
+        }
+        let centre = [v[0] * MM, v[1] * MM];
+        if sweep >= TAU - 1e-9 {
+            ellipse = Some(match a >= b {
+                true => (centre, [centre[0] + a * m[0], centre[1] + a * m[1]], b),
+                false => (centre, [centre[0] + b * n[0], centre[1] + b * n[1]], a),
+            });
+        }
+        // the spline runs counter-clockwise in the sketch: the ellipse does when its second
+        // half-axis is the first turned to the left
+        let from = if turn > 0.0 { v[11] } else { -v[12] };
+        let flat = Rc::new(Flat::new(Nurbs::ellipse(centre, m, a, b, from, sweep.min(TAU))));
+        match turn > 0.0 {
+            true => Piece::whole(&flat),
+            false => Piece::whole(&flat).reversed(),
+        }
+    } else if design.group(id) == LINE {
         let v: [f64; 6] = f64s(&mut c).ok_or_else(unread)?;
         c.take(if design.class_version(id) >= 2 { 48 } else { 24 }).ok_or_else(unread)?;
         for _ in 0..2 {
@@ -697,13 +807,15 @@ fn curve(design: &Design, id: u64) -> Result<Option<Curve>, String> {
     let long = match piece {
         Piece::Line(a, b) => (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-7,
         Piece::Arc { r, sweep, .. } => r > 1e-7 && r * sweep.abs() > 1e-7,
-        Piece::Free { .. } => false,
+        Piece::Free { ref c, from, to } => c.length(from.min(to), from.max(to)) > 1e-7,
     };
     Ok(long.then(|| Curve {
         object: id,
         primary: attribute(d, b"crv_primary_id"),
         secondary: attribute(d, b"crv_secondary_id"),
         piece,
+        elliptic: design.group(id) == ELLIPSE && ellipse.is_none(),
+        ellipse,
     }))
 }
 
@@ -734,7 +846,7 @@ fn tables(curves: &[Curve]) -> Value {
         })
     };
     let mut written = Vec::new();
-    let (mut lines, mut circles, mut arcs) = (0, 0, 0);
+    let (mut lines, mut circles, mut arcs, mut ellipses, mut splines) = (0, 0, 0, 0, 0);
     for curve in curves {
         let piece = &curve.piece;
         written.push(match *piece {
@@ -755,7 +867,22 @@ fn tables(curves: &[Curve]) -> Value {
                     false => json!({ "type": "arc", "c": point(c), "a": end, "b": start, "reversed": true, "id": format!("a{arcs}"), "construction": false }),
                 }
             }
-            Piece::Free { .. } => continue,
+            Piece::Free { ref c, .. } => match curve.ellipse {
+                Some((centre, major, minor)) => {
+                    ellipses += 1;
+                    json!({ "type": "ellipse", "c": point(centre), "m": point(major), "r": num(minor), "id": format!("e{ellipses}"), "construction": false })
+                }
+                // a spline as stored; a piece of an ellipse as the same curve, a spline
+                None => {
+                    splines += 1;
+                    let pts: Vec<usize> = c.curve.points.iter().map(|&p| point(p)).collect();
+                    let mut nurbs = json!({ "knots": c.curve.knots });
+                    if !c.curve.weights.is_empty() {
+                        nurbs["weights"] = json!(c.curve.weights);
+                    }
+                    json!({ "type": "spline", "control": true, "degree": c.curve.degree, "nurbs": nurbs, "pts": pts, "id": format!("s{splines}"), "construction": false })
+                }
+            },
         });
     }
     json!({ "points": points, "curves": written, "constraints": [] })
@@ -878,7 +1005,7 @@ fn chained(records: &[Record], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, 
         }
         match found[..] {
             [one] => curves.push(one),
-            [] => return Err(refusal("profile-curve", "", format!("the profile names the curve {}, which is none of its sketch's lines, circles and arcs", r.primary))),
+            [] => return Err(refusal("profile-curve", "", format!("the profile names the curve {}, which is none of its sketch's curves", r.primary))),
             _ => return Err(refusal("profile-curve", "", format!("the profile names the curve {}, which several curves of its sketch are", r.primary))),
         }
     }
@@ -1856,6 +1983,7 @@ struct Shared<'a> {
     curves: HashMap<u64, Vec<Curve>>,
     unread_curves: HashMap<u64, String>,
     degenerate: HashMap<u64, usize>,
+    helpers: HashMap<u64, usize>,
     /// The first curve of a kind that is not read, by its sketch.
     not_read: HashMap<u64, Refusal>,
     /// A curve that names no sketch: it may be any component's.
@@ -1919,10 +2047,11 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
         curves: HashMap::new(),
         unread_curves: HashMap::new(),
         degenerate: HashMap::new(),
+        helpers: HashMap::new(),
         not_read: HashMap::new(),
         orphan: None,
     };
-    for group in [LINE, CIRCLE] {
+    for group in [LINE, CIRCLE, SPLINE, ELLIPSE] {
         for id in design.of(group) {
             let Some(sketch) = design.owner(id).filter(|s| design.group(*s) == SKETCH) else {
                 shared.orphan.get_or_insert(refusal("sketch-curve", "curve without its sketch", format!("the sketch of the curve {id} is not found")));
@@ -1940,6 +2069,16 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
             }
         }
     }
+    for group in HELPER_LINES {
+        for id in design.of(group) {
+            match design.owner(id) {
+                Some(sketch) if design.group(sketch) == SKETCH => *shared.helpers.entry(sketch).or_default() += 1,
+                _ => {
+                    shared.orphan.get_or_insert(refusal("sketch-curve", "curve without its sketch", format!("the sketch of the line {id} is not found")));
+                }
+            }
+        }
+    }
     for (group, what) in CURVES_NOT_READ {
         for id in design.of(group) {
             let unread = || refusal("sketch-curve", what.split(" of ").next().unwrap_or(what), format!("a sketch holds a {what} (object {id}), which is not read"));
@@ -1949,6 +2088,9 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
                         shared.not_read.entry(sketch).or_insert_with(unread);
                     }
                 }
+                // an object of this class that no sketch owns and that has no curve id is
+                // no sketch entity (FORMAT.md "Sketch entities")
+                _ if group == "CC039B2C" && attribute(design.bytes(id), b"crv_primary_id").is_none() => {}
                 _ => {
                     shared.orphan.get_or_insert_with(unread);
                 }
@@ -2022,10 +2164,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         return Err(r.clone());
     }
     if let Some(why) = used.iter().find_map(|s| shared.unread_curves.get(s)) {
-        let what = if why.contains("plane") { "curve off the sketch's plane" } else { "curve not read" };
+        let what = if why.contains("plane") {
+            "curve off the sketch's plane"
+        } else if why.contains("SolidCraft") {
+            "spline SolidCraft's sketch does not take"
+        } else {
+            "curve not read"
+        };
         return Err(refusal(if why.contains("plane") { "sketch-3d" } else { "sketch-curve" }, what, why.clone()));
     }
     let degenerate: usize = used.iter().filter_map(|s| shared.degenerate.get(s)).sum();
+    let helpers: usize = used.iter().filter_map(|s| shared.helpers.get(s)).sum();
+    let elliptic = used.iter().filter_map(|s| shared.curves.get(s)).flatten().filter(|c| c.elliptic).count();
     // feature by feature
     let mut out = History::default();
     let mut sketches: HashMap<u64, Sketch> = HashMap::new();
@@ -2545,10 +2695,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     lose("extrude-from-face", from_faces, "an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
-    lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its lines, circles and arcs fixed where the file has them");
+    lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("parameters-of-sketches", own.saturating_sub(features), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
+    lose("sketch-helper-lines", helpers, "the handles of splines and the axis lines of ellipses are left out: they shape a curve and are no geometry of the sketch");
+    lose("sketch-ellipse-pieces", elliptic, "a piece of an ellipse is drawn as the same curve, a spline: SolidCraft's sketch has no ellipse with ends");
     for (n, (group, code)) in NEUTRAL.iter().enumerate().filter(|(n, _)| neutral[*n] > 0) {
         let kind = KINDS.iter().find(|k| k.0 == *group).map_or(*group, |k| k.1);
         out.neutral.push((kind, neutral[n]));
@@ -3190,5 +3342,161 @@ mod tests {
         assert_eq!(tagged_plane(&faces, &[tag("5", 1)]).unwrap_err().0, "face stored in several places");
         assert_eq!(tagged_plane(&faces, &[tag("6", 1)]).unwrap_err().0, "face not planar");
         assert_eq!(tagged_plane(&faces, &[tag("9", 1)]).unwrap_err().0, "face not stored");
+    }
+
+    /// A sketch entity's bytes up to its fields: the two curve ids as attributes.
+    fn entity(primary: u64) -> Vec<u8> {
+        use crate::structure::tests::s8;
+        let mut d = vec![0, 0];
+        for (name, value) in [("crv_primary_id", primary), ("crv_secondary_id", 0)] {
+            d.extend(s8(name));
+            d.extend(s8("IntrinsicMetaTypeuint64"));
+            d.extend(value.to_le_bytes());
+        }
+        d
+    }
+
+    /// A design of one spline entity (object 10, of the stream's short form when `short`)
+    /// and one ellipse (object 20) with the numbers given.
+    fn curve_streams(short: bool, room: u32, points: &[[f64; 3]], knots: &[f64], weights: &[f64], ellipse: [f64; 13]) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, streams};
+        let version = 8;
+        let mut spline = entity(103);
+        spline.extend([0xff; 8]);
+        spline.extend([3, 0, 0, 0, b'2', b'5', b'6']);
+        spline.extend(10u64.to_le_bytes());
+        spline.extend(0u32.to_le_bytes());
+        spline.extend(plain(11, version));
+        spline.extend(0u32.to_le_bytes());
+        spline.extend(0f64.to_le_bytes());
+        spline.extend(if short { vec![1] } else { vec![0, 0, 0, 0, 1] });
+        for id in [12, 13, 14] {
+            spline.extend(plain(id, version));
+        }
+        spline.extend([1, 0]);
+        spline.extend(3u32.to_le_bytes());
+        spline.extend(1e-9f64.to_le_bytes());
+        for (list, width) in [(knots.to_vec(), 1), (weights.to_vec(), 1), (points.concat(), 3)] {
+            let n = (list.len() / width) as u32;
+            spline.extend(n.to_le_bytes());
+            spline.extend((n + room).to_le_bytes());
+            spline.extend(8u32.to_le_bytes());
+            list.iter().for_each(|v| spline.extend(v.to_le_bytes()));
+        }
+        spline.extend([0; 40]);
+        let mut e = entity(105);
+        ellipse.iter().for_each(|v| e.extend(v.to_le_bytes()));
+        e.extend(plain(13, version));
+        streams(
+            version,
+            &[
+                ("D82E012F-0000-0000-0000-000000000000", 10, "", spline),
+                ("2243F105-0000-0000-0000-000000000000", 11, "", vec![0, 0]),
+                ("F81C561A-0000-0000-0000-000000000000", 12, "", vec![0, 0]),
+                ("C2CEDAE7-0000-0000-0000-000000000000", 13, "", vec![0, 0]),
+                ("C2CEDAE7-0000-0000-0000-000000000000", 14, "", vec![0, 0]),
+                ("FF23079A-0000-0000-0000-000000000000", 20, "", e),
+            ],
+            &[],
+        )
+    }
+
+    const WHOLE: [f64; 13] = [1.0, 2.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.6, 0.35, 0.0, TAU];
+    const POINTS: [[f64; 3]; 5] = [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0], [2.0, -1.0, 0.0], [3.0, 1.0, 0.0], [4.0, 0.0, 0.0]];
+    const KNOTS: [f64; 9] = [0.0, 0.0, 0.0, 0.0, 0.4, 0.9, 0.9, 0.9, 0.9];
+
+    #[test]
+    fn a_spline_is_read_as_stored_in_both_forms_of_its_head() {
+        for (short, room, weights) in [(false, 0, vec![]), (true, 7, vec![1.0; 5])] {
+            let (meta, bulk) = curve_streams(short, room, &POINTS, &KNOTS, &weights, WHOLE);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            let c = curve(&design, 10).unwrap().unwrap();
+            assert_eq!((c.object, c.primary, c.secondary, c.ellipse, c.elliptic), (10, Some(103), Some(0), None, false));
+            let Piece::Free { c: ref flat, .. } = c.piece else { panic!("no spline") };
+            assert_eq!((flat.curve.degree, &flat.curve.knots[..], flat.curve.weights.len()), (3, &KNOTS[..], 0));
+            // cm in the file, mm in the sketch
+            assert_eq!(flat.curve.points, vec![[0.0, 0.0], [10.0, 20.0], [20.0, -10.0], [30.0, 10.0], [40.0, 0.0]]);
+            let written = tables(&[c]);
+            let s = &written["curves"][0];
+            assert_eq!((s["type"].as_str(), s["control"].as_bool(), s["degree"].as_u64()), (Some("spline"), Some(true), Some(3)));
+            assert_eq!(s["nurbs"], json!({ "knots": KNOTS }));
+            assert_eq!(s["pts"], json!([0, 1, 2, 3, 4]));
+            assert_eq!(written["points"][1], json!({ "id": "p1", "pos": [10.0, 20.0], "fixed": true }));
+        }
+    }
+
+    #[test]
+    fn a_spline_that_is_not_taken_exactly_is_refused_by_what_fails() {
+        let read = |points: &[[f64; 3]], knots: &[f64], weights: &[f64]| {
+            let (meta, bulk) = curve_streams(false, 0, points, knots, weights, WHOLE);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            curve(&design, 10).map(|c| c.is_some())
+        };
+        let mut lifted = POINTS;
+        lifted[2][2] = 0.5;
+        assert_eq!(read(&lifted, &KNOTS, &[]).unwrap_err(), "the spline 10 leaves the sketch's plane");
+        // a spline of degree 3 with weights, one whose knots do not start with degree + 1 equal ones
+        assert!(read(&POINTS, &KNOTS, &[1.0, 2.0, 1.0, 1.0, 1.0]).unwrap_err().contains("SolidCraft"));
+        assert!(read(&POINTS, &[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], &[]).unwrap_err().contains("SolidCraft"));
+        // fewer knots than points and degree ask for
+        assert!(read(&POINTS, &KNOTS[..8], &[]).unwrap_err().contains("do not fit together"));
+        let all_in_one_place = [[1.0, 1.0, 0.0]; 5];
+        assert_eq!(read(&all_in_one_place, &KNOTS, &[]), Ok(false));
+    }
+
+    #[test]
+    fn a_whole_ellipse_is_an_ellipse_and_a_piece_of_one_the_same_curve_as_a_spline() {
+        let read = |numbers: [f64; 13]| {
+            let (meta, bulk) = curve_streams(false, 0, &POINTS, &KNOTS, &[], numbers);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            curve(&design, 20)
+        };
+        // centre (10, 20) mm, the longer half-axis 6 mm along +y, the shorter 3.5 mm
+        let c = read(WHOLE).unwrap().unwrap();
+        assert_eq!((c.primary, c.elliptic), (Some(105), false));
+        let (centre, major, minor) = c.ellipse.unwrap();
+        assert!((centre[0] - 10.0).abs() < 1e-12 && (centre[1] - 20.0).abs() < 1e-12);
+        assert!((major[0] - 10.0).abs() < 1e-12 && (major[1] - 26.0).abs() < 1e-12 && (minor - 3.5).abs() < 1e-12);
+        let written = tables(&[c]);
+        assert_eq!(written["curves"][0], json!({ "type": "ellipse", "c": 1, "m": 2, "r": 3.5, "id": "e1", "construction": false }));
+        // the first half-axis the shorter one: the longer is the second
+        let mut tall = WHOLE;
+        (tall[9], tall[10]) = (0.35, 0.6);
+        let (_, major, minor) = read(tall).unwrap().unwrap().ellipse.unwrap();
+        assert!((major[0] - 4.0).abs() < 1e-12 && (major[1] - 20.0).abs() < 1e-12 && (minor - 3.5).abs() < 1e-12);
+        // a piece from angle 0 to a quarter turn: from the end of the first half-axis to
+        // the end of the second, as a spline of degree 2 with weights
+        let mut quarter = WHOLE;
+        quarter[12] = TAU / 4.0;
+        let c = read(quarter).unwrap().unwrap();
+        assert!(c.ellipse.is_none() && c.elliptic);
+        let (a, b) = (c.piece.at(0.0), c.piece.at(1.0));
+        assert!((a[0] - 10.0).abs() < 1e-9 && (a[1] - 26.0).abs() < 1e-9, "{a:?}");
+        assert!((b[0] - 6.5).abs() < 1e-9 && (b[1] - 20.0).abs() < 1e-9, "{b:?}");
+        let written = tables(&[c]);
+        let s = &written["curves"][0];
+        assert_eq!((s["type"].as_str(), s["degree"].as_u64()), (Some("spline"), Some(2)));
+        assert!(s["nurbs"]["weights"].as_array().is_some_and(|w| !w.is_empty()));
+        // the second half-axis to the right of the first: the piece still runs from its
+        // start angle to its end angle
+        let mut turned = quarter;
+        (turned[6], turned[7]) = (1.0, 0.0);
+        let c = read(turned).unwrap().unwrap();
+        let (a, b) = (c.piece.at(0.0), c.piece.at(1.0));
+        assert!((a[0] - 10.0).abs() < 1e-9 && (a[1] - 26.0).abs() < 1e-9, "{a:?}");
+        assert!((b[0] - 13.5).abs() < 1e-9 && (b[1] - 20.0).abs() < 1e-9, "{b:?}");
+        // out of the plane, axes that are not square, no radius
+        let mut tilted = WHOLE;
+        (tilted[4], tilted[5]) = (0.0, 1.0);
+        assert_eq!(read(tilted).unwrap_err(), "the ellipse 20 is not in the sketch's plane");
+        let mut skew = WHOLE;
+        (skew[6], skew[7]) = (-0.8, 0.6);
+        assert_eq!(read(skew).unwrap_err(), "the ellipse 20 is not read");
+        let mut none = WHOLE;
+        none[10] = 0.0;
+        assert_eq!(read(none).unwrap_err(), "the ellipse 20 is not read");
     }
 }
