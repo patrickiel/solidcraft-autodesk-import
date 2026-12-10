@@ -1853,6 +1853,20 @@ that item are tied to edges of the stored solid by the same attribute as above
   - The 675: a feature that only takes material away down to faces that are there already
     makes no face, so no name carries its `index` (`HW 6 Part 5.ipt` `Extrusion3`: its step
     removes three faces and makes none).
+- **A hole about a projected rim.** The sketch of a hole often projects the rims of earlier
+  holes and has its centres on their centres. The hole then takes such a rim away or makes
+  rims of its own that project onto the same circle, and none of a hole's faces carries a
+  maker name ("Names on faces"): the final model alone does not tell these edges from the one
+  that was projected; the model just before the hole's step does.
+  `Upper Thorax Spacer Block (VRTC Pinned).ipt` (2018) `Sketch9` of `Hole5` (4 mm, 5 deep,
+  drill point 118°, about the two bores of 2.5 that `Hole4` made through the part): before
+  the step of `Hole5` the two ids stand on the bores' rims in the sketch plane (y = 0); the
+  step removes those rims, and the final model has for each circle the far rim (y = 11.6)
+  and the circle where the cone of the drill point meets the bore, at
+  y = 5 + 0.75 / tan 59° = 5.4506. `10_Lid_2x1_v3.ipt` (2019) `Sketch7` of `Hole4` (plane
+  x = 45.8, four centres): four circles of radius 1.4 with ids on rims of the bores of
+  `Hole3` at x = 2.5 and x = −4, on the far side of the part; the four rims `Hole4` makes in
+  its own plane project onto the same four circles.
 - A vertex id `b8dbef70` in a vertex item `c1887310` gets the attribute on a `vertex` in the
   same way. In `Flare Lever-3.ipt` the item is referred to by nodes `ee792053` and `2d86fc26`
   together with a face item and an edge item, not by a projection link. Not decoded.
