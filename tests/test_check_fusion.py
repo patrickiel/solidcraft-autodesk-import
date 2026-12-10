@@ -250,6 +250,29 @@ class Plugin(unittest.TestCase):
         self.assertEqual(p['bodies']['not_compared'], 1)
         self.assertNotIn('less', p)
 
+    def test_a_body_built_by_a_checked_history_is_held_to_the_rule_that_kept_the_history(self):
+        # `wheel_aligment_arm_left_20mm_offset.f3d`: SolidCraft builds the fillets as other faces, the area is 3e-6 off
+        cube = [dict(self.cube[0], component_id=2), dict(self.cube[1], component_id=3), dict(self.cube[2], component_id=3)]
+        def history(checked=True, **more):
+            t = told(3)
+            t['details']['history'] = {'outcome': 'partly', 'checked': checked, 'components': [
+                dict({'name': 'a', 'component': 2, 'outcome': 'history', 'checked': checked}, **more),
+                {'name': 'b', 'component': 3, 'outcome': 'solids', 'checked': False, 'reason': 'feature-kind'}]}
+            return t
+        off = lambda e, by: body(e, area=e['area'] * (1 + by))
+        p = check_fusion.plugin_judged(history(), 3, [off(cube[0], 3e-6), body(cube[1]), body(cube[2])], cube)
+        self.assertEqual((p['result'], p['bodies']['equal'], p['bodies']['by_history']), ('PLUGIN EXACT', 3, 1))
+        # beyond that rule it is another body
+        p = check_fusion.plugin_judged(history(), 3, [off(cube[0], 2e-5), body(cube[1]), body(cube[2])], cube)
+        self.assertEqual((p['result'], p['bodies']['equal']), ('PLUGIN DIFFERS', 2))
+        # a body of a component that keeps its solids is the stored solid itself
+        p = check_fusion.plugin_judged(history(), 3, [body(cube[0]), body(cube[1]), off(cube[2], 3e-6)], cube)
+        self.assertEqual((p['result'], p['bodies']['by_history']), ('PLUGIN DIFFERS', 1))
+        # and so is every body while the report does not say the history was checked, or says why it is not the stored solids
+        for told_ in (history(checked=False), history(reason='history-differs'), told(3)):
+            p = check_fusion.plugin_judged(told_, 3, [off(cube[0], 3e-6), body(cube[1]), body(cube[2])], cube)
+            self.assertEqual(p['result'], 'PLUGIN DIFFERS')
+
     def test_a_body_within_its_solids_tolerance_is_equal_and_counted(self):
         loose = dict(self.cube[0], wide={'volume': 5.0, 'area': 5.0, 'com': 0.5, 'box': 0.5})
         p = check_fusion.plugin_judged(told(1), 1, [body(loose, volume=1003.0)], [loose])

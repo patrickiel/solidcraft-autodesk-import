@@ -293,7 +293,9 @@ def _open_design(row, path, folder, checker, clock):
     for q in rep['parts']:
         memo['part-' + hashlib.sha256(ca.read(os.path.join(folder, q['step']))).hexdigest()] = q.get('alone') or {'error': 'the importer gave no measure of the body alone'}
     placed, by_ids, parts, defs, known, no_ref, _ = ca.expect(rep, folder, doc, checker, clock, memo)
-    row['_known'] = known                                # what the plugin's design is compared with (--plugin)
+    # what the plugin's design is compared with (--plugin): each body with its component's id in the document
+    for e in known: e['component_id'] = rep['parts'][e['part']].get('component_id')
+    row['_known'] = known
     diffs = []
     # placement only, for every placement: the document's transforms composed against the report
     for ins in rep['instances']:
@@ -493,12 +495,15 @@ def matched(expected, measured):
     bodies that are none of them, those SolidCraft gives no volume for, the expected not found,
     the pairs equal only within the solid's tolerance). A body is told by what it is and where
     it stands (check_assembly.judge), never by its name: the plugin's design names its bodies
-    as the command line's does only while it places the same ones."""
+    as the command line's does only while it places the same ones. An expected body marked
+    `by_history` is one its component's history builds: judged within the limits by which the
+    importer kept that history (check_assembly.history_limits), as a part's in an assembly."""
     import bisect
     ca = check_assembly
     order = sorted(range(len(expected)), key=lambda i: expected[i]['volume'])
     volumes = [expected[i]['volume'] for i in order]
-    window = max([max(ca.exact_limits(e)['volume'], (e.get('wide') or {}).get('volume', 0.0)) for e in expected] or [0.0])
+    limit = lambda e: (ca.history_limits(e) if e.get('by_history') else ca.exact_limits(e))['volume']
+    window = max([max(limit(e), (e.get('wide') or {}).get('volume', 0.0)) for e in expected] or [0.0])
     used, pairs, within, blind = set(), [], 0, []
     left = [g for g in measured if g.get('volume') is not None]
     blind = [g for g in measured if g.get('volume') is None]
@@ -512,6 +517,12 @@ def matched(expected, measured):
             used.add(hit); pairs.append((expected[hit], g)); within += want != 'exact'
         left = rest
     return pairs, left, blind, [e for i, e in enumerate(expected) if i not in used], within
+
+
+def history_built(about):
+    """The ids (in the design document) of the components that hold their checked history in the
+    importer's `history` report: their bodies are built by SolidCraft from the features."""
+    return {c['component'] for c in (about or {}).get('components') or [] if checked_history(c) and c.get('component') is not None}
 
 
 def plugin_judged(told, count, measured, expected, line_left_out=None):
@@ -531,6 +542,7 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
            'bodies': {'reported': shown, 'in_design': count}, 'check': details.get('check') or {}, 'memory_mib': details.get('memory_mib'), 'step_bytes': totals.get('step_bytes'),
            'unchecked': codes[:1] == [UNCHECKED]}
     if details.get('history'): row['history'] = history_of(details['history'])
+    built = history_built(details.get('history'))
     if UNCHECKED in codes and not row['unchecked']:
         row.update(result='PLUGIN DIFFERS', differences=['the report names %s, but not as its first item' % UNCHECKED]); return row
     if count != shown:
@@ -539,8 +551,11 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
         row.update(result=nothing_placed(left_out), differences=['nothing placed'] * bool(left_out) + left_lines(left_out)); return row
     if expected is None:
         row.update(result='NO REFERENCE', differences=['no body compared: the command line gave none to compare with'] + left_lines(left_out)); return row
+    # the bodies of a component that holds its checked history are built by it, not the stored solids themselves
+    expected = [dict(e, by_history=True) if e.get('component_id') in built else e for e in expected]
     pairs, strange, blind, missing, within = matched(expected, measured)
     row['bodies'].update(expected=len(expected), equal=len(pairs), not_compared=len(blind))
+    if built: row['bodies']['by_history'] = sum(1 for e, _ in pairs if e.get('by_history'))
     if within: row['bodies']['within_tolerance'] = within
     more = {k: v - (line_left_out or {}).get(k, 0) for k, v in left_out.items() if v > (line_left_out or {}).get(k, 0)}
     # a body SolidCraft gives no volume for where it stands may be any of the missing ones
@@ -624,6 +639,11 @@ def plugin_markdown(rows):
             'design is right, bodies are left out and named. PLUGIN UNCHECKED: as before, but SolidCraft confirmed no body in the plugin and the report says so first. '
             'PLUGIN DIFFERS: a body that is not the command line\'s, a body missing without a name, or a count that is not the report\'s. '
             'REFUSED: the import ended with a message and no design.', '']
+    by = [p['bodies'].get('by_history') or 0 for r in these for p in [r['opened']['plugin']]]
+    if any(by):
+        out += ['%d bodies in %d files stand in components that hold their checked history: SolidCraft builds them from the features, and they are compared with '
+                'the stored solids within the limits by which the importer kept the history (volume and area 1e-5 relative), not as the stored solids themselves.'
+                % (sum(by), sum(1 for n in by if n)), '']
     cross = collections.Counter((r['opened']['result'], r['opened']['plugin']['result']) for r in these)
     out += ['### Beside the command line', '', '| Command line | Plugin | Files |', '|---|---|---:|']
     out += ['| %s | %s | %d |' % (a, b, n) for (a, b), n in sorted(cross.items(), key=lambda x: (OPENED.index(x[0][0]), PLUGIN.index(x[0][1])))] + ['']
