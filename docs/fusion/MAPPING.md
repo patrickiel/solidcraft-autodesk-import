@@ -465,7 +465,7 @@ component stays its solids):
   read`). A sketch drawn inside a base feature and a profile of the faces of its body
   are not read (`profile-sketch`, `profile-faces`).
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
-  hole, a Combine, a Move, a Mirror or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+  hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -645,6 +645,44 @@ component stays its solids):
   own task, and so is MirrorComponent (class `71BBEDD5`, refused by the kind's name as
   every unread kind). Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
+- **RectangularPattern** of whole bodies → `pattern` (FORMAT.md "RectangularPattern"),
+  in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` empty, `bodies`
+  the names of the bodies its selections' records name (named as for a Move),
+  `body_names` one for each body record the pattern lists, and `pattern`: `{"type":
+  "rectangular", "dir1", "count1", "spacing1"}` with, when the second count is above 1,
+  `dir2`, `count2`, `spacing2`. `dir1` is the unit vector of the first direction's
+  object, `dir2` the definition's vector. A count and a distance are the parameters'
+  names (the number when a parameter is not written). The distances are spacings when
+  the definition's byte says so; extents are `"distanceN": "count_extent"` with
+  `extentN`, and `spacingN` (a field the document needs) as `(extent) / ((count) - 1)`. SolidCraft takes no extent below zero: a negative extent is written
+  positive along the direction turned round (`-name` when it is a parameter's name).
+  Symmetric along a direction: `"alignment": "center"` (the first), `"alignment2":
+  "center"` (the second), which sets the copies on alternating sides as Fusion does;
+  only with an odd count and a spacing. The directions are numbers (loss `pattern-fixed`, degraded:
+  they no longer follow the edge or axis). The copies stay bodies of their own; nothing
+  in the file joins them. Refused: `pattern-kind` with `record not read`, `of features`,
+  `of faces`, `of selections that are not read`, `of a body that is not found`,
+  `instances left out` (suppressed keys), `option N` (the definition's option when it is
+  not 2), `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
+  case stored spans twice the extent), `no
+  distance`, `of one instance`; `pattern-direction` with `direction not read`, `no
+  second direction` (a second count above 1 and a zero vector), `second direction not
+  along its object` (the vector is neither the second object's direction nor its
+  opposite: the objects are then in other coordinates, and the first cannot be
+  trusted), `second direction not across the first`, `an origin axis for a base
+  feature's bodies` (the stored copies stand along another axis in 22 of 25); `pattern-body` with `another
+  number of bodies made than copies` and a body as a Move refuses it. Which body record
+  is which copy is not read: a later Combine, Move or Mirror that names one copy of
+  several is refused (`one of a pattern's several bodies`), one that takes them all is
+  written. The feature's form is confirmed by SolidCraft opening
+  it after a box (the centre of every body's box and the body count): one direction
+  with a spacing, also a negative one; two directions; an extent, a negative one
+  turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
+  that way: counts and distances as parameters' names, and a pattern in a component
+  below the root. A pattern of features or of faces is not written (its own task: the result
+  depends on what SolidCraft replays), nor is CircularPattern (refused by the kind's
+  name). The sign of the first direction against its object is not proved; the check
+  decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
@@ -737,8 +775,9 @@ dimensions, splines, ellipses and points of class version 10, a fillet of a vari
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are
 no edges, a Move of faces, sketch objects or components, of a body another kind made or
-without a stored motion, a Mirror of features or faces or about a face, every other
-feature kind, and
+without a stored motion, a Mirror of features or faces or about a face, a rectangular
+pattern of features or faces, with instances left out or directions that are not proved,
+every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
 

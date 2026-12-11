@@ -2198,6 +2198,121 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
 
+#### RectangularPattern
+
+Class `AE12AD3F` (version 0; a feature): 714 records (stream version 8: 561, 5: 121,
+4: 16, 3: 16), 675 in a feature list and 39 unlisted, in 136 files; named `R-Pattern`.
+The circular pattern is another class (`11F1A5CE`, 327; below). Samples:
+`Mag Connector.f3d` (3 bodies, a spacing), `RGB Matrix` 64×32 (an extent),
+the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spacing).
+
+- **The record** is laid out as a Mirror's: a zero byte; the attributes; a reference to
+  the **definition** `EA0E146E`; one to the result map `8DB90DAE`; in the newest layout
+  a u32 0; a u32 count and the references to the **body records of the bodies it
+  made**; eight zero bytes; an s16 GUID of zeros; the parts; the name; the common end.
+- **The definition** `EA0E146E` (class versions 2 and 3; 697 of the 698 of stream
+  versions 4 and later parse to their exact end by this layout, those of stream version
+  3 were not parsed):
+  - a byte 1; a u32 2;
+  - a reference to the **count along the first direction** (an item `A085449A`, the
+    parameter's role `countU`); a u32 0; the **count along the second** (`CountV`); five
+    zero bytes; class version 3 only: a u32 0 and a u32 `FFFFFFFF`;
+  - three f64, **the vector of the second direction** (below);
+  - references to the **two distances** (items `D91D429C`, roles `uSpaceDistance` and
+    `vSpaceDistance`; lengths in cm, either can be negative; the expressions are numbers,
+    names or formulas);
+  - **two bytes: symmetric along the first direction, along the second** ((0,0) 598,
+    (1,0) 63, (1,1) 29, (0,1) 7);
+  - the second count's item again; a reference to **the object of the first direction**
+    and one to that of the second or none (class `F2A7590D`, below);
+  - a u32 count and references to body records (the bodies copied, when it lists any);
+  - class version 3: **four or eight zero bytes** (stream version 8 has 530 with eight
+    and 30 with four; nothing found in front that says which: a reader tries both and
+    takes the one that ends at the object's end);
+  - a u32 **option** (2: 660, 1: 32, 0: 5; not understood: of the patterns of bodies
+    all but 20 have 2) and a u32 **kind**: **2 bodies** (433), **0 faces** (180),
+    **1 features** (84); the kind agrees with the holder's type (8, 16, 4) and its
+    selections' classes (`9716F783` a body record, `5662F619`, `5A1BF548`);
+  - class version 3: a u32 `FFFFFFFF`;
+  - **a byte: 1 the distances are extents** (the whole length the copies are spread
+    over), **0 spacings** (from one copy to the next);
+  - a u32 count and 16-byte entries (u32 instance key, u32 0, u64 an entity id), one
+    for each instance but the first; a u32 count and as many references to instance
+    objects `AD719C1A`;
+  - the first count's item again; a reference to the pattern itself; a reference to the
+    **holder of what is patterned** (`2CA5A1CD`, its selections as a Mirror's) or none;
+  - a u32 count and the **keys of the suppressed instances** (none: 669; four keys: 27;
+    five: 1); the object ends here.
+  The key of the instance (i, j), i along the first direction and j along the second,
+  both from 0: with s = i + j it is (s + 1)(s + 2)/2 − j.
+- **Evidence of the values.** `Mag Connector.f3d`: count 3, distance 0.254, extent byte
+  0: the three stored pin bodies stand 2.54 mm apart. `RGB Matrix` 64×32: counts 64 and
+  32, distances 15.75 and 7.75, extent byte 1: the stored bodies stand 2.5 mm apart
+  (157.5/63, 77.5/31). Symmetric: a grill of 9 × 3 (object 2322, both bytes 1): the
+  entries' entity ids rise along the first direction in the order i = 8, 6, 4, 2, 0, 1,
+  3, 5, 7 of the places: the copies are made on alternating sides of the source.
+  Negative: `spool_holder` object 732 (2 × −26.2 mm), `Micro Class Drone` object 34730
+  (12 over −3.8 mm, an extent), `RGB Matrix` object 77789 (2 × 2 over −126.62 and 65).
+- **The bodies made** (a pattern of bodies): sources × (instances − 1 − suppressed);
+  `MPX` object 130166 (9 × 1) made 16 records from 2 bodies. No byte that joins the
+  copies was found. Which record is which instance is not read.
+- **A direction's object** `F2A7590D` (the class of a plane's object; class versions 1
+  and 4): two bytes; a u32 kind, **8 a piece of a line** (a point, then end − start)
+  or **16 a line** (a point, a unit direction); the point and the vector as six f64;
+  sixteen zero bytes; a u32 type (8 an edge, 7 an origin axis, 10 once); class version 4: three f64 −1; a count 1 and
+  the selection. An origin axis shows the point (0.175, 0, 0) and the vector
+  (2.075, 0, 0): the axis as it is drawn.
+- **The definition's vector and the objects** (the patterns with a second count above
+  1): with no second object the vector is at right angles to the first object's (76);
+  with one it is the second object's direction (about 96) or its opposite (12 to 30;
+  the same two objects give either: objects 1474616 and 1475431 of `PrintNC` B1; not
+  tied to the sign of the second distance); in 72, all of the `PrintNC` family, it is
+  at right angles to both objects' vectors (the objects are the origin's X and Z axes
+  and the vector is −Y): there the objects' numbers are in other coordinates than the
+  bodies', likely those of the component of the entity named. So the vector is the
+  second direction, and the first direction is the first object's only where the second
+  object's agrees with the vector.
+- **Checked by the stored bodies** (the patterns of bodies with option 2, nothing
+  suppressed, whose bodies' boxes are stored without a matrix: 101; the centres of the
+  boxes of the bodies made against those of the bodies copied moved by i × step along
+  the first direction's object and j × step along the vector, step = the distance, or
+  the distance / (count − 1) when it is an extent, a negative one against the
+  direction):
+  - the copies stand there in 70 (16 with two directions, 31 with one, 22 symmetric
+    with a spacing and an odd count, where the copies stand on both sides; 1 of a
+    single row), among them `Mag Connector`, `RGB Matrix`, `Storage Bin`,
+    `Micro Class Drone`, `CNC-Router v34` and the `PrintNC` files;
+  - in 1 they stand against the first object's direction (`DIY_Electronics_Cabinet_v68`
+    object 58032: 2 × 2 over 38 and 58 mm, the object the origin's X axis, the copies
+    at −38 mm);
+  - in 22, all of the `PrintNC` family, they stand along another axis than the first
+    object's: the bodies copied are a base feature's, the object an axis of the origin
+    (`Metalcutter V4.0.39-B1` object 103379: one row over −8.5 mm, the object the Y
+    axis, the copy at +8.5 mm along Z; 1507316: 3 × 2, the object the Z axis, the
+    copies 2.4 mm apart along −Y; 2373010: the X axis, the copy along Z). No Move of
+    those bodies was found. Of the patterns of a base feature's bodies along an origin
+    axis, 3 agree (one of them the case above) and 22 do not; along an edge 8 agree
+    and 1, whose bodies a later Move holds, does not;
+  - **symmetric with an extent**, the one case: `CNC-Router v34` object 19770, count
+    3, 24 mm: the copies stand at −24 and +24 mm, so the extent is not the whole
+    length there;
+  - the other 7 were not looked into further; 4 of them stand along the first
+    direction but off the places (`Carrot_Patch` object 16667: every copy 0.975 mm
+    aside; `CNC-Router v34` object 1473: 1 mm for a spacing of 2), as bodies changed
+    by later features would.
+  A box says where a body is at the end of the timeline, not after the pattern.
+- **CircularPattern** `11F1A5CE` (327, 326 listed) has a definition of its own class
+  and layout, `7493A99D` (version 0): three zero bytes; a reference to the angle's item
+  `D91D429C`; one to the axis (`F2A7590D`); a count and body records; u32s and a byte;
+  the entries (key, 0, entity id); the instance objects `AD719C1A`; the count's item
+  `A085449A`; the pattern; the holder `2CA5A1CD`; the suppressed keys. It shares the
+  object classes and the tail from the entries on, not the head.
+- Open: the option; what says four or eight zero bytes; which body record is which
+  instance; the coordinates of a direction's object, and what turns the first
+  direction for a base feature's bodies (above); the definition in stream version 3;
+  what "symmetric" gives with an even count and what an extent spans with it; the patterns of faces and of features beyond their
+  kind; 55 records whose first references a first survey misread.
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
@@ -2514,7 +2629,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its
-      item), then the next kinds by count: Mirror, RectangularPattern, WorkPlane, Combine.
+      item), then the next kinds by count: WorkPlane, CircularPattern.
    11. Designs without a history ("Designs without a history": 477, with 5679 of the
       components the reading refuses, as `no-features`). Nothing is left to read for
       their bodies; open is only how to say it: the reader gives `no-features` both for
