@@ -420,7 +420,10 @@ component stays its solids):
   `sketch-curves-without-length`). The handles of splines and the axis lines of ellipses
   (`AE42BAB6`, `58751243`) are left out (loss `sketch-helper-lines`); a `CC039B2C` object
   without a curve id is no sketch entity.
-- Every extrude has the header that is read (`extrude-header`), operation new body, join
+- Every extrude has the header that is read (`extrude-header`; the named values a
+  circuit board's extrude begins with, its colour, its body's name and what it is, are
+  stepped over and not imported, as no appearance of a Fusion design is; a value of
+  another type refuses), operation new body, join
   or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
   `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start` with

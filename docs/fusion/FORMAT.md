@@ -640,7 +640,7 @@ sample):
 | Electronics part, BaseFeature with Sketch and Extrude | 324 / 34 | the same file, component 1424 `WS2812B` |
 | Moved: a BaseFeature that a listed ComponentFromBodies `56225BC7` of the parent refers to; alone 207/50, with JointOrigin 70/21, a few with Hole, Fillet, Chamfer, OffsetFaces, RemoveBody or Extrude after it | 291 / 69 | `Lab-05-build-a-bottom-up-component-assembly/4-2 Sample File.f3d`, component 561 `Oval`: base feature 624, ComponentFromBodies 623; with JointOrigin `paulsamuel-w-e__Fusion-360-Projects/Slider Joint Trial.f3d` |
 | BaseFeature alone, no listed feature refers to it (3D models of electronics packages; occurrences without a creation item) | 70 / 12 | `MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Fusion Electronics/Fusion with Eagle/Tutorial_4/tutorial4 v1.f3d`, component 421 `LED5MM` |
-| The board of a PCB design: Canvas `0EE4A83E`, Sketch, Extrude; the PCB feature refers to them. With Combine, Decal or JointOrigin 7/4 more | 31 / 31 | `1487 NeoMatrix 8x8.f3d`, component 242 `Board` |
+| The board of a PCB design: Canvas `0EE4A83E` (two in the sample), Sketch, the extrude `Board` of the outline, Sketch, the cut of its holes, which begins with a colour ("Extrude", "The named values"); the PCB feature refers to them. With Combine, Decal or JointOrigin 7/4 more | 31 / 31 | `1487 NeoMatrix 8x8.f3d`, component 242 `Board` |
 | Box `F193B033` | 24 / 6 | `.../Fusion with Eagle/Tutorial_3/tutorial3 v1.f3d`, component 517 `DO41-10` |
 | `PCBExtrude` (classes `2BB91A84`, `94B9F77E`), with `PCBHole` `3E2187AA` 4/2 | 23 / 6 | `.../Tutorial_1/Schematic practice v1.f3d`, components 366 `1-copper` (object 429) and 235 `Board` (325; its PCBHoles 741 to 867 are listed) |
 
@@ -662,8 +662,8 @@ sample):
   choice is. What is confirmed is the solids: built from its unlisted sketches and
   extrudes, in the timeline's order, a component gives exactly its stored solids in
   SolidCraft: all 139 electronics parts of Sketch and Extrude only in the 20 smallest of
-  the 34 files. The boards of the same files are not built: their extrude's header is
-  not read (`extrude-header`).
+  the 34 files, and the board of each of the 31 files that hold one made of canvases,
+  sketches, the extrude of its outline and the cut of its holes.
 
 **The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
 lists the same features with their parts. Of 467 designs whose timeline holds items, the
@@ -701,9 +701,9 @@ extrudes, fillets and chamfers).
   (a spline, a profile), so none was built. What speaks for it is the missing body
   record and its place beside the entries that make components.
 - **Canvas** `0EE4A83E`: a picture on a plane, in the item list of its component; no
-  body record names one. **Not confirmed on a stored solid**: the 31 boards of PCB
-  designs that hold one beside a sketch and an extrude are refused for the extrude's
-  header.
+  body record names one. Confirmed on the 31 boards of PCB designs that hold one
+  beside sketches and extrudes: built without it, each board is exactly its stored
+  solid in SolidCraft.
 - **Timeline group**: above. It is no feature: its members are in the list on their
   own. Not confirmed on a stored solid either (the 9 components that hold one are
   refused for a spline or a kind not read).
@@ -1010,10 +1010,12 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 - **Header, a fixed sequence of fields** from offset 19 (all 15150 listed extrudes of the
   2412 designs parse so up to the profiles; a reference is `00` when null, else 11 bytes,
   51 in stream version 3):
-  1. `00`; a byte F (1 in 14938, 0 in 212); when F = 1 four zero bytes.
+  1. `00`; a byte F (1 in 14938, 0 in 212); when F = 1 a u32, the number of **named
+     values**, and the values ("The named values" below; 0 in every listed extrude).
   2. A reference, **the object it starts from**: null, or a holder `2CA5A1CD` (859).
   3. Lead bytes by class version: none (5), `00` (6 and 7), two (8: `00 01` in 10708,
-     `00 00` in 1993; not explained).
+     `00 00` in 1993, `01 00` in the 11 board extrudes of "The named values"; not
+     explained).
   4. **u32 a, u32 b, u32 c** (below).
   5. **A byte P**: 1 only when the first side's extent is to an object or all (1298 of
      those 1914), else 0. With an extent through all on one side **P = 1 means the extrude
@@ -1043,6 +1045,35 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       `2CA5A1CD`; then the body records and the rest ("After the header").
   Fields 10 and 11 do not parse so in 77 of the 15150 (most with b = 2 and t1 = 2; 17 with
   b = 1, t1 = 1 and 14 with b = 1, t1 = 2 of class version 8; 1 symmetric): not looked at.
+- **The named values** (field 1): each is s8 its name, s8 its type, and the value as
+  the type lays it out; the header goes on behind the last as without them. All 40
+  extrudes of the `.f3d` files that hold any (none is in a feature list; every other
+  extrude has the count 0) read so, each to the fields 2 to 11 behind it; they are the
+  extrudes a PCB design makes its board with. Sample walked: object 944 of `1487
+  NeoMatrix 8x8.f3d` (`adafruit__Adafruit_CAD_Parts`), class version 6; object 320 of
+  `6516 GP8403 I2C DAC.f3d` holds all three.
+  - `SpecifiedColor`, type `EA46307F-1FD6-4B11-9C97-353B74F5E413` (40 of 40): four f32,
+    red, green, blue and alpha from 0 to 1 ((251, 212, 169, 255)/255 in 29, (120, 110,
+    70, 255)/255 in 11); `00`, u32 1, `00`; s16 `BA5EE55E-9982-449B-9D66-9F036540E140`;
+    an empty s16; s16 `PrismOpaque`; an empty s16; f32 1.0. Everything but the four
+    numbers is the same in all 40: the colour of the board's body, by its name. What
+    the other fields are is not known (an appearance and its opacity, by the look).
+  - `UserDefinedBodyName`, type `IntrinsicMetaTypeIString` (11): an s16, `Board` in all.
+  - `PCBBoardExtrude`, type `IntrinsicMetaTypebool` (1, stream 8): one byte, 1.
+  Two families hold them:
+  - **The hole cut of a board** (29: streams 3, 4, 5, 7 and 8, class versions 5, 6 and
+    8; all of `adafruit__Adafruit_CAD_Parts`, and the board of `Sesame-Micro.f3z`,
+    `dorianborian__sesame-robot-micro`, reads the same): the colour alone; a cut, one
+    side by a distance from the profile's plane ((a, b, c) = (2, 1, 2)), no body
+    record. The board is Canvas, Sketch, an extrude named `Board` that makes the body
+    (no named value), then a sketch and this cut, `Extrude2` in 25 of the 31 boards
+    (`Extrude3` to `Extrude5` in 6: the board has more sketches and extrudes).
+  - **The board of a design with `PCBExtrude` features** (11: stream 5, and 8 once): the
+    colour and the body's name; a new body, (4, 1, 0), one body record; the extrude
+    refers to one or two objects `94B9F77E` (`PCBExtrude`), which the others do not.
+  Not known: whether another feature class or another extrude can hold named values of
+  other types. A value's length is its type's, so a type not seen cannot be stepped
+  over.
 - **a, the operation**: 4 = a new body (a body record `D26351F0` names the extrude in 4393
   of 4395), **1 = join, 2 = cut**, 3 not proved (intersect by elimination). Over the 15193
   listed extrudes, without 859 that start from an object: 4: 3666, 1: 4560, 2: 6088, 3:
