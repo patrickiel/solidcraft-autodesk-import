@@ -701,6 +701,24 @@ def is_base(h):
     return bool(h) and (h.get('outcome') == 'base' or (h.get('outcome') == 'solids' and h.get('reason') == BASE))
 
 
+NONE = 'no-history'
+
+
+def is_none(h):
+    """A component, or a whole file, of a design that stores no history at all: nothing to
+    import and nothing refused, counted apart."""
+    return bool(h) and (h.get('outcome') == NONE or (h.get('outcome') == 'solids' and h.get('reason') == NONE))
+
+
+def none_components(h):
+    parts = (h or {}).get('components')
+    return int(is_none(h)) if parts is None else sum(1 for c in parts if is_none(c))
+
+
+def apart(h):
+    return is_base(h) or is_none(h)
+
+
 def base_components(h):
     parts = (h or {}).get('components')
     return int(is_base(h)) if parts is None else sum(1 for c in parts if is_base(c))
@@ -708,10 +726,11 @@ def base_components(h):
 
 def history_components(h):
     """(components with solid bodies and a history to import, those that hold their checked
-    history) of a file; the components of base features only are not among them."""
+    history) of a file; the components of base features only and those of designs that store
+    no history are not among them."""
     parts = (h or {}).get('components')
-    if parts is None: return (1, 1) if checked_history(h) else (0, 0) if is_base(h) or not h else (1, 0)
-    return sum(1 for c in parts if not is_base(c)), sum(1 for c in parts if checked_history(c))
+    if parts is None: return (1, 1) if checked_history(h) else (0, 0) if apart(h) or not h else (1, 0)
+    return sum(1 for c in parts if not apart(c)), sum(1 for c in parts if checked_history(c))
 
 
 def is_history(h):
@@ -730,7 +749,7 @@ def history_reasons(h):
     such component (each reason once for the file), with what it names; the unread feature
     kinds of a timeline each on its own."""
     out = []
-    for c in [c for c in h.get('components') or [] if not checked_history(c) and not is_base(c)] or ([] if is_base(h) else [h]):
+    for c in [c for c in h.get('components') or [] if not checked_history(c) and not apart(c)] or ([] if apart(h) else [h]):
         code, what = c.get('reason') or 'no reason given', c.get('what') or ''
         if code == 'feature-kind': whys = ['feature kind: ' + k for k in what.split(', ') if k] or [code]
         else: whys = ['%s: %s' % (code, what) if what else code]
@@ -750,17 +769,20 @@ def history_blockers(rows, of=lambda o: o.get('history')):
 
 def history_counts(rows, of=lambda o: o.get('history')):
     """(files, as checked history, with the checked history of some components, components with
-    solid bodies, components with their checked history)."""
+    solid bodies and a history to import, components with their checked history, files of base
+    features only, their components, files of designs without history only, their components)."""
     these = [h for h in (of(r.get('opened') or {}) for r in rows) if h]
     parts = [history_components(h) for h in these]
     return (len(these), sum(1 for h in these if is_history(h)), sum(1 for h in these if is_partly(h)), sum(p[0] for p in parts), sum(p[1] for p in parts),
-            sum(1 for h in these if is_base(h)), sum(base_components(h) for h in these))
+            sum(1 for h in these if is_base(h)), sum(base_components(h) for h in these),
+            sum(1 for h in these if none_components(h) and none_components(h) == len(h.get('components') or [h])), sum(none_components(h) for h in these))
 
 
 def history_summary(rows):
     say = lambda c: ('%d files: %d as checked history, %d with the checked history of some components, %d as exact solids '
                      '(%d of their %d components with solid bodies hold their history)' % (c[0], c[1], c[2], c[0] - c[1] - c[2], c[4], c[3])
-                     + ('; %d more components are of base features only and have no history to import (%d files are nothing else)' % (c[6], c[5]) if c[6] else ''))
+                     + ('; %d more components are of base features only and have no history to import (%d files are nothing else)' % (c[6], c[5]) if c[6] else '')
+                     + ('; %d more components are in designs that store no history (%d files are nothing else)' % (c[8], c[7]) if c[8] else ''))
     text = 'Fusion files with their feature history: ' + say(history_counts(rows))
     plugin = history_counts(rows, plugin_history)
     if plugin[0]: text += '; through the plugin: ' + say(plugin)

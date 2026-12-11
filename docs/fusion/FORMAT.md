@@ -727,7 +727,7 @@ tables, feature lists, timelines, blobs of each):
   bodies `D3937028` and to each other: joints and their origins, by the texts, which a
   design with a history holds as features. Not decoded. Sample: design 13 of
   `enderwire-open/EnderWire-Open-Initial.f3z` (objects 271, 273, 283, 293, 303).
-- **The components they are** (`tools/fusion_blockers.py`, reason `no-features` alone):
+- **The components they are** (`tools/fusion_blockers.py`, "in designs that store no history"):
   5679 placed components with solid bodies, in 222 of the 477 designs, in 84 files (53
   `.f3d` with 4173; 31 `.f3z` with 1506 in 169 member designs, read as any other member).
   Every one is of a design without the classes; none is of a design whose list was missed.
@@ -763,7 +763,19 @@ tables, feature lists, timelines, blobs of each):
   `DcJointOriginFeatureMetaType` 24, `DcThreadFeatureMetaType` 1 and no sketch, extrude or
   hole. The one design of the corpus where every feature is in the timeline alone ("Features
   the feature list leaves out" has components of that kind beside listed ones); the root
-  of its file does not place it.
+  of its file does not place it. Read alone (the member as a `.f3d`), its component has
+  the timeline's features and is refused by them: `feature-kind: Thread`, and behind it
+  `profile-curve` and `hole-position: point of another kind`.
+- **A component without a history in a design that has one**: two in the corpus, `XY
+  Frame` (799456, two bodies) and `Y Axis (3)` (873616, one) of
+  `PrintNC-V4__Design/V3-Legacy/CAD/PrintNC-V3.0.f3d`. Each has its owner, item list,
+  feature list (36 bytes, count 0) and timeline (37 bytes, no item) as every component
+  of the design; no feature names its item list. Its `.smbh` object lists no body and
+  names no file; its `.smb` lists the bodies, which carry the tag `BASEFEAT_PM_BODY_REF`
+  as a base feature's own bodies do, and no base feature and no body record `D26351F0`
+  names them: only their container `CD57BC48` and object 487 (class `A2EDAFD4`) do. By
+  the look of it bodies of a base feature that is gone; not proved, so the reader says
+  `no-features: of the component` of them, not `base-features-only`.
 
 #### Entries that make no geometry
 
@@ -2630,17 +2642,13 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its
       item), then the next kinds by count: WorkPlane, CircularPattern.
-   11. Designs without a history ("Designs without a history": 477, with 5679 of the
-      components the reading refuses, as `no-features`). Nothing is left to read for
-      their bodies; open is only how to say it: the reader gives `no-features` both for
-      such a design (no class `2F4C1849` in the class table) and for one whose lists are
-      empty, and counts the first among the refusals, though it is no refusal (as
-      `base-features-only` is none). Beside it: a flag that names the design's type in
-      one place; the joint classes of these designs (`E8EF7CAB`, `D1B70467`, ...), when
-      joints are looked at; the sketches of these designs (2735), which could be carried
-      over as sketches without a feature; the design whose features are in the timeline
-      alone (design 90 of `Prusawire.2026.R1_Modeled_Belts.f3z`), which
-      `history::unlisted` does not reach because an empty list ends the reading.
+   11. Designs without a history ("Designs without a history": 477, with 5679 placed
+      components; the reader says `no-history` of them, no refusal). Nothing is left to
+      read for their bodies. Open: a flag that names the design's type in one place; the
+      joint classes of these designs (`E8EF7CAB`, `D1B70467`, ...), when joints are
+      looked at; the sketches of these designs (2735), which could be carried over as
+      sketches without a feature; why 255 of the designs give no placed component with
+      solid bodies.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
