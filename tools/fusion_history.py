@@ -172,6 +172,29 @@ def circle(D, d):
     return v, centre
 
 
+def named_values(d, p):
+    """The named values an extrude's header begins with (FORMAT.md "Extrude")."""
+    out, n, p = {}, u32(d, p), p + 4
+    for _ in range(n):
+        name, p = s8(d, p)
+        kind, p = s8(d, p)
+        if kind == 'IntrinsicMetaTypebool':
+            out[name], p = d[p], p + 1
+        elif kind == 'IntrinsicMetaTypeIString':
+            out[name], p = s16(d, p)
+        elif kind == 'EA46307F-1FD6-4B11-9C97-353B74F5E413':  # a colour
+            out[name] = [round(255 * x) for x in struct.unpack_from('<4f', d, p)]
+            if d[p + 16:p + 22] != bytes((0, 1, 0, 0, 0, 0)):
+                raise ValueError('colour')
+            p += 22
+            for _ in range(4):
+                _, p = s16(d, p)
+            p += 4
+        else:
+            raise ValueError('named value of type ' + kind)
+    return out, p
+
+
 def extrude(D, i, roles, version):
     """An extrude's header, field by field (FORMAT.md "Extrude")."""
     d = D.obj[i]
@@ -182,7 +205,9 @@ def extrude(D, i, roles, version):
         p = 19
         if d[p] != 0 or d[p + 1] not in (0, 1) or version not in EXTRUDE_LEAD:
             raise ValueError('lead')
-        p += 2 + 4 * d[p + 1]
+        named, p = d[p + 1], p + 2
+        if named:
+            out['named values'], p = named_values(d, p)
         t, _, p = D.ref(d, p)
         out['start object'] = t
         p += EXTRUDE_LEAD[version]
