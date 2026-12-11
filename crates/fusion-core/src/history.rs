@@ -52,6 +52,12 @@ const FRAME: &str = "CC54ECAD";
 const PLANE_NAME: &str = "90055C05";
 const ORIGIN_PLANE: &str = "8D424E29";
 const BASE_FEATURE: &str = "D7015B81";
+/// A base feature whose bodies are copies of bodies made elsewhere (FORMAT.md "Derived base
+/// features"); the features that make such copies, which its record names as its maker.
+const DERIVED: &str = "B1E5B971";
+const MIRROR_COMPONENT: &str = "71BBEDD5";
+const EXTERNAL_DERIVED: &str = "8ACBA2E5";
+const DERIVED_CONTEXT: &str = "428956BD";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
 const ITEM_LIST: &str = "3A6D1E62";
@@ -67,7 +73,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 7] = [
+const NEUTRAL: [(&str, &str); 10] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -75,6 +81,9 @@ const NEUTRAL: [(&str, &str); 7] = [
     ("803DEC43", "work-geometry"),
     ("5F40832C", "work-geometry"),
     ("0EE4A83E", "canvases"),
+    ("02E8AA49", "joint-origins"),
+    (EXTERNAL_DERIVED, "derive-links"),
+    (DERIVED_CONTEXT, "derive-links"),
 ];
 /// The refusal of a timeline of base features only: its bodies have no history in the
 /// file, so the stored solids are all there is to import.
@@ -98,7 +107,7 @@ const CURVES_NOT_READ: [(&str, &str); 6] = [
 /// (FORMAT.md "Splines", "Ellipses"): the handle of a spline, an axis of an ellipse.
 const HELPER_LINES: [&str; 2] = ["AE42BAB6", "58751243"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 50] = [
+const KINDS: [(&str, &str); 51] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -144,6 +153,7 @@ const KINDS: [(&str, &str); 50] = [
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
     ("B1E5B971", "DerivedBaseFeature"),
+    (DERIVED_CONTEXT, "DerivedContext"),
     ("B0EEF272", "PCB"),
     ("78B9DEFC", "CreateComponent"),
     ("2BB91A84", "PCBExtrude"),
@@ -2668,7 +2678,61 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, MOVE, MIRROR].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR].contains(&group)
+}
+
+/// Whether the class `group` is a base feature's: a plain one or a derived one.
+fn is_base(group: &str) -> bool {
+    group == BASE_FEATURE || group == DERIVED
+}
+
+/// What of a derived base feature is read (docs/fusion/FORMAT.md "Derived base features").
+#[derive(Debug, PartialEq)]
+struct Derived {
+    /// The body objects of its bodies: each body's own one and the timeline's.
+    bodies: Vec<u64>,
+    /// The feature that made it, when the record names one of this design.
+    maker: Option<u64>,
+}
+
+impl Derived {
+    /// What the bodies are copies of, by the maker's kind.
+    fn source(&self, design: &Design) -> &'static str {
+        match self.maker.map(|m| design.group(m)) {
+            Some(MIRROR_COMPONENT) => "mirrored copies of another component's bodies",
+            Some(EXTERNAL_DERIVED | DERIVED_CONTEXT) => "copies of bodies of another design",
+            Some(_) => "copies made by a feature that is not read",
+            None => "copies whose source the file does not name",
+        }
+    }
+}
+
+/// The record of the derived base feature `id`: header; a byte, 1 with bodies (u32 count,
+/// then for each body object a reference and u32 0) or 0 with none; u32 1, `00`; the
+/// reference to its maker, or none.
+fn derived_record(design: &Design, id: u64) -> Option<Derived> {
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    let mut bodies = Vec::new();
+    match c.u8()? {
+        0 => {}
+        1 => {
+            for _ in 0..c.count(13)? {
+                bodies.push(design.reference(&mut c)?.id()?);
+                if c.u32()? != 0 {
+                    return None;
+                }
+            }
+        }
+        _ => return None,
+    }
+    if c.u32()? != 1 || c.u8()? != 0 {
+        return None;
+    }
+    let maker = match design.reference(&mut c)? {
+        Ref::Here(maker) => Some(maker),
+        _ => None,
+    };
+    Some(Derived { bodies, maker })
 }
 
 /// Reading a component on past its refusals ([`blockers`]): what is stepped over, and where
@@ -2763,8 +2827,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
-    if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
-        return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
+    if list.iter().all(|&f| is_base(design.group(f))) {
+        // of derived ones: what their bodies are copies of
+        let mut from: Vec<&str> = Vec::new();
+        for &f in list.iter().filter(|f| design.group(**f) == DERIVED) {
+            let source = derived_record(design, f).map_or("copies whose record is not read", |d| d.source(design));
+            if !from.contains(&source) {
+                from.push(source);
+            }
+        }
+        return Err(match from.is_empty() {
+            true => refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()),
+            false => refusal(BASE_ONLY, &format!("derived: {}", from.join(", ")), "the timeline holds derived base features only: Fusion keeps their bodies as copies without history, and the stored solids are those bodies".into()),
+        });
     }
     // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine, a Move or
     // a Mirror
@@ -2856,6 +2931,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     // the base features that hold no body
     let mut empty_bases = 0;
+    let mut derived = 0;
     // the bodies Mirrors made: each has its name from its Mirror
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     // the Mirrors about a plane that is no origin plane
@@ -2870,10 +2946,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             p.at.set(Some(f));
         }
         let d = design.bytes(f);
-        if design.group(f) == BASE_FEATURE {
-            // its own bodies, as it made them: the model blob keeps each
-            let own: Vec<u64> = design.refs_of(f, BODY).into_iter().filter(|b| own_body(design.bytes(*b))).collect();
-            let name = named(d, "BaseFeature", place);
+        if is_base(design.group(f)) {
+            // its own bodies, as it made them: the model blob keeps each. A derived base
+            // feature names the bodies it copies too: its own are those of its list
+            let held = match design.group(f) == DERIVED {
+                true => match derived_record(design, f) {
+                    Some(record) => {
+                        derived += 1;
+                        record.bodies
+                    }
+                    None => return Err(refusal("derived-base-feature", "record not read", format!("the derived base feature {} (object {f}) has a record that is not read", named(d, "DerivedBaseFeature", place)))),
+                },
+                false => design.refs_of(f, BODY),
+            };
+            let own: Vec<u64> = held.into_iter().filter(|b| own_body(design.bytes(*b))).collect();
+            let name = named(d, if design.group(f) == DERIVED { "DerivedBaseFeature" } else { "BaseFeature" }, place);
             if own.is_empty() {
                 if design.of(BODY_RECORD).into_iter().any(|r| body_record(design, r).is_some_and(|b| b.1 == f)) {
                     let what = format!("the base feature {name} (object {f}) made bodies and its own bodies are not found");
@@ -2971,7 +3058,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("move-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if design.group(maker) == BASE_FEATURE {
+                if is_base(design.group(maker)) {
                     // the record names the timeline's body; the import feature is of the
                     // base feature's own body, and each of the two names the other
                     let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
@@ -3037,7 +3124,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("mirror-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if design.group(maker) == BASE_FEATURE {
+                if is_base(design.group(maker)) {
                     let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
                     let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
                         return Err(refusal("mirror-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
@@ -3489,6 +3576,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
+    lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
@@ -3507,6 +3595,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "timeline-groups" => "the timeline's groups are not imported: their features come in the timeline's order, not grouped",
             "work-geometry" => "the timeline's work planes, axes and points are not imported: a sketch made on one stands on its own plane, where the file has it",
             "canvases" => "the timeline's canvases (pictures on a plane) are not imported",
+            "joint-origins" => "the timeline's joint origins are not imported",
+            "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
         };
         match out.losses.iter_mut().find(|l| l.code == *code) {
@@ -3526,7 +3616,7 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let design = Design::new(&meta, &bulk).ok()?;
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
-        let bases = features.iter().filter(|&&f| design.group(f) == BASE_FEATURE);
+        let bases = features.iter().filter(|&&f| is_base(design.group(f)));
         out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).collect());
     }
     Some(out)
@@ -3681,7 +3771,7 @@ mod tests {
         // with nothing behind it
         assert_eq!(
             split(&design, &[61, 62, 63, 64, 65, 66, 68]).unwrap(),
-            vec![(1, vec![61], [1, 1, 0, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0, 0])]
+            vec![(1, vec![61], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0, 0, 0, 0, 0])]
         );
         // a feature that names no item list: no component is given the others
         assert_eq!(split(&design, &[61, 67]).unwrap_err().code, "feature-component");
@@ -3733,7 +3823,7 @@ mod tests {
         let moved = unlisted(&design, &list, &mut parts);
         assert_eq!(
             parts,
-            vec![(1, vec![61, 75], [0; 7]), (3, vec![71, 72], [0, 0, 0, 0, 0, 0, 1]), (4, vec![74], [0; 7])]
+            vec![(1, vec![61, 75], [0; 10]), (3, vec![71, 72], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]), (4, vec![74], [0; 10])]
         );
         assert_eq!(moved, HashMap::from([(4, 75)]));
     }
@@ -4192,6 +4282,55 @@ mod tests {
     }
 
     #[test]
+    fn a_derived_base_feature_gives_its_body_objects_and_its_maker() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [DERIVED, MIRROR_COMPONENT, EXTERNAL_DERIVED, EXTRUDE].map(class);
+        let record = |bodies: &[u64], zero: u32, maker: Option<u64>| {
+            let mut r = vec![!bodies.is_empty() as u8];
+            if !bodies.is_empty() {
+                r.extend((bodies.len() as u32).to_le_bytes());
+                bodies.iter().for_each(|&b| r.extend([plain(b, v), zero.to_le_bytes().to_vec()].concat()));
+            }
+            r.extend(1u32.to_le_bytes());
+            r.push(0);
+            r.extend(maker.map_or(vec![0], |m| plain(m, v)));
+            r.extend([0; 12]);
+            r
+        };
+        let (meta, bulk) = streams(
+            v,
+            &[
+                (classes[0].as_str(), 10, "", record(&[21, 22, 31, 32], 0, Some(50))),
+                (classes[0].as_str(), 11, "", record(&[], 0, Some(51))),
+                (classes[0].as_str(), 12, "", record(&[23, 33], 0, None)),
+                (classes[0].as_str(), 13, "", record(&[24, 34], 0, Some(52))),
+                (classes[0].as_str(), 14, "", record(&[25, 35], 7, Some(50))),
+                (classes[0].as_str(), 15, "", vec![2, 0, 0, 0, 0, 0, 0, 0]),
+                (classes[1].as_str(), 50, "", vec![0, 0]),
+                (classes[2].as_str(), 51, "", vec![0, 0]),
+                (classes[3].as_str(), 52, "", vec![0, 0]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let read = |id| derived_record(&design, id);
+        assert_eq!(read(10), Some(Derived { bodies: vec![21, 22, 31, 32], maker: Some(50) }));
+        assert_eq!(read(10).unwrap().source(&design), "mirrored copies of another component's bodies");
+        // one without bodies has its maker right behind the byte
+        assert_eq!(read(11), Some(Derived { bodies: vec![], maker: Some(51) }));
+        assert_eq!(read(11).unwrap().source(&design), "copies of bodies of another design");
+        assert_eq!(read(12), Some(Derived { bodies: vec![23, 33], maker: None }));
+        assert_eq!(read(12).unwrap().source(&design), "copies whose source the file does not name");
+        assert_eq!(read(13).unwrap().source(&design), "copies made by a feature that is not read");
+        // another layout is not guessed at
+        assert_eq!(read(14), None);
+        assert_eq!(read(15), None);
+    }
+
+    #[test]
     fn a_body_moved_into_a_new_component_is_not_one_of_the_component_it_left() {
         let gone = |gone| {
             let (meta, bulk) = mover_streams(gone, 61);
@@ -4204,7 +4343,7 @@ mod tests {
 
     #[test]
     fn a_moved_body_takes_the_extrude_that_made_it_along() {
-        let parts: Split = vec![(1, vec![61, 62, 75], [0; 7]), (4, vec![74, 77], [0; 7])];
+        let parts: Split = vec![(1, vec![61, 62, 75], [0; 10]), (4, vec![74, 77], [0; 10])];
         let brought = |maker: u64, parts: &Split| {
             let (meta, bulk) = mover_streams(true, maker);
             let meta = structure::meta(&meta).unwrap();
@@ -4218,7 +4357,7 @@ mod tests {
         let no = |what: &str| Err(("bodies-of-another-component", format!("ComponentFromBodies: {what}")));
         assert_eq!(brought(62, &parts), no("body made by BaseFeature"));
         assert_eq!(brought(77, &parts), no("body made in a third component"));
-        assert_eq!(brought(61, &vec![(1, vec![75, 61], [0; 7])]), no("body made in a third component"));
+        assert_eq!(brought(61, &vec![(1, vec![75, 61], [0; 10])]), no("body made in a third component"));
     }
 
     #[test]

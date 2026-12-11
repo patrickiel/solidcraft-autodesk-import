@@ -1170,6 +1170,29 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
             false => items.push(item("dropped", "Exact solids, no feature history", "feature history", &format!("The design holds the exact solids stored in the Fusion file: {holds}{shown}. {history}"), "exact-solids")),
         }
     }
+    // of them, the components whose bodies are derived: from what, by source
+    let mut derived: Vec<(&str, Vec<&str>)> = Vec::new();
+    for c in &base {
+        let Some(from) = c["what"].as_str().and_then(|w| w.strip_prefix("derived: ")) else { continue };
+        let name = c["name"].as_str().unwrap_or_default();
+        match derived.iter_mut().find(|x| x.0 == from) {
+            Some(x) => x.1.push(name),
+            None => derived.push((from, vec![name])),
+        }
+    }
+    if !derived.is_empty() {
+        let count: usize = derived.iter().map(|x| x.1.len()).sum();
+        // the first names of each source, the rest counted
+        let said: Vec<String> = derived
+            .iter()
+            .map(|(from, of)| {
+                let more = if of.len() > 8 { format!(" and {} more", of.len() - 8) } else { String::new() };
+                format!("{from}: {}{more}", of[..of.len().min(8)].join(", "))
+            })
+            .collect();
+        let hold = if count == 1 { "holds" } else { "hold" };
+        items.push(item("info", "Derived bodies", &counted(count as u64, "component"), &format!("{} {hold} bodies that Fusion derived from elsewhere and keeps as copies without history ({}). They are the exact solids stored in the Fusion file; the link to what they were derived from is not imported", counted(count as u64, "component"), said.join("; ")), "derived-bodies"));
+    }
     for l in &losses {
         let code = l["code"].as_str().unwrap_or_default();
         if is_removed(code) {
@@ -1810,5 +1833,13 @@ mod tests {
         let said = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
         assert_eq!(codes(&said), ["info base-features"]);
         assert!(said["summary"].as_str().unwrap().starts_with("Fusion design as exact solids, bodies without history in Fusion"));
+        // derived bodies are base features too, and named with what they are copies of
+        let derived = Refusal { code: crate::history::BASE_ONLY, what: "derived: copies of bodies of another design".into(), message: String::new() };
+        let got = history(vec![candidate(4, "top", Err(derived.clone())), candidate(5, "b", Err(derived))], &solids, None, false);
+        assert_eq!((&got.report["outcome"], &got.report["components_base"]), (&json!("solids"), &json!(2)));
+        let said = told(&json!({ "history": got.report, "totals": {}, "loss": [] }), &checked);
+        assert_eq!(codes(&said), ["info base-features", "info derived-bodies"]);
+        let item = said["items"][1].to_string();
+        assert!(item.contains("2 components hold") && item.contains("copies of bodies of another design: top, b"), "{item}");
     }
 }
