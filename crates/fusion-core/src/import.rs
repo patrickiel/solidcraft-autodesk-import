@@ -36,6 +36,7 @@ pub struct Loss {
 /// The codes that say nothing of the design is known to be missing.
 const INFO: &[&str] = &[
     "body-used-up",
+    "body-moved",
     "blob-unnamed",
     "component-unnamed",
     "component-without-body-not-placed",
