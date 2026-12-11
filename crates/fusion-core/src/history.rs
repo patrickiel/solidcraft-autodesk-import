@@ -47,6 +47,12 @@ const MOVE: &str = "64E40C8E";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
+const PATTERN: &str = "AE12AD3F";
+const PATTERN_DEFINITION: &str = "EA0E146E";
+const PATTERN_INSTANCE: &str = "AD719C1A";
+/// A direction of a pattern: the class of a hole's plane.
+const DIRECTION: &str = HOLE_PLANE;
+const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
 const FRAME: &str = "CC54ECAD";
 const PLANE_NAME: &str = "90055C05";
@@ -308,6 +314,32 @@ pub enum Feature {
         /// The origin plane it is, when the file names one.
         origin: Option<&'static str>,
     },
+    /// A rectangular pattern of whole bodies: each copy a body of its own.
+    Pattern {
+        name: String,
+        /// The bodies by the names their makers give them.
+        bodies: Vec<String>,
+        /// The names of the copies.
+        made: Vec<String>,
+        first: Along,
+        /// The second direction, when it has more than one instance.
+        second: Option<Along>,
+    },
+}
+
+/// One direction of a rectangular pattern.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Along {
+    /// The direction in the component's coordinates, of length 1.
+    pub direction: [f64; 3],
+    /// How many, the body itself counted: an expression.
+    pub count: String,
+    /// The step between neighbours, or with `extent` the way from the first to the last
+    /// (greater than zero): an expression.
+    pub distance: String,
+    pub extent: bool,
+    /// Whether the instances stand on both sides of the body.
+    pub symmetric: bool,
 }
 
 /// The history of a design, ready to write.
@@ -461,6 +493,12 @@ impl History {
                         *size = swapped(size);
                     }
                 }
+                Feature::Pattern { first, second, .. } => {
+                    for along in std::iter::once(first).chain(second) {
+                        along.count = swapped(&along.count);
+                        along.distance = swapped(&along.distance);
+                    }
+                }
                 Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } => {}
             }
         }
@@ -552,6 +590,30 @@ impl History {
                         feature["body_names"] = json!(made);
                     }
                     feature
+                }
+                // as SolidCraft saves a pattern of bodies: the copies named, body by body
+                Feature::Pattern { name, bodies, made, first, second } => {
+                    let mut pattern = json!({ "type": "rectangular" });
+                    for (k, along) in std::iter::once(first).chain(second).enumerate() {
+                        let key = |what: &str| format!("{what}{}", k + 1);
+                        pattern[key("dir")] = json!(along.direction);
+                        pattern[key("count")] = json!(along.count);
+                        if along.extent {
+                            pattern[key("distance")] = json!("count_extent");
+                            pattern[key("extent")] = json!(along.distance);
+                            // the document needs the spacing all the same
+                            pattern[key("spacing")] = json!(format!("({}) / (({}) - 1)", along.distance, along.count));
+                        } else {
+                            pattern[key("spacing")] = json!(along.distance);
+                        }
+                        if along.symmetric {
+                            pattern[if k == 0 { "alignment" } else { "alignment2" }] = json!("center");
+                        }
+                    }
+                    json!({
+                        "type": "pattern", "id": id, "name": name, "features": [], "bodies": bodies, "body_names": made,
+                        "pattern": pattern, "component": component,
+                    })
                 }
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
@@ -716,7 +778,8 @@ fn feature_name(d: &[u8]) -> Option<(String, u64, String)> {
             continue;
         }
         let Some(text) = c.s16() else { continue };
-        if !text.chars().all(|c| c.is_alphabetic() || c == ' ') {
+        // a pattern's kind is `R-Pattern`
+        if !text.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-') {
             continue;
         }
         let (Some(number), Some(user)) = (c.u64(), c.s16()) else {
@@ -1651,6 +1714,160 @@ fn mirror_record(design: &Design, id: u64) -> Option<MirrorRecord> {
         return None;
     }
     Some(MirrorRecord { join, made, objects, plane, kind })
+}
+
+/// A rectangular pattern's record (docs/fusion/FORMAT.md "RectangularPattern").
+#[derive(Debug, PartialEq)]
+struct PatternRecord {
+    /// The body records of the copies.
+    made: Vec<u64>,
+    /// The parameter items of the two counts and of the two distances.
+    counts: [u64; 2],
+    distances: [u64; 2],
+    /// The second direction as the pattern runs it; zeros when it has one row.
+    vector: [f64; 3],
+    /// Whether the instances stand on both sides, for each direction.
+    symmetric: [bool; 2],
+    /// The direction objects; the second none when the pattern names one direction.
+    directions: (u64, Option<u64>),
+    /// What it patterns: 2 bodies, 1 features, 0 faces.
+    kind: u32,
+    /// The u32 in front of the kind: 2 in most, not understood.
+    option: u32,
+    /// Whether a distance is the way from the first instance to the last; else the step
+    /// between neighbours.
+    extent: bool,
+    /// The holder of the selections of what it patterns; none in a few.
+    objects: Option<u64>,
+    /// The keys of the instances left out.
+    suppressed: Vec<u32>,
+}
+
+fn pattern_record(design: &Design, id: u64) -> Option<PatternRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    // attributes: none seen
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let definition = design.reference(&mut c)?.id().filter(|r| design.group(*r) == PATTERN_DEFINITION)?;
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == "8DB90DAE")?;
+    // the body records as a Mirror's: in the newest layout behind a u32 0
+    let list = |skip: usize| {
+        let mut c = Cursor { d, p: c.p };
+        if c.take(skip)?.iter().any(|b| *b != 0) {
+            return None;
+        }
+        let mut made = Vec::new();
+        for _ in 0..c.count(11)? {
+            made.push(design.reference(&mut c)?.id().filter(|r| design.group(*r) == BODY_RECORD)?);
+        }
+        (c.take(8)? == [0; 8] && c.s16()?.len() == 36).then_some(made)
+    };
+    let made = list(0).or_else(|| list(4))?;
+    // nothing in the definition says how many zero bytes its newest layouts have behind
+    // the body records: the layout is the one that ends where the object ends
+    let late = match design.class_version(definition) {
+        2 => false,
+        3 => true,
+        _ => return None,
+    };
+    let gaps: &[usize] = if late { &[4, 8] } else { &[0] };
+    gaps.iter().find_map(|gap| pattern_definition(design, id, definition, late, *gap, &made))
+}
+
+fn pattern_definition(design: &Design, id: u64, definition: u64, late: bool, gap: usize, made: &[u64]) -> Option<PatternRecord> {
+    let d = design.bytes(definition);
+    let mut c = Cursor { d, p: structure::header(d, definition)?.1 };
+    let of = |c: &mut Cursor, group: &str| design.reference(c)?.id().filter(|r| design.group(*r) == group);
+    // none, or one of the class
+    let may = |c: &mut Cursor, group: &str| match design.reference(c)?.id() {
+        Some(r) if design.group(r) == group => Some(Some(r)),
+        Some(_) => None,
+        None => Some(None),
+    };
+    let flag = |c: &mut Cursor| match c.u8()? {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    if c.u8()? != 1 || c.u32()? != 2 {
+        return None;
+    }
+    let count1 = of(&mut c, COUNT_ITEM)?;
+    if c.u32()? != 0 {
+        return None;
+    }
+    let count2 = of(&mut c, COUNT_ITEM)?;
+    if c.take(5)? != [0; 5] || late && (c.u32()? != 0 || c.u32()? != u32::MAX) {
+        return None;
+    }
+    let vector = f64s::<3>(&mut c)?;
+    let distances = [of(&mut c, ITEM)?, of(&mut c, ITEM)?];
+    let symmetric = [flag(&mut c)?, flag(&mut c)?];
+    if of(&mut c, COUNT_ITEM)? != count2 {
+        return None;
+    }
+    let directions = (of(&mut c, DIRECTION)?, may(&mut c, DIRECTION)?);
+    // the bodies a pattern of features or faces changes
+    for _ in 0..c.count(11)? {
+        of(&mut c, BODY_RECORD)?;
+    }
+    if c.take(gap)?.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let (option, kind) = (c.u32()?, c.u32()?);
+    if option > 2 || kind > 2 || late && c.u32()? != u32::MAX {
+        return None;
+    }
+    let extent = flag(&mut c)?;
+    // the instances: a key, a u32 and an id each; then their objects
+    for _ in 0..c.count(16)? {
+        c.take(16)?;
+    }
+    for _ in 0..c.count(11)? {
+        of(&mut c, PATTERN_INSTANCE)?;
+    }
+    if of(&mut c, COUNT_ITEM)? != count1 || design.reference(&mut c)?.id()? != id {
+        return None;
+    }
+    let objects = may(&mut c, PROFILE)?;
+    let mut suppressed = Vec::new();
+    for _ in 0..c.count(4)? {
+        suppressed.push(c.u32()?);
+    }
+    (c.p == d.len()).then(|| PatternRecord { made: made.to_vec(), counts: [count1, count2], distances, vector, symmetric, directions, kind, option, extent, objects, suppressed })
+}
+
+/// The direction a pattern's direction object holds, of length 1: that of the edge or axis
+/// it was taken from, in either sense.
+fn pattern_direction(design: &Design, id: u64) -> Option<[f64; 3]> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    c.take(2)?;
+    // 8 a piece of a line (a point, the way to its end), 16 a line (a point, a direction)
+    if !matches!(c.u32()?, 8 | 16) {
+        return None;
+    }
+    let [_, _, _, x, y, z] = f64s::<6>(&mut c)?;
+    let length = (x * x + y * y + z * z).sqrt();
+    (length > 1e-9).then(|| [x / length, y / length, z / length])
+}
+
+/// Whether a pattern's direction object names an axis of the origin (type 7; 8 an edge).
+fn pattern_axis(design: &Design, id: u64) -> bool {
+    let d = design.bytes(id);
+    let read = || {
+        let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+        c.take(2 + 4 + 48 + 16)?;
+        c.u32()
+    };
+    read() == Some(7)
 }
 
 /// The plane the one selection of a Mirror's plane holder names: a point (mm) and two
@@ -2676,9 +2893,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
-/// a hole, a Combine, a Move, a Mirror or a base feature.
+/// a hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -2915,10 +3132,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
-    // the body records each feature made, when a Combine, a Move or a Mirror has to find
-    // bodies
+    // the body records each feature made, when a Combine, a Move, a Mirror or a pattern has
+    // to find bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -2936,6 +3153,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     // the Mirrors about a plane that is no origin plane
     let mut mirrors_fixed = 0;
+    // the bodies patterns made: each has its name from its pattern, and which copy is
+    // which is not read
+    let mut patterned: BTreeSet<u64> = BTreeSet::new();
+    let mut patterns = 0;
+    // (the feature, whether its second direction, the count, the distance, whether the
+    // distance is written without its sign)
+    let mut pattern_values: Vec<(usize, bool, &Parameter, &Parameter, bool)> = Vec::new();
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     for (place, &f) in list.iter().enumerate() {
@@ -3003,22 +3227,23 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if !makers.contains_key(&maker) && !mirrored.contains(&record) {
+                if !makers.contains_key(&maker) && !mirrored.contains(&record) && !patterned.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("combine-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
                 used.push((record, maker));
             }
             let body = |record: u64| format!("Body {record}");
-            for &(_, maker) in used.iter().filter(|u| !mirrored.contains(&u.0)) {
+            for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0)) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
-                // which of an extrude's several bodies is which is not read: right only
-                // when a join takes them all
+                // which of an extrude's or a pattern's several bodies is which is not read:
+                // right only when a join takes them all
                 let all = made.iter().all(|r| used.iter().any(|u| u.0 == *r));
                 if made.len() > 1 && !(operation == "join" && !c.keep && all) {
-                    return Err(refusal("combine-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
+                    let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
+                    return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
-                if let Feature::Extrude { bodies, .. } = &mut out.features[makers[&maker]] {
+                if let Some(Feature::Extrude { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
                     *bodies = made.iter().map(|r| body(*r)).collect();
                 }
             }
@@ -3075,6 +3300,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                     if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
+                    }
+                } else if patterned.contains(&record) {
+                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                        return Err(refusal("move-body", "one of a pattern's several bodies", me("names one of the several bodies a pattern made, which are not told apart")));
                     }
                 } else if !mirrored.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
@@ -3140,6 +3370,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
+                } else if patterned.contains(&record) {
+                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                        return Err(refusal("mirror-body", "one of a pattern's several bodies", me("names one of the several bodies a pattern made, which are not told apart")));
+                    }
                 } else if !mirrored.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("mirror-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
@@ -3150,6 +3385,151 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             mirrors_fixed += usize::from(origin.is_none());
             let made = m.made.iter().map(|r| body(*r)).collect();
             out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), bodies, made, plane, origin });
+            continue;
+        }
+        if design.group(f) == PATTERN {
+            let me = |what: &str| format!("the pattern {} (object {f}) {what}", named(d, "R-Pattern", place));
+            let Some(p) = pattern_record(design, f).filter(|_| design.class_version(f) == 0) else {
+                return Err(refusal("pattern-kind", "record not read", me("has a record that is not read")));
+            };
+            let classes: BTreeSet<&str> = p.objects.and_then(|o| listed(design, o)).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
+            let whole = p.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
+            let Some(held) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) else {
+                let what = match classes.iter().next() {
+                    _ if p.kind == 1 => "of features",
+                    Some(&FACES_PROFILE) if classes.len() == 1 => "of faces",
+                    Some(&BODY_SELECTION) if whole => "of a body that is not found",
+                    _ => "of selections that are not read",
+                };
+                return Err(refusal("pattern-kind", what, me(&format!("is a pattern {what}: only a pattern of whole bodies is written"))));
+            };
+            if !p.suppressed.is_empty() {
+                return Err(refusal("pattern-kind", "instances left out", me(&format!("leaves {} of its instances out, which SolidCraft's pattern cannot", p.suppressed.len()))));
+            }
+            if p.option != 2 {
+                return Err(refusal("pattern-kind", &format!("option {}", p.option), me(&format!("has the option {} where most have 2, whose meaning is not proved", p.option))));
+            }
+            // the count and the distance of each direction, by their parameters
+            let mut along: Vec<(Along, &Parameter, &Parameter, bool)> = Vec::new();
+            let mut instances = 1;
+            let mut first_along = false;
+            for k in 0..2 {
+                let (Some(&count), Some(&distance)) = (by_item.get(&p.counts[k]), by_item.get(&p.distances[k])) else {
+                    return Err(refusal("pattern-kind", "parameters not read", me("has a count or a distance whose parameter is not read")));
+                };
+                let n = count.value.round();
+                if !count.unit.is_empty() || (count.value - n).abs() > 1e-9 || !(1.0..=1e6).contains(&n) {
+                    return Err(refusal("pattern-kind", "count not read", me(&format!("has the count {} {}", count.value, count.unit))));
+                }
+                if !wanted.iter().any(|w| std::ptr::eq(*w, count)) {
+                    wanted.push(count);
+                }
+                if !wanted.iter().any(|w| std::ptr::eq(*w, distance)) {
+                    wanted.push(distance);
+                }
+                if n < 2.0 {
+                    // a direction of one instance: its distance moves nothing
+                    continue;
+                }
+                instances *= n as usize;
+                first_along |= k == 0;
+                if p.symmetric[k] && n as usize % 2 == 0 {
+                    return Err(refusal("pattern-kind", "symmetric with an even count", me("stands on both sides of its bodies with an even count: where the instance without a partner stands is not proved")));
+                }
+                if p.symmetric[k] && p.extent {
+                    return Err(refusal("pattern-kind", "symmetric with an extent", me("stands on both sides of its bodies over an extent: what the extent spans there is not proved")));
+                }
+                if distance.value.abs() * MM <= 1e-7 {
+                    return Err(refusal("pattern-kind", "no distance", me("has no distance")));
+                }
+                let read = |object: u64| pattern_direction(design, object).ok_or_else(|| refusal("pattern-direction", "direction not read", me("has a direction that is not read")));
+                let first = read(p.directions.0)?;
+                let direction = if k == 0 {
+                    first
+                } else {
+                    // the second direction is the definition's vector; a direction object
+                    // that is not along it has its geometry in other coordinates, and so
+                    // may the first
+                    let v = p.vector;
+                    let length = dot(v, v).sqrt();
+                    if length < 1e-9 {
+                        return Err(refusal("pattern-direction", "no second direction", me("has no second direction though it has two rows")));
+                    }
+                    let v = v.map(|x| x / length);
+                    match p.directions.1 {
+                        Some(object) if dot(read(object)?, v).abs() < 1.0 - 1e-6 => {
+                            return Err(refusal("pattern-direction", "second direction not along its object", me("runs its second direction another way than the edge or axis it names has it: those are in other coordinates")));
+                        }
+                        None if dot(first, v).abs() > 1e-6 => {
+                            return Err(refusal("pattern-direction", "second direction not across the first", me("names one direction and runs its second not across it")));
+                        }
+                        _ => v,
+                    }
+                };
+                // an extent is greater than zero in SolidCraft: its sign turns the direction
+                let turned = p.extent && distance.value < 0.0;
+                let direction = if turned { direction.map(|x| -x) } else { direction };
+                along.push((Along { direction: direction.map(num), count: String::new(), distance: String::new(), extent: p.extent, symmetric: p.symmetric[k] }, count, distance, turned));
+            }
+            if along.is_empty() {
+                return Err(refusal("pattern-kind", "of one instance", me("has one instance: it makes no copy")));
+            }
+            if p.made.len() != held.len() * (instances - 1) {
+                let what = "another number of bodies made than copies";
+                return Err(refusal("pattern-body", what, me(&format!("made {} bodies from {} in {instances} instances", p.made.len(), held.len()))));
+            }
+            let body = |record: u64| format!("Body {record}");
+            let mut bodies = Vec::with_capacity(held.len());
+            for &record in &held {
+                let Some((object, maker, _)) = body_record(design, record) else {
+                    return Err(refusal("pattern-body", "body not found", me("names a body whose record is not read")));
+                };
+                if gone.contains(&record) {
+                    return Err(refusal("pattern-body", "body used up", me("names a body an earlier Combine used up")));
+                }
+                if !list[..place].contains(&maker) {
+                    return Err(refusal("pattern-body", "bodies of another component", me("names a body no earlier feature of its component made")));
+                }
+                if is_base(design.group(maker)) {
+                    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
+                    let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                        return Err(refusal("pattern-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
+                    };
+                    // the stored copies of such bodies stand along another axis than the one
+                    // named in 22 of 25 patterns
+                    if first_along && pattern_axis(design, p.directions.0) {
+                        return Err(refusal("pattern-direction", "an origin axis for a base feature's bodies", me("copies bodies of a base feature along an axis of the origin: which way that axis runs for them is not proved")));
+                    }
+                    *named = Some(body(record));
+                } else if makers.contains_key(&maker) || patterned.contains(&record) {
+                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                    // which of a feature's several bodies is which is not read: right only
+                    // when the pattern takes them all
+                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                        let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
+                        return Err(refusal("pattern-body", what, me(&format!("names {what}, which are not told apart"))));
+                    }
+                    if let Some(Feature::Extrude { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
+                        *bodies = made.iter().map(|r| body(*r)).collect();
+                    }
+                } else if !mirrored.contains(&record) {
+                    let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
+                    return Err(refusal("pattern-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
+                }
+                bodies.push(body(record));
+            }
+            patterned.extend(p.made.iter().copied());
+            patterns += 1;
+            let made = p.made.iter().map(|r| body(*r)).collect();
+            let mut along = along.into_iter();
+            let mut next = |second: bool| {
+                along.next().map(|(a, count, distance, turned)| {
+                    pattern_values.push((out.features.len(), second, count, distance, turned));
+                    a
+                })
+            };
+            let (Some(first), second) = (next(false), next(true)) else { continue };
+            out.features.push(Feature::Pattern { name: unique(named(d, "R-Pattern", place)), bodies, made, first, second });
             continue;
         }
         if design.group(f) == SKETCH_FEATURE {
@@ -3548,8 +3928,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } => {}
         }
+    }
+    for (k, second, count, distance, turned) in pattern_values {
+        let Feature::Pattern { first, second: other, .. } = &mut out.features[k] else { continue };
+        let Some(along) = (if second { other.as_mut() } else { Some(first) }) else { continue };
+        let named = |p: &Parameter| written.contains(p.name.as_str());
+        along.count = if named(count) { count.name.clone() } else { value_of(count).0 };
+        along.distance = match (named(distance), turned) {
+            (true, false) => distance.name.clone(),
+            (true, true) => format!("-{}", distance.name),
+            (false, _) => format!("{} mm", num(distance.value * MM * if turned { -1.0 } else { 1.0 })),
+        };
     }
     for (k, key, p) in hole_sizes {
         let size = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
@@ -3582,6 +3973,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane mirrors about that plane as the file has it: it no longer follows the plane");
+    lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
@@ -4525,6 +4917,170 @@ mod tests {
         assert_eq!(
             written[1],
             json!({ "type": "mirror", "id": 5, "name": "Mirror1", "features": [], "bodies": ["Body 34"], "combine": true, "plane": { "type": "origin", "name": "YZ" }, "component": 2 })
+        );
+    }
+
+    /// A pattern 10 with its definition 11 (of the class version `version`, with `gap`
+    /// zero bytes behind its body records) and its result map 15: the counts' items 61
+    /// and 62, the distances' 63 and 64, the directions 71 (a piece of a line along -x)
+    /// and 72 (a line along y, or none); the holder 14 names the selection 24 of the body
+    /// record 34; the copies are the records 35 and 36.
+    fn pattern_streams(version: u32, gap: usize, second: bool, kind: u32, suppressed: &[u32]) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let stream = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, stream)));
+            out
+        };
+        let mut pattern = vec![0, 1, 0, 0, 0, 0];
+        pattern.extend(plain(11, stream));
+        pattern.extend(plain(15, stream));
+        pattern.extend(list(&[35, 36]));
+        pattern.extend([0; 8]);
+        pattern.extend(s16("00000000-0000-0000-0000-000000000000"));
+        let mut definition = vec![1, 2, 0, 0, 0];
+        definition.extend(plain(61, stream));
+        definition.extend([0; 4]);
+        definition.extend(plain(62, stream));
+        definition.extend([0; 5]);
+        if version >= 3 {
+            definition.extend([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
+        }
+        for v in if second { [0.0, 2.0, 0.0] } else { [0.0; 3] } {
+            definition.extend(f64::to_le_bytes(v));
+        }
+        definition.extend(plain(63, stream));
+        definition.extend(plain(64, stream));
+        definition.extend([1, 0]); // on both sides along the first direction
+        definition.extend(plain(62, stream));
+        definition.extend(plain(71, stream));
+        definition.extend(if second { plain(72, stream) } else { vec![0] });
+        definition.extend(list(&[]));
+        definition.extend(vec![0; gap]);
+        for v in [2u32, kind] {
+            definition.extend(v.to_le_bytes());
+        }
+        if version >= 3 {
+            definition.extend([0xff; 4]);
+        }
+        definition.push(1); // the distances are extents
+        definition.extend(1u32.to_le_bytes());
+        definition.extend([3u32.to_le_bytes().to_vec(), vec![0; 4], 900u64.to_le_bytes().to_vec()].concat());
+        definition.extend(list(&[81]));
+        definition.extend(plain(61, stream));
+        definition.extend(plain(10, stream));
+        definition.extend(plain(14, stream));
+        definition.extend((suppressed.len() as u32).to_le_bytes());
+        suppressed.iter().for_each(|k| definition.extend(k.to_le_bytes()));
+        let direction = |kind: u32, v: [f64; 3]| {
+            let mut out = vec![0; 2];
+            out.extend(kind.to_le_bytes());
+            for x in [1.0, 2.0, 3.0].into_iter().chain(v) {
+                out.extend(f64::to_le_bytes(x));
+            }
+            out.extend([0; 16]);
+            out.extend(8u32.to_le_bytes());
+            out
+        };
+        let record = |body: u64, maker: u64| {
+            let mut out = vec![0, 0];
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            out.extend([0, 1]);
+            out.extend(plain(body, stream));
+            out.extend(plain(maker, stream));
+            out
+        };
+        let (meta, bulk) = streams(
+            stream,
+            &[
+                ("AE12AD3F-0000-0000-0000-000000000000", 10, "", pattern),
+                ("EA0E146E-0000-0000-0000-000000000000", 11, "", definition),
+                ("8DB90DAE-0000-0000-0000-000000000000", 15, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", [vec![0, 0], list(&[24])].concat()),
+                ("9716F783-0000-0000-0000-000000000000", 24, "", [vec![0, 0], plain(34, stream)].concat()),
+                ("A085449A-0000-0000-0000-000000000000", 61, "", vec![0, 0]),
+                ("A085449A-0000-0000-0000-000000000000", 62, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 63, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 64, "", vec![0, 0]),
+                ("F2A7590D-0000-0000-0000-000000000000", 71, "", direction(8, [-4.0, 0.0, 0.0])),
+                ("F2A7590D-0000-0000-0000-000000000000", 72, "", direction(16, [0.0, 1.0, 0.0])),
+                ("AD719C1A-0000-0000-0000-000000000000", 81, "", vec![0, 0]),
+                ("D26351F0-0000-0000-0000-000000000000", 34, "", record(44, 50)),
+                ("D26351F0-0000-0000-0000-000000000000", 35, "", record(45, 10)),
+                ("D26351F0-0000-0000-0000-000000000000", 36, "", record(46, 10)),
+                ("D3937028-0000-0000-0000-000000000000", 44, "", vec![0, 0]),
+                ("D3937028-0000-0000-0000-000000000000", 45, "", vec![0, 0]),
+                ("D3937028-0000-0000-0000-000000000000", 46, "", vec![0, 0]),
+                ("DD405BC2-0000-0000-0000-000000000000", 50, "", vec![0, 0]),
+            ],
+            &[],
+        );
+        (meta, bulk)
+    }
+
+    #[test]
+    fn a_pattern_gives_its_counts_distances_directions_and_what_it_copies() {
+        let read = |version: u32, gap, second, kind, suppressed: &[u32]| {
+            let (meta, bulk) = pattern_streams(version, gap, second, kind, suppressed);
+            let mut meta = structure::meta(&meta).unwrap();
+            meta.classes.iter_mut().filter(|c| c.guid.starts_with(PATTERN_DEFINITION)).for_each(|c| c.version = version);
+            let design = Design::new(&meta, &bulk).unwrap();
+            let p = pattern_record(&design, 10)?;
+            let directions = (pattern_direction(&design, p.directions.0), p.directions.1.map(|d| pattern_direction(&design, d)));
+            Some((p.objects.and_then(|o| held_bodies(&design, o)), directions, p))
+        };
+        let record = |second: bool, kind, suppressed: &[u32]| PatternRecord {
+            made: vec![35, 36],
+            counts: [61, 62],
+            distances: [63, 64],
+            vector: if second { [0.0, 2.0, 0.0] } else { [0.0; 3] },
+            symmetric: [true, false],
+            directions: (71, second.then_some(72)),
+            kind,
+            option: 2,
+            extent: true,
+            objects: Some(14),
+            suppressed: suppressed.to_vec(),
+        };
+        let x = Some([-1.0, 0.0, 0.0]);
+        // the oldest layout, one direction named: the direction of length 1
+        assert_eq!(read(2, 0, false, 2, &[]), Some((Some(vec![34]), (x, None), record(false, 2, &[]))));
+        // the later layouts, with four zero bytes behind the body records or eight
+        let two = (x, Some(Some([0.0, 1.0, 0.0])));
+        assert_eq!(read(3, 4, true, 2, &[]), Some((Some(vec![34]), two, record(true, 2, &[]))));
+        assert_eq!(read(3, 8, true, 1, &[2, 5]), Some((Some(vec![34]), two, record(true, 1, &[2, 5]))));
+        // a layout that does not end where the object ends, a kind that is not known
+        assert_eq!(read(3, 6, true, 2, &[]), None);
+        assert_eq!(read(2, 0, true, 3, &[]), None);
+    }
+
+    #[test]
+    fn a_pattern_of_bodies_is_written_with_its_copies_named() {
+        let along = |direction, count: &str, distance: &str, extent, symmetric| Along { direction, count: count.into(), distance: distance.into(), extent, symmetric };
+        let pattern = |second| Feature::Pattern {
+            name: "R-Pattern1".into(),
+            bodies: vec!["Body 34".into()],
+            made: vec!["Body 35".into(), "Body 36".into()],
+            first: along([1.0, 0.0, 0.0], "n", "pitch", false, true),
+            second,
+        };
+        let h = History { features: vec![pattern(None), pattern(Some(along([0.0, 0.0, -1.0], "2", "25 mm", true, false)))], ..History::default() };
+        let written = h.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({
+                "type": "pattern", "id": 4, "name": "R-Pattern1", "features": [], "bodies": ["Body 34"], "body_names": ["Body 35", "Body 36"],
+                "pattern": { "type": "rectangular", "dir1": [1.0, 0.0, 0.0], "count1": "n", "spacing1": "pitch", "alignment": "center" }, "component": 2
+            })
+        );
+        assert_eq!(
+            written[1]["pattern"],
+            json!({
+                "type": "rectangular", "dir1": [1.0, 0.0, 0.0], "count1": "n", "spacing1": "pitch", "alignment": "center",
+                "dir2": [0.0, 0.0, -1.0], "count2": "2", "distance2": "count_extent", "extent2": "25 mm",
+                "spacing2": "(25 mm) / ((2) - 1)"
+            })
         );
     }
 
