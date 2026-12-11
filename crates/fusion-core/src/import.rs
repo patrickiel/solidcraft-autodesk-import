@@ -495,13 +495,19 @@ fn read_designs(
                 (Ok(all), None) if all.len() == 1 => all.swap_remove(0).1,
                 (Ok(_), None) => refuse("several-components", "", "the design's components are not read: which of them holds a feature is not known"),
             };
+            let own = structures[d].1.as_ref().ok().and_then(|s| match out.plan.components[c].id {
+                Some(id) => s.components.iter().find(|x| x.id == id).map(|x| (s, x)),
+                None => s.components.first().filter(|_| s.components.len() == 1).map(|x| (s, x)),
+            });
             // base features only: said so only when the stored bodies are exactly theirs
             let history = match history {
+                // a base feature beside other features: its bodies as it made them
+                Ok(mut h) if !h.base_bodies().is_empty() => match base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h) {
+                    Ok(()) => Ok(h),
+                    Err(what) => refuse("base-feature-body", "body not read", &format!("a body of a base feature is not read ({what})")),
+                },
                 Err(r) if r.code == crate::history::BASE_ONLY => {
-                    let own = structures[d].1.as_ref().ok().and_then(|s| match out.plan.components[c].id {
-                        Some(id) => s.components.iter().find(|x| x.id == id),
-                        None => s.components.first().filter(|_| s.components.len() == 1),
-                    });
+                    let own = own.map(|x| x.1);
                     let stored: Option<std::collections::BTreeSet<u64>> = own.map(|x| x.body_blobs().flat_map(|l| l.bodies.iter().map(|b| b.1)).collect());
                     let theirs = bases.get_or_insert_with(|| crate::history::base_bodies(&designs[d].1));
                     let theirs = own.and_then(|x| theirs.as_ref()?.get(&x.id));
@@ -570,6 +576,44 @@ fn read_designs(
         }
     }
     Ok(out)
+}
+
+/// Gives each base feature's body of the history `h` its solid, read from the model blob
+/// of the component `own` in the design `data` that lists it (docs/fusion/FORMAT.md "Base
+/// features"); a body that is no solid is left out of the history, named. `Err`: a body
+/// that is not found or not carried over, and why.
+fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, name: &str, h: &mut History) -> Result<(), String> {
+    let (structure, own) = own.ok_or("the design's components are not read")?;
+    let members = crate::blob_members(data).map_err(|e| e.to_string())?;
+    let mut wanted = h.base_bodies();
+    for list in own.blobs.iter().filter(|l| !l.history) {
+        let here: Vec<(u64, u64)> = list.bodies.iter().copied().filter(|b| wanted.contains(&b.1)).collect();
+        if here.is_empty() {
+            continue;
+        }
+        let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
+        let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
+        let keys: Vec<u64> = list.bodies.iter().map(|b| b.0).collect();
+        let open = crate::open_base_blob(&blob, &keys).map_err(|e| e.to_string())?;
+        for (key, body) in here {
+            let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or(crate::NOT_IN_BLOB)?.1;
+            match open.body(record) {
+                Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+                Err(why) => {
+                    let why = why.to_string();
+                    if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
+                        return Err(why);
+                    }
+                    h.set_base(body, None);
+                }
+            }
+            wanted.retain(|b| *b != body);
+        }
+    }
+    match wanted.is_empty() {
+        true => Ok(()),
+        false => Err("no model blob lists it".into()),
+    }
 }
 
 impl Read {

@@ -253,6 +253,16 @@ pub enum Feature {
         /// `cs_diameter`, `cs_angle`), each an expression.
         sizes: Vec<(&'static str, String)>,
     },
+    /// One body of a base feature, as the base feature made it: an import feature of
+    /// exactly that solid (docs/fusion/FORMAT.md "Base features").
+    Base {
+        name: String,
+        /// The base feature's own body object: the model blob lists it.
+        body: u64,
+        /// The body as STEP; empty until the caller has read it from the blob
+        /// ([`History::base_bodies`], [`History::set_base`]).
+        step: String,
+    },
 }
 
 /// The history of a design, ready to write.
@@ -277,6 +287,47 @@ impl History {
     pub fn sketches(&self) -> usize {
         let is = |f: &&Feature| matches!(f, Feature::Sketch { .. });
         self.features.iter().filter(is).count()
+    }
+
+    /// The bodies of base features the history imports, by their body objects.
+    pub fn base_bodies(&self) -> Vec<u64> {
+        let body = |f: &Feature| match f {
+            Feature::Base { body, .. } => Some(*body),
+            _ => None,
+        };
+        self.features.iter().filter_map(body).collect()
+    }
+
+    /// Gives the base feature's body `body` its solid as STEP; `None`: the body is no
+    /// solid, and its import feature is left out (a loss, `base-feature-no-solid`).
+    pub fn set_base(&mut self, body: u64, step: Option<String>) {
+        let Some(at) = self.features.iter().position(|f| matches!(f, Feature::Base { body: b, .. } if *b == body)) else { return };
+        match step {
+            Some(text) => {
+                if let Feature::Base { step, .. } = &mut self.features[at] {
+                    *step = text;
+                }
+            }
+            None => {
+                self.features.remove(at);
+                // the features behind it name their sketches by place
+                for f in &mut self.features {
+                    if let Feature::Extrude { sketch, .. } = f {
+                        if *sketch > at {
+                            *sketch -= 1;
+                        }
+                    }
+                }
+                match self.losses.iter_mut().find(|l| l.code == "base-feature-no-solid") {
+                    Some(l) => l.count += 1,
+                    None => self.losses.push(Loss {
+                        code: "base-feature-no-solid",
+                        count: 1,
+                        message: "bodies of base features that are no solid bodies (surfaces, wires, empty bodies) are left out".into(),
+                    }),
+                }
+            }
+        }
     }
 
     /// Gives each parameter whose name is in `taken` (another component's) a name of its
@@ -365,7 +416,7 @@ impl History {
                         *size = swapped(size);
                     }
                 }
-                Feature::Sketch { .. } | Feature::Combine { .. } => {}
+                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -426,6 +477,11 @@ impl History {
                     "type": "combine", "id": id, "name": name, "operation": operation, "target": target,
                     "tools": tools, "keep_tools": keep, "component": component,
                 }),
+                // the id makes the file's name the only one of the design
+                Feature::Base { name, step, .. } => {
+                    let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
+                    autodesk_core::design::import_feature(id, name, &file, step.clone(), component)
+                }
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
@@ -1399,6 +1455,12 @@ fn body_record(design: &Design, id: u64) -> Option<(u64, u64, bool)> {
     Some((body, design.reference(&mut c)?.id()?, gone))
 }
 
+/// Whether the body object `d` is a base feature's own body (its tag, in front of the
+/// object's fields: docs/fusion/FORMAT.md "Base features").
+fn own_body(d: &[u8]) -> bool {
+    find(&d[..d.len().min(160)], b"BASEFEAT_PM_BODY_REF", 0).is_some()
+}
+
 /// The one body record the holder of a Combine's body names.
 fn held_body(design: &Design, holder: u64) -> Option<u64> {
     let d = design.bytes(holder);
@@ -2325,7 +2387,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -2401,8 +2463,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut makers: HashMap<u64, usize> = HashMap::new();
     // the bodies a Combine used up
     let mut gone: BTreeSet<u64> = BTreeSet::new();
+    // the base features that hold no body
+    let mut empty_bases = 0;
     for (place, &f) in list.iter().enumerate() {
         let d = design.bytes(f);
+        if design.group(f) == BASE_FEATURE {
+            // its own bodies, as it made them: the model blob keeps each
+            let own: Vec<u64> = design.refs_of(f, BODY).into_iter().filter(|b| own_body(design.bytes(*b))).collect();
+            let name = named(d, "BaseFeature", place);
+            if own.is_empty() {
+                if design.of(BODY_RECORD).into_iter().any(|r| body_record(design, r).is_some_and(|b| b.1 == f)) {
+                    let what = format!("the base feature {name} (object {f}) made bodies and its own bodies are not found");
+                    return Err(refusal("base-feature-body", "own bodies not found", what));
+                }
+                empty_bases += 1;
+            }
+            for body in own {
+                out.features.push(Feature::Base { name: unique(name.clone()), body, step: String::new() });
+            }
+            continue;
+        }
         if design.group(f) == COMBINE {
             let me = |what: &str| format!("the Combine {} (object {f}) {what}", named(d, "Combine", place));
             let Some(c) = combine_record(design, f).filter(|_| design.class_version(f) == 1) else {
@@ -2825,7 +2905,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             offset: None,
         });
     }
-    if !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. })) {
+    if !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -2858,7 +2938,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } => {}
         }
     }
     for (k, key, p) in hole_sizes {
@@ -2885,7 +2965,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             out.losses.push(Loss { code, count, message: message.to_string() });
         }
     };
-    lose("extrude-from-face", from_faces, "an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
+    lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
+    lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("parameters-of-sketches", own.saturating_sub(features), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
@@ -3379,6 +3460,30 @@ mod tests {
             "profiles": { "type": "points", "points": [[1.0, 2.0]] },
             "extent": { "distance": "5 mm", "convention": "total_distance", "direction": "negative" } }));
         assert_eq!(h.sketches(), 1);
+    }
+
+    #[test]
+    fn a_base_features_body_is_an_import_feature_at_its_place_and_no_solid_is_left_out() {
+        let base = |name: &str, body| Feature::Base { name: name.into(), body, step: String::new() };
+        let mut h = History {
+            features: vec![
+                base("Base: 1", 7),
+                base("Base: 1 (2)", 8),
+                Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({ "points": [] }) },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 2, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: None, from: None, bodies: vec![] },
+            ],
+            ..History::default()
+        };
+        assert_eq!(h.base_bodies(), [7, 8]);
+        // the first body is a surface, the second a solid
+        h.set_base(7, None);
+        h.set_base(8, Some("STEP".into()));
+        assert_eq!(h.base_bodies(), [8]);
+        assert_eq!((h.losses[0].code, h.losses[0].count), ("base-feature-no-solid", 1));
+        let written = h.written(10, 3);
+        assert_eq!(written[0], json!({ "type": "import", "id": 10, "name": "Base: 1 (2)", "file": "Base_ 1 (2) 10.step", "step": "STEP", "component": 3 }));
+        // the extrude still names its sketch
+        assert_eq!((&written[1]["type"], &written[2]["sketch"]), (&json!("sketch"), &json!(11)));
     }
 
     #[test]
