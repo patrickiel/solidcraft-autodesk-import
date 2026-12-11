@@ -94,6 +94,11 @@ SolidCraft opens the design.
   body record says it is gone, is left out though its blob lists and stores it, counted
   as `info` (`body-used-up`). A tool whose holder does not name one body record is not
   found and stays.
+- **A body moved into a new component is in that component only** (FORMAT.md
+  "ComponentFromBodies"): a body that a ComponentFromBodies of the feature list names and
+  whose body record says it is gone is left out of the component it was taken from,
+  though that component's blob lists and stores it, counted as `info` (`body-moved`).
+  The new component stores its own copy, which is placed by its occurrence.
 - **What the timeline removed is not in the design and is no loss** (owner's rule: nothing
   lost in silence, so it is counted, as `info`, and the report's `totals.removed` has it by
   code): an occurrence the reader marks `removed`; and what only such occurrences would
@@ -370,14 +375,33 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`DerivedBaseFeature`, `BaseFeature`, `Box`, `PCBExtrude`, `JointOrigin`, ...). When a
-  listed ComponentFromBodies refers to its base feature, the component is
-  `bodies-of-another-component` (`ComponentFromBodies`): its bodies were made in the
-  parent, and a history is not read across components. A component with listed features
+  (`DerivedBaseFeature`, `BaseFeature`, `Box`, `PCBExtrude`, `JointOrigin`, ...). A
+  component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
   self-check refuses the history when it needed one of them. `no-features` is left for
   a component whose item list holds no feature at all (`of the component`) and for a
   design without a feature list.
+- **A body moved into a new component takes the features that made it along**
+  (FORMAT.md "ComponentFromBodies"; `history::brought`). SolidCraft's features belong to
+  one component and build its bodies there, and the component the body left no longer
+  holds it ("Writing a design"), so the history can only stand in the new one. A
+  component without listed features whose base feature a listed ComponentFromBodies
+  names has, in place of that base feature: the sketch feature of the profile of the
+  extrude that made the body and that extrude, both of the component the body was taken
+  from, then its own features. The two features are counted as `features-of-parent`
+  (degraded: in Fusion they are the other component's; a sketch two bodies share stands
+  in each of their components). What the old component did to the body before it left
+  is not read: the self-check against the new component's stored solids decides, and a
+  body a later fillet or cut of the old component changed stays the exact solid
+  (`history-differs`). Refusing by the kinds that stand between the extrude and the move
+  was tried and lost four of nine histories: an extrude there mostly cuts another body.
+  The component is `bodies-of-another-component`, with the case, when the feature took
+  several bodies (`ComponentFromBodies: several bodies`), the body's record is not found
+  (`body not found`), the body was made by another kind (`body made by BaseFeature`,
+  `... Split`, ...), not in the component it was taken from (`body made in a third
+  component`), or by an extrude of several bodies (`one of an extrude's several
+  bodies`). The component the bodies left has the ComponentFromBodies in its list and
+  stays `feature-kind`: taking a body away is no feature SolidCraft's document has.
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"): the making or placing of a component (nothing is lost: the occurrence is
   in the design where the file places it), position snapshots (loss `position-snapshots`),
