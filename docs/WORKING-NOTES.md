@@ -1554,6 +1554,12 @@ loop".
   names get ` (2)`, ` (3)`). So the check writes each body's text under a product name of its
   own (`step::renamed`) and finds its bodies by that name; the warning of the import is
   found by the feature's name in `document.inspect`.
+- **An import feature inside a history builds as it does alone.** Its timeline entry is
+  `type` `BaseFeature`, `error` null, and the `warning` SolidCraft gives the same STEP as
+  an exact solid ("solid #10470: 9 seam edges added to faces that wind around their
+  surface"); the body is closed and measures as the stored one (`Spur Gear -
+  Challenge.f3d`: 18473.907032171 mm³ both). A warning is not a failure to build; which
+  ones the history check lets pass is MAPPING.md "History", point 3 of the check.
 - **One staged design for many bodies**: SolidCraft's time to open it and answer is 0.25 to
   1.8 ms for a kilobyte of STEP text (`solidcraft-cli` on eight designs of 12 to 54 MB staged
   whole). 32 MiB and 500 bodies a design keep the answer small (about 700 bytes a body).
