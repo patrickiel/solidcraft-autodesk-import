@@ -369,8 +369,19 @@ component stays its solids):
   alone: `history::read` gives a history or a refusal for each component that has a
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
-  component's history or none (`several-components`). A sketch of another component
-  under an extrude is `profile-sketch`.
+  component's history or none (`several-components`).
+- **A sketch of another component under an extrude** (FORMAT.md "Extrude", "Which
+  sketch"; `history::lent`): SolidCraft's extrude takes a sketch of its own component
+  only. When the sketch's feature stands before the extrude in the feature list, it is
+  put in front of the extrude in the extrude's component, once, as it is stored (plane
+  and coordinates unchanged), and the other component keeps its own. The copies are
+  counted as `sketches-of-other-components` (degraded: in Fusion the sketch is the other
+  component's and one). Nothing is done about where the two components stand: the
+  self-check against the stored solids decides, and a component whose occurrence lies
+  elsewhere than the sketch's stays its exact solids (`history-differs`). A sketch that
+  does not stand before the extrude in the feature list, or under an extrude only the
+  timeline holds, is refused (`profile-sketch`: `sketch of another component, not before
+  it in the feature list`).
 - **A component with no feature in the feature list that makes or changes a body has
   the features of its item list that the timeline alone holds**, in the timeline's order
   (FORMAT.md "Features the feature list leaves out"; `history::unlisted`), and is then
@@ -513,7 +524,12 @@ component stays its solids):
   refused too.
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-faces`, `profile-sketch`, `profile-curve`, `profile-pieces`,
-  `profile-open`, `profile-regions`).
+  `profile-open`, `profile-regions`). `profile-sketch` says which case it is (FORMAT.md
+  "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
+  `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
+  object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
+  feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
+  another component, not before it in the feature list`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
   above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
