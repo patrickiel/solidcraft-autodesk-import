@@ -43,6 +43,8 @@ const HOLE_POINT: &str = "69EE2FA7";
 const HOLE_PLANE: &str = "F2A7590D";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
+const MOVE: &str = "64E40C8E";
+const TRANSFORM: &str = "84E6245F";
 const BASE_FEATURE: &str = "D7015B81";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -262,6 +264,19 @@ pub enum Feature {
         /// The body as STEP; empty until the caller has read it from the blob
         /// ([`History::base_bodies`], [`History::set_base`]).
         step: String,
+        /// The name of the body, when a Move names it; else none.
+        named: Option<String>,
+    },
+    /// A Move of whole bodies by a rigid motion.
+    Move {
+        name: String,
+        /// The bodies by the names their makers give them.
+        bodies: Vec<String>,
+        /// The motion in the component's coordinates: a turn about `axis` through the
+        /// origin by `angle` (radians), then the shift `translate` (mm).
+        axis: [f64; 3],
+        angle: f64,
+        translate: [f64; 3],
     },
 }
 
@@ -416,7 +431,7 @@ impl History {
                         *size = swapped(size);
                     }
                 }
-                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } => {}
+                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -478,10 +493,20 @@ impl History {
                     "tools": tools, "keep_tools": keep, "component": component,
                 }),
                 // the id makes the file's name the only one of the design
-                Feature::Base { name, step, .. } => {
+                Feature::Base { name, step, named, .. } => {
                     let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
-                    autodesk_core::design::import_feature(id, name, &file, step.clone(), component)
+                    let mut feature = autodesk_core::design::import_feature(id, name, &file, step.clone(), component);
+                    if let Some(named) = named {
+                        feature["body_names"] = json!([named]);
+                    }
+                    feature
                 }
+                // as SolidCraft saves a move: lengths and the angle as text with their units
+                Feature::Move { name, bodies, axis, angle, translate } => json!({
+                    "type": "move", "id": id, "name": name, "bodies": bodies,
+                    "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
+                    "translate": translate.map(|t| format!("{t} mm")), "component": component,
+                }),
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
@@ -1455,6 +1480,84 @@ fn body_record(design: &Design, id: u64) -> Option<(u64, u64, bool)> {
     Some((body, design.reference(&mut c)?.id()?, gone))
 }
 
+/// A Move's record (docs/fusion/FORMAT.md "Move").
+#[derive(Debug, PartialEq)]
+struct MoveRecord {
+    /// How the motion was given: 0 by distances, 1 by an angle about an axis, 2 from a
+    /// point to a point, 5 freely.
+    kind: u32,
+    /// The motion, rows of four, lengths in cm; none: the object stores none.
+    matrix: Option<[f64; 16]>,
+    /// The holder of the selections of its bodies.
+    holder: u64,
+    /// The parameter items that place it.
+    parameters: usize,
+}
+
+fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
+    let [transform] = design.refs_of(id, TRANSFORM)[..] else { return None };
+    let [holder] = design.refs_of(id, PROFILE)[..] else { return None };
+    // the motion ends seven bytes in front of the transform's reference to the Move; the
+    // byte in front of it says 1 when there is none
+    let d = design.bytes(transform);
+    let mut mark = vec![0, 0, 1, 0, 0, 0, 0, 1];
+    mark.extend(id.to_le_bytes());
+    let end = find(d, &mark, structure::header(d, transform)?.1)?;
+    let (kind_at, matrix) = if *d.get(end.checked_sub(1)?)? == 1 {
+        (end.checked_sub(5)?, None)
+    } else {
+        let at = end.checked_sub(129)?;
+        if d[at] != 0 {
+            return None;
+        }
+        let mut c = Cursor { d, p: at + 1 };
+        (at.checked_sub(4)?, Some(f64s::<16>(&mut c)?))
+    };
+    let kind = Cursor { d, p: kind_at }.u32()?;
+    if !matches!(kind, 0 | 1 | 2 | 5) {
+        return None;
+    }
+    let parameters = design.refs_of(transform, ITEM).len();
+    Some(MoveRecord { kind, matrix, holder, parameters })
+}
+
+/// A rigid motion `m` (rows of four, lengths in cm) as SolidCraft's move has it: the axis
+/// and the angle (radians) of its turn about the origin and the shift behind it in mm;
+/// `None` when it is no rigid motion.
+fn motion(m: &[f64; 16]) -> Option<([f64; 3], f64, [f64; 3])> {
+    let r = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]];
+    for i in 0..3 {
+        for j in 0..3 {
+            if (dot(r[i], r[j]) - f64::from(u8::from(i == j))).abs() > 1e-9 {
+                return None;
+            }
+        }
+    }
+    if (dot(cross(r[0], r[1]), r[2]) - 1.0).abs() > 1e-9 || m[12..] != [0.0, 0.0, 0.0, 1.0] {
+        return None;
+    }
+    let translate = [m[3] * MM, m[7] * MM, m[11] * MM];
+    // twice the axis times the sine, and twice the cosine
+    let v = [r[2][1] - r[1][2], r[0][2] - r[2][0], r[1][0] - r[0][1]];
+    let (sine, cosine) = (dot(v, v).sqrt(), r[0][0] + r[1][1] + r[2][2] - 1.0);
+    let angle = sine.atan2(cosine);
+    if sine > 1e-6 {
+        return Some((v.map(|x| x / sine), angle, translate));
+    }
+    if cosine > 0.0 {
+        return Some(([0.0, 0.0, 1.0], 0.0, translate));
+    }
+    // a half turn: the axis from the symmetric part, by its largest entry
+    let k = (0..3).max_by(|a, b| r[*a][*a].total_cmp(&r[*b][*b]))?;
+    let mut axis = [0.0; 3];
+    axis[k] = ((r[k][k] + 1.0) / 2.0).max(0.0).sqrt();
+    for j in (0..3).filter(|j| *j != k) {
+        axis[j] = (r[k][j] + r[j][k]) / (4.0 * axis[k]);
+    }
+    let length = dot(axis, axis).sqrt();
+    Some((axis.map(|x| x / length), std::f64::consts::PI, translate))
+}
+
 /// Whether the body object `d` is a base feature's own body (its tag, in front of the
 /// object's fields: docs/fusion/FORMAT.md "Base features").
 fn own_body(d: &[u8]) -> bool {
@@ -1463,6 +1566,29 @@ fn own_body(d: &[u8]) -> bool {
 
 /// The one body record the holder of a Combine's body names.
 fn held_body(design: &Design, holder: u64) -> Option<u64> {
+    let [selection] = selections(design, holder)?[..] else { return None };
+    let records = design.refs_of(selection, BODY_RECORD);
+    (records.len() == 1).then(|| records[0])
+}
+
+/// The body records the selections of a Move's holder name, each selection one and
+/// nothing but it; `None` when the holder is not read or a selection names anything else.
+fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
+    let mut out = Vec::new();
+    for selection in selections(design, holder)? {
+        // beside the record: its recipe, its state, and the feature and item list it is of
+        let known = |r: &u64| matches!(design.group(*r), RECIPE | "5FBE538E" | "6CCF41D5" | ITEM_LIST) || design.is_feature(*r);
+        let named: Vec<u64> = design.refs(selection).into_iter().filter(|r| !known(r)).collect();
+        match named[..] {
+            [record] if design.group(record) == BODY_RECORD && !out.contains(&record) => out.push(record),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The body selections a holder lists.
+fn selections(design: &Design, holder: u64) -> Option<Vec<u64>> {
     let d = design.bytes(holder);
     let mut c = Cursor { d, p: structure::header(d, holder)?.1 };
     if c.u8()? != 0 {
@@ -1482,15 +1608,15 @@ fn held_body(design: &Design, holder: u64) -> Option<u64> {
         }
         _ => return None,
     }
-    if c.count(11)? != 1 {
-        return None;
+    let mut out = Vec::new();
+    for _ in 0..c.count(11)? {
+        let selection = design.reference(&mut c)?.id()?;
+        if design.group(selection) != BODY_SELECTION {
+            return None;
+        }
+        out.push(selection);
     }
-    let selection = design.reference(&mut c)?.id()?;
-    if design.group(selection) != BODY_SELECTION {
-        return None;
-    }
-    let records = design.refs_of(selection, BODY_RECORD);
-    (records.len() == 1).then(|| records[0])
+    Some(out)
 }
 
 /// The expression `text` as SolidCraft reads it, when it is made of numbers with the units
@@ -2383,11 +2509,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
         return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
     }
-    // every feature a sketch, an extrude, a fillet, a chamfer, a hole or a Combine
+    // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine or a Move
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE && group != MOVE {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -2450,9 +2576,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
-    // the body records each feature made, when a Combine has to find bodies
+    // the body records each feature made, when a Combine or a Move has to find bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| design.group(*f) == COMBINE) {
+    if list.iter().any(|f| design.group(*f) == COMBINE || design.group(*f) == MOVE) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -2465,6 +2591,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     // the base features that hold no body
     let mut empty_bases = 0;
+    // the Moves that parameters place, and those parameters
+    let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     for (place, &f) in list.iter().enumerate() {
         let d = design.bytes(f);
         if design.group(f) == BASE_FEATURE {
@@ -2479,7 +2607,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 empty_bases += 1;
             }
             for body in own {
-                out.features.push(Feature::Base { name: unique(name.clone()), body, step: String::new() });
+                out.features.push(Feature::Base { name: unique(name.clone()), body, step: String::new(), named: None });
             }
             continue;
         }
@@ -2542,6 +2670,59 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 tools: used[1..].iter().map(|u| body(u.0)).collect(),
                 keep: c.keep,
             });
+            continue;
+        }
+        if design.group(f) == MOVE {
+            let me = |what: &str| format!("the Move {} (object {f}) {what}", named(d, "Move", place));
+            let Some(m) = move_record(design, f).filter(|_| design.class_version(f) == 0) else {
+                return Err(refusal("move-kind", "record not read", me("has a record that is not read")));
+            };
+            let Some((axis, angle, translate)) = m.matrix.as_ref().and_then(motion) else {
+                let what = if m.matrix.is_some() { "not a rigid motion" } else { "no motion stored" };
+                return Err(refusal("move-kind", what, me(&format!("has {what}"))));
+            };
+            let Some(held) = held_bodies(design, m.holder).filter(|h| !h.is_empty()) else {
+                return Err(refusal("move-kind", "of other than whole bodies", me("names something that is not a whole body (sketch objects, faces, or a body that is not found)")));
+            };
+            let body = |record: u64| format!("Body {record}");
+            let mut bodies = Vec::with_capacity(held.len());
+            for &record in &held {
+                let Some((object, maker, _)) = body_record(design, record) else {
+                    return Err(refusal("move-body", "body not found", me("names a body whose record is not read")));
+                };
+                if gone.contains(&record) {
+                    return Err(refusal("move-body", "body used up", me("names a body an earlier Combine used up")));
+                }
+                if !list[..place].contains(&maker) {
+                    return Err(refusal("move-body", "bodies of another component", me("names a body no earlier feature of its component made")));
+                }
+                if design.group(maker) == BASE_FEATURE {
+                    // the record names the timeline's body; the import feature is of the
+                    // base feature's own body, and each of the two names the other
+                    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
+                    let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                        return Err(refusal("move-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
+                    };
+                    *named = Some(body(record));
+                } else if let Some(&at) = makers.get(&maker) {
+                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                    // which of an extrude's several bodies is which is not read: right only
+                    // when the Move takes them all
+                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                        return Err(refusal("move-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
+                    }
+                    if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
+                        *bodies = made.iter().map(|r| body(*r)).collect();
+                    }
+                } else {
+                    let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
+                    return Err(refusal("move-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
+                }
+                bodies.push(body(record));
+            }
+            moves_by_parameters += usize::from(m.parameters > 0);
+            move_parameters += m.parameters;
+            out.features.push(Feature::Move { name: unique(named(d, "Move", place)), bodies, axis, angle, translate });
             continue;
         }
         if design.group(f) == SKETCH_FEATURE {
@@ -2938,7 +3119,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } => {}
         }
     }
     for (k, key, p) in hole_sizes {
@@ -2969,7 +3150,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
-    lose("parameters-of-sketches", own.saturating_sub(features), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
+    lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
+    lose("parameters-of-sketches", own.saturating_sub(features + move_parameters), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles of splines and the axis lines of ellipses are left out: they shape a curve and are no geometry of the sketch");
@@ -3464,7 +3646,7 @@ mod tests {
 
     #[test]
     fn a_base_features_body_is_an_import_feature_at_its_place_and_no_solid_is_left_out() {
-        let base = |name: &str, body| Feature::Base { name: name.into(), body, step: String::new() };
+        let base = |name: &str, body| Feature::Base { name: name.into(), body, step: String::new(), named: None };
         let mut h = History {
             features: vec![
                 base("Base: 1", 7),
@@ -3740,6 +3922,35 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    #[test]
+    fn a_motion_is_an_axis_an_angle_and_a_translation() {
+        let close = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        // a translation, cm to mm
+        let (_, angle, t) = motion(&[1.0, 0.0, 0.0, 3.7, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -2.1, 0.0, 0.0, 0.0, 1.0]).unwrap();
+        assert!(angle == 0.0 && close(t, [37.0, 0.0, -21.0]));
+        // a quarter turn about Z: x goes to y
+        let (axis, angle, _) = motion(&[0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]).unwrap();
+        assert!(close(axis, [0.0, 0.0, 1.0]) && (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        // a half turn about X
+        let (axis, angle, _) = motion(&[1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0]).unwrap();
+        assert!(close(axis, [1.0, 0.0, 0.0]) && (angle - std::f64::consts::PI).abs() < 1e-12);
+        // a mirror and a scale are no motion
+        assert_eq!(motion(&[-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]), None);
+        assert_eq!(motion(&[2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0]), None);
+    }
+
+    #[test]
+    fn a_move_is_written_about_the_origin() {
+        let h = History {
+            features: vec![Feature::Move { name: "Move1".into(), bodies: vec!["Body 34".into()], axis: [0.0, 0.0, 1.0], angle: 0.5, translate: [37.0, 0.0, -21.0] }],
+            ..History::default()
+        };
+        assert_eq!(
+            h.written(4, 2)[0],
+            json!({ "type": "move", "id": 4, "name": "Move1", "bodies": ["Body 34"], "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": [0.0, 0.0, 1.0], "angle": "0.5 rad", "translate": ["37 mm", "0 mm", "-21 mm"], "component": 2 })
+        );
     }
 
     /// A recipe's bytes behind its header: entries of tags, then the name.

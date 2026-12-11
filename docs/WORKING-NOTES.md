@@ -329,6 +329,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `Body1` unless it holds `"body_names": [name]`. The first unnamed body is `Body1` in both
   routes. `body.rename` is no timeline feature: it rewrites the name in the features that made
   the body.
+- **Moving a body in a history** (`solid.move`). Document: `{"type": "move", "name",
+  "bodies": [names], "origin": ["0 mm", ...], "rotate_axis": [x, y, z], "angle": "1.57 rad",
+  "translate": ["5 mm", "0 mm", "7 mm"]}`: the rotation about the axis through `origin`
+  (may be left out), then the translation. The lengths and the angle must be texts with a
+  unit (a number: "expected a string"); a `matrix` key is refused ("missing field
+  `translate`"); angle 0 with a zero translation builds.
+- A `.sc` zip whose import feature holds the STEP text is refused ("ambiguous embedded STEP
+  and blob"); a plain document JSON beside its STEP files opens.
 - **Splitting and removing bodies.**
   - `solid.split_body {body, plane: {origin, normal} | "XY" | work plane name, name,
     body_name?}`: `body` is required. The piece on the side the normal points to keeps the
