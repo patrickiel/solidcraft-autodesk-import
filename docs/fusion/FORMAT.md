@@ -1935,6 +1935,83 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   unlisted Move beside listed features moves a body of its component ("Features the
   feature list leaves out").
 
+#### Mirror
+
+Class `D1728651` (version 0 in all; a feature: its base is the feature class): 478 in 192
+designs of 124 files, 467 in a feature list and 11 unlisted, all 478 items of a timeline;
+named `Mirror` 471, `Espelhar` 7. A mirror of components is another class (`71BBEDD5`
+MirrorComponent) and not looked at here. Sample: `EtteGit__EnragedRabbitProject/usermods/
+Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
+
+- **The record**, after the header: a zero byte; a byte 0, or 1 with a u32 0 behind
+  it (attributes, none seen); a reference to the **definition** `C444E6AD`; one to the
+  **result map** `8DB90DAE`; in the newest layout a u32 0 (`TinyEngineerHalloween.f3d`
+  object 5106274: nothing in the record says which layout, the list that ends at the
+  eight zero bytes and the GUID does); a u32 count and so many references to the **body
+  records of the bodies it made**; eight zero bytes; an s16 GUID of zeros; three zero bytes; a
+  u32 count and the parts (the result map, the item `A085449A`, a parameter item
+  `D91D429C` in most, the holder of what is mirrored with its selections, the holder of
+  the plane with its selection); a u32; the name; the common end of a feature with the
+  item list last.
+- **The bodies it made** are the body records that name the Mirror as their maker: the
+  list in the record is exactly that set in 476 of 478 (the two others list none and two
+  records name them: `PrintNC-V3.0.f3d` object 886486 and object 48843 of a design of a
+  `.f3z`). In the sample the record lists 22057, the record of body 22053, whose maker
+  is 22013.
+- **The definition** `C444E6AD` (versions 0 and 1): two zero bytes; then, not in the
+  oldest layout (stream version 3 and some of 4: the plane's holder follows at once),
+  **a byte that says join** and a reference to a parameter item `D91D429C` or none (one
+  zero byte); the reference to the **plane's holder** `2CA5A1CD`; from the second
+  layout on a u32 count and so many body records (the bodies a mirror of features
+  changes; none for a mirror of bodies); a u32 0 in the newest layout; a u32 (0, 1, 2:
+  not understood, 2 in most); **the kind, a u32: 2 bodies, 1 features, 0 faces**; four
+  bytes `ff` in the newest layout; the bytes `01 01 00 00 00 02`; zeros; a u64 and a
+  short text or two references to `AD719C1A`; the item `A085449A`; the Mirror; the
+  **holder of what is mirrored**; a u32 0.
+- **Join or new bodies**: with the byte 0 (or none) a mirror of bodies makes body
+  records, with 1 it makes none: of the 257 mirrors of whole bodies 213 have 0 or no byte
+  and all of them made records (as many as selections in 199, more in 14: a body of
+  several pieces is a lead), 44 have 1 and 43 of them made none (one made 1 from 2
+  selections, `VZ330-AluZ-BedWago.f3d` object 2272). Fusion's dialog offers the
+  operations Join and New Body for a mirror of bodies; the byte is that choice.
+- **A holder** `2CA5A1CD` lists its selections (`selections` in "Combine") and holds a
+  u32 type behind them (after two zero bytes, a u32 1, a reference to `2DF7DA30` and a
+  u32 0): 8 for bodies, 4 for features, 16 for faces, 5 for the plane.
+- **What is mirrored**, by the class of the selections and the definition's kind (478):
+  | what | selections | plane named by | count | sample |
+  |---|---|---|---|---|
+  | whole bodies (kind 2) | `9716F783`, each naming one body record | `5A1BF548` | 214 | the sample; `Micro Class Drone.f3d` 70561 |
+  | whole bodies | `9716F783` | a face `5662F619` | 43 | `Concept Car CAD Project.f3d` 844 |
+  | features (kind 1) | `5A1BF548` → `90055C05`, whose u64 is the feature's object id | `5A1BF548` | 190 | `Voron2_Bed.f3d` 2062 (Extrude 2005 and 1096 about plane 214) |
+  | features | the same | a face | 4 | `Ahmedshaikh77__Fusion-360/Basic Designs/Design 13 v1.f3d` 1009 |
+  | faces (kind 0, type 16) | `5662F619` | `5A1BF548` | 16 | `Design 4 v1.f3d` 1293 |
+  | kind 0, type 8 | `5A1BF548` (7), `5662F619` naming a body record (3) | `5A1BF548` | 10 | `screw_handle.f3d` 721, `1739 Pizero Large.f3d` 631 |
+  | kind 0, type 16 | `5A1BF548` | `5A1BF548` | 1 | `Exercise4_ToolSet/ToolsSet.f3d` 3120 |
+  The mirrors of features made a body record in 8 of 194 only (the copies of joins and
+  cuts change the bodies the definition lists). What the ten of kind 0 with the type 8
+  mirror was not worked out.
+- **The plane**: the one selection of the plane's holder. A selection `5A1BF548` names
+  the plane as a sketch's does ("Sketches"): its frame `CC54ECAD` (three zero bytes, then
+  nine f64: a point, u, v, in cm in the component's coordinates) and through `90055C05`
+  the plane's object id, an origin plane `8D424E29` or a construction plane. A selection
+  `5662F619` names a planar face by its recipe ("The face a selection names"); no frame.
+- **The result map** `8DB90DAE`: two zero bytes; a u32 2 and two references to
+  `C46D3EEB`; a u32 count and for each selection of what is mirrored its reference, a
+  u32 1 and a reference to a `C46D3EEB`. Not read further.
+- **Unlisted Mirrors** (11): 10 of features, 1 of a body
+  (`5906 Proto Doubler PiCowBell.f3d` object 5950), each an item of the timeline as the
+  listed ones ("Features the feature list leaves out").
+- **Checked against the stored solids** (SolidCraft's mirror of the selected bodies about
+  the frame's plane, the histories built whole): new bodies about a construction plane,
+  `Prusawire.2026.R1_Modeled_Belts.f3z` design `c30575af…` (`20T v3`: an extrude, the
+  Mirror, a Move of the copy; both stored bodies equal); joined about the origin plane
+  YZ, `EnderWire-Open-Initial.f3z` component `2040 Forward Bed Beam Spacer` (the one
+  stored body equal). No more of the corpus's Mirrors of bodies stand in a timeline
+  that is read whole, so the join of a copy that does not touch its source is unseen.
+- Open: the u32 in front of the kind; the parameter item; which copy is which body
+  record when a Mirror copies several bodies (the result map would say); the Mirrors
+  that made more records than they have selections; kind 0 with the type 8.
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
