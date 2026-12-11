@@ -692,6 +692,17 @@ counts the files that come in as checked history, those with the history of some
 components and the components themselves, the components of base features only apart, and lists the reasons of the others ("What
 blocks the most designs (history)"); it changes no verdict.
 
+That table counts files by a component's first refusal, and most refused components hold
+several things that are not read. **What to read next is measured by
+`python3 tools/fusion_blockers.py`** (reading only, no SolidCraft, the corpus in two
+minutes; run it capped like every run): `autodesk2sc FILE --history-blockers`
+(`history::blockers`) gives every reason of each refused component (each unread kind
+alone, each check of its sketches' curves, the first reason of each feature; a reason that
+only follows from another, as a body made by a feature that is not read, is marked and not
+counted), and the tool counts for each reason the components where it is the only one, the
+pairs and triples that are all that blocks a component, and a greedy order of reading. Its
+counts are upper bounds: SolidCraft's check may still refuse a component the reading frees.
+
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude of two sides, to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset

@@ -37,6 +37,7 @@ const USAGE: &str =
        autodesk2sc design.f3d|.f3z --emit step | --check [-o OUTDIR] [--cache DIR]
        autodesk2sc designs.f3z --designs [-o OUTDIR]
        autodesk2sc design.f3d|.f3z --structure [-o OUTDIR]
+       autodesk2sc design.f3d|.f3z --history-blockers
 
   design.f3d, design.f3z  a Fusion file is written as a design of its exact solids: each
               component with its bodies, each occurrence where the file places it (a .f3z:
@@ -69,7 +70,11 @@ const USAGE: &str =
               --structure prints each design's components with the blobs that list their
               bodies, its occurrences (what each places, the component it is placed in,
               its transform by rows in mm) and what was not read, a line each; with -o
-              also as structure.json (docs/fusion/MAPPING.md \"A design's structure\")
+              also as structure.json (docs/fusion/MAPPING.md \"A design's structure\").
+              --history-blockers prints as one line of JSON, for each placed component,
+              its solid bodies and whether the reading gives it a history, and for one it
+              refuses everything that stands in the way, not the first refusal alone
+              (tools/fusion_blockers.py counts them over a folder). Reading only
 
   --references for an assembly: print as JSON the files it refers to (sub-assemblies followed
               down) and where they were found. --reach project
@@ -206,6 +211,9 @@ struct Args {
     designs: bool,
     /// For a Fusion file: its designs' components and occurrences are printed (`--structure`).
     structure: bool,
+    /// For a Fusion file: what stands in the way of each component's history
+    /// (`--history-blockers`).
+    history_blockers: bool,
     /// Whether `-o` was given.
     outdir_given: bool,
     plugin_reach: bool,
@@ -249,6 +257,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         check: false,
         designs: false,
         structure: false,
+        history_blockers: false,
         outdir_given: false,
         plugin_reach: false,
         root: None,
@@ -333,6 +342,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--designs" => out.designs = true,
             "--structure" => out.structure = true,
+            "--history-blockers" => out.history_blockers = true,
             "--year" => {
                 out.year = Some(
                     value("a year")?
@@ -361,8 +371,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     let fusion = autodesk_core::System::of_file_name(&out.part.to_string_lossy())
         == Some(fusion_core::SYSTEM);
-    if (out.designs || out.structure) && !fusion {
-        return Err("--designs and --structure go with a Fusion file".into());
+    if (out.designs || out.structure || out.history_blockers) && !fusion {
+        return Err("--designs, --structure and --history-blockers go with a Fusion file".into());
     }
     if out.check && !out.occurrences && !out.constraints && !out.features && !fusion {
         return Err(
@@ -2401,6 +2411,9 @@ fn fusion(args: &Args) -> Result<u8, String> {
     if args.as_plugin {
         return fusion_design::as_plugin(args);
     }
+    if args.history_blockers {
+        return fusion_design::history_blockers(args);
+    }
     if args.emit != Emit::Step && !args.check && !args.designs && !args.structure {
         return fusion_design::design(args);
     }
@@ -3582,6 +3595,9 @@ mod tests {
         // a Fusion design has a history to keep on both of its routes
         assert!(args(&["d.f3d", "--keep-history"]).unwrap().keep_history);
         assert!(args(&["d.f3z", "--as-plugin", "--keep-history"]).unwrap().keep_history);
+        // and only a Fusion design has blockers of it to list
+        assert!(args(&["d.f3d", "--history-blockers"]).unwrap().history_blockers);
+        assert!(args(&["p.ipt", "--history-blockers"]).is_err());
     }
 
     /// `--option file_properties=VALUE` is the plugin's option, read by the plugin's code; the

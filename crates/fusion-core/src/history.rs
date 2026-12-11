@@ -2529,6 +2529,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
+    read_past(meta_stream, bulk, faces, None)
+}
+
+/// [`read_with`]; `blockers` is given, for each component, everything that stands in the
+/// way of its history ([`blockers`]). What is read and refused is the same with or without.
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -2622,10 +2628,10 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
         let Some(&mover) = moved.get(component) else {
-            return component_history(&design, &shared, *component, features, neutral, rest);
+            return component_history(&design, &shared, *component, features, neutral, rest, None);
         };
         let (list, theirs) = brought(&design, &shared.sketch_of, &parts, mover, features)?;
-        let mut history = component_history(&design, &shared, *component, &list, neutral, rest)?;
+        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, None)?;
         history.losses.push(Loss {
             code: "features-of-parent",
             count: theirs,
@@ -2635,6 +2641,13 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
     };
     for part in &parts {
         out.push((part.0, one(part, None)));
+        if let (Some(all), Some((_, Err(first)))) = (blockers.as_deref_mut(), out.last()) {
+            let list = match moved.get(&part.0) {
+                None => Some(part.1.clone()),
+                Some(&mover) => brought(&design, &shared.sketch_of, &parts, mover, &part.1).ok().map(|x| x.0),
+            };
+            all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, first)));
+        }
     }
     // what belongs to no component goes with the first history: the user parameters that
     // no feature's parameter names, the parameters that are not read
@@ -2652,11 +2665,101 @@ pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<Tagged
     Ok(out)
 }
 
+/// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
+/// a hole, a Combine, a Move, a Mirror or a base feature.
+fn is_read(group: &str) -> bool {
+    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, MOVE, MIRROR].contains(&group)
+}
+
+/// Reading a component on past its refusals ([`blockers`]): what is stepped over, and where
+/// the reading stands when it is refused again.
+#[derive(Default)]
+struct Past {
+    /// The features already refused. Those of a kind that is not read are stepped over too.
+    skip: BTreeSet<u64>,
+    /// How many of the checks of the sketches' curves are stepped over, in their order.
+    sketches: usize,
+    /// The check of the sketches' curves asked last.
+    check: std::cell::Cell<usize>,
+    /// The feature being read; none: the reading is not at the features yet.
+    at: std::cell::Cell<Option<u64>>,
+}
+
+/// One of the things that stand in the way of a component's history ([`blockers`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blocker {
+    /// What a refusal would say of it: its code and what of that kind.
+    pub code: &'static str,
+    pub what: String,
+    /// The features of the component it is said of (0: of the component, its sketches' curves
+    /// or its design).
+    pub features: usize,
+    /// It may only follow from another blocker of the component: a profile of a sketch
+    /// whose curves are not read, a body made by a feature that is itself not read.
+    pub follows: bool,
+}
+
+/// Everything that stands in the way of the history of the component `component`, whose
+/// refusal is `first`: each kind that is not read alone (`feature-kind` with one kind),
+/// each check of its sketches' curves, and the first reason of each of its features, found
+/// by reading the component again with the features refused so far stepped over. A feature
+/// has only its first reason here, and what depends on a feature stepped over (the bodies a
+/// Combine used up) is read without it. `list`: its features; none: they are not had.
+fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], first: &Refusal) -> Vec<Blocker> {
+    let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
+    let Some(list) = list.filter(|_| first.code != "no-features" && first.code != BASE_ONLY) else {
+        return vec![one(first, false)];
+    };
+    let kind_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or(design.group(f), |k| k.1);
+    // as a refusal names the kind of the feature that made a body
+    let maker_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or("a feature that is not read", |k| k.1);
+    let mut out: Vec<Blocker> = Vec::new();
+    let mut add = |b: Blocker, feature: bool| match out.iter_mut().find(|o| o.code == b.code && o.what == b.what) {
+        Some(o) => {
+            o.features += usize::from(feature);
+            o.follows &= b.follows;
+        }
+        None => out.push(Blocker { features: usize::from(feature), ..b }),
+    };
+    for &f in list.iter().filter(|f| !is_read(design.group(**f))) {
+        let kind = if kind_of(f).is_empty() { "an object of no class" } else { kind_of(f) };
+        add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false }, true);
+    }
+    let mut past = Past::default();
+    let mut sketches = false;
+    loop {
+        past.at.set(None);
+        let Err(r) = component_history(design, shared, component, list, neutral, None, Some(&past)) else { break };
+        match past.at.get() {
+            // a check of the sketches' curves
+            None if r.code != "no-extrude" => {
+                past.sketches = past.check.get() + 1;
+                sketches = true;
+                add(one(&r, false), false);
+            }
+            Some(f) if r.code != "no-extrude" && !past.skip.contains(&f) => {
+                // a body of a feature that was not read on its part, or a profile of
+                // curves that were not
+                let maker = r.what.strip_prefix("body made by ");
+                let unread = maker.is_some_and(|kind| list.iter().any(|&o| maker_of(o) == kind && (past.skip.contains(&o) || !is_read(design.group(o)))));
+                let profile = sketches && ["profile-curve", "profile-pieces", "profile-open", "profile-regions"].contains(&r.code);
+                add(one(&r, unread || profile), true);
+                past.skip.insert(f);
+            }
+            _ => {
+                add(one(&r, false), false);
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// The history of the component `component`, whose features in the timeline's order are
 /// `list` (the entries of [`NEUTRAL`] taken out: `neutral` counts them), or why it is not
 /// written. `rest`: the user parameters it holds although none of its parameters names
 /// them, and it says what of the design's parameters is not read.
-fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>) -> Result<History, Refusal> {
+fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, past: Option<&Past>) -> Result<History, Refusal> {
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
@@ -2668,7 +2771,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE && group != MOVE && group != MIRROR {
+        if !is_read(group) {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -2676,7 +2779,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
         }
     }
-    if !others.is_empty() {
+    if !others.is_empty() && past.is_none() {
         others.sort();
         let what = others.join(", ");
         return Err(refusal("feature-kind", &what, format!("the timeline holds features that are not read yet: {what}")));
@@ -2685,20 +2788,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let by_item: HashMap<u64, &Parameter> = all.iter().filter_map(|p| Some((p.item?, p))).collect();
     // its sketches and their curves
     let mut used: BTreeSet<u64> = BTreeSet::new();
+    // asked in this order; reading on past a refusal steps over those already given
+    let asked = |check: usize| past.is_none_or(|p| {
+        p.check.set(check);
+        check >= p.sketches
+    });
     for &f in list.iter().filter(|f| design.group(**f) == SKETCH_FEATURE) {
         match shared.sketch_of.get(&f).copied().flatten() {
-            Some(sketch) if shared.times.get(&sketch) == Some(&1) => used.insert(sketch),
+            Some(sketch) if shared.times.get(&sketch) == Some(&1) || !asked(0) => used.insert(sketch),
             Some(_) => return Err(refusal("sketch-not-found", "", "two sketch features name one sketch".into())),
+            None if !asked(0) => false,
             None => return Err(refusal("sketch-not-found", "", format!("the sketch of the sketch feature {f} is not found"))),
         };
     }
-    if let Some(r) = &shared.orphan {
+    if let Some(r) = shared.orphan.as_ref().filter(|_| asked(1)) {
         return Err(r.clone());
     }
-    if let Some(r) = used.iter().find_map(|s| shared.not_read.get(s)) {
+    if let Some(r) = used.iter().find_map(|s| shared.not_read.get(s)).filter(|_| asked(2)) {
         return Err(r.clone());
     }
-    if let Some(why) = used.iter().find_map(|s| shared.unread_curves.get(s)) {
+    if let Some(why) = used.iter().find_map(|s| shared.unread_curves.get(s)).filter(|_| asked(3)) {
         let what = if why.contains("plane") {
             "curve off the sketch's plane"
         } else if why.contains("SolidCraft") {
@@ -2754,6 +2863,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     for (place, &f) in list.iter().enumerate() {
+        if let Some(p) = past {
+            if p.skip.contains(&f) || !is_read(design.group(f)) {
+                continue;
+            }
+            p.at.set(Some(f));
+        }
         let d = design.bytes(f);
         if design.group(f) == BASE_FEATURE {
             // its own bodies, as it made them: the model blob keeps each
@@ -3311,7 +3426,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             offset: None,
         });
     }
-    if !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Base { .. })) {
+    // reading on past a refusal: the feature stepped over may be the extrude
+    let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -3443,6 +3560,18 @@ pub(crate) fn moved_out(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
         out.extend(records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0));
     }
     out
+}
+
+/// For each component of the design in the archive `data` whose history [`of_design`]
+/// refuses, everything of the reading that stands in its way ([`every`]), not its first
+/// refusal alone; an error: the refusal of the whole design. For measuring what reading
+/// one more thing would free (`autodesk2sc --history-blockers`): the import asks
+/// [`of_design`] and is the same with or without this.
+pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
+    let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
+    let mut out = Vec::new();
+    read_past(&meta, &bulk, &|| stored_faces(data), Some(&mut out))?;
+    Ok(out)
 }
 
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).

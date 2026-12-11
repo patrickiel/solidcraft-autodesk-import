@@ -188,6 +188,66 @@ pub fn as_plugin(args: &Args) -> Result<u8, String> {
     Ok(0)
 }
 
+/// `--history-blockers`: one line of JSON for the Fusion file. Each placed component with
+/// its solid bodies (`bodies` carried over, `left_out` not), what the reading says of its
+/// history (`history`: `read`, `base` for base features only, `refused`), the refusal the
+/// import gives (`refusal`) and everything that stands in the way (`reasons`, each with
+/// the features it is said of and whether it may only follow from another:
+/// `fusion_core::history::blockers`). Nothing is written and SolidCraft is not asked.
+pub fn history_blockers(args: &Args) -> Result<u8, String> {
+    use fusion_core::history;
+    let shown = args.part.display();
+    let name = args.part.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let data = std::fs::read(&args.part).map_err(|e| format!("{shown}: cannot be read ({e})"))?;
+    let read = import::read(&data, &name).map_err(|e| format!("{shown}: {e}"))?;
+    let designs = fusion_core::designs(&data).map_err(|e| format!("{shown}: {e}"))?;
+    let key = |code: &str, what: &str| if what.is_empty() { code.to_string() } else { format!("{code}: {what}") };
+    let mut all: std::collections::BTreeMap<usize, Result<Vec<(u64, Vec<history::Blocker>)>, history::Refusal>> = Default::default();
+    let mut components = Vec::new();
+    for (c, component) in read.plan.components.iter().enumerate() {
+        let bodies = read.bodies.iter().filter(|b| b.component == c).count();
+        let left_out = read.short.get(&c).copied().unwrap_or(0);
+        let (outcome, refusal) = match read.history.get(&c) {
+            Some(Ok(_)) => ("read", None),
+            Some(Err(r)) if r.code == history::BASE_ONLY => ("base", None),
+            Some(Err(r)) => ("refused", Some(key(r.code, &r.what))),
+            None => ("refused", Some("no-features: of the design".to_string())),
+        };
+        let mut reasons: Vec<Value> = Vec::new();
+        if let Some(refusal) = &refusal {
+            let theirs = all.entry(component.design).or_insert_with(|| history::blockers(&designs[component.design].1));
+            let found = theirs.as_ref().ok().and_then(|t| match component.id {
+                Some(id) => t.iter().find(|x| x.0 == id),
+                None => t.first().filter(|_| t.len() == 1),
+            });
+            // base features only, and the import found other bodies stored: its refusal stands
+            for b in found.map(|x| x.1.as_slice()).unwrap_or_default().iter().filter(|b| b.code != history::BASE_ONLY) {
+                reasons.push(json!({ "reason": key(b.code, &b.what), "features": b.features, "follows": b.follows }));
+            }
+            // a refusal of the import beside the reading's (a base feature's body, a
+            // design whose components are not read), or the whole design's
+            let named = refusal.strip_prefix("feature-kind: ").map_or(vec![refusal.clone()], |kinds| kinds.split(", ").map(|k| format!("feature-kind: {k}")).collect());
+            for reason in named {
+                if !reasons.iter().any(|r| r["reason"] == reason.as_str()) {
+                    reasons.push(json!({ "reason": reason, "features": 0, "follows": false }));
+                }
+            }
+        }
+        components.push(json!({
+            "name": component.name,
+            "design": component.design,
+            "id": component.id,
+            "bodies": bodies,
+            "left_out": left_out,
+            "history": outcome,
+            "refusal": refusal,
+            "reasons": reasons,
+        }));
+    }
+    println!("{}", json!({ "file": args.part.file_name().map(|n| n.to_string_lossy()), "designs": designs.len(), "components": components }));
+    Ok(0)
+}
+
 /// Writes the design of the Fusion file: `NAME.document.json`, each body's STEP beside it
 /// and `NAME.report.json`. Unless `--no-run`, SolidCraft measures each body's STEP alone
 /// first and a body it does not read as written is left out and named; unless `--no-run` or
