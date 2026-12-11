@@ -704,6 +704,22 @@ extrudes, fillets and chamfers).
   body record names one. Confirmed on the 31 boards of PCB designs that hold one
   beside sketches and extrudes: built without it, each board is exactly its stored
   solid in SolidCraft.
+- **JointOrigin** `02E8AA49`: a place for a joint, in the item list of its component. No
+  body record names one (0 of 7808 objects in 111 files). It refers to `5662F619`, to
+  the selections of a hole's point and plane `69EE2FA7` / `F2A7590D`, a placement
+  `7B6C3C2D`, `9716F783`, and joints `8DFDD543` refer to it; it refers to no body. Not
+  decoded further. Confirmed on 9 components of 7 files that hold one beside features
+  that are read: built without it, each is exactly its stored solid (`Component` of
+  `paulsamuel-w-e__Fusion-360-Projects/Slider Joint Trial.f3d`, 174 KB; `knee` of
+  `BiomecanichalLegProsthesisPrototype.f3d`; `Board` of
+  `Air_Quality_Sensor_Assembly.f3z`). 12 more such components differ from their stored
+  solids; the one looked at (the other `Component` of `Slider Joint Trial.f3d`) is a body
+  moved in from another component ("ComponentFromBodies"), the others were not looked at.
+- **ExternalDerived** `8ACBA2E5` and **`428956BD`** (`DerivedContext`): the Derive
+  features of "Derived base features". No body record names one (81 and 13 objects):
+  the bodies are those of the derived base features they made. Not confirmed on a
+  stored solid with a history: the components that hold one are of derived base features
+  only, or refused for another reason.
 - **Timeline group**: above. It is no feature: its members are in the list on their
   own. Not confirmed on a stored solid either (the 9 components that hold one are
   refused for a spline or a kind not read).
@@ -842,6 +858,89 @@ which bodies one owns. Not read: the rest of the object.
   `arm.f3d` extrude 295, sketch 560: not looked at where that sketch stands), and an
   extrude whose profile is faces of the base feature's body (`cover-empty v2.f3d` extrude
   210).
+
+#### Derived base features
+
+2175 objects `B1E5B971` (base class `D7015B81`) in 126 designs of 70 files; class
+version 10: 1449, 8: 464, 2: 129, 9: 107, 3: 24, 7: 2. 69 stand in a feature list, 2106
+only in a timeline ("Features the feature list leaves out"). Read: its body objects and
+its maker. Not read: the entries of what it copies, the rest.
+
+- **The object is a base feature's with a block put in** (`VoronDesign__Voron-Trident/
+  CAD/native_assemblies/deck_wire_covers.f3d`, object 18572, 686 bytes, class version 10):
+  header (19 bytes); **a byte, 1 with bodies, 0 with none**; with bodies u32 n and n
+  times (a reference to a body object, u32 0): **first each body's own object, then each
+  body's timeline object** (n 2: 18593 own, 18603 timeline; `jakkra__Mars-Rover/CAD/
+  Rover_Full.f3d`, object 106185: n 14, seven own, then seven of the timeline); u32 1,
+  `00`; **a reference to its maker**, or `00` for none; then the entries of what is
+  copied (below); two s16 GUID texts; `00 01 01 00 00 00`; and from there as in a base
+  feature: the list of its own body objects, the reference to its `493A89BA`, the list of
+  its body records, an s16 GUID, the second reference to the `493A89BA`, the name
+  (`Derived Base Feature`), the common end. An empty one (168: `z_mounts_front.f3d` of the
+  same folder, object 58596, 366 bytes) has the byte 0, u32 1, `00` and the maker at 25.
+- **The entries of what is copied.** Class version 8 (`Rover_Full.f3d`, object 106185):
+  u32 n and n pairs of references, **(the source body, the own timeline body)**: 935 →
+  106263, 939 → 106269, ... Versions 9 and 10 (`deck_wire_covers.f3d`): u32 1, `00`, u32
+  4 and four s8 texts, what is taken over (`Appearance`, `Geometry`, `PhysicalMaterial`,
+  `Properties`; 21 objects have `Transform` as a fifth), `00 00 00`, then the pair: the
+  source body 333, a body of another component of the design, and the own timeline body
+  18603; after 28 zero bytes u32 n and pairs of other things the copy has of its own:
+  origin planes `8D424E29` (5061 → 18601), threads `584D9526` with their `52745411`.
+  Several bodies have an entry each, with the texts again. Not decoded further.
+- **A source in another design** is a reference with that design's key ("References"):
+  `nitsuboy__hitbox-controller/f3z/hitbox_shell.f3z`, design `...8dfee862b25.f3d`, object
+  215: after the texts `01`, a reference to the feature itself, one to an object
+  `ABC8C0E3`, then object 377 (class `5988EB6C`) of the design with the key
+  16374382512367729549, then the own timeline body 271. Object 224 of the same design
+  has the source as id 2647, the same key and the class GUID text of a body object
+  (`D3937028-C20C-4E65-B010-94AD418A5C20`): a body of that design by its id.
+- **The maker**, by components that hold derived base features (1327 in 70 files):
+  - **MirrorComponent `71BBEDD5`** 1022 / 43 (`deck_wire_covers.f3d`, component 18517:
+    maker 18500, which stands in the item list of the parent, refers to the mirrored
+    component `E03784ED` 17726, to a DerivedInstance `66E375EA` 18581 and to a plane
+    selection `5A1BF548`, and names `Appearance`, `Geometry`, `PhysicalMaterial`,
+    `Properties`, `Transform`). The source bodies are bodies of another component of the
+    same design; in 57 components of 11 `.f3z` they are objects of another design of the
+    archive (`makerspet__oomwoo-cad/designs/one/fusion360/old/Top_Assembly_081426a.f3z`,
+    design `...1624e3f7.f3d`, component 1004).
+  - **No maker** 212 / 40: the reference is `00` and zero bytes stand where the entries
+    are (`Pen Body External Detail.f3d` of `autodesk-learn-cam-turning-projects-custom-
+    pen-cam-turning-pen-main-body`, object 242, 555 bytes, class version 8, listed: the
+    file refers to no other design, and the root owner's table of kinds has a
+    `DcExternalDerivedFeatureMetaType`; `danielzhang122__quadruped-robot/cad/
+    quadruped-v1-urdf-source.f3d`, object 6473, version 10). What the bodies were derived
+    from is not in the record.
+  - **ExternalDerived `8ACBA2E5`** 84 / 11 (s16 name `ExternalDerived`): a feature in an
+    item list, for 837 of the 885 objects it made that of the component the derived base
+    features are in (`hitbox_shell.f3z` above: 201 in the root component, listed, with
+    the seven derived base features 215, 224, ... only in the timeline;
+    `umi_pen_end_effector.f3z` of `whiteboard_drawing_hardware`, design
+    `...ca7c60ea.f3d`). The sources are bodies of another design of the archive.
+  - **`428956BD`** (s16 name `DerivedContext`) 9 / 2: `Icyconfusion__T1-toolchanger-3d-
+    printer/New assembly.f3z`, design `...1b918bb6.f3d`, object 205 in the root's item
+    list, which refers to the root component (object 3) of two other designs by their
+    keys and to its derived base features 224 and 415 (source: object 185, class
+    `1787C882`, of another design; `Transform` among its texts).
+  No body record names a MirrorComponent, an ExternalDerived or a `428956BD` (163, 81 and
+  13 objects): the bodies are the derived base features'.
+- **The component stores its own copy, as a base feature does**: each body twice, the own
+  object with the tag `BASEFEAT_PM_BODY_REF` in the component's `.smb` and the timeline's
+  with `BASEFEAT_DM_BODY_REF` in its `.smbh`, one body record (pair `00 01`) that names
+  the timeline's body and the feature (`Pen Body External Detail.f3d`: own 259, key 0 of
+  the `.smb`; timeline 379, key 0 of the `.smbh`; record 384). By object: one body 1760,
+  several 243, none 168, the own object alone 4. Not measured: the `.smb` record against
+  the `.smbh` body (as for base features, "Base features"), and a mirrored copy against
+  its source (whether the stored body is the mirrored one, or the occurrence's placement
+  mirrors it).
+- **What stands with it in its component**, in the timeline's order (the entries that
+  make no geometry left out; D: one or more derived base features): D alone 881 / 41; D,
+  then DerivedInstance `66E375EA` (occurrences of children) 139 / 21; D, JointOrigin 126
+  / 18; D, Move 14 / 4 (`Spur Gear - Challenge.f3d` of `Design-a-mechanical-assembly-
+  resources`, the root); D, Thread 12 / 6; D, RemoveBody 10 / 9; CreateComponent
+  `78B9DEFC`, D 6 / 5; D with RectangularPattern and Fillet 6 / 6; the rest (about 130)
+  with joints, PasteInstance, Split, sketches and other kinds. 1307 components hold one
+  derived base feature, 10 two, 7 four; one root holds 810 (`ESP32 Time Server
+  enclosure.f3z`).
 
 #### Parameters
 
