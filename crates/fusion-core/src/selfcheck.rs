@@ -576,18 +576,39 @@ fn history_document(solids: &Value, kept: &[(u64, &History)]) -> Option<Value> {
 /// Which feature of the timeline of `reply`, among its first `features`, SolidCraft did
 /// not build.
 fn failed_at(reply: &Value, features: usize) -> Option<usize> {
-    let said = |f: &Value| [&f["error"], &f["warning"]].into_iter().any(|v| v.as_str().is_some_and(|s| !s.is_empty()));
-    reply["timeline"].as_array()?.iter().take(features).position(said)
+    reply["timeline"].as_array()?.iter().take(features).position(|f| said(f).is_some())
+}
+
+/// What SolidCraft says when it closes the faces of a STEP body that wind around their
+/// surface, as a warning of the import feature: it comes with every closed net and changes
+/// nothing (docs/WORKING-NOTES.md "Reading our STEP").
+const SEAM_EDGES: &str = "seam edges added to faces that wind around their surface";
+
+/// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
+/// The warning of an import feature (a base feature of a history) is its solid's, not the
+/// history's, while everything it says is what leaves a stored solid the reference
+/// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
+/// and words not known stay the feature's failure. The bodies are compared all the same.
+fn said(f: &Value) -> Option<&str> {
+    fn text(v: &Value) -> Option<&str> {
+        v.as_str().filter(|s| !s.is_empty())
+    }
+    if let Some(error) = text(&f["error"]) {
+        return Some(error);
+    }
+    let warning = text(&f["warning"])?;
+    let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
+    (!solid).then_some(warning)
 }
 
 /// What SolidCraft said of a history it opened, when it does not stand as built: a feature
-/// with an error or a warning, a parameter kept as typed without the file's value.
+/// with an error or a warning ([`said`]), a parameter kept as typed without the file's value.
 /// `features`: how many features, the first of the timeline, are the history's (the import
 /// features behind them say of a solid what they say in the design of exact solids, and
 /// their bodies are compared).
 fn not_built(reply: &Value, values: &[(String, f64)], features: usize) -> Option<(&'static str, String)> {
     let failed = reply["timeline"].as_array().into_iter().flatten().take(features).find_map(|f| {
-        let said = [&f["error"], &f["warning"]].into_iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()))?;
+        let said = said(f)?;
         Some((f["name"].as_str().unwrap_or_default().to_string(), said.to_string()))
     });
     if let Some((name, said)) = failed {
@@ -1636,6 +1657,29 @@ mod tests {
             stored: Some(vec![stored()]),
             placements: vec![(UNIT, [0.0; 3])],
         }
+    }
+
+    #[test]
+    fn a_base_features_warning_is_its_solids_when_it_leaves_a_stored_solid_the_reference() {
+        let seam = "solid #10470: 9 seam edges added to faces that wind around their surface";
+        let gap = "solid #139: 4 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 1.417e-3 mm)";
+        let reply = |kind: &str, error: Option<&str>, warning: &str| {
+            json!({ "parameters": [], "timeline": [
+                { "name": "Base1", "type": kind, "error": error, "warning": warning },
+                { "name": "Move1", "type": "MoveFeature", "error": null, "warning": null },
+            ] })
+        };
+        let refused = |r: &Value| (not_built(r, &[], usize::MAX).map(|n| n.0), failed_at(r, usize::MAX));
+        // what SolidCraft says of every closed net, and of edges off their faces: built
+        assert_eq!(refused(&reply("BaseFeature", None, seam)), (None, None));
+        assert_eq!(refused(&reply("BaseFeature", None, &format!("{seam}; {gap}"))), (None, None));
+        // faces turned over or left out, words not known, an error: not built
+        for warning in ["solid #3: 2 faces turned over", "imported as surfaces: pcurves failed on 2 of 22 faces", "needs repair"] {
+            assert_eq!(refused(&reply("BaseFeature", None, &format!("{seam}; {warning}"))), (Some("history-rebuild"), Some(0)));
+        }
+        assert_eq!(refused(&reply("BaseFeature", Some("no body"), seam)), (Some("history-rebuild"), Some(0)));
+        // the same words on a feature that is no import feature: not built
+        assert_eq!(refused(&reply("ExtrudeFeature", None, seam)), (Some("history-rebuild"), Some(0)));
     }
 
     #[test]

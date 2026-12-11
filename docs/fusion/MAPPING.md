@@ -441,11 +441,8 @@ component stays its solids):
   of the next rule, its own bodies those of the list at the head of its record (the
   record names the source bodies too), with the loss `derived-base-features` (it no
   longer follows its source) and the refusal `derived-base-feature` (`record not read`).
-  No such history is confirmed yet: of the corpus's components with read features after
-  a derived base feature that were checked (16 in 10 files), SolidCraft built none
-  (`history-rebuild`; the one looked at, the root of `Spur Gear - Challenge.f3d`: it
-  does not build the import feature of the derived body, "seam edges added to faces
-  that wind around their surface"); they stay their exact solids.
+  Confirmed by SolidCraft: the root of `Spur Gear - Challenge.f3d` (a derived body, then
+  a Move) is its history, the built body equal to the stored one.
   Not imported: the link to the source. Carrying the source's history into the copy
   would need the source component's history read (in another design of the archive: that
   design's), the entries of the record that pair source and copy, and for a mirror the
@@ -715,7 +712,13 @@ bodies the first that fails is its reason in the report):
    there is nothing to check against.
 3. SolidCraft opens the history alone, as a design of that one component at the origin
    (`history-not-checked`: not asked or no answer), and builds every feature without an
-   error or warning (`history-rebuild`).
+   error or warning (`history-rebuild`). The warning of a base feature's import feature
+   is its solid's, not the history's, while everything it says is what leaves a stored
+   solid the reference: "N seam edges added to faces that wind around their surface"
+   (every closed net) and "K edges lie off their faces' surfaces ..." (`selfcheck::said`;
+   SolidCraft builds the body, closed, and the comparison of 5 decides). Faces turned
+   over, "imported as surfaces", "pcurves failed", "needs repair" and any other words
+   stay `history-rebuild`.
 4. Each parameter has the file's value in SolidCraft (`history-parameter`).
 5. The bodies are the stored ones: as many, and each stored body equal to one built body in
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)
