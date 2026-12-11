@@ -674,7 +674,12 @@ component stays its solids):
   number of bodies made than copies` and a body as a Move refuses it. Which body record
   is which copy is not read: a later Combine, Move or Mirror that names one copy of
   several is refused (`one of a pattern's several bodies`), one that takes them all is
-  written. A pattern of features or of faces is not written (its own task: the result
+  written. The feature's form is confirmed by SolidCraft opening
+  it after a box (the centre of every body's box and the body count): one direction
+  with a spacing, also a negative one; two directions; an extent, a negative one
+  turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
+  that way: counts and distances as parameters' names, and a pattern in a component
+  below the root. A pattern of features or of faces is not written (its own task: the result
   depends on what SolidCraft replays), nor is CircularPattern (refused by the kind's
   name). The sign of the first direction against its object is not proved; the check
   decides.
