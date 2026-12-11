@@ -318,5 +318,54 @@
    "error": 0
   },
   "seconds": 7489
+ },
+ {
+  "run": 9,
+  "date": "2026-12-11",
+  "time": "08:51",
+  "commit": "df53cd0",
+  "change": "Features only the timeline holds give a component its history (electronics parts, circuit boards); a body moved into a new component is written once, with the extrude that made it",
+  "designs": 2383,
+  "files": 691,
+  "solids": 2170,
+  "incomplete": 25,
+  "no_reference": 86,
+  "no_solid": 97,
+  "timeout": 4,
+  "error": 1,
+  "bodies": 50633,
+  "not_solids": 2980,
+  "solidcraft": "0.54.1-349848-1796240985",
+  "opened": {
+   "files": 691,
+   "exact": 530,
+   "incomplete": 122,
+   "differs": 0,
+   "no_reference": 9,
+   "no_solid": 7,
+   "timeout": 22,
+   "error": 1,
+   "bodies": {
+    "distinct": 38513,
+    "places": 62371
+   },
+   "occurrences": {
+    "read": 40255,
+    "placed": 35519
+   }
+  },
+  "plugin": {
+   "files": 691,
+   "exact": 527,
+   "incomplete": 107,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 7,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 42,
+   "error": 0
+  },
+  "seconds": 8451
  }
 ]

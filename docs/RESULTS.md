@@ -287,21 +287,22 @@ Runs 1 to 41 measured parts only.
 
 ## Fusion designs (.f3d, .f3z)
 
-A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 8, 10 December 2026, 2383 designs in 691 files.
+A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 9, 11 December 2026, 2383 designs in 691 files.
 
 | Result | Designs | Share |
 |---|---:|---:|
-| **Solids** | 2161 | 90.7 % |
-| Incomplete | 34 | 1.4 % |
+| **Solids** | 2170 | 91.1 % |
+| Incomplete | 25 | 1.0 % |
 | No reference | 86 | 3.6 % |
 | No solid | 97 | 4.1 % |
 | Timeout | 4 | 0.2 % |
 | Error | 1 | <0.1 % |
 
-51261 solid bodies carried over and read by SolidCraft as written.
+50633 solid bodies carried over and read by SolidCraft as written.
 
 | Run | Date | Designs | Solids | Incomplete | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 9 | 2026-12-11 | 2383 | **91.1 %** | 1.0 % | 3.6 % | 4.1 % | 0.2 % | <0.1 % |
 | 8 | 2026-12-10 | 2383 | **90.7 %** | 1.4 % | 3.6 % | 4.1 % | 0.2 % | <0.1 % |
 | 7 | 2026-12-06 | 2383 | **90.6 %** | 1.6 % | 3.7 % | 4.1 % | <0.1 % | <0.1 % |
 | 6 | 2026-12-05 | 2383 | **90.4 %** | 1.6 % | 3.4 % | 4.1 % | 0.5 % | <0.1 % |
@@ -313,10 +314,11 @@ A run measures the solids the importer reads from each design, as SolidCraft rea
 
 ### Opened as designs
 
-Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 40,859 solid bodies in 67,529 places, 37,261 of 42,077 occurrences placed in run 8.
+Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 38,513 solid bodies in 62,371 places, 35,519 of 40,255 occurrences placed in run 9.
 
 | Run | Date | Files | Exact | Incomplete | Differs | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 9 | 2026-12-11 | 691 | **76.7 %** | 17.7 % | 0.0 % | 1.3 % | 1.0 % | 3.2 % | 0.1 % |
 | 8 | 2026-12-10 | 691 | **76.1 %** | 18.8 % | 0.0 % | 1.3 % | 1.0 % | 2.6 % | 0.1 % |
 | 7 | 2026-12-06 | 691 | **76.0 %** | 20.1 % | 0.0 % | 1.4 % | 1.0 % | 1.3 % | 0.1 % |
 | 6 | 2026-12-05 | 691 | **76.0 %** | 19.8 % | 0.0 % | 1.2 % | 1.0 % | 1.9 % | 0.1 % |
@@ -330,10 +332,11 @@ Each file written as one design (a `.f3z` with its member designs) and opened in
 
 ### Through the plugin
 
-Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 523 of 691 files exact in run 8, 117 incomplete, 7 no reference, 7 no solid, 1 refused, 36 timeout.
+Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 527 of 691 files exact in run 9, 107 incomplete, 7 no reference, 7 no solid, 1 refused, 42 timeout.
 
 | Run | Date | Files | Exact | Incomplete | Unchecked | Differs | No reference | No solid | Refused | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 9 | 2026-12-11 | 691 | **76.3 %** | 15.5 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 6.1 % | 0.0 % |
 | 8 | 2026-12-10 | 691 | **75.7 %** | 16.9 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.2 % | 0.0 % |
 | 7 | 2026-12-06 | 691 | **75.3 %** | 17.2 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.4 % | 0.0 % |
 | 6 | 2026-12-05 | 691 | **75.3 %** | 17.4 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.2 % | 0.0 % |
@@ -349,6 +352,7 @@ Each file imported by the installed plugin and its bodies compared with those th
 - **Differs**: a body that is not the command line's, or one missing that the report does not name.
 - **Refused**: the import ended with a message and no design.
 
+- **Fusion run 9** (`df53cd0`): Features only the timeline holds give a component its history (electronics parts, circuit boards); a body moved into a new component is written once, with the extrude that made it
 - **Fusion run 8** (`7e3217b`): History per component: base features, entries without geometry, holes, Combines, extrudes from and to a face, splines and ellipses; a design with histories is checked as it is handed over
 - **Fusion run 7** (`65862b2`): Unchanged importer; measured again for the release
 - **Fusion run 6** (`460cacb`): The plugin sets itself no limit: no file refused for its size, no body left out for its work

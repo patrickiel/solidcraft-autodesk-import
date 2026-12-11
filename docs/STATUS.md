@@ -4,7 +4,7 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-10, Inventor's run 72 and Fusion's run 8 on SolidCraft 0.54.1 (design
+Last update: 2026-12-11, Inventor's run 72 and Fusion's run 9 on SolidCraft 0.54.1 (design
 document `solidcraft/77`), each after its timeout retries. New since run 70 and run 7: Fusion's
 history is decided component by component, with holes, Combines, extrudes from and to a planar
 face, sketch splines and ellipses; the tool bodies a Combine used up are left out by name
@@ -19,10 +19,10 @@ is unchanged; its counts moved only for files at the check's time limit.
 | The plugin would give | | 7344 history, 5130 import only, 3951 exact body, 1230 history unchecked, 61 not known |
 | Inventor assemblies (`.iam`) | 8304 | 5842 exact, 1342 incomplete, 5 differ, 1034 no reference, 38 timeout, 43 error |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 34 incomplete, 86 no reference, 97 no solid, 4 timeout, 1 error |
-| Fusion files opened as designs | 691 | 526 exact, 130 incomplete, 0 differ, 9 no reference, 7 no solid, 18 timeout, 1 error |
-| Fusion files through the plugin | 691 | 523 exact, 117 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 36 timeout |
-| Fusion files with feature history | 682 | 29 as checked history, 39 with that of some components (117 of 9943 components with a history to import hold it; through the plugin 92 of 4221) |
+| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2170 solids, 25 incomplete, 86 no reference, 97 no solid, 4 timeout, 1 error |
+| Fusion files opened as designs | 691 | 530 exact, 122 incomplete, 0 differ, 9 no reference, 7 no solid, 22 timeout, 1 error |
+| Fusion files through the plugin | 691 | 527 exact, 107 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 42 timeout |
+| Fusion files with feature history | 679 | 32 as checked history, 74 with that of some components (409 of 9570 components with a history to import hold it; through the plugin 385 of 3527) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -55,9 +55,10 @@ history when SolidCraft builds exactly its stored solids from it (sketches with 
 circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
 holes, Combines: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
 checked as it is handed over. Open for the history, by "What blocks the most designs
-(history)" of `out/fusion/check-fusion.md` (files, run 8): components without features of
-their own 134, BaseFeature beside other kinds 128, Move 127, Mirror 109, Split 106,
-OffsetFaces 93, CircularPattern 92, ComponentFromBodies 89, Revolve 87. Also open:
+(history)" of `out/fusion/check-fusion.md` (files, run 9): BaseFeature beside other kinds 153, Move 122, Mirror 103, Split 93,
+OffsetFaces 91, CircularPattern 82, Revolve 80, no feature at all 77, DeleteFace 76,
+PasteBodies 70, RemoveBody 68. The timeouts of the opened stage (22, were 18) and of the
+plugin (42, were 36) are not looked into. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
 - a profile that is a face (`profile-faces`), an extrude not along its sketch's normal
