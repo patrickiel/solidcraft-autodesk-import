@@ -354,6 +354,12 @@
     "placed": 35519
    }
   },
+  "history": {
+   "whole": 32,
+   "partly": 74,
+   "components": 9570,
+   "kept": 409
+  },
   "plugin": {
    "files": 691,
    "exact": 527,

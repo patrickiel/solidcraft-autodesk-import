@@ -326,6 +326,8 @@ Each file written as one design (a `.f3z` with its member designs) and opened in
 | 4 | 2026-12-03 | 691 | **74.7 %** | 22.1 % | 0.0 % | 1.7 % | 1.0 % | 0.1 % | 0.3 % |
 | 3 | 2026-12-03 | 691 | **74.7 %** | 21.4 % | 1.2 % | 1.2 % | 1.0 % | 0.4 % | 0.1 % |
 
+With their feature history in run 9: 32 files whole and 74 in part (409 of 9,570 components with solid bodies); the other files open as their exact solids.
+
 - **Exact**: every body and occurrence of the file is in the design, each body where its chain of occurrences has it (volume, area and centre of mass of its stored solid).
 - **Incomplete**: what is placed is right; bodies or occurrences are left out, each named.
 - **Differs**: a body is not where the file has it, or SolidCraft did not open the design.

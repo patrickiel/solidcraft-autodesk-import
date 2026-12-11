@@ -34,6 +34,10 @@ class Fusion(unittest.TestCase):
             opened = lambda result, placed: {'result': result, 'totals': {'bodies': 2, 'bodies_placed': placed, 'occurrences': 3, 'placed': 3}}
             both = [dict(rows[0], opened=opened('DESIGN EXACT', 2)), rows[1], dict(rows[2], opened=opened('DESIGN INCOMPLETE', 1)), rows[3]]
             json.dump({'files': 3, 'sample': None, 'designs': both}, open(report, 'w'))
+            self.assertNotIn('history', record_run.measure_fusion(report)[0])      # no file has a history record: nothing is said
+            with mock.patch.object(record_run.sys.modules.setdefault('check_fusion', __import__('check_fusion')), 'history_counts',
+                                   return_value=(2, 1, 1, 9, 4, 0, 0)):
+                self.assertEqual(record_run.measure_fusion(report)[0]['history'], {'whole': 1, 'partly': 1, 'components': 9, 'kept': 4})
             o = record_run.measure_fusion(report)[0]['opened']
             self.assertEqual((o['files'], o['exact'], o['incomplete'], o['bodies'], o['occurrences']),
                              (2, 1, 1, {'distinct': 4, 'places': 3}, {'read': 6, 'placed': 6}))

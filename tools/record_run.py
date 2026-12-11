@@ -177,6 +177,10 @@ def measure_fusion(report):
         o["bodies"] = {"distinct": t("bodies"), "places": t("bodies_placed")}      # a body of a component placed n times is in n places
         o["occurrences"] = {"read": t("occurrences"), "placed": t("placed")}
         run["opened"] = o
+        import check_fusion                   # its count of the files and components that keep their history
+        h = check_fusion.history_counts(rows)
+        if h[0]:
+            run["history"] = {"whole": h[1], "partly": h[2], "components": h[3], "kept": h[4]}
     through = [x["plugin"] for x in opened if x.get("plugin")]
     if through:                               # the run imported each file through the plugin (--plugin)
         run["plugin"] = dict({"files": len(through)}, **{key: sum(1 for x in through if x["result"] == verdict) for key, verdict in FUSION_PLUGIN})
@@ -219,6 +223,10 @@ def fusion_section(runs):
         for r in reversed(done):
             o = r["opened"]; f = o["files"]
             out.append(f"| {r['run']} | {r['date']} | {f} | **{share(o['exact'], f)}** | " + " | ".join(share(o.get(k, 0), f) for k, _ in FUSION_OPENED[1:]) + " |\n")
+        h = done[-1].get("history")
+        if h:
+            out.append(f"\nWith their feature history in run {done[-1]['run']}: {h['whole']:,} files whole and {h['partly']:,} in part "
+                       f"({h['kept']:,} of {h['components']:,} components with solid bodies); the other files open as their exact solids.\n")
         out.append("\n- **Exact**: every body and occurrence of the file is in the design, each body where its chain of occurrences has it "
                    "(volume, area and centre of mass of its stored solid).\n"
                    "- **Incomplete**: what is placed is right; bodies or occurrences are left out, each named.\n"

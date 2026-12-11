@@ -738,9 +738,14 @@ def fusion_headline(rm, files=FUSION_FILES):
                  ('Occurrences placed', f'{o["opened"]["occurrences"]["placed"]:,} <span class="dim">of {o["opened"]["occurrences"]["read"]:,}</span>')]
         p = next((x for x in reversed(runs) if x.get('plugin')), None)      # the latest run with the plugin stage, counted apart
         if p:
-            facts.append(('Plugin exact', f'{share(p["plugin"]["exact"], p["plugin"]["files"])} <span class="dim aside">{p["plugin"]["exact"]:,} of {p["plugin"]["files"]:,} files'
+            facts.append(('Plugin correct', f'{share(p["plugin"]["exact"], p["plugin"]["files"])} <span class="dim aside">{p["plugin"]["exact"]:,} of {p["plugin"]["files"]:,} files'
                                           f'{"" if p is o else ", run %d" % p["run"]}</span>'))
-        files_tile = kpi(files_title, share(o['opened']['exact'], f), f'open exact, every body in place: {o["opened"]["exact"]:,} of {f:,} files',
+        h = next((x for x in reversed(runs) if x.get('history')), None)     # the latest run that counted the histories
+        if h:
+            n = h['history']['whole'] + h['history']['partly']
+            facts.append(('With history', f'{share(n, h["opened"]["files"])} <span class="dim aside">{n:,} files, {h["history"]["whole"]:,} of them whole'
+                                          f'{"" if h is o else ", run %d" % h["run"]}</span>'))
+        files_tile = kpi(files_title, share(o['opened']['exact'], f), f'open correctly, solids or history: {o["opened"]["exact"]:,} of {f:,} files',
                          segs, f, 'files', facts + road)
     else:
         files_tile = empty(files_title, 'not opened by a recorded run yet: the designs\' solids are read, they do not open yet', road)
@@ -893,7 +898,7 @@ def chart(runs, lines=None, what='Correct and exact share', H=260, size=lambda r
     TOP, BOTTOM = 12, 20
     plot = H - TOP - BOTTOM
     lines = lines or [('correct', 'correct', [pct(count(r, CORRECT), r['parts']) for r in runs]), ('exact', 'exact', [pct(r.get('exact', 0), r['parts']) for r in runs])]
-    values = [v for _, _, vs in lines for v in vs if v is not None]
+    values = [v for _, _, vs in lines for v in vs if v is not None] or [0]      # no run with a stage of these lines yet: an empty chart
     span = max(values) - min(values)
     if span < 2: values = values + [max(values) + 1, min(values) - 1]      # one run or a flat line: a scale all the same
     step = next(st for st in (1, 2, 5, 10, 20) if span / st <= 8)
@@ -1345,24 +1350,26 @@ main:has(#inventor:target) nav a[href="#inventor"],main:has(#fusion:target) nav 
 
 
 def fusion_runs_card():
-    """Fusion's runs, its own numbering: the chart of the files opened exact (green), the designs
-    with all their solids (grey) and the files exact through the plugin (blue; a run without that
-    stage leaves a gap), and the table, newest first."""
+    """Fusion's runs, its own numbering, as Inventor's: the chart of the files that open correctly
+    (green), of those with their history, whole or in part (grey), and of the files correct through
+    the plugin (blue); a run without a stage leaves a gap. Then the table, newest first."""
     runs = record_run.fusion_runs()
-    lines = [('correct', 'opened exact', [pct(r['opened']['exact'], r['opened']['files']) if r.get('opened') else None for r in runs]),
-             ('exact', 'solids', [pct(r['solids'], r['designs']) for r in runs]),
-             ('plugin', 'plugin exact', [pct(r['plugin']['exact'], r['plugin']['files']) if r.get('plugin') else None for r in runs])]
-    head = (f'<header><h2>{e(FUSION["title"])} by run</h2>{key(("correct", "opened exact"), ("exact", "solids"), ("plugin", "plugin exact"), ("mark", "files added"))}'
+    hist = lambda r: r['history']['whole'] + r['history']['partly']
+    lines = [('correct', 'correct', [pct(r['opened']['exact'], r['opened']['files']) if r.get('opened') else None for r in runs]),
+             ('exact', 'with history', [pct(hist(r), r['opened']['files']) if r.get('history') else None for r in runs]),
+             ('plugin', 'plugin correct', [pct(r['plugin']['exact'], r['plugin']['files']) if r.get('plugin') else None for r in runs])]
+    head = (f'<header><h2>{e(FUSION["title"])} by run</h2>{key(("correct", "correct"), ("exact", "with history"), ("plugin", "plugin correct"), ("mark", "files added"))}'
             f'{switch(len(runs))}</header>')
     if not runs:
         return f'<section>{head}<p class="dim">No Fusion run recorded yet.</p></section>'
     rows = ''.join(f'<tr{old(i)}><td>{r["run"]}</td><td>{when(r)}</td><td>{r.get("files", 0):,}</td><td>{r["designs"]:,}</td><td>{took(r.get("seconds"))}</td>'
                    f'<td class="up">{share(r["opened"]["exact"], r["opened"]["files"]) if r.get("opened") else "–"}</td>'
-                   f'<td>{share(r["solids"], r["designs"])}</td>'
+                   f'<td>{share(hist(r), r["opened"]["files"]) if r.get("history") else "–"}</td>'
                    f'<td>{share(r["plugin"]["exact"], r["plugin"]["files"]) if r.get("plugin") else "–"}</td>'
+                   f'<td>{share(r["solids"], r["designs"])}</td>'
                    f'<td class="what" title="{e(r["change"])}">{e(r["change"])}</td></tr>' for i, r in enumerate(reversed(runs)))
-    return (f'<section class="runs last">{head}{charts(runs, lines, "Fusion files opened exact, designs with all their solids, files exact through the plugin", 220, lambda r: r.get("files") or r["designs"])}'
-            f'<div class="fold"><table><tr><th>Run</th><th>Date</th><th>Files</th><th>Designs</th><th>Duration</th><th>Opened exact</th><th>Solids</th><th>Plugin exact</th>'
+    return (f'<section class="runs last">{head}{charts(runs, lines, "Fusion files that open correctly, files with their history, files correct through the plugin", 220, lambda r: r.get("files") or r["designs"])}'
+            f'<div class="fold"><table><tr><th>Run</th><th>Date</th><th>Files</th><th>Designs</th><th>Duration</th><th>Correct</th><th>History</th><th>Plugin correct</th><th>Solids read</th>'
             f'<th class="what">What changed</th></tr>{rows}</table>{more(len(runs))}</div></section>')
 
 
@@ -1432,9 +1439,10 @@ def page(runs, rm, run, commits, now, out=OUT, issues=None):
 <div class="activity sys-fusion"><header><h2>{logo('Fusion')}Fusion</h2></header>{fusion_runs_card()}</div></div>
 <footer>Each system has its own files, checks and numbers; none are added together. Inventor: correct = exact + within
 tolerance + import only + no solid in the file, measured against the solid stored in each file; assemblies exact = every
-occurrence placed, each body where its part and placement put it. Fusion: solids = every solid body of the design read, and
-read by SolidCraft as written; opened exact = the file written as one design, every body and occurrence in it and in place;
-plugin exact = the file imported through the installed plugin, every body the command line places and nothing left out, counted apart.
+occurrence placed, each body where its part and placement put it. Fusion: correct = the file written as one design and opened, every
+body and occurrence in it and in place, as exact solids or as history; with history = a file whose components, all or some, keep the
+feature history that builds exactly their stored solids; plugin correct = the file imported through the installed plugin, every body
+the command line places and nothing left out, counted apart; solids read = designs with every solid body read, and read by SolidCraft as written.
 Written {now:%Y-%m-%d %H:%M:%S} by tools/progress.py; reloads every {REFRESH} s, keeping the open tab.</footer>
 </main><script>{COPY_JS}{RUNS_JS}{FOLD_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
 """
