@@ -1141,6 +1141,37 @@ struct ExtrudeHeader {
     measure: Option<u32>,
 }
 
+/// Steps over the named values an extrude's header begins with (FORMAT.md "Extrude", "The
+/// named values"): the colour and the name a circuit board's extrude gives its body, and
+/// what it is. None of them changes the solid. A value of a type not seen is not stepped
+/// over: its length is not known.
+fn properties(c: &mut Cursor) -> Option<()> {
+    for _ in 0..c.count(8)? {
+        c.s8()?;
+        match c.s8()?.as_str() {
+            "IntrinsicMetaTypebool" => {
+                c.u8()?;
+            }
+            "IntrinsicMetaTypeIString" => {
+                c.s16()?;
+            }
+            // a colour: four f32, then the appearance it is shown with
+            "EA46307F-1FD6-4B11-9C97-353B74F5E413" => {
+                c.take(16)?;
+                if (c.u8()?, c.u32()?, c.u8()?) != (0, 1, 0) {
+                    return None;
+                }
+                for _ in 0..4 {
+                    c.s16()?;
+                }
+                c.take(4)?;
+            }
+            _ => return None,
+        }
+    }
+    Some(())
+}
+
 fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     let d = design.bytes(id);
     let mut c = Cursor { d, p: 19 };
@@ -1149,9 +1180,7 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     }
     match c.u8()? {
         0 => {}
-        1 => {
-            c.take(4)?;
-        }
+        1 => properties(&mut c)?,
         _ => return None,
     }
     // the object it starts from, when it starts from one
@@ -3282,6 +3311,25 @@ mod tests {
         assert_eq!(extent(Some(false), true, None), json!({ "distance": "0", "through_all": true, "convention": "total_distance", "direction": "symmetric" }));
         // a start offset, along the sketch's normal
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
+    }
+
+    #[test]
+    fn the_named_values_of_an_extrude_are_stepped_over_by_their_types() {
+        let s8 = |t: &str| [&(t.len() as u32).to_le_bytes()[..], t.as_bytes()].concat();
+        let s16 = |t: &str| [(t.len() as u32).to_le_bytes().to_vec(), t.encode_utf16().flat_map(u16::to_le_bytes).collect()].concat();
+        let value = |name: &str, kind: &str, bytes: Vec<u8>| [s8(name), s8(kind), bytes].concat();
+        let colour = [vec![0; 16], vec![0, 1, 0, 0, 0, 0], s16("BA5EE55E-9982-449B-9D66-9F036540E140"), s16(""), s16("PrismOpaque"), s16(""), 1f32.to_le_bytes().to_vec()].concat();
+        let list = |values: &[Vec<u8>]| [(values.len() as u32).to_le_bytes().to_vec(), values.concat(), vec![7]].concat();
+        let end = |d: &[u8]| {
+            let mut c = Cursor { d, p: 0 };
+            properties(&mut c).map(|()| d.len() - c.p)
+        };
+        // none; a circuit board's three: what it is, its colour, its body's name
+        assert_eq!(end(&list(&[])), Some(1));
+        let board = [value("PCBBoardExtrude", "IntrinsicMetaTypebool", vec![1]), value("SpecifiedColor", "EA46307F-1FD6-4B11-9C97-353B74F5E413", colour), value("UserDefinedBodyName", "IntrinsicMetaTypeIString", s16("Board"))];
+        assert_eq!(end(&list(&board)), Some(1));
+        // a type not seen has no known length
+        assert_eq!(end(&list(&[value("Other", "IntrinsicMetaTypedouble", vec![0; 8])])), None);
     }
 
     #[test]
