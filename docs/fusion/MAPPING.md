@@ -441,7 +441,7 @@ component stays its solids):
   read`). A sketch drawn inside a base feature and a profile of the faces of its body
   are not read (`profile-sketch`, `profile-faces`).
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
-  hole, a Combine, a Move or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+  hole, a Combine, a Move, a Mirror or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -602,6 +602,25 @@ component stays its solids):
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
+- **Mirror** of whole bodies about a plane → `mirror` (FORMAT.md "Mirror"), in its place,
+  as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
+  the bodies its selections' records name (named as for a Move), and `plane`: `{"type":
+  "origin", "name"}` when the selection names an origin plane, else `{"type": "custom",
+  "plane": {origin, x_dir, y_dir}}` from the selection's frame (cm × 10; loss
+  `mirror-fixed`, degraded: it no longer follows the construction plane). New bodies
+  (the definition's byte 0, or none): `body_names`, one for each body, from the body
+  records the Mirror lists, so that a later Combine, Move or Mirror finds the copies.
+  Join (the byte 1): `"combine": true`, each copy joined to its body. Refused: a record
+  that is not read, a Mirror of features, of faces or of other selections (`mirror-kind`
+  with `record not read`, `of features`, `of faces`, `of selections that are not read`,
+  `of a body that is not found`); a plane that is a face of a body or is not read
+  (`mirror-plane` with `about a face`, `plane not read`); another number of bodies made
+  than mirrored, and a body as a Move refuses it (`mirror-body`, with what). A mirror of
+  features is not written: SolidCraft's `mirror {features}` replays the steps and makes a
+  body of each copy of a `new` step, which is not Fusion's result in general; it is its
+  own task, and so is MirrorComponent (class `71BBEDD5`, refused by the kind's name as
+  every unread kind). Which copy is which record when a Mirror copies several bodies is
+  taken as the order of the selections, not proved; the check decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
@@ -683,7 +702,8 @@ dimensions, splines, ellipses and points of class version 10, a fillet of a vari
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are
 no edges, a Move of faces, sketch objects or components, of a body another kind made or
-without a stored motion, every other feature kind, and
+without a stored motion, a Mirror of features or faces or about a face, every other
+feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
 

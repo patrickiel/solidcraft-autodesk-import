@@ -45,6 +45,12 @@ const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
 const TRANSFORM: &str = "84E6245F";
+const MIRROR: &str = "D1728651";
+const MIRROR_DEFINITION: &str = "C444E6AD";
+const PLANE_SELECTION: &str = "5A1BF548";
+const FRAME: &str = "CC54ECAD";
+const PLANE_NAME: &str = "90055C05";
+const ORIGIN_PLANE: &str = "8D424E29";
 const BASE_FEATURE: &str = "D7015B81";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -278,6 +284,20 @@ pub enum Feature {
         angle: f64,
         translate: [f64; 3],
     },
+    /// A Mirror of whole bodies about a plane.
+    Mirror {
+        name: String,
+        /// The bodies by the names their makers give them.
+        bodies: Vec<String>,
+        /// The names of the copies, one for each body; empty when each copy joins its
+        /// body.
+        made: Vec<String>,
+        /// The plane in the component's coordinates: a point (mm) and two directions in
+        /// it.
+        plane: [[f64; 3]; 3],
+        /// The origin plane it is, when the file names one.
+        origin: Option<&'static str>,
+    },
 }
 
 /// The history of a design, ready to write.
@@ -431,7 +451,7 @@ impl History {
                         *size = swapped(size);
                     }
                 }
-                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } => {}
+                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -507,6 +527,22 @@ impl History {
                     "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
                 }),
+                // as SolidCraft saves a mirror of bodies: the copies named, or joined
+                Feature::Mirror { name, bodies, made, plane, origin } => {
+                    let plane = match origin {
+                        Some(name) => json!({ "type": "origin", "name": name }),
+                        None => json!({ "type": "custom", "plane": { "origin": plane[0], "x_dir": plane[1], "y_dir": plane[2] } }),
+                    };
+                    let mut feature = json!({
+                        "type": "mirror", "id": id, "name": name, "features": [], "bodies": bodies, "plane": plane, "component": component,
+                    });
+                    if made.is_empty() {
+                        feature["combine"] = json!(true);
+                    } else {
+                        feature["body_names"] = json!(made);
+                    }
+                    feature
+                }
                 // the edges that go on smoothly from the named ones are rounded too (the default)
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
@@ -1521,6 +1557,123 @@ fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
     Some(MoveRecord { kind, matrix, holder, parameters })
 }
 
+/// A Mirror's record (docs/fusion/FORMAT.md "Mirror").
+#[derive(Debug, PartialEq)]
+struct MirrorRecord {
+    /// Whether each copy joins the body it is of; else each is a new body.
+    join: bool,
+    /// The body records of the copies.
+    made: Vec<u64>,
+    /// The holder of the selections of what it mirrors, and the holder of its plane.
+    objects: u64,
+    plane: u64,
+    /// What it mirrors: 2 bodies, 1 features, 0 faces.
+    kind: u32,
+}
+
+fn mirror_record(design: &Design, id: u64) -> Option<MirrorRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    // attributes: none seen
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let definition = design.reference(&mut c)?.id().filter(|r| design.group(*r) == MIRROR_DEFINITION)?;
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == "8DB90DAE")?;
+    // the body records, in the newest layout behind a u32 0: the layout is the one
+    // whose list ends at eight zero bytes and the GUID of zeros
+    let list = |skip: usize| {
+        let mut c = Cursor { d, p: c.p };
+        if c.take(skip)?.iter().any(|b| *b != 0) {
+            return None;
+        }
+        let mut made = Vec::new();
+        for _ in 0..c.count(11)? {
+            made.push(design.reference(&mut c)?.id().filter(|r| design.group(*r) == BODY_RECORD)?);
+        }
+        (c.take(8)? == [0; 8] && c.s16()?.len() == 36).then_some(made)
+    };
+    let made = list(0).or_else(|| list(4))?;
+    // the definition: two bytes, then (not in the oldest layout) the join flag and the
+    // parameter item or none, then the plane's holder; its last holder is the objects'
+    let d = design.bytes(definition);
+    let mut c = Cursor { d, p: structure::header(d, definition)?.1 };
+    if c.take(2)? != [0; 2] {
+        return None;
+    }
+    let holder = |c: &mut Cursor| design.reference(c).and_then(Ref::id).filter(|r| design.group(*r) == PROFILE);
+    let mut old = Cursor { d, p: c.p };
+    let (join, plane) = match holder(&mut old) {
+        Some(plane) => {
+            c.p = old.p;
+            (false, plane)
+        }
+        None => {
+            let join = match c.u8()? {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
+            if design.reference(&mut c)?.id().is_some_and(|r| design.group(r) != ITEM) {
+                return None;
+            }
+            (join, holder(&mut c)?)
+        }
+    };
+    let holders = design.refs_of(definition, PROFILE);
+    let [first, objects] = holders[..] else { return None };
+    if first != plane || design.refs_of(definition, MIRROR) != [id] {
+        return None;
+    }
+    // the kind: the u32 in front of the bytes 1, 1, 0, 0, 0, 2 that every definition
+    // has, or in front of the four bytes ff that the later layouts put between them
+    let mut at = find(d, &[1, 1, 0, 0, 0, 2], c.p)?;
+    if d.get(at.checked_sub(4)?..at)? == [0xff; 4] {
+        at -= 4;
+    }
+    let kind = Cursor { d, p: at.checked_sub(4)? }.u32()?;
+    if kind > 2 {
+        return None;
+    }
+    Some(MirrorRecord { join, made, objects, plane, kind })
+}
+
+/// The plane the one selection of a Mirror's plane holder names: a point (mm) and two
+/// directions in it, and the origin plane it is when the selection names one.
+fn mirror_plane(design: &Design, holder: u64) -> Option<([[f64; 3]; 3], Option<&'static str>)> {
+    let [selection] = listed(design, holder)?[..] else { return None };
+    if design.group(selection) != PLANE_SELECTION {
+        return None;
+    }
+    let [frame] = design.refs_of(selection, FRAME)[..] else { return None };
+    let d = design.bytes(frame);
+    let mut c = Cursor { d, p: structure::header(d, frame)?.1 };
+    if c.take(3)? != [0; 3] {
+        return None;
+    }
+    let [o, u, v] = [f64s::<3>(&mut c)?, f64s::<3>(&mut c)?, f64s::<3>(&mut c)?];
+    if (dot(u, u) - 1.0).abs() > 1e-9 || (dot(v, v) - 1.0).abs() > 1e-9 || dot(u, v).abs() > 1e-9 || o.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    // an origin plane: the selection's name object holds the plane's object id
+    let named = design.refs_of(selection, PLANE_NAME);
+    let object = named.first().and_then(|n| {
+        let d = design.bytes(*n);
+        Cursor { d, p: structure::header(d, *n)?.1 + 2 }.u64()
+    });
+    let n = cross(u, v);
+    let origin = object.filter(|p| design.group(*p) == ORIGIN_PLANE && dot(o, n).abs() < 1e-9).and_then(|_| {
+        let axis = (0..3).find(|k| (n[*k].abs() - 1.0).abs() < 1e-9)?;
+        Some(["YZ", "XZ", "XY"][axis])
+    });
+    Some(([o.map(|x| x * MM), u, v], origin))
+}
+
 /// A rigid motion `m` (rows of four, lengths in cm) as SolidCraft's move has it: the axis
 /// and the angle (radians) of its turn about the origin and the shift behind it in mm;
 /// `None` when it is no rigid motion.
@@ -1589,6 +1742,11 @@ fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
 
 /// The body selections a holder lists.
 fn selections(design: &Design, holder: u64) -> Option<Vec<u64>> {
+    listed(design, holder).filter(|l| l.iter().all(|s| design.group(*s) == BODY_SELECTION))
+}
+
+/// The selections a holder lists, of whatever class.
+fn listed(design: &Design, holder: u64) -> Option<Vec<u64>> {
     let d = design.bytes(holder);
     let mut c = Cursor { d, p: structure::header(d, holder)?.1 };
     if c.u8()? != 0 {
@@ -1610,11 +1768,7 @@ fn selections(design: &Design, holder: u64) -> Option<Vec<u64>> {
     }
     let mut out = Vec::new();
     for _ in 0..c.count(11)? {
-        let selection = design.reference(&mut c)?.id()?;
-        if design.group(selection) != BODY_SELECTION {
-            return None;
-        }
-        out.push(selection);
+        out.push(design.reference(&mut c)?.id()?);
     }
     Some(out)
 }
@@ -2509,11 +2663,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.iter().all(|&f| design.group(f) == BASE_FEATURE) {
         return Err(refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()));
     }
-    // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine or a Move
+    // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine, a Move or
+    // a Mirror
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
-        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE && group != MOVE {
+        if group != SKETCH_FEATURE && group != EXTRUDE && group != FILLET && group != CHAMFER && group != HOLE && group != COMBINE && group != BASE_FEATURE && group != MOVE && group != MIRROR {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
             let kind = if kind.is_empty() { "an object of no class" } else { kind };
             if !others.iter().any(|o| o == kind) {
@@ -2576,9 +2731,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
-    // the body records each feature made, when a Combine or a Move has to find bodies
+    // the body records each feature made, when a Combine, a Move or a Mirror has to find
+    // bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| design.group(*f) == COMBINE || design.group(*f) == MOVE) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -2591,6 +2747,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     // the base features that hold no body
     let mut empty_bases = 0;
+    // the bodies Mirrors made: each has its name from its Mirror
+    let mut mirrored: BTreeSet<u64> = BTreeSet::new();
+    // the Mirrors about a plane that is no origin plane
+    let mut mirrors_fixed = 0;
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     for (place, &f) in list.iter().enumerate() {
@@ -2641,14 +2801,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if !makers.contains_key(&maker) {
+                if !makers.contains_key(&maker) && !mirrored.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("combine-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
                 used.push((record, maker));
             }
             let body = |record: u64| format!("Body {record}");
-            for &(_, maker) in &used {
+            for &(_, maker) in used.iter().filter(|u| !mirrored.contains(&u.0)) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of an extrude's several bodies is which is not read: right only
                 // when a join takes them all
@@ -2714,7 +2874,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
-                } else {
+                } else if !mirrored.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("move-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
@@ -2723,6 +2883,71 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             moves_by_parameters += usize::from(m.parameters > 0);
             move_parameters += m.parameters;
             out.features.push(Feature::Move { name: unique(named(d, "Move", place)), bodies, axis, angle, translate });
+            continue;
+        }
+        if design.group(f) == MIRROR {
+            let me = |what: &str| format!("the Mirror {} (object {f}) {what}", named(d, "Mirror", place));
+            let Some(m) = mirror_record(design, f).filter(|_| design.class_version(f) == 0) else {
+                return Err(refusal("mirror-kind", "record not read", me("has a record that is not read")));
+            };
+            let classes: BTreeSet<&str> = listed(design, m.objects).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
+            let whole = m.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
+            let Some(held) = held_bodies(design, m.objects).filter(|h| whole && !h.is_empty()) else {
+                let what = match classes.iter().next() {
+                    _ if m.kind == 1 => "of features",
+                    Some(&FACES_PROFILE) if classes.len() == 1 => "of faces",
+                    Some(&BODY_SELECTION) if whole => "of a body that is not found",
+                    _ => "of selections that are not read",
+                };
+                return Err(refusal("mirror-kind", what, me(&format!("is a Mirror {what}: only a Mirror of whole bodies is written"))));
+            };
+            let Some((plane, origin)) = mirror_plane(design, m.plane) else {
+                let face = listed(design, m.plane).is_some_and(|s| s.len() == 1 && design.group(s[0]) == FACES_PROFILE);
+                let what = if face { "about a face" } else { "plane not read" };
+                return Err(refusal("mirror-plane", what, me(if face { "mirrors about a face of a body, whose plane is not read" } else { "has a plane that is not read" })));
+            };
+            if !m.join && m.made.len() != held.len() || m.join && !m.made.is_empty() {
+                let what = "another number of bodies made than mirrored";
+                return Err(refusal("mirror-body", what, me(&format!("made {} bodies from {}", m.made.len(), held.len()))));
+            }
+            let body = |record: u64| format!("Body {record}");
+            let mut bodies = Vec::with_capacity(held.len());
+            for &record in &held {
+                let Some((object, maker, _)) = body_record(design, record) else {
+                    return Err(refusal("mirror-body", "body not found", me("names a body whose record is not read")));
+                };
+                if gone.contains(&record) {
+                    return Err(refusal("mirror-body", "body used up", me("names a body an earlier Combine used up")));
+                }
+                if !list[..place].contains(&maker) {
+                    return Err(refusal("mirror-body", "bodies of another component", me("names a body no earlier feature of its component made")));
+                }
+                if design.group(maker) == BASE_FEATURE {
+                    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
+                    let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                        return Err(refusal("mirror-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
+                    };
+                    *named = Some(body(record));
+                } else if let Some(&at) = makers.get(&maker) {
+                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
+                    // which of an extrude's several bodies is which is not read: right only
+                    // when the Mirror takes them all
+                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                        return Err(refusal("mirror-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
+                    }
+                    if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
+                        *bodies = made.iter().map(|r| body(*r)).collect();
+                    }
+                } else if !mirrored.contains(&record) {
+                    let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
+                    return Err(refusal("mirror-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
+                }
+                bodies.push(body(record));
+            }
+            mirrored.extend(m.made.iter().copied());
+            mirrors_fixed += usize::from(origin.is_none());
+            let made = m.made.iter().map(|r| body(*r)).collect();
+            out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), bodies, made, plane, origin });
             continue;
         }
         if design.group(f) == SKETCH_FEATURE {
@@ -3119,7 +3344,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } => {}
         }
     }
     for (k, key, p) in hole_sizes {
@@ -3151,6 +3376,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
+    lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane mirrors about that plane as the file has it: it no longer follows the plane");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
@@ -3922,6 +4148,116 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    /// A Mirror 10 with its definition 11 and its result map 15: the plane's holder 12
+    /// names the selection 22 with the frame 26 of the origin plane 28 (YZ) or of the
+    /// work plane 29; the objects' holder 14 names the selection 24 of the body record 34
+    /// (body 44, made by the extrude 50); the copy is the record 35.
+    fn mirror_streams(join: bool, kind: u32, origin: bool, old: bool) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, version)));
+            out
+        };
+        let mut mirror = vec![0, 1, 0, 0, 0, 0];
+        mirror.extend(plain(11, version));
+        mirror.extend(plain(15, version));
+        if kind == 2 && !old {
+            mirror.extend([0; 4]); // the newest layout
+        }
+        mirror.extend(if join { list(&[]) } else { list(&[35]) });
+        mirror.extend([0; 8]);
+        mirror.extend(s16("00000000-0000-0000-0000-000000000000"));
+        let mut definition = vec![0, 0];
+        if !old {
+            definition.extend([join as u8, 0]);
+        }
+        definition.extend(plain(12, version));
+        definition.extend(list(&[]));
+        for v in [0u32, 2, kind, u32::MAX] {
+            definition.extend(v.to_le_bytes());
+        }
+        definition.extend([1, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+        definition.extend(plain(10, version));
+        definition.extend(plain(14, version));
+        definition.extend([0; 4]);
+        let holder = |selection: u64| [vec![0, 0], list(&[selection])].concat();
+        let mut frame = vec![0, 0, 0];
+        for v in [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] {
+            frame.extend(f64::to_le_bytes(v));
+        }
+        frame.push(1);
+        let record = |body: u64, maker: u64| {
+            let mut out = vec![0, 0];
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            out.extend([0, 1]);
+            out.extend(plain(body, version));
+            out.extend(plain(maker, version));
+            out
+        };
+        let plane: u64 = if origin { 28 } else { 29 };
+        streams(
+            version,
+            &[
+                ("D1728651-0000-0000-0000-000000000000", 10, "", mirror),
+                ("C444E6AD-0000-0000-0000-000000000000", 11, "", definition),
+                ("8DB90DAE-0000-0000-0000-000000000000", 15, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", holder(22)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", holder(24)),
+                ("5A1BF548-0000-0000-0000-000000000000", 22, "", [vec![0, 0], plain(27, version), plain(26, version)].concat()),
+                ("CC54ECAD-0000-0000-0000-000000000000", 26, "", frame),
+                ("90055C05-0000-0000-0000-000000000000", 27, "", [vec![0, 0], plane.to_le_bytes().to_vec()].concat()),
+                ("8D424E29-0000-0000-0000-000000000000", 28, "", vec![0, 0]),
+                ("D869265F-0000-0000-0000-000000000000", 29, "", vec![0, 0]),
+                ("9716F783-0000-0000-0000-000000000000", 24, "", [vec![0, 0], plain(34, version)].concat()),
+                ("D26351F0-0000-0000-0000-000000000000", 34, "", record(44, 50)),
+                ("D26351F0-0000-0000-0000-000000000000", 35, "", record(45, 10)),
+                ("D3937028-0000-0000-0000-000000000000", 44, "", vec![0, 0]),
+                ("D3937028-0000-0000-0000-000000000000", 45, "", vec![0, 0]),
+                ("DD405BC2-0000-0000-0000-000000000000", 50, "", vec![0, 0]),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_mirror_gives_its_bodies_its_plane_and_whether_the_copies_join() {
+        let read = |join, kind, origin, old| {
+            let (meta, bulk) = mirror_streams(join, kind, origin, old);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            let m = mirror_record(&design, 10)?;
+            Some((held_bodies(&design, m.objects), mirror_plane(&design, m.plane), m))
+        };
+        let record = |join, made: &[u64], kind| MirrorRecord { join, made: made.to_vec(), objects: 14, plane: 12, kind };
+        // new bodies about the origin plane YZ, lengths in mm
+        let yz = [[0.0; 3], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        assert_eq!(read(false, 2, true, false), Some((Some(vec![34]), Some((yz, Some("YZ"))), record(false, &[35], 2))));
+        // joined: no body made; a construction plane is no origin plane
+        assert_eq!(read(true, 2, false, false), Some((Some(vec![34]), Some((yz, None)), record(true, &[], 2))));
+        // the oldest layout has no byte for join; a mirror of features says so
+        assert_eq!(read(false, 1, true, true).map(|r| r.2), Some(record(false, &[35], 1)));
+        // a kind that is not known: not read
+        assert_eq!(read(false, 3, true, false), None);
+    }
+
+    #[test]
+    fn a_mirror_of_bodies_is_written_with_its_copies_named_or_joined() {
+        let plane = [[10.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let mirror = |made: Vec<String>, origin| Feature::Mirror { name: "Mirror1".into(), bodies: vec!["Body 34".into()], made, plane, origin };
+        let h = History { features: vec![mirror(vec!["Body 35".into()], None), mirror(vec![], Some("YZ"))], ..History::default() };
+        let written = h.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({ "type": "mirror", "id": 4, "name": "Mirror1", "features": [], "bodies": ["Body 34"], "body_names": ["Body 35"], "plane": { "type": "custom", "plane": { "origin": [10.0, 0.0, 0.0], "x_dir": [0.0, 1.0, 0.0], "y_dir": [0.0, 0.0, 1.0] } }, "component": 2 })
+        );
+        assert_eq!(
+            written[1],
+            json!({ "type": "mirror", "id": 5, "name": "Mirror1", "features": [], "bodies": ["Body 34"], "combine": true, "plane": { "type": "origin", "name": "YZ" }, "component": 2 })
+        );
     }
 
     #[test]
