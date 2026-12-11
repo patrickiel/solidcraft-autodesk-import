@@ -513,8 +513,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 - **Feature list** `2F4C1849`: header; `00 00`; a reference to the owner (`C3423E04`,
   "The timeline"); u32 count; that many references, the features in order (not always
   the timeline's: "Which component a feature belongs to"), without their parts. Each component has one; exactly one of a design holds
-  entries (1864 designs; 480 of the 2344 surveyed have none) and it covers every
-  component. 99016 features in all. The timeline's list holds the same features with their
+  entries (1864 designs; 480 of the 2344 surveyed have none: "Designs without a
+  history") and it covers every component. 99016 features in all. The timeline's list holds the same features with their
   parts between them (parameter items, selections, placements); its count is at least the
   feature list's in 1837 of 1838 designs.
 - **The owner's table of kinds** (s8 `Dc<Kind>MetaType`, u64) counts names given, not
@@ -613,7 +613,7 @@ can hold bodies of a component below its own.
 
 A component with bodies and no feature of its own in the feature list has its features
 in the timeline alone ("Features the feature list leaves out") or is of a design without a
-feature list.
+history ("Designs without a history").
 
 #### Features the feature list leaves out
 
@@ -677,6 +677,93 @@ places 2, 0, 1, 3, 4; also `Bottle Sample - Small.f3d`, `Wallet_Challenge
 Exercise_CAD.f3d`. **Open: which of the two is the order the features are computed in.**
 The importer takes the list's; a history in the wrong order does not give the stored
 solids. A design made on purpose would settle it (`docs/TEST-FILES-WANTED.md`).
+
+#### Designs without a history
+
+**A design either has the objects of a history, one set for each component, or none of
+them.** Surveyed on 2026-12-11 over the 2346 designs with an active design segment (class
+tables, feature lists, timelines, blobs of each):
+
+| | Designs | What is there |
+|---|---|---|
+| with a history | 1866 | a feature list `2F4C1849` with entries |
+| **without the classes** | **477** (102 files) | the class table of `MetaStream.dat` does not name `2F4C1849`, the timeline `B65B5682`, the owner `C3423E04`, the item list `3A6D1E62`, the state `6CCF41D5`, the occurrence path `549FBB80`, `12D00AC0`, `5D89B935`, `5D15E992`, `016D8C93`, `B13113CC`, the history blob's object `74CA4562`, the body record `D26351F0`, the parameter item `D91D429C`, nor `A2052F46` or any class that derives from it (no feature class at all) |
+| the objects, all empty | 2 | one component, no blob, a feature list with count 0 and a timeline of 37 bytes: design 2 of `Ahmedshaikh77__Fusion-360/Robot/Robot Assemble.f3z`, design 0 of `AzelogluLab__Sensor/3D Printable Parts/Optical Path/Optical Path.f3z` |
+| an empty feature list, a timeline with items | 1 | below |
+
+- **The 477 hold no history anywhere.** No `.smbh` (475 hold `.smb` only, 2 no blob), no
+  timeline, no feature, no record of what made a body. Stream versions 2: 2 (every design of
+  that version), 3: 40, 4: 96, 5: 294, 7: 3, 8: 42; 274 have one component, 9807 components
+  in all. In the 1869 other designs every one of the first twelve classes is named and
+  the owner, the feature list and the timeline have exactly one object for each component:
+  the history is of the design, never of some of its components.
+- **In the component**: where a component with a history refers to its owner `C3423E04`
+  (after the reference to `91461D14` and four zero bytes), these have a null reference; the
+  reference to a container `CD57BC48` in front of `91461D14` (the `.smbh`'s, by the look
+  of it) and the one to `8D398934` are null too. The component is 30 bytes shorter for the three. Pair of one
+  author, same class versions (stream 4, component 15): `M3 8mm Socket head.f3d` (none;
+  161 objects) against `M3 8mm FlatHead.f3d` (one base feature; 189 objects), both
+  `VzBoT3D__VzBoT-Vz330`. The classes the second has and the first lacks are the twelve
+  above and the base feature's own (`D7015B81`, `5FBE538E`, `B7F34D7B`, `493A89BA`,
+  `5988EB6C`, `D26351F0`, `074F9459`, `8D398934`); no class is in the first alone. A flag
+  that says it in one place (the design's type) was not looked for beyond this pair.
+- **By the look of it these are designs made or saved with the history not captured**
+  (direct modelling): what they are in Fusion's terms is not proved from the bytes, only
+  that nothing of a history is stored. A design of imported geometry *with* a history is
+  another thing: its bodies hang on base features ("Base features") and it has all the
+  classes.
+- **Sketches without features.** 74 of the 477 hold sketch objects `44A64366` (2735, with
+  their points, lines, constraints and dimensions `8C780195`; 72 have the root
+  `SketchesRoot`), and none a sketch feature `8DA771B7`, an extrude or a profile: a sketch
+  is there as an object of its component (its last reference is the container `5275CBA4`,
+  whose last is the component), and nothing says a body came from it. 17 hold parameters
+  `7A6A3D31`. Sample: `machine-class-week11/x-axis/Endstop Target v1.f3d` (236 objects,
+  one body, sketches 195 and 237).
+- **Joints as plain objects.** 22 of them hold objects of classes that occur in no design
+  with a history: `E8EF7CAB`, `002B4C56` (base `FB4BD8F6`), `5F21AFFB` (bases `B34F345B`,
+  `4F3BBA3D`), `D1B70467` (texts `Matrix3dId::Origin`, `Matrix3dId::PrimaryAxis`,
+  `Matrix3dId::SecondaryAxis`, `AngleZ`, `OffsetX`, `OffsetY`, `OffsetZ`), `067B105B`,
+  `0429A637`, and rarer `657A029E`, `EBE2F056`, `18B6CC55`, `2E76EE31`. They refer to
+  bodies `D3937028` and to each other: joints and their origins, by the texts, which a
+  design with a history holds as features. Not decoded. Sample: design 13 of
+  `enderwire-open/EnderWire-Open-Initial.f3z` (objects 271, 273, 283, 293, 303).
+- **The components they are** (`tools/fusion_blockers.py`, reason `no-features` alone):
+  5679 placed components with solid bodies, in 222 of the 477 designs, in 84 files (53
+  `.f3d` with 4173; 31 `.f3z` with 1506 in 169 member designs, read as any other member).
+  Every one is of a design without the classes; none is of a design whose list was missed.
+  In 59 files every component with solid bodies is such a one, 25 `.f3z` mix them with
+  members that have a history. Ten files hold 70 %: `Voron_2.4r2_Assembly.f3d` 1314,
+  `Sideswipe_V3_Fusion360.f3z` 415, `Trident_Assembly.f3d` 410, `Ender SW Release_2.f3d`
+  410, `V0.2R1_Master_Assembly.f3d` 384, `Switchwire_Assembly_v1.f3d` 345,
+  `RCM_f360_archive.f3z` 195, `VORON_Legacy_Assembly.f3d` 187,
+  `Prusawire.2026.R1_Modeled_Belts.f3z` 167, `Jumbo Laser v11.f3d` 166. Of the 5679, 2876
+  are of a design without any sketch, 2552 of a design with sketches but own none, and 251
+  (36 files) own a sketch; smallest of those `VEX-CAD__VEX-CAD-Fusion-360-Library/Hardware/
+  Nuts/8-32 Nuts/Flange Nut (8-32, Nylon).f3d` (182 objects, component 3, one sketch).
+  The other 255 designs without the classes give the reader no placed component with
+  solid bodies (167 in the same 84 files, 88 in 18 others; why each is not placed was
+  not looked at).
+- **Ruled out: a history in another segment.** Beside their design segment these designs
+  hold `FusionACTSegmentType` (43), `FusionBrowserSegmentType` (29) and animation and
+  simulation segments; a history class is named in only four, in
+  `SimulationModelAssetSubtype/Design1` (`FusionDesignSegmentType1` in one), a folder
+  without blobs. In three it is a design of 186 or 187 objects with no component and no
+  body, whose feature list holds one feature `WorkingModel` (class `75F5C375`) and whose
+  timeline four items (`V0.2R1_Master_Assembly.f3d`; design 7 of `nxp-cup-2026/Full Kit
+  Rev2 Assembly.f3z`; design 1 of `BenMakesEverything__Ben_CNC_v1/Bens_CNC_v1.f3z`). In
+  design 91 of `Sideswipe_V3_Fusion360.f3z` it has 405 components and 826 body objects,
+  and its feature list 467 `DerivedInstance` `66E375EA` and the `WorkingModel`: the
+  simulation's copy of the design's occurrences. Neither is a history of the bodies.
+- **An empty feature list with a timeline that holds features**: design 90 of
+  `prusawire-2026r1/Prusawire.2026.R1_Modeled_Belts.f3z` (member `77bb8dfb-...f3d`, `Prusa
+  Expansion Joint v1`, stream 8, one component, one `.smb` and one `.smbh`). Feature list
+  541: `00 00`, the owner 532, count 0. Timeline 534: 65 items, among them a base feature
+  (1195), two sketch features, two extrudes, a hole and a thread, with their parameter
+  items and selections. The owner's table counts `DcBaseFeatureMetaType` 1,
+  `DcJointOriginFeatureMetaType` 24, `DcThreadFeatureMetaType` 1 and no sketch, extrude or
+  hole. The one design of the corpus where every feature is in the timeline alone ("Features
+  the feature list leaves out" has components of that kind beside listed ones); the root
+  of its file does not place it.
 
 #### Entries that make no geometry
 
@@ -2428,6 +2515,17 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its
       item), then the next kinds by count: Mirror, RectangularPattern, WorkPlane, Combine.
+   11. Designs without a history ("Designs without a history": 477, with 5679 of the
+      components the reading refuses, as `no-features`). Nothing is left to read for
+      their bodies; open is only how to say it: the reader gives `no-features` both for
+      such a design (no class `2F4C1849` in the class table) and for one whose lists are
+      empty, and counts the first among the refusals, though it is no refusal (as
+      `base-features-only` is none). Beside it: a flag that names the design's type in
+      one place; the joint classes of these designs (`E8EF7CAB`, `D1B70467`, ...), when
+      joints are looked at; the sketches of these designs (2735), which could be carried
+      over as sketches without a feature; the design whose features are in the timeline
+      alone (design 90 of `Prusawire.2026.R1_Modeled_Belts.f3z`), which
+      `history::unlisted` does not reach because an empty list ends the reading.
    Ruled out: the plane frame's u and v as the sketch's axes; the owner's table of kinds
    as a count of features; the u64 of `12D00AC0` as a plain marker position; a piece
    record of 36 bytes with three free u32; `a` = 1 as cut and 2 as join (0 of 16 files by
