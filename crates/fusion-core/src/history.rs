@@ -54,6 +54,8 @@ const PATTERN_INSTANCE: &str = "AD719C1A";
 const DIRECTION: &str = HOLE_PLANE;
 const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
+/// The selection of a sketch text.
+const TEXT_SELECTION: &str = "92F9A5F4";
 const FRAME: &str = "CC54ECAD";
 const PLANE_NAME: &str = "90055C05";
 const ORIGIN_PLANE: &str = "8D424E29";
@@ -2730,6 +2732,32 @@ fn brought(design: &Design, sketch_of: &HashMap<u64, Option<u64>>, parts: &Split
     Ok((list, theirs))
 }
 
+/// The features `list` of the component `component` with, in front of each extrude whose
+/// profile is of a sketch of another component that stands before the extrude in the
+/// feature list, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
+/// another component"); and how many were put in.
+fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &HashMap<u64, usize>, component: u64, list: &[u64]) -> (Vec<u64>, usize) {
+    let mut out: Vec<u64> = Vec::with_capacity(list.len());
+    let mut count = 0;
+    for &f in list {
+        if design.group(f) == EXTRUDE {
+            for profile in design.refs_of(f, PROFILE) {
+                for selection in design.refs_of(profile, SELECTION) {
+                    let home = selection_sketch(design.bytes(selection)).and_then(|s| homes.get(&s));
+                    let Some(&(_, feature)) = home.filter(|h| h.0 != component) else { continue };
+                    let before = matches!((order.get(&feature), order.get(&f)), (Some(a), Some(b)) if a < b);
+                    if before && !out.contains(&feature) && !list.contains(&feature) {
+                        out.push(feature);
+                        count += 1;
+                    }
+                }
+            }
+        }
+        out.push(f);
+    }
+    (out, count)
+}
+
 /// The features of each component of the design: those of the feature list ([`split`])
 /// and, for a component that has none there, those only the timeline holds ([`unlisted`]).
 fn parts_of(design: &Design) -> Result<(Split, HashMap<u64, u64>), Refusal> {
@@ -2753,6 +2781,11 @@ struct Shared<'a> {
     sketch_of: HashMap<u64, Option<u64>>,
     /// How many sketch features name a sketch.
     times: HashMap<u64, usize>,
+    /// The component of each sketch a sketch feature of the timeline names, and that
+    /// feature.
+    homes: HashMap<u64, (u64, u64)>,
+    /// Where each feature of the feature list stands in it.
+    order: HashMap<u64, usize>,
     curves: HashMap<u64, Vec<Curve>>,
     unread_curves: HashMap<u64, String>,
     degenerate: HashMap<u64, usize>,
@@ -2804,7 +2837,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
     // the sketch of each sketch feature, and the curves of those sketches
     let mut sketch_of: HashMap<u64, Option<u64>> = HashMap::new();
     let mut times: HashMap<u64, usize> = HashMap::new();
-    for &f in parts.iter().flat_map(|p| &p.1).filter(|f| design.group(**f) == SKETCH_FEATURE) {
+    let mut homes: HashMap<u64, (u64, u64)> = HashMap::new();
+    for (component, f) in parts.iter().flat_map(|p| p.1.iter().map(|f| (p.0, *f))).filter(|x| design.group(x.1) == SKETCH_FEATURE) {
         let sketch = match design.refs_of(f, SKETCH)[..] {
             [sketch] => Some(sketch),
             _ => None,
@@ -2812,8 +2846,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
         sketch_of.insert(f, sketch);
         if let Some(sketch) = sketch {
             *times.entry(sketch).or_default() += 1;
+            homes.insert(sketch, (component, f));
         }
     }
+    let order: HashMap<u64, usize> = feature_list(&design)?.into_iter().enumerate().map(|(k, f)| (f, k)).collect();
     let mut shared = Shared {
         faces,
         stored: std::cell::OnceCell::new(),
@@ -2822,6 +2858,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
         item_components,
         sketch_of,
         times,
+        homes,
+        order,
         curves: HashMap::new(),
         unread_curves: HashMap::new(),
         degenerate: HashMap::new(),
@@ -2878,17 +2916,29 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
+        let borrowed = |mut history: History, count: usize| {
+            if count > 0 {
+                history.losses.push(Loss {
+                    code: "sketches-of-other-components",
+                    count,
+                    message: "a sketch of another component that an extrude of this one takes its profile from stands here as a copy: in Fusion it is the other component's".into(),
+                });
+            }
+            history
+        };
         let Some(&mover) = moved.get(component) else {
-            return component_history(&design, &shared, *component, features, neutral, rest, None);
+            let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
+            return component_history(&design, &shared, *component, &list, neutral, rest, None).map(|h| borrowed(h, count));
         };
         let (list, theirs) = brought(&design, &shared.sketch_of, &parts, mover, features)?;
+        let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &list);
         let mut history = component_history(&design, &shared, *component, &list, neutral, rest, None)?;
         history.losses.push(Loss {
             code: "features-of-parent",
             count: theirs,
             message: "the features that made a body before it was moved into this component stand here, the sketch with them: in Fusion they are features of the component the body was taken from".into(),
         });
-        Ok(history)
+        Ok(borrowed(history, count))
     };
     for part in &parts {
         out.push((part.0, one(part, None)));
@@ -2897,6 +2947,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<TaggedFace
                 None => Some(part.1.clone()),
                 Some(&mover) => brought(&design, &shared.sketch_of, &parts, mover, &part.1).ok().map(|x| x.0),
             };
+            let list = list.map(|l| lent(&design, &shared.homes, &shared.order, part.0, &l).0);
             all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, first)));
         }
     }
@@ -3834,19 +3885,36 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 for q in design.refs_of(s, PIECES) {
                     match sketch {
                         Some(sketch) => found.push((sketch, q)),
-                        None => return Err(refusal("profile-sketch", "", me("has a profile whose sketch is not named"))),
+                        None => return Err(refusal("profile-sketch", "sketch not named", me("has a profile whose sketch is not named"))),
                     }
                 }
             }
         }
         let Some(&(object, _)) = found.first() else {
-            return Err(refusal("profile-sketch", "", me("has no profile of sketch curves")));
+            // what its holders name instead (FORMAT.md "Extrude", "Profiles that are no regions")
+            let held = |group: &str| design.refs_of(f, PROFILE).iter().any(|h| !ends.contains(&Some(*h)) && !design.refs_of(*h, group).is_empty());
+            return Err(if held(TEXT_SELECTION) {
+                refusal("profile-sketch", "a sketch text", me("has a sketch text as its profile"))
+            } else if held(PLANE_SELECTION) {
+                refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
+            } else {
+                refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
+            });
         };
         if found.iter().any(|x| x.0 != object) {
-            return Err(refusal("profile-sketch", "", me("has a profile of several sketches")));
+            return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
         }
         let Some(sketch) = sketches.get(&object) else {
-            return Err(refusal("profile-sketch", "", me(&format!("has a profile of the sketch {object}, which is no sketch before it in the timeline"))));
+            let (what, why) = match shared.homes.get(&object) {
+                _ if design.group(object).is_empty() => ("sketch not in the file", "the file does not hold"),
+                _ if design.group(object) != SKETCH => ("no sketch object", "is no sketch"),
+                None if design.refs_of(object, SKETCH_FEATURE).is_empty() => ("sketch without a feature", "has no sketch feature (a sketch drawn inside a base feature)"),
+                None => ("sketch whose feature is not in the timeline", "has a feature the timeline does not hold"),
+                Some((c, _)) if *c == component => ("sketch behind it in the timeline", "stands behind it in the timeline"),
+                // one that stands before it is in the component's list ([`lent`])
+                Some(_) => ("sketch of another component, not before it in the feature list", "is another component's and does not stand before it in the feature list"),
+            };
+            return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
         };
         let along: f64 = (0..3).map(|k| direction[k] * sketch.normal[k]).sum();
         if (along.abs() - 1.0).abs() > 1e-9 {
@@ -4809,6 +4877,51 @@ mod tests {
         assert_eq!(brought(62, &parts), no("body made by BaseFeature"));
         assert_eq!(brought(77, &parts), no("body made in a third component"));
         assert_eq!(brought(61, &vec![(1, vec![75, 61], [0; 10])]), no("body made in a third component"));
+    }
+
+    #[test]
+    fn a_sketch_of_another_component_stands_in_front_of_the_extrude_that_uses_it() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH_FEATURE].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let names = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, &i| {
+            d.extend(plain(i, v));
+            d
+        });
+        let selection = |sketch: u64| [vec![0; 24], s16(&format!("1_{sketch}"))].concat();
+        // the extrudes 61, 62 and 63 with a profile of the sketches 70, 71 and of both
+        let (meta, bulk) = streams(
+            v,
+            &[
+                object(0, 61, names(&[11])),
+                object(0, 62, names(&[12])),
+                object(0, 63, names(&[11, 12])),
+                object(1, 11, names(&[21])),
+                object(1, 12, names(&[22])),
+                object(2, 21, selection(70)),
+                object(2, 22, selection(71)),
+                object(3, 80, vec![0, 0]),
+                object(3, 81, vec![0, 0]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // the sketch 70 is of the feature 80 of the component 1, the sketch 71 of 81 of 4
+        let homes: HashMap<u64, (u64, u64)> = [(70, (1, 80)), (71, (4, 81))].into();
+        let order = |list: &[u64]| list.iter().enumerate().map(|(i, &f)| (f, i)).collect::<HashMap<u64, usize>>();
+        let all = order(&[80, 61, 81, 62, 63]);
+        // the other component's sketch, before the extrude; once for two extrudes
+        assert_eq!(lent(&design, &homes, &all, 4, &[61]), (vec![80, 61], 1));
+        assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
+        assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
+        // the component's own sketch is not lent, nor one that does not stand before the
+        // extrude in the feature list, nor one for an extrude the list does not hold
+        assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], 0));
+        assert_eq!(lent(&design, &homes, &order(&[61, 80]), 4, &[61]), (vec![61], 0));
+        assert_eq!(lent(&design, &homes, &order(&[80]), 4, &[61]), (vec![61], 0));
     }
 
     #[test]
