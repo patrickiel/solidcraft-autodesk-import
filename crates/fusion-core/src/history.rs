@@ -94,6 +94,11 @@ const NEUTRAL: [(&str, &str); 10] = [
 /// The refusal of a timeline of base features only: its bodies have no history in the
 /// file, so the stored solids are all there is to import.
 pub const BASE_ONLY: &str = "base-features-only";
+
+/// The code of a design that stores no history: its class table names no feature list, no
+/// timeline and no feature class (docs/fusion/FORMAT.md "Designs without a history"). No
+/// refusal either: the stored solids are all the file has of its bodies.
+pub const NO_HISTORY: &str = "no-history";
 /// The refusal of a component whose bodies a feature of another component brought into it.
 const MOVED: &str = "bodies-of-another-component";
 const CHAMFER_SET: &str = "0D383DB2";
@@ -680,9 +685,19 @@ impl<'a> Design<'a> {
         self.class.get(&id).map_or("", |c| c.0)
     }
 
+    /// Whether the class table names anything of a history: the feature list, the timeline
+    /// or a feature class.
+    fn stores_history(&self) -> bool {
+        self.base.keys().any(|group| [FEATURES, TIMELINE].contains(group) || self.derives(*group))
+    }
+
     /// Whether the object `id` is of a class that derives from the feature's.
     fn is_feature(&self, id: u64) -> bool {
-        let mut group = self.group(id);
+        self.derives(self.group(id))
+    }
+
+    /// Whether the class `group` is the feature's or derives from it.
+    fn derives(&self, mut group: &'a str) -> bool {
         for _ in 0..16 {
             match self.base.get(group) {
                 _ if group == FEATURE => return true,
@@ -746,9 +761,15 @@ fn f64s<const N: usize>(c: &mut Cursor) -> Option<[f64; N]> {
     out.iter().all(|v| v.is_finite()).then_some(out)
 }
 
-/// The features in order: the one list that holds any.
+/// The features in order: the one list that holds any; none when every list is empty (the
+/// features are then those the timeline alone holds, [`unlisted`]). A design whose class
+/// table names nothing of a history is [`NO_HISTORY`].
 fn feature_list(design: &Design) -> Result<Vec<u64>, Refusal> {
-    for id in design.of(FEATURES) {
+    if !design.stores_history() {
+        return Err(refusal(NO_HISTORY, "", "the Fusion design stores no feature history: its bodies are the exact solids".into()));
+    }
+    let lists = design.of(FEATURES);
+    for &id in &lists {
         let d = design.bytes(id);
         let read = || -> Option<Vec<u64>> {
             let (_, p) = structure::header(d, id)?;
@@ -764,7 +785,10 @@ fn feature_list(design: &Design) -> Result<Vec<u64>, Refusal> {
             Some(list) => return Ok(list),
         }
     }
-    Err(refusal("no-features", "", "the design has no feature list that holds a feature".into()))
+    match lists.is_empty() {
+        true => Err(refusal("no-features", "", "the design has no feature list".into())),
+        false => Ok(Vec::new()),
+    }
 }
 
 /// (the kind's name, its number, the user's name) of the feature `d`: the last text of
@@ -2988,7 +3012,7 @@ pub struct Blocker {
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], first: &Refusal) -> Vec<Blocker> {
     let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
-    let Some(list) = list.filter(|_| first.code != "no-features" && first.code != BASE_ONLY) else {
+    let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
     let kind_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or(design.group(f), |k| k.1);
@@ -4218,6 +4242,41 @@ mod tests {
             vec![(1, vec![61, 75], [0; 10]), (3, vec![71, 72], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]), (4, vec![74], [0; 10])]
         );
         assert_eq!(moved, HashMap::from([(4, 75)]));
+    }
+
+    #[test]
+    fn a_design_without_the_classes_of_a_history_stores_none_and_an_empty_list_ends_nothing() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
+        let classes = [COMPONENT, ITEM_LIST, OWNER, FEATURES, TIMELINE, EXTRUDE, "44A64366"].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        // a component and a sketch object, nothing of a history: no refusal, its own outcome
+        let (meta, bulk) = streams(v, &[object(0, 1, vec![0, 0]), object(6, 5, vec![0, 0])], &[]);
+        let no = read(&meta, &bulk).unwrap_err();
+        assert_eq!((no.code, no.what.as_str()), (NO_HISTORY, ""));
+        // the classes of a history without a feature list is another thing
+        let (meta, bulk) = streams(v, &[object(0, 1, vec![0, 0]), object(4, 90, vec![0, 0])], &[]);
+        assert_eq!(read(&meta, &bulk).unwrap_err().code, "no-features");
+        // a feature list with no entry: the features are those the timeline alone holds
+        let list = [vec![0, 0], plain(41, v), 0u32.to_le_bytes().to_vec()].concat();
+        let timeline = [vec![0, 0], plain(41, v), vec![1], 1u32.to_le_bytes().to_vec(), plain(72, v)].concat();
+        let objects = [
+            object(0, 1, vec![0, 0]),
+            object(1, 31, vec![0, 0]),
+            object(2, 41, [vec![0, 0], plain(31, v), plain(1, v)].concat()),
+            object(3, 50, list),
+            object(4, 90, timeline),
+            object(5, 72, ends(31)),
+        ];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        design.base.insert(EXTRUDE, FEATURE);
+        assert_eq!(feature_list(&design).unwrap(), Vec::<u64>::new());
+        let (parts, moved) = parts_of(&design).unwrap();
+        assert_eq!((parts, moved.len()), (vec![(1, vec![72], [0; 10])], 0));
     }
 
     #[test]

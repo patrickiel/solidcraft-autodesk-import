@@ -402,6 +402,8 @@ pub struct Read {
 pub struct Candidate {
     /// The component's id in the design document.
     pub component: u64,
+    /// Its design: the file's own (0) or the member of the archive.
+    pub design: usize,
     pub name: String,
     pub history: Result<History, Refusal>,
     /// The solid bodies written into it.
@@ -866,6 +868,7 @@ impl Read {
             .filter_map(|(c, history)| {
                 Some(Candidate {
                     component: (*written.component_ids.get(c)?)?,
+                    design: plan.components[c].design,
                     name: plan.components[c].name.clone(),
                     history,
                     bodies: kept[c],

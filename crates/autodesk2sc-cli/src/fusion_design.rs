@@ -210,6 +210,7 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
         let (outcome, refusal) = match read.history.get(&c) {
             Some(Ok(_)) => ("read", None),
             Some(Err(r)) if r.code == history::BASE_ONLY => ("base", None),
+            Some(Err(r)) if r.code == history::NO_HISTORY => ("no-history", None),
             Some(Err(r)) => ("refused", Some(key(r.code, &r.what))),
             None => ("refused", Some("no-features: of the design".to_string())),
         };
@@ -356,7 +357,11 @@ pub fn design(args: &Args) -> Result<u8, String> {
             about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()
         ),
         _ if about["reason"] == fusion_core::history::BASE_ONLY => println!("exact solids of base features only: Fusion keeps no history of these bodies"),
+        _ if about["reason"] == fusion_core::history::NO_HISTORY => println!("exact solids: the Fusion design stores no feature history"),
         _ => println!("exact solids, no feature history ({}): {}", about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()),
+    }
+    if about["components_no_history"].as_u64().unwrap_or(0) > 0 && about["reason"] != fusion_core::history::NO_HISTORY {
+        println!("{} components of designs that store no feature history: exact solids", about["components_no_history"]);
     }
     if about["components_base"].as_u64().unwrap_or(0) > 0 && about["outcome"] != "solids" {
         println!("{} components of base features only: exact solids, Fusion keeps no history of them", about["components_base"]);

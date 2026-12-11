@@ -214,7 +214,8 @@ then the items: `solids-unchecked` first when it holds; `exact-solids` (what was
 and why the timeline's features are not: the reason of "History"), or in its place
 `history-checked` with one item for each loss of the history, and `base-features` (info,
 no loss) for the components of base features only, with `derived-bodies` (info) for
-those of them whose bodies are derived, by what from; one item for each loss code
+those of them whose bodies are derived, by what from, and `no-history` (info, once) for
+the components of designs that store no history; one item for each loss code
 with its count and reasons; and one item, no loss, for what the timeline removed (`removed-by-timeline`).
 `details` holds the totals, every loss, `history` (the outcome and its reason, as in the
 command line's report), `check` (designs staged, bytes, the outcome),
@@ -379,9 +380,20 @@ component stays its solids):
   (`BaseFeature`, `Box`, `PCBExtrude`, ...). A
   component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
-  self-check refuses the history when it needed one of them. `no-features` is left for
-  a component whose item list holds no feature at all (`of the component`) and for a
-  design without a feature list.
+  self-check refuses the history when it needed one of them. A feature list without an
+  entry ends nothing: every component of its design is read so. `no-features` is left
+  for a component whose item list holds no feature at all (`of the component`) and for
+  a design that names the classes of a history and has no feature list (none in the
+  corpus).
+- **A design that stores no history has none to import** (`no-history`; FORMAT.md
+  "Designs without a history"): the class table of its `MetaStream.dat` names no feature
+  list, no timeline and no feature class. Its components are their exact solids, and
+  that is all the file has of them: neither a history kept nor one lost, as a component
+  of base features only. Their outcome is `no-history`, they are counted apart
+  (`components_no_history`), make no design `partly`, and the report says so once for
+  the file ("Design without history", `no-history`, info: how many components, of how
+  many designs of an archive), never "Exact solids, no feature history" of them. A
+  component of such a design without a solid body is no timeline left out.
 - **A body moved into a new component takes the features that made it along**
   (FORMAT.md "ComponentFromBodies"; `history::brought`). SolidCraft's features belong to
   one component and build its bodies there, and the component the body left no longer
@@ -740,21 +752,22 @@ components`); without an answer `history-not-checked`.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
-`partly`: some do; `solids`: none, with the reason `base-features-only` when no component
-has one),
+`partly`: some do; `solids`: none, with the reason `base-features-only` or `no-history`
+when no component has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
 solids, the sums of features, sketches, extrudes, fillets, chamfers, holes and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts, and `left_out`: the entries without geometry that were not built, by
-kind; `base` for one of base features only), `components_history`,
-`components_base`, `components_solids` and
+kind; `base` for one of base features only, `no-history` with its `design` for one of a
+design that stores none), `components_history`,
+`components_base`, `components_no_history`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:
 nothing of them is written). The plugin's report names the components that keep their
 solids, by reason (`exact-solids`). The command line writes `NAME.history.json` beside
 `NAME.document.json` (always the exact solids, which the check's second stage opens) and
 builds `NAME.sc` from the history when any component holds one. `tools/check_fusion.py`
 counts the files that come in as checked history, those with the history of some
-components and the components themselves, the components of base features only apart, and lists the reasons of the others ("What
+components and the components themselves, the components of base features only and those of designs that store no history each apart, and lists the reasons of the others ("What
 blocks the most designs (history)"); it changes no verdict.
 
 That table counts files by a component's first refusal, and most refused components hold

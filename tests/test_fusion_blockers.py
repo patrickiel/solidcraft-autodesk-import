@@ -46,7 +46,10 @@ class Counts(unittest.TestCase):
         text = fusion_blockers.text(self.parts, [('x.f3z', 'no ZIP archive')], 3)
         self.assertEqual(text.splitlines()[0], fusion_blockers.FIRST)
         self.assertIn('upper bound', fusion_blockers.FIRST)
-        self.assertIn('Components with solid bodies: 8 in 3 files: 1 candidates, 1 base features only, 6 refused', text)
+        self.assertIn('Components with solid bodies: 8 in 3 files: 1 candidates, 1 base features only, 0 in designs that store no history, 6 refused', text)
+        more = self.parts + [('none.f3d', 5, 'n', 'no-history', frozenset())] * 2
+        self.assertIn('10 in 3 files: 1 candidates, 1 base features only, 2 in designs that store no history, 6 refused', fusion_blockers.text(more, [], 3))
+        self.assertEqual(fusion_blockers.singles(more), fusion_blockers.singles(self.parts))
         self.assertIn('Files not read: 1 (x.f3z: no ZIP archive)', text)
         self.assertIn('    2 (  2) /     3  ' + SPLIT, text)
         self.assertIn('   1.     2 /     2  %s  [small.f3d]' % SPLIT, text)

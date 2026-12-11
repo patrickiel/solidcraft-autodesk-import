@@ -14,7 +14,8 @@ reason left is a candidate, and SolidCraft's check may still refuse it (`history
 `history-rebuild`). So every count of components freed is an upper bound.
 
 It prints, short:
-  - the components with solid bodies: candidates, base features only, refused;
+  - the components with solid bodies: candidates, base features only, those of designs
+    that store no history, refused;
   - each reason: the components (and files) where it is the only one, and those where it is
     one of several;
   - the sets of two and of three reasons that are all that blocks a component;
@@ -76,7 +77,7 @@ def ask(path, timeout):
 
 def components(answers):
     """The components with solid bodies of `answers` ({file: (bytes, components)}), each as
-    (file, bytes, name, outcome, reasons): outcome `read`, `base` or `refused`; reasons the
+    (file, bytes, name, outcome, reasons): outcome `read`, `base`, `no-history` or `refused`; reasons the
     set that blocks it (those that only follow from another left out, unless none else)."""
     out = []
     for file, (size, parts) in sorted(answers.items()):
@@ -164,8 +165,8 @@ def text(parts, unread, nfiles, top=15):
     refused = [p for p in parts if p[3] == 'refused']
     count = lambda outcome: sum(1 for p in parts if p[3] == outcome)
     lines = [FIRST, '',
-             'Components with solid bodies: %d in %d files: %d candidates, %d base features only, %d refused'
-             % (len(parts), nfiles, count('read'), count('base'), len(refused))]
+             'Components with solid bodies: %d in %d files: %d candidates, %d base features only, %d in designs that store no history, %d refused'
+             % (len(parts), nfiles, count('read'), count('base'), count('no-history'), len(refused))]
     if unread:
         lines.append('Files not read: %d (%s)' % (len(unread), '; '.join('%s: %s' % x for x in unread[:3]) + (' ...' if len(unread) > 3 else '')))
     by = collections.Counter(len(p[4]) for p in refused)
