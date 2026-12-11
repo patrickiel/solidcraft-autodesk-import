@@ -1852,6 +1852,89 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   the stale copy always equals the new component's body; which features of the old
   component changed a body before it left.
 
+#### Move
+
+A feature `64E40C8E` (class version 0 in every design; named `Move`, `Verschieben` in 42)
+moves bodies by a rigid motion: 2525 in 252 designs of 141 files, 2275 in a feature list
+and 250 in a timeline only. Sample: `liangy10__APP2/single chanel puller (rubber
+band).f3d`, Move 1844 at place 23 of the timeline.
+
+- **The record**, after the header: a reference to its **transform object `84E6245F`**;
+  u32 1; a reference to its **holder `2CA5A1CD`**; an s16 GUID (zeros); `00 00 00`; a u32
+  count and the references to its parts (the holder, a selection, the transform; with
+  other kinds a point `69EE2FA7`, a selection `5662F619`, a plane `F2A7590D`, placements
+  `7B6C3C2D`, `5A1BF548`, `74CA4562`, parameter items `D91D429C`); a u32 (7 and 0x39 seen,
+  not understood); the name and the common end of a feature; the last reference is the
+  item list of its component.
+- **The holder names what is moved**: `00 00`, a u32 count and that many references to
+  selections `9716F783`, then a `2DF7DA30`. A selection (class version 1) holds a recipe
+  `7ACC2A03`, two s16 GUIDs and, for a body, count 1 and its **body record `D26351F0`**
+  ("Combine"). One selection in 2337 Moves, two in 103, three in 13, four in 15, five in
+  10, up to 810.
+- **The transform object** (class version 2; 3 in some files of stream version 8): the
+  header; zeros, or with kind 2 references to a `2E3AC990`, two placements `7B6C3C2D`
+  and a `2E3AC990` between zero bytes; **u32 the kind; a byte: 0 and the motion follows,
+  1 and none does; the motion, 16 f64, a 4×4 matrix by rows with the translation in the
+  fourth column, in cm**; `00 00 01 00 00 00 00`; a reference to the Move; then the
+  kind's parameter items, a state and references to the Move and the item list. The
+  matrix ends 7 bytes in front of the transform's first reference to the Move in all
+  2525 (in a stream whose references carry the class, in front of `01` and the id).
+- **The kinds**, each matrix a rotation with a translation (3×3 orthonormal within 1e-9,
+  determinant +1, last row 0 0 0 1; 2504 of 2504 that hold one):
+  - 0, by distances along X, Y, Z (three parameter items `D91D429C`): 47;
+    `Teaching+Wall+IND (1).f3z` object 6012.
+  - 1, a rotation by an angle about an axis (one parameter item and a plane/axis
+    `F2A7590D`): 96; `EnderWire-Open-Initial.f3z` object 1154.
+  - 2, point to point (placements): 760, and 8 without a matrix; `Spur Gear -
+    Challenge.f3d` object 215; without: `CENTERSTAGE_Off_Season_Fusion360.f3z` object
+    17097.
+  - 5, a free move (no parameter): 1601, and 13 without a matrix;
+    `Roof+Mounted+Solar+Panel+Array+IND.f3d` object 8470; without: `CNC-Router v34.f3z`
+    object 7441.
+  The matrix is the whole motion for every kind: a kind's parameters and points are how
+  the user gave it.
+- **What the selections name** (by kind, listed or not): body records only in 2478 of
+  the 2525 (kind 5 listed 1430, unlisted 146; kind 2 listed 665, unlisted 96; kind 1
+  listed 96; kind 0 listed 44, unlisted 1). The others name objects that are no body
+  record: with a `2C54F6D6` 13 (one with `8EE00B00`), `C6EE7300` 8, parameter items 6,
+  `74CA4562` 3, a selection without a record 6 (`itsebuka__3-DOF-Robotic-Arm/Iteration
+  1.f3z` object 128278, `helicopter-gearbox/MGB_3.f3z` object 4976), no selection 1
+  (`Teaching+Wall+IND (1).f3z` object 6425), single ones with `60403D47`, `40DCC3F4`,
+  `12D00AC0`, `702B9CD2`, `8C188F11`, `AC202226`, `E55D0457`, and sketch objects
+  `DCA267ED`, `C2CEDAE7`, `362B7EC3` (`ESP32 Time Server enclosure.f3z` object 68932).
+  Faces, components and sketch objects are among them; which class is which was not
+  worked out.
+- **The matrix moves the body in its component's coordinates, proved by built
+  histories**: with the bodies moved by it about the component's origin, SolidCraft
+  builds exactly the stored solids of `Magum23__DTS-diy-wheel-truing-stand/wheel_aligment_arm_right_20mm_offset.f3d`
+  (three Moves of the body of record 589: a half turn about Y with a translation
+  (−2, 0, −5) cm, kind 1; then two translations), of the component `Top_Half` of
+  `doudar__SmartSpin2k`, `Shifter_Cover v6.f3d` (a translation by 0.15 cm in z) and of
+  `High Flow Water Pump v27` of the six `Powersports Water Pump Assembly.f3d` (−0.254 cm
+  in z). The Moves stand between other features, and those behind them act on the moved
+  body.
+- **A Move that the stored body does not show**: `CAM_3-axis_PWP-Base/Challenge/Powersports
+  Water Pump Assembly.f3d` (and the one of `PWP-Housing/Challenge`), component `High Flow
+  Water Pump v21`: sketch, symmetric extrude (record 282), Move 22200 by −0.254 cm in z,
+  the same three as in `v27` above; but the stored body is the extrude's where it was
+  made (z −12.7 to 12.7 mm, not −15.24 to 10.16). What says so (a suppressed or failed
+  feature, the timeline's marker in front of it) was not found: a lead for the feature's
+  state objects.
+- **No Move of the corpus makes a body**: no body record names a Move as its maker (0 of
+  2525). A moved body keeps its record and its maker (the sample: record 1080, body
+  1075, made by Extrude 1043; the matrix is a translation by (3.7, 0, −2.1) cm). A flag
+  for a copy was not found.
+- **A Move of a base feature's body** names the record of the timeline's body ("Base
+  features"). No built history confirms one: of the components of 122 files where a Move
+  is the only kind in the way, SolidCraft refuses the base feature's own body in 21
+  ("needs repair") and one differs in place only (`Dold18__vex-2602e-high-stakes`,
+  `2602e-worlds-robot.f3z`, component `Alu C Half Thick 1x3x1x23 (1)`: whether the own
+  body in the `.smb` is stored where the Move left it was not looked at).
+- Open: the u32 in front of the name; the Moves without a matrix (their motion would
+  have to come from the placements); the selections of other classes; a copy; whether an
+  unlisted Move beside listed features moves a body of its component ("Features the
+  feature list leaves out").
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.

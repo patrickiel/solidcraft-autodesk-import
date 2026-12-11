@@ -441,7 +441,7 @@ component stays its solids):
   read`). A sketch drawn inside a base feature and a profile of the faces of its body
   are not read (`profile-sketch`, `profile-faces`).
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
-  hole or a Combine, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
+  hole, a Combine, a Move or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -583,6 +583,25 @@ component stays its solids):
   body made by anything but an extrude with the operation new body, and one of the several
   bodies of one extrude unless a join that keeps no tools takes them all
   (`combine-body`, with what).
+- **Move** of whole bodies → `move` (FORMAT.md "Move"), in its place: `bodies` the names
+  of the bodies its selections' records name, and the stored motion (the matrix, whatever
+  the kind) as a rotation about an axis through the component's origin (`origin` 0,
+  `rotate_axis`, `angle` in rad) and then `translate` (the matrix's fourth column, cm ×
+  10); SolidCraft's document takes no matrix. A body is named as for a Combine: the
+  extrude that made it gets `body_names`, and so does the import feature of a base
+  feature's body (its record names the timeline's body, the import feature holds the own
+  body that names it). A Move given by distances or by an angle no longer follows its
+  parameters (loss `move-fixed`, degraded; its parameters are not written and not counted
+  as `parameters-of-sketches`). Refused: a record that is not read, a Move without a
+  stored motion, a matrix that is no rotation with a translation, and selections that
+  name anything but one body record each (faces, sketch objects, components; `move-kind`
+  with `record not read`, `no motion stored`, `not a rigid motion`, `of other than whole
+  bodies`); a body whose record is not read, that a Combine used up, that no earlier
+  feature of the component made, a base feature's body that is not among its own, one of
+  the several bodies of one extrude unless the Move takes them all, and a body made by
+  anything but an extrude with the operation new body or a base feature (`move-body`,
+  with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
+  the check decides as for every history.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
@@ -663,7 +682,8 @@ and the face's outline is not read: refused, `profile-faces`), sketch constraint
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are
-no edges, every other feature kind, and
+no edges, a Move of faces, sketch objects or components, of a body another kind made or
+without a stored motion, every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
 
