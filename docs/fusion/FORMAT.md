@@ -1428,6 +1428,63 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     sketch's id text, `1_198`): the number after the `_` is the object id of the sketch
     `44A64366`. The curves a piece names are those whose last reference is that sketch
     (a `crv_primary_id` is unique in a sketch only).
+  - **What that sketch is**, when it is not one a sketch feature of the extrude's own
+    component made before it (781 of the 15392 components with solids of the corpus have
+    such an extrude, 48 files have one with nothing else unread; a component can show
+    several cases, counted as components with nothing else unread (files) / with more):
+    - **A sketch of another component**, 167 (44) / 453: the sketch `44A64366` is that of
+      a sketch feature `8DA771B7` which stands earlier in the feature list and in another
+      component's item list; the extrude stands in its own component's. The sketch is
+      stored once. Smallest: `github/AutodeskAILab__Fusion360GalleryDataset/tools/testdata/common/BooleanIntersectSeparate.f3d`
+      (root: sketch feature 177 of sketch 172, extrude 305; then CreateComponent
+      `54F9ACE8` 402; extrude 457 of the component 344 "Tool" with pieces 470 of the
+      sketch 172); the four other `Boolean*.f3d` of that folder,
+      `github/Ahmedshaikh77__Fusion-360/Robot/ArmBot v1.f3d`,
+      `…/Advance Desing/Angular Transmitter Mechanism v0.f3d` (the using component has
+      two occurrences, one at the identity, one moved),
+      `github/MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Starting Fusion360/motor design/Motor design v3.f3d`
+      (sketches of a nested component). The coordinates are those of the sketch as stored;
+      whether Fusion takes them in the sketch's component or in the extrude's when the two
+      occurrences differ was not worked out from the bytes (the stored solids decide).
+      In 10 components (1 / 9) the sketch's feature does not stand before the extrude in
+      the feature list: in `…/Fusion Electronics/Fusion with Eagle/Tutorial_4/tutorial4 v1.f3d` the
+      extrude 279 of the component "Board" 215 is in the timeline only, not in the
+      feature list, and its sketch 175 is of the root's sketch feature 180.
+    - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
+      **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id
+      (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
+      sketch's text entity **`E0618268`** (attributes `tex_tag`, `txt_tag_base`, an s16
+      font name `Impact`; its last reference is the sketch). No pieces object: the
+      outlines of the glyphs are not stored in the design stream found so far (lead: the
+      other reference of the selection, `C46D3EEB`). Sample
+      `github/EtteGit__EnragedRabbitProject/usermods/Reprack_CP_Spool_Mount/ERCF Reprack Mount.f3d`:
+      extrude 1710, holder 1718, selection 1721, name 1724, text 1693 of the sketch 1622
+      (Sketch6, feature 1626).
+    - **Single sketch curves**, 0 / 34: the holders name selections **`5A1BF548`** (the
+      class of a plane selection), one for each curve: two GUID texts, references to
+      `E2CEFD18`, to a copy of the curve (`50AEE8B4` with three points `CB4F4CC2`; a
+      NURBS `2319971D` with knots, weights and points), to `5FBE538E` and to a record
+      `6CCF41D5` that names the sketch feature. No region: an open curve swept to a
+      surface (`autodesk-learn-designs/Turbine.f3d`, extrude 347, selection 716,
+      followed by Thicken) or to a thin wall
+      (`github/VoronDesign__Voron-Trident/CAD/native_assemblies/110mm_y_alignment_spacer.f3d`,
+      extrude 1115 with four such holders 1126 to 1147); which of the two is not read.
+    - **A sketch without a sketch feature**, 13 (2) / 39, 21 files: the sketch object is
+      there, no `8DA771B7` names it; it was drawn inside a base feature (it references
+      the base feature's objects). Sample
+      `github/VEX-CAD__VEX-CAD-Fusion-360-Library/Hardware/Screws/8-32/Steel/Torx (Star)/1.750 Torx (Star) Screw (8-32, Steel).f3d`: Base Feature 215, Extrude 249 with pieces 389 of the sketch 225.
+    - **An id that is no object of the stream**, 0 / 16, 12 files: the selection's text
+      names an id no object of the stream has
+      (`github/doudar__SmartSpin2k/Hardware/Common Assets/Inserts/F3D_Designs/BH SB3 spinbike Insert v2.f3d`:
+      extrude 3901, "Extrude 4", standing between the base feature and Sketch 1, pieces
+      3921 of "sketch" 6521 with 3 entries). Not looked at
+      further. Once the id is an object of another class
+      (`github/EtteGit__EnragedRabbitProject/usermods/Orbiter_Toolhead_Sensor/CAD/Orbiter Toolhead Sensor Mount v3.f3d`,
+      component "Omron_D2F_Bottom").
+    - **Selections of several sketches** under one extrude, 1 (1) / 7, 8 files
+      (`github/Ahmedshaikh77__Fusion-360/Basic Designs/Design 5 v1.f3d`).
+    - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
+      the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
     the number of entries**; each entry = one **outline** (the selected regions merged),
     u32 n, n **regions** (the outline's single faces); after the last entry 19 bytes (the
