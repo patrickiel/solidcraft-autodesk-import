@@ -213,7 +213,8 @@ bodies SolidCraft shows; components, occurrences placed; whether SolidCraft conf
 then the items: `solids-unchecked` first when it holds; `exact-solids` (what was imported,
 and why the timeline's features are not: the reason of "History"), or in its place
 `history-checked` with one item for each loss of the history, and `base-features` (info,
-no loss) for the components of base features only; one item for each loss code
+no loss) for the components of base features only, with `derived-bodies` (info) for
+those of them whose bodies are derived, by what from; one item for each loss code
 with its count and reasons; and one item, no loss, for what the timeline removed (`removed-by-timeline`).
 `details` holds the totals, every loss, `history` (the outcome and its reason, as in the
 command line's report), `check` (designs staged, bytes, the outcome),
@@ -375,7 +376,7 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`DerivedBaseFeature`, `BaseFeature`, `Box`, `PCBExtrude`, `JointOrigin`, ...). A
+  (`BaseFeature`, `Box`, `PCBExtrude`, ...). A
   component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
   self-check refuses the history when it needed one of them. `no-features` is left for
@@ -407,7 +408,10 @@ component stays its solids):
   in the design where the file places it), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
-  plane stands on the plane of its own placement) and canvases (`canvases`). They are counted with the component
+  plane stands on the plane of its own placement), canvases (`canvases`), joint origins
+  (`joint-origins`: a place for a joint, no body) and the Derive features ExternalDerived
+  and DerivedContext (`derive-links`: their bodies are those of their derived base
+  features, below). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
   `left_out` names them by kind. That they change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
@@ -427,6 +431,26 @@ component stays its solids):
   features. Said of a component only when the body objects its `.smbh` (else its `.smb`)
   lists are exactly those the body records of its own base features name
   (`history::base_bodies`); otherwise `feature-kind` with `BaseFeature`.
+- **A derived base feature is a base feature** (FORMAT.md "Derived base features"): its
+  component stores the copy, so nothing of the source is needed. A component of derived
+  base features only is `base-features-only` as above, and its refusal says what the
+  bodies are copies of (`what`: `derived: ...`, by the maker its record names: mirrored
+  copies of another component's bodies, copies of bodies of another design, copies whose
+  source the file does not name); the report names these components in `derived-bodies`
+  (info) beside `base-features`. Beside features that are read it is the import feature
+  of the next rule, its own bodies those of the list at the head of its record (the
+  record names the source bodies too), with the loss `derived-base-features` (it no
+  longer follows its source) and the refusal `derived-base-feature` (`record not read`).
+  No such history is confirmed yet: of the corpus's components with read features after
+  a derived base feature that were checked (16 in 10 files), SolidCraft built none
+  (`history-rebuild`; the one looked at, the root of `Spur Gear - Challenge.f3d`: it
+  does not build the import feature of the derived body, "seam edges added to faces
+  that wind around their surface"); they stay their exact solids.
+  Not imported: the link to the source. Carrying the source's history into the copy
+  would need the source component's history read (in another design of the archive: that
+  design's), the entries of the record that pair source and copy, and for a mirror the
+  plane of the MirrorComponent; SolidCraft's document would have to hold the copy as a
+  body that follows another component, which it has no feature for.
 - **A base feature beside features that are read is an import feature at its place in
   the history, one for each body it holds** (`Feature::Base`; FORMAT.md "Base features").
   The solid is the base feature's own body as it made it: the record of the component's
