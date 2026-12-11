@@ -38,6 +38,9 @@ class Fusion(unittest.TestCase):
             with mock.patch.object(record_run.sys.modules.setdefault('check_fusion', __import__('check_fusion')), 'history_counts',
                                    return_value=(2, 1, 1, 9, 4, 0, 0)):
                 self.assertEqual(record_run.measure_fusion(report)[0]['history'], {'whole': 1, 'partly': 1, 'components': 9, 'kept': 4})
+            with mock.patch.object(record_run.sys.modules['check_fusion'], 'history_counts', return_value=(2, 1, 1, 9, 4, 1, 3, 1, 7)):
+                self.assertEqual(record_run.measure_fusion(report)[0]['history'],
+                                 {'whole': 1, 'partly': 1, 'components': 9, 'kept': 4, 'base_only': 3, 'no_history': 7})
             o = record_run.measure_fusion(report)[0]['opened']
             self.assertEqual((o['files'], o['exact'], o['incomplete'], o['bodies'], o['occurrences']),
                              (2, 1, 1, {'distinct': 4, 'places': 3}, {'read': 6, 'placed': 6}))
