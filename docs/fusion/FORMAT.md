@@ -1748,6 +1748,74 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
 
+#### ComponentFromBodies
+
+A feature `56225BC7` (class version 1; named `Body->Comp`, `Körper->Berechn`, or without
+a name) moves bodies of its component into a new component: 663 in 158 designs of 99
+files, every one in the feature list. Sample: `Lab-05-build-a-bottom-up-component-assembly/4-2
+Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
+
+- **The record** (object 623, 349 bytes), after the header: `00 00`; u32 1; a reference to
+  its **holder** `2CA5A1CD` (630), whose one selection `9716F783` (633) names the **body
+  records of the bodies it takes** ("Combine": 416, the record of the body the parent's
+  Extrude 371 made); a reference to **the base feature `D7015B81` of the new component**
+  (624, in the item list of the component 561); u32 0; u32 1 and a reference to a
+  **RemoveBody** `4A782808` (637); 12 zero bytes; an s16 GUID, the same text the base
+  feature holds in front of its name; `00 00 00`; u32 2 and references to the holder and
+  its selection; `ff ff ff ff`; the name and the common end of a feature, with a list of
+  the feature itself and its RemoveBody; the last reference is the item list of **the
+  component the bodies are taken from** (28, the root's). The record holds no matrix and
+  no reference to an occurrence.
+- **A second form** (121 of the 663; `radial-engine/3d-printable-radial-engine-final-f3d.f3d`,
+  object 456, 483 bytes): where the sample has u32 0, u32 1, there is u32 0 and a counted
+  list of entries that end in references to the component and to a body object
+  (`... 01 01 00 00 00`, component 3, body 326; then one with the component alone); then
+  `01`, u32 1, the RemoveBody; u32 1 and a reference to a feature `221EA5C3`
+  (`ReparentDecal`: the base feature, a holder of the same kind; the timeline does not
+  list it either); 24 zero bytes; the GUID and the rest as above. Its entries are not
+  decoded. Of the 542 records of the first form, 146 have an empty list behind the GUID
+  and no name, and in 117 the 12 bytes are not zero (not looked at).
+- **What it names, over the corpus**: one base feature and one RemoveBody each (663 of
+  663); the holder has one selection, of one body record in 661, of five in one
+  (`itsebuka__3-DOF-Robotic-Arm/ROBOTIC ARM.f3z`, object 102189), of none in one
+  (`helicopter-gearbox/MGB_3.f3z`, object 199032).
+- **The RemoveBody** is no entry of the feature list; its last reference is the item list
+  of the component the bodies leave, and its own holder and selection name the same body
+  records (663 of 663). Its name is `RemoveBody`, its user name `RemoveBody-Body1`.
+- **In the timeline** the feature is followed by what it made, none of it in the feature
+  list (the sample, places 22 to 28): CreateComponent `78B9DEFC` (612), the component's
+  `54F9ACE8` (618), the new component's base feature (624), the RemoveBody (637).
+- **The body is stored twice.** The record of the body that left has the pair `01 01`
+  (655 of 666; `01 00` 10; `00 01`, not gone, 1: one of the five of the robot arm), and
+  **the `.smbh` of the component it left still lists the body** (665 of 666), as it was
+  when it left. The new component's base feature holds the body as any base feature does
+  ("Base features": its record's pair `00 01` in 636, `01 01` in 25: moved on or used up
+  later; its `.smbh` and `.smb` list its two body objects). In the sample the root's
+  `.smbh` lists the four bodies that left (keys 859, 860, 1333, 1334) and nothing else,
+  and each is the solid its new component stores (the STEP files of the two are of one
+  size). So a body whose record is gone and which a ComponentFromBodies names is not a
+  body of the component whose blob lists it.
+- **Where the body stands**: the new component's body is in that component's coordinates.
+  In the sample every occurrence of a new component is the identity and the two copies
+  lie on each other; whether the copy in the old component is always the new one moved by
+  the occurrence's matrix was not measured.
+- **Who made the bodies that left** (the maker of the record, 666 bodies): an extrude
+  392, a base feature 109 (bodies that were moved or imported before), `D1728651` 55,
+  Split `65CA3206` 36, `E3849A15` 20, Combine 11, `6AA4C36C` 8, `AE12AD3F` 8, `FCBB1707` 5,
+  Box `F193B033` 5, others 17. The features of the old component that changed the body
+  between its maker and the move are not named by the record; a fillet or a hole names
+  the body's record in its selections ("Fillet", "The face a selection names"), not
+  followed here.
+- **The new component's features**: 371 of the 663 new components (78 files) hold no
+  listed feature: the base feature alone 283, with JointOrigin 70, with Chamfer and
+  `D087EFE5` 5, with Hole and `AE12AD3F` 4, with RemoveBody, Extrude or Fillet 9, all
+  outside the feature list ("Features the feature list leaves out"). The others hold
+  listed features behind the base feature (Extrude, Hole, Fillet, Combine, Move, further
+  base features).
+- Open: the entries of the second form; the two u32 in front of the RemoveBody; whether
+  the stale copy always equals the new component's body; which features of the old
+  component changed a body before it left.
+
 ### Other designs (a `.f3z`)
 
 - `Manifest.json` of the `.f3z` is `{"root":"<guid>.f3d"}`: the design to open.
