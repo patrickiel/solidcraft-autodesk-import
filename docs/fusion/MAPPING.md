@@ -427,10 +427,19 @@ component stays its solids):
   features. Said of a component only when the body objects its `.smbh` (else its `.smb`)
   lists are exactly those the body records of its own base features name
   (`history::base_bodies`); otherwise `feature-kind` with `BaseFeature`.
-- **Base features followed by other features stay `feature-kind`** (`BaseFeature`
-  named). The body a base feature gives the next feature is in the component's `.smb`,
-  but which of its records it is is not read (FORMAT.md "Base features", open): until
-  then nothing is written from it, and the component is its exact final solids.
+- **A base feature beside features that are read is an import feature at its place in
+  the history, one for each body it holds** (`Feature::Base`; FORMAT.md "Base features").
+  The solid is the base feature's own body as it made it: the record of the component's
+  `.smb` its key names among the last records at the top (`open_base_blob`), written as
+  STEP beside the design; the features after it change it as in Fusion. The self-check
+  of the component decides as for every history. A base feature that holds no body is
+  left out (loss `base-feature-empty`), and so is one whose body is no closed solid
+  (`base-feature-no-solid`): the check against the stored solids says whether that
+  mattered. Refused, the component its exact solids: `base-feature-body` when a base
+  feature's body records name bodies but its own bodies are not found (`own bodies not
+  found`), or when a body is in no `.smb` list or its record is not read (`body not
+  read`). A sketch drawn inside a base feature and a profile of the faces of its body
+  are not read (`profile-sketch`, `profile-faces`).
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
   hole or a Combine, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
@@ -618,8 +627,12 @@ feature is not theirs), each built body stands at each
 placement of its component, and each solid of the other components is there as SolidCraft
 measured it alone, at each placement of its component (volume and area 1e-5 relative, the
 centre of mass moved by the placement within 0.001 mm), with no body more (unless a solid
-was not measured alone). When it does not, every component keeps its solids
-(`history-rebuild`, or `history-differs` with what `placed bodies` or `bodies of other
+was not measured alone). A feature that does not build there although it built alone
+costs its own component the history (`history-rebuild`), and the design is opened again
+without it (the import feature of a base feature's body: SolidCraft's `evaluate` said
+"needs repair" of one in the design and nothing of it alone, `4089 ADT7410 Sensor.f3d`
+component `CHIPLED_0603_NOOUTLINE`). When the bodies are not as said, every component
+keeps its solids (`history-differs` with what `placed bodies` or `bodies of other
 components`); without an answer `history-not-checked`.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`

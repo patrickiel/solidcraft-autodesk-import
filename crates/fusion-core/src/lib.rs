@@ -392,6 +392,39 @@ pub fn open_blob<'a>(blob: &'a Blob, keys: Option<&[u64]>) -> Result<OpenBlob<'a
     })
 }
 
+/// The model blob (`.smb`) `blob` of a component that has a blob with a history, opened for
+/// the bodies its list has the keys `keys` for, all of the list: the own bodies of the
+/// component's base features. They are the last records at the top of the model, in the
+/// order of their keys; the header's third number counts the records at the top
+/// (docs/fusion/FORMAT.md "Base features").
+pub fn open_base_blob<'a>(blob: &'a Blob, keys: &[u64]) -> Result<OpenBlob<'a>, Blocked> {
+    let (parsed, stream) = parsed(blob)?;
+    let top = stream
+        .windows(15)
+        .take(64)
+        .position(|w| w == b"ASM BinaryFile4")
+        .and_then(|at| stream.get(at + 23..at + 27))
+        .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| Blocked::one("malformed stream (short header)"))?;
+    let bodies = brep::body_records(&parsed);
+    let first = top.checked_sub(keys.len());
+    let (mut asked, mut missing) = (Vec::new(), Vec::new());
+    for &key in keys {
+        let record = usize::try_from(key).ok().and_then(|k| first?.checked_add(k));
+        match record.filter(|r| *r < top && bodies.contains(r)) {
+            Some(record) => asked.push((Some(key), record)),
+            None => missing.push(key),
+        }
+    }
+    Ok(OpenBlob {
+        bodies: std::cell::RefCell::new(parsed.into_bodies()),
+        stream,
+        asked,
+        missing,
+    })
+}
+
 /// The bodies of the current model of `blob` with the keys `keys` ([`Chosen::bodies`]), or
 /// all of them, each read on its own, and the keys the blob has no body for. `Err` when the
 /// blob cannot be read at all.

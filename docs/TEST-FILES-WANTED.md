@@ -168,9 +168,9 @@ an extent to an object, and which face such an extent names (`docs/fusion/FORMAT
 
 ### 12. A base feature with features after it
 
-Settles which body of a component's `.smb` is a base feature's own body when later
-features follow, so that such a component can come in as its base feature and the
-features on top (`docs/fusion/FORMAT.md` "Base features", the open point).
+Confirms by known volumes which body of a component's `.smb` is a base feature's own
+body when later features follow (`docs/fusion/FORMAT.md` "Base features": the rule read
+from the corpus), and shows where a sketch made inside a base feature is stored.
 
 1. A new design with the timeline on. Create > Base Feature, in it a box 40 × 30 × 10 mm
    (Create > Box), Finish Base Feature. Export as `base-only.f3d`.

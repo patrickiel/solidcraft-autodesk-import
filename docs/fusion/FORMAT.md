@@ -777,35 +777,71 @@ which bodies one owns. Not read: the rest of the object.
   Steel).f3d`: 73.141 against 244.197 mm³; design 23 of
   `out/fusion-extracted/641992bb91ff0366c027`: z 0 to 360 against 0 to 415; design 49 of
   `out/fusion-extracted/cf946d50375d1a5db81a` (base, fillet): 2309.071 against 2301.730 mm³.
-- **Open: which `body` record of the `.smb` is a base feature's own body, when later
-  features follow.** The `.smb` of a component with later features holds more `body`
-  records than its list has keys: tool bodies of the later features (the piece an extrude
-  joins: z 5.0 to 5.4 in `cover-empty v2.f3d`; cylinders of three faces) and bodies that
-  are not closed (sketch profiles). The rule of "Bodies" (the keys count the blob's last
-  bodies) does not hold there: the base feature's body is record 0 of 2 (design 8 of
-  `out/fusion-extracted/f1383585176be2460211`), 1 of 3 (`cover-empty v2.f3d`; design 23 of
-  `641992bb91ff0366c027`), 3 of 4 (the hex screw), 4 of 5 (design 46 of
-  `out/fusion-extracted/a26a26d5165a618d0db8`). Leads:
-  - **The third number of the blob's header counts the records at the top** (the header
-    record and the bodies that nothing in the blob refers to: 4 in `cover-empty v2.f3d`
-    with `body` records at 1, 3 and 21; 11 in design 8 above with bodies at 10 and 62; 6
-    in design 46 above with bodies at 1 to 5). Counting the keys from the end of the
-    `body` records below that number, instead of all: of the listed `.smb` bodies of
-    components with a `.smbh` (1652 files that have such a list; the box of the body
-    object against the vertices read, itself, moved by its matrix or by the inverse) 22520
-    lie in their box against 18392, 1029 lie apart against 2186, 3511 are no closed solid
-    against 6482; the two picks differ for 4500 bodies; of components without a `.smbh` 3
-    bodies change (16221 in the box, none apart). Better, not the rule: 822 such blobs have
-    more bodies at the top than keys (design 46 above: five, identifiers 0, 1, 2, 3 and -1,
-    one key, the last is the body), and the box is no check of a body's place ("Bodies").
-  - The blob holds no GUID text that a design object has (0 in both blobs of
-    `cover-empty v2.f3d`). Its records carry `ATTRIB_CUSTOM` attributes named
-    `generic_tag_attrib_def` (248 in that `.smb`) and `sketch_attrib_def` (48). The tag
-    attribute is read on faces ("The face a selection names"); on a body it is the next
-    thing to read.
-  - The `.smbh` may hold the same state among its earlier states (not looked at): "the
-    first f64 of a `.smbh`" and its history are open in section 2.
-  A file made on purpose settles it: `docs/TEST-FILES-WANTED.md`.
+- **A base feature's own body is one of the last records at the top of the `.smb`, by
+  its key.** The `.smb` of a component with later features holds more than its list has
+  keys: tool bodies of the later features (the piece an extrude joins: z 5.0 to 5.4 in
+  `cover-empty v2.f3d`; cylinders of three faces), lone `face` records (sketch profiles,
+  the faces a feature names) and bodies below the top (`cover-empty v2.f3d`: `body` 21,
+  which a `lump` refers to). What tells them apart:
+  - **The third number of the blob's header counts the records at the top**: the header
+    record 0 and the records nothing in the blob refers to, which come first (4 in
+    `cover-empty v2.f3d`: `body` 1, `face` 2, `body` 3).
+  - **The blob object `40DCC3F4` refers to an object `E55D0457` that counts the records at
+    the top that are not the listed bodies.** After its header of 15 bytes: `00 00`; u32
+    0; u32 n; n u64 (values like addresses, others in every file: not read); u64 a counter
+    (one more than the highest id that follows); `00 00`; u32 n; n u64 ids, falling; the
+    object ends there. `cover-empty v2.f3d`: n 2, ids 1, 0, counter 2; `0.500 Hex Screw
+    (8-32, Steel).f3d`: n 3, ids 0x1c9d, 0x1c9c, 0x1c89, counter 0x1c9e;
+    `Printed_Mount_Spacer.f3d` (an empty base feature, no key): n 3, ids 0x10, 0xf, 0xe;
+    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. What an id
+    names is not read.
+  - **Records at the top = 1 + n + the keys of the list, and the body with the key k is
+    the record n + 1 + k**: the n records the later features keep come first, the base
+    features' own bodies last, in the order of their keys. Measured on the `.smb` of every
+    component with a `.smbh` in the 153 files whose timeline has a base feature beside
+    other features (blobs to 4 MB): the count holds in 7869 of 7869 blobs. The record
+    against the `.smbh` body the body object refers to (the box of the vertices and their
+    number): the same and no other record at the top the same 7077 (3275 of them in a blob
+    of several keys, 747 with one key and n > 0), the same and another record too 2485,
+    another one and no record the same 5946 (bodies the later features changed or moved),
+    another one and one of the n first records the same 130, another one and the record of
+    another key the same 2 (`Micro Class Drone.f3d` of
+    `Part-model-for-3D-printing-resources`, blob object 25858, 8 keys, n 491: the keys 0
+    and 1 against 3 and 2; alike bodies that a Move follows are not ruled out).
+    So the examples: `cover-empty v2.f3d` record 3 (n 2), the hex screw record 4 of 4 (n
+    3), design 46 of `out/fusion-extracted/a26a26d5165a618d0db8` the last of five bodies
+    at the top (identifiers 0, 1, 2, 3 and -1, one key).
+  - Looked at and no rule: counting the keys from the end of all `body` records (bodies
+    below the top are counted in: design 8 of `out/fusion-extracted/f1383585176be2460211`
+    has bodies at 10 and 62 with 11 records at the top); the box of the body object
+    against the vertices read (no check of a body's place: "Bodies"); GUID texts (the blob
+    holds none that a design object has: 0 in both blobs of `cover-empty v2.f3d`). The
+    records carry `ATTRIB_CUSTOM` attributes named `generic_tag_attrib_def` (248 in that
+    `.smb`) and `sketch_attrib_def` (48); a `.smb` body has none and the identifier -1,
+    the `.smbh` body of the same file a `Timestamp_attrib_def` and a
+    `generic_tag_attrib_def`.
+  - Not looked at: whether the `.smbh` holds the same state among its earlier states
+    ("the first f64 of a `.smbh`" and its history are open in section 2).
+  Files made on purpose would confirm it by known volumes: `docs/TEST-FILES-WANTED.md`.
+- **An empty base feature** (no body object, no body record; its component's `.smb` list
+  has no key for it) makes no solid: `Printed_Mount_Spacer.f3d` and `Spacer.f3d` of
+  `railcore__parts` (base feature, sketch, extrude) give exactly their stored solid from
+  the sketch and the extrude alone.
+- **Components by case**, of the 153 files: those whose listed features hold a base
+  feature beside other features, 1015 (features only the timeline holds not counted). All
+  have at most one base feature that holds a body. With only sketches, extrudes, fillets,
+  chamfers, holes and Combines beside it 91: the base features all empty 17; one base
+  feature first whose body the later features change 64 (`0.500 Hex Screw (8-32,
+  Steel).f3d`, `cover-empty v2.f3d`), first and unchanged 6 (`Assembly_2.f3z` of
+  `makerspet__oomwoo-cad`), not first and changed 2 (`LeMond Promaster.f3d`,
+  `Peloton.f3d` of SmartSpin2k), not compared 2. With other kinds too 924: empty 65,
+  first and changed 708, first and unchanged 97, not first 4, not compared 50.
+- **Sketches and profiles behind a base feature** that the history reader does not find,
+  in the components above: an extrude whose profile's sketch is no sketch feature before
+  it in the timeline (`0.500 Hex Screw (8-32, Steel).f3d` extrude 249, sketch 225;
+  `arm.f3d` extrude 295, sketch 560: not looked at where that sketch stands), and an
+  extrude whose profile is faces of the base feature's body (`cover-empty v2.f3d` extrude
+  210).
 
 #### Parameters
 
@@ -1879,10 +1915,10 @@ The chain is body object, blob object, container, component:
   13 bodies, 12 keys; design 95 of `out/fusion-extracted/fc149a5a7d76ad524c1d`: 2 and 1).
   Blobs with more than one body beyond the keys, or with fewer bodies than keys, were not
   looked at one by one. **In the `.smb` of a component that has a `.smbh` and features
-  after a base feature the rule does not hold** ("Base features": the bodies beyond the
-  keys are tool bodies and sketch profiles in any order; the header's third number is a
-  lead). Nothing is imported from such a `.smb`: a component with a `.smbh` has its bodies
-  there.
+  after a base feature the keys count the last records at the top instead** ("Base
+  features": bodies below the top are counted in otherwise). A component with a `.smbh`
+  has its bodies there; its `.smb` gives the bodies of its base features as they made
+  them.
 - A **body object** refers to the container of the blob object that lists it (109330 of
   109343) and to one box object. Of 109683 body objects 109343 are listed by exactly one blob
   object, none by two, 340 by none (23 designs). A body object also refers to another body
