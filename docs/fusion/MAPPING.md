@@ -482,8 +482,8 @@ component stays its solids):
   mattered. Refused, the component its exact solids: `base-feature-body` when a base
   feature's body records name bodies but its own bodies are not found (`own bodies not
   found`), or when a body is in no `.smb` list or its record is not read (`body not
-  read`). A sketch drawn inside a base feature and a profile of the faces of its body
-  are not read (`profile-sketch`, `profile-faces`).
+  read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
+  its body is a profile as every face is.
 - Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
   hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
   `feature-list`).
@@ -523,13 +523,22 @@ component stays its solids):
   (`from an offset`) and an offset from the face that is not read (`offset not read`) are
   refused too.
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
-  loops give regions (`profile-faces`, `profile-sketch`, `profile-curve`, `profile-pieces`,
-  `profile-open`, `profile-regions`). `profile-sketch` says which case it is (FORMAT.md
+  loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
+  `profile-open`, `profile-regions`), or it is one planar face of a solid that the design
+  keeps one copy of alone (`profile-faces`, below). `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
   object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
-  another component, not before it in the feature list`.
+  another component, not before it in the feature list`. `profile-faces` says which
+  face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
+  curves`, `several faces`, `one face, not from its plane to one side` (a start from an
+  object or at an offset, an extent to an object, two sides), `face not read` (its
+  recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
+  (only on larger bodies, which are later states), `several copies of the face`, `face
+  not planar`, `not along the face's normal`, and of the copy's outline `face without
+  edges`, `face with an edge not read`, `face with an edge off its plane`, `face with a
+  spline edge`, `no point found inside the face`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
   above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
@@ -612,6 +621,23 @@ component stays its solids):
     point on a face that the rebuilt body is known to have. The length no longer follows
     the face: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
+- **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
+  faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
+  is the one-face body the `.smb` keeps under the selection's tags, the face as it was
+  picked. The sketch lies on a `custom` plane through a point inside that face whose
+  normal (x × y) is the face's outward normal; it has no curves, only the link that
+  projects the face at that point (`"links": [{"id": "j1", "kind": "project", "source":
+  {"type": "face", "at", "body": ""}}]`), and the extrude's profile is that link
+  (`{"type": "linked_faces", "links": ["j1"]}`): SolidCraft finds the face of the built
+  body at the point and takes its outline, holes and all (docs/WORKING-NOTES.md "An
+  extrude of a face"). The extent is the one-side distance or `through_all` as above,
+  `positive` along the face's outward normal. The point is one inside the face's outline
+  (lines and arcs of circles and ellipses; even-odd over the edges, found on a grid and
+  beside the edges' middles, as far from every edge as can be found; the shared reader
+  gives no edge its sense, so only points outside the whole ellipse of every arc are
+  taken, where the arc chosen does not matter). A point on another face of the built
+  body, or a face of another outline there, gives another solid: the check against the
+  stored solids decides.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
@@ -801,8 +827,8 @@ counts are upper bounds: SolidCraft's check may still refuse a component the rea
 extrude of two sides, to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
 against the sketch's normal, a taper,
-the operation `a` = 3, a profile of faces (SolidCraft's extrude takes sketch regions only,
-and the face's outline is not read: refused, `profile-faces`), sketch constraints and
+the operation `a` = 3, a profile of several faces, of faces with sketch curves or of a
+face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no
 edges, a chamfer of two distances or of a distance and an angle or with picks that are
