@@ -2014,10 +2014,10 @@ where, is **not known** (the optional holder and b2 are the leads).
 - `Chip Hook.f3d`, hole 990: point (8.89, 0, 0), normal (1, 0, 0); the stored solid has a
   cone of half angle 59° on the x axis, running to −x: the tip angle is the drill point's
   full angle (118°).
-- **A tapped hole's cylinder is not its diameter parameter**: hole 616 there has
-  `HoleDiameter` 0.202 in (5.1308 mm), the stored cylinder a radius of 2.55905 mm
-  (5.1181 mm). Where the stored diameter comes from (the thread `584D9526` is the lead)
-  is not read.
+- **A tapped hole's cylinder is not its diameter parameter but its thread's minor
+  diameter**: hole 616 there has `HoleDiameter` 0.202 in (5.1308 mm), the stored cylinder
+  a radius of 2.55905 mm (5.1181 mm), and its thread 663 (`1/4-20 UNC`, `1B`) the minor
+  diameter 0.51181 cm ("Thread"). Seen on this one hole.
 - **By the solids, built by SolidCraft from the history and equal to the stored ones**:
   `Design 9 v1.f3d` (two holes of placement 1 with a depth and a flat bottom),
   `Design 8 v1.f3d` and `Design 11 v1.f3d` (placement 2), the component `PCB` of design 2
@@ -2044,6 +2044,75 @@ where, is **not known** (the optional holder and b2 are the leads).
 **Ruled out**: the stored point as the place of a hole of placement 2; a kind of extent
 in the zero bytes behind the tip angle; the diameter parameter as the diameter of a
 tapped hole.
+
+#### Thread
+
+402 threads `584D9526` in 66 designs (the corpus, 723 files read). By (stream version,
+class version): (8, 5) 302, (5, 2) 82, (5, 3) 7, (4, 2) 5, (5, 4) 5, (3, 0) 1. The 401 of
+class version 2 to 5 read as below; the one of class version 0 (`324 NEMA-17 Stepper
+Motor.f3d`, object 1529, a stream whose references carry the class text) does not. From
+byte 19:
+
+- u8 0; u8, 1 in 253 and 0 in 148, with 1 a u32 count that is 0 everywhere (the list of
+  named values a hole has in this place).
+- f64 60.0 in all 401: the profile's angle.
+- u8 **external**: 1 with the classes `6g` and `3A` (49), 0 with `6H`, `3B`, `2B`, `1B`
+  (352).
+- class version 4 and 5 only: a u32 count and that many entries of 16 bytes, two u64
+  each (for instance (1, 83457) and (6, 83458)). 0 entries in 265, 6 in 36, 1 in 6 (the
+  modelled `M39x2` threads of the six PrintNC files). Not understood.
+- s16 **class** (`6H`); s16 **designation** (`M6x1`, `3/8-16 UNC`, `10-32 UNF`: a
+  numbered size carries no `#`); class version 5 only: a second s16 that always holds the
+  designation, while the first is empty there in 248 of 302 and equal in the others; s16
+  size (`6.0`, `0.375`); s16 the standard: `ISO Metric profile` 340, `ANSI Unified Screw
+  Threads` 58, `ANSI Metric M Profile` 2, `GB Metric profile` 1.
+- u8 **full length**: 1 in 374, 0 in 27. In class version 2 the two items below are null
+  with 1 and set with 0; in the later versions they are always set.
+- u32 1 (137) or 2 (264); every thread of a tapped hole has 2. Not understood.
+- f64 **major diameter**, f64 **minor diameter** (cm); u8 **modelled** (1 in 46, 0 in
+  355); f64 **pitch**, f64 pitch diameter (cm; minor < pitch diameter < major in all
+  401). `Caliper Bracket.f3d`, thread 439: `3/8-16 UNC`, `3B`, 0.9525, 0.794004, cosmetic,
+  0.15875 (1/16 in), 0.854964. The diameters are the class's limits, not the nominal size:
+  `M6x1` `6H` has 0.6147 and 0.5035, `M6x1` `6g` 0.5884 and 0.47435.
+- a reference to the tapped hole `1C037A07` (68; null in the others), two references to
+  items `D91D429C` (presumably length and offset; their parameters were not read).
+- u8 1 and 40 zero bytes (all 401).
+- u32 count and that many references to holders `2CA5A1CD`, one for each **face**: 1 in
+  158, 2 in 73, 4 in 65, 6 in 44, 5 in 30, 7 in 12, 9 in 12, 14 in 6, 3 in 1. A holder
+  lists one selection `5662F619`, which names a recipe `7ACC2A03` ("The face a selection
+  names") and a body record `D26351F0` and holds no point.
+- s16 GUID (zeros in the 207 threads that are no hole's and stand in a feature list; set
+  in the other 194), 3 zero bytes, u32 count and the references to the parts (the holders
+  and their selections, and more), u32 (`ffffffff` or a number), s16 `Thread` (`Filetage`
+  once), then the number, the user's name, the states and the item list as in every
+  feature.
+
+Where they stand: 244 in a feature list (203 cosmetic, 40 modelled, the one not read), 68
+a tapped hole's and in no list (62 cosmetic, 6 modelled), 90 neither (all cosmetic). 42
+files hold cosmetic threads only, 23 a modelled one.
+
+**Evidence for the modelled byte**: of the 63 files up to 60 MB, the 20 with a thread
+whose byte is 1 that had been read at that time all store helix curves (`helix_spl_line`,
+`helix_int_cur`) in their blobs; 36 files whose threads all have 0 store none. Seven
+with 0 stored helices: the six PrintNC files, whose `M39x2` threads (byte 1) the layout
+did not read then, and `Arms_Body v1.f3d` (jcristancho2002, Hybrid-Air-land-Robot), three
+of whose threads were not read then either; neither was looked at again. `nut+bolt
+v1.f3d`: threads 415 (`M20x2.5`, `6H`) and 912 (`M30x3.5`, `6g`) have 1, and its solids
+have helices.
+
+**A cosmetic thread sets its face to the thread's size.** The face is a cylinder with
+the recipe's tags, and the design keeps a copy of it from before the thread and one from
+after it, with the same tags: the first has the radius the earlier features gave it, the
+second half the minor diameter in a bore and half the major diameter on a shaft, and the
+final solid has the second. `Caliper Bracket.f3d` thread 439 (`3/8-16 UNC`, `3B`, minor
+0.794004 cm): radius 3.96875 mm (the sketch's 5/16 in circle) and 3.97002 mm; the
+history with the face moved by 0.00127 mm gives the stored volume 8374.527728 mm³, without
+it another volume. `New assembly.f3z` component `420mm t8 leadscrew` (`M8x1.25`, `6g`,
+major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved in by
+0.067 mm gives the stored solid. A modelled thread's helical faces were not followed.
+
+**Not found**: the hand (no field that differs was seen: the corpus may hold no
+left-handed thread), the u32 1 / 2, the 16-byte entries, the roles of the two items.
 
 #### Combine
 
@@ -2766,7 +2835,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
       optional holder are the leads), b0, b1 and the byte behind the shape, the diameter
-      of a tapped hole (the thread `584D9526`), class versions 3 and 4, the point
+      of a tapped hole (its thread's minor diameter, seen on one hole), class versions 3 and 4, the point
       numbers 6, 1 and 16777216, what the second reference of placement 1 names and the
       24 holes without one, placement 2 with one edge, fewer points than picks, the two
       cross members of design 57 of `d1d000b9f9f6258756fb`
