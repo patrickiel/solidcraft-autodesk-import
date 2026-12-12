@@ -890,7 +890,7 @@ impl Read {
 /// What [`Read::write`] gives.
 #[derive(Debug, Clone)]
 pub struct Imported {
-    /// The design document (`solidcraft/88`).
+    /// The design document (`solidcraft/89`).
     pub json: Value,
     /// What was written and what was not: `totals` (designs, components, occurrences read
     /// and `placed`, `bodies` written and `bodies_placed`, their `solids` and `solids_placed`

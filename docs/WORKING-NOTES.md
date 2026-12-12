@@ -73,7 +73,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/88", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/89", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -217,10 +217,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   flange 7.5 mm above its sketch, on the hub's top); the self-check refuses it by the body count.
 - **Fillets.**
   - `solid.fillet` takes one radius: a fillet with several radius sets becomes one command per
-    set, built one after the other, where Inventor solves them together (likely why the 20 mm
-    set of `bar.ipt` `Fillet1` was refused; not proven).
-  - A fillet larger than the neighbouring faces allow is refused ("the fillet is larger than the
-    faces beside its edges allow", "max 12.84 mm" on `bar.ipt`).
+    set, built one after the other, where Inventor solves them together.
+  - A fillet larger than the neighbouring faces allow can be refused ("the fillet is larger
+    than the faces beside its edges allow ...: the ball is as wide as a face it rolls on, so
+    its centre stays put and the round cannot end at the edge's end", an edge of
+    `00_Aluminiumrail_nutslider_block.ipt` `Fillet1` asked for alone). `bar.ipt` `Fillet2`
+    (twelve edges, 15 mm), refused in part by a command script up to 0.61, builds on 0.62.0
+    as the file has it.
   - A new `solid.fillet` without `turn` is `turn: "auto"` (the command list still says mitre); a
     document's fillet without `turn` is built mitred. The script writes `turn: "mitre"` (MAPPING
     "Fillet").
@@ -228,9 +231,22 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     degraded extent, a lost or refused feature), not a wrong pick.
   - A fillet can leave an empty body and report no error (`VE-151 LegPatchPlate.ipt` `Fillet1`,
     volume 0). Only the check against the stored solid shows it.
+  - **`overflow`** (0.62.0) says what a round wider than a face beside its edge does:
+    `keep_edges` ends it on that face's far edge (the same radius, the round moved to pass
+    through the edge), `roll_past` takes the face away and rolls on, as every fillet did
+    before. A new `solid.fillet` without the word is `keep_edges`; a design document's fillet
+    without it is `roll_past`, whatever format the document names, and is saved so. Own plate
+    of 20 x 2 x 20 mm, one long edge rounded with 5 mm: 751.8238 mm³ kept, 711.8238 rolled
+    past. It "applies to a lone constant round": a fillet of several edges builds the same
+    body with either word (measured: sets of 2, 4, 6, 8 and 12 edges).
   - A fillet whose radius is larger than the face it rolls onto: Inventor ends the round at the
-    far edge of the face, SolidCraft carries the face on (`Hinge-Kikplate.ipt` `Fillet3`). No
-    error, no loss item yet.
+    far edge of the face. SolidCraft does so with `overflow: "keep_edges"` for a fillet of one
+    edge (`tampa 2.ipt`, `platform.ipt`: the stored solid exactly) and carries the face on
+    for one of several (`Hinge-Kikplate.ipt` `Fillet3`, two edges). No error, no loss item
+    yet. Lead: the two edges of that `Fillet3` as two fillets of one edge give the file's
+    body exactly (4184.625 mm³, 30 faces); the same split leaves `Bed Slider.ipt` as it was
+    and is refused on `00_Aluminiumrail_nutslider_block.ipt` and `LS Pillow Bearing
+    Block.ipt` (the edges of a set meet), so it is no rule yet.
   - A fillet can fail on the body the file really had where it worked on a body with rounds
     missing (`Engine Sleve Rear.ipt` `Fillet3`, "failure to calculate intersection of fillet
     surface with side face").
@@ -695,45 +711,57 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
 
-## SolidCraft 0.61.0 against 0.54.1
+## SolidCraft 0.62.0 against 0.61.0
 
-- Design document `solidcraft/88` (0.55 to 0.61 moved it from 77). The plugin interface, the
-  capabilities and what `plugin check` says of the zip are unchanged; a document without the
-  derived fields still opens, and the dry run of `plugin.install` gives `approval` and
-  `archive` as before. Whether an importer still runs without the host's limits was not
-  measured again.
-- **`solidcraft-cli` runs from an unpacked package**: it starts the `solidcraft` binary beside
-  it and needs nothing else, so a new version is tried with its `usr/bin` first in `PATH`
-  (the tools find the CLI through `PATH` only) before it is installed.
-- **SolidCraft keeps its converted STEP imports itself**, by the file's SHA-256, in
-  `${XDG_DATA_HOME:-~/.local/share}/solidcraft/imports/*.step-import` (0.54.1: `*.sc` there).
-  That folder is the user's, shared with the app and between versions, and `--no-cache`
-  does not reach it: a timing of a STEP read is only fresh with `XDG_DATA_HOME` set to a
-  folder of the test's own. `out/cache/` is keyed by the CLI's version, size and time, so
-  every answer is asked again after an update.
-- **Stored solids read differently** (both 10 percent samples, each row against 0.54.1):
-  - The refusal "STEP import: no bodies (... knot multiplicity)" is gone from the samples
-    (`Shock Bushing.ipt` of the Suspension set, `Afterburner_Assembly.f3d`), and several
-    solids read as open bodies are closed now (`TechCNC_AP4060_25052026.f3d`,
-    `133-192-00_Sidecut.ipt`, `00_coupler_5_3_nema_screw.ipt`, `Reservoir`, `cd_roborio (6)`,
-    `276-4820-001 Rev8`).
-  - New refusal: "topology::face::p1: stage_failed: the imported face's seam edit left a
-    trim crossing the base period, though the seam classification split its boundary". The
-    face is left out and the solid comes as surfaces, or as no body: `REV-11-2158.ipt`
-    (6 faces; 0.54.1 read it closed, 359.5537 mm³), `Tuned Pipe.ipt` (Engine MKII; 0.54.1:
-    9616.7878 mm³).
-  - New refusal: "SMLib pcurves: invalid B-rep record: flat arrays" on one face of `Chip
-    block.ipt` (2018 samples, Personal Computer); the 2016 file of that name reads on both.
+- Design document `solidcraft/89`. The plugin interface, the capabilities and what `plugin
+  check` says of the zip are unchanged; a document without the derived fields still opens,
+  and the dry run of `plugin.install` gives `approval` and `archive` as before. Whether an
+  importer still runs without the host's limits, and whether `solidcraft-cli` still runs
+  from an unpacked package (0.61.0: it starts the `solidcraft` binary beside it, so a new
+  version is tried with its `usr/bin` first in `PATH`), were not measured again.
+- **Fillets have `overflow`** ("SolidCraft behaviour found by testing", fillets): a new
+  `solid.fillet` without it keeps the far edge of a face narrower than the round, a
+  document's fillet without it rolls past as before. Inventor's writers say `keep_edges`
+  (MAPPING "Fillet").
+- **`bar.ipt` builds the same on both routes**: the command script is no longer refused part
+  of `Fillet2`, so script and document give one body, 0.30 % short of the stored solid at
+  `Mirror3`.
+- **SolidCraft's data folder** (`${XDG_DATA_HOME:-~/.local/share}/solidcraft/imports/`, the
+  user's, shared with the app and between versions; `--no-cache` does not reach it) keeps
+  the converted STEP imports by the file's SHA-256 (`*.step-import`), and since 0.62.0 a
+  copy of every design document it opened (`opened-designs/*.sc`, the newest 500: 240 MB
+  after one sample). A conversion that is killed leaves `.HASH.sc.new.PID.N.tmp` there for
+  good. No tool sets `XDG_DATA_HOME`: a run without it writes all of this into the user's
+  folder, and a timing of a STEP read is only fresh with a folder of the test's own.
+  `out/cache/` is keyed by the CLI's version, size and time, so every answer is asked again
+  after an update.
+- **Stored solids as 0.61.0 read them**, still so on both 10 percent samples:
+  - The refusal "topology::face::p1: stage_failed: the imported face's seam edit left a trim
+    crossing the base period, though the seam classification split its boundary": the solid
+    comes as surfaces, or as no body. `REV-11-2158.ipt` (6 faces; 0.54.1 read it closed,
+    359.5537 mm³; two SPARK MAX assemblies are INCOMPLETE through it), `Tuned Pipe.ipt`
+    (Engine MKII; 0.54.1: 9616.7878 mm³).
+  - `Chip block.ipt` (2018 samples, Personal Computer) is read as an open body with faces
+    left out (0.61.0 refused one face: "SMLib pcurves: invalid B-rep record: flat arrays",
+    which `472-2123.ipt` still gets); the 2016 file of that name reads.
   - **A face between two edges within 0.017 mm of each other is left out and the two edges
     made one** (import warning "... faces between two edges that lie within 0.017 mm of each
-    other left out"; 0.54.1 kept the face and warned "needs repair before it can be
-    modelled"). The body stays closed with the same volume, but has fewer faces than were
-    written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
-    (DBF-VTOL), 27 faces written, 25 read, area 0.12 mm² of 114363 more.
-- On the samples nothing else fell: Fusion 100 designs, 3 more SOLIDS, 1 file more DESIGN
-  EXACT and PLUGIN EXACT, 1 design from INCOMPLETE to NO REFERENCE (`a3.f3d`); Inventor 1746
-  parts, 5 more EXACT (rebuilds that differed), 2 from DIFFERS to NO REFERENCE; 836
-  assemblies, 7 more ASSEMBLY EXACT, 2 from EXACT to INCOMPLETE (`REV-11-2158`).
+    other left out"). The body stays closed with the same volume, but has fewer faces than
+    were written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
+    (DBF-VTOL), 27 faces written, 25 read.
+- **Some STEP reads and opened designs take far longer**, to the check's 300 s:
+  - the stored solid of `3386-T.ipt` (RoboFEI 2023; 1.6 MB, 1619 faces) is not read in 250 s
+    alone, where 0.54.1 gave the whole part in 0.5 s; four assemblies that hold it
+    (`Top_a537.iam`, `Step_Models_a537.iam`, ...) and `RoboRIo.iam` went from INCOMPLETE to
+    TIMEOUT, also when measured again alone;
+  - `OOM-B03_Main_Assembly.f3d` written as a design: opened in 62 s on 0.61.0, not in 134 s
+    in two runs of three (DESIGN INCOMPLETE or TIMEOUT, at the limit; the plugin's result is
+    unchanged).
+  The assemblies sample with three jobs reached a cap of 10 G (the run was killed); two fit.
+- On the samples nothing else moved against 0.61.0: Inventor 1746 parts, every count the
+  same (727 EXACT, 6 WITHIN TOLERANCE, 511 IMPORT ONLY, 388 DIFFERS, 35 NO REFERENCE); Fusion
+  67 files, 55 DESIGN EXACT and 55 PLUGIN EXACT, 9 components with history, every row as it was; 836 assemblies, 585 ASSEMBLY EXACT (586), 133 INCOMPLETE (137),
+  8 TIMEOUT (3).
 
 ## SolidCraft 0.54.1 against 0.52.0
 

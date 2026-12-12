@@ -1,4 +1,4 @@
-//! Writer 2: a SolidCraft design document (`solidcraft/88`), the plain JSON SolidCraft opens as
+//! Writer 2: a SolidCraft design document (`solidcraft/89`), the plain JSON SolidCraft opens as
 //! a design. Only what the model says is written: names of edges and faces, parameter names of
 //! feature inputs, body names and id counters are SolidCraft's to derive when it opens the file.
 
@@ -733,8 +733,11 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 object(json!({ "type": "import", "file": i.file, "step": i.step })),
             ),
             Step::Fillet(f) => {
-                let mut feature =
-                    object(json!({ "type": "fillet", "edges": f.edges, "radius": f.radius }));
+                // `overflow`: a document's fillet without it rolls past a face narrower than
+                // the round, Inventor ends the round on that face's far edge (MAPPING.md "Fillet")
+                let mut feature = object(
+                    json!({ "type": "fillet", "edges": f.edges, "radius": f.radius, "overflow": "keep_edges" }),
+                );
                 if !f.tangent_chain {
                     feature.insert("tangent_chain".into(), json!(false));
                 }
@@ -1802,7 +1805,7 @@ pub(crate) mod tests {
         let document = write(&part, "plate");
         assert!(document.losses.is_empty());
         let d = &document.json;
-        assert_eq!(d["format"], "solidcraft/88");
+        assert_eq!(d["format"], "solidcraft/89");
         assert_eq!(d["name"], "plate");
         // a parameter that is another one's value has that one's unit
         assert_eq!(
@@ -1869,7 +1872,8 @@ pub(crate) mod tests {
         );
         assert_eq!(
             d["features"][2],
-            json!({ "type": "fillet", "edges": [[0.0, 0.0, 2.5]], "radius": "thick", "id": 3, "name": "Fillet1" })
+            json!({ "type": "fillet", "edges": [[0.0, 0.0, 2.5]], "radius": "thick", "overflow": "keep_edges",
+                    "id": 3, "name": "Fillet1" })
         );
     }
 
@@ -2086,8 +2090,8 @@ pub(crate) mod tests {
         let d = write(&part, "plate").json;
         assert_eq!(
             d["features"][3],
-            json!({ "type": "fillet", "edges": [[1.0, 2.0, 3.0]], "radius": "d5", "tangent_chain": false,
-                    "id": 4, "name": "Fillet2" })
+            json!({ "type": "fillet", "edges": [[1.0, 2.0, 3.0]], "radius": "d5", "overflow": "keep_edges",
+                    "tangent_chain": false, "id": 4, "name": "Fillet2" })
         );
     }
 

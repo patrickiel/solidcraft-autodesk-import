@@ -646,7 +646,10 @@ component stays its solids):
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
   the vector; a circular edge: the point at the middle angle; cm × 10), `radius` as the
   parameter's name (a length in mm when the parameter is not written). The tangent chain
-  is SolidCraft's default, on. The copy is the edge as it was when the fillet was made:
+  is SolidCraft's default, on, and `overflow` is not written: the round rolls past a face
+  narrower than itself (the document's default; written `keep_edges`, the 10 percent sample
+  builds the same bodies, so what Fusion does there is not known). The copy is the edge as
+  it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
 - **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
