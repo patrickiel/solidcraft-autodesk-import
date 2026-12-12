@@ -55,8 +55,8 @@ first the exact solids, then the history checked against them.
 - A fix for a GitHub issue gets its own branch and a pull request that closes it. A feature
   a reporter or an outside pull request offers is built here from our own reading of the
   bytes, never from their code. A comment on an issue needs the owner's word.
-- Only the newest SolidCraft release is supported (0.54.1 since 2026-12-03: design document
-  `solidcraft/77`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
+- Only the newest SolidCraft release is supported (0.61.0 since 2026-12-12: design document
+  `solidcraft/88`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
   SolidCraft updates, move to the new version; keep no compatibility code for older ones.
 - **One release per SolidCraft version.** A session's start runs `tools/release.py status --hook`
