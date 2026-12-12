@@ -73,7 +73,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/77", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/88", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
