@@ -121,6 +121,7 @@ history when that gives its stored solid, else as that solid. It asks SolidCraft
 part's history, so it is for a sample (--assembly-sample N or --percent P with
 --only-assemblies), not for the full run; the report then also counts the parts with their
 history and those without by reason."""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import base64, collections, datetime, fcntl, glob, hashlib, html, urllib.parse, json, os, random, shutil, signal, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

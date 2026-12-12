@@ -11,6 +11,7 @@ is printed; the last line counts the tests. Exit status 1 when a test fails or d
   --jobs J    units at a time (default 6)
   -k PATTERN  only the tests whose id holds PATTERN
   --tests DIR the folder of the tests (default tests/)"""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import json, os, subprocess, sys, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

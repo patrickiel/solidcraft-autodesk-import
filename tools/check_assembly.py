@@ -6,6 +6,7 @@ For each assembly `autodesk2sc X.iam -o DIR --root SET --no-run` writes the desi
 part placed and the report, whose `instances` name every body placement with its composed
 placement. When SolidCraft does not open that design, it is written once more with
 `--check-only`: the importer opens it, leaves out the parts whose solids SolidCraft does not
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import and names them (`part-solid-refused`), and that design is checked. The reference of each placement is the part's stored solid as SolidCraft measures
 the part's STEP file alone (once per STEP text: the answers are kept in the check's cache); at
 its placement the body must keep its volume and area and have its centre of mass at R·c + t.

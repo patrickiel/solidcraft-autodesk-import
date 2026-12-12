@@ -21,6 +21,7 @@ A version is verified when the last recorded full run (docs/results.json) was ma
 SolidCraft, the code is unchanged since that run, no count fell against the last verified version
 (or --accept-drop says why, in the notes), and the checks of `verify` pass.
 """
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

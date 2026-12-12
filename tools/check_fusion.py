@@ -89,6 +89,7 @@ then says how many the run holds). SolidCraft's answers are kept in out/cache/
 as for Inventor (--no-cache asks everything again). A .f3z is unpacked once into
 out/fusion-extracted/ (`autodesk2sc FILE.f3z --designs`) and its designs are read from there by
 every later run; the files of the corpus stay as they were fetched."""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import collections, datetime, hashlib, json, math, os, re, shutil, sys, time
 from concurrent.futures import ThreadPoolExecutor
 

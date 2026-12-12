@@ -32,6 +32,7 @@ SolidCraft's answers are taken from and kept in the check's cache (out/cache/, t
 tools/check.py uses; --cache DIR names another, --no-cache asks everything anew). Per-part
 files go to a temporary folder (--out DIR keeps them there). --jobs is 4 unless given;
 solidcraft-cli can take several GB on a large part. --timeout limits each part (600 s)."""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import collections, json, os, shutil, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

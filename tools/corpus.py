@@ -26,6 +26,7 @@ usage: tools/corpus.py fetch [--system S] [NAME...]
 Corpus files are third-party data. They stay in corpus/SYSTEM/files (git-ignored) and are never
 committed or redistributed; corpus/SYSTEM/sources.json and github.json record where each set comes
 from. Each system has its own run; start one in a memory-capped scope (CLAUDE.md)."""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import hashlib, json, os, subprocess, sys, urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

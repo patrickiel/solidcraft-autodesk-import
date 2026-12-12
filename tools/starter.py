@@ -2,6 +2,7 @@
 """Import and rebuild the starter parts (tests/starter.json) with the `autodesk2sc` program and print
 one line each. `--record` writes the result into tests/starter.json as the expectation the tests
 hold the importer to. Paths in starter.json are relative to the project folder."""
+import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import json, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

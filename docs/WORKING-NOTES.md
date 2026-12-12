@@ -731,8 +731,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the converted STEP imports by the file's SHA-256 (`*.step-import`), and since 0.62.0 a
   copy of every design document it opened (`opened-designs/*.sc`, the newest 500: 240 MB
   after one sample). A conversion that is killed leaves `.HASH.sc.new.PID.N.tmp` there for
-  good. No tool sets `XDG_DATA_HOME`: a run without it writes all of this into the user's
-  folder, and a timing of a STEP read is only fresh with a folder of the test's own.
+  good. The tools that start SolidCraft import `tools/scdata.py`, which sets `XDG_DATA_HOME`
+  to `out/sc-data` unless the caller set it; a plain `solidcraft-cli` call does not, and
+  writes into the user's folder. A timing of a STEP read is only fresh with a folder of the
+  test's own.
   `out/cache/` is keyed by the CLI's version, size and time, so every answer is asked again
   after an update.
 - **Stored solids as 0.61.0 read them**, still so on both 10 percent samples:
