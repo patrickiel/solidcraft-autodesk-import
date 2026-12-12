@@ -61,7 +61,7 @@ PasteBodies 70, RemoveBody 68. The timeouts of the opened stage (22, were 18) an
 plugin (42, were 36) are not looked into. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
-- a profile that is a face (`profile-faces`), an extrude not along its sketch's normal
+- a profile of several faces or of a face not kept alone (`profile-faces`), an extrude not along its sketch's normal
   (`extrude-direction`), the line subclasses of a sketch (`sketch-curve`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
   extrude becomes which body);

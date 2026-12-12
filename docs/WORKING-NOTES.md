@@ -130,6 +130,19 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solidcraft-cli run SCRIPT --results` gives for every `solid.*` command `bodies`,
   `created_bodies`, `changed_bodies`, `removed_bodies` and `warning`: the body names at any step
   without cutting the script.
+- **An extrude of a face.** `solid.extrude {face: [x, y, z]}` (`faces` for several coplanar
+  faces of one body) extrudes a planar face of a body, holes and all; curved faces are refused.
+  `positive` is along the face's outward normal, `negative` into the body (a cut of 2 mm takes
+  2 mm off; `through_all` negative takes the whole body). It saves two features: a sketch on
+  the face holding its outline as curves of a link, and an extrude with `"profiles": {"type":
+  "linked_faces", "links": ["j1"]}`. A document needs less: a sketch on a `custom` plane
+  through the point with no curves and `"links": [{"id": "j1", "kind": "project", "source":
+  {"type": "face", "at": [x, y, z], "body": ""}}]`; opening projects the face found at the
+  point and the extrude takes it. `body` must be there ("missing field `body`") but any text
+  does, also the name of no body. With `"auto_face": true` in the link (as saved) nothing is
+  projected again: the curves written are taken as they are, none gives "has no closed
+  profiles". The direction counts along the normal of the plane written (x × y), not the
+  face's.
 - `solid.extrude` `to` takes one point and decides by itself what it is: on a face (also 0.1 mm
   off it) the extrude ends on that face and is trimmed by it, curved or slanted; away from every
   face it ends in the plane through the point parallel to the sketch.

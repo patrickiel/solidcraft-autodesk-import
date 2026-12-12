@@ -1418,9 +1418,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
   Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
-  (2211) stands in for or beside it when the profile is not sketch curves (faces): the
-  face is found as "The face a selection names" says, its outline is not read (lead: the
-  face's loops in the copy the `.smb` keeps). The extrude names the holders of its start
+  (2211) stands in for or beside it when the profile is not sketch curves (faces): "A
+  profile of faces" below. The extrude names the holders of its start
   object and of the objects its two sides go to in its header; a holder of faces that is
   none of these is the profile's. An extrude that changes bodies has one more holder, of
   selections of bodies `9716F783` (below): not a profile.
@@ -1661,6 +1660,72 @@ then `00 00 00 01 00`:
 selection names" has the layout), s8 `edge_recipe_data`. Not read for an edge: the copy
 says where the edge is.
 
+#### A profile of faces
+
+An extrude whose profile is faces of a solid has no sketch. Its profile holder
+`2CA5A1CD` (the one that is none of its start's and its extents') lists one selection
+`5662F619` for each face, read as "The face a selection names" says: recipe, copy, the
+body record of the body the face was picked on. The extrude's direction is the face's
+normal or its opposite; its start is the profile's plane.
+
+- `Tweezers.f3d` (`github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise1_Tweezers/`,
+  76 KB, nothing else unread): extrude 832 (join, a distance), holder 972 → selection
+  975 → recipe with the first entry (`4`, 301), body record made by the extrude before
+  it. The `.smb` has under that tag a body of one face, the plane through (−35 −5.5 0) mm
+  with the normal (−0.087156 0.996195 0), which is the extrude's direction, and the same
+  plane twice more as a face of 12-face bodies. Extrude 889 the same with (`10`, 301)
+  and the direction (−0.087156 −0.996195 0).
+- `3D model Exercise.f3d` (`github/paulsamuel-w-e__Fusion-360-Projects/`): extrude 2611;
+  the body of one face has the plane at y = 83.6 mm, the 5-face body of the final state
+  has the face under the same tags at y = 83.1 mm (a MoveFace came after). **The body of
+  one face is the face as it was when it was picked**; the faces of larger bodies under
+  the same tags are later states.
+- The tags do not name one face of the design: `ElbowBracket.f3d` (same repository as
+  Tweezers, `Exercises/Exercise2_ElbowBracket/`) extrude 659 has two selections 670 and
+  674, both with the first entry (`2`, 304) and the same body record 511; the `.smb` has
+  two bodies of one face under that tag, the planes through (2 9.33975 7.5) and (2 22
+  7.5) mm (the two circles one extrude made). Which selection is which is not told by
+  the first entry; the entries after it and the topology numbers were not compared.
+
+**Counts**: the 524 extrudes with such a holder in the 557 `.f3d` files of the corpus up
+to 20 MB (92 files have one). By the Python study reader, whose surface and loop reading
+fails on some blobs ("not read" below):
+
+| | extrudes |
+|---|---:|
+| one face selection | 465 |
+| two | 30 |
+| three to fifteen | 29 |
+| operation join / cut / new body | 314 / 197 / 13 |
+| start: the profile's plane / an offset / an object | 517 / 3 / 4 |
+| extent: a distance / to an object / all | 495 / 28 / 1 |
+| two sides | 4 |
+| the holder lists a sketch selection `4BD53E5A` beside the face | few (`Cable Chain Guide for Centre Gantry v9.f3d` extrude 523) |
+
+and their 675 face selections:
+
+| | selections |
+|---|---:|
+| body record made by an extrude of the same component, earlier in the list | 492 |
+| by another feature of the same component, earlier (`D7015B81` 44, `65CA3206` 36, `62B85DC3` 19, `F193B033` 10, others 14) | 123 |
+| by an extrude of another component, earlier | 21 |
+| no body record, or its maker not found | 39 |
+| one body of one face under the tags, a plane | 235 (14 of them: the extrude does not run along its normal) |
+| several bodies of one face under the tags, planes (in several planes: 79) | 120 |
+| a body of one face, a cone | 1 |
+| the tags only on faces of larger bodies: planes | 82 |
+| the tags only on faces of larger bodies: surface not read, or cones | 233 |
+| no face under the tags | 4 |
+
+A face that is not planar is rare where the surface reads (cones: 4 selections). The
+outline of the 235 kept planar faces: one loop in most, two in 45; edges straight
+only 125, circles or ellipses only 183, both 301 (counted over every body of one face).
+
+**The edges of the kept face.** The body of one face is a sheet: a `face` record with
+its loops, coedges, edges and vertices as in a solid, no other face on its edges. The
+shared reader gives an edge as its curve and its two end points, not which of the two
+arcs of a circle between them it is (the edge's sense is not given out).
+
 #### The face a selection names
 
 A selection `5662F619` of a face (class version 2) holds a reference to its recipe
@@ -1674,13 +1739,22 @@ face's place.
 **The recipe `7ACC2A03`**, behind the 19-byte head (empty name): `00 00`, u32 1, u32 3,
 u32 count of entries; an entry is a u32 count of tags; a tag is a u32 length and that
 many characters (digits: `4`, `14`), u32 0, u32 count of ids, the ids (i32), u32 0.
-After the entries u32 0, an s8 name, then numbers of the topology (not read). The names:
+After the entries a u32 count of a second list (0 in most), an s8 name, then numbers of
+the topology (not read). An item of the second list is laid out as an entry, its tags
+with an empty text: `7.000 HS Shaft.f3d` recipe 624 has behind its entries
+`01000000 | 01000000 | 00000000 00000000 01000000 2d010000 00000000`: one item of one
+tag, no text, the id 301; `single chanel pipette holder (spring).f3d` recipe 19549 has
+two items, of 5 and of 7 ids. The ids are those of the entries' tags by the look; what
+the list says is not known. 74 of the 675 face selections of profiles counted below have
+one (59 one item, 15 two); their first entry finds the kept face as the others' does.
+The names:
 `bounded_face_recipe_data` (a face), `edge_recipe_data`, `vertex_recipe_data`,
 `face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
 entry of a face's recipe is the picked face's tags**; the entries after it are other
 faces (those around it by the look: `Design 22 v1.f3d` recipe 1348: `4` first, then `1`,
-`5`, `3`, `2`, all with the id 301). Some recipes have another layout and do not parse
-this way (of the rows below: 98 to, 23 from, 848 profile): not read.
+`5`, `3`, `2`, all with the id 301). The rows "recipe of another layout" of the counts
+below (98 to, 23 from, 848 profile) were counted before the second list was read: they
+are the recipes that have one.
 
 **The tags are on the faces of the stored solids.** A face record of a blob carries
 `ATTRIB_CUSTOM-attrib` records whose text is `generic_tag_attrib_def`: after the five
@@ -1725,7 +1799,7 @@ surface of some faces: "surface not found"):
 
 **Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
 number does not say; the tags do, and where they find faces in several surfaces nothing
-decides); the recipes of the other layout; the class `5A1BF548`; the topology numbers
+decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
 after a recipe's name; why 227 picked faces are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
