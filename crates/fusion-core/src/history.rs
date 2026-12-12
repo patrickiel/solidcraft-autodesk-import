@@ -41,6 +41,7 @@ const CHAMFER: &str = "F757D611";
 const HOLE: &str = "1C037A07";
 const HOLE_POINT: &str = "69EE2FA7";
 const HOLE_PLANE: &str = "F2A7590D";
+const THREAD: &str = "584D9526";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
@@ -287,6 +288,27 @@ pub enum Feature {
         /// `cs_diameter`, `cs_angle`), each an expression.
         sizes: Vec<(&'static str, String)>,
     },
+    /// A face moved along its outward normal: the cylinder a thread sets to its size.
+    Offset {
+        name: String,
+        /// A point on the face, the component's coordinates in mm.
+        face: [f64; 3],
+        /// mm; negative: inwards.
+        distance: f64,
+    },
+    /// A cosmetic thread on one cylindrical face, over the face's whole length: a thread
+    /// of the file on several faces is one of these for each.
+    Thread {
+        name: String,
+        /// A point on the face, the component's coordinates in mm.
+        face: [f64; 3],
+        /// The size as SolidCraft reads it (`M6x1`, `1/4-20 UNC`, `#10-32 UNF`).
+        designation: String,
+        /// The tolerance class (`6H`, `2A`).
+        class: String,
+        /// SolidCraft's key of the designation's series (`iso_metric_coarse`, `unc`).
+        series: &'static str,
+    },
     /// One body of a base feature, as the base feature made it: an import feature of
     /// exactly that solid (docs/fusion/FORMAT.md "Base features").
     Base {
@@ -509,7 +531,7 @@ impl History {
                         along.distance = swapped(&along.distance);
                     }
                 }
-                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } => {}
+                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -647,6 +669,15 @@ impl History {
                     }
                     feature
                 }
+                Feature::Offset { name, face, distance } => json!({
+                    "type": "offset_face", "id": id, "name": name, "faces": [face], "distance": format!("{} mm", num(*distance)), "component": component,
+                }),
+                // as SolidCraft saves a cosmetic thread: without an extent it runs over the
+                // whole face
+                Feature::Thread { name, face, designation, class, series } => json!({
+                    "type": "thread", "id": id, "name": name, "face": face, "designation": designation, "series": series, "class": class,
+                    "continuous_flanks": true, "cone_tip": true, "component": component,
+                }),
             });
         }
         out
@@ -1537,6 +1568,9 @@ pub struct StoredFace {
     /// face, the copy kept of a face that was picked. None for a face of a larger body and
     /// where the edges are not told.
     pub alone: Option<Vec<NamedEdge>>,
+    /// The edges around a cylinder, whatever else they bound: where along its axis the
+    /// face lies. None for other faces and where the edges are not told.
+    pub around: Option<Vec<NamedEdge>>,
 }
 
 /// The id of the link by which the sketch of an extrude of a face holds that face.
@@ -2635,6 +2669,239 @@ struct HoleRecord {
     tip: Option<u64>,
 }
 
+/// A thread (docs/fusion/FORMAT.md "Thread"); lengths in cm.
+#[derive(Debug, Clone, PartialEq)]
+struct ThreadRecord {
+    /// On a shaft (classes `6g`, `3A`), not in a bore.
+    external: bool,
+    /// The entries of the list behind `external` (class version 4 and later; not understood).
+    entries: usize,
+    class: String,
+    designation: String,
+    /// Over the whole length of its faces.
+    full: bool,
+    major: f64,
+    minor: f64,
+    /// Cut into the solid, not cosmetic.
+    modelled: bool,
+    pitch: f64,
+    /// The tapped hole it belongs to.
+    hole: Option<u64>,
+    /// The holders of its faces: each lists one selection of a face.
+    faces: Vec<u64>,
+}
+
+/// The fields of the thread `id`, of class version 2 to 5.
+fn thread_record(design: &Design, id: u64) -> Option<ThreadRecord> {
+    let version = design.class_version(id);
+    if !(2..=5).contains(&version) {
+        return None;
+    }
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    if c.f64()? != 60.0 {
+        return None;
+    }
+    let external = c.u8()?;
+    let entries = if version >= 4 {
+        let n = c.count(16)?;
+        c.take(16 * n)?;
+        n
+    } else {
+        0
+    };
+    let class = c.s16()?;
+    let mut designation = c.s16()?;
+    if version == 5 {
+        designation = c.s16()?;
+    }
+    c.s16()?;
+    c.s16()?;
+    let (full, number) = (c.u8()?, c.u32()?);
+    let (major, minor, modelled, pitch, middle) = (c.f64()?, c.f64()?, c.u8()?, c.f64()?, c.f64()?);
+    let next = |c: &mut Cursor| -> Option<Option<u64>> { Some(design.reference(c)?.id()) };
+    let (hole, items) = (next(&mut c)?, [next(&mut c)?, next(&mut c)?]);
+    if c.u8()? != 1 || c.take(40)?.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let n = c.count(11)?;
+    let faces: Vec<u64> = (0..n).map(|_| next(&mut c)?).collect::<Option<_>>()?;
+    let is = |object: Option<u64>, group: &str| object.is_none_or(|o| design.group(o) == group);
+    let right = external <= 1
+        && full <= 1
+        && modelled <= 1
+        && (1..=2).contains(&number)
+        && [major, minor, pitch, middle].iter().all(|v| v.is_finite() && *v > 0.0)
+        && minor < middle
+        && middle < major
+        && is(hole, HOLE)
+        && items.iter().all(|i| is(*i, ITEM))
+        && !faces.is_empty()
+        && faces.iter().all(|f| design.group(*f) == PROFILE);
+    right.then_some(ThreadRecord { external: external == 1, entries, class, designation, full: full == 1, major, minor, modelled: modelled == 1, pitch, hole, faces })
+}
+
+/// The pitches of the ISO metric coarse series (ISO 261), by diameter, mm: every other
+/// pitch of a diameter is of the fine series.
+const METRIC_COARSE: [(f64, f64); 40] = [
+    (1.0, 0.25), (1.1, 0.25), (1.2, 0.25), (1.4, 0.3), (1.6, 0.35), (1.8, 0.35), (2.0, 0.4), (2.2, 0.45), (2.5, 0.45), (3.0, 0.5),
+    (3.5, 0.6), (4.0, 0.7), (4.5, 0.75), (5.0, 0.8), (6.0, 1.0), (7.0, 1.0), (8.0, 1.25), (9.0, 1.25), (10.0, 1.5), (11.0, 1.5),
+    (12.0, 1.75), (14.0, 2.0), (16.0, 2.0), (18.0, 2.5), (20.0, 2.5), (22.0, 2.5), (24.0, 3.0), (27.0, 3.0), (30.0, 3.5), (33.0, 3.5),
+    (36.0, 4.0), (39.0, 4.0), (42.0, 4.5), (45.0, 4.5), (48.0, 5.0), (52.0, 5.0), (56.0, 5.5), (60.0, 5.5), (64.0, 6.0), (68.0, 6.0),
+];
+
+/// The designation `text` of a thread as SolidCraft reads it and SolidCraft's key of its
+/// series, when it is of a form SolidCraft was seen to take: `M6x1`, `3/8-16 UNC`, and a
+/// numbered size (`10-32 UNF`) with the `#` SolidCraft wants in front.
+fn thread_designation(text: &str) -> Option<(String, &'static str)> {
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let number = |t: &str| (!t.starts_with('.') && !t.ends_with('.') && t.split('.').count() <= 2 && t.split('.').all(digits)).then(|| t.parse::<f64>().ok())?;
+    if let Some((size, pitch)) = text.strip_prefix('M').and_then(|t| t.split_once('x')) {
+        let own = (number(size)?, number(pitch)?);
+        return Some((text.to_string(), if METRIC_COARSE.contains(&own) { "iso_metric_coarse" } else { "iso_metric_fine" }));
+    }
+    let (size, series) = text.split_once(' ')?;
+    let (size, turns) = size.split_once('-')?;
+    let series = [("UNC", "unc"), ("UNF", "unf"), ("UNEF", "unef")].iter().find(|s| s.0 == series)?.1;
+    if !digits(turns) {
+        return None;
+    }
+    match size.split_once('/') {
+        Some((a, b)) => (digits(a) && digits(b)).then(|| (text.to_string(), series)),
+        None => digits(size).then(|| (format!("#{text}"), series)),
+    }
+}
+
+/// A face of a cosmetic thread: the point (mm) on it once it has the thread's size, and
+/// where the file keeps the face as it was before with another radius, a point on that
+/// face and how far along its outward normal the thread moved it.
+#[derive(Debug, Clone, PartialEq)]
+struct ThreadFace {
+    before: Option<([f64; 3], f64)>,
+    at: [f64; 3],
+}
+
+/// The face of a cosmetic thread among the stored faces `faces`, by its tags `tags`: a
+/// cylinder that has the thread's radius `radius` (mm; `inner`: of a bore) in every copy
+/// the file keeps of it, or that radius in some and one other in the rest, the face before
+/// the thread. Every copy is a whole band on one axis: circles about it at both ends and
+/// nothing else but a seam. The points lie half way along what the copies share. Else
+/// what stands in the way.
+fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, inner: bool) -> Result<ThreadFace, &'static str> {
+    let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+    let add = |a: [f64; 3], b: [f64; 3], k: f64| [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+    let long = |v: [f64; 3]| dot(v, v).sqrt();
+    // the first copy's axis (a point, the unit direction) and a direction across it
+    let mut frame: Option<([f64; 3], [f64; 3], [f64; 3])> = None;
+    let (mut low, mut high) = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut other: Option<f64> = None;
+    for face in faces.iter().filter(|f| same(&f.face.tags)) {
+        let Some(Surface::Cone { centre, axis, major, radius: r, ratio, sine, .. }) = &face.face.surface else {
+            return Err("face no cylinder");
+        };
+        if sine.abs() > 1e-12 || *ratio != 1.0 {
+            return Err("face no cylinder");
+        }
+        let Some(edges) = &face.around else {
+            return Err("face without edges");
+        };
+        // the part of `v` across the axis
+        let across = |v: [f64; 3]| add(v, *axis, -dot(v, *axis));
+        let (base, along) = match frame {
+            Some((base, along, _)) => {
+                if (dot(along, *axis).abs() - 1.0).abs() > 1e-9 || long(across(add(*centre, base, -1.0))) > 1e-6 {
+                    return Err("face stored in several places");
+                }
+                (base, along)
+            }
+            None => (*centre, *axis),
+        };
+        let mut seam: Option<[f64; 3]> = None;
+        let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
+        for edge in edges {
+            match &edge.curve {
+                Some(EdgeCurve::Ellipse { centre: at, normal, radius: own, ratio, .. })
+                    if *ratio == 1.0
+                        && (own - r).abs() < 1e-6
+                        && (dot(*normal, *axis).abs() - 1.0).abs() < 1e-9
+                        && long(across(add(*at, *centre, -1.0))) < 1e-6
+                        && edge.ends.is_none_or(|(a, b)| long(add(a, b, -1.0)) < 1e-6) =>
+                {
+                    let h = dot(add(*at, base, -1.0), along);
+                    (from, to) = (from.min(h), to.max(h));
+                }
+                Some(EdgeCurve::Line { origin, direction }) if (dot(*direction, *axis).abs() - 1.0).abs() < 1e-9 => {
+                    seam = Some(across(add(*origin, *centre, -1.0)));
+                }
+                _ => return Err("face no whole cylinder"),
+            }
+        }
+        (low, high) = (low.max(from), high.min(to));
+        if frame.is_none() {
+            // away from the seam
+            let out = seam.map_or(across(*major), |s| s.map(|c| -c));
+            if long(out) < 1e-9 {
+                return Err("face no whole cylinder");
+            }
+            frame = Some((base, along, out.map(|c| c / long(out))));
+        }
+        if (r - radius).abs() > 1e-3 {
+            match other {
+                Some(o) if (o - r).abs() > 1e-6 => return Err("face of several other diameters"),
+                _ => other = Some(*r),
+            }
+        }
+    }
+    let Some((base, along, out)) = frame else {
+        return Err("face not stored");
+    };
+    if !(high - low > 1e-6) {
+        return Err("face no whole cylinder");
+    }
+    let on = |r: f64| add(add(base, along, (low + high) / 2.0), out, r);
+    // a bore's outward normal points to its axis
+    let before = other.map(|r| (on(r), if inner { r - radius } else { radius - r }));
+    Ok(ThreadFace { before, at: on(radius) })
+}
+
+/// The faces of the cosmetic thread `t`, when the thread can be written as SolidCraft's:
+/// over the whole length of whole cylinders. Else what stands in the way.
+fn thread_faces(design: &Design, shared: &Shared, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
+    if !t.full {
+        return Err("not over the whole length");
+    }
+    if t.entries != 0 {
+        return Err("a list that is not understood");
+    }
+    let radius = if t.external { t.major } else { t.minor } * MM / 2.0;
+    let mut out = Vec::new();
+    for holder in &t.faces {
+        let Some([selection]) = listed(design, *holder).as_deref().map(|s| <[u64; 1]>::try_from(s).ok()).unwrap_or(None) else {
+            return Err("face not read");
+        };
+        if design.group(selection) != FACES_PROFILE {
+            return Err("face not read");
+        }
+        let [recipe] = design.refs_of(selection, RECIPE)[..] else {
+            return Err("face not read");
+        };
+        let Some(tags) = recipe_face(design, recipe) else {
+            return Err("face not read");
+        };
+        out.push(thread_face(shared.stored.get_or_init(|| (shared.faces)()), &tags, radius, !t.external)?);
+    }
+    Ok(out)
+}
+
 fn hole_record(design: &Design, id: u64) -> Option<HoleRecord> {
     (5..=7).contains(&design.class_version(id)).then(|| hole_fields(design, id))?
 }
@@ -3163,7 +3430,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, THREAD].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -3390,6 +3657,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut from_faces, mut to_faces) = (0, 0);
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
+    // the cosmetic threads written, and those left out
+    let (mut threads, mut threads_left) = (0, 0);
+    let mut thread_left: Option<String> = None;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
         let mut own = name.clone();
@@ -3886,6 +4156,34 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if design.group(f) == THREAD {
+            let me = |what: &str| format!("the thread {} (object {f}) {what}", named(d, "Thread", place));
+            let Some(t) = thread_record(&design, f) else {
+                return Err(refusal("thread-layout", &format!("class version {}", design.class_version(f)), me("has a layout that is not read")));
+            };
+            if t.modelled {
+                return Err(refusal("thread-modelled", "", me("is modelled: it is cut into the solid, which SolidCraft does not build as the file has it")));
+            }
+            // a cosmetic thread sets its faces to its size and cuts nothing: SolidCraft's own
+            // behind a face offset where it reads; else left out, and the check finds the size
+            match thread_designation(&t.designation).ok_or("a designation SolidCraft does not take").and_then(|size| Ok((size, thread_faces(&design, shared, &t)?))) {
+                Ok(((designation, series), faces)) => {
+                    let name = named(d, "Thread", place);
+                    for ThreadFace { before, at } in faces {
+                        if let Some((face, distance)) = before {
+                            out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), face, distance });
+                        }
+                        out.features.push(Feature::Thread { name: unique(name.clone()), face: at, designation: designation.clone(), class: t.class.clone(), series });
+                    }
+                    threads += 1;
+                }
+                Err(why) => {
+                    threads_left += 1;
+                    thread_left.get_or_insert_with(|| format!("{}: {why}", named(d, "Thread", place)));
+                }
+            }
+            continue;
+        }
         if design.group(f) == HOLE {
             let me = |what: &str| format!("the hole {} (object {f}) {what}", named(d, "Hole", place));
             let Some(h) = hole_record(&design, f) else {
@@ -4259,7 +4557,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } => {}
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
         }
     }
     for (k, second, count, distance, turned) in pattern_values {
@@ -4304,6 +4602,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane mirrors about that plane as the file has it: it no longer follows the plane");
+    lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
+    lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out (the first: {})", thread_left.unwrap_or_default()));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
@@ -4420,7 +4720,9 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named) -> Vec<
     let stored = |(k, face): (usize, TaggedFace)| {
         let found = same.get(k).filter(|_| agree);
         let alone = found.filter(|f| !f.edges.is_empty() && f.edges.iter().all(|e| uses[e] == 1));
-        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| f.edges.iter().map(|e| all.edges[e].clone()).collect()) }
+        let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
+        let around = found.filter(|f| !f.edges.is_empty() && matches!(face.surface, Some(Surface::Cone { .. }))).map(edges);
+        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around }
     };
     tagged.into_iter().enumerate().map(stored).collect()
 }
@@ -4704,6 +5006,153 @@ mod tests {
 
     /// A hole's fields as class versions 5 to 7 write them up to the tip angle: the
     /// saved depth when `saved`, the tap kind, shape and placement, one point.
+    /// A thread of class version 2 on the faces of the holders 12 and 13.
+    fn thread_streams(external: bool, modelled: bool, full: bool, designation: &str) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let mut thread = vec![0, 1];
+        thread.extend(0u32.to_le_bytes());
+        thread.extend(60f64.to_le_bytes());
+        thread.push(external as u8);
+        for text in [if external { "6g" } else { "6H" }, designation, "6.0", "ISO Metric profile"] {
+            thread.extend(s16(text));
+        }
+        thread.push(full as u8);
+        thread.extend(2u32.to_le_bytes());
+        [0.6147f64, 0.5035].iter().for_each(|v| thread.extend(v.to_le_bytes()));
+        thread.push(modelled as u8);
+        [0.1f64, 0.5425].iter().for_each(|v| thread.extend(v.to_le_bytes()));
+        // no hole, the two items
+        thread.push(0);
+        thread.extend(plain(20, version));
+        thread.extend(plain(21, version));
+        thread.push(1);
+        thread.extend([0; 40]);
+        thread.extend(2u32.to_le_bytes());
+        thread.extend(plain(12, version));
+        thread.extend(plain(13, version));
+        thread.extend(s16("00000000-0000-0000-0000-000000000000"));
+        streams(
+            version,
+            &[
+                ("584D9526-0000-0000-0000-000000000000", 10, "", thread),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 20, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 21, "", vec![0, 0]),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_thread_gives_its_size_its_kind_and_its_faces() {
+        let (meta, bulk) = thread_streams(false, false, true, "M6x1");
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let t = thread_record(&design, 10).unwrap();
+        assert_eq!((t.external, t.entries, t.class.as_str(), t.designation.as_str()), (false, 0, "6H", "M6x1"));
+        assert_eq!((t.full, t.modelled, t.hole, &t.faces), (true, false, None, &vec![12, 13]));
+        assert_eq!((t.major, t.minor, t.pitch), (0.6147, 0.5035, 0.1));
+
+        let (meta, bulk) = thread_streams(true, true, false, "M6x1");
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let t = thread_record(&design, 10).unwrap();
+        assert_eq!((t.external, t.full, t.modelled, t.class.as_str()), (true, false, true, "6g"));
+    }
+
+    #[test]
+    fn a_thread_designation_is_written_only_in_a_form_solidcraft_takes() {
+        let read = |text: &str| thread_designation(text).unwrap();
+        assert_eq!(read("M6x1"), ("M6x1".to_string(), "iso_metric_coarse"));
+        assert_eq!(read("M2.5x0.45"), ("M2.5x0.45".to_string(), "iso_metric_coarse"));
+        assert_eq!(read("M10x1"), ("M10x1".to_string(), "iso_metric_fine"));
+        assert_eq!(read("M76x6"), ("M76x6".to_string(), "iso_metric_fine"));
+        assert_eq!(read("3/8-16 UNC"), ("3/8-16 UNC".to_string(), "unc"));
+        // a numbered size wants its sign
+        assert_eq!(read("10-32 UNF"), ("#10-32 UNF".to_string(), "unf"));
+        for other in ["", "M6", "Mx1", "M6x", "M6.x1", "Tr 20x4", "1/2-14 NPT", "1 1/2-6 UNC", "3/8-16", "G 1/4"] {
+            assert_eq!(thread_designation(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_thread_goes_on_a_whole_cylinder_of_its_size() {
+        let tag = |t: &str| vec![(t.to_string(), vec![7])];
+        let circle = |z: f64, radius: f64| NamedEdge {
+            curve: Some(EdgeCurve::Ellipse { centre: [10.0, 20.0, z], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius, ratio: 1.0 }),
+            ends: None,
+        };
+        let seam = NamedEdge {
+            curve: Some(EdgeCurve::Line { origin: [12.5, 20.0, 0.0], direction: [0.0, 0.0, 1.0] }),
+            ends: Some(([12.5, 20.0, 2.0], [12.5, 20.0, 8.0])),
+        };
+        let arc = NamedEdge { ends: Some(([12.5, 20.0, 8.0], [7.5, 20.0, 8.0])), ..circle(8.0, 2.5) };
+        let band = |t: &str, x: f64, radius: f64, around: Option<Vec<NamedEdge>>| StoredFace {
+            face: TaggedFace {
+                tags: tag(t),
+                surface: Some(Surface::Cone { centre: [x, 20.0, 0.0], axis: [0.0, 0.0, 1.0], major: [0.0, 1.0, 0.0], radius, ratio: 1.0, sine: 0.0, cosine: -1.0 }),
+            },
+            forward: true,
+            alone: None,
+            around,
+        };
+        let cylinder = |t: &str, around: Option<Vec<NamedEdge>>| band(t, 10.0, 2.5, around);
+        let moved = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [11.0, 20.0, 2.0], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.5, ratio: 1.0 }), ends: None };
+        let plane = StoredFace {
+            face: TaggedFace { tags: tag("p"), surface: Some(Surface::Plane { origin: [0.0; 3], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
+            forward: true,
+            alone: None,
+            around: None,
+        };
+        let faces = vec![
+            cylinder("a", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
+            // the same face in a second blob
+            cylinder("a", Some(vec![circle(8.0, 2.5), circle(2.0, 2.5)])),
+            cylinder("b", Some(vec![circle(2.0, 2.5), seam, circle(8.0, 2.5)])),
+            cylinder("c", Some(vec![circle(2.0, 2.5), arc])),
+            cylinder("d", None),
+            cylinder("e", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
+            cylinder("e", Some(vec![circle(2.0, 2.5), circle(6.0, 2.5)])),
+            cylinder("f", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
+            band("f", 11.0, 2.5, Some(vec![moved.clone(), moved])),
+            cylinder("g", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
+            band("g", 10.0, 3.0, Some(vec![circle(2.0, 3.0), circle(8.0, 3.0)])),
+            plane,
+        ];
+        // half way along, on the cylinder
+        assert_eq!(thread_face(&faces, &tag("a"), 2.5, true), Ok(ThreadFace { before: None, at: [10.0, 22.5, 5.0] }));
+        // away from the seam
+        assert_eq!(thread_face(&faces, &tag("b"), 2.5, true), Ok(ThreadFace { before: None, at: [7.5, 20.0, 5.0] }));
+        // a face the file keeps with another radius was set to the thread's: a bore gets
+        // narrower along its outward normal, a shaft thinner against it
+        assert_eq!(thread_face(&faces, &tag("a"), 2.0, true), Ok(ThreadFace { before: Some(([10.0, 22.5, 5.0], 0.5)), at: [10.0, 22.0, 5.0] }));
+        assert_eq!(thread_face(&faces, &tag("a"), 2.0, false), Ok(ThreadFace { before: Some(([10.0, 22.5, 5.0], -0.5)), at: [10.0, 22.0, 5.0] }));
+        // copies of two lengths: half way along what they share
+        assert_eq!(thread_face(&faces, &tag("e"), 2.5, true), Ok(ThreadFace { before: None, at: [10.0, 22.5, 4.0] }));
+        assert_eq!(thread_face(&faces, &tag("f"), 2.5, true), Err("face stored in several places"));
+        assert_eq!(thread_face(&faces, &tag("g"), 2.0, true), Err("face of several other diameters"));
+        assert_eq!(thread_face(&faces, &tag("c"), 2.5, true), Err("face no whole cylinder"));
+        assert_eq!(thread_face(&faces, &tag("d"), 2.5, true), Err("face without edges"));
+        assert_eq!(thread_face(&faces, &tag("p"), 2.5, true), Err("face no cylinder"));
+        assert_eq!(thread_face(&faces, &tag("x"), 2.5, true), Err("face not stored"));
+
+        let h = History {
+            features: vec![Feature::Offset { name: "Thread1 (size)".into(), face: [10.0, 22.5, 5.0], distance: 0.5 }],
+            ..History::default()
+        };
+        assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "Thread1 (size)", "faces": [[10.0, 22.5, 5.0]], "distance": "0.5 mm", "component": 2 }));
+        let h = History {
+            features: vec![Feature::Thread { name: "Thread1".into(), face: [10.0, 22.5, 5.0], designation: "M6x1".into(), class: "6H".into(), series: "iso_metric_coarse" }],
+            ..History::default()
+        };
+        assert_eq!(h.written(7, 2)[0], json!({
+            "type": "thread", "id": 7, "name": "Thread1", "face": [10.0, 22.5, 5.0], "designation": "M6x1", "series": "iso_metric_coarse", "class": "6H",
+            "continuous_flanks": true, "cone_tip": true, "component": 2,
+        }));
+    }
+
     fn hole_streams(saved: bool, tap: u32, shape: u32, placement: u32, depth: Option<u64>) -> (Vec<u8>, Vec<u8>) {
         use crate::structure::tests::{plain, s16, s8, streams};
         let version = 8;
@@ -5611,7 +6060,7 @@ mod tests {
     #[test]
     fn the_face_of_a_tag_set_is_one_plane_or_none() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
-        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None };
+        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None };
         let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| stored(TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) });
         let faces = vec![
             plane(15.0, vec![tag("2", 305)]),
@@ -5690,8 +6139,9 @@ mod tests {
             face: TaggedFace { tags: vec![tag(t, 301)], surface: Some(Surface::Plane { origin: [0.0, 0.0, 5.0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
             forward,
             alone: alone.then(|| frame.clone()),
+            around: None,
         };
-        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()) };
+        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None };
         let faces = vec![plane("4", false, true), plane("4", true, false), plane("5", true, false), plane("6", true, true), plane("6", true, true), cone];
         // the copy alone, not the face of the later body: its outward normal
         let (point, normal) = kept_face(&faces, &[tag("4", 301)]).unwrap();
