@@ -538,8 +538,10 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
             }
             Step::Fillet(f) => {
                 // `turn` mitre: a new `solid.fillet` on 0.49.1 is `auto` without it, a design
-                // document's fillet without it is mitre (MAPPING.md "Fillet")
-                let mut params = json!({ "edges": f.edges, "radius": f.radius, "name": f.name, "turn": "mitre" });
+                // document's fillet without it is mitre. `overflow` keep_edges, as Inventor
+                // ends a round wider than a face: a new `solid.fillet` on 0.62.0 has it
+                // without the word, a design document's fillet rolls past (MAPPING.md "Fillet")
+                let mut params = json!({ "edges": f.edges, "radius": f.radius, "name": f.name, "turn": "mitre", "overflow": "keep_edges" });
                 if !f.tangent_chain {
                     params["tangent_chain"] = json!(false);
                 }
@@ -1015,7 +1017,7 @@ mod tests {
         );
         assert_eq!(
             script[16]["params"],
-            json!({ "edges": [[0.0, 0.0, 2.5]], "radius": "thick", "name": "Fillet1", "turn": "mitre" })
+            json!({ "edges": [[0.0, 0.0, 2.5]], "radius": "thick", "name": "Fillet1", "turn": "mitre", "overflow": "keep_edges" })
         );
     }
 
@@ -1107,7 +1109,7 @@ mod tests {
         assert_eq!(
             last["params"],
             json!({ "edges": [[1.0, 2.0, 3.0]], "radius": "d5", "name": "Fillet2", "turn": "mitre",
-                "tangent_chain": false })
+                "overflow": "keep_edges", "tangent_chain": false })
         );
     }
 
