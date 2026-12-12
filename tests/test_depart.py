@@ -76,23 +76,21 @@ class Fixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             return depart.look(0, os.path.join(ROOT, 'tests', 'fixtures', name), out, mode)
 
-    def test_bar_departs_at_the_fillet_solidcraft_refuses(self):
-        """SolidCraft 0.46.2 builds Fillet1 (four edges, 20 mm) exactly and refuses part of
-        Fillet2 (twelve edges, 15 mm)."""
+    def test_bar_departs_at_the_mirror(self):
+        """SolidCraft 0.62.0 builds Fillet1 (four edges, 20 mm) and Fillet2 (twelve edges,
+        15 mm) exactly; the body the mirror after them gives is not the file's."""
         r = self.look('bar.ipt')
         self.assertEqual(r['verdict'], 'differs')
-        self.assertEqual((r['departs']['at'], r['departs']['kind'], r['departs']['equal_after']), ('Fillet2', 'fillet', 'Hole2'))
+        self.assertEqual((r['departs']['at'], r['departs']['kind'], r['departs']['equal_after']), ('Mirror3', 'mirror', 'Fillet2'))
         at, equal, _ = depart.departing(r)
-        self.assertEqual(at['status'], 'partly left out')
-        self.assertEqual(at['inputs']['edges'], 12)
+        self.assertEqual(at['status'], 'built')
+        self.assertEqual(equal['inputs']['edges'], 12)
         self.assertEqual(equal['compared'], 'exact')
-        self.assertAlmostEqual(equal['stored']['volume'], 1478932.5694, places=3)
-        self.assertAlmostEqual(at['stored']['volume'], 1257685.8069, places=3)
+        self.assertAlmostEqual(equal['stored']['volume'], 1257685.8069, places=3)
+        self.assertAlmostEqual(at['stored']['volume'], 2515371.6138, places=3)
         self.assertNotAlmostEqual(at['built']['volume'], at['stored']['volume'], places=0)
-        self.assertEqual(depart.kind_of(r), 'fillet (partly left out)')
-        # features after the first that departs are not compared unless asked
-        self.assertNotIn('compared', r['features'][-1])
-        # a lost feature explains the difference: the report names no departing feature
+        self.assertEqual(depart.kind_of(r), 'mirror')
+        # lost edges explain the difference: the report names no departing feature
         self.assertFalse([l for l in r['loss'] if l['code'] == 'feature-departs'])
 
     def test_an_exact_part_departs_nowhere(self):

@@ -42,9 +42,8 @@
     "reference": "differs",
     "shape": "differs",
     "features_built": 6,
-    "max_losses": 16
-   },
-   "document_differs": "SolidCraft 0.46.2 builds Fillet1 (four edges, 20 mm) in both, refuses part of Fillet2 (twelve edges, 15 mm) in the script, which leaves it out and runs again, but builds it in the document; Mirror3 then builds there too, in one body (the mirrored first step is written as a join), 0.30 % short of the stored solid (0.45.0 refused Fillet1 in the script already). The check measures the script, the plugin gives the document: owner to decide (2026-11-20)"
+    "max_losses": 10
+   }
   },
   {
    "file": "corpus/inventor/files/autodesk-brewmain-2024/BrewMain-Drawing-ModelState/Pump Plate.ipt",
