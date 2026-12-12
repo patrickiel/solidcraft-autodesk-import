@@ -73,7 +73,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/77", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/88", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -694,6 +694,46 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the line ends "no installed, enabled importer plugin reads this file".
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
+
+## SolidCraft 0.61.0 against 0.54.1
+
+- Design document `solidcraft/88` (0.55 to 0.61 moved it from 77). The plugin interface, the
+  capabilities and what `plugin check` says of the zip are unchanged; a document without the
+  derived fields still opens, and the dry run of `plugin.install` gives `approval` and
+  `archive` as before. Whether an importer still runs without the host's limits was not
+  measured again.
+- **`solidcraft-cli` runs from an unpacked package**: it starts the `solidcraft` binary beside
+  it and needs nothing else, so a new version is tried with its `usr/bin` first in `PATH`
+  (the tools find the CLI through `PATH` only) before it is installed.
+- **SolidCraft keeps its converted STEP imports itself**, by the file's SHA-256, in
+  `${XDG_DATA_HOME:-~/.local/share}/solidcraft/imports/*.step-import` (0.54.1: `*.sc` there).
+  That folder is the user's, shared with the app and between versions, and `--no-cache`
+  does not reach it: a timing of a STEP read is only fresh with `XDG_DATA_HOME` set to a
+  folder of the test's own. `out/cache/` is keyed by the CLI's version, size and time, so
+  every answer is asked again after an update.
+- **Stored solids read differently** (both 10 percent samples, each row against 0.54.1):
+  - The refusal "STEP import: no bodies (... knot multiplicity)" is gone from the samples
+    (`Shock Bushing.ipt` of the Suspension set, `Afterburner_Assembly.f3d`), and several
+    solids read as open bodies are closed now (`TechCNC_AP4060_25052026.f3d`,
+    `133-192-00_Sidecut.ipt`, `00_coupler_5_3_nema_screw.ipt`, `Reservoir`, `cd_roborio (6)`,
+    `276-4820-001 Rev8`).
+  - New refusal: "topology::face::p1: stage_failed: the imported face's seam edit left a
+    trim crossing the base period, though the seam classification split its boundary". The
+    face is left out and the solid comes as surfaces, or as no body: `REV-11-2158.ipt`
+    (6 faces; 0.54.1 read it closed, 359.5537 mm³), `Tuned Pipe.ipt` (Engine MKII; 0.54.1:
+    9616.7878 mm³).
+  - New refusal: "SMLib pcurves: invalid B-rep record: flat arrays" on one face of `Chip
+    block.ipt` (2018 samples, Personal Computer); the 2016 file of that name reads on both.
+  - **A face between two edges within 0.017 mm of each other is left out and the two edges
+    made one** (import warning "... faces between two edges that lie within 0.017 mm of each
+    other left out"; 0.54.1 kept the face and warned "needs repair before it can be
+    modelled"). The body stays closed with the same volume, but has fewer faces than were
+    written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
+    (DBF-VTOL), 27 faces written, 25 read, area 0.12 mm² of 114363 more.
+- On the samples nothing else fell: Fusion 100 designs, 3 more SOLIDS, 1 file more DESIGN
+  EXACT and PLUGIN EXACT, 1 design from INCOMPLETE to NO REFERENCE (`a3.f3d`); Inventor 1746
+  parts, 5 more EXACT (rebuilds that differed), 2 from DIFFERS to NO REFERENCE; 836
+  assemblies, 7 more ASSEMBLY EXACT, 2 from EXACT to INCOMPLETE (`REV-11-2158`).
 
 ## SolidCraft 0.54.1 against 0.52.0
 

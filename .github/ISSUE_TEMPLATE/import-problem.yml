@@ -18,7 +18,7 @@ body:
     id: versions
     attributes:
       label: SolidCraft and plugin version
-      placeholder: "SolidCraft 0.54.1, Autodesk Import 0.3.0"
+      placeholder: "SolidCraft 0.61.0, Autodesk Import 0.3.0"
     validations:
       required: true
   - type: textarea
