@@ -839,10 +839,10 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
     let mut whole: Option<(bool, &'static str, &str, String)> = None;
     // a feature SolidCraft builds alone and not in the design costs its own component the
     // history, not the others: the design is asked again without it
-    let mut again: Option<(usize, &'static str, String)> = None;
+    let mut again: Option<(usize, &'static str, &'static str, String)> = None;
     loop {
-        if let Some((k, code, why)) = again.take() {
-            all[k].refuse(true, code, "", why, false);
+        if let Some((k, code, what, why)) = again.take() {
+            all[k].refuse(true, code, what, why, false);
         }
         let asked = all.iter().any(|d| d.history.is_some()) && all.iter().all(|d| d.history.is_none() || d.built.is_some());
         let (true, Some(host)) = (asked, host.as_mut()) else { break };
@@ -868,13 +868,27 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
                             })
                         });
                         match owner {
-                            Some(k) if !keep && kept().count() > 1 => again = Some((k, code, why)),
+                            Some(k) if !keep && kept().count() > 1 => again = Some((k, code, "", why)),
                             _ => whole = Some((true, code, "", why)),
                         }
-                    } else if !placed(&built, &[], true, &bodies) {
-                        whole = Some((true, "history-differs", "placed bodies", "the histories, placed in the design, do not give the bodies where the file has them".into()));
-                    } else if !placed(&built, &stored, more, &bodies) {
-                        whole = Some((true, "history-differs", "bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones".into()));
+                    } else {
+                        let differs = if !placed(&built, &[], true, &bodies) {
+                            Some(("placed bodies", "the histories, placed in the design, do not give the bodies where the file has them"))
+                        } else if !placed(&built, &stored, more, &bodies) {
+                            Some(("bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones"))
+                        } else {
+                            None
+                        };
+                        // a thread's face is named by a point, and SolidCraft finds it among the
+                        // bodies of every component, each in its own space: the last component
+                        // with a thread gives up its history first, not all of them theirs
+                        let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Thread { .. })));
+                        let kept = all.iter().filter(|d| d.history.is_some()).count();
+                        match (differs, all.iter().rposition(picks)) {
+                            (Some((what, why)), Some(k)) if !keep && kept > 1 => again = Some((k, "history-differs", what, why.into())),
+                            (Some((what, why)), _) => whole = Some((true, "history-differs", what, why.into())),
+                            (None, _) => {}
+                        }
                     }
                 }
             },

@@ -566,6 +566,9 @@ component stays its solids):
   is one point, two straight edges in the hole's plane that do not run alike and a
   distance from each, and one of the four places they give is nearest to the stored
   point (`distances from edges`).
+- Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
+  (`thread-layout` with the class version) and cosmetic (`thread-modelled`: SolidCraft's
+  modelled thread cuts its own groove, which is not the file's).
 
 **What is written**
 
@@ -749,6 +752,26 @@ component stays its solids):
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
   fit, size and fastener are texts nothing follows and are not written. Which bodies it
   drills is not read: every body under it, and the check decides.
+- **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's
+  cosmetic thread (`thread`: `face` a point on the cylinder, `designation`, `series`,
+  `class`; no extent: the whole face), under the thread's name (made unique). Fusion sets
+  the face to the thread's size and SolidCraft's cosmetic thread leaves it: where the file
+  keeps the face with another radius too, an `offset_face` named `NAME (size)` stands in
+  front of the thread, on the face as it was, by the difference of the radii (a bore's
+  outward normal points to its axis). The point is on the axis' side away from a seam,
+  half way along what the copies of the face share. The designation as the file has it,
+  a numbered Unified size with `#` in front (`#10-32 UNF`); the series `unc`, `unf`,
+  `unef` by its text, `iso_metric_coarse` for a metric size with its coarse pitch (ISO
+  261) and `iso_metric_fine` for any other pitch. Written only when the thread runs over
+  the whole length, its list of 16-byte entries is empty, its designation is `M<d>x<p>`
+  or `<size>-<turns> UNC|UNF|UNEF`, and every face is read as a cylinder whose copies
+  (the stored faces with its recipe's tags) are whole bands on one axis, circles at both
+  ends and at most a seam, of the thread's radius (half the minor diameter in a bore,
+  half the major on a shaft, within 0.001 mm) or of one other radius. Otherwise the
+  thread is left out (loss `threads-left-out`, with the first and why) and refuses
+  nothing: the check decides, and where the thread had set its face to its size the
+  history differs. Each thread written is the loss `thread-fixed`: the hand is not read
+  (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed. The histories are written in front of the import features of the other
@@ -788,9 +811,13 @@ was not measured alone). A feature that does not build there although it built a
 costs its own component the history (`history-rebuild`), and the design is opened again
 without it (the import feature of a base feature's body: SolidCraft's `evaluate` said
 "needs repair" of one in the design and nothing of it alone, `4089 ADT7410 Sensor.f3d`
-component `CHIPLED_0603_NOOUTLINE`). When the bodies are not as said, every component
-keeps its solids (`history-differs` with what `placed bodies` or `bodies of other
-components`); without an answer `history-not-checked`.
+component `CHIPLED_0603_NOOUTLINE`). When the bodies are not as said, the last component
+whose history holds a thread (its face and the face of its `offset_face` are points, which
+SolidCraft finds among the bodies of every component: `New assembly.f3z`, where the
+point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its solids
+(`history-differs` with what `placed bodies` or `bodies of other components`) and the
+design is opened again without it; with no such component left, every component keeps
+its solids; without an answer `history-not-checked`.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
