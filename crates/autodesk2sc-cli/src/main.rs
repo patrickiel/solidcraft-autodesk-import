@@ -2510,7 +2510,7 @@ fn fusion(args: &Args) -> Result<u8, String> {
                                 ),
                                 Ok(None) => (None, Vec::new()),
                                 Ok(Some(m)) => {
-                                    let why = oracle::unusable(&m, solids, faces);
+                                    let why = fusion_core::selfcheck::unusable(&m, solids, faces);
                                     (Some(m), why)
                                 }
                             }
