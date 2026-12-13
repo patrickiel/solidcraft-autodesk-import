@@ -513,9 +513,10 @@ component stays its solids):
   found`), or when a body is in no `.smb` list or its record is not read (`body not
   read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
   its body is a profile as every face is.
-- Every feature of the feature list is a sketch, an extrude, a fillet, a chamfer, a
-  hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature, and one is an extrude (`feature-kind` with the kinds named, `no-extrude`, `no-features`,
-  `feature-list`).
+- Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
+  chamfer, a hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature,
+  and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
+  `no-features`, `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
   `sketch-curve` with what stops it: `line` for a line of a subclass not read (`16DEFC4D`,
@@ -540,6 +541,18 @@ component stays its solids):
   names are not the ones its start and extent ask for), taper 0 (`extrude-taper`) and its
   direction along the sketch's normal (`extrude-direction`). These are asked in this
   order, before the profile.
+- Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
+  its class version), the operation new body, join or cut (`revolve-operation`), one
+  angle (`revolve-extent` with `two angles` when the second side's angle is set, `to an
+  object` when one of the references every revolve seen leaves null is set, `angle not
+  read`, `no angle` for 0 or more than a full turn) and the settings that built histories
+  prove (`revolve-kind` with `a setting not known`: the five bytes `00 01 01 00 00`, the
+  four `00 01 00 00` of class version 1, and `01 01 01 00 00` with a full turn). Its
+  axis is the one straight line its holder names, a line of a sketch, an origin or
+  construction axis or a straight edge, and lies in the plane of the profile's sketch
+  (`revolve-axis` with `no axis`, `axis not read`, `the axis of a face`, `no straight
+  line`, `axis without length`, `not in the sketch's plane`). Its profile is asked as an
+  extrude's; a face as its profile is `profile-faces` with `a revolve's`.
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
@@ -623,6 +636,16 @@ component stays its solids):
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
   history yet; the check decides each one as for every history.
+- **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
+  (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
+  unit direction, in the component's coordinates, whatever the axis was picked as), the
+  angle as the AlongAngle parameter's name (the angle in degrees when the parameter is
+  not written) with the sign it has in the file, `convention` `sketch_normal`, the
+  operation `new_body`, `join` or `cut`. A positive angle turns the profile to the side
+  the sketch's normal points to in the file as in SolidCraft, whichever way the axis
+  points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
+  sketch line, the axis or the edge it was picked as: loss `revolve-axis-fixed`
+  (degraded), counted by revolves. Body names as for an extrude.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
@@ -886,7 +909,8 @@ counts are upper bounds: SolidCraft's check may still refuse a component the rea
 extrude of two sides, to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
 against the sketch's normal, a taper,
-the operation `a` = 3, a profile of several faces, of faces with sketch curves or of a
+the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
+operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
 face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, on a spline or an ellipse edge or with a selection that names no

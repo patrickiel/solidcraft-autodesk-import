@@ -31,6 +31,7 @@ const SPLINE: &str = "D82E012F";
 const ELLIPSE: &str = "FF23079A";
 const SPLINE_CURVE: &str = "F81C561A";
 const EXTRUDE: &str = "DD405BC2";
+const REVOLVE: &str = "E3849A15";
 const PROFILE: &str = "2CA5A1CD";
 const SELECTION: &str = "4BD53E5A";
 const PIECES: &str = "0D57BD2F";
@@ -245,6 +246,24 @@ pub enum Feature {
         /// ([`face_sketch`]) instead of regions; `points` is then empty.
         face: bool,
     },
+    /// A profile turned about a line of its sketch's plane.
+    Revolve {
+        name: String,
+        /// The sketch feature, by its place among the features.
+        sketch: usize,
+        /// One point inside each region of the profile, sketch coordinates in mm.
+        points: Vec<V2>,
+        /// The axis: a point of it in mm and its direction, a unit vector, in the
+        /// component's coordinates.
+        origin: [f64; 3],
+        direction: [f64; 3],
+        /// The angle as an expression (a parameter's name or an angle): a positive one
+        /// turns to the side the sketch's normal points to.
+        angle: String,
+        operation: &'static str,
+        /// The names of the bodies it makes, when a later feature names one of them.
+        bodies: Vec<String>,
+    },
     /// A Combine: the tools joined to the target or cut from it.
     Combine {
         name: String,
@@ -421,7 +440,7 @@ impl History {
                 self.features.remove(at);
                 // the features behind it name their sketches by place
                 for f in &mut self.features {
-                    if let Feature::Extrude { sketch, .. } = f {
+                    if let Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } = f {
                         if *sketch > at {
                             *sketch -= 1;
                         }
@@ -514,6 +533,7 @@ impl History {
                         *offset = swapped(offset);
                     }
                 }
+                Feature::Revolve { angle, .. } => *angle = swapped(angle),
                 Feature::Fillet { radius, .. } => *radius = swapped(radius),
                 Feature::Chamfer { distance, .. } => *distance = swapped(distance),
                 Feature::Hole { diameter, depth, sizes, .. } => {
@@ -583,6 +603,20 @@ impl History {
                         "extent": extent, "operation": operation, "component": component,
                     });
                     // SolidCraft names its bodies itself unless a Combine has to find them
+                    if !bodies.is_empty() {
+                        feature["body_names"] = json!(bodies);
+                    }
+                    feature
+                }
+                // the axis as a line in the component's coordinates, the angle counted the
+                // way SolidCraft's sketch turns
+                Feature::Revolve { name, sketch, points, origin, direction, angle, operation, bodies } => {
+                    let mut feature = json!({
+                        "type": "revolve", "id": id, "name": name, "sketch": first + *sketch as u64,
+                        "profiles": { "type": "points", "points": points },
+                        "axis": { "type": "line", "origin": origin, "dir": direction },
+                        "angle": angle, "convention": "sketch_normal", "operation": operation, "component": component,
+                    });
                     if !bodies.is_empty() {
                         feature["body_names"] = json!(bodies);
                     }
@@ -1359,6 +1393,146 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
         Ok(_) => Err(refusal("profile-regions", "", "a region of the profile is too thin to be told from its neighbours".into())),
         Err(why) => Err(refusal("profile-regions", "", format!("the profile's regions are not found: {why}"))),
     }
+}
+
+/// Why the sketch `object` a profile names is not among those read: (what, the sentence's end).
+fn sketch_missing(design: &Design, shared: &Shared, component: u64, object: u64) -> (&'static str, &'static str) {
+    match shared.homes.get(&object) {
+        _ if design.group(object).is_empty() => ("sketch not in the file", "the file does not hold"),
+        _ if design.group(object) != SKETCH => ("no sketch object", "is no sketch"),
+        None if design.refs_of(object, SKETCH_FEATURE).is_empty() => ("sketch without a feature", "has no sketch feature (a sketch drawn inside a base feature)"),
+        None => ("sketch whose feature is not in the timeline", "has a feature the timeline does not hold"),
+        Some((c, _)) if *c == component => ("sketch behind it in the timeline", "stands behind it in the timeline"),
+        // one that stands before it is in the component's list ([`lent`])
+        Some(_) => ("sketch of another component, not before it in the feature list", "is another component's and does not stand before it in the feature list"),
+    }
+}
+
+/// A revolve's header (FORMAT.md "Revolve"): what stands in front of its bodies.
+struct RevolveHeader {
+    /// 4 a new body, 1 join, 2 cut, 3 not proved.
+    operation: u32,
+    /// The bytes behind the operation: five, four in class version 1.
+    settings: Vec<u8>,
+    /// The items of the second side's angle and of the first side's.
+    against: Option<u64>,
+    along: Option<u64>,
+    /// The holder of the axis.
+    axis: Option<u64>,
+    /// One of the two references that are null in every revolve seen is set.
+    other: bool,
+    /// The holders of the profile.
+    profiles: Vec<u64>,
+}
+
+fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    let (operation, two) = (c.u32()?, c.u32()?);
+    if two != 2 {
+        return None;
+    }
+    let settings = c
+        .take(match design.class_version(id) {
+            1 => 4,
+            2 => 5,
+            _ => return None,
+        })?
+        .to_vec();
+    let against = design.reference(&mut c)?.id();
+    let along = design.reference(&mut c)?.id();
+    let axis = design.reference(&mut c)?.id();
+    let first = design.reference(&mut c)?.id();
+    design.reference(&mut c)?;
+    let second = design.reference(&mut c)?.id();
+    let n = c.count(11)?;
+    let profiles: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
+    let holders = axis.iter().chain(&profiles).all(|h| design.group(*h) == PROFILE);
+    let items = against.iter().chain(&along).all(|i| design.group(*i) == ITEM);
+    (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles })
+}
+
+/// The copy of the line the selection `id` of class `5A1BF548` names (FORMAT.md "Revolve",
+/// "The axis"): a line of a sketch or an axis.
+fn line_selection_copy(design: &Design, id: u64) -> Option<u64> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    design.reference(&mut c)?.id()?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    c.s16()?;
+    c.s16()?;
+    let (two, flag, copies) = (c.u32()?, c.u32()?, c.u32()?);
+    if two != 2 || flag > 1 || copies != 1 {
+        return None;
+    }
+    design.reference(&mut c)?.id()
+}
+
+/// The line the holder `holder` names alone as a revolve's axis: its start and its vector,
+/// cm, in the component's coordinates. The refusal is (what, the sentence's end).
+fn axis_line(design: &Design, holder: u64) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let unread = ("axis not read", "has an axis that is not read");
+    let list = held(design, holder).ok_or(unread)?;
+    let [selection] = list[..] else { return Err(unread) };
+    let copy = match design.group(selection) {
+        PLANE_SELECTION => line_selection_copy(design, selection),
+        FACES_PROFILE => selection_copy(design, selection, true),
+        _ => None,
+    }
+    .ok_or(unread)?;
+    match design.group(copy) {
+        STRAIGHT_EDGE => {}
+        "C46D3EEB" => return Err(("the axis of a face", "turns about the axis of a face")),
+        _ => return Err(("no straight line", "has an axis that is no straight line")),
+    }
+    let e = design.bytes(copy);
+    let read = || {
+        let (_, p) = structure::header(e, copy)?;
+        let mut c = Cursor { d: e, p };
+        if c.take(2)? != [0, 0] {
+            return None;
+        }
+        let v: [f64; 6] = f64s(&mut c)?;
+        if e.get(c.p) == Some(&0) {
+            // an edge or an axis: what it is a copy of, when the file says it
+            if c.take(4)? != [0, 0, 0, 1] {
+                return None;
+            }
+            design.reference(&mut c)?;
+        } else {
+            // a line of a sketch: its two ends, the sketch's placement unless the byte
+            // says it has none, and its points
+            design.reference(&mut c)?;
+            if c.u8()? != 0 {
+                return None;
+            }
+            design.reference(&mut c)?;
+            match c.u8()? {
+                0 => {
+                    c.take(128)?;
+                }
+                1 => {}
+                _ => return None,
+            }
+            design.reference(&mut c)?;
+        }
+        (c.p == e.len()).then_some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
+    };
+    read().ok_or(unread)
 }
 
 /// An extrude's header (FORMAT.md "Extrude"): what stands in front of its profile.
@@ -3430,7 +3604,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, THREAD].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, REVOLVE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, THREAD].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -3653,6 +3827,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut wanted: Vec<&Parameter> = Vec::new();
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
+    // (the revolve, its angle)
+    let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
     // (the feature, SolidCraft's key of a hole's size, its parameter)
@@ -3781,7 +3957,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
-                if let Some(Feature::Extrude { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
+                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
                     *bodies = made.iter().map(|r| body(*r)).collect();
                 }
             }
@@ -3836,7 +4012,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
                         return Err(refusal("move-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
+                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
                 } else if patterned.contains(&record) {
@@ -3905,7 +4081,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
                         return Err(refusal("mirror-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } = &mut out.features[at] {
+                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
                 } else if patterned.contains(&record) {
@@ -4047,7 +4223,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                         return Err(refusal("pattern-body", what, me(&format!("names {what}, which are not told apart"))));
                     }
-                    if let Some(Feature::Extrude { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
+                    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
                 } else if !mirrored.contains(&record) {
@@ -4287,6 +4463,106 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if design.group(f) == REVOLVE {
+            let me = |what: &str| format!("the revolve {} (object {f}) {what}", named(d, "Revolve", place));
+            let Some(header) = revolve_header(&design, f) else {
+                return Err(refusal("revolve-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
+            };
+            let operation = match header.operation {
+                4 => "new_body",
+                1 => "join",
+                2 => "cut",
+                _ => return Err(refusal("revolve-operation", "", me("has the operation 3, whose meaning is not proved"))),
+            };
+            if header.against.is_some() {
+                return Err(refusal("revolve-extent", "two angles", me("has an angle to each side")));
+            }
+            if header.other {
+                return Err(refusal("revolve-extent", "to an object", me("has an extent that is not an angle")));
+            }
+            if !matches!(header.settings[..], [0, 1, 1, 0, 0] | [1, 1, 1, 0, 0] | [0, 1, 0, 0]) {
+                return Err(refusal("revolve-kind", "a setting not known", me("has a setting that is not understood")));
+            }
+            let Some(angle) = header.along.and_then(|item| by_item.get(&item).copied()).filter(|p| p.role == "AlongAngle" && p.value.is_finite()) else {
+                return Err(refusal("revolve-extent", "angle not read", me("has an angle that is not read")));
+            };
+            if angle.value.abs() < 1e-9 || angle.value.abs() > TAU + 1e-9 {
+                return Err(refusal("revolve-extent", "no angle", me("has no angle or more than a full turn")));
+            }
+            // the first setting is 1 in full turns only: what it does to an angle is not known
+            if header.settings[0] == 1 && (angle.value.abs() - TAU).abs() > 1e-9 {
+                return Err(refusal("revolve-kind", "a setting not known", me("has a setting that is not understood")));
+            }
+            let Some(axis) = header.axis else {
+                return Err(refusal("revolve-axis", "no axis", me("has no axis")));
+            };
+            let (start, vector) = axis_line(design, axis).map_err(|(what, why)| refusal("revolve-axis", what, me(why)))?;
+            let length = dot(vector, vector).sqrt();
+            if length * MM < 1e-7 {
+                return Err(refusal("revolve-axis", "axis without length", me("has an axis without length")));
+            }
+            let direction = vector.map(|c| c / length);
+            // its profile: holder -> selection -> pieces, of one sketch earlier in the list
+            let mut found: Vec<(u64, u64)> = Vec::new();
+            for s in header.profiles.iter().flat_map(|p| design.refs_of(*p, SELECTION)) {
+                let Some(sketch) = selection_sketch(design.bytes(s)) else {
+                    return Err(refusal("profile-sketch", "sketch not named", me("has a profile whose sketch is not named")));
+                };
+                found.extend(design.refs_of(s, PIECES).into_iter().map(|q| (sketch, q)));
+            }
+            let Some(&(object, _)) = found.first() else {
+                let held = |group: &str| header.profiles.iter().any(|h| !design.refs_of(*h, group).is_empty());
+                return Err(if held(FACES_PROFILE) {
+                    refusal("profile-faces", "a revolve's", me("has a face as its profile"))
+                } else if held(PLANE_SELECTION) {
+                    refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
+                } else {
+                    refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
+                });
+            };
+            if found.iter().any(|x| x.0 != object) {
+                return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
+            }
+            let Some(sketch) = sketches.get(&object) else {
+                let (what, why) = sketch_missing(design, shared, component, object);
+                return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
+            };
+            // SolidCraft takes an axis in the sketch's plane
+            let from = [0, 1, 2].map(|k| start[k] * MM - sketch.origin[k]);
+            if dot(direction, sketch.normal).abs() > 1e-7 || dot(from, sketch.normal).abs() > 1e-6 {
+                return Err(refusal("revolve-axis", "not in the sketch's plane", me("has an axis that does not lie in its sketch's plane")));
+            }
+            let mut points: Vec<V2> = Vec::new();
+            for (_, q) in &found {
+                let named = |mut r: Refusal| {
+                    r.message = me(&format!("has a profile that is not read: {}", r.message));
+                    r
+                };
+                for p in profile(&design, *q, sketch).map_err(named)? {
+                    if !points.iter().any(|o| near(*o, p, 1e-6)) {
+                        points.push(p);
+                    }
+                }
+            }
+            if !wanted.iter().any(|w| std::ptr::eq(*w, angle)) {
+                wanted.push(angle);
+            }
+            angles.push((out.features.len(), angle));
+            if operation == "new_body" {
+                makers.insert(f, out.features.len());
+            }
+            out.features.push(Feature::Revolve {
+                name: unique(named(d, "Revolve", place)),
+                sketch: sketch.place,
+                points,
+                origin: start.map(|c| num(c * MM)),
+                direction: direction.map(num),
+                angle: String::new(),
+                operation,
+                bodies: Vec::new(),
+            });
+            continue;
+        }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
         let Some(header) = extrude_header(&design, f) else {
             return Err(refusal("extrude-header", "", me("has a header that is not read")));
@@ -4441,15 +4717,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
         }
         let Some(sketch) = sketches.get(&object) else {
-            let (what, why) = match shared.homes.get(&object) {
-                _ if design.group(object).is_empty() => ("sketch not in the file", "the file does not hold"),
-                _ if design.group(object) != SKETCH => ("no sketch object", "is no sketch"),
-                None if design.refs_of(object, SKETCH_FEATURE).is_empty() => ("sketch without a feature", "has no sketch feature (a sketch drawn inside a base feature)"),
-                None => ("sketch whose feature is not in the timeline", "has a feature the timeline does not hold"),
-                Some((c, _)) if *c == component => ("sketch behind it in the timeline", "stands behind it in the timeline"),
-                // one that stands before it is in the component's list ([`lent`])
-                Some(_) => ("sketch of another component, not before it in the feature list", "is another component's and does not stand before it in the feature list"),
-            };
+            let (what, why) = sketch_missing(design, shared, component, object);
             return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
         };
         let along: f64 = (0..3).map(|k| direction[k] * sketch.normal[k]).sum();
@@ -4524,7 +4792,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Base { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -4557,7 +4825,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+        }
+    }
+    for (k, p) in angles {
+        // the file's angle is positive to the side the sketch's normal points to, as SolidCraft's
+        if let Feature::Revolve { angle, .. } = &mut out.features[k] {
+            *angle = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
         }
     }
     for (k, second, count, distance, turned) in pattern_values {
@@ -4590,6 +4864,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let sketches = out.sketches();
     let own = all.iter().filter(|p| p.item.is_some_and(|i| shared.item_components.get(&i) == Some(&component))).count();
     let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
+    let revolves = out.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
     let mut lose = |code: &'static str, count: usize, message: &str| {
         if count > 0 {
             out.losses.push(Loss { code, count, message: message.to_string() });
@@ -4598,6 +4873,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
+    lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
@@ -5359,6 +5635,137 @@ mod tests {
         assert_eq!(extent(Some(false), true, None), json!({ "distance": "0", "through_all": true, "convention": "total_distance", "direction": "symmetric" }));
         // a start offset, along the sketch's normal
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
+    }
+
+    /// A revolve 10 of class version 2 (item of the angle 40, of the second angle 41 when
+    /// `against`; axis holder 12; profile holder 13). The holders 12, 14, 15 and 16 name
+    /// the selections 22, 24, 25 and 26, whose copies are 50 (a sketch's line with the
+    /// sketch's placement), 51 (one without), 52 (an axis) and 53 (a face).
+    fn revolve_streams(operation: u32, settings: [u8; 5], against: bool, to: bool) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let null = || vec![0u8];
+        let mut revolve = vec![0, 0];
+        revolve.extend(operation.to_le_bytes());
+        revolve.extend(2u32.to_le_bytes());
+        revolve.extend(settings);
+        revolve.extend(if against { plain(41, version) } else { null() });
+        revolve.extend(plain(40, version));
+        revolve.extend(plain(12, version));
+        revolve.extend(if to { plain(16, version) } else { null() });
+        revolve.extend(plain(60, version));
+        revolve.extend(null());
+        revolve.extend(1u32.to_le_bytes());
+        revolve.extend(plain(13, version));
+        revolve.extend([0; 12]);
+        let holder = |selection: u64| [vec![0, 0], 1u32.to_le_bytes().to_vec(), plain(selection, version)].concat();
+        let selection = |copy: u64| {
+            let mut out = vec![0, 0];
+            out.extend(plain(30, version));
+            out.extend(1u32.to_le_bytes());
+            out.extend(s16("$"));
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            for v in [2u32, 0, 1] {
+                out.extend(v.to_le_bytes());
+            }
+            out.extend(plain(copy, version));
+            out
+        };
+        let line = |v: [f64; 6]| {
+            let mut out = vec![0, 0];
+            v.iter().for_each(|x| out.extend(x.to_le_bytes()));
+            out
+        };
+        let of_sketch = |v: [f64; 6], placed: bool| {
+            let mut out = line(v);
+            out.extend(plain(70, version));
+            out.push(0);
+            out.extend(plain(71, version));
+            out.push(!placed as u8);
+            if placed {
+                out.extend([0; 128]);
+            }
+            out.extend(plain(72, version));
+            out
+        };
+        let of_axis = |v: [f64; 6]| [line(v), vec![0, 0, 0, 1], plain(73, version)].concat();
+        streams(
+            version,
+            &[
+                ("E3849A15-0000-0000-0000-000000000000", 10, "", revolve),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", holder(22)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", holder(23)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", holder(24)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 15, "", holder(25)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 16, "", holder(26)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 17, "", [vec![0, 0], 2u32.to_le_bytes().to_vec(), plain(22, version), plain(24, version)].concat()),
+                ("5A1BF548-0000-0000-0000-000000000000", 22, "", selection(50)),
+                ("5A1BF548-0000-0000-0000-000000000000", 24, "", selection(51)),
+                ("5A1BF548-0000-0000-0000-000000000000", 25, "", selection(52)),
+                ("5A1BF548-0000-0000-0000-000000000000", 26, "", selection(53)),
+                ("E2CEFD18-0000-0000-0000-000000000000", 30, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 40, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 41, "", vec![0, 0]),
+                ("50AEE8B4-0000-0000-0000-000000000000", 50, "", of_sketch([0.0, 0.0, 0.0, 0.0, 0.0, 5.0], true)),
+                ("50AEE8B4-0000-0000-0000-000000000000", 51, "", of_sketch([1.0, 2.0, 3.0, 0.0, 2.2, 0.0], false)),
+                ("50AEE8B4-0000-0000-0000-000000000000", 52, "", of_axis([0.0, 0.0, 0.175, 0.0, 0.0, 2.075])),
+                ("C46D3EEB-0000-0000-0000-000000000000", 53, "", vec![0, 0]),
+                ("63D2920D-0000-0000-0000-000000000000", 60, "", vec![0, 0]),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_revolve_gives_its_operation_its_settings_its_angles_its_axis_and_its_profile() {
+        let read = |operation, settings, against, to| {
+            let (meta, bulk) = revolve_streams(operation, settings, against, to);
+            let meta = structure::meta(&meta).unwrap();
+            revolve_header(&Design::new(&meta, &bulk).unwrap(), 10).map(|h| (h.operation, h.settings, h.against, h.along, h.axis, h.other, h.profiles))
+        };
+        assert_eq!(read(4, [0, 1, 1, 0, 0], false, false), Some((4, vec![0, 1, 1, 0, 0], None, Some(40), Some(12), false, vec![13])));
+        // a second angle, and the settings as they stand
+        assert_eq!(read(2, [0, 1, 1, 0, 1], true, false), Some((2, vec![0, 1, 1, 0, 1], Some(41), Some(40), Some(12), false, vec![13])));
+        // a reference that is null in every revolve seen
+        assert_eq!(read(1, [1, 1, 1, 0, 0], false, true).map(|h| h.5), Some(true));
+        // what is no revolve is not read
+        let (meta, bulk) = revolve_streams(4, [0, 1, 1, 0, 0], false, false);
+        let meta = structure::meta(&meta).unwrap();
+        assert!(revolve_header(&Design::new(&meta, &bulk).unwrap(), 12).is_none());
+    }
+
+    #[test]
+    fn the_axis_of_a_revolve_is_the_one_line_its_holder_names() {
+        let (meta, bulk) = revolve_streams(4, [0, 1, 1, 0, 0], false, false);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // a line of a sketch, with the sketch's placement and without; an axis
+        assert_eq!(axis_line(&design, 12), Ok(([0.0, 0.0, 0.0], [0.0, 0.0, 5.0])));
+        assert_eq!(axis_line(&design, 14), Ok(([1.0, 2.0, 3.0], [0.0, 2.2, 0.0])));
+        assert_eq!(axis_line(&design, 15), Ok(([0.0, 0.0, 0.175], [0.0, 0.0, 2.075])));
+        // a face's axis is named; two selections, or what names no line, are not read
+        assert_eq!(axis_line(&design, 16).unwrap_err().0, "the axis of a face");
+        assert_eq!(axis_line(&design, 17).unwrap_err().0, "axis not read");
+        assert_eq!(axis_line(&design, 13).unwrap_err().0, "axis not read");
+    }
+
+    #[test]
+    fn a_revolve_is_written_about_a_line_with_its_angle_as_the_file_has_it() {
+        let revolve = |operation, bodies: Vec<String>| Feature::Revolve {
+            name: "Revolve1".into(), sketch: 0, points: vec![[1.0, 2.0]], origin: [100.0, 0.0, 125.0], direction: [-1.0, 0.0, 0.0], angle: "d26".into(), operation, bodies,
+        };
+        let h = History { features: vec![revolve("new_body", vec!["Body 34".into()]), revolve("cut", vec![])], ..History::default() };
+        let written = h.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({
+                "type": "revolve", "id": 4, "name": "Revolve1", "sketch": 4, "profiles": { "type": "points", "points": [[1.0, 2.0]] },
+                "axis": { "type": "line", "origin": [100.0, 0.0, 125.0], "dir": [-1.0, 0.0, 0.0] },
+                "angle": "d26", "convention": "sketch_normal", "operation": "new_body", "component": 2, "body_names": ["Body 34"],
+            })
+        );
+        assert_eq!(written[1]["operation"], json!("cut"));
+        assert_eq!(written[1].get("body_names"), None);
     }
 
     #[test]
