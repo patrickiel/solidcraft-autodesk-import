@@ -220,7 +220,7 @@ fn answer(reply: &Value, read: &Read, k: usize) -> Result<Value, String> {
     }
     // a body of several pieces comes as NAME, NAME (2), ...
     let numbered = format!("{name} (");
-    let mut bodies: Vec<Value> = reply["bodies"]
+    let bodies: Vec<Value> = reply["bodies"]
         .as_array()
         .into_iter()
         .flatten()
@@ -231,13 +231,27 @@ fn answer(reply: &Value, read: &Read, k: usize) -> Result<Value, String> {
         })
         .cloned()
         .collect();
-    // under the name the design gives it
-    for b in &mut bodies {
-        let own = b["name"].as_str().unwrap_or_default().replacen(&name, &body.name, 1);
+    let mut alone = confirmed(&json!({ "bodies": bodies, "timeline": [feature] }), body.solids, body.faces)?;
+    named_as_design(&mut alone, &name, &body.name);
+    Ok(alone)
+}
+
+/// Gives the bodies of `alone` ([`confirmed`]) the names the design gives them: SolidCraft
+/// named them `asked`, `asked (2)`, ... after what it was asked with (the product a staged
+/// body is told by, or the file a body's STEP was measured from: a STEP file opened alone
+/// whose product has a name an exporting translator makes up, `Open CASCADE STEP translator
+/// 6.8 1.1.1`, gives a body named after the file, and an import feature of a design one named
+/// as the product), and the design names them `name`, `name (2)`, ... The check of the opened
+/// design finds a body by this name.
+pub fn named_as_design(alone: &mut Value, asked: &str, name: &str) {
+    let numbered = format!("{asked} (");
+    for b in alone["bodies"].as_array_mut().into_iter().flatten() {
+        let own = match b["name"].as_str() {
+            Some(n) if n == asked || n.starts_with(&numbered) => n.replacen(asked, name, 1),
+            _ => continue,
+        };
         b["name"] = json!(own);
     }
-    let alone = json!({ "bodies": bodies, "timeline": [feature] });
-    confirmed(&alone, body.solids, body.faces)
 }
 
 /// Has SolidCraft look at every body of `read` that is not left out, the smallest first,
@@ -1529,6 +1543,21 @@ mod tests {
         assert_eq!(w.report["totals"]["bodies"], 2);
         assert_eq!(w.report["totals"]["left_out"], json!({ "body-not-confirmed": 2 }));
         assert_eq!(w.json["features"].as_array().unwrap().len(), 2);
+    }
+
+    /// SolidCraft names the body of a STEP file opened alone after the file when the product's
+    /// name is one a translator made up; the design's import feature keeps the product's name.
+    #[test]
+    fn a_body_measured_alone_takes_the_name_the_design_gives_it() {
+        let mut alone = json!({ "bodies": [
+            { "name": "body.alone" }, { "name": "body.alone (2)" }, { "name": "body.alone.x" }, { "name": "Cube" },
+        ] });
+        named_as_design(&mut alone, "body.alone", "Open CASCADE STEP translator 6.8 1.1.1");
+        let names: Vec<&str> = alone["bodies"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+        assert_eq!(
+            names,
+            ["Open CASCADE STEP translator 6.8 1.1.1", "Open CASCADE STEP translator 6.8 1.1.1 (2)", "body.alone.x", "Cube"]
+        );
     }
 
     #[test]

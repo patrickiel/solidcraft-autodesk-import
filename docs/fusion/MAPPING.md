@@ -118,7 +118,12 @@ SolidCraft opens the design.
   `autodesk_core::measure::unusable` refuses, what has no volume and what SolidCraft does
   not import (`body-not-confirmed`, with its reasons). The command line does that unless
   `--no-run` (the report's `check.outcome` is then `not asked`); `--check-only` stops before
-  `NAME.sc`. The answers are kept with `--cache` (`eval timed`: the reply and its seconds).
+  `NAME.sc`. The measure kept (the report's `alone`) names the body as the design does
+  (`selfcheck::named_as_design`), not as SolidCraft named it alone: a STEP file opened alone
+  whose product has a translator's name (`Open CASCADE STEP translator 6.8 1.1.1`) gives a
+  body named after the file, the design's import feature one named as the product, and the
+  check of the opened design finds a body by that name (`EnderWire-Open-Initial.f3z`,
+  `V0.2R1_Master_Assembly.f3d`: one such component each). The answers are kept with `--cache` (`eval timed`: the reply and its seconds).
   The plugin will do the same through `evaluate`.
 - **A design whose components and bodies are not read** (no design segment, a blob object
   not read, not one root occurrence) is one component with every solid `design_blobs`

@@ -766,6 +766,18 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   feature as a failure of the history; neither was measured for it. The same sliver in a STEP of
   several solids is "1 faces narrower than 0.015 mm left out, their two sides made one
   edge" on every route, and no heal.
+- **A STEP file opened alone names a body after the file when its product has a translator's
+  name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
+  without a name, and what a component made from such a STEP is called in Fusion): the body
+  of `body.alone.step` is `body.alone`, of `b.step` `b`. The same text as the import feature
+  of a design document keeps the product's name. Other names that say nothing (`Body1`,
+  `Solid 2`, `(Unsaved)`, `import`, a bare number, `STEP processor x`) are kept on both
+  routes; for the first four only the feature of the file opened alone is named after the
+  file. The same on three opens. A check that finds a design's body by the name its STEP got
+  alone must not take that name from the file: Fusion's command line gives a body measured
+  alone the name the design gives it (`fusion_core::selfcheck::named_as_design`). Inventor's
+  check of an assembly reads the names of a part's STEP alone as they come
+  (`check_assembly.expect`); no part named so was seen.
 - **Some STEP reads and opened designs take far longer**, to the check's 300 s:
   - the stored solid of `3386-T.ipt` (RoboFEI 2023; 1.6 MB, 1619 faces) is not read in 250 s
     alone, where 0.54.1 gave the whole part in 0.5 s; four assemblies that hold it

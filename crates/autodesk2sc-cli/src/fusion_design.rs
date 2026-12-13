@@ -47,8 +47,9 @@ fn alone(args: &Args, step: &str) -> Result<(Value, f64), String> {
 
 /// Whether SolidCraft reads the body as it was written (`selfcheck::confirmed`), with the
 /// seconds its measure took.
-fn confirmed(reply: &Value, solids: usize, faces: usize, seconds: f64) -> Result<Value, String> {
+fn confirmed(reply: &Value, name: &str, solids: usize, faces: usize, seconds: f64) -> Result<Value, String> {
     let mut alone = selfcheck::confirmed(reply, solids, faces)?;
+    selfcheck::named_as_design(&mut alone, ALONE.trim_end_matches(".step"), name);
     alone["seconds"] = json!((seconds * 100.0).round() / 100.0);
     Ok(alone)
 }
@@ -272,7 +273,7 @@ pub fn design(args: &Args) -> Result<u8, String> {
             let body = &read.bodies[k];
             let answer = alone(args, &body.step)
                 .map_err(|e| format!("SolidCraft cannot measure the stored solid: {e}"))
-                .and_then(|(reply, seconds)| confirmed(&reply, body.solids, body.faces, seconds));
+                .and_then(|(reply, seconds)| confirmed(&reply, &body.name, body.solids, body.faces, seconds));
             match answer {
                 Ok(alone) => read.bodies[k].alone = Some(alone),
                 Err(why) => read.leave_out(k, &why),
