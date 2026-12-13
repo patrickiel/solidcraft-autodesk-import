@@ -1584,6 +1584,125 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   OffsetFaces), 29 of `b5492214701c95e8efee` (Fillet) and 11 of `be3fb4177f31d1bea2e2`
   (Thread, modelled) have features after the extrude that change the body.
 
+#### Revolve
+
+`E3849A15`, 393 objects in 152 of the 2412 designs, 388 in a feature list; class version 1
+(streams 3, 4 and 5) and 2 (streams 5, 7 and 8). Samples walked: object 345's revolve of
+`revolve tool v1.f3d` (`github/MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Starting Fusion360/revolve
+tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
+(`github/Ahmedshaikh77__Fusion-360/Basic Designs/`).
+
+- **Header, a fixed sequence of fields** from offset 19 (all 388 listed revolves parse so
+  up to the profile):
+  1. `00`; a byte F (1 in 295, 0 in 93); when F = 1 a u32, the number of named values
+     ("The named values" of an extrude; 0 in every revolve).
+  2. **u32 the operation `a`, as an extrude's: 4 a new body (197), 2 cut (123), 1 join
+     (65), 3 (3: `z_joint_lower_x4.f3d` object 597; not proved, intersect by the look).**
+  3. u32 2 (all).
+  4. **The settings: five bytes in class version 2, four in version 1.** Version 2:
+     `00 01 01 00 00` 263; `01 01 01 00 00` 27 (all full turns; `Ball Joint v0.f3d` 379
+     and 560, `Advance Design 1 v1.f3d` 1734); `00 00 01 00 00` 22 (all full turns;
+     `OneRing_v2.f3d`, designs of `1a3ace1e…`); `00 01 01 01 00` 14 (every one with an
+     AgainstAngle equal to its AlongAngle: 10/10, 30/30, 7.5/7.5, 12/12, 37/37,
+     54.18/54.18, 360/360: **the fourth byte looks like symmetric**, unproved); `00 01 00
+     00 00` 2 (designs 16, object 557, and 4, object 15921, of `edf9aa4b…`); `00 01 01
+     00 01` 1 (`TinyEngineer.f3d` 206033: AlongAngle 90°, AgainstAngle 30°: **the fifth
+     byte looks like two angles**). Version 1: `00 01 00 00` 58; `00 00 01 00` 1 (design
+     6 of `3ba96efe…`, object 1010, angles 16/16: symmetric by the look, the third byte
+     there). What the first three bytes say is not known; the first byte 1 changes
+     nothing a full turn shows (below).
+  5. Six references: **the AgainstAngle item** (null in 372, set in 16), **the
+     AlongAngle item** (set in all), **the holder `2CA5A1CD` of the axis**, null (all),
+     an object `63D2920D` (all), null (all). The two that are null everywhere are where
+     an extent to an object would stand, by the place; no sample.
+  6. u32 count (1 in all) and **the holders `2CA5A1CD` of the profile**.
+- **The tail**: a new body: (version 2: u32 0) u32 count and the body records
+  `D26351F0`, 8 zero bytes; join and cut: 8 (version 1) or 12 (version 2) zero bytes, u32
+  1 and the holder of the bodies it acts on (u32 0 in 5 objects of design 9 of
+  `33077559a6a90050cd05`); then, in all, s16 a GUID, `00 00 00`, a u32 (6 to 9) with a
+  list of parts. 2 objects have another tail (`Device Stand.f3d` 16114). Not read
+  beyond the body records.
+- **The angles** are parameter items `D91D429C` with the roles `AlongAngle` and
+  `AgainstAngle`, radians. AlongAngle is 2π in 367 of 388. Others: `Design 10 v1.f3d`
+  (20°, 25°, 30° joins 656, 848, 709; 30° new body 762), `Design 18 v1.f3d` 267 (−235°,
+  new body), `TinyEngineer.f3d` 804424 (−10°, join), design 26 of `f1383585…` 6965 and
+  7222 (−5°, cut).
+- **The side of the angle: a positive AlongAngle turns the profile to the side the
+  sketch's normal points to** (the normal of the sketch's placement, x × y), whichever
+  way the axis line points. Proved by the stored solids: `Design 10 v1.f3d` Revolve3
+  (30°, a new body of four solids, axis vector (−1, 0, 0), sketch plane z = 12.5 cm):
+  turned that way the four solids are the stored bodies 2 to 5 in volume, area and
+  centre of mass (12670875.468 and 13939685.490 mm³ at z 200.274 and 293.829 mm); turned
+  the other way they are their mirror images about the sketch plane (z 49.726 and
+  −43.829). Revolve1, 2 (axis vector (0, 1, 0)) and 4 of that design then give the stored
+  body 1 (749318867.454 mm³, the same centre of mass), and `Design 18 v1.f3d` 267 (−235°
+  about (0, 0, −1)) the stored body 1 (902082.0548 mm³). **Ruled out: a right-hand turn
+  about the axis line's vector** (it gives Revolve3's mirror image, the axis pointing
+  along −x there and along +y in Revolve1).
+- **The axis**: the holder lists one selection.
+  - **`5A1BF548`** (about 375): `00 00`; a reference to what is picked; u32 1; s16 `$`;
+    s16 a GUID; u32 2; u32 0 or 1; u32 1; a reference to the copy `50AEE8B4`. What is
+    picked: **`E2CEFD18`, a line of a sketch** (about 291; u64 at 29 the sketch object's
+    id, u64 at 37 the entity's number), or **`90055C05`, whose u64 at 21 is the id of an
+    axis object `19031004`** (an origin axis or a construction axis; about 84).
+  - **`5662F619`** with a recipe `7ACC2A03` (12): its copy is `C46D3EEB`, **a face,
+    without geometry: the axis of a cylinder or cone by the look** (9: `z_joint_upper_x4
+    .f3d` 1758, `Chip Hook Handle Shape Change.f3d` 438 and 636), or `50AEE8B4`, **a
+    straight edge** (3: `UAV_V1.f3d` 4027, design 16 of `c548c7cd1103f0e1a0e4` 37482 and
+    37544).
+  - 6 selections have no copy (design 9 of `33077559a6a90050cd05`).
+- **The copy of a line `50AEE8B4`, as an axis holds it**: `00 00`; 6 f64, **the start
+  and the vector of the line, cm, in the component's coordinates** (`revolve tool v1`
+  345: start (0, 0, 0), vector (0, 0, 5); `Rudder.f3d` 628: vector (0, 2.2, 0);
+  `[a]_Thumb_Nut_x3.f3d` 902 and `3102 Mini Joystick.f3d` 8257: start (0, 0, 0.175),
+  vector (0, 0, 2.075)); then
+  - of a sketch's line: a reference, `00`, a reference, a byte, a reference. The byte 0:
+    **16 f64 follow it, the frame of the sketch** by rows as a placement's (232 bytes in
+    all; `revolve tool v1` 345: rows (1, 0, 0, 0), (0, 0, 1, 0), (0, −1, 0, 0)); the byte
+    1: none (104 bytes; 224 with three references into another stream);
+  - of an axis or an edge: `00 00 00 01` and a reference (84 bytes; 124 with a reference
+    into another stream; 74 for an edge, and `UAV_V1.f3d` 4027 has that lead too).
+- **The profile**: a holder with a selection `4BD53E5A` and its pieces `0D57BD2F`, as an
+  extrude's, in nearly all; faces (`5662F619`) in 4, single sketch curves (`5A1BF548`)
+  in 3.
+- **Checked by the solids** (a component whose history holds a revolve and gives exactly
+  its stored solids in SolidCraft, `tools/check_fusion.py`): `G2 Insert`, `Pen Tip` and
+  `Pen Body` of `CAM Turning Pen Assembly.f3d`, `Single Piston - 1.05 x 0.625` of
+  `Precision Machining Caliper - INCH.f3d`, `lens` of `oat_guide_scope.f3z`,
+  `CasterWheelFront` and `SpacersPCB` of `Robotito v3.f3z`; with the settings `01 01 01
+  00 00`: `Roller` of `Advance Design 1 v1.f3d` and `Piston (1)` of `Engine _ Piston &
+  Crank Shaft v1.f3d`. All are full turns; the angles below a full turn are proved by
+  "The side of the angle" alone, where the design as a whole fails for another reason
+  (below).
+- **Open**:
+  - The settings bytes; symmetric and two angles (which side AgainstAngle turns to; the
+    samples are above); the operation 3; an extent to an object (no sample found); the
+    axis of a face (where the face's axis is to be had: the stored solid's cylinder or
+    cone through "The face a selection names"); the tail.
+  - `00 00 01 00 00`: `Inner_fixture_3Dprint` of `OneRing_v2.f3d` (a full turn, then a
+    hole) built with that setting taken as the common one gives 16617.81 mm³ against the
+    stored 16606.72: not decided whether the revolve or the hole differs.
+  - **A sketch whose frame is not its placement.** `LampDiffuser` of `TinyEngineer.f3d`:
+    the sketch 3759539 lists a frame object `F47A46FB` (3759540; a matrix by rows at
+    offset 22: origin (5.12, 0, 0) cm) and its feature a placement `7B6C3C2D` (3759551,
+    384 bytes, the matrix at 59: the same axes, origin (5.12, 5.595, −3.7055)). The
+    sketch's coordinates fit the frame, not the placement: the axis line's copy (start
+    (5.12, 5.595, −4.24), and the 16 f64 it carries are the frame's) and the stored solid
+    (about x 51.2, y 55.95 mm) agree with the points only through the frame. `LampCap`
+    there is the same case. The placement of such a sketch names two joints `549FBB80`,
+    so it may be the frame moved by the component's position; how many sketches differ
+    so, and whether `F47A46FB` is the frame to take always, is not counted (a first count
+    over sketch objects failed on finding each sketch's feature). `1.000 Standoff (8-32,
+    Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
+  - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
+    in the body count (5 and 4 stored, 1 built): the solids a later join took in whole
+    are still stored as bodies of the component. Which record says that such a body is
+    gone is not found; it is a matter of the join, an extrude's as a revolve's.
+  - `Pen Cap` of `CAM Turning Pen Assembly.f3d` (one sketch, one full turn): the built
+    solid is the profile's region turned (5528.67 mm³, by hand 5528.65) and the stored one
+    is 6213.20 mm³ in the same box: something beside the component's own features adds
+    685 mm³; not looked for.
+
 #### Fillet
 
 `tools/fusion_history.py FILE --fillets`. 4340 fillets in 673 designs, class `A07D5F17`
@@ -2758,7 +2877,7 @@ second witness of where a body is; not decoded beyond this.
 ### Not decoded
 
 Of the history ("The history" has each with its leads): every feature but the extrude's
-header and profile, the fillet and the chamfer; which face of an edge takes a chamfer's
+header and profile, the revolve's header and axis, the fillet and the chamfer; which face of an edge takes a chamfer's
 distance when it has two or an angle; an extrude's extents other than one distance and the symmetric one, its
 `a` = 3, a profile of faces or of lines that overlap in part; sketch points of class
 version 10, splines, ellipses, constraints, dimensions, construction geometry;
@@ -2790,7 +2909,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    the archive reader's limit). Joints are not looked at.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles, arcs, splines and ellipses, an extrude's operation (new body, join, cut), sides,
-   direction, start, extents, distance with its sign, the symmetric measure, its profile as outlines of
+   direction, start, extents, distance with its sign, the symmetric measure, a revolve's operation,
+   angle and axis line, a profile as outlines of
    loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
    with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles,
    arcs, splines and ellipses, extrudes of one side or symmetric, by a distance or through all, from the profile's
@@ -2817,7 +2937,9 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       face, and the outline of a profile that is a face. Then two sides, the taper's sign, a start offset
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
-      not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`).
+      not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
+      the settings bytes, symmetric and two angles, the axis of a face, and the sketch
+      whose frame `F47A46FB` is not its placement, which is an extrude's question too.
    6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
       ("Entities"), construction geometry (the attribute `EntityGenesis` and the
       subclass of point are the leads), entities with z ≠ 0, a sketch on a
