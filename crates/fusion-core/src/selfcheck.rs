@@ -33,15 +33,45 @@ pub trait Host {
     }
 }
 
+/// What SolidCraft's heal of an imported solid says of the faces it took away
+/// (docs/WORKING-NOTES.md "SolidCraft 0.62.0 against 0.61.0"): a number stands before it.
+const SLIVERS_HEALED: &str = " sliver faces between coincident edges removed";
+
+/// What goes before it in the same note: only the heal's own words count.
+const HEALED: &str = "healed SMLib's check failures";
+
+/// How many faces SolidCraft says its heal removed from the solids of a measure, as
+/// slivers between coincident edges (`notes`: the import features' warnings).
+fn slivers_healed(notes: &[String]) -> usize {
+    let mut sum = 0;
+    for part in notes.iter().flat_map(|n| n.split("; ")).filter(|p| p.contains(HEALED)) {
+        for (at, _) in part.match_indices(SLIVERS_HEALED) {
+            let digits = part[..at].bytes().rev().take_while(u8::is_ascii_digit).count();
+            sum += part[at - digits..at].parse::<usize>().unwrap_or(0);
+        }
+    }
+    sum
+}
+
+/// `measure::unusable` for a Fusion body, the same whether SolidCraft's heal of the solid
+/// was done when it answered or not: SolidCraft checks and heals an imported solid beside
+/// what is asked next, so one STEP text is measured as written (in the plugin, mostly) or
+/// healed (on the command line), and the heal takes sliver faces between coincident edges
+/// away without moving the solid. The faces it says it removed count as read; a body short
+/// of more faces than that, or of faces no heal names, is not the reference as before.
+pub fn unusable(measured: &Measure, solids: usize, faces: usize) -> Vec<String> {
+    measure::unusable(measured, solids, faces.saturating_sub(slivers_healed(&measured.notes)))
+}
+
 /// Whether SolidCraft reads a body as it was written (`reply`: its measure of the body's
 /// STEP alone, with the import feature's warning in `timeline`): what the check of the
 /// opened design compares of each of its bodies (the report's `alone`), or why not
-/// (`measure::unusable`, and a body it gives no volume for).
+/// ([`unusable`], and a body it gives no volume for).
 pub fn confirmed(reply: &Value, solids: usize, faces: usize) -> Result<Value, String> {
     let Some(measured) = Measure::from_reply(reply) else {
         return Err("SolidCraft finds no body in the stored solid".into());
     };
-    let why = measure::unusable(&measured, solids, faces);
+    let why = unusable(&measured, solids, faces);
     if !why.is_empty() {
         return Err(why.join("; "));
     }
@@ -1718,6 +1748,31 @@ mod tests {
             stored: Some(vec![stored()]),
             placements: vec![(UNIT, [0.0; 3])],
         }
+    }
+
+    /// `DecorativePieces.f3d` and `spring` of `single chanel assmebled (spring).f3z`
+    /// (SolidCraft 0.62.0): the plugin's `evaluate` measured the body before its heal, the
+    /// command line after it, one sliver face fewer. Both are the body as written.
+    #[test]
+    fn a_body_is_confirmed_healed_or_not() {
+        let reply = |faces: usize, warning: Option<&str>| {
+            json!({ "timeline": [{ "name": "body-0", "error": null, "warning": warning }],
+                    "bodies": [{ "name": "body-0", "closed": true, "faces": faces, "kernel": { "faces": faces, "shells": 1 },
+                                 "volume_mm3": 96.0757, "area_mm2": 200.0, "center_of_mass": [0.0, 0.0, 0.0] }] })
+        };
+        let healed = "solid #5892: 25 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 2.455e-2 mm); solid #5892: healed SMLib's check failures: tolerances tightened on 2 edges and 2 vertices, 1 sliver faces between coincident edges removed (nothing moved more than 4.38e-4 mm; no tolerance raised); SMLib's check fails 0 tests, was 2";
+        assert!(confirmed(&reply(15, None), 1, 15).is_ok());
+        assert!(confirmed(&reply(14, Some(healed)), 1, 15).is_ok());
+        // more faces short than the heal names, a heal that names none, other words
+        let left_out = Err("SolidCraft leaves faces of the stored solid out".to_string());
+        assert_eq!(confirmed(&reply(13, Some(healed)), 1, 15), left_out);
+        assert_eq!(confirmed(&reply(14, None), 1, 15), left_out);
+        assert_eq!(confirmed(&reply(14, Some("solid #1: healed SMLib's check failures: 2 curve pieces of no length cut out (nothing moved more than 1.00e-4 mm; no tolerance raised); SMLib's check fails 0 tests, was 1")), 1, 15), left_out);
+        assert_eq!(confirmed(&reply(14, Some("solid #1: 1 faces between two edges that lie within 0.017 mm of each other left out")), 1, 15), left_out);
+        assert_eq!(confirmed(&reply(14, Some("solid #1: 1 sliver faces between coincident edges removed")), 1, 15), left_out);
+        // several solids of one body
+        let two = "solid #1: healed SMLib's check failures: 12 sliver faces between coincident edges removed (x); solid #2: healed SMLib's check failures: 1 sliver faces between coincident edges removed (y)";
+        assert_eq!(slivers_healed(&[two.to_string(), healed.to_string()]), 14);
     }
 
     #[test]

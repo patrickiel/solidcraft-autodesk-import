@@ -191,8 +191,17 @@ importer, and other values add an approval step or fail `plugin check`.
    name of its own (`body-K`, set in the text's header; SolidCraft names an imported body
    after the product and nothing else ties a body to its feature), and the design's features
    (`document.inspect`: the import's warning) and bodies (`inspect.measure`) are read. Each
-   body is judged as on the command line (`selfcheck::confirmed`: `measure::unusable` and a
-   volume); one that fails is left out as `body-not-confirmed`. A staged design holds at
+   body is judged as on the command line (`selfcheck::confirmed`: `selfcheck::unusable` and a
+   volume); one that fails is left out as `body-not-confirmed`. The faces SolidCraft's heal
+   of the solid says it removed (`N sliver faces between coincident edges removed` in a
+   note `healed SMLib's check failures`) count as read: SolidCraft heals an imported solid
+   beside what is asked next, so `evaluate` mostly measures the body as written and the
+   command line the healed one, a face or more fewer, the same solid (`DecorativePieces.f3d`:
+   257 faces written, 257 or 256 read, volume equal to 1e-12; `spring` of `single chanel
+   assmebled (spring).f3z`: 15, 15 or 14). Without this the plugin placed a body the
+   command line left out. A body short of more faces than the heal names, or of faces left
+   out by the reading itself (`faces narrower than 0.015 mm left out`), is not confirmed.
+   A staged design holds at
    most 32 MiB of STEP and 500 bodies (`Batch::DESIGN`: SolidCraft's answer for them is held
    whole); a larger design is checked in several, every body in one of them.
 4. **When SolidCraft does not answer.** A staged design that fails is staged again in
@@ -254,7 +263,8 @@ blob that holds bodies of the design ("A design's structure") the closed bodies 
 design lists are written as STEP and SolidCraft measures
 the STEP; its reading is the reference only when it is what was written, by the rule Inventor's
 stored solid is held to (`autodesk_core::measure::unusable`: closed, the same number of bodies,
-no face left out, none turned over). The design's verdict is its worst blob's:
+no face left out, none turned over; through `fusion_core::selfcheck::unusable`, which counts
+the sliver faces a heal removed as read: "The plugin's loop", step 3). The design's verdict is its worst blob's:
 
 - **SOLIDS**: every solid body is carried over and read as written.
 - **INCOMPLETE**: what is carried over is read as written; the reader left solid bodies out

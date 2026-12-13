@@ -751,6 +751,21 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     other left out"). The body stays closed with the same volume, but has fewer faces than
     were written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
     (DBF-VTOL), 27 faces written, 25 read.
+- **An imported solid is checked and healed beside what is asked next**, so what
+  `inspect.measure` and `document.inspect` say of one STEP text depends on when they are
+  asked. `solidcraft-cli eval` and `run --in` gave the healed solid every time (import
+  warning "healed SMLib's check failures: ..., 1 sliver faces between coincident edges
+  removed (nothing moved more than 4.38e-4 mm; no tolerance raised); SMLib's check fails 0
+  tests, was 2", one face fewer, the volume equal to 1e-12). In a plugin, `evaluate` after
+  `stage` and the design after `file.import` mostly gave the solid as written, with no such
+  warning, and sometimes the healed one (a second import of `DecorativePieces.f3d` with the
+  same data folder; of `single chanel assmebled (spring).f3z` the opened design but not the
+  staged one). A rule that reads the face count or the warning must hold for both: Fusion's
+  does (`fusion_core::selfcheck::unusable`); Inventor's `measure::unusable` does not count
+  the healed faces, and Fusion's `selfcheck::said` takes the heal's warning on a base
+  feature as a failure of the history; neither was measured for it. The same sliver in a STEP of
+  several solids is "1 faces narrower than 0.015 mm left out, their two sides made one
+  edge" on every route, and no heal.
 - **Some STEP reads and opened designs take far longer**, to the check's 300 s:
   - the stored solid of `3386-T.ipt` (RoboFEI 2023; 1.6 MB, 1619 faces) is not read in 250 s
     alone, where 0.54.1 gave the whole part in 0.5 s; four assemblies that hold it
