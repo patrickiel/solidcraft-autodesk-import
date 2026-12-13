@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-10",
+  "updated": "2026-12-13",
   "intro": "Each milestone is usable when it is done, and they come in this order.",
   "readme_link": "Every milestone with its steps: [detailed roadmap]{link}.",
   "milestones": [
@@ -180,6 +180,34 @@
         {
           "text": "A component of base features only is named as bodies without history and no longer counts against a design's history",
           "state": "done"
+        }
+      ]
+    },
+    {
+      "title": "Fusion designs: more history",
+      "short": "Fusion: more history",
+      "goal": "Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.",
+      "note": null,
+      "steps": [
+        {
+          "text": "Cosmetic threads",
+          "state": "done"
+        },
+        {
+          "text": "A revolve by one angle about a line in its sketch's plane",
+          "state": "done"
+        },
+        {
+          "text": "Timeline items that make no geometry (joints, new components)",
+          "state": "in progress"
+        },
+        {
+          "text": "Circular pattern",
+          "state": "not started"
+        },
+        {
+          "text": "Split, offset faces, delete face, shell",
+          "state": "not started"
         }
       ]
     },

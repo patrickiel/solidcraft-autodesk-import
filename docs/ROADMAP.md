@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 10 December 2026.
+Last changed 13 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -73,7 +73,19 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 - ✅ The timeline as feature history, checked against the stored solid
 - ✅ A component of base features only is named as bodies without history and no longer counts against a design's history
 
-## 5. Inventor parts: history that matches
+## 5. Fusion designs: more history
+
+**In progress**, 2 of 5 steps done.
+
+Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.
+
+- ✅ Cosmetic threads
+- ✅ A revolve by one angle about a line in its sketch's plane
+- 🔄 Timeline items that make no geometry (joints, new components)
+- ⬜ Circular pattern
+- ⬜ Split, offset faces, delete face, shell
+
+## 6. Inventor parts: history that matches
 
 **In progress**, 3 of 8 steps done.
 
@@ -88,7 +100,7 @@ Parts that open as the exact solid today because their history differs from it g
 - ⬜ Stored solid: a transform on the body, a body outside the stream, the remaining spline surface kinds
 - ✅ Holes whose axis first meets an edge, a round face it touches or a sphere, torus or spline face
 
-## 6. Inventor parts: more feature kinds
+## 7. Inventor parts: more feature kinds
 
 **Not started**, 0 of 3 steps done.
 
@@ -98,7 +110,7 @@ Features deferred from the parts import; until then such parts open as the exact
 - ⬜ Surface features
 - ⬜ Emboss, coil, sweep kinds, face draft, rib, the rest of loft and split
 
-## 7. Inventor assemblies: linked parts and assembly features
+## 8. Inventor assemblies: linked parts and assembly features
 
 **Not started**, 0 of 2 steps done.
 
@@ -109,7 +121,7 @@ Assemblies as in Inventor: each part its own file that the assembly links to, an
 
 > Linked parts in the plugin wait for SolidCraft: an imported design reads a relative link path against the program's folder, not the opened file's.
 
-## 8. Inventor drawings (.idw, .dwg)
+## 9. Inventor drawings (.idw, .dwg)
 
 **Not started**, 0 of 5 steps done.
 
