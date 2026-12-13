@@ -626,6 +626,8 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
                 for chunk in iter(lambda: f.read(1 << 20), b''): h.update(chunk)
             key = 'plugin-' + h.hexdigest()
             got = checker._get(key)
+            # An answer kept without its saved design cannot be looked at again: import anew.
+            if got and 'error' not in got and 'again' not in got and plugin_judged_again(got['told'], got['bodies'], None, expected, line_left_out)['bodies'].get('strange'): got = None
             if got is None:
                 if checker._stuck(key): raise ca.OutOfTime('the plugin\'s import did not finish in an earlier run (not tried again)')
                 sfile, reply = os.path.join(folder, 's.json'), os.path.join(folder, 'o.json')
