@@ -3816,5 +3816,88 @@
    },
    "seconds": 1048
   }
+ },
+ {
+  "run": 73,
+  "date": "2026-12-13",
+  "time": "11:20",
+  "commit": "713ebb3",
+  "change": "SolidCraft 0.62.0 (design document solidcraft/89); a fillet of one edge keeps the far edge as Inventor does",
+  "parts": 17716,
+  "exact": 7338,
+  "within_tolerance": 85,
+  "import_only": 5154,
+  "differs": 3834,
+  "no_reference": 446,
+  "no_solid": 768,
+  "other": 91,
+  "distinct_parts": 11978,
+  "distinct_exact": 4590,
+  "percent": {
+   "exact": 41.42,
+   "within_tolerance": 0.48,
+   "import_only": 29.09,
+   "differs": 21.64,
+   "no_reference": 2.52,
+   "no_solid": 4.34,
+   "other": 0.51,
+   "distinct_exact": 38.32,
+   "plugin_history": 41.83
+  },
+  "plugin": {
+   "history": 7411,
+   "import_only": 5147,
+   "exact_body": 3884,
+   "history_unchecked": 1204,
+   "not_known": 70,
+   "exact_but_exact_body": 34
+  },
+  "seconds": 20971,
+  "solidcraft": "0.62.0",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5921,
+   "incomplete": 1247,
+   "differs": 7,
+   "no_reference": 1032,
+   "timeout": 54,
+   "error": 43,
+   "percent": {
+    "exact": 71.3,
+    "incomplete": 15.02,
+    "differs": 0.08,
+    "no_reference": 12.43,
+    "timeout": 0.65,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 245622,
+    "placed": 217793,
+    "suppressed": 146,
+    "left_out": 27255,
+    "left_out_by_reason": {
+     "part-no-solid": 14552,
+     "part-not-found": 10228,
+     "occurrence-no-document": 2346,
+     "part-solid-refused": 69,
+     "document-inside": 25,
+     "occurrence-no-placement": 20,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 248716,
+    "measured": 201898,
+    "placement_only": 46384,
+    "not_compared": 436
+   },
+   "constraints": {
+    "read": 236929,
+    "written": 64744,
+    "refused": 12270,
+    "not_imported": 159915
+   },
+   "seconds": 16158
+  }
  }
 ]
