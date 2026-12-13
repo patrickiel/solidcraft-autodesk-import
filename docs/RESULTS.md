@@ -290,21 +290,22 @@ Runs 1 to 41 measured parts only.
 
 ## Fusion designs (.f3d, .f3z)
 
-A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 9, 11 December 2026, 2383 designs in 691 files.
+A run measures the solids the importer reads from each design, as SolidCraft reads them, then each file written as a design on the command line and opened, and, when the run has that stage, what the plugin gives for each file. Latest: run 10, 13 December 2026, 2383 designs in 691 files.
 
 | Result | Designs | Share |
 |---|---:|---:|
-| **Solids** | 2170 | 91.1 % |
-| Incomplete | 25 | 1.0 % |
-| No reference | 86 | 3.6 % |
+| **Solids** | 2161 | 90.7 % |
+| Incomplete | 24 | 1.0 % |
+| No reference | 93 | 3.9 % |
 | No solid | 97 | 4.1 % |
-| Timeout | 4 | 0.2 % |
+| Timeout | 7 | 0.3 % |
 | Error | 1 | <0.1 % |
 
-50633 solid bodies carried over and read by SolidCraft as written.
+50426 solid bodies carried over and read by SolidCraft as written.
 
 | Run | Date | Designs | Solids | Incomplete | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 2026-12-13 | 2383 | **90.7 %** | 1.0 % | 3.9 % | 4.1 % | 0.3 % | <0.1 % |
 | 9 | 2026-12-11 | 2383 | **91.1 %** | 1.0 % | 3.6 % | 4.1 % | 0.2 % | <0.1 % |
 | 8 | 2026-12-10 | 2383 | **90.7 %** | 1.4 % | 3.6 % | 4.1 % | 0.2 % | <0.1 % |
 | 7 | 2026-12-06 | 2383 | **90.6 %** | 1.6 % | 3.7 % | 4.1 % | <0.1 % | <0.1 % |
@@ -317,10 +318,11 @@ A run measures the solids the importer reads from each design, as SolidCraft rea
 
 ### Opened as designs
 
-Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 38,513 solid bodies in 62,371 places, 35,519 of 40,255 occurrences placed in run 9.
+Each file written as one design (a `.f3z` with its member designs) and opened in SolidCraft: 40,463 solid bodies in 67,358 places, 36,686 of 41,499 occurrences placed in run 10.
 
 | Run | Date | Files | Exact | Incomplete | Differs | No reference | No solid | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 2026-12-13 | 691 | **75.8 %** | 20.3 % | 0.0 % | 1.3 % | 1.0 % | 1.4 % | 0.1 % |
 | 9 | 2026-12-11 | 691 | **76.7 %** | 17.7 % | 0.0 % | 1.3 % | 1.0 % | 3.2 % | 0.1 % |
 | 8 | 2026-12-10 | 691 | **76.1 %** | 18.8 % | 0.0 % | 1.3 % | 1.0 % | 2.6 % | 0.1 % |
 | 7 | 2026-12-06 | 691 | **76.0 %** | 20.1 % | 0.0 % | 1.4 % | 1.0 % | 1.3 % | 0.1 % |
@@ -329,7 +331,7 @@ Each file written as one design (a `.f3z` with its member designs) and opened in
 | 4 | 2026-12-03 | 691 | **74.7 %** | 22.1 % | 0.0 % | 1.7 % | 1.0 % | 0.1 % | 0.3 % |
 | 3 | 2026-12-03 | 691 | **74.7 %** | 21.4 % | 1.2 % | 1.2 % | 1.0 % | 0.4 % | 0.1 % |
 
-With their feature history in run 9: 32 files whole and 74 in part (409 of 9,570 components with solid bodies); the other files open as their exact solids.
+With their feature history in run 10: 76 files whole and 79 in part (979 of 4,013 components with solid bodies; 5,266 more components are of base features only and 4,714 in designs that store no history); the other files open as their exact solids.
 
 - **Exact**: every body and occurrence of the file is in the design, each body where its chain of occurrences has it (volume, area and centre of mass of its stored solid).
 - **Incomplete**: what is placed is right; bodies or occurrences are left out, each named.
@@ -337,10 +339,11 @@ With their feature history in run 9: 32 files whole and 74 in part (409 of 9,570
 
 ### Through the plugin
 
-Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 527 of 691 files exact in run 9, 107 incomplete, 7 no reference, 7 no solid, 1 refused, 42 timeout.
+Each file imported by the installed plugin and its bodies compared with those the command line places, counted apart from the files opened as designs: 524 of 691 files exact in run 10, 136 incomplete, 7 no reference, 7 no solid, 1 refused, 16 timeout.
 
 | Run | Date | Files | Exact | Incomplete | Unchecked | Differs | No reference | No solid | Refused | Timeout | Error |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 2026-12-13 | 691 | **75.8 %** | 19.7 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 2.3 % | 0.0 % |
 | 9 | 2026-12-11 | 691 | **76.3 %** | 15.5 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 6.1 % | 0.0 % |
 | 8 | 2026-12-10 | 691 | **75.7 %** | 16.9 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.2 % | 0.0 % |
 | 7 | 2026-12-06 | 691 | **75.3 %** | 17.2 % | 0.0 % | 0.0 % | 1.0 % | 1.0 % | 0.1 % | 5.4 % | 0.0 % |
@@ -357,6 +360,7 @@ Each file imported by the installed plugin and its bodies compared with those th
 - **Differs**: a body that is not the command line's, or one missing that the report does not name.
 - **Refused**: the import ended with a message and no design.
 
+- **Fusion run 10** (`f5d25f2`): SolidCraft 0.62.0; cosmetic threads; a body SolidCraft healed is confirmed and compared as the saved design holds it
 - **Fusion run 9** (`df53cd0`): Features only the timeline holds give a component its history (electronics parts, circuit boards); a body moved into a new component is written once, with the extrude that made it
 - **Fusion run 8** (`7e3217b`): History per component: base features, entries without geometry, holes, Combines, extrudes from and to a face, splines and ellipses; a design with histories is checked as it is handed over
 - **Fusion run 7** (`65862b2`): Unchanged importer; measured again for the release
