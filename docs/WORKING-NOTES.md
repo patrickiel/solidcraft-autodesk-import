@@ -762,10 +762,26 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   same data folder; of `single chanel assmebled (spring).f3z` the opened design but not the
   staged one). A rule that reads the face count or the warning must hold for both: Fusion's
   does (`fusion_core::selfcheck::unusable`); Inventor's `measure::unusable` does not count
-  the healed faces, and Fusion's `selfcheck::said` takes the heal's warning on a base
+  the healed faces (the check of the plugin measures a body that matches none of the
+  command line's again in the saved design, opened: MAPPING "Checking the plugin"), and
+  Fusion's `selfcheck::said` takes the heal's warning on a base
   feature as a failure of the history; neither was measured for it. The same sliver in a STEP of
   several solids is "1 faces narrower than 0.015 mm left out, their two sides made one
   edge" on every route, and no heal.
+  **Which of the two a plugin's import gives is decided by the data folder, not by chance**
+  (`Motorcycle Suspension Linkage.f3d`, body `Flip Chip (2)`; three imports each way): with a
+  data folder that has no conversion of the STEP text (`imports/*.step-import`), the
+  importing process holds the body as written to its end (two `inspect.measure` with a
+  `document.inspect` between them: area 468.17157 mm², no heal in the feature's warning;
+  8.7 s); the same import again with that folder gives the healed body at once (468.17090,
+  the warning "healed SMLib's check failures: 2 curve pieces of no length cut out ...; 2 UV
+  trims rebuilt (max trim gap 1.93e-3 mm ...)"; 0.3 s). The design saved by the first
+  import (`file.save`) and opened with `run --in` is healed too, also with an empty data
+  folder (8.6 s), and so is the STEP alone. A heal can move the area by more than 1e-6 with
+  the volume equal to 2e-9 and the face count unchanged. A run that takes the command
+  line's answers from `out/cache/` and starts with an empty `out/sc-data` gets the
+  unhealed bodies in the plugin stage: that, not a change of the importer, made the three
+  copies of the file PLUGIN DIFFERS in the first full run with the run's own data folder.
 - **A STEP file opened alone names a body after the file when its product has a translator's
   name** (`Open CASCADE STEP translator 6.8 1.1.1`, what Open CASCADE writes for a shape
   without a name, and what a component made from such a STEP is called in Fusion): the body

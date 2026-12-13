@@ -348,6 +348,20 @@ Inventor assembly), counted in `bodies.by_history`; every other body is the stor
 itself (1e-6). The second stage opens the exact solids only, so this stage is the one that
 sees a built body in the design.
 
+**A body that is none of the command line's is measured once more, in the design saved and
+opened** (`plugin_judged_again`; the import's script ends with `file.save`). SolidCraft heals
+an imported solid beside what is asked next: the process that imports a file SolidCraft's
+data folder has not converted yet measures the body as written, the command line's measure
+of the body alone and every opened design the healed one, and a heal that rebuilds trims
+moves the area past 1e-6 (`Motorcycle Suspension Linkage.f3d`, three copies in the corpus:
+`Flip Chip (2)`, 12 faces, area 468.17157 mm² as written and 468.17090 healed, 1.4e-6; the
+volume 1.9e-9). The saved design is opened in a process of its own and judged whole by the
+same comparison; it counts only when it holds the same bodies by name and none of them is
+strange. The row says how many bodies took the second look (`bodies.healed`) and the report
+lists the files ("Bodies compared as the saved design holds them"). A body that differs in
+both states stays PLUGIN DIFFERS. The stage then says of such a body what the saved design
+holds, not what the importing process showed before the heal.
+
 PLUGIN EXACT: every body the command line places, nothing else, and the report names nothing
 left out. PLUGIN INCOMPLETE: every body in the design is one the command line places; bodies
 are left out and named. PLUGIN UNCHECKED: the same, with `solids-unchecked` as the report's

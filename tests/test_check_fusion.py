@@ -197,6 +197,33 @@ class Plugin(unittest.TestCase):
             p = check_fusion.plugin_judged(told(3), 3, [body(self.cube[0], **change), body(self.cube[1]), body(self.cube[2])], self.cube)
             self.assertEqual(p['result'], 'PLUGIN DIFFERS', change)
 
+    def test_a_body_not_healed_yet_is_judged_as_the_saved_design_holds_it(self):
+        # `Motorcycle Suspension Linkage.f3d` (SolidCraft 0.62.0): the importing process measured
+        # `Flip Chip (2)` before its heal, area 1.4e-6 off the command line's healed one
+        cube = self.cube
+        first = [body(cube[0], 'a', area=cube[0]['area'] * (1 + 1.4e-6)), body(cube[1], 'b'), body(cube[2], 'c')]
+        again = [body(cube[0], 'a'), body(cube[1], 'b'), body(cube[2], 'c')]
+        p = check_fusion.plugin_judged_again(told(3), first, None, cube)
+        self.assertEqual((p['result'], p['bodies'].get('strange')), ('PLUGIN DIFFERS', 1))
+        p = check_fusion.plugin_judged_again(told(3), first, again, cube)
+        self.assertEqual((p['result'], p['differences'], p['bodies'].get('healed')), ('PLUGIN EXACT', [], 1))
+        md = '\n'.join(check_fusion.plugin_markdown([{'file': 'a.f3d', 'design': '', 'bytes': 1, 'opened': {'result': 'DESIGN EXACT', 'plugin': p}}]))
+        self.assertIn('### Bodies compared as the saved design holds them (1 files)', md)
+        self.assertIn('- `a.f3d`: 1 bodies', md)
+        # a design that needs no second look does not get one
+        p = check_fusion.plugin_judged_again(told(3), again, first, cube)
+        self.assertEqual((p['result'], 'healed' in p['bodies']), ('PLUGIN EXACT', False))
+        # a body that is wrong stays wrong: still none of the command line's when opened,
+        for wrong in ([body(cube[0], 'a', volume=1001.0)] + again[1:], first):
+            p = check_fusion.plugin_judged_again(told(3), first, wrong, cube)
+            self.assertEqual(p['result'], 'PLUGIN DIFFERS')
+            self.assertIn('saved and opened, 1 of them still are none', p['differences'])
+        # and a saved design of other bodies says nothing of the imported one
+        for other in (again[:2], [body(cube[0], 'z')] + again[1:]):
+            p = check_fusion.plugin_judged_again(told(3), first, other, cube)
+            self.assertEqual(p['result'], 'PLUGIN DIFFERS')
+            self.assertIn('other bodies', p['differences'][1])
+
     def test_what_the_plugin_leaves_out_is_named_and_counted_against_the_command_line(self):
         measured = [body(self.cube[0]), body(self.cube[1])]
         p = check_fusion.plugin_judged(told(2, {'body-not-confirmed': 1, 'body-not-read': 2}), 2, measured, self.cube, {'body-not-read': 2})

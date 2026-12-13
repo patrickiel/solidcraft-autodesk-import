@@ -564,6 +564,7 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     if fewer: row['less'] = {'bodies': fewer, 'why': more or {'not named': fewer}}
     if strange:
         g = strange[0]
+        row['bodies']['strange'] = len(strange)
         row.update(result='PLUGIN DIFFERS', differences=['%d bodies of the design are no body the command line places, e.g. %s (volume %s, centre %s)'
                                                          % (len(strange), g.get('name'), g.get('volume'), g.get('center'))])
     elif fewer and not left_out:
@@ -576,11 +577,37 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     return row
 
 
+def plugin_judged_again(told, first, again, expected, line_left_out=None):
+    """plugin_judged of a design measured twice: `first` its bodies in the process that imported
+    it, `again` those of the same design saved and opened (None: not asked, or no answer).
+    SolidCraft heals an imported solid beside what is asked next (docs/WORKING-NOTES.md
+    "SolidCraft 0.62.0 against 0.61.0"): the importing process mostly measures a body as
+    written, an opened design and the command line's measure of the body alone the healed one,
+    and a heal that rebuilds trims moves the area by more than the comparison allows
+    (`Motorcycle Suspension Linkage.f3d`: 1.4e-6). So bodies that are none of the command
+    line's are judged once more as the saved design holds them: the same comparison, on
+    the state the command line measured. The second look counts only for a design with the
+    same bodies by name, and is said in the row (`bodies.healed`: how many bodies it took)."""
+    row = plugin_judged(told, len(first), first, expected, line_left_out)
+    strange = row['bodies'].get('strange')
+    if not strange or again is None: return row
+    names = lambda bodies: sorted(str(b.get('name')) for b in bodies)
+    if names(first) != names(again):
+        row['differences'].append('saved and opened, the design holds other bodies: %d, by name not those of the import' % len(again)); return row
+    second = plugin_judged(told, len(again), again, expected, line_left_out)
+    if second['bodies'].get('strange'):
+        row['differences'].append('saved and opened, %d of them still are none' % second['bodies']['strange']); return row
+    second['bodies']['healed'] = strange
+    return second
+
+
 def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left_out):
     """What the installed plugin gives for the file `path` (the `plugin` of its row): the file
     is imported headless with the plugin (`file.import`), every body of the design SolidCraft
     then holds is measured where it stands, and compared with the bodies the command line
-    places (plugin_judged). `seconds`: the import and the measure together."""
+    places (plugin_judged). A design with bodies that are none of them is saved by the
+    import's script and measured again opened (plugin_judged_again; the answer is kept with
+    the first, `again`). `seconds`: the import and the measures together."""
     ca = check_assembly
     clock = ca.Clock(checker.timeout)
     folder = os.path.join(out, 'plugin', '%05d' % n)
@@ -591,8 +618,10 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
             local = os.path.join(folder, 'in' + os.path.splitext(path)[1].lower())
             try: os.link(path, local)
             except OSError: shutil.copyfile(path, local)
+            saved = os.path.join(folder, 'saved.sc')
             script = [{'command': 'file.import', 'params': {'path': local}}, {'command': 'inspect.measure', 'params': {}}]
             h = hashlib.sha256(('%s %s ' % (archive_hash, json.dumps(script[1:]))).encode())
+            script.append({'command': 'file.save', 'params': {'path': saved}})
             with open(path, 'rb') as f:
                 for chunk in iter(lambda: f.read(1 << 20), b''): h.update(chunk)
             key = 'plugin-' + h.hexdigest()
@@ -607,7 +636,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
                     raise ca.OutOfTime('the file was not imported and measured within the time (killed)')
                 try: replies = ca.load(reply)
                 except (OSError, ValueError): replies = None
-                if ran[0] == 0 and isinstance(replies, list) and len(replies) == 2:
+                if ran[0] == 0 and isinstance(replies, list) and len(replies) == 3:
                     got = {'told': replies[0].get('loss_report') or {}, 'errors': replies[0].get('errors'),
                            'bodies': [ca.slim(b) for b in replies[1].get('bodies') or []], 'seconds': round(seconds, 1)}
                 else:
@@ -616,7 +645,18 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
             if 'error' in got:
                 row.update(result='REFUSED', differences=[got['error']])
             else:
-                row = plugin_judged(got['told'], len(got['bodies']), got['bodies'], expected, line_left_out)
+                row = plugin_judged_again(got['told'], got['bodies'], got.get('again'), expected, line_left_out)
+                if row['bodies'].get('strange') and 'again' not in got and os.path.exists(saved):
+                    sfile, reply = os.path.join(folder, 'a.json'), os.path.join(folder, 'a.out.json')
+                    with open(sfile, 'w', encoding='utf-8') as f: json.dump(script[1:2], f)
+                    ran, seconds = checker.run(base + ['run', sfile, '--in', saved, '--results', '--json-out', reply, '--quiet'], clock, kind='open')
+                    try: replies = ca.load(reply) if ran and ran[0] == 0 else None
+                    except (OSError, ValueError): replies = None
+                    if isinstance(replies, list) and len(replies) == 1:
+                        got.update(again=[ca.slim(b) for b in replies[0].get('bodies') or []], seconds=round(got.get('seconds', 0) + seconds, 1))
+                        checker._put(key, got)
+                        row = plugin_judged_again(got['told'], got['bodies'], got['again'], expected, line_left_out)
+                    else: row['differences'].append('the design saved was not opened and measured again')
             row['seconds'] = got.get('seconds')
         except ca.OutOfTime as e: row.update(result='TIMEOUT', differences=[ca.timed_out(checker.timeout, e)])
         except Exception as x: row.update(result='ERROR', differences=['%s: %s' % (type(x).__name__, x)])
@@ -657,6 +697,13 @@ def plugin_markdown(rows):
             'Memory of the plugin at its end: median %.0f MiB, most %.0f MiB. Import and measure together: median %.0f s, most %.0f s. '
             'Designs staged to confirm the bodies: %d files with one, %d with more (most %d).'
             % (mid(memory), max(memory or [0]), mid(seconds), max(seconds or [0]), sum(1 for x in staged if x == 1), sum(1 for x in staged if x > 1), max(staged or [0])), '']
+    healed = [(r, p) for r, p in zip(these, ps) if p['bodies'].get('healed')]
+    if healed:
+        out += ['### Bodies compared as the saved design holds them (%d files)' % len(healed), '',
+                'In the process that imported the file these bodies were none of the command line\'s; in the same design saved and opened each is one, '
+                'by the same comparison. SolidCraft heals an imported solid beside what is asked next, so the importing process measured it as written and '
+                'the command line healed.', '']
+        out += ['- `%s`: %d bodies' % (r['file'], p['bodies']['healed']) for r, p in healed] + ['']
     less = [(r, p) for r, p in zip(these, ps) if p.get('less') or p['result'] in ('REFUSED', 'TIMEOUT', 'ERROR', 'PLUGIN UNCHECKED')
             or (p['result'] == 'PLUGIN DIFFERS' and r['opened']['result'] != 'DESIGN DIFFERS')]
     out += ['### Files where the plugin gives less than the command line (%d)' % len(less), '']
