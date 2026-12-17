@@ -83,7 +83,7 @@ Components that open as their exact solids today because a feature of their time
 - ✅ A revolve by one angle about a line in its sketch's plane
 - ✅ Timeline items that make no geometry (joints, new components)
 - ✅ Circular pattern
-- ⬜ Split, offset faces, delete face, shell
+- 🔄 Split, offset faces, delete face, shell
 - 🔄 Bodies a join used up: named in the report, left out where that is safe
 - 🔄 Pasted bodies
 

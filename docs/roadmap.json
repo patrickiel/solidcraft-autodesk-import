@@ -207,7 +207,7 @@
         },
         {
           "text": "Split, offset faces, delete face, shell",
-          "state": "not started"
+          "state": "in progress"
         },
         {
           "text": "Bodies a join used up: named in the report, left out where that is safe",
