@@ -55,6 +55,7 @@ const REMOVED: &[&str] = &[
     "occurrence-removed-with-component",
 ];
 const DEGRADED: &[&str] = &[
+    "joints",
     "occurrence-several-components",
     "root-occurrence-moved",
     design::OVER_OPEN_LIMIT,

@@ -1071,6 +1071,7 @@ fn title(code: &str) -> (&'static str, &'static str) {
         import::NOT_CONFIRMED => ("Solid body SolidCraft does not read as written", "body"),
         "design-not-placed" => ("Design of the file that nothing places", "design"),
         "occurrence-not-rigid" => ("Mirrored or scaled occurrence", "occurrence"),
+        "joints" => ("Joints not imported", "joint"),
         "occurrence-inside-itself" => ("Occurrence inside itself", "occurrence"),
         design::OVER_PLACEMENTS => ("More placements than SolidCraft walks", "occurrence"),
         _ => ("Not carried over", "case"),
@@ -1096,6 +1097,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-curves-without-length" => ("Sketch curve without a length", "curve", "dropped"),
         "sketch-helper-lines" => ("Handles of splines and axes of ellipses left out", "line", "dropped"),
         "sketch-ellipse-pieces" => ("Piece of an ellipse drawn as a spline", "curve", "degraded"),
+        "component-copies" => ("Pattern or mirror of components not imported", "feature", "degraded"),
+        "decals" => ("Decal not imported", "decal", "dropped"),
         _ => ("Not carried over", "case", "dropped"),
     }
 }

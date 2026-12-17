@@ -373,7 +373,8 @@ counts (870 of the 874 follow from the timeline's items), "The display scene" th
 witness (the scene has the placement of 1705 of 1768 listed occurrences and of none of 43
 unlisted ones). The list is not cut short by its layout: an emptied list keeps its count
 field with 0 (`Shifter_Cover v6.f3d`, list 1843: `00`, u32 1, `00 00`, u32 0, the
-component). Visibility (the light bulb) and grounding were not looked for.
+component). Visibility (the light bulb) was not looked for; the feature Ground `21E03EC1` is in
+"Entries that make no geometry".
 
 ### The timeline
 
@@ -794,11 +795,9 @@ extrudes, fillets and chamfers).
   `BooleanIntersect*.f3d` and `BooleanExactOverlap.f3d` of the Gallery test data,
   `bottom bit` of `single chanel puller (rubber band).f3d`), and differs in none.
 - **Position snapshot** `8EE00B00` (s16 `Position`): in the item list of the component
-  whose occurrences were moved. Not decoded (it would hold placements). **Not
-  confirmed on a stored solid**: each of the 11 components found in the corpus that hold one
-  beside sketches, extrudes, fillets and chamfers only is refused for another reason
-  (a spline, a profile), so none was built. What speaks for it is the missing body
-  record and its place beside the entries that make components.
+  whose occurrences were moved. Not decoded (it would hold placements). Confirmed on
+  2 components built without it: the root of `Concept Car CAD Project.f3d` and
+  `Y axis idle  bracket` of `New assembly.f3z`.
 - **Canvas** `0EE4A83E`: a picture on a plane, in the item list of its component; no
   body record names one. Confirmed on the 31 boards of PCB designs that hold one
   beside sketches and extrudes: built without it, each board is exactly its stored
@@ -820,8 +819,86 @@ extrudes, fillets and chamfers).
   stored solid with a history: the components that hold one are of derived base features
   only, or refused for another reason.
 - **Timeline group**: above. It is no feature: its members are in the list on their
-  own. Not confirmed on a stored solid either (the 9 components that hold one are
-  refused for a spline or a kind not read).
+  own. Confirmed on 2 components: the root of `Concept Car CAD Project.f3d` (4 groups) and
+  that of `Challenge_Digital Caliper Insert.f3d`.
+- **The class tree tells what a feature works on.** Surveyed on 689 files (every class of
+  an object in a feature list or timeline, its chain of base GUIDs, no exception): features
+  that change bodies derive from `666BFBBC` (base `A2052F46`: Fillet, Chamfer, Thread,
+  Draft, Scale, OffsetFaces, MoveFace, Move `64E40C8E` and its child Align `359F7902`), and
+  those that can make a body from its child `2EDC2536` (Extrude, Revolve, Hole, BaseFeature,
+  Combine, the patterns, Mirror, Shell, ...). Features that work on **occurrences** derive from
+  `BADF6309` (base `A2052F46`), in four groups:
+  - through `54F9ACE8` those that make or place one: PasteInstance `D57B1A22`, the component
+    inserted from another design `428B5C6E` (its child `2931E994`: the fasteners, `Screw`,
+    `Nut`), DerivedInstance `66E375EA`, `8DBAF917` (no name; 11 files, all of PCB designs);
+  - directly: Position snapshot, RemoveInstance `D3DC9613`, Ground `21E03EC1` (also named
+    `Pin`, `Unpin`), MotionLink `29098FE8`, Arrange `8ADB24F3`;
+  - through `9DD3D1F9` Joint `8DFDD543` and As-built joint `AA8B3D40` (in some streams with
+    `1DD16F52` between, which GeometricRelationship `D0F69AAA` derives from too);
+  - through `8DC49A8A` the component patterns: `E8816367` rectangular, `85B1FC69` circular,
+    `EBCDE6CC` along a path.
+
+  **The one exception is `F02B9CA0`** (base `BADF6309`): ComponentFromBodies `56225BC7` and
+  PasteBodies `BA3059E4`, which do move bodies. MirrorComponent `71BBEDD5` stands under
+  `046D6232` with the Derive features `8ACBA2E5` and `428956BD`. Directly under `A2052F46`:
+  Sketch, CreateComponent `78B9DEFC`, JointOrigin, Canvas, Decal `1339A425`, PCB, RemoveBody
+  `4A782808`, `5E594D2A`, `827B3935`, `89FB64C8`: there the tree says nothing.
+- **Joint, As-built joint, Ground, MotionLink, GeometricRelationship**: no body record names
+  one (3422, 912, 282, 28 and 15 objects in 111, 138, 78, 11 and 3 files). What they select
+  are occurrences: through `7F5A0426` / `2E3AC990` to occurrence paths `549FBB80` (3422 of
+  3422 joints, 912 of 912 as-built joints, 281 of 282 grounds, 28 of 28 motion links). 59
+  joints and 77 as-built joints also reach a body record, by the face or edge a joint was
+  set on: they name it, they do not change it. Each ends with the item list of the component
+  it was made in, usually the root, and its occurrences may be of other components. The
+  positions they gave are in the occurrences' placements. Joint kinds, limits and offsets are
+  not decoded.
+- **PasteInstance** `D57B1A22` (1479 in 107 files: `CopyPaste` 879, `CutPaste` 594), **insert**
+  `428B5C6E` (1723/84), **DerivedInstance** `66E375EA` (841/39), fastener `2931E994` (21/4),
+  `8DBAF917` (208/11): like `54F9ACE8` they stand in the item list of the **parent** their
+  creation items place the occurrence in (1206 of 1295, 1170 of 1213, 1065 of 1087, 21 of 21,
+  208 of 208), and no body record names one. A copy is another occurrence of the same
+  component, a `CutPaste` moves the occurrence and names the RemoveInstance that took it from
+  its old place. Neither touches the bodies of the parent; those of the component placed are
+  made by the features of its own item list (a DerivedInstance's are derived base features).
+- **RemoveInstance** `D3DC9613` (929/65, 338 of them in a feature list): takes an occurrence
+  away ("The timeline"); the component keeps its bodies. No body record names one.
+- **CreateComponent** `78B9DEFC` (10335 in 357 files, never in a feature list, always in a
+  timeline): the empty component itself. Where its occurrence's maker is found it stands in
+  the same list as that one, the parent's (8717 of 8717), not in the new component's. No body
+  record names one. It is **not** ComponentFromBodies.
+- **Component patterns** (`E8816367` 77/11, `85B1FC69` 22/8, `EBCDE6CC` 3/1) and
+  **MirrorComponent** `71BBEDD5` (151/38). A pattern stands in the item list of the parent its
+  copies are placed in (613 of 646 and 80 of 84 creation items of the first two); the copies are
+  further occurrences of the same component. No creation item names a MirrorComponent (0 of
+  151); the component it made holds a derived base feature in its own item list ("Features
+  the feature list leaves out"). No body record names any of them.
+- **Decal** `1339A425` (83/15): a picture on a face. It reaches the record of the body it lies on
+  (83 of 83) and no body record names it as maker.
+- **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
+  `9716F783` and body records in 63 of 63. It is not one of these entries. **Arrange**
+  `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
+  at, and it is not passed over.
+- No entry of the feature lists is named "Rigid Group": the class of one is not known.
+- **Confirmed on stored solids**: components that list such an entry beside features that are
+  read, built in SolidCraft without it, are exactly their stored solids, and stand in the opened
+  design where the file places them. From the check on 24 files; components per kind:
+  As-built joint 11, Joint 6, CreateComponent 6, PasteInstance 5, rectangular component
+  pattern 4, insert 3, RemoveInstance 2, Ground 1, DerivedInstance 1, MirrorComponent 1,
+  fastener 1, Decal 1. Samples: the root of `Concept Car CAD Project.f3d` (1.2 MB: 6 joints, 2
+  as-built, 2 paste, a pattern, 2 removes), `Suspension Linkage v16` of `Motorcycle Suspension
+  Linkage.f3d` (1.5 MB: joint, as-built, paste, DerivedInstance, MirrorComponent),
+  `Challenge_Digital Caliper Insert.f3d` (Ground), `Y axis idle  bracket` of `New assembly.f3z`
+  (3 fasteners, an insert), `SWITCH_SPDT_PTH_11.6X4.0MM_LOCK` of
+  `Air_Quality_Sensor_Assembly.f3z` (CreateComponent), `Pololu 5V Boost v3` there (Decal).
+  **Not confirmed so** (passed over by their class and what they select alone): MotionLink,
+  GeometricRelationship, the circular and the path pattern, `8DBAF917`.
+  Four components freed by passing an entry over differ from their stored solids, so they stay
+  exact solids; why was not found: `Battery` of `Micro Class Drone.f3d` (volume; a Decal, and its
+  body was moved in from another component, where a later feature may have changed it),
+  `WasteBoard` of `PrintNC-V3.0.f3d` (volume; a Decal, two extrudes), `push button swich (1)` of
+  `macro keyboard v2.f3z` (two bodies for one; an extrude to a face), the root of
+  `butane torch v2.f3z` (volume and area right, the place not; a sketch, an extrude, a work
+  plane, a position snapshot).
 - **WorkPlane** `D869265F`, **WorkAxis** `803DEC43`, **WorkPoint** `5F40832C`: in the item
   list of the component they are made in. A work plane ends with: a reference to an origin
   plane `8D424E29` or what else it hangs on, its placement `7B6C3C2D`, its parameter item
@@ -2906,7 +2983,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    name and for a component's name where the backward search fails (447); the occurrences
    of another design in stream versions 2 to 4 (797 occurrences not read); the 36 designs
    whose design folder is not the active one; a `BulkStream.dat` above 512 MiB (one design:
-   the archive reader's limit). Joints are not looked at.
+   the archive reader's limit). What a joint holds (its kind, limits, offsets) is not decoded ("Entries that make no geometry"),
+   nor what Arrange `8ADB24F3` moves and what the PCB feature `B0EEF272` does in its component.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,
    points, lines, circles, arcs, splines and ellipses, an extrude's operation (new body, join, cut), sides,
    direction, start, extents, distance with its sign, the symmetric measure, a revolve's operation,

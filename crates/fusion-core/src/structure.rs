@@ -693,6 +693,9 @@ impl Structure {
         let used_up = crate::history::used_up(&meta, bulk);
         // and so is a body that was moved into a new component, which stores its own
         let moved_out = crate::history::moved_out(&meta, bulk);
+        for _ in 0..crate::history::joints(&meta, bulk) {
+            lose(losses, "joints", "the timeline's joints, as-built joints, grounds, motion links and geometric relationships are not imported: every occurrence stands where the file places it, and all are held there together");
+        }
         for (guid, history) in [(BLOB_HISTORY, true), (BLOB_MODEL, false)] {
             for (id, d) in of(guid) {
                 let Some((name, mut bodies, container)) = blob_object(d, id, !history, version) else {

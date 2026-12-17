@@ -66,6 +66,7 @@ Losses, each with a count (`structure::Loss`); nothing of them is left out in si
 | `occurrence-unlisted` | kept and marked: its parent's list does not name it and the timeline does not say that it was removed (or a timeline is not read) |
 | `occurrence-several-components` | it refers to several components: the last is taken |
 | `other-design-unknown`, `other-design-unresolved` | the design an occurrence places is not in the stream's list, or not found in the file (every such occurrence of a lone `.f3d`) |
+| `joints` | the joints, as-built joints, grounds, motion links and geometric relationships of the feature list, which are not imported: every occurrence stands where the file places it, held with the others by the rigid group. `degraded`, counted for the design and so the same whether its components come as history or as exact solids; a design without a feature list is not counted |
 | `root-occurrence` | the design has not exactly one root occurrence |
 | `listed body is not in the blob` | a reason of the check: the blob has no body for a listed key |
 
@@ -456,8 +457,13 @@ component stays its solids):
   bodies`). The component the bodies left has the ComponentFromBodies in its list and
   stays `feature-kind`: taking a body away is no feature SolidCraft's document has.
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
-  geometry"): the making or placing of a component (nothing is lost: the occurrence is
-  in the design where the file places it), position snapshots (loss `position-snapshots`),
+  geometry"; the table is `NEUTRAL`): what makes, places or removes an occurrence (component
+  made or placed, CreateComponent, PasteInstance, a component or fastener inserted from
+  another design, DerivedInstance, RemoveInstance: nothing is lost, the occurrences are
+  in the design where the file places them), patterns and mirrors of components
+  (`component-copies`: the copies stand in their places and no longer follow), joints and
+  what else holds occurrences together (the design's loss `joints`, not said again for the
+  component), decals (`decals`), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
@@ -465,7 +471,11 @@ component stays its solids):
   and DerivedContext (`derive-links`: their bodies are those of their derived base
   features, below). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
-  `left_out` names them by kind. That they change no solid is the self-check's to
+  `left_out` names them by kind. An entry belongs to the component whose item list it ends
+  with, not to those whose occurrences it selects: a joint of the root between two parts
+  stands in the root's history only. Not passed over, because they change or move bodies:
+  Align, ComponentFromBodies, PasteBodies, RemoveBody; and Arrange and PCB, which are not
+  decided. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
 - The user parameters a component's history is given are those its features' parameters
