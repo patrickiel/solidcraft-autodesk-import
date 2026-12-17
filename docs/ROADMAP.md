@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 4 of 7 steps done.
+**In progress**, 5 of 7 steps done.
 
 Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.
 
@@ -84,7 +84,7 @@ Components that open as their exact solids today because a feature of their time
 - ✅ Timeline items that make no geometry (joints, new components)
 - ✅ Circular pattern
 - ⬜ Split, offset faces, delete face, shell
-- 🔄 Bodies a join used up: named in the report, left out where that is safe
+- ✅ Bodies a join used up: named in the report, left out where that is safe
 - 🔄 Pasted bodies
 
 ## 6. Inventor parts: history that matches
