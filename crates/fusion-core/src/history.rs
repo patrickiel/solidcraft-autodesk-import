@@ -2909,9 +2909,18 @@ fn edge_set_lead(version: u32) -> Option<(usize, usize, Option<usize>)> {
     })
 }
 
+/// Whether the bytes `lead` in front of the edges of an edge set of class version `version` say 0
+/// for the tangent chain; None when they are not the layout's.
+fn chain_of(lead: &[u8], version: u32) -> Option<bool> {
+    let (length, one, chain) = edge_set_lead(version)?;
+    let plain = lead.len() == length && (0..length).all(|k| lead[k] == u8::from(k == one) || (Some(k) == chain && lead[k] == 1));
+    plain.then(|| chain.is_some_and(|k| lead[k] == 0))
+}
+
 /// The object that lists the edges of the edge set `id`, when the set is of one radius
-/// (`roles`: those of its parameters). The refusal is (code, what, the sentence's end).
-fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static str, &'static str, String)> {
+/// (`roles`: those of its parameters), and whether its tangent chain byte is 0, which is
+/// not understood (docs/fusion/FORMAT.md "Fillet"). The refusal is (code, what, the sentence's end).
+fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(u64, bool), (&'static str, &'static str, String)> {
     let kind = |what: &'static str| Err(("fillet-kind", what, format!("is not of one radius ({what})")));
     if roles.iter().any(|r| r.contains("Start") || r.contains("End") || r.contains("Mid")) {
         return kind("variable radius");
@@ -2929,13 +2938,10 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static s
     let unread = || ("fillet-set", "", format!("has an edge set (object {id}) of a layout that is not read"));
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id).ok_or_else(unread)?;
-    let (length, one, chain) = edge_set_lead(design.class_version(id)).ok_or_else(unread)?;
+    let version = design.class_version(id);
     let mut c = Cursor { d, p };
-    let lead = c.take(length).ok_or_else(unread)?;
-    let plain = (0..length).all(|k| lead[k] == u8::from(k == one) || (Some(k) == chain && lead[k] == 1));
-    if !plain {
-        return Err(unread());
-    }
+    let lead = edge_set_lead(version).and_then(|l| c.take(l.0)).ok_or_else(unread)?;
+    let no_chain = chain_of(lead, version).ok_or_else(unread)?;
     let holder = design.reference(&mut c).ok_or_else(unread)?.id().filter(|h| design.group(*h) == PROFILE);
     let Some(holder) = holder else {
         return Err(("fillet-selection", "no edges", "has an edge set that names no edges where the layout has them (a selection of another kind)".into()));
@@ -2943,10 +2949,7 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static s
     if design.refs_of(id, PROFILE) != [holder] {
         return Err(("fillet-selection", "several selections", "has an edge set with several selections".into()));
     }
-    if chain.is_some_and(|k| lead[k] == 0) {
-        return Err(("fillet-chain", "", "has an edge set whose tangent chain byte is 0, which no file proves to mean a chain switched off".into()));
-    }
-    Ok(holder)
+    Ok((holder, no_chain))
 }
 
 /// The one copy of the edge or face the selection `id` names; `marked`: its third lead byte
@@ -4214,6 +4217,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
+    let mut chains = 0;
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // the cosmetic threads written, and those left out
@@ -4729,7 +4733,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("fillet-set", "", me("has parameters that are not read")));
                 }
                 let roles: Vec<&str> = own.iter().map(|p| p.role.as_str()).collect();
-                let holder = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
+                let (holder, no_chain) = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
                 let radius = own.iter().copied().find(|p| p.role == "Radius");
                 let Some(radius) = radius.filter(|p| p.value * MM > 1e-7) else {
                     return Err(refusal("fillet-kind", "no radius", me("has no radius")));
@@ -4741,6 +4745,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
                 }
+                chains += usize::from(no_chain);
                 distances.push((out.features.len(), radius));
                 out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new() });
             }
@@ -4775,10 +4780,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     (None, _) => return Err(refusal("chamfer-selection", "no edges", me("names no edges where the layout has them (a selection of another kind)"))),
                     (Some(_), true) => return Err(refusal("chamfer-selection", "several selections", me("has a set with several selections"))),
                 };
-                if chain != 1 || set.lead.is_some_and(|l| l != 1) {
-                    let what = if chain != 1 { "chamfer" } else { "set" };
-                    return Err(refusal("chamfer-chain", what, me(&format!("has a 0 where a 1 stands in nearly every {what}, which no file proves to mean a tangent chain switched off"))));
+                if chain > 1 || set.lead.is_some_and(|l| l > 1) {
+                    let what = if chain > 1 { "chamfer" } else { "set" };
+                    return Err(refusal("chamfer-chain", what, me(&format!("has neither a 0 nor a 1 where the tangent chain of a {what} is said"))));
                 }
+                chains += usize::from(chain == 0 || set.lead == Some(0));
                 let edges = edge_points(&design, holder).map_err(|(what, why)| refusal(edge_code(what, "chamfer-edge", "chamfer-selection"), what, me(&why)))?;
                 if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                     wanted.push(distance);
@@ -5335,6 +5341,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
+    lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
@@ -6224,6 +6231,16 @@ mod tests {
         assert_eq!(read(&[]), Err("edge not stored"));
         assert_eq!(edge_code("edge not stored", "fillet-edge", "fillet-selection"), "fillet-selection");
         assert_eq!(edge_code("spline edge", "fillet-edge", "fillet-selection"), "fillet-edge");
+    }
+
+    #[test]
+    fn a_chain_byte_of_0_comes_out_beside_the_edges() {
+        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 1, 0, 0], 9), Some(false));
+        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 0, 0, 0], 9), Some(true));
+        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 2, 0, 0], 9), None);
+        assert_eq!(chain_of(&[0, 0, 0, 0, 0, 1, 0, 0], 9), None);
+        // a layout that says nothing of the chain
+        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 0, 0], 7), Some(false));
     }
 
     #[test]
