@@ -321,13 +321,18 @@ pub enum Feature {
         /// The radius as an expression (a parameter's name or a length).
         radius: String,
     },
-    /// A chamfer of one distance on both faces of each edge.
+    /// A chamfer: of one distance on both faces of each edge, of two, or of a distance and
+    /// an angle.
     Chamfer {
         name: String,
         /// One point on each edge, the component's coordinates in mm.
         edges: Vec<[f64; 3]>,
         /// The distance as an expression (a parameter's name or a length).
         distance: String,
+        /// SolidCraft's key of the second size (`distance2` or `angle`) and the size.
+        second: Option<(&'static str, String)>,
+        /// The distance is on the face SolidCraft would not take by itself.
+        flip: bool,
     },
     /// One hole: a feature of the file with several points is one of these for each.
     Hole {
@@ -597,7 +602,12 @@ impl History {
                 }
                 Feature::Revolve { angle, .. } => *angle = swapped(angle),
                 Feature::Fillet { radius, .. } => *radius = swapped(radius),
-                Feature::Chamfer { distance, .. } => *distance = swapped(distance),
+                Feature::Chamfer { distance, second, .. } => {
+                    *distance = swapped(distance);
+                    if let Some((_, size)) = second {
+                        *size = swapped(size);
+                    }
+                }
                 Feature::Hole { diameter, depth, sizes, .. } => {
                     *diameter = swapped(diameter);
                     if let Some(depth) = depth {
@@ -769,9 +779,18 @@ impl History {
                 Feature::Fillet { name, edges, radius } => json!({
                     "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
                 }),
-                Feature::Chamfer { name, edges, distance } => json!({
-                    "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
-                }),
+                Feature::Chamfer { name, edges, distance, second, flip } => {
+                    let mut feature = json!({
+                        "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
+                    });
+                    if let Some((key, size)) = second {
+                        feature[*key] = json!(size);
+                    }
+                    if *flip {
+                        feature["flip"] = json!(true);
+                    }
+                    feature
+                }
                 Feature::Hole { name, position, direction, diameter, depth, form, sizes } => {
                     let mut hole = json!({ "type": form });
                     for (key, size) in sizes {
@@ -1818,14 +1837,23 @@ fn recipe_face(design: &Design, id: u64) -> Option<Vec<(String, Vec<i32>)>> {
 }
 
 fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
+    let (entries, name) = recipe_entries(d, p)?;
+    entries.into_iter().next().filter(|f| name == "bounded_face_recipe_data" && !f.is_empty())
+}
+
+/// The tags of a face, each a text and its ids.
+type Tags = Vec<(String, Vec<i32>)>;
+
+/// The entries of the recipe whose content starts at `p` of `d`, and its name.
+fn recipe_entries(d: &[u8], p: usize) -> Option<(Vec<Tags>, String)> {
     let mut c = Cursor { d, p };
     if c.take(2)? != [0, 0] {
         return None;
     }
     c.take(8)?;
-    let entries = c.count(4)?;
-    let mut first = None;
-    for _ in 0..entries {
+    let count = c.count(4)?;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
         let mut entry = Vec::new();
         for _ in 0..c.count(16)? {
             let text = c.s8()?;
@@ -1840,7 +1868,7 @@ fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
             }
             entry.push((text, numbers));
         }
-        first.get_or_insert(entry);
+        entries.push(entry);
     }
     // a second list: entries whose tags have no text
     for _ in 0..c.count(4)? {
@@ -1855,10 +1883,8 @@ fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
             }
         }
     }
-    if c.s8()? != "bounded_face_recipe_data" {
-        return None;
-    }
-    first.filter(|f| !f.is_empty())
+    let name = c.s8()?.to_string();
+    Some((entries, name))
 }
 
 /// The plane of the stored faces that carry exactly the tags `tags`, as (a point in mm, the
@@ -3079,6 +3105,11 @@ fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> 
 /// straight edge or of an arc of a circle. A copy can be longer than its layout: what is
 /// behind it belongs to nothing. The refusal is (what, the sentence's end).
 fn edge_point(design: &Design, id: u64, copy: u64) -> Result<[f64; 3], (&'static str, String)> {
+    edge_middle(design, id, copy).map(|(at, _)| at.map(num))
+}
+
+/// As [`edge_point`], not rounded, with the edge's direction there (unit).
+fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3]), (&'static str, String)> {
     let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
     let e = design.bytes(copy);
     let start = structure::header(e, copy).map(|h| h.1 + 2).filter(|s| e.len() >= *s).ok_or_else(|| unread("copy without header"))?;
@@ -3087,10 +3118,11 @@ fn edge_point(design: &Design, id: u64, copy: u64) -> Result<[f64; 3], (&'static
     match design.group(copy) {
         STRAIGHT_EDGE if tail(6) => {
             let v: [f64; 6] = f64s(&mut c).ok_or_else(|| unread("line"))?;
-            if dot([v[3], v[4], v[5]], [v[3], v[4], v[5]]).sqrt() * MM < 1e-7 {
+            let long = dot([v[3], v[4], v[5]], [v[3], v[4], v[5]]).sqrt();
+            if long * MM < 1e-7 {
                 return Err(unread("line without length"));
             }
-            Ok([0, 1, 2].map(|k| num((v[k] + v[k + 3] / 2.0) * MM)))
+            Ok(([0, 1, 2].map(|k| (v[k] + v[k + 3] / 2.0) * MM), [3, 4, 5].map(|k| v[k] / long)))
         }
         CIRCULAR_EDGE if tail(12) => {
             let v: [f64; 12] = f64s(&mut c).ok_or_else(|| unread("circle"))?;
@@ -3102,7 +3134,7 @@ fn edge_point(design: &Design, id: u64, copy: u64) -> Result<[f64; 3], (&'static
             }
             let y = cross(normal, x);
             let (sin, cos) = ((v[10] + v[11]) / 2.0).sin_cos();
-            Ok([0, 1, 2].map(|k| num((centre[k] + r * (cos * x[k] + sin * y[k])) * MM)))
+            Ok(([0, 1, 2].map(|k| (centre[k] + r * (cos * x[k] + sin * y[k])) * MM), [0, 1, 2].map(|k| cos * y[k] - sin * x[k])))
         }
         STRAIGHT_EDGE | CIRCULAR_EDGE => Err(unread("edge copy of another length")),
         "2319971D" => Err(unread("spline edge")),
@@ -3150,9 +3182,12 @@ fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static 
 struct ChamferSet {
     kind: u32,
     distance: Option<u64>,
-    /// A second distance, an angle or the slot in front of them is filled.
-    more: bool,
-    /// The byte in front of the set's slots, where the layout has one.
+    /// The item of the second distance.
+    second: Option<u64>,
+    angle: Option<u64>,
+    /// The byte in front of the parameters is 1, as in some sets of kind 3: not understood.
+    marked: bool,
+    /// The byte in front of that one, where the layout has it.
     lead: Option<u8>,
     /// The holder of its edges.
     edges: Option<u64>,
@@ -3187,7 +3222,7 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
         0 => {
             let (kind, chain) = (c.u32()?, c.u8()?);
             let (distance, second, angle) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
-            (chain, vec![ChamferSet { kind, distance, more: second.is_some() || angle.is_some(), lead: None, edges: None, faces: None, others: false }])
+            (chain, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
         }
         2 | 3 => {
             if c.u32()? != 1 || (version == 3 && c.u8()? != 0) {
@@ -3239,19 +3274,174 @@ fn chamfer_set(
         2 => Some(c.u8()?),
         _ => return None,
     };
-    let (first, angle, distance, second) = (item(&mut c)?, item(&mut c)?, item(&mut c)?, item(&mut c)?);
+    let marked = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let (angle, distance, second) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
     let kind = c.u32()?;
     let (edges, faces, third) = (holder(&mut c)?, holder(&mut c)?, holder(&mut c)?);
     c.u32()?;
     Some(ChamferSet {
         kind,
         distance,
-        more: first.is_some() || angle.is_some() || second.is_some(),
+        second,
+        angle,
+        marked,
         lead,
         edges,
         faces,
         others: third.is_some(),
     })
+}
+
+/// The second size of a chamfer, mm or radians.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Second {
+    Distance(f64),
+    Angle(f64),
+}
+
+/// The outward unit normal at the point `at` (mm) of a planar or round cylindrical face that
+/// passes through it.
+fn normal_at(face: &StoredFace, at: [f64; 3]) -> Option<[f64; 3]> {
+    let from = |o: &[f64; 3]| [at[0] - o[0], at[1] - o[1], at[2] - o[2]];
+    let normal = match face.face.surface.as_ref()? {
+        Surface::Plane { origin, normal, .. } => (dot(from(origin), *normal).abs() < 1e-4).then_some(*normal)?,
+        Surface::Cone { centre, axis, radius, ratio, sine, cosine, .. } if sine.abs() < 1e-12 && (ratio - 1.0).abs() < 1e-12 => {
+            let d = from(centre);
+            let high = dot(d, *axis);
+            let out = [0, 1, 2].map(|k| d[k] - high * axis[k]);
+            let long = dot(out, out).sqrt();
+            ((long - radius).abs() < 1e-4 && long > 1e-7).then(|| out.map(|c| c / long * cosine.signum()))?
+        }
+        _ => return None,
+    };
+    Some(if face.forward { normal } else { normal.map(|c| -c) })
+}
+
+/// The normals at the point `at` (mm) of those of `faces` that hold an edge there along `along`,
+/// each direction once: the outward one of a face of a larger body where there is one, and
+/// whether the copies agree on it.
+fn edge_normals<'a>(faces: impl Iterator<Item = &'a StoredFace>, at: [f64; 3], along: [f64; 3]) -> Vec<([f64; 3], bool)> {
+    // (a normal, how many copies have it and its opposite: alone, on larger bodies)
+    let mut found: Vec<([f64; 3], [[usize; 2]; 2])> = Vec::new();
+    for face in faces {
+        let Some(n) = normal_at(face, at).filter(|n| dot(*n, along).abs() < 1e-6) else { continue };
+        let k = found.iter().position(|(m, _)| dot(*m, n).abs() > 1.0 - 1e-9).unwrap_or_else(|| {
+            found.push((n, [[0; 2]; 2]));
+            found.len() - 1
+        });
+        let opposite = dot(found[k].0, n) < 0.0;
+        found[k].1[usize::from(face.alone.is_none())][usize::from(opposite)] += 1;
+    }
+    let told = |(n, [alone, larger]): ([f64; 3], [[usize; 2]; 2])| {
+        let [same, opposite] = if larger == [0, 0] { alone } else { larger };
+        (if same > 0 { n } else { n.map(|c| -c) }, same == 0 || opposite == 0)
+    };
+    found.into_iter().map(told).collect()
+}
+
+/// Which of the two planar faces with the outward normals `n` that meet at `at` in the straight
+/// edge along `along` the chamfer's distance `first` is on: the one for which the chamfer's
+/// own plane is a plane among `stored`. None when that is neither or both.
+fn first_face(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, second: Second, stored: &[StoredFace]) -> Option<usize> {
+    let cosine = dot(n[0], n[1]);
+    let sine = (1.0 - cosine * cosine).max(0.0).sqrt();
+    if sine < 1e-6 {
+        return None;
+    }
+    // in each face, away from the edge (of a body's outer edge; the opposite at an inner one)
+    let into = [0, 1].map(|f: usize| [0, 1, 2].map(|k| (cosine * n[f][k] - n[1 - f][k]) / sine));
+    let between = dot(into[0], into[1]).clamp(-1.0, 1.0).acos();
+    let planes: Vec<([f64; 3], [f64; 3])> = stored
+        .iter()
+        .filter_map(|f| match &f.face.surface {
+            Some(Surface::Plane { origin, normal, .. }) => Some((*origin, *normal)),
+            _ => None,
+        })
+        .collect();
+    let holds = |f: usize| {
+        let other = match second {
+            Second::Distance(d) => d,
+            Second::Angle(a) => {
+                let third = std::f64::consts::PI - between - a;
+                if third < 1e-9 {
+                    return false;
+                }
+                first * a.sin() / third.sin()
+            }
+        };
+        [1.0, -1.0].iter().any(|side| {
+            let a = [0, 1, 2].map(|k| at[k] + side * first * into[f][k]);
+            let b = [0, 1, 2].map(|k| at[k] + side * other * into[1 - f][k]);
+            let m = cross([b[0] - a[0], b[1] - a[1], b[2] - a[2]], along);
+            let long = dot(m, m).sqrt();
+            planes.iter().any(|(o, normal)| (dot(m, *normal).abs() / long - 1.0).abs() < 1e-9 && dot([a[0] - o[0], a[1] - o[1], a[2] - o[2]], *normal).abs() < 1e-4)
+        })
+    };
+    match [holds(0), holds(1)] {
+        [true, false] => Some(0),
+        [false, true] => Some(1),
+        _ => None,
+    }
+}
+
+/// Whether a chamfer with the distance `first` (mm) and `second` on the edges the object `holder`
+/// lists needs SolidCraft's `flip`; None when it is the same on either face. SolidCraft's own
+/// first face is the one whose outward normal has the larger z (docs/WORKING-NOTES.md). The
+/// refusal is (what, the sentence's end).
+fn chamfer_flip(design: &Design, shared: &Shared, holder: Option<u64>, faces: bool, first: f64, second: Second) -> Result<Option<bool>, (&'static str, &'static str)> {
+    if matches!(second, Second::Distance(d) if (d - first).abs() < 1e-9) {
+        return Ok(None);
+    }
+    let not_found = ("face of the first distance not found", "has two sizes, and which face takes the first is not found");
+    let holder = holder.filter(|_| !faces).ok_or(not_found)?;
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    let same = |a: &Tags, b: &Tags| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    // each edge: where, along what, straight with the outward side told, the normals of its two faces
+    let mut edges = Vec::new();
+    for s in held(design, holder).ok_or(not_found)? {
+        let named = match design.refs_of(s, RECIPE)[..] {
+            [recipe] => {
+                let d = design.bytes(recipe);
+                structure::header(d, recipe).and_then(|(_, p)| recipe_entries(d, p)).map(|r| r.0).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        for copy in selection_copies(design, s, false).ok_or(not_found)? {
+            let (at, along) = edge_middle(design, s, copy).map_err(|_| not_found)?;
+            let of_recipe = edge_normals(stored.iter().filter(|f| named.iter().any(|t| same(&f.face.tags, t))), at, along);
+            let (a, b) = match of_recipe[..] {
+                [a, b] => (a, b),
+                _ => match edge_normals(stored.iter(), at, along)[..] {
+                    [a, b] => (a, b),
+                    _ => return Err(not_found),
+                },
+            };
+            let told = design.group(copy) == STRAIGHT_EDGE && a.1 && b.1;
+            edges.push((at, along, told, [a.0, b.0]));
+        }
+    }
+    let half = std::f64::consts::FRAC_PI_4;
+    if matches!(second, Second::Angle(a) if (a - half).abs() < 1e-9) && edges.iter().all(|e| dot(e.3[0], e.3[1]).abs() < 1e-9) {
+        return Ok(None);
+    }
+    let mut flips = Vec::with_capacity(edges.len());
+    for (at, along, told, n) in edges {
+        let f = first_face(at, along, n, first, second, stored).filter(|_| told).ok_or(not_found)?;
+        let higher = n[f][2] - n[1 - f][2];
+        if higher.abs() < 1e-6 {
+            return Err(("faces of equal height", "has two sizes on faces of which SolidCraft cannot be told the first"));
+        }
+        flips.push(higher < 0.0);
+    }
+    match flips[..] {
+        [] => Err(not_found),
+        [flip, ..] if flips.iter().all(|f| *f == flip) => Ok(Some(flip)),
+        _ => Err(("edges of both kinds", "has two sizes on edges of which some have the first on the face SolidCraft takes and some on the other")),
+    }
 }
 
 /// The component each of `objects` (features, parameter items) stands in, by the item list
@@ -4300,7 +4490,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
-    let (mut chains, mut by_faces) = (0, 0);
+    let (mut chains, mut by_faces, mut either_face) = (0, 0, 0);
+    // (the chamfer, SolidCraft's key of its second size, its parameter)
+    let mut second_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // the cosmetic threads written, and those left out
@@ -4841,22 +5033,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("chamfer-header", "", me("has a header or a set that is not read")));
             };
             for set in sets {
-                let kind = match set.kind {
-                    1 if !set.more => None,
-                    2 => Some("two distances"),
-                    3 => Some("distance and angle"),
-                    _ => Some("other parameters"),
+                let sizes = match (set.kind, set.second, set.angle) {
+                    (1, None, None) if !set.marked => None,
+                    (2, Some(second), None) if !set.marked => Some(("distance2", second)),
+                    (3, None, Some(angle)) => Some(("angle", angle)),
+                    _ => return Err(refusal("chamfer-kind", "other parameters", me("has other parameters than its kind has"))),
                 };
-                if let Some(what) = kind {
-                    return Err(refusal("chamfer-kind", what, me(&format!("is not of one distance ({what})"))));
-                }
-                let Some(distance) = set.distance.and_then(|item| by_item.get(&item).copied()) else {
-                    return Err(refusal("chamfer-set", "", me("has a distance whose parameter is not read")));
+                let parameter = |item: u64, roles: &[&str]| match by_item.get(&item).copied() {
+                    None => Err(refusal("chamfer-set", "", me("has a size whose parameter is not read"))),
+                    Some(p) if !roles.contains(&p.role.as_str()) => Err(refusal("chamfer-set", "", me(&format!("has the parameter {} where another of its sizes stands", p.role)))),
+                    Some(p) => Ok(p),
                 };
-                if distance.role != "Distance" && distance.role != "leftDistance" {
-                    return Err(refusal("chamfer-set", "", me(&format!("has the parameter {} where its distance stands", distance.role))));
-                }
-                if distance.value * MM <= 1e-7 {
+                let Some(distance) = set.distance else {
+                    return Err(refusal("chamfer-set", "", me("has no distance")));
+                };
+                let distance = parameter(distance, &["Distance", "Distance 1", "leftDistance"])?;
+                let second = match sizes {
+                    Some((key, item)) => Some((key, parameter(item, if key == "angle" { &["Rotate Angle", "rotateAngle"] } else { &["Distance 2", "rightDistance"] })?)),
+                    None => None,
+                };
+                if distance.value * MM <= 1e-7 || second.is_some_and(|(_, p)| p.value * MM <= 1e-7) {
                     return Err(refusal("chamfer-kind", "no distance", me("has no distance")));
                 }
                 if set.others {
@@ -4872,11 +5068,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 chains += usize::from(chain == 0 || set.lead == Some(0));
                 let edges = set_points(&design, shared, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
                 by_faces += usize::from(set.faces.is_some());
-                if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
-                    wanted.push(distance);
+                let mut flip = false;
+                if let Some((key, p)) = second {
+                    let size = if key == "angle" { Second::Angle(p.value) } else { Second::Distance(p.value * MM) };
+                    let found = chamfer_flip(&design, shared, set.edges, set.faces.is_some(), distance.value * MM, size).map_err(|(what, why)| refusal("chamfer-kind", what, me(why)))?;
+                    flip = found == Some(true);
+                    either_face += usize::from(found.is_none());
+                    second_sizes.push((out.features.len(), key, p));
+                }
+                for p in std::iter::once(distance).chain(second.map(|x| x.1)) {
+                    if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                        wanted.push(p);
+                    }
                 }
                 distances.push((out.features.len(), distance));
-                out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new() });
+                out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new(), second: None, flip });
             }
             continue;
         }
@@ -5408,6 +5614,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
         }
     }
+    for (k, key, p) in second_sizes {
+        if let Feature::Chamfer { second, .. } = &mut out.features[k] {
+            *second = Some((key, if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 }));
+        }
+    }
     for (k, p) in offsets {
         let start = if written.contains(p.name.as_str()) { p.name.clone() } else { format!("{} mm", num(p.value * MM)) };
         if let Feature::Extrude { offset, .. } = &mut out.features[k] {
@@ -5428,6 +5639,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
+    lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
@@ -5942,7 +6154,7 @@ mod tests {
     #[test]
     fn a_chamfer_is_written_with_a_point_on_each_edge_and_its_distance() {
         let h = History {
-            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into() }],
+            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into(), second: None, flip: false }],
             ..History::default()
         };
         assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
@@ -6219,8 +6431,9 @@ mod tests {
     }
 
     /// A chamfer of class version 2 with the byte B and one set, and that set: the lead
-    /// byte, the four slots of its parameters, the kind, the three slots of its holders.
-    fn chamfer_streams(b: u8, lead: u8, kind: u32, slots: [Option<u64>; 4], holders: [Option<u64>; 3]) -> (Vec<u8>, Vec<u8>) {
+    /// byte, the kind, the byte behind the lead, the slots of its angle, distance and second
+    /// distance, the three slots of its holders.
+    fn chamfer_streams(b: u8, lead: u8, kind: u32, marked: u8, slots: [Option<u64>; 3], holders: [Option<u64>; 3]) -> (Vec<u8>, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let version = 8;
         let slot = |id: Option<u64>| id.map_or(vec![0], |id| plain(id, version));
@@ -6237,7 +6450,7 @@ mod tests {
         chamfer.extend(1u32.to_le_bytes());
         chamfer.extend(plain(12, version));
         chamfer.extend(s16("00000000-0000-0000-0000-000000000000"));
-        let mut set = vec![0, 0, lead];
+        let mut set = vec![0, 0, lead, marked];
         slots.iter().for_each(|s| set.extend(slot(*s)));
         set.extend(kind.to_le_bytes());
         holders.iter().for_each(|h| set.extend(slot(*h)));
@@ -6259,24 +6472,76 @@ mod tests {
 
     #[test]
     fn a_chamfer_gives_its_sets_with_kind_distance_and_edges() {
-        let read = |b, lead, kind, slots, holders| {
-            let (meta, bulk) = chamfer_streams(b, lead, kind, slots, holders);
+        let read = |b, lead, kind, marked, slots, holders| {
+            let (meta, bulk) = chamfer_streams(b, lead, kind, marked, slots, holders);
             let meta = structure::meta(&meta).unwrap();
             chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10)
         };
-        let set = |kind, more, lead, edges, faces: Option<u64>| ChamferSet { kind, distance: Some(20), more, lead: Some(lead), edges, faces, others: false };
+        let set = |lead, edges, faces: Option<u64>| ChamferSet { kind: 1, distance: Some(20), second: None, angle: None, marked: false, lead: Some(lead), edges, faces, others: false };
+        let one = [None, Some(20), None];
         // equal distance on edges
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((1, vec![set(1, false, 1, Some(12), None)])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), None, None]), Some((1, vec![set(1, Some(12), None)])));
         // the two bytes whose 0 is not understood come out as they are
-        assert_eq!(read(0, 0, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((0, vec![set(1, false, 0, Some(12), None)])));
-        // two distances; distance and angle
-        assert_eq!(read(1, 1, 2, [None, None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![set(2, true, 1, Some(12), None)])));
-        assert_eq!(read(1, 1, 3, [None, Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![set(3, true, 1, Some(12), None)])));
+        assert_eq!(read(0, 0, 1, 0, one, [Some(12), None, None]), Some((0, vec![set(0, Some(12), None)])));
+        // two distances; distance and angle, with the byte that is 1 in some
+        assert_eq!(read(1, 1, 2, 0, [None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![ChamferSet { kind: 2, second: Some(21), ..set(1, Some(12), None) }])));
+        for marked in [0, 1] {
+            let angle = ChamferSet { kind: 3, angle: Some(21), marked: marked == 1, ..set(1, Some(12), None) };
+            assert_eq!(read(1, 1, 3, marked, [Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![angle])));
+        }
+        assert_eq!(read(1, 1, 3, 2, [Some(21), Some(20), None], [Some(12), None, None]), None);
         // faces: alone, and beside edges
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [None, Some(13), None]), Some((1, vec![set(1, false, 1, None, Some(13))])));
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), Some(13), None]), Some((1, vec![set(1, false, 1, Some(12), Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [None, Some(13), None]), Some((1, vec![set(1, None, Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((1, vec![set(1, Some(12), Some(13))])));
         // a slot that names something that is no holder: not read
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(20), None, None]), None);
+        assert_eq!(read(1, 1, 1, 0, one, [Some(20), None, None]), None);
+    }
+
+    #[test]
+    fn the_first_distance_is_on_the_face_that_makes_a_stored_plane_of_the_chamfer() {
+        let plane = |origin: [f64; 3], normal: [f64; 3]| StoredFace {
+            face: TaggedFace { tags: vec![("9".into(), vec![301])], surface: Some(Surface::Plane { origin, normal, u: [0.0, 1.0, 0.0] }) },
+            forward: true,
+            alone: None,
+            around: None,
+            borders: None,
+        };
+        // the edge along y through the origin between a top (z) and a side (x); the chamfer
+        // goes from (-a, 0) on the top to (0, -b) on the side
+        let cut = |a: f64, b: f64| {
+            let long = a.hypot(b);
+            plane([-a, 5.0, 0.0], [b / long, 0.0, a / long])
+        };
+        let (top, side) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let first = |second, stored: &[StoredFace]| first_face([0.0; 3], [0.0, 1.0, 0.0], [top, side], 2.0, second, stored);
+        assert_eq!(first(Second::Distance(1.0), &[cut(2.0, 1.0)]), Some(0));
+        assert_eq!(first(Second::Distance(1.0), &[cut(1.0, 2.0)]), Some(1));
+        assert_eq!(first(Second::Distance(1.0), &[cut(1.0, 2.0), cut(2.0, 1.0)]), None);
+        assert_eq!(first(Second::Distance(1.0), &[cut(3.0, 1.0)]), None);
+        // the angle is the one at the face with the distance
+        let turn = 60f64.to_radians();
+        assert_eq!(first(Second::Angle(turn), &[cut(2.0, 2.0 * turn.tan())]), Some(0));
+        assert_eq!(first(Second::Angle(turn), &[cut(2.0 * turn.tan(), 2.0)]), Some(1));
+        // an inner edge, where the chamfer fills: the faces go the other way
+        assert_eq!(first(Second::Distance(1.0), &[plane([2.0, 0.0, 0.0], [1.0 / 5f64.sqrt(), 0.0, 2.0 / 5f64.sqrt()])]), Some(0));
+        // the normals at the edge, a cylinder's too
+        assert_eq!(normal_at(&cut(2.0, 1.0), [0.0; 3]), None);
+        assert_eq!(normal_at(&plane([3.0, 0.0, 0.0], top), [0.0; 3]), Some(top));
+        let round = StoredFace {
+            face: TaggedFace { tags: vec![], surface: Some(Surface::Cone { centre: [0.0, 0.0, -3.0], axis: top, major: side, radius: 2.0, ratio: 1.0, sine: 0.0, cosine: 1.0 }) },
+            ..plane([0.0; 3], top)
+        };
+        assert_eq!(normal_at(&round, [0.0, 2.0, 0.0]), Some([0.0, 1.0, 0.0]));
+        assert_eq!(normal_at(&round, [0.0, 2.1, 0.0]), None);
+        // the faces at an edge, each once; a body's face says which side is out, not its copy
+        let y = [0.0, 1.0, 0.0];
+        let other = StoredFace { forward: false, ..plane([0.0; 3], top) };
+        let copy = StoredFace { alone: Some(vec![]), ..other.clone() };
+        let faces = [copy, plane([4.0, 0.0, 0.0], top), plane([0.0; 3], side), plane([1.0, 0.0, 0.0], side), plane([0.0; 3], y)];
+        let down = top.map(|c: f64| -c);
+        assert_eq!(edge_normals(faces.iter(), [0.0; 3], y), [(top, true), (side, true)]);
+        assert_eq!(edge_normals(faces[..1].iter(), [0.0; 3], y), [(down, true)]);
+        assert!(!edge_normals([faces[1].clone(), other].iter(), [0.0; 3], y)[0].1);
     }
 
     /// A holder (10) of one selection (11) that keeps the copies `copies`, each (class, the

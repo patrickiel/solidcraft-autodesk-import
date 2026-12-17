@@ -2236,6 +2236,11 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   of `Main.f3z` of `Glike__hackxpansion`, 9606 of `z_mount_rear.f3d`, 11078 and 14177 of
   `Rover_Full.f3d`). X is the lead for the flip (98719 of design 17 of
   `EnderWire-Open-Initial.f3z`): not proved.
+- **An edge's recipe** does not always begin with the edge's two faces: an entry `-1` stands in
+  front of them in Chamfer1 of `Bearing Pin` (design 59 of `EnderWire-Open-Initial.f3z`),
+  and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
+  `Prusawire.2026.R1_Modele`). A copy of a face kept alone can have the opposite sense of the
+  same face of a larger body (the holes, tag `4` 795, of `[a]_heat_set_practice` there).
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
