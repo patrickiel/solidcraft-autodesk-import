@@ -1505,6 +1505,43 @@ struct RevolveHeader {
     other: bool,
     /// The holders of the profile.
     profiles: Vec<u64>,
+    /// The bodies it takes in and acts on; none when the lists are not read.
+    acts: Option<Acts>,
+}
+
+/// What an extrude or a revolve does to bodies (docs/fusion/FORMAT.md "The bodies an
+/// extrude or a revolve acts on").
+struct Acts {
+    /// The records of the bodies it took in whole.
+    used: Vec<u64>,
+    /// The holders of the selections of every body it acts on.
+    holders: Vec<u64>,
+}
+
+/// The lists of bodies of an extrude or a revolve, the cursor behind the list of its
+/// profile's holders: the last two of the lists in front of the GUID.
+fn acts(design: &Design, c: &mut Cursor) -> Option<Acts> {
+    let mut lists: Vec<Vec<Option<u64>>> = Vec::new();
+    loop {
+        let at = c.d.get(c.p..c.p + 22)?;
+        if at[..4] == 36u32.to_le_bytes() && at[4] > 1 && at[5] == 0 && at[20] == b'-' {
+            break;
+        }
+        if lists.len() == 4 {
+            return None;
+        }
+        let n = c.count(1)?;
+        lists.push((0..n).map(|_| Some(design.reference(c)?.id())).collect::<Option<_>>()?);
+    }
+    c.s16()?;
+    if c.take(3)? != [0, 0, 0] || lists.len() < 3 {
+        return None;
+    }
+    let all = |l: &[Option<u64>], group: &str| l.iter().all(|r| r.is_some_and(|r| design.group(r) == group));
+    let [made, used, holder] = &lists[lists.len() - 3..] else { return None };
+    let known = all(made, BODY_RECORD) && all(used, BODY_RECORD) && all(holder, PROFILE);
+    let ids = |l: &[Option<u64>]| l.iter().flatten().copied().collect();
+    (known && lists[..lists.len() - 3].iter().all(|l| l.is_empty())).then(|| Acts { used: ids(used), holders: ids(holder) })
 }
 
 fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
@@ -1539,7 +1576,8 @@ fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
     let profiles: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
     let holders = axis.iter().chain(&profiles).all(|h| design.group(*h) == PROFILE);
     let items = against.iter().chain(&along).all(|i| design.group(*i) == ITEM);
-    (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles })
+    let acts = acts(design, &mut c);
+    (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles, acts })
 }
 
 /// The copy of the line the selection `id` of class `5A1BF548` names (FORMAT.md "Revolve",
@@ -1645,6 +1683,8 @@ struct ExtrudeHeader {
     /// A symmetric extrude's measure: 1 the distance is the whole length, 2 each side's;
     /// none when the fields behind the extent are not read.
     measure: Option<u32>,
+    /// The bodies it takes in and acts on; none when the lists are not read.
+    acts: Option<Acts>,
 }
 
 /// Steps over the named values an extrude's header begins with (FORMAT.md "Extrude", "The
@@ -1737,7 +1777,17 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         c.u8()?;
         c.u32()
     })();
-    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, start_object, to_object, second_object, to_offset })
+    let acts = measure.and_then(|_| {
+        if design.class_version(id) >= 7 {
+            c.take(11)?;
+        }
+        // the holders of the profile, then the bodies
+        for _ in 0..c.count(1)? {
+            design.reference(&mut c)?;
+        }
+        acts(design, &mut c)
+    });
+    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, start_object, to_object, second_object, to_offset, acts })
 }
 
 /// The tags of the face the recipe `id` names (docs/fusion/FORMAT.md "The face a selection
@@ -5261,17 +5311,74 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     Some(out)
 }
 
-/// The body objects the Combines of the design's feature list used up: the tools of each
-/// that does not keep them, when the body's record says it is gone (docs/fusion/FORMAT.md
-/// "Combine"). The blob still stores such a body as it last was.
+/// The body objects the features of the design's feature list used up, when the body's
+/// record says it is gone: the tools of each Combine that does not keep them
+/// (docs/fusion/FORMAT.md "Combine") and what [`taken_in`] gives. The blob still stores such
+/// a body as it last was.
 pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
-    let mut out = BTreeSet::new();
-    let Ok(design) = Design::new(meta, bulk) else { return out };
-    let Ok(list) = feature_list(&design) else { return out };
+    let Ok(design) = Design::new(meta, bulk) else { return BTreeSet::new() };
+    let Ok(list) = feature_list(&design) else { return BTreeSet::new() };
+    let mut out = parts_of(&design).map(|(parts, _)| taken_in(&design, &list, &parts)).unwrap_or_default();
     for &f in list.iter().filter(|f| design.group(**f) == COMBINE) {
         let Some(c) = combine_record(&design, f).filter(|c| !c.keep) else { continue };
         let records = c.tools.iter().filter_map(|h| held_body(&design, *h));
         out.extend(records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0));
+    }
+    out
+}
+
+/// The body objects the joining extrudes and revolves of the features `list` took in whole,
+/// where the one body each went into still stands and holds it as it was
+/// (docs/fusion/MAPPING.md "Bodies of a join or cut"): all made in one component, and
+/// nothing behind the join that could take material from that body or move it. `parts`:
+/// the features of each component ([`parts_of`]).
+fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
+    let mut out = BTreeSet::new();
+    // the operation of an extrude or a revolve, and its bodies
+    let sweep = |f: u64| match design.group(f) {
+        EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
+        REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
+        _ => None,
+    };
+    // the body records a feature names, itself or by its selections of bodies
+    let named = |f: u64| -> Vec<u64> {
+        let held = design.refs_of(f, PROFILE).into_iter().filter_map(|h| selections(design, h)).flatten();
+        let held = held.flat_map(|s| design.refs_of(s, BODY_RECORD));
+        held.chain(design.refs_of(f, BODY_RECORD)).collect()
+    };
+    for (_, features, _) in parts {
+        // from the last join back: the body a join went into may go into a later one
+        for (k, &f) in features.iter().enumerate().rev() {
+            let Some((1, Some(acts))) = sweep(f) else { continue };
+            if acts.used.is_empty() {
+                continue;
+            }
+            let acted: Option<Vec<Vec<u64>>> = acts.holders.iter().map(|h| selections(design, *h)).collect();
+            let acted = acted.unwrap_or_default().into_iter().flatten().flat_map(|s| design.refs_of(s, BODY_RECORD));
+            let left: BTreeSet<u64> = acted.filter(|r| !acts.used.contains(r)).collect();
+            let [left] = left.into_iter().collect::<Vec<_>>()[..] else { continue };
+            let Some((body, maker, gone)) = body_record(design, left) else { continue };
+            if !features.contains(&maker) || gone && !out.contains(&body) {
+                continue;
+            }
+            let adds = |g: u64| matches!(sweep(g), Some((1 | 4, _)));
+            let whole = features[k + 1..].iter().all(|&g| match design.group(g) {
+                SKETCH_FEATURE => true,
+                // a cut of other bodies, when it names the bodies it cuts
+                EXTRUDE | REVOLVE => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
+                    let cut = named(g);
+                    !cut.is_empty() && !cut.contains(&left)
+                },
+                _ => false,
+            });
+            // nor a feature of another component
+            let place = list.iter().position(|&g| g == f);
+            let others = list.iter().skip(place.map_or(0, |p| p + 1)).filter(|g| !features.contains(g));
+            if whole && others.into_iter().all(|&g| adds(g) || !named(g).contains(&left)) {
+                let records = acts.used.iter().filter_map(|r| body_record(design, *r));
+                out.extend(records.filter(|b| b.2 && features.contains(&b.1)).map(|b| b.0));
+            }
+        }
     }
     out
 }
@@ -6483,6 +6590,124 @@ mod tests {
         // kept tools stay, and so does a tool whose record does not say that it is gone
         assert_eq!(gone(true, true), [0u64; 0]);
         assert_eq!(gone(false, false), [0u64; 0]);
+    }
+
+    /// An extrude (class version 8) or a revolve: the profile holder 13 and behind it
+    /// `lists`, the GUID and three bytes; `cut` bytes are missing at its end.
+    fn sweep(revolve: bool, operation: u32, lists: &[&[u64]], cut: usize) -> Vec<u8> {
+        use crate::structure::tests::{plain, s16};
+        let v = 8;
+        let list = |ids: &[u64]| ids.iter().fold((ids.len() as u32).to_le_bytes().to_vec(), |mut d, &i| {
+            d.extend(plain(i, v));
+            d
+        });
+        let mut f = vec![0, 0];
+        if revolve {
+            f.extend([operation.to_le_bytes(), 2u32.to_le_bytes()].concat());
+            f.extend([0, 1, 1, 0, 0]);
+            f.extend([vec![0], plain(40, v), plain(12, v), vec![0], plain(60, v), vec![0]].concat());
+        } else {
+            f.extend([0, 0, 0]);
+            f.extend([operation, 1, 0].iter().flat_map(|x| x.to_le_bytes()));
+            f.extend([0, 0]);
+            f.extend(0u32.to_le_bytes());
+            f.extend([0.0f64, 0.0, 1.0].iter().flat_map(|x| x.to_le_bytes()));
+            f.extend([0; 7]);
+            f.extend(1u32.to_le_bytes());
+            f.extend([0; 1 + 18 + 1 + 1 + 4 + 11]);
+        }
+        f.extend(list(&[13]));
+        lists.iter().for_each(|l| f.extend(list(l)));
+        f.extend(s16("00000000-0000-0000-0000-000000000000"));
+        f.extend([0, 0, 0]);
+        f.truncate(f.len() - cut);
+        f
+    }
+
+    /// What [`taken_in`] gives for the feature 10 and the features behind it (class, id,
+    /// fields), those of `own` in its component with the bodies. The body records 32 (body
+    /// 42) and 33 (body 43) are gone when `gone` holds them; the selections of the holder
+    /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44).
+    fn joined(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> BTreeSet<u64> {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let list = |ids: &[u64]| ids.iter().fold([vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec()].concat(), |mut d, &i| {
+            d.extend(plain(i, v));
+            d
+        });
+        let record = |id: u64| [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![gone.contains(&id) as u8, 1], plain(id + 10, v), plain(10, v)].concat();
+        let mut objects = vec![(kind, 10, join)];
+        objects.extend(later.iter().cloned());
+        objects.extend([12, 13].map(|id| (PROFILE, id, vec![0, 0])));
+        objects.extend([(14, vec![22, 23]), (15, vec![23]), (16, vec![24])].map(|(id, l)| (PROFILE, id, list(&l))));
+        objects.extend([22, 23, 24].map(|id| (BODY_SELECTION, id, [vec![0, 0], plain(id + 10, v)].concat())));
+        objects.extend([32, 33, 34].map(|id| (BODY_RECORD, id, record(id))));
+        objects.extend([42, 43, 44].map(|id| (BODY, id, vec![0, 0])));
+        objects.push((ITEM, 40, vec![0, 0]));
+        let named: Vec<(String, u64, Vec<u8>)> = objects.into_iter().map(|(c, id, d)| (format!("{c}-0000-0000-0000-000000000000"), id, d)).collect();
+        let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
+        let mut meta = structure::meta(&meta).unwrap();
+        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
+        let features: Vec<u64> = [10].into_iter().chain(later.iter().map(|l| l.1)).collect();
+        let (mine, others) = features.iter().partition(|f| **f == 10 || own.contains(f));
+        let none = [0; NEUTRAL.len()];
+        taken_in(&Design::new(&meta, &bulk).unwrap(), &features, &vec![(1, mine, none), (2, others, none)])
+    }
+
+    #[test]
+    fn the_bodies_a_join_took_in_whole_are_told_by_its_second_list_and_their_records() {
+        for revolve in [false, true] {
+            let kind = if revolve { REVOLVE } else { EXTRUDE };
+            let read = |operation, lists: &[&[u64]], gone: &[u64], cut| joined(kind, sweep(revolve, operation, lists, cut), &[], &[], gone);
+            // with three lists and with four; not the survivor 33, though the holder names it
+            assert_eq!(read(1, &[&[], &[32], &[14]], &[32], 0), [42].into(), "{revolve}");
+            assert_eq!(read(1, &[&[], &[], &[32], &[14]], &[32], 0), [42].into(), "{revolve}");
+            let none = |operation, lists: &[&[u64]], gone: &[u64], cut| {
+                assert_eq!(read(operation, lists, gone, cut), BTreeSet::new(), "{revolve} {operation} {lists:?} {gone:?} {cut}");
+            };
+            // a record that does not say that its body is gone
+            none(1, &[&[], &[32], &[14]], &[], 0);
+            // a survivor that is gone, none, and one the holder does not tell
+            none(1, &[&[], &[32], &[14]], &[32, 33], 0);
+            none(1, &[&[], &[32, 33], &[14]], &[32, 33], 0);
+            none(1, &[&[], &[32], &[]], &[32], 0);
+            // a body the feature made, a cut, a list that names something else
+            none(1, &[&[32], &[], &[14]], &[32], 0);
+            none(2, &[&[], &[32], &[14]], &[32], 0);
+            none(1, &[&[], &[32, 42], &[14]], &[32], 0);
+            // lists that are cut off, too few, too many or not laid out as read
+            for cut in 1..140 {
+                none(1, &[&[], &[32], &[14]], &[32], cut);
+            }
+            none(1, &[&[32], &[14]], &[32], 0);
+            none(1, &[&[], &[], &[], &[32], &[14]], &[32], 0);
+            none(1, &[&[33], &[], &[32], &[14]], &[32], 0);
+        }
+    }
+
+    #[test]
+    fn a_body_a_join_took_in_stays_when_the_body_it_went_into_may_have_changed_since() {
+        let join = || sweep(false, 1, &[&[], &[32], &[14]], 0);
+        let after = |later: &[(&str, u64, Vec<u8>)], own: &[u64]| joined(EXTRUDE, join(), later, own, &[32]);
+        let out: BTreeSet<u64> = [42].into();
+        let extrude = |operation, holder: u64| (EXTRUDE, 11, sweep(false, operation, &[&[], &[], &[holder]], 0));
+        // sketches, joins, new bodies and a cut of another body leave it whole
+        assert_eq!(after(&[(SKETCH_FEATURE, 11, vec![0, 0])], &[11]), out);
+        assert_eq!(after(&[extrude(1, 15)], &[11]), out);
+        assert_eq!(after(&[(EXTRUDE, 11, sweep(false, 4, &[&[34], &[], &[]], 0))], &[11]), out);
+        assert_eq!(after(&[extrude(2, 16)], &[11]), out);
+        // a cut of it, in whatever component, and one that does not tell what it cuts
+        assert!(after(&[extrude(2, 15)], &[11]).is_empty());
+        assert!(after(&[extrude(2, 15)], &[]).is_empty());
+        assert!(after(&[(EXTRUDE, 11, sweep(false, 2, &[&[], &[], &[]], 0))], &[11]).is_empty());
+        // a feature that names edges or faces, not bodies: in its component, not in another
+        assert!(after(&[(FILLET, 11, vec![0, 0])], &[11]).is_empty());
+        assert_eq!(after(&[(FILLET, 11, vec![0, 0])], &[]), out);
+        // the body it went into, taken in whole by a later join into 44, and that one cut
+        let later = (EXTRUDE, 11, sweep(false, 1, &[&[], &[33], &[15, 16]], 0));
+        assert_eq!(joined(EXTRUDE, join(), std::slice::from_ref(&later), &[11], &[32, 33]), [42, 43].into());
+        let cut = (EXTRUDE, 9, sweep(false, 2, &[&[], &[], &[16]], 0));
+        assert!(joined(EXTRUDE, join(), &[later, cut], &[9, 11], &[32, 33]).is_empty());
     }
 
     #[test]

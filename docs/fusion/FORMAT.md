@@ -1487,11 +1487,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   object from an object 121, 52; to an object with a start offset 77, 48; all from an
   object 75, 29; two sides to an object 52, 33; symmetric through all 29, 28; all with a
   start offset 24, 18; symmetric with a start offset 6, 5.
-- **After the header**: a reference to
-  the body record `D26351F0` when it makes a body (s8 GUID, a reference to the body
-  `D3937028`, one to the extrude), an s8 GUID, the list of its parts, the name, states
-  and times. With no body record there is `9716F783` (6148), the selection of a body by
-  its body record ("Combine"): the bodies it changes would fit, not read. An extrude that
+- **After the header**: the list of the holders of its profile, the lists of the bodies
+  it makes, uses up and acts on ("The bodies an extrude or a revolve acts on"), an s16
+  GUID, three bytes 0, the list of its parts, the name, states and times. An extrude that
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
   Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
@@ -1499,7 +1497,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   profile of faces" below. The extrude names the holders of its start
   object and of the objects its two sides go to in its header; a holder of faces that is
   none of these is the profile's. An extrude that changes bodies has one more holder, of
-  selections of bodies `9716F783` (below): not a profile.
+  selections of bodies `9716F783` ("The bodies an extrude or a revolve acts on"): not a
+  profile.
   - **Which sketch**: the selection holds, after its GUID text, an s16 of digits (the
     sketch's id text, `1_198`): the number after the `_` is the object id of the sketch
     `44A64366`. The curves a piece names are those whose last reference is that sketch
@@ -1693,12 +1692,8 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
      an object `63D2920D` (all), null (all). The two that are null everywhere are where
      an extent to an object would stand, by the place; no sample.
   6. u32 count (1 in all) and **the holders `2CA5A1CD` of the profile**.
-- **The tail**: a new body: (version 2: u32 0) u32 count and the body records
-  `D26351F0`, 8 zero bytes; join and cut: 8 (version 1) or 12 (version 2) zero bytes, u32
-  1 and the holder of the bodies it acts on (u32 0 in 5 objects of design 9 of
-  `33077559a6a90050cd05`); then, in all, s16 a GUID, `00 00 00`, a u32 (6 to 9) with a
-  list of parts. 2 objects have another tail (`Device Stand.f3d` 16114). Not read
-  beyond the body records.
+- **The tail**: the lists of bodies ("The bodies an extrude or a revolve acts on"), then
+  s16 a GUID, `00 00 00`, a u32 (6 to 9) with a list of parts.
 - **The angles** are parameter items `D91D429C` with the roles `AlongAngle` and
   `AgainstAngle`, radians. AlongAngle is 2π in 367 of 388. Others: `Design 10 v1.f3d`
   (20°, 25°, 30° joins 656, 848, 709; 30° new body 762), `Design 18 v1.f3d` 267 (−235°,
@@ -1772,13 +1767,86 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     over sketch objects failed on finding each sketch's feature). `1.000 Standoff (8-32,
     Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
-    in the body count (5 and 4 stored, 1 built): the solids a later join took in whole
-    are still stored as bodies of the component. Which record says that such a body is
-    gone is not found; it is a matter of the join, an extrude's as a revolve's.
+    in the body count (5 and 4 stored, 1 built) while the solids a later join took in
+    whole count as bodies of the component: they are still stored. The join lists them as
+    used up ("The bodies an extrude or a revolve acts on"); without them both are equal.
   - `Pen Cap` of `CAM Turning Pen Assembly.f3d` (one sketch, one full turn): the built
     solid is the profile's region turned (5528.67 mm³, by hand 5528.65) and the stored one
     is 6213.20 mm³ in the same box: something beside the component's own features adds
     685 mm³; not looked for.
+
+#### The bodies an extrude or a revolve acts on
+
+Directly behind the list of the profile's holders stand lists (u32 count and that many
+references) up to an s16 GUID and three bytes 0. Read so in 11731 extrudes and revolves
+with four lists and 4711 with three, every one whose profile list is read (80 extrudes are
+not). With four the first is empty in every object; a design has the same number in all its
+extrudes, and in all its revolves. The class version does not tell the number (extrudes of
+version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last three are:
+
+1. **the bodies the feature makes**: body records `D26351F0` whose maker is the feature
+   itself (5771 of 5771). A new body has one or more (4695 of 4697) and the other two lists
+   empty. A cut (87), a join (31) or an intersect (1) can have them too: the pieces it
+   splits a body into, beside the body it split (inferred; `Slider_bottom.f3d` extrude 980
+   cuts 307 and makes 1027 and 1032);
+2. **the bodies it takes in whole**: body records, only in joins (294);
+3. **the bodies it acts on**: no or one holder `2CA5A1CD` ("Combine") with one selection
+   `9716F783` for each participant body, the survivor and the bodies of list 2 alike.
+
+| Operation | Features | With the holder | One participant | More | Bodies in list 2 |
+|---|---|---|---|---|---|
+| 1 join | 4906 | 4899 | 4532 | 367 | 497 |
+| 2 cut | 6815 | 6739 | 6549 | 190 | 0 |
+| 3 (intersect) | 24 | 23 | 22 | 1 | 0 |
+| 4 new body | 4697 | 0 | | | 0 |
+
+- **List 2 is what a join used up** (proved on the stored bodies). Every one of its records
+  is also named by list 3 (294 of 294 joins) and has the byte "gone" ("Combine") in 497 of
+  497. `Design 10 v1.f3d`: revolve 848 acts on 403, 824, 829, 834, 839 and uses up the last
+  four, made by revolve 762: of the five stored bodies these four are the surplus ones
+  ("Revolve"). `Design 18 v1.f3d`: extrude 582 acts on 317, 571, 576, 581 and uses up the
+  last three, made by extrude 515. `Design 1 v1.f3d`: extrude 466 uses up 465. After a
+  circular pattern: `Rudder.f3d` extrude 665 acts on 477 and uses up the five copies 557 to
+  577.
+- **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
+  123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
+  listed, two solids).
+- **Such a body is stored as it was when the join took it in**, and what came later is
+  not in it. For 322 of the 494 the survivor is still there in the same component, for 170 it
+  is gone later itself (mostly moved into a new component by ComponentFromBodies: the used-up
+  body then lies in that component's body, `cable drag chain`), for 2 it is of another
+  component (`Air_Quality_Sensor_Assembly` join 12397). So the body need not lie in a
+  remaining body of its component: of those measured in SolidCraft, 51 do not or not wholly,
+  nearly all with a later cut, fillet, chamfer, hole or split (`Slider_bottom.f3d` 4313 to
+  99.76 %, a chamfer and a fillet after the join; `3102 Mini Joystick.f3d` 9207 to 97.85 %;
+  `case bottom - F3Z.f3z` 20 to 0 %, six cuts and a Split after). Leaving out every one would
+  take the last solid of 11 components.
+- **The survivor** is the participant that is not in list 2, not the first by position: of
+  224 joins that leave one, it is first in 191, last in 31, between in 2. Some joins
+  leave two or more (24 with one record in each selection: `EnderWire-Open-Initial.f3z`
+  4177; `Left Finger BioMech Prosthesis V2 beta.f3d` 29818), and 81 with several
+  participants use none up: a join need not make one body of them.
+- **Participants are a choice, not every body there is** (by the makers in the feature
+  list, without the bodies used up before): where the component has several bodies at that
+  step, a cut names some of them in 1921 and all in 52, a join 1678 and 110. Whether the
+  user chose them or Fusion kept only those the feature met is not told by anything found.
+  `Design 22 v1.f3d` extrude 1272, a cut through all both ways, names 902 alone.
+- **Participants of another component**, or made outside the list: 619 cuts and 418 joins
+  name at least one.
+- **A selection names one body record** in 12487 of 12633. 117 name two to six, at least
+  two of them still there at that step: a body and the pieces a feature split off it
+  (`Slider_bottom.f3d` cut 868: 1032, 1027 and 307) or bodies joined since; which of them
+  is meant is not read. 29 name none (`Monitor_5-Zoll.f3d` 960, `DUAL Encoder.f3d` 2629).
+- **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
+  `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing
+  says "all bodies"; what such a feature changes is not known.
+- Looked at and ruled out: the GUID behind the lists (zero but in 220 features of the
+  list) and the three bytes 0 tell no body.
+- A hole's last holder is the same one ("Hole": the zero bytes in front of it are empty
+  lists); its bodies were not counted.
+- Open: the 117 and the 29 selections, the features without a holder, the operation 3; the
+  longer list of ids some `9716F783` hold, which grows with the features that changed the
+  body (a lead).
 
 #### Fillet
 
@@ -2946,7 +3014,8 @@ The chain is body object, blob object, container, component:
   history (10 of 169 on every sixth design; 4 of 1261 with a matrix).
 - A blob object also lists bodies that are empty now (no lump: 32; a tool body a combine
   used up, key 13 of `09a07846423dc09621de/11.f3d`), **and bodies that are gone and still
-  stored as they last were**: the tools a Combine used up ("Combine"), a body RemoveBody
+  stored as they last were**: the tools a Combine used up ("Combine"), the bodies a join
+  took in whole ("The bodies an extrude or a revolve acts on"), a body RemoveBody
   took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: not left
   out yet).
 - **Name**: a body the user named has the name as s16 near the end, after two references
