@@ -4,10 +4,14 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-17: Inventor's run 73 and Fusion's run 11 on SolidCraft 0.62.0 (design
+Last update: 2026-12-17: Inventor's run 73 and Fusion's run 12 on SolidCraft 0.62.0 (design
 document `solidcraft/89`), each after its timeout retries. New since Fusion's run 10: revolves,
 timeline items without geometry (joints, inserted and patterned components, decals) and circular
-patterns in a component's history; a history SolidCraft refuses costs its own component only.
+patterns in a component's history; a history SolidCraft refuses costs its own component only;
+a body a join used up is left out where it lies wholly in the survivor (32 solids in 19 files).
+**Known wrong**: about 420 more solids a join used up still come in beside the body that holds
+them, in up to 84 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a
+join or cut"); naming them in the import report is the next task.
 
 ## Where it stands
 
@@ -20,7 +24,7 @@ patterns in a component's history; a history SolidCraft refuses costs its own co
 | Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 24 incomplete, 93 no reference, 97 no solid, 7 timeout, 1 error |
 | Fusion files opened as designs | 691 | 524 exact, 140 incomplete, 0 differ, 9 no reference, 7 no solid, 10 timeout, 1 error |
 | Fusion files through the plugin | 691 | 524 exact, 132 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 20 timeout |
-| Fusion files with feature history | 682 | 78 as checked history, 93 with that of some components (1033 of 3939 components with a history to import hold it) |
+| Fusion files with feature history | 682 | 80 as checked history, 93 with that of some components (1041 of 3939 components with a history to import hold it) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -53,7 +57,7 @@ history when SolidCraft builds exactly its stored solids from it (sketches with 
 circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
 revolves, holes, Combines, circular patterns, cosmetic threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
 checked as it is handed over. Open for the history, by "What blocks the most designs
-(history)" of `out/fusion/check-fusion.md` (files, run 11): Split 94, OffsetFaces 93,
+(history)" of `out/fusion/check-fusion.md` (files, run 12): Split 94, OffsetFaces 93,
 DeleteFace 78, PasteBodies 71, RemoveBody 68, Shell 57,
 ComponentFromBodies 52, MoveFace 43. The timeouts of the opened stage (10)
 are not looked into; those of the plugin (20) include five that took 110 to 290 s in run 10: three timed
