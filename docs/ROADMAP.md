@@ -84,7 +84,7 @@ Components that open as their exact solids today because a feature of their time
 - ✅ Timeline items that make no geometry (joints, new components)
 - ✅ Circular pattern
 - ⬜ Split, offset faces, delete face, shell
-- ⬜ Bodies a join used up: named in the report, left out where that is safe
+- 🔄 Bodies a join used up: named in the report, left out where that is safe
 - 🔄 Pasted bodies
 
 ## 6. Inventor parts: history that matches
