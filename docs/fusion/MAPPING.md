@@ -893,7 +893,10 @@ was not measured alone). A feature that does not build there although it built a
 costs its own component the history (`history-rebuild`), and the design is opened again
 without it (the import feature of a base feature's body: SolidCraft's `evaluate` said
 "needs repair" of one in the design and nothing of it alone, `4089 ADT7410 Sensor.f3d`
-component `CHIPLED_0603_NOOUTLINE`). When the bodies are not as said, the last component
+component `CHIPLED_0603_NOOUTLINE`). When SolidCraft does not open the design at all and its
+answer begins with a feature's name, the last component with a feature of that name gives
+way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
+found there though the nut opens alone). When the bodies are not as said, the last component
 whose history holds a thread (its face and the face of its `offset_face` are points, which
 SolidCraft finds among the bodies of every component: `New assembly.f3z`, where the
 point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its solids

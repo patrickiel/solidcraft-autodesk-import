@@ -894,7 +894,17 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         match write(&all) {
             None => whole = Some((false, "history-not-written", "", "the design's history could not be written".into())),
             Some(document) => match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
-                Err(why) => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
+                Err(why) => {
+                    // it opened each history alone: the feature the refusal names ("Thread1
+                    // (size): no face at ...") costs the last component with one of that name
+                    // its history, not all of them theirs
+                    let names = |d: &Decided| d.history.as_ref().is_some_and(|h| h.written(1, 1).iter().any(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|rest| rest.starts_with(": ")))));
+                    let kept = all.iter().filter(|d| d.history.is_some()).count();
+                    match all.iter().rposition(names) {
+                        Some(k) if !keep && kept > 1 => again = Some((k, "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))),
+                        _ => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
+                    }
+                }
                 Ok(reply) => {
                     let values: Vec<(String, f64)> = all.iter().filter_map(|d| d.history.as_ref()).flat_map(|h| h.values.iter().cloned()).collect();
                     let built: Vec<Placed> = all.iter().filter(|d| d.history.is_some()).filter_map(|d| Some((d.built.as_deref()?, d.placements.as_slice()))).collect();
@@ -1714,7 +1724,8 @@ mod tests {
         asked: usize,
         /// The last design opened.
         last: Value,
-        /// The feature of the design with two histories that SolidCraft does not build there.
+        /// The feature of the design with two histories that SolidCraft does not build there;
+        /// 99: it does not open that design at all and names its `Extrude1`, 98: names nothing.
         fails: Option<usize>,
     }
 
@@ -1735,6 +1746,11 @@ mod tests {
                 // every history, then the solids: what SolidCraft says of a solid is not the history's
                 let histories = kinds.iter().filter(|import| !**import).count() / 2;
                 timeline = timeline.iter().cycle().take(2 * histories).cloned().collect();
+                match (histories, self.fails) {
+                    (2, Some(99)) => return Err("Extrude1: invalid input: no face at [1, 1, 1]".into()),
+                    (2, Some(98)) => return Err("limit-exceeded".into()),
+                    _ => {}
+                }
                 if let (2, Some(at)) = (histories, self.fails) {
                     timeline[at]["warning"] = json!("needs repair");
                 }
@@ -1965,6 +1981,17 @@ mod tests {
         let outcomes: Vec<&Value> = got.report["components"].as_array().unwrap().iter().map(|c| &c["outcome"]).collect();
         assert_eq!((outcomes, &got.report["components"][1]["reason"], host.asked), (vec![&json!("solids"), &json!("solids"), &json!("history")], &json!("history-rebuild"), 4));
         assert_eq!(host.last, *got.document.as_ref().unwrap());
+        // a design that does not open for a feature it names: the last component with one of
+        // that name keeps its solids, the other its history
+        (host.fails, host.asked) = (Some(99), 0);
+        host.whole = Some(json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [-1.0, 1.0, 6.0])]));
+        let got = history(all(), &solids, Some(&mut host), false);
+        let outcomes: Vec<&Value> = got.report["components"].as_array().unwrap().iter().map(|c| &c["outcome"]).collect();
+        assert_eq!((outcomes, &got.report["components"][2]["reason"], host.asked), (vec![&json!("solids"), &json!("history"), &json!("solids")], &json!("history-rebuild"), 4));
+        // one that names nothing costs them all
+        host.fails = Some(98);
+        let got = history(all(), &solids, Some(&mut host), false);
+        assert_eq!((&got.report["components_history"], &got.report["components"][1]["reason"]), (&json!(0), &json!("history-not-checked")));
         host.fails = None;
         // a body that is not where its component is placed: every component keeps its solids
         host.whole = Some(json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [1.0, 1.0, 6.0])]));
