@@ -86,7 +86,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Bodies a join used up: named in the report, left out where that is safe
 - ✅ What unlocks the most files: every obstacle of each component, ranked
 - 🔄 Box and cylinder bodies
-- ⬜ Extrudes to two sides, taper
+- 🔄 Extrudes to two sides, taper
 - ✅ Sketches placed by their own frame where the placement gives another solid
 - ⬜ Profiles of a sketch of another component
 - ⬜ The remaining fillet and chamfer forms
