@@ -222,6 +222,9 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   never after a single edit. Never wait for it inside an agent turn; `python3
   tools/progress.py` says how far it is. Read only the summary at the top of
   `out/check-report.md`.
+- How many files a run checks at once can be changed while it goes: the slider of `python3
+  tools/progress.py --serve`, or `python3 tools/corpus.py jobs N` (0 is a pause). The change holds
+  for that run only, up to each stage's ceiling; a timeout pass never goes above its `--jobs`.
 - It checks the parts, then every assembly; the two kinds are counted and reported apart, never
   in one total (only the README's picture shows them in one bar: owner, 2026-12-05).
   `--no-assemblies` and `--only-assemblies` take one kind; `--plugin` adds what the plugin

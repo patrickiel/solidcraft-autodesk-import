@@ -556,7 +556,7 @@ class Kinds(unittest.TestCase):
         check.check_assembly.run_all = self.run_all
         self.addCleanup(lambda: setattr(check.check_assembly, 'run_all', real))
 
-    def run_all(self, paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, confirm=False):
+    def run_all(self, paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, confirm=False, control=None):
         self.calls.append((list(numbers), [os.path.basename(p) for p in paths], plugin))
         rows = []
         for p in paths:

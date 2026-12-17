@@ -4,6 +4,8 @@
     python3 tools/progress.py                 # write the page, print how far a corpus run is
     python3 tools/progress.py --open          # the same, and show the page in the browser
     python3 tools/progress.py --watch         # write the page every 30 s until Ctrl+C
+    python3 tools/progress.py --serve         # the page at http://127.0.0.1:8765/ with its slider on:
+                                              # how many files the run that is going checks at once
     python3 tools/progress.py --step TEXT done|started|todo    # a roadmap step's state
     python3 tools/progress.py --add-step MILESTONE TEXT        # a new step, not started
 
@@ -25,6 +27,8 @@ Nothing has to be kept up to date for the page: it is built from files that exis
   name there.
 - out/check-report.html (tools/check.py): every part of the last check; the page lists the parts
   that failed, got worse or became exact, each linked to its entry there.
+- out/run-state.json and out/fusion/run-state.json (tools/run_control.py): what a run reports of the
+  number of files it checks at once.
 - git log: the last 10 commits.
 - GitHub (`gh issue list` in this checkout): the open issues, at the top of the overview. The
   answer is kept in out/issues.json and asked again when it is older than a minute; when GitHub
@@ -33,9 +37,10 @@ tools/check.py rewrites the page while it runs, and tools/record_run.py after re
 an open tab (it reloads every 30 s) stays current without anyone calling this script. The page is
 one file with inline CSS and SVG and no network; its scripts copy paths, switch the runs
 charts (the last runs or all, in every runs card at once) and reload the page. Each system has a tile for each kind of its files on the overview and a chart and table of its runs. The tabs are #overview, one for each system (#inventor, #fusion), #roadmap and #runs; the page reloads itself (RELOAD_JS) and keeps the open tab."""
-import argparse, collections, datetime, html, json, os, re, subprocess, sys, time, webbrowser
+import argparse, collections, datetime, html, http.server, json, os, re, secrets, subprocess, sys, threading, time, webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import run_control
 import record_run                          # the verdict groups and the share format
 import svgpng                              # the PNG beside each chart of docs/img
 from check import VERDICTS, KIND, anchor, copy_button, COPY_JS, COPY_CSS, THEME, FAVICON
@@ -77,6 +82,20 @@ def read_log(path, kind=KIND['parts']):
     return total, start, new, finished
 
 
+def job_time(path, start, now):
+    """(seconds times files at a time since `start`, files at a time now) by a check's log: its
+    header's number and the changes since (`# jobs: N at a time since TIME`, run_control.Run)."""
+    n, at, spent = 1, start, 0.0
+    for line in open(path, encoding='utf-8', errors='replace'):
+        if not line.startswith('# '): continue
+        words = line.split()
+        if line.startswith('# jobs: '):
+            to = min(now, max(at, datetime.datetime.fromisoformat(words[7])))
+            spent += n * (to - at).total_seconds(); n, at = int(words[2]), to
+        elif 'jobs,' in words and 'started' in words: n = int(words[words.index('jobs,') - 1])
+    return spent + n * (now - at).total_seconds(), n
+
+
 def announced(path):
     """The number of assemblies the parts' log says come after the parts (0 when none)."""
     try: head = open(path, encoding='utf-8', errors='replace').readline()
@@ -115,8 +134,9 @@ def run_state(out=OUT, now=None, kind=KIND['parts']):
          'before': None, 'forecast': None, 'new': new, 'out': out, 'paths': paths, 'kind': kind, 'start': start, 'waiting': False,
          'changed': [(p, old[p], new[p]) for p in new if p in old and old[p] != new[p]]}
     if start and done and not finished:
-        spent = (now - start).total_seconds()
-        s['left'] = spent / done * (s['total'] - done)
+        spent, n = job_time(log, start, now)
+        s['paused'] = n == 0
+        if n: s['left'] = spent / done * (s['total'] - done) / n
     both = [p for p in new if p in old]
     if both:
         s['moves'] = collections.Counter((a, b) for _, a, b in s['changed'])
@@ -143,6 +163,8 @@ def states(out=OUT, now=None):
         try:
             was = json.load(open(os.path.join(out, KIND['assemblies']['report'] + '.run.json'), encoding='utf-8'))
             took = was['seconds'] * coming / was['assemblies'] if was.get('seconds') and was.get('assemblies') else None
+            n = run_control.view(out).get('numbers', {}).get('assemblies')      # what this run will give them
+            if took and n is not None and was.get('jobs'): took = took * was['jobs'] / n if n else None
         except (OSError, ValueError, KeyError):
             pass
         got['assemblies'] = {'total': coming, 'done': 0, 'finished': False, 'counts': collections.Counter(), 'left': took, 'moves': collections.Counter(), 'gained': 0,
@@ -649,9 +671,10 @@ def fusion_state(out=OUT, now=None, files=FUSION_FILES):
          'paths': {k: os.path.join(files, k.split('!')[0]) for k in new}, 'files': (total, done_files),
          'changed': [(k, old[k], new[k]) for k in new if k in old and old[k] != new[k]]}
     if start and done_files and total and not finished:
-        s['left'] = (now - start).total_seconds() / done_files * (total - done_files)
-    if start and known and done and not finished:
-        s['left'] = (now - start).total_seconds() / done * (known - done)
+        spent, n = job_time(log, start, now)
+        s['paused'] = n == 0
+        if n: s['left'] = spent / done_files * (total - done_files) / n
+        if n and known: s['left'] = spent / done * (known - done) / n
     if stage:                                 # the designs are done: the files are being opened
         s['finished'] = True
         s['opened'] = {'total': stage[0], 'done': len(opened), 'finished': finished, 'counts': collections.Counter(opened.values()),
@@ -798,6 +821,7 @@ def run_card(s, now, whole=None):
             else f'Last {system} check finished {s["ended"]:%H:%M}: {n:,} {what}')
     eta = (f'<span class="eta"><span class="state-live">In progress</span><b>{clock(s["left"])}</b> left</span>' if s['left'] is not None and not s['finished']
            else f'<span class="eta dim">{pct(n, t):.1f} %</span>')
+    if s.get('paused') and not s['finished']: eta = f'<span class="eta"><span class="state-live">Paused</span>{pct(n, t):.1f} %</span>'
     meter = ''.join(f'<span style="width:{pct(s["counts"][v], t):.3f}%;--c:var({COLOUR[v]})" title="{e(short(v))}: {s["counts"][v]:,}"></span>'
                     for v in kind['verdicts'] if s['counts'][v])
     chips = ''.join(f'<li>{dot(COLOUR[v])}{e(short(v))} <b>{s["counts"][v]:,}</b></li>' for v in kind['verdicts'] if s['counts'][v])
@@ -1026,8 +1050,53 @@ if(!tabs.includes(h)&&tabs.includes(v.tab))location.replace('#'+v.tab);
 if(v.auto){requestAnimationFrame(()=>scrollTo(0,v.y||0));const t=document.getElementById('toast');t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600)}
 let auto=false;const save=()=>{try{sessionStorage.setItem(K,JSON.stringify({tab:location.hash.slice(1)||'overview',y:scrollY,auto}))}catch(_){}};
 addEventListener('hashchange',save);addEventListener('pagehide',save);
-const go=()=>{auto=true;location.reload()};
+const go=async()=>{if(window.mayReload&&!await window.mayReload())return setTimeout(go,1000);auto=true;location.reload()};
 setTimeout(()=>document.hidden?addEventListener('visibilitychange',go,{once:true}):go(),REFRESH*1000)})();"""
+
+
+JOBS_JS = """(()=>{const S=window.JOBS,rows=[...document.querySelectorAll('.jobs-row')],K='progress:slider';let gone=false;
+if(!S)return;
+document.querySelector('.jobs-off').hidden=true;
+document.querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href');if(!/^(#|https?:)/.test(h)){a.removeAttribute('href');a.title='Open out/progress.html as a file to follow this link'}});
+const all=rows.map((row,i)=>{const q=c=>row.querySelector(c),s=q('input'),out=q('output'),text=q('.jobs-text'),told=q('.jobs-told');
+let v=null,held=false,sending=false,next=null,wait=null,fail='';
+const real=()=>{if(!v)return;const on=v.live&&!gone;q('.jobs-set').hidden=!v.live;s.disabled=!on;text.textContent=gone?'What the run does now is not known.':v.text;
+if(v.live&&!held&&!sending&&!wait){s.max=v.max;s.value=v.value;out.textContent=v.effective}};
+const tell=()=>{told.textContent=fail||(sending?'saving':wait?(Date.now()-wait.at>10000?'the run has not picked it up yet':'saved, waiting for the run'):gone?'The server is gone; start it again: python3 tools/progress.py --serve':v&&v.live&&v.picked?'picked up by the run at '+v.picked:'')};
+const draw=()=>{real();tell()};
+const send=async()=>{if(sending||next===null)return;const jobs=next;next=null;sending=true;fail='';draw();
+try{const r=await fetch('/jobs',{method:'POST',headers:{'Content-Type':'application/json','X-Jobs-Token':S.token},body:JSON.stringify({run:v.run,jobs}),signal:AbortSignal.timeout(5000)});
+const a=await r.json();if(r.ok)wait={id:a.wish,at:Date.now()};else{wait=null;fail='not changed: '+a.error}}
+catch(_){wait=null;gone=true}
+sending=false;draw();if(next!==null)send()};
+s.addEventListener('input',()=>{held=true;out.textContent=s.value});
+s.addEventListener('change',()=>{held=false;next=+s.value;send()});
+for(const n of ['pointerup','pointercancel','blur'])s.addEventListener(n,()=>setTimeout(()=>{held=false;draw()},50));
+s.addEventListener('pointerdown',()=>{held=true});
+addEventListener('pagehide',()=>{if(document.activeElement===s)try{sessionStorage.setItem(K,i)}catch(_){}});
+return {s,draw,set(x){if(wait&&(!x.live||x.wish===wait.id))wait=null;if(v&&v.run!==x.run)fail='';v=x;draw()},
+busy:()=>held||sending||next!==null||(wait&&Date.now()-wait.at<10000)}});
+const busy=()=>all.some(a=>a.busy());
+const poll=async()=>{try{const r=await fetch('/state',{signal:AbortSignal.timeout(4000)});if(!r.ok)throw 0;const a=await r.json();gone=false;
+if(a.server!==S.server&&!busy()){location.reload();return false}
+a.runs.forEach((x,i)=>all[i].set(x));return true}catch(_){gone=true;all.forEach(a=>a.draw());return false}};
+window.mayReload=async()=>!busy()&&await poll()&&!busy();
+const loop=async()=>{if(!document.hidden)await poll();setTimeout(loop,1000)};
+poll().then(()=>{try{const f=sessionStorage.getItem(K);sessionStorage.removeItem(K);if(f!==null)all[+f].s.focus({preventScroll:true})}catch(_){}setTimeout(loop,1000)})})();"""
+
+
+def jobs_card(out):
+    """How many files a run checks at once, as the run reports it. The slider is off in the page
+    as it is written; JOBS_JS turns it on when the page comes from --serve."""
+    rows = ''
+    for name, folder in zip(('Inventor', 'Fusion'), run_control.folders(out)):
+        v = run_control.view(folder); key = 'jobs-' + name.lower()
+        rows += (f'<div class="jobs-row sys-{name.lower()}"><label for="{key}">{logo(name)}{name}</label>'
+                 f'<span class="jobs-set"{"" if v["live"] else " hidden"}><input type="range" id="{key}" min="0" max="{v.get("max", run_control.MOST)}" step="1" value="{v.get("value", 0)}" '
+                 f'aria-describedby="{key}-text" autocomplete="off" disabled><output for="{key}">{v.get("effective", "")}</output></span>'
+                 f'<p><span class="jobs-text" id="{key}-text">{e(v["text"])}</span> <span class="jobs-told" role="status">{"picked up by the run at " + e(v["picked"]) if v.get("picked") else ""}</span></p></div>')
+    return (f'<section class="jobs"><header><h2>Files checked at once</h2><span class="dim">0 is a pause</span></header>{rows}'
+            '<p class="dim jobs-off">To change it, start <code>python3 tools/progress.py --serve</code> and open the address it prints.</p></section>')
 
 
 def last_commits():
@@ -1235,6 +1304,12 @@ main:not(:has(.tab:target)) nav a[href="#overview"]{color:var(--ink);font-weight
 .moves b{text-align:right;color:var(--ink)}.moves li.up b{color:var(--up)}.moves li.down b{color:var(--down)}
 .whole{margin-top:10px;font-size:.8rem}
 .queued{padding:12px 18px}.queued header{margin:0}.queued h2{color:var(--dim)}.queued p{font-size:.8rem}
+/* files at once */
+.jobs-row{display:grid;grid-template-columns:8em minmax(0,1fr);gap:2px 14px;align-items:center;padding:6px 0;font-size:.85rem}
+.jobs-row label{display:flex;align-items:center;font-weight:600}.jobs-row p{grid-column:2;margin:0;color:var(--dim);font-size:.8rem}.jobs-told{color:var(--ink)}
+.jobs-set{display:flex;align-items:center;gap:14px;max-width:360px}.jobs-set[hidden]{display:none}.jobs-set input{flex:1;min-width:0;accent-color:var(--accent);cursor:pointer}
+.jobs-set input:disabled{cursor:not-allowed;opacity:.5}.jobs-set output{font-size:1.1rem;font-weight:600;min-width:1.2em;text-align:right}
+.jobs-off{font-size:.8rem}.jobs-off code{color:var(--ink)}
 /* commits */
 .commits{list-style:none;margin:0;padding:0;font-size:.82rem}
 .commits li{display:grid;grid-template-columns:4.6em 3.6em 4.6em 1fr;gap:10px;align-items:baseline;padding:5px 0;border-top:1px solid var(--line)}
@@ -1428,6 +1503,7 @@ def page(runs, rm, run, commits, now, out=OUT, issues=None):
 {status(badge, now)}</header>
 <div class="tab" id="overview">
 {f'<div class="activity"><header><h2>Running now</h2></header>{live_cards}</div>' if live_cards else ''}
+{jobs_card(out)}
 {issues_card(issues, now)}
 {overview}
 <div class="activity"><header><h2>Commits</h2><span class="dim">the last 10</span></header><section><ul class="commits">{log}</ul></section></div>
@@ -1444,7 +1520,7 @@ body and occurrence in it and in place, as exact solids or as history; with hist
 feature history that builds exactly their stored solids; plugin correct = the file imported through the installed plugin, every body
 the command line places and nothing left out, counted apart; solids read = designs with every solid body read, and read by SolidCraft as written.
 Written {now:%Y-%m-%d %H:%M:%S} by tools/progress.py; reloads every {REFRESH} s, keeping the open tab.</footer>
-</main><script>{COPY_JS}{RUNS_JS}{FOLD_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
+</main><script>{COPY_JS}{RUNS_JS}{FOLD_JS}{JOBS_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
 """
 
 
@@ -1472,6 +1548,84 @@ def write(out=OUT, data=DATA, roadmap=ROADMAP, git=True, now=None, issues=None):
     return run
 
 
+# --- the page with its slider on ---------------------------------------------------------------
+
+PORT = 8765
+BODY = 256                                  # bytes of a request's body at most
+
+
+def server(out=OUT, port=PORT, data=DATA, roadmap=ROADMAP, git=True):
+    """The server of --serve, on this machine's own address only: GET / (the page), GET /state (what
+    the runs report) and POST /jobs {"run": ID, "jobs": N}, the one thing it writes. Other
+    websites open in the browser can do nothing with it: Host and Origin must be its own, and
+    the write needs the token that only its page holds. No path of a request is used on disk."""
+    token, ident, asked = secrets.token_urlsafe(32), secrets.token_hex(8), threading.Event()
+    path = os.path.join(out, 'progress.html')
+
+    def keep():
+        """The page written again when it is asked for and old (a run writes it too)."""
+        while True:
+            asked.wait(); asked.clear()
+            try:
+                if not os.path.exists(path) or time.time() - os.path.getmtime(path) >= REFRESH - 5: write(out, data, roadmap, git)
+            except Exception as x: print('the page was not written: %s' % x, file=sys.stderr)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        timeout = 10                        # a connection that says nothing is ended
+        server_version, sys_version = 'progress', ''
+
+        def log_message(self, *_): pass
+
+        def give(self, code, body, kind='application/json'):
+            body = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.close_connection = True
+            self.send_response(code)
+            for k, v in (('Content-Type', kind + '; charset=utf-8'), ('Content-Length', len(body)), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff'),
+                         ('Content-Security-Policy', "frame-ancestors 'none'"), ('Cross-Origin-Resource-Policy', 'same-origin'), ('Connection', 'close')): self.send_header(k, v)
+            self.end_headers(); self.wfile.write(body)
+
+        def hosted(self):
+            port = self.server.server_address[1]
+            if self.headers.get_all('Host') in (['127.0.0.1:%d' % port], ['localhost:%d' % port]): return True
+            self.give(403, {'error': 'another host'})
+
+        def do_GET(self):
+            if not self.hosted(): return
+            if self.path == '/state': return self.give(200, {'server': ident, 'runs': [run_control.view(f) for f in run_control.folders(out)]})
+            if self.path != '/': return self.give(404, {'error': 'not here'})
+            asked.set()
+            try:
+                with open(path, encoding='utf-8') as f: text = f.read()
+            except OSError: return self.give(503, b'The page is being written. Reload in a moment.', 'text/plain')
+            mark = '<script>window.JOBS=%s</script></head>' % json.dumps({'token': token, 'server': ident})
+            self.give(200, text.replace('</head>', mark, 1).encode(), 'text/html')
+
+        def do_POST(self):
+            if not self.hosted(): return
+            if self.path != '/jobs': return self.give(404, {'error': 'not here'})
+            if self.headers.get_all('Origin') != ['http://' + self.headers['Host']]: return self.give(403, {'error': 'another origin'})
+            if not secrets.compare_digest((self.headers.get('X-Jobs-Token') or '').encode('utf-8', 'replace'), token.encode()): return self.give(403, {'error': 'reload the page'})
+            if self.headers.get_content_type() != 'application/json': return self.give(415, {'error': 'not JSON'})
+            size = self.headers.get_all('Content-Length') or []
+            if self.headers.get('Transfer-Encoding') or len(size) != 1 or not re.fullmatch('[0-9]{1,9}', size[0]): return self.give(411, {'error': 'no length'})
+            if int(size[0]) > BODY: return self.give(413, {'error': 'too large'})
+            try: got = json.loads(self.rfile.read(int(size[0])).decode('utf-8'))
+            except (ValueError, RecursionError, OSError): return self.give(400, {'error': 'not JSON'})
+            if not isinstance(got, dict) or set(got) != {'run', 'jobs'} or not isinstance(got['run'], str) or not run_control.valid(got['jobs']):
+                return self.give(400, {'error': 'a whole number from 0 to %d for a run' % run_control.MOST})
+            for folder in run_control.folders(out):
+                if run_control.view(folder).get('run') != got['run']: continue
+                try: return self.give(200, {'wish': run_control.ask(folder, got['run'], got['jobs'])})
+                except LookupError: break
+                except OSError as x: return self.give(500, {'error': 'it could not be saved (%s)' % x.strerror})
+            self.give(409, {'error': 'that run is not going any more'})
+
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    s.daemon_threads, s.token = True, token
+    threading.Thread(target=keep, daemon=True).start()
+    return s
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--out', default=OUT, help='the folder with the check log and the page (default out/)')
@@ -1479,6 +1633,8 @@ def main(argv=None):
     ap.add_argument('--data', default=DATA)
     ap.add_argument('--open', action='store_true', help='show the page in the browser')
     ap.add_argument('--watch', nargs='?', type=float, const=REFRESH, metavar='SECONDS', help='write the page again every SECONDS')
+    ap.add_argument('--serve', action='store_true', help='the page at http://127.0.0.1:PORT/ with its slider on, until Ctrl+C')
+    ap.add_argument('--port', type=int, default=PORT, help='the port of --serve (default %d)' % PORT)
     ap.add_argument('--step', nargs=2, metavar=('TEXT', 'STATE'), help='set a roadmap step to done, started or todo')
     ap.add_argument('--roadmap-chart', action='store_true', help='write what is drawn from the roadmap again (after a hand edit of it)')
     ap.add_argument('--add-step', nargs=2, metavar=('MILESTONE', 'TEXT'), help='add a step, not started, to the end of a milestone that is not done')
@@ -1500,6 +1656,15 @@ def main(argv=None):
     if fusion_text(fusion_state(out)): print(fusion_text(fusion_state(out)))
     print(issues_text(open_issues(out, fetch=None)))       # what the page shows: the kept answer
     print(os.path.join(out, 'progress.html'))
+    if a.serve:
+        try: s = server(out, a.port, a.data, a.roadmap)
+        except (OSError, OverflowError) as x: sys.exit('port %d cannot be used (%s): is the server running already? --port N takes another' % (a.port, getattr(x, 'strerror', x)))
+        address = 'http://127.0.0.1:%d/' % s.server_address[1]
+        print('the page with its slider on: %s (Ctrl+C ends it; a run goes on as it is)' % address, flush=True)
+        if a.open: webbrowser.open(address)
+        try: s.serve_forever()
+        except KeyboardInterrupt: pass
+        return
     if a.open:
         webbrowser.open('file://' + os.path.join(out, 'progress.html'))
     try:

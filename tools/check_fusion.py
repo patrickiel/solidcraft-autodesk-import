@@ -91,7 +91,6 @@ out/fusion-extracted/ (`autodesk2sc FILE.f3z --designs`) and its designs are rea
 every later run; the files of the corpus stay as they were fetched."""
 import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import collections, datetime, hashlib, json, math, os, re, shutil, sys, time
-from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -100,6 +99,7 @@ import threading
 import autodesk2sc
 import check
 import check_assembly
+import run_control
 
 FILES = os.path.join(ROOT, 'corpus', 'fusion', 'files')
 VERDICTS = ['SOLIDS', 'INCOMPLETE', 'NO REFERENCE', 'NO SOLID', 'TIMEOUT', 'ERROR']
@@ -966,7 +966,11 @@ def markdown(rows, nfiles, before, note):
 
 
 def main(argv):
-    args, opt = list(argv), {'sample': 0, 'jobs': 6, 'timeout': TIMEOUT, 'percent': 0.0, 'seed': '1', 'out': os.path.join(ROOT, 'out', 'fusion')}
+    with run_control.Run() as control: return run_checks(argv, control)
+
+
+def run_checks(argv, control):
+    args, opt = list(argv), {'sample': 0, 'jobs': None, 'timeout': TIMEOUT, 'percent': 0.0, 'seed': '1', 'out': os.path.join(ROOT, 'out', 'fusion')}
     opt['plugin-zip'] = os.path.join(ROOT, 'out', 'autodesk-import.zip')
     for flag, kind in (('--sample', int), ('--jobs', int), ('--timeout', float), ('--percent', float), ('--seed', str), ('--out', str), ('--plugin-zip', str)):
         if flag in args:
@@ -974,6 +978,7 @@ def main(argv):
             if i + 1 >= len(args): sys.exit(__doc__)
             opt[flag[2:]] = kind(args[i + 1])
             del args[i:i + 2]
+    if opt['jobs'] is not None and opt['jobs'] < 1: sys.exit('--jobs takes a number from 1')
     no_cache, keep, again, opening = '--no-cache' in args, '--keep' in args, '--only-timeouts' in args, '--no-design' not in args
     plugin = '--plugin' in args
     if plugin and not opening: sys.exit('--plugin goes with a run that opens the designs, not with --no-design')
@@ -1021,12 +1026,15 @@ def main(argv):
     line = lambda r: '%-13s %s%s' % (r['result'], key(r), '  (%s)' % '; '.join(r['reasons']) if r['reasons'] else '')
     nfiles = kept['files'] if again else len(todo)
     began = time.time()
-    say('# fusion check: %d files, %d jobs, limit %g s, started %s' % (nfiles, opt['jobs'], opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
+    second = 'opened, plugin' if plugin else 'opened'
+    control.begin(out, 'Fusion', opt['jobs'], check.JOBS, ['designs'] + ([second] if opening else []), again)
+    say('# fusion check: %d files, %d jobs, limit %g s, started %s' % (nfiles, control.stage('designs'), opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
+    control.speak(say)
     rows, tasks = [], []
-    with ThreadPoolExecutor(opt['jobs']) as pool:      # the work is in child processes, so threads do
+    with control.pool() as pool:      # the work is in child processes, so threads do
         # every archive unpacked first (kept between runs), so that the run knows its designs
         # and each is a task of its own: the designs of one large archive use every job
-        for found, unread in pool.map(lambda p: designs_of(p, tops, opt['timeout']), todo):
+        for found, unread in pool.map(lambda p: designs_of(p, tops, opt['timeout']), todo, control.files):
             tasks += found; rows += unread
         if again:      # a file whose archive was not unpacked (its own row) has all its designs asked
             tasks = [t for t in tasks if key(t) in late or t['file'] in late]
@@ -1042,7 +1050,7 @@ def main(argv):
                 r = {'file': item[1]['file'], 'design': item[1]['design'], 'result': 'ERROR', 'reasons': ['%s: %s' % (type(x).__name__, x)], 'solids': 0, 'others': 0, 'seconds': 0, 'bytes': 0}
             say(line(r))
             return r
-        rows += pool.map(one, enumerate(tasks, 1))
+        rows += pool.map(one, enumerate(tasks, 1), control.files)
         if again:                             # a design measured again keeps what the second stage found
             old = {key(r): r['opened'] for r in kept['designs'] if r.get('opened')}
             for r in rows:
@@ -1050,9 +1058,11 @@ def main(argv):
         if opening:
             # the second stage: each file written as a design, opened and compared body by body
             files_now = [p for p in todo if not again or label(p, tops) in late_opened]
-            checker = check_assembly.Checker(opt['jobs'], opt['timeout'], os.path.join(cache, 'fusion-designs') if cache else None, keep, retry=again, confirm=again)
+            checker = check_assembly.Checker(control.n, opt['timeout'], os.path.join(cache, 'fusion-designs') if cache else None, keep, retry=again, confirm=again, slots=control.slots)
             checker.answers = cache
+            control.stage(second)
             say('# opened as designs: %d files' % len(files_now))
+            control.speak(say)
             if plugin:
                 archive = os.path.abspath(opt['plugin-zip'])
                 if not os.path.isfile(archive): sys.exit('--plugin needs the built plugin: %s is missing (sh tools/package-plugin.sh, or --plugin-zip FILE)' % archive)
@@ -1069,7 +1079,7 @@ def main(argv):
                 # no line of this stage starts with a verdict word: tools/progress.py counts those as designs of the first
                 say('opened: %-17s %s%s' % (o['result'], label(path, tops), '  (%s)' % '; '.join(o['differences'][:3]) if o['differences'] else ''))
                 return path, o
-            for path, o in list(pool.map(two, enumerate(files_now, 1))):
+            for path, o in pool.map(two, enumerate(files_now, 1), control.files):
                 attach(rows, label(path, tops), o, os.path.getsize(path))
     rows.sort(key=key)
     note = 'This run is %s: its numbers are not the corpus\'s.' % part if part else ''

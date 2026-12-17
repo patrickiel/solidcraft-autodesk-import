@@ -263,10 +263,10 @@ class AssemblyCheck(unittest.TestCase):
         # another assembly measured the same part at the same time and was killed after marking it
         top = os.path.join(self.tmp.name, 'wait-cache'); cache = os.path.join(top, 'assemblies'); os.makedirs(cache)
         checker = check_assembly.Checker(jobs=1, timeout=300, cache=cache)
-        key, event = 'part-dd', [threading.Event(), None, None]
+        key, event = 'part-dd', [threading.Event(), None, None, threading.Event()]
         checker.measuring[key] = event
         with open(os.path.join(cache, key + '.timeout'), 'w') as f: f.write('290')
-        event[0].set()
+        event[0].set(); event[3].set()
         self.assertEqual(checker._part('wire.step', key, check_assembly.Clock(300)), {'error': check_assembly.UNFINISHED})
         os.remove(os.path.join(cache, key + '.timeout'))
         with self.assertRaises(check_assembly.OutOfTime): checker._part('wire.step', key, check_assembly.Clock(300))

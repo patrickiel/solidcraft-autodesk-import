@@ -123,12 +123,12 @@ part's history, so it is for a sample (--assembly-sample N or --percent P with
 history and those without by reason."""
 import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
 import base64, collections, datetime, fcntl, glob, hashlib, html, urllib.parse, json, os, random, shutil, signal, subprocess, sys, threading, time
-from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import autodesk2sc
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_assembly
+import run_control
 
 VERDICTS = ['EXACT', 'WITHIN TOLERANCE', 'IMPORT ONLY', 'DIFFERS', 'NO REFERENCE', 'NO SOLID', 'REBUILD FAILED', 'TIMEOUT', 'ERROR']
 DONE = ('EXACT', 'IMPORT ONLY')      # nothing of the part's history is missing
@@ -150,6 +150,7 @@ KINDS = [
 KIND = {k['key']: k for k in KINDS}
 PICTURES_UP_TO = 60
 TIMEOUT = 300      # seconds per part
+JOBS = 6           # files at once without --jobs (run_control.number)
 STUCK = 0.8        # an input solidcraft-cli ran on alone for this share of the limit is not tried again
 OF_FILES = ('file-', 'assembly-', 'importer-')      # the marks of a whole file's route or call, not of an input's bytes
 
@@ -771,10 +772,15 @@ def in_percent(path, percent, seed='1'):
 
 
 def main(argv):
-    args, opt = list(argv), {'sample': 0, 'jobs': 6, 'timeout': TIMEOUT}
+    with run_control.Run() as control: return run_checks(argv, control)
+
+
+def run_checks(argv, control):
+    args, opt = list(argv), {'sample': 0, 'jobs': None, 'timeout': TIMEOUT}
     for flag, kind in (('--sample', int), ('--jobs', int), ('--timeout', float), ('--assembly-sample', int), ('--percent', float), ('--seed', str)):
         if flag in args:
             k = args.index(flag); opt[flag[2:]] = kind(args[k + 1]); del args[k:k + 2]
+    if opt['jobs'] is not None and opt['jobs'] < 1: sys.exit('--jobs takes a number from 1')
     top = os.path.join(ROOT, 'out')
     if '--out' in args:
         k = args.index('--out'); top = os.path.abspath(args[k + 1]); del args[k:k + 2]
@@ -798,7 +804,7 @@ def main(argv):
         asm = sorted(random.Random(1).sample(asm, opt['assembly-sample']))      # the same assemblies every time
     if only_asm:
         if not asm: sys.exit('no .iam found in ' + ', '.join(tops))
-        return assemblies_only(asm, tops, top, opt, no_cache, retry or only, keep_asm, only, only and not retry)
+        return assemblies_only(asm, tops, top, opt, no_cache, retry or only, keep_asm, control, only, only and not retry)
     paths = sorted(set(parts(tops)))
     sampled = bool(opt['sample'] and opt['sample'] < len(paths))
     if percent is not None and percent < 100:
@@ -839,10 +845,12 @@ def main(argv):
         was = {os.path.abspath(r['file']): r for r in old[0]}
         old = [was[os.path.abspath(p)] for p in paths], old[1]
         todo = [(n, p) for n, p in todo if timed_out(old[0][n])]
+    control.begin(top, 'Inventor', opt['jobs'], JOBS, ['parts'] + (['assemblies'] if asm else []), only)
     # the assemblies come after the parts: the header says how many, so that tools/progress.py reckons with them
     say('# check: %d parts%s, %s%d jobs, limit %g s, started %s' % (len(todo), ' (then %d assemblies)' % asm_todo if asm else '',
                                                                    'only the timeouts of the last report (%d parts), ' % len(paths) if old else '',
-                                                                   opt['jobs'], opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
+                                                                   control.stage('parts'), opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
+    control.speak(say)
     answers = lambda: len(glob.glob(os.path.join(cache, '*.json')))
     before, started = answers() if cache else 0, time.time()
 
@@ -853,10 +861,10 @@ def main(argv):
         say('%-14s %-6s %s%s' % (row['result'], row['release'], row['part'], '  (' + '; '.join(detail)[:160] + ')' if detail else ''))
         return row
 
-    with ThreadPoolExecutor(opt['jobs']) as pool:      # the work is in child processes, so threads do
-        rows = list(pool.map(one, todo))
+    with control.pool() as pool:      # the work is in child processes, so threads do
+        rows = pool.map(one, todo, control.files)      # a part's time starts once it is let in
     # the parts' phase, as the assemblies' record has theirs
-    run.update(started=datetime.datetime.fromtimestamp(started).isoformat(timespec='seconds'), seconds=round(time.time() - started))
+    run.update(started=datetime.datetime.fromtimestamp(started).isoformat(timespec='seconds'), seconds=round(time.time() - started), jobs=control.mean())
     retried = ''
     if old:      # the rows of the parts run now replace theirs; the others stay as they were
         again = dict(zip((n for n, _ in todo), rows))
@@ -877,7 +885,7 @@ def main(argv):
     took = times(again.values() if old else rows, opt['timeout'])
     say('\n' + lines[2] + ('\n' + plugin_line(rows) if plugin_line(rows) else '') + ('\n' + took if took else '') + retried + asked + '\nreport: %s.html, %s.md' % (where, where), last=True)
     if not asm: return
-    section, arows = check_assemblies(asm, tops, top, opt, kept, keep_asm, asm_old)
+    section, arows = check_assemblies(asm, tops, top, opt, kept, keep_asm, control, asm_old)
     write_report(base, rows, codes, reasons, kind_lines(arows), [(title, check_assembly.summary(arows), 'assemblies')], section, run['timeout'])
     print('\n' + lines[2] + '\n%s: %s' % (title, check_assembly.summary(arows)) + '\nreport: %s.html, %s.md (a section per kind)' % (where, where))
 
@@ -909,7 +917,7 @@ def assemblies_again(asm, top, opt):
     return rows, was, [n for n, r in enumerate(rows) if assembly_timed_out(r)]
 
 
-def check_assemblies(asm, tops, top, opt, cache, keep, old=None):
+def check_assemblies(asm, tops, top, opt, cache, keep, control, old=None):
     """Checks the assemblies `asm` (tools/check_assembly.py) and writes check-assemblies.md, .html,
     .json and .run.json in `top`: ((the Markdown section, the HTML section) for check-report, the
     rows). `old` (assemblies_again): only those that ran out of time are checked again, the other
@@ -927,12 +935,13 @@ def check_assemblies(asm, tops, top, opt, cache, keep, old=None):
             shown[0] = time.time()
             progress_page(top)
     tell('# assemblies: %d, %s%d jobs, limit %g s, started %s' % (len(numbers), 'only the timeouts of the last report (%d assemblies), ' % len(asm) if old else '',
-                                                                 opt['jobs'], opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
-    rows, new, work = check_assembly.run_all([asm[n] for n in numbers], tops, out, opt['jobs'], opt['timeout'], os.path.join(cache, 'assemblies') if cache else None,
-                                             tell, keep, opt.get('plugin', False), numbers, opt.get('recheck', False), opt.get('retry', False), opt.get('confirm', False))
+                                                                 control.stage('assemblies'), opt['timeout'], datetime.datetime.now().isoformat(timespec='seconds')))
+    control.speak(tell)
+    rows, new, work = check_assembly.run_all([asm[n] for n in numbers], tops, out, control.n, opt['timeout'], os.path.join(cache, 'assemblies') if cache else None,
+                                             tell, keep, opt.get('plugin', False), numbers, opt.get('recheck', False), opt.get('retry', False), opt.get('confirm', False), control)
     record = {'importer': importer_hash(), 'solidcraft': solidcraft_build(), 'plugin': opt.get('plugin', False), 'timeout': opt['timeout'],
-              'started': datetime.datetime.fromtimestamp(started).isoformat(timespec='seconds'), 'seconds': round(time.time() - started), 'work': work}
-    where = check_assembly.work_line(work, opt['jobs'], record['seconds'])
+              'started': datetime.datetime.fromtimestamp(started).isoformat(timespec='seconds'), 'seconds': round(time.time() - started), 'jobs': control.mean(), 'work': work}
+    where = check_assembly.work_line(work, record['jobs'], record['seconds'])
     retried = ''
     if old:
         again = dict(zip(numbers, rows))
@@ -952,12 +961,13 @@ def check_assemblies(asm, tops, top, opt, cache, keep, old=None):
     return ([''] + md, section), rows
 
 
-def assemblies_only(asm, tops, top, opt, no_cache, retry, keep, only=False, keep_parts=False):
+def assemblies_only(asm, tops, top, opt, no_cache, retry, keep, control, only=False, keep_parts=False):
     """--only-assemblies: the assemblies' check alone; the parts' reports stay as they are."""
     held = take_lock(top, 'pid %d, %d assemblies, started %s' % (os.getpid(), len(asm), datetime.datetime.now().isoformat(timespec='seconds')))
     old = assemblies_again(asm, top, opt) if only else None
     if only and old is None: sys.exit('--only-timeouts needs the last assemblies\' report and its record (check-assemblies.run.json); run the whole set')
-    check_assemblies(asm, tops, top, opt, None if no_cache else cache_folder(opt['timeout'], retry, keep_parts), keep, old)
+    control.begin(top, 'Inventor', opt['jobs'], JOBS, ['assemblies'], only)
+    check_assemblies(asm, tops, top, opt, None if no_cache else cache_folder(opt['timeout'], retry, keep_parts), keep, control, old)
 
 
 if __name__ == '__main__':
