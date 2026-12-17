@@ -219,7 +219,7 @@
         },
         {
           "text": "Extrudes to two sides, taper",
-          "state": "in progress"
+          "state": "done"
         },
         {
           "text": "Sketches placed by their own frame where the placement gives another solid",
@@ -227,7 +227,7 @@
         },
         {
           "text": "Profiles of a sketch of another component",
-          "state": "not started"
+          "state": "in progress"
         },
         {
           "text": "The remaining fillet and chamfer forms",
