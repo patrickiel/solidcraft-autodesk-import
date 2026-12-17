@@ -524,8 +524,8 @@ component stays its solids):
   read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
   its body is a profile as every face is.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
-  chamfer, a hole, a Combine, a Move, a Mirror, a rectangular pattern or a base feature,
-  and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
+  chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
+  feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -799,9 +799,26 @@ component stays its solids):
   turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
   that way: counts and distances as parameters' names, and a pattern in a component
   below the root. A pattern of features or of faces is not written (its own task: the result
-  depends on what SolidCraft replays), nor is CircularPattern (refused by the kind's
-  name). The sign of the first direction against its object is not proved; the check
+  depends depends on what SolidCraft replays). The sign of the first direction against its object is not proved; the check
   decides.
+- **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
+  "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
+  names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
+  by body and instance by instance, an empty name for one left out; or `features` the
+  features written for those it selects. `pattern`: `{"type": "circular", "origin", "axis",
+  "count", "angle"}`, the axis the stored line (cm × 10, a unit vector; loss
+  `circular-pattern-fixed`, degraded: it no longer follows the axis, edge or face), count and
+  angle the parameters' names (the value when a parameter is not written), and `skip`:
+  `[[[0, k - 1, 0]], ...]` for the suppressed keys k within the count. Refused: `circular-kind` with
+  `record not read`, `parameters not read`, `count not read`, `count and instances differ`
+  (fewer keys than instances, or other keys), `part of a turn`, `of faces`, `of selections that
+  are not read`; `circular-axis` with `axis not read`; `circular-feature` with `feature not
+  found`, `of another component`, or the kind when a feature is not an extrude, revolve, fillet,
+  chamfer or hole; `circular-body` with `another number of bodies made than copies` and a body as a
+  rectangular pattern refuses it. A later Combine, Move or Mirror of a body that a pattern of
+  features made is refused (`body made by CircularPattern`). The option is not understood and
+  not refused, and an axis taken from another component can be in that component's coordinates:
+  the check decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
@@ -927,7 +944,8 @@ radius or a chord length, on a spline or an ellipse edge or with a selection tha
 edges, a chamfer of two distances or of a distance and an angle or with picks that are
 no edges, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Mirror of features or faces or about a face, a rectangular
-pattern of features or faces, with instances left out or directions that are not proved,
+pattern of features or faces, with instances left out or directions that are not proved, a
+circular pattern of faces, over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).

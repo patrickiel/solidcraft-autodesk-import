@@ -277,8 +277,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
   (`kloc.ipt`: -40.25 against -40.333 mm³). No option of `solid.chamfer` changes it. Repro:
   `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`.
-- **Patterns cannot leave copies out.** Repro:
-  `differs-nothing-lost/pattern-with-copies-left-out.json`.
+- **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
+  the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
+  bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
+  `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
+  or patterns. Only Fusion's circular pattern uses it yet: Inventor's patterns and Fusion's
+  rectangular one still refuse or lose such copies.
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
