@@ -450,7 +450,9 @@ component stays its solids):
   in each of their components). What the old component did to the body before it left
   is not read: the self-check against the new component's stored solids decides, and a
   body a later fillet or cut of the old component changed stays the exact solid
-  (`history-differs`). Refusing by the kinds that stand between the extrude and the move
+  (`history-differs`: 62 components of 35 files, `nut` of `nut+bolt v1.f3d`, whose cut and
+  thread stand in the old component's list). Proposed, not built: take along the features of
+  the old component up to the move that act on that body. Refusing by the kinds that stand between the extrude and the move
   was tried and lost four of nine histories: an extrude there mostly cuts another body.
   The component is `bodies-of-another-component`, with the case, when the feature took
   several bodies (`ComponentFromBodies: several bodies`), the body's record is not found
@@ -769,7 +771,10 @@ component stays its solids):
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
-  history yet; the check decides each one as for every history.
+  history yet; the check decides each one as for every history. Proposed, not built: where
+  the sketch's frame differs from its placement (FORMAT.md "A sketch whose frame is not its
+  placement"), the history is built with the placement and, when that fails the check or
+  the extrude's direction is the frame's normal, with the frame.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the
