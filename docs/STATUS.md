@@ -9,9 +9,9 @@ document `solidcraft/89`), each after its timeout retries. New since Fusion's ru
 timeline items without geometry (joints, inserted and patterned components, decals) and circular
 patterns in a component's history; a history SolidCraft refuses costs its own component only;
 a body a join used up is left out where it lies wholly in the survivor (32 solids in 19 files).
-**Known wrong**: about 420 more solids a join used up still come in beside the body that holds
-them, in up to 84 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a
-join or cut"); naming them in the import report is the next task.
+**Known wrong**: about 410 more solids a join used up still come in beside the body that holds
+them, in 73 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
+cut"); the import report names each one, and the check counts them apart.
 
 ## Where it stands
 

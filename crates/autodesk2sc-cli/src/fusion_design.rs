@@ -281,13 +281,8 @@ pub fn design(args: &Args) -> Result<u8, String> {
         }
     }
     let confirm_s = started.elapsed().as_secs_f64();
-    let import::Imported { json, mut report, histories, .. } = read.write();
+    let import::Imported { mut json, mut report, histories, .. } = read.write();
     let input = format!("{name}.document.json");
-    for feature in json["features"].as_array().into_iter().flatten() {
-        if let (Some(file), Some(step)) = (feature["file"].as_str(), feature["step"].as_str()) {
-            std::fs::write(args.outdir.join(file), step).map_err(|e| format!("{file}: {e}"))?;
-        }
-    }
     // the design as its history, when SolidCraft builds exactly the stored solids from it
     let mut host = CliHost {
         folder: &args.outdir,
@@ -296,8 +291,14 @@ pub fn design(args: &Args) -> Result<u8, String> {
     };
     let host: Option<&mut dyn selfcheck::Host> = if args.no_run { None } else { Some(&mut host) };
     let keep = args.keep_history;
-    let selfcheck::Historied { report: about, document } = selfcheck::history(histories, &json, host, keep);
+    let selfcheck::Historied { report: about, document, left_out } = selfcheck::history(histories, &json, host, keep);
     report["history"] = about;
+    import::settle(&mut report, &mut json, &left_out);
+    for feature in json["features"].as_array().into_iter().flatten() {
+        if let (Some(file), Some(step)) = (feature["file"].as_str(), feature["step"].as_str()) {
+            std::fs::write(args.outdir.join(file), step).map_err(|e| format!("{file}: {e}"))?;
+        }
+    }
     let mut opened = input.clone();
     if let Some(document) = document {
         opened = format!("{name}.history.json");
