@@ -6,28 +6,70 @@
       "type": "shell",
       "command": "xdg-open 'https://github.com/patrickiel/solidcraft-autodesk-import'",
       "problemMatcher": [],
-      "icon": { "id": "github", "color": "terminal.ansiWhite" }
+      "icon": {
+        "id": "github",
+        "color": "terminal.ansiWhite"
+      }
     },
     {
       "label": "$(play-circle) Actions",
       "type": "shell",
       "command": "xdg-open 'https://github.com/patrickiel/solidcraft-autodesk-import/actions'",
       "problemMatcher": [],
-      "icon": { "id": "play-circle", "color": "terminal.ansiWhite" }
+      "icon": {
+        "id": "play-circle",
+        "color": "terminal.ansiWhite"
+      }
     },
     {
       "label": "$(issues) SolidCraft issues",
       "type": "shell",
       "command": "xdg-open 'https://github.com/tangency-labs/solidcraft/issues?q=is%3Aissue+state%3Aopen+author%3A%40me'",
       "problemMatcher": [],
-      "icon": { "id": "issues", "color": "terminal.ansiWhite" }
+      "icon": {
+        "id": "issues",
+        "color": "terminal.ansiWhite"
+      }
     },
     {
       "label": "$(graph) Progress",
       "type": "shell",
       "command": "xdg-open '${workspaceFolder}/out/progress.html'",
       "problemMatcher": [],
-      "icon": { "id": "graph", "color": "terminal.ansiGreen" }
+      "icon": {
+        "id": "graph",
+        "color": "terminal.ansiGreen"
+      }
+    },
+    {
+      "label": "$(cloud) Upload Worker",
+      "type": "shell",
+      "command": "xdg-open 'https://dash.cloudflare.com/?to=/:account/workers/services/view/autodesk-import-upload/production'",
+      "problemMatcher": [],
+      "icon": {
+        "id": "cloud",
+        "color": "terminal.ansiYellow"
+      }
+    },
+    {
+      "label": "$(archive) Upload R2",
+      "type": "shell",
+      "command": "xdg-open 'https://dash.cloudflare.com/?to=/:account/r2/default/buckets/autodesk-import-uploads'",
+      "problemMatcher": [],
+      "icon": {
+        "id": "archive",
+        "color": "terminal.ansiYellow"
+      }
+    },
+    {
+      "label": "$(globe) Upload page",
+      "type": "shell",
+      "command": "xdg-open 'https://autodesk-import-upload.oapp.workers.dev'",
+      "problemMatcher": [],
+      "icon": {
+        "id": "globe",
+        "color": "terminal.ansiGreen"
+      }
     }
   ]
 }
