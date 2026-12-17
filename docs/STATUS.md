@@ -4,7 +4,7 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-17: Inventor's run 73 and Fusion's run 12 on SolidCraft 0.62.0 (design
+Last update: 2026-12-17: Inventor's run 74 and Fusion's run 12 on SolidCraft 0.62.0 (design
 document `solidcraft/89`), each after its timeout retries. New since Fusion's run 10: revolves,
 timeline items without geometry (joints, inserted and patterned components, decals) and circular
 patterns in a component's history; a history SolidCraft refuses costs its own component only;
@@ -19,7 +19,7 @@ join or cut"); naming them in the import report is the next task.
 |---|---|---|
 | Inventor parts (`.ipt`) | 17716 | 7338 exact, 85 within tolerance, 5154 import only, 3834 differ, 446 no reference, 768 no solid, 25 rebuild failed, 28 timeout, 38 error |
 | The plugin would give | | 7411 history, 5147 import only, 3884 exact body, 1204 history unchecked, 70 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5921 exact, 1247 incomplete, 7 differ, 1032 no reference, 54 timeout, 43 error |
+| Inventor assemblies (`.iam`) | 8304 | 5922 exact, 1249 incomplete, 7 differ, 1032 no reference, 51 timeout, 43 error |
 
 | Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 24 incomplete, 93 no reference, 97 no solid, 7 timeout, 1 error |
 | Fusion files opened as designs | 691 | 524 exact, 140 incomplete, 0 differ, 9 no reference, 7 no solid, 10 timeout, 1 error |
@@ -124,7 +124,7 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
   13, edge shared by more than two faces 12, body not closed 12, `cyl_spl_sur` 10;
   occurrences not read 22. The body reasons are Inventor's too: one fix in the shared reader
   moves both.
-- **Time and memory** (run 73): 54 assemblies and 28 parts get no result in 300 s, twice (run
+- **Time and memory** (run 74): 51 assemblies and 28 parts get no result in 300 s, twice (run
   72 on 0.54.1: 38 and 21): 0.62.0 reads some STEP solids much more slowly (`3386-T.ipt`). 10
   Fusion files opened as designs and 20 through the plugin. Assemblies and plugin stages run
   with `--jobs 4`, Fusion's plugin stage with 2 (3 reached the 14 GB cap on 0.62.0). Of the 7

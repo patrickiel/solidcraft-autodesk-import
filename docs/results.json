@@ -3899,5 +3899,88 @@
    },
    "seconds": 16158
   }
+ },
+ {
+  "run": 74,
+  "date": "2026-12-17",
+  "time": "17:12",
+  "commit": "eff30e8",
+  "change": "Fusion's work since run 73; the number of files checked at once can be changed while a run goes",
+  "parts": 17716,
+  "exact": 7338,
+  "within_tolerance": 85,
+  "import_only": 5154,
+  "differs": 3834,
+  "no_reference": 446,
+  "no_solid": 768,
+  "other": 91,
+  "distinct_parts": 11978,
+  "distinct_exact": 4590,
+  "percent": {
+   "exact": 41.42,
+   "within_tolerance": 0.48,
+   "import_only": 29.09,
+   "differs": 21.64,
+   "no_reference": 2.52,
+   "no_solid": 4.34,
+   "other": 0.51,
+   "distinct_exact": 38.32,
+   "plugin_history": 41.83
+  },
+  "plugin": {
+   "history": 7411,
+   "import_only": 5150,
+   "exact_body": 3884,
+   "history_unchecked": 1208,
+   "not_known": 63,
+   "exact_but_exact_body": 34
+  },
+  "seconds": 301,
+  "solidcraft": "0.62.0",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5922,
+   "incomplete": 1249,
+   "differs": 7,
+   "no_reference": 1032,
+   "timeout": 51,
+   "error": 43,
+   "percent": {
+    "exact": 71.32,
+    "incomplete": 15.04,
+    "differs": 0.08,
+    "no_reference": 12.43,
+    "timeout": 0.61,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 245625,
+    "placed": 217796,
+    "suppressed": 146,
+    "left_out": 27255,
+    "left_out_by_reason": {
+     "part-no-solid": 14552,
+     "part-not-found": 10228,
+     "occurrence-no-document": 2346,
+     "part-solid-refused": 69,
+     "document-inside": 25,
+     "occurrence-no-placement": 20,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 252716,
+    "measured": 201908,
+    "placement_only": 50372,
+    "not_compared": 438
+   },
+   "constraints": {
+    "read": 236935,
+    "written": 64750,
+    "refused": 12270,
+    "not_imported": 159915
+   },
+   "seconds": 696
+  }
  }
 ]

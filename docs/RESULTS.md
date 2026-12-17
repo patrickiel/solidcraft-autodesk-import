@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 73, 13 December 2026
+## Latest: run 74, 17 December 2026
 
-SolidCraft 0.62.0 (design document solidcraft/89); a fillet of one edge keeps the far edge as Inventor does.
+Fusion's work since run 73; the number of files checked at once can be changed while a run goes.
 
 ### Parts (.ipt)
 
@@ -32,19 +32,19 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 
 | Result | Assemblies | Share |
 |---|---:|---:|
-| **Exact** | **5921** | **71.3 %** |
-| **Incomplete (occurrences left out)** | **1247** | **15.0 %** |
+| **Exact** | **5922** | **71.3 %** |
+| **Incomplete (occurrences left out)** | **1249** | **15.0 %** |
 | **Differs** | **7** | **0.1 %** |
-| **Unchecked or failed** | **1129** | **13.6 %** |
+| **Unchecked or failed** | **1126** | **13.6 %** |
 | &emsp;No reference | 1032 | 12.4 % |
-| &emsp;Timeout | 54 | 0.7 % |
+| &emsp;Timeout | 51 | 0.6 % |
 | &emsp;Error | 43 | 0.5 % |
 
-Occurrences: 245622 read, 217793 placed, 146 suppressed (not placed, as Inventor shows them), 27255 left out; the most by reason: `part-no-solid` 14552, `part-not-found` 10228, `occurrence-no-document` 2346, `part-solid-refused` 69, `document-inside` 25, `occurrence-no-placement` 20, `weld-beads-not-placed` 15.
+Occurrences: 245625 read, 217796 placed, 146 suppressed (not placed, as Inventor shows them), 27255 left out; the most by reason: `part-no-solid` 14552, `part-not-found` 10228, `occurrence-no-document` 2346, `part-solid-refused` 69, `document-inside` 25, `occurrence-no-placement` 20, `weld-beads-not-placed` 15.
 
-Placed bodies: 248716; 201898 measured, 46384 placement only, 436 not compared.
+Placed bodies: 252716; 201908 measured, 50372 placement only, 438 not compared.
 
-Constraints: 236929 read, 64744 written, 12270 refused by SolidCraft, 159915 not imported.
+Constraints: 236935 read, 64750 written, 12270 refused by SolidCraft, 159915 not imported.
 
 ## All runs
 
@@ -54,6 +54,7 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 74 | 2026-12-17 | 17716 | **75.3 %** | 41.4 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.8 % |
 | 73 | 2026-12-13 | 17716 | **75.3 %** | 41.4 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.8 % |
 | 72 | 2026-12-10 | 17716 | **74.8 %** | 41.1 % | 29.0 % | 22.1 % | 2.7 % | 4.3 % | 0.3 % | 41.5 % |
 | 71 | 2026-12-10 | 17716 | **74.5 %** | 40.8 % | 29.0 % | 22.4 % | 2.7 % | 4.3 % | 0.3 % | 41.1 % |
@@ -136,6 +137,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 74 | 2026-12-17 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.6 % | 0.5 % | 217796 of 245625 | 201908 of 252716 | 64750 of 236935 | – |
 | 73 | 2026-12-13 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.7 % | 0.5 % | 217793 of 245622 | 201898 of 248716 | 64744 of 236929 | – |
 | 72 | 2026-12-10 | 8304 | **70.4 %** | 16.2 % | 0.1 % | 12.5 % | 0.5 % | 0.5 % | 225586 of 253266 | 281197 of 436767 | 64467 of 230586 | – |
 | 71 | 2026-12-10 | 8304 | **70.4 %** | 16.1 % | 0.1 % | 12.5 % | 0.5 % | 0.5 % | 225586 of 253266 | 275535 of 348205 | 64467 of 230586 | – |
@@ -171,6 +173,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 74** (`eff30e8`): Fusion's work since run 73; the number of files checked at once can be changed while a run goes
 - **Run 73** (`713ebb3`): SolidCraft 0.62.0 (design document solidcraft/89); a fillet of one edge keeps the far edge as Inventor does
 - **Run 72** (`5b7bba5`): Holes drilled one way from their plane and their start read past what lies behind; a profile hole that is also an outline; every piece of a chamfer's edge; a fillet without the tangent chain where the file ends the round
 - **Run 71** (`7e3217b`): Unchanged importer for Inventor; measured again for the release
