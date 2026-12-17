@@ -333,8 +333,9 @@ def profiles(D, extrude_id):
                                     '' if kind == 3 else ' kind %d' % kind, ' secondary %d' % sec if sec else ''))
 
 
-def edge_copy(D, sel, V):
-    """The copy of the edge a selection (5662F619) keeps: (class, numbers in cm) or (class, None)."""
+def edge_copies(D, sel, V):
+    """The copies of the edge a selection (5662F619) keeps, each (class, object, length, its
+    numbers in cm or None)."""
     d = D.obj[sel]
     p = 19 + EDGE_SELECTION_LEAD[V.get(FACES_PROFILE)]
     recipe, _, p = D.ref(d, p)
@@ -343,14 +344,15 @@ def edge_copy(D, sel, V):
     _, p = s16(d, p + 4)
     _, p = s16(d, p)
     two, picked, copies = u32(d, p), u32(d, p + 4), u32(d, p + 8)
-    if two != 2 or copies != 1:
+    if two != 2 or copies > 1000:
         raise ValueError('counts %d %d %d' % (two, picked, copies))
-    copy, _, p = D.ref(d, p + 12)
-    c, e = D.cls.get(copy, '?')[:8], D.obj[copy]
-    n = {STRAIGHT_EDGE: 6, CIRCULAR_EDGE: 12}.get(c)
-    if n is None or len(e) != 21 + 8 * n + 5:
-        return c, copy, len(e), None
-    return c, copy, len(e), f64s(e, 21, n)
+    p, out = p + 12, []
+    for _ in range(copies):
+        copy, _, p = D.ref(d, p)
+        c, e = D.cls.get(copy, '?')[:8], D.obj[copy]
+        n = {STRAIGHT_EDGE: 6, CIRCULAR_EDGE: 12}.get(c)
+        out.append((c, copy, len(e), None if n is None or len(e) < 21 + 8 * n + 5 else f64s(e, 21, n)))
+    return out
 
 
 def fillets(D, feats, roles, V):
@@ -389,17 +391,20 @@ def holder_edges(D, holder, V):
     for _ in range(u32(hd, q)):
         sel, _, q = D.ref(hd, q + 4) if q == 21 else D.ref(hd, q)
         try:
-            c, copy, size, v6 = edge_copy(D, sel, V)
+            copies = edge_copies(D, sel, V)
         except Exception as e:
             print('      selection %d (%s) unread: %r' % (sel, D.cls.get(sel, '?')[:8], e))
             continue
-        if v6 is None:
-            print('      selection %d copy %d class %s %d bytes: not read' % (sel, copy, c, size))
-        elif c == STRAIGHT_EDGE:
-            print('      selection %d line   start %s vector %s' % (sel, v6[0:3], v6[3:6]))
-        else:
-            print('      selection %d circle centre %s normal %s reference %s radius %r from %r to %r' % (
-                sel, v6[0:3], v6[3:6], v6[6:9], v6[9], v6[10], v6[11]))
+        if not copies:
+            print('      selection %d: no copy stored' % sel)
+        for c, copy, size, v6 in copies:
+            if v6 is None:
+                print('      selection %d copy %d class %s %d bytes: not read' % (sel, copy, c, size))
+            elif c == STRAIGHT_EDGE:
+                print('      selection %d line   start %s vector %s' % (sel, v6[0:3], v6[3:6]))
+            else:
+                print('      selection %d circle centre %s normal %s reference %s radius %r from %r to %r' % (
+                    sel, v6[0:3], v6[3:6], v6[6:9], v6[9], v6[10], v6[11]))
 
 
 def chamfer(D, i, V):

@@ -789,7 +789,8 @@ component stays its solids):
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
   layout that is read (`fillet-set`), with F = 1 where the layout has it (`fillet-chain`:
   what 0 means is not proved), with its edges where the layout has them
-  (`fillet-selection`), each edge a selection whose copy is a straight or a circular edge
+  (`fillet-selection`), each edge a selection with a copy (`fillet-selection` with `edge not
+  stored`) whose copies are straight or circular edges
   (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...).
 - Every chamfer has the header that is read (`chamfer-header`), and each of its sets is of
   one distance above 0 (`chamfer-kind` with `two distances`, `distance and angle`, `other
@@ -797,7 +798,8 @@ component stays its solids):
   parameter read under the role `Distance` or `leftDistance` (`chamfer-set`), with B = 1
   and L = 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`: what 0
   means is not proved), with edges and nothing else picked (`chamfer-selection` with `no
-  edges` or `several selections`), each edge as for a fillet (`chamfer-edge`).
+  edges` or `several selections`), each edge as for a fillet (`chamfer-edge`,
+  `chamfer-selection`).
 - Every hole (FORMAT.md "Hole") is of class version 5 to 7 with the layout read
   (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
   diameter is not the parameter's), with b0 = b1 = 1 and the byte behind the shape 0
@@ -906,7 +908,8 @@ component stays its solids):
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
-  the vector; a circular edge: the point at the middle angle; cm × 10), `radius` as the
+  the vector; a circular edge: the point at the middle angle; cm × 10; a selection with
+  several copies: each of them; a copy longer than its layout: its first bytes), `radius` as the
   parameter's name (a length in mm when the parameter is not written). The tangent chain
   is SolidCraft's default, on, and `overflow` is not written: the round rolls past a face
   narrower than itself (the document's default; written `keep_edges`, the 10 percent sample
@@ -1256,9 +1259,6 @@ decides every one of these, as ever.
    A chamfer of 45° needs no face where its two faces are at right angles: equal distance.
    Of 40 chamfers whose face was found, 24 need no flip, 4 the flip, 9 have equal z and 3 are
    mixed.
-5. **Longer copies, several copies.** A straight, circular or elliptic copy is read from its first
-   bytes whatever its length; a selection with n copies gives n edges. 0 copies:
-   `fillet-selection` or `chamfer-selection` with `edge not stored`.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
 without `Radius` (`no radius`), a feature without sets.
@@ -1274,10 +1274,8 @@ tried by hand give exactly their stored solids.
 | 2. Chain bytes of 0 | 21 | 17 | 10 | 0 | 3 |
 | 3. Ellipse and spline edges | 20 | 16 | 16 | 6 | 0 |
 | 4. Two distances, distance and angle | 8 | 8 | 5 | 1 | 3 |
-| 5. Longer copies, several copies | 6 | 5 | 4 | 1 | 2 |
 
-- Step 5 needs no other step for its 6 components and is the smallest change; step 2 is as
-  small, 20 of its components without step 1.
+- Step 2 is the smallest change; 20 of its components need no step 1.
 - Step 1: 14 of the 20 parts looked at have their copies told apart (3 of the 5 exact; not
   `[a]_Railstops_x6.f3d` and design 58 of `Top_Assembly_112926.f3z`); the others need the
   open question of FORMAT.md or the face asked of SolidCraft (`model.faces` before the
@@ -1286,11 +1284,9 @@ tried by hand give exactly their stored solids.
 - Step 3: no part is exact. In each one tried SolidCraft refuses a fillet or chamfer, not always the
   one with such an edge.
 - Step 4: 45° (two parts) and two distances (one); no other angle is exact yet.
-- Step 5: the two exact are longer copies; in both parts with several copies SolidCraft
-  refuses another size (0.7 and 0.5 mm, with 0.6688 and 0.4999 mm the largest that fits).
 
-Functions: `edge_set` and `chamfer_set` (second holder, chain, kinds), `selection_copy`,
-`edge_point` and `edge_points` (ellipse, spline, length, n copies), `kept_face` with
+Functions: `edge_set` and `chamfer_set` (second holder, chain, kinds), 
+`edge_point` (ellipse, spline), `kept_face` with
 `StoredFace` (a face of any surface with its edges), `ChamferSet` and `Feature::Chamfer` with
 its writer (`distance2`, `angle`, `flip`), the fillet and chamfer branches of
-`component_history`, `edge_copy` and `holder_edges` of `tools/fusion_history.py`.
+`component_history`, `edge_copies` and `holder_edges` of `tools/fusion_history.py`.

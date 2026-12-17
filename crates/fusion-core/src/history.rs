@@ -2949,46 +2949,52 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<u64, (&'static s
     Ok(holder)
 }
 
-/// One point on the edge the selection `id` names, in mm: the middle of a straight edge or
-/// of an arc of a circle, as the selection's own copy of the edge has it. The refusal is
-/// (what, the sentence's end).
-/// The copy of the edge or face the selection `id` names; `marked`: its third lead byte
+/// The one copy of the edge or face the selection `id` names; `marked`: its third lead byte
 /// may be 1, as in the selections a hole measures from.
 fn selection_copy(design: &Design, id: u64, marked: bool) -> Option<u64> {
-    let d = design.bytes(id);
-    {
-        let (_, p) = structure::header(d, id)?;
-        let mut c = Cursor { d, p };
-        let lead = match design.class_version(id) {
-            2 => 3,
-            3 => 4,
-            _ => return None,
-        };
-        let lead = c.take(lead)?;
-        if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
-            return None;
-        }
-        design.reference(&mut c)?.id().filter(|r| design.group(*r) == RECIPE)?;
-        if c.u32()? != 1 {
-            return None;
-        }
-        c.s16()?;
-        c.s16()?;
-        let (two, _, copies) = (c.u32()?, c.u32()?, c.u32()?);
-        if two != 2 || copies != 1 {
-            return None;
-        }
-        design.reference(&mut c)?.id()
+    match selection_copies(design, id, marked)?[..] {
+        [copy] => Some(copy),
+        _ => None,
     }
 }
 
-/// A point in the middle of the edge the selection `id` names, mm.
-fn edge_point(design: &Design, id: u64) -> Result<[f64; 3], (&'static str, String)> {
+/// The copies the selection `id` keeps of what it names: one for each piece an edge lies
+/// in, none when it was not stored.
+fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    let lead = match design.class_version(id) {
+        2 => 3,
+        3 => 4,
+        _ => return None,
+    };
+    let lead = c.take(lead)?;
+    if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
+        return None;
+    }
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == RECIPE)?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    c.s16()?;
+    c.s16()?;
+    if c.u32()? != 2 {
+        return None;
+    }
+    c.u32()?;
+    let copies = c.count(9)?;
+    (0..copies).map(|_| design.reference(&mut c)?.id()).collect()
+}
+
+/// A point in the middle of the edge whose copy `copy` the selection `id` keeps, mm: of a
+/// straight edge or of an arc of a circle. A copy can be longer than its layout: what is
+/// behind it belongs to nothing. The refusal is (what, the sentence's end).
+fn edge_point(design: &Design, id: u64, copy: u64) -> Result<[f64; 3], (&'static str, String)> {
     let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
-    let copy = selection_copy(design, id, false).ok_or_else(|| unread("selection of another layout"))?;
     let e = design.bytes(copy);
     let start = structure::header(e, copy).map(|h| h.1 + 2).filter(|s| e.len() >= *s).ok_or_else(|| unread("copy without header"))?;
-    let tail = |n: usize| e.len() == start + 8 * n + 5 && e[start - 2..start] == [0, 0];
+    let tail = |n: usize| e.len() >= start + 8 * n + 5 && e[start - 2..start] == [0, 0];
     let mut c = Cursor { d: e, p: start };
     match design.group(copy) {
         STRAIGHT_EDGE if tail(6) => {
@@ -3030,13 +3036,29 @@ fn held(design: &Design, holder: u64) -> Option<Vec<u64>> {
     (0..n).map(|_| design.reference(&mut c)?.id()).collect()
 }
 
-/// The edges the object `holder` lists, a point on each.
+/// The edges the object `holder` lists, a point on each (on each piece of one that lies in
+/// several).
 fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
     if let Some(other) = list.iter().find(|s| design.group(**s) != FACES_PROFILE) {
         return Err(("not an edge", format!("names something that is no edge (object {other})")));
     }
-    list.into_iter().map(|s| edge_point(design, s)).collect()
+    let mut points = Vec::with_capacity(list.len());
+    for s in list {
+        let copies = selection_copies(design, s, false).ok_or_else(|| ("selection of another layout", format!("names an edge (object {s}) that is not read: selection of another layout")))?;
+        if copies.is_empty() {
+            return Err(("edge not stored", format!("names an edge (object {s}) the design stores no copy of")));
+        }
+        for copy in copies {
+            points.push(edge_point(design, s, copy)?);
+        }
+    }
+    Ok(points)
+}
+
+/// The code of a refused list of edges: an edge that is not stored is the selection's.
+fn edge_code(what: &str, edge: &'static str, selection: &'static str) -> &'static str {
+    if what == "edge not stored" { selection } else { edge }
 }
 
 /// One set of a chamfer: its kind (1 equal distance, 2 two distances, 3 distance and
@@ -4715,7 +4737,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal("fillet-edge", what, me(&why)))?;
+                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal(edge_code(what, "fillet-edge", "fillet-selection"), what, me(&why)))?;
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
                 }
@@ -4757,7 +4779,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let what = if chain != 1 { "chamfer" } else { "set" };
                     return Err(refusal("chamfer-chain", what, me(&format!("has a 0 where a 1 stands in nearly every {what}, which no file proves to mean a tangent chain switched off"))));
                 }
-                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal("chamfer-edge", what, me(&why)))?;
+                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal(edge_code(what, "chamfer-edge", "chamfer-selection"), what, me(&why)))?;
                 if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                     wanted.push(distance);
                 }
@@ -6151,6 +6173,57 @@ mod tests {
         assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), Some(13), None]), Some((1, vec![set(1, false, 1, Some(12), true)])));
         // a slot that names something that is no holder: not read
         assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(20), None, None]), None);
+    }
+
+    /// A holder (10) of one selection (11) that keeps the copies `copies`, each (class, the
+    /// f64s, bytes behind its layout).
+    fn edge_streams(copies: &[(&str, &[f64], usize)]) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let mut holder = vec![0, 0];
+        holder.extend(1u32.to_le_bytes());
+        holder.extend(plain(11, version));
+        let mut selection = vec![0, 0, 0];
+        selection.extend(plain(12, version));
+        selection.extend(1u32.to_le_bytes());
+        (0..2).for_each(|_| selection.extend(s16("00000000-0000-0000-0000-000000000000")));
+        for n in [2, 0, copies.len() as u32] {
+            selection.extend(n.to_le_bytes());
+        }
+        (0..copies.len()).for_each(|k| selection.extend(plain(20 + k as u64, version)));
+        let classes: Vec<String> = copies.iter().map(|c| format!("{}-0000-0000-0000-000000000000", c.0)).collect();
+        let mut objects = vec![
+            ("2CA5A1CD-0000-0000-0000-000000000000", 10, "", holder),
+            ("5662F619-0000-0000-0000-000000000000", 11, "", selection),
+            ("7ACC2A03-0000-0000-0000-000000000000", 12, "", vec![0, 0]),
+        ];
+        for (k, (_, numbers, more)) in copies.iter().enumerate() {
+            let mut copy = vec![0, 0];
+            numbers.iter().for_each(|v| copy.extend(v.to_le_bytes()));
+            copy.extend([0, 0, 0, 1, 0]);
+            copy.extend(vec![7; *more]);
+            objects.push((classes[k].as_str(), 20 + k as u64, "", copy));
+        }
+        streams(version, &objects, &[])
+    }
+
+    #[test]
+    fn an_edge_gives_a_point_for_each_copy_whatever_its_length() {
+        let read = |copies: &[(&str, &[f64], usize)]| {
+            let (meta, bulk) = edge_streams(copies);
+            let meta = structure::meta(&meta).unwrap();
+            edge_points(&Design::new(&meta, &bulk).unwrap(), 10).map_err(|e| e.0)
+        };
+        let line: &[f64] = &[1.0, 0.0, 0.0, 0.0, 2.0, 0.0];
+        let half: &[f64] = &[0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.5, 0.0, std::f64::consts::PI];
+        assert_eq!(read(&[(STRAIGHT_EDGE, line, 0)]), Ok(vec![[10.0, 10.0, 0.0]]));
+        assert_eq!(read(&[(STRAIGHT_EDGE, line, 20)]), Ok(vec![[10.0, 10.0, 0.0]]));
+        assert_eq!(read(&[(CIRCULAR_EDGE, half, 2000), (STRAIGHT_EDGE, line, 0)]), Ok(vec![[0.0, 5.0, 10.0], [10.0, 10.0, 0.0]]));
+        assert_eq!(read(&[(STRAIGHT_EDGE, &line[..5], 0)]), Err("edge copy of another length"));
+        // a pick that is stored nowhere
+        assert_eq!(read(&[]), Err("edge not stored"));
+        assert_eq!(edge_code("edge not stored", "fillet-edge", "fillet-selection"), "fillet-selection");
+        assert_eq!(edge_code("spline edge", "fillet-edge", "fillet-selection"), "fillet-edge");
     }
 
     #[test]
