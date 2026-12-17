@@ -562,19 +562,19 @@ component stays its solids):
   - Refused, the component its exact solids: `offset-faces` with `record not read`, `face not
     read`, `face not stored`, `no copy of the face alone`, `several copies of the face`
     (another number than selections) and `face neither plane nor cylinder` (cones, spheres,
-    tori, splines: too few or none proved). A distance of zero is written: it moves nothing.
+    tori: few proved; splines: none). A distance of zero is written: it moves nothing.
   - A tangent neighbour that is not picked is no reason to refuse: what was found of fillets
     agrees in both. Every other difference is the self-check's to find.
   - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
     `component_history` reads the record, `kept_face` gives all copies and a cylinder's point
     (shared with `thread_face`), `Feature::Offset` takes several faces.
-  - What it would give: OffsetFaces is the only reason in 23 components of 19 files (95 files
-    have it among a component's reasons, one timed out). The rule reads 21 of them; one of these
-    (`Housing` of `Completed Filter Design.f3d`) has a stored solid that cannot be carried over,
-    so **20 components of 18 files at most** gain a checked history. Eight of the 20 are the part
-    `Stepper_Shelf` in eight versions of one design and three are feet of `Sesame-Micro.f3z`:
-    about 11 different parts. Not read: `Nozzle (1)` of the same filter design (no copy alone)
-    and `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 586. These are upper bounds:
+  - What it would give: OffsetFaces is the only reason in 29 components of 20 files (97 files
+    have it among a component's reasons, one file unanswered). The rule reads 27 of them; one of
+    these (`Housing` of `Completed Filter Design.f3d`) has a stored solid that cannot be carried
+    over, so **26 components of 19 files at most** gain a checked history. Eight of the 26 are the
+    part `Stepper_Shelf` in eight versions of one design and two one bearing in two files:
+    18 different parts by name. Not read: `Nozzle (1)` of the same filter design (a spline) and
+    `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 965. These are upper bounds:
     SolidCraft has built none of them.
 - **Not implemented, proposed: a Split is SolidCraft's `split`** (FORMAT.md "Split"), for one
   body, one plane or one planar face as the tool, and one new piece: `body` the body's name,

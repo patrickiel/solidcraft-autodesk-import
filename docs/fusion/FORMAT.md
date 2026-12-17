@@ -2042,29 +2042,29 @@ same tags, no other) are the picked face, each time it was kept. Evidence:
   final body and kept in the `.smb`. The `.smbh` body alone is not enough.
 - `python3 -I tools/fusion_history.py FILE --faces` lists it for every extrude.
 
-**Counts**, over 2382 designs (members of `.f3z` counted), a row for each use of an
-extrude, by what the tags find in the `.smb` (counted with a reader that did not find the
-surface of some faces: "surface not found"):
+**Counts**, over 2412 design files (members of `.f3z` counted), a row for each use of an
+extrude, by what the tags find in the `.smb` (a surface is found for every face):
 
 | | to | from | second side to | profile |
 |---|---|---|---|---|
-| one plane, parallel to the sketch | 685 | 490 | 19 | 827 |
-| one plane, not parallel | 48 | 24 | | 205 |
-| several planes | 8 | 13 | | |
-| a cone or cylinder | 65 | few | | few |
-| a sphere, torus, spline | about 12 | few | | few |
-| surface not found (with or without a plane beside it) | 220 | 119 | | 688 |
-| no face with the tags stored | 227 | 104 | | 623 |
-| recipe of another layout | 98 | 23 | | 848 |
-| a vertex's recipe | 42 | | | |
-| a selection of class `5A1BF548` (not read) | 118 | 71 | | 535 |
-| a selection of a body `9716F783` | 9 | | | |
-| no body record | 19 | | | |
+| one plane, parallel to the sketch | 1119 | 669 | 27 | 2083 |
+| one plane, not parallel | 121 | 46 | 2 | 717 |
+| several planes | 24 | 15 | | 98 |
+| a cone or cylinder | 71 | 1 | 4 | |
+| a sphere, torus, spline | 40 | 10 | 4 | |
+| surfaces of several kinds | 6 | | | |
+| no face with the tags stored | 35 | 44 | | 17 |
+| not looked for, a blob over 25 MB | 3 | | | 309 |
+| a vertex's recipe | 48 | 3 | | 3 |
+| an edge's recipe | 1 | | | 1 |
+| a selection of class `5A1BF548` (not read) | 118 | 71 | 5 | 541 |
+| a selection of a body `9716F783` | 336 | | 51 | 12556 |
+| no body record | 30 | | 1 | 64 |
 
 **Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
 number does not say; the tags do, and where they find faces in several surfaces nothing
 decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
-after a recipe's name; why 227 picked faces are in no blob (the face may be a
+after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
 
@@ -2675,25 +2675,31 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
 - **Positive is along the face's outward normal** (material is added), negative inwards: a
   bore with a positive distance gets smaller. Proved by geometry: the `.smb` keeps the picked
   face as a body of that one face under the tags of the recipe, as it was before; the
-  `.smbh` holds the moved face under the same tags, often with ids appended. In 1294
-  selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm), in
-  none by the opposite. Planes and cylinders carry the proof; the cylinder's radius changes by
+  `.smbh` holds the moved face under the same tags, often with ids appended. In 2134 of
+  3023 selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm).
+  The only two that lie apart by the opposite were moved twice (next but one point). Mostly
+  planes and cylinders, also 17 cones, 10 tori and 5 spheres; the cylinder's radius changes by
   the distance, its axis stays.
 - **What the neighbours do**: they stay in their own surfaces and are extended or trimmed. A
   cylinder tangent to the moved plane that was not picked (a fillet) stays tangent and keeps
-  its radius (43 pairs of 9 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
-  1216), so it moves along; one that was picked too changes its radius by the distance (252 pairs
-  of 6, `bike mount v4.f3d`, 5705). Faces that vanish or that the move makes: not looked at.
-- **Not proved**: in about 1420 selections no face of the final solid has the tags (later
-  features took or renamed it), about 170 are of surfaces not measured (splines most), about 75
-  do not lie at the distance: some are picked again by a later OffsetFaces or have
-  tags that many faces share (design 11 of `d1d000b9f9f6258756fb`, 775 and 1110); not
-  explained are design 43 of `a26a26d5165a618d0db8`, 580 (-0.2 stored, -0.4 found), design 73 of
-  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved), `PrintNC-V3.0.f3d`, 1324413, and `Orbiter
-  Toolhead Sensor Mount v3.f3d`, 10418 (a sphere). Adding up the distances of features that pick
-  the same tags explains no more of them.
-- **Picked faces** with one surface found: plane 1354, cylinder 1059, spline 146, cone 25,
-  `null_surface` 17, torus 16, sphere 5; none or several in 401.
+  its radius (97 pairs of 12 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
+  1216), so it moves along (another radius only in 9 pairs of one design, `vz200.f3d`, 86637);
+  one that was picked too changes its radius (331 pairs of 17 designs, `bike mount v4.f3d`, 5705).
+  Faces that vanish or that the move makes: not looked at.
+- **A later OffsetFaces can pick the moved face under its longer tags**; then the distances
+  add up: design 155 of `fc149a5a7d76ad524c1d`, 48698 moves a face by 0.1 (the `.smb` keeps it
+  there under the tags with an id appended), 56539 picks that one, -0.2, and the final face lies at
+  -0.1. Such sums give the final place in 52 of the 181 measured selections that do not lie at
+  their own distance.
+- **Not proved**: in 365 selections no face of the final solid has the tags (later features took
+  or renamed it), 288 are of surfaces not measured, 49 have no copy to compare, and 129 lie
+  elsewhere without an explanation: 36 in `vz200.f3d` (79264), 18 in design 2 of `42336f7c5741ecc1cb26`
+  (21447), 16 in `PrintNC-V3.0.f3d` (11115), 10 in design 4 of `3ea40d57a417437a7a7d`
+  (6 more, whose copy is a larger body, were not looked at); also design 73 of
+  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved) and `Orbiter Toolhead Sensor Mount v3.f3d`,
+  10418 (a sphere).
+- **Picked faces** with one surface found: plane 1512, cylinder 1144, spline 197, cone 24,
+  torus 10, sphere 6; none or several in 130.
 - **Two faces can have the same tags** (one face cut in two): then the feature has two
   selections with equal recipes and the `.smb` two copies, at different places
   (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
