@@ -526,6 +526,27 @@ component stays its solids):
   found`), or when a body is in no `.smb` list or its record is not read (`body not
   read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
   its body is a profile as every face is.
+- **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
+  "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
+  body in the component's `.smb`, which is the solid as pasted, in the component's own
+  coordinates, so no matrix is applied. Features behind it that name the pasted body find its
+  maker. Today they are refused as `bodies of another component`. Loss
+  `pasted-bodies`: the copy no longer follows its source. Refused, the component its exact
+  solids: `paste-bodies` with `record not read`, `no base feature`, or `another number of
+  bodies` (own bodies, body records and holders not equal in number: six pastes), and `base-feature-body` as for every base feature;
+  a body that is no closed solid is refused too, not left out. A component of pastes and base
+  features only is `base-features-only`. The component a cut body left is not helped: its
+  RemoveBody is in no feature list, and the self-check decides there. In the code
+  (`crates/fusion-core/src/history.rs`): `parts_of` puts the base feature in the paste's
+  place in the component's list, `is_read` and `KINDS` follow, `component_history` takes the
+  loss and the refusals; `open_base_blob` stays as it is.
+  What it would give: of the 350 components with solids that hold a PasteBodies it is the only
+  reason in 52, and 49 of those hold only pastes and base features, so 3 gain a history. With
+  the refusals of the features behind the paste that it lifts, 121 components of 13 files have
+  no reason left: 108 are the same 18 components in six files of one design (PrintNC V4), and
+  75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
+  230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
+  (not looked at). The 121 are an upper bound: the self-check has not run on them.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
   chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
   feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,

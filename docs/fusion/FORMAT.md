@@ -2514,6 +2514,60 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   the stale copy always equals the new component's body; which features of the old
   component changed a body before it left.
 
+#### PasteBodies
+
+A feature `BA3059E4` (class version 1; named `CopyPasteBodies` 482, `CutPasteBodies` 198,
+`Körper kopieren/einfügen` 50, `Körper ausschneiden/einfügen` 1) puts bodies of the design
+into a component, as copies or taken out of where they were: 731 in 115 designs, every one in
+the feature list. Samples: the smallest cut `BooleanIntersectDouble.f3d` of
+`AutodeskAILab__Fusion360GalleryDataset/tools/testdata/common`, object 733; the smallest copy
+design 98 of `out/fusion-extracted/9edd175c9209f8c6817a`, object 426.
+
+- **The record** (731 of 731 read so), after the header: an empty name; a flag byte (1: u32 0
+  follows); **a list (u32 n, references) of holders `2CA5A1CD`**, one for each body taken; **one
+  reference to the base feature `D7015B81` that the paste makes**; 8 zero bytes; u32 k and k
+  pairs of u32 (not read; k = n 276 and k = 0 198 in stream version 8, k = 0 nearly always
+  before); a list of references to RemoveBody `4A782808` (a cut: one for each body; a copy:
+  none); zeros, or a list of references to ReparentDecal `221EA5C3`, or entries of a joint or an
+  occurrence (not read); an s16 GUID (zeros in a copy); `00 00 00`; u32 2n and references to
+  the holders and their selections; `ff ff ff ff`; the name and the common end of a feature,
+  the last reference being the item list of **the component pasted into**. No matrix.
+  Bodies in a paste: one 656, two to eight 67, more 8 (up to 1480 and 1527).
+- **The source**: a holder has one selection `9716F783`, of one body record `D26351F0` of the
+  same design (4099 of 4124 holders; none 23, two 2, all in cuts). No paste names another
+  design. The body is of another component in 3598, of the component itself in 501 (copies
+  only); made by a base feature 3555, an extrude 262, a circular pattern 138, others 144. The
+  record of a cut body says it is gone (pair `01 01`, 413 of 415); its RemoveBody stands in the
+  component the body leaves (415 of 415) and not in the feature list.
+- **The pasted body is a base feature's body.** The base feature is of the component pasted
+  into, is not in the feature list and is the next entry of the timeline behind the paste (731
+  of 731). It holds an own body, a timeline body and a body record for each body pasted (725;
+  three pastes of two bodies in `PrintNC_Logo.f3d`, object 11292 the first, hold three own
+  bodies and two records; the pastes of 70, 1480 and 1527 bodies hold 70, 395 and 644 own
+  bodies and 52, 227 and 356 records). The own bodies are all in the component's `.smb` ("Base features"
+  says which record). The body record's maker is this base feature, so a later Move, Combine or
+  pattern names a body of a feature the feature list does not have.
+- **The own body is the solid exactly as pasted; the timeline's body is as later features left
+  it.** Measured on the pastes of one body (faces, edges and vertices by number, the places
+  of all vertices, the planes, cones, spheres and tori):
+  - no later feature names the pasted body: own and timeline body the same, in place, 54 of
+    54 read. A later feature does: the same 48, moved 399, changed 126.
+  - no later feature names the source: the own body has the source's stored shape in 278 of
+    278 read (212 in the same place, 66 moved: all 66 between two components). A later feature
+    does: 59 of 347 differ. So neither the source's blob nor the `.smbh` gives the pasted
+    solid, the `.smb` does.
+- **Where it stands**: in the coordinates of the component pasted into, as its timeline body
+  does (the 54). Inferred: the 66 moved ones differ from their source by the two components'
+  placements when pasted; the motion was not compared with the occurrences' matrices.
+- Samples: stream version 3 design 28 of `out/fusion-extracted/641992bb91ff0366c027`, object
+  222; version 8 design 5 of `335772af2ca7f4a37da4`, 928; four bodies copied
+  design 3 of `968bf7af111cbf3b6328`, 7193; five cut `DIY_Electronics_Cabinet_v68.f3d`, 144316;
+  with ReparentDecal design 11 of `b1f4d467219eea4c29d4`, 296959; with a joint's entries design
+  13 of `edf9aa4b088a5212c9fc`, 2016; a paste and a Move of it `PrintNC V4 Metalcutter
+  V4.0.39-B1.f3d`, 4282310 and 4282348.
+- Open: the u32 pairs; the entries of a joint or an occurrence; the 23 holders without a body
+  record (the base feature still holds bodies); the six pastes whose numbers differ.
+
 #### Move
 
 A feature `64E40C8E` (class version 0 in every design; named `Move`, `Verschieben` in 42)
