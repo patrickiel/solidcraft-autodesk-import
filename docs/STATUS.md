@@ -61,28 +61,61 @@ checked as it is handed over.
 **Order of the history work** (counted on run 12). Of 691 files 113 can never have a history
 (base features only, or none stored) and 11 have no solids or were not read; 567 can, with
 3961 components. Today 1037 components (554 distinct parts) of 172 files have one, 80 files
-whole. Each row adds to the ones above it and is an **upper bound**: it counts every history
-read as passing SolidCraft's check; today 1037 of 1304 (80 %) do. Sizes are
-estimates; the bytes of steps 3, 4 and 6 to 8 were not looked at for this count.
+whole. Each row adds to the ones above it; the last column is what the step frees alone.
+All are **upper bounds**: every history read counts as passing SolidCraft's check; today 1037
+of 1304 (80 %) do. The order is the files gained for the size of the work (small 1, medium 2,
+large 4, estimates), looking up to three steps ahead. A step marked * rests on forms whose
+bytes were not looked at, so its size is the least certain.
 
-| Step | Size | Components | Parts | Files | Whole files |
-|---|---|---|---|---|---|
-| 1. Sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1070 | 580 | 179 | 81 |
-| 2. Bodies moved from another component: its later features on them, makers other than one extrude | large | 1240 | 697 | 216 | 92 |
-| 3. Profile regions (`profile-curve`, `profile-pieces`), two sides, taper | medium | 1322 | 760 | 231 | 100 |
-| 4. Fillets and chamfers with several selections, chains, other forms | medium | 1451 | 852 | 263 | 121 |
-| 5. Profiles of faces, sketches of another component, the other extrude directions | medium | 1607 | 972 | 295 | 143 |
-| 6. Patterns and mirrors, extents and starts at an object, sketch line subclasses and text | large | 2135 | 1143 | 321 | 167 |
-| 7. Box, Cylinder, PCBExtrude; OffsetFaces | medium | 2307 | 1255 | 355 | 187 |
-| 8. Tapped holes, modelled threads; Shell | medium | 2428 | 1336 | 381 | 218 |
+| Step | Size | Components | Parts | Files | Whole files | Alone: components / files |
+|---|---|---|---|---|---|---|
+| 1. Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
+| 2. Extrudes of two sides, taper | small | 1106 | 602 | 195 | 86 | 18 / 8 |
+| 3. Sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
+| 4. Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
+| 5. Fillets and chamfers on spline and ellipse edges * | medium | 1190 | 657 | 225 | 97 | 12 / 10 |
+| 6. Fillet and chamfer chains and edge sets (`fillet-chain`, `chamfer-chain`, `fillet-set`) * | medium | 1229 | 686 | 237 | 105 | 16 / 3 |
+| 7. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) * | medium | 1289 | 730 | 249 | 113 | 42 / 6 |
+| 8. Fillets and chamfers with several selections, no edges or another layout * | medium | 1353 | 771 | 259 | 118 | 32 / 5 |
+| 9. Profiles of faces | medium | 1391 | 802 | 269 | 126 | 17 / 6 |
+| 10. OffsetFaces | medium | 1422 | 823 | 280 | 131 | 5 / 4 |
+| 11. Extrudes not along the sketch's normal | small | 1486 | 875 | 285 | 133 | 38 / 6 |
+| 12. Split | medium | 1519 | 893 | 291 | 136 | 27 / 6 |
+| 13. Sketch line subclasses, curves off the plane * | medium | 1549 | 911 | 302 | 145 | 6 / 2 |
+| 14. RemoveBody * | small | 1578 | 930 | 311 | 151 | 17 / 5 |
+| 15. Shell * | medium | 1602 | 951 | 321 | 157 | 10 / 5 |
+| 16. Chamfers of two distances or an angle, other fillet kinds | small | 1624 | 970 | 327 | 163 | 7 / 2 |
+| 17. Mirrors of features, mirrors about a face | medium | 1665 | 1000 | 337 | 176 | 9 / 4 |
+| 18. Moved bodies with all the features that act on them (`docs/fusion/MAPPING.md` "a moved body brings all the features that act on it") | medium | 1726 | 1052 | 345 | 179 | 1 / 0 |
+| 19. Extents and starts at an object | medium | 1824 | 1124 | 352 | 184 | 14 / 1 |
+| 20. Profiles of a sketch text, of single curves, of several sketches * | medium | 1975 | 1169 | 360 | 189 | 3 / 1 |
+| 21. Tapped holes | small | 1997 | 1186 | 366 | 190 | 12 / 1 |
+| 22. Other hole forms | medium | 2022 | 1201 | 374 | 198 | 4 / 2 |
+| 23. PCBExtrude * | small | 2046 | 1210 | 377 | 203 | 19 / 6 |
+| 24. Patterns of features | medium | 2062 | 1223 | 383 | 208 | 5 / 1 |
+| 25. Other pattern forms (faces, second direction, instances left out) * | medium | 2224 | 1256 | 388 | 215 | 124 / 1 |
+| 26. Other revolve forms | small | 2241 | 1268 | 391 | 217 | 3 / 2 |
+| 27. Sweep * | large | 2278 | 1291 | 400 | 224 | 9 / 2 |
+| 28. Modelled threads | medium | 2326 | 1317 | 404 | 229 | 14 / 4 |
 
-The three parts of step 6 pay together (26 files, alone 13, 4 and 8). Split, DeleteFace,
-PasteBodies, RemoveBody and MoveFace come after: alone they free mostly imported solids with
-one change.
+How it was counted: the refusals of `autodesk2sc --history-blockers`, run 12's outcomes, and
+for every moved body its chain from the records; a component with one is free only when each
+kind in the chain is read and the old component has no open refusal of such a kind (it may
+concern another feature, so this is the careful side). Imported, pasted and unexplained moved bodies,
+several at once, one of an extrude's several bodies and the copy or piece of a mirror,
+pattern or Split stay refused in every row.
 
-The 267 components whose history is read and fails: 74 only an imported solid; 62 of step 2;
+Moved bodies free 1 component alone and 8 files at their place: the chains wait for the
+other rows. After the table come Moves and Combines with bodies of another component,
+DeleteFace, MoveFace, Loft, PasteBodies and Emboss (large), Draft, Scale and patterns along an
+origin axis (small to medium). With them all: 2982
+components (1591 parts) of 437 files, 273 whole.
+
+The 267 components whose history is read and fails: 74 only an imported solid; 62 with a moved
+body that its old component changed (22 stay refused or have no cause found, 40 wait for step
+18 and the forms in their chains);
 53 that SolidCraft does not build (its fillets and chamfers where looked at: `Tweezers.f3d`,
-`finger shim v4.f3d`); 15 with bodies a join used up; 14 of step 1; 49 others, no common
+`finger shim v4.f3d`); 15 with bodies a join used up; 14 of step 3; 49 others, no common
 cause found.
 
 The timeouts of the opened stage (10)
