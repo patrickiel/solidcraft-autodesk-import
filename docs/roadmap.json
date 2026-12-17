@@ -186,7 +186,7 @@
     {
       "title": "Fusion designs: more history",
       "short": "Fusion: more history",
-      "goal": "Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.",
+      "goal": "Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.",
       "note": null,
       "steps": [
         {
@@ -206,7 +206,15 @@
           "state": "done"
         },
         {
-          "text": "Split, offset faces, delete face, shell",
+          "text": "What unlocks the most files: every obstacle of each component, ranked",
+          "state": "in progress"
+        },
+        {
+          "text": "Offset faces",
+          "state": "in progress"
+        },
+        {
+          "text": "Delete face",
           "state": "in progress"
         },
         {
@@ -216,6 +224,22 @@
         {
           "text": "Pasted bodies",
           "state": "in progress"
+        },
+        {
+          "text": "Histories that are read but differ from the stored solid, do not rebuild or could not be checked",
+          "state": "not started"
+        },
+        {
+          "text": "Profiles and extrudes not read yet: two sides, other directions, remaining curves",
+          "state": "not started"
+        },
+        {
+          "text": "Shell, remove body, components from bodies, move face",
+          "state": "not started"
+        },
+        {
+          "text": "Split of a body by a plane",
+          "state": "not started"
         }
       ]
     },
