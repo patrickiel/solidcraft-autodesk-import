@@ -1828,9 +1828,11 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
   goes to −z.
 - Evidence: the faces of the stored solids whose tags name the feature's operation
   (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. 59 of
-  the 85 Boxes have all six planes; the other 26 have the right sizes but stand moved or turned
-  by a later feature (`Case_Revision` 4375 and 4507 by exactly 5 cm; `uniDelta` 13006, 31430,
-  67745, 134393).
+  the 85 Boxes have all six planes; the other 26 have the right sizes but the body
+  is stored elsewhere (`Case_Revision` 4375 and 4507 by exactly 5 cm, with a Move in the
+  timeline; `uniDelta` 13006, 31430, 67745 and 134393 moved or turned with no Move near them,
+  and the placement of their occurrences does not give the difference: open what moved them,
+  the joints and CutPastes that follow are the lead).
 - **Offsets** are 0 in all Boxes but three: `Machine v68.f3z` (and its copy
   `bed-assembly`) 225, OffsetDistanceX 3.5 cm, and the `Optical Path` design of
   `AzelogluLab__Sensor` 605, OffsetDistanceY −1.16 cm: the first corner is the offset, with its sign.
