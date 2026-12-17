@@ -4,11 +4,10 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-13, Inventor's run 73 and Fusion's run 10 on SolidCraft 0.62.0 (design
-document `solidcraft/89`), each after its timeout retries. New since run 72 and run 9: SolidCraft
-0.62.0; an Inventor fillet of one edge keeps the far edge (`overflow: keep_edges`); Fusion's
-cosmetic threads; a Fusion body SolidCraft healed of sliver faces is confirmed on both routes;
-the runs keep SolidCraft's data in `out/sc-data`.
+Last update: 2026-12-17: Inventor's run 73 and Fusion's run 11 on SolidCraft 0.62.0 (design
+document `solidcraft/89`), each after its timeout retries. New since Fusion's run 10: revolves,
+timeline items without geometry (joints, inserted and patterned components, decals) and circular
+patterns in a component's history; a history SolidCraft refuses costs its own component only.
 
 ## Where it stands
 
@@ -20,8 +19,8 @@ the runs keep SolidCraft's data in `out/sc-data`.
 
 | Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 24 incomplete, 93 no reference, 97 no solid, 7 timeout, 1 error |
 | Fusion files opened as designs | 691 | 524 exact, 140 incomplete, 0 differ, 9 no reference, 7 no solid, 10 timeout, 1 error |
-| Fusion files through the plugin | 691 | 524 exact, 136 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 16 timeout |
-| Fusion files with feature history | 682 | 76 as checked history, 79 with that of some components (979 of 4013 components with a history to import hold it) |
+| Fusion files through the plugin | 691 | 524 exact, 132 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 20 timeout |
+| Fusion files with feature history | 682 | 78 as checked history, 93 with that of some components (1033 of 3939 components with a history to import hold it) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -52,12 +51,13 @@ The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json` is delivered 
 release that follows run 8: a design opens as its exact solids, and a component as its feature
 history when SolidCraft builds exactly its stored solids from it (sketches with lines, arcs,
 circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
-holes, Combines, cosmetic threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
+revolves, holes, Combines, circular patterns, cosmetic threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
 checked as it is handed over. Open for the history, by "What blocks the most designs
-(history)" of `out/fusion/check-fusion.md` (files, run 10): Split 94, OffsetFaces 93,
-CircularPattern 86, Revolve 84, DeleteFace 78, PasteBodies 71, RemoveBody 68, Shell 57,
-ComponentFromBodies 52, PasteInstance 48, MoveFace 43. The timeouts of the opened stage (10)
-and of the plugin (16) are not looked into. Also open:
+(history)" of `out/fusion/check-fusion.md` (files, run 11): Split 94, OffsetFaces 93,
+DeleteFace 78, PasteBodies 71, RemoveBody 68, Shell 57,
+ComponentFromBodies 52, MoveFace 43. The timeouts of the opened stage (10)
+are not looked into; those of the plugin (20) include five that took 110 to 290 s in run 10: three timed
+alone against 0.4.0 took 160, 393 and 349 s (0.4.0: 237, 367, 255), so the limit, not a steady slowdown. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
 - a profile of several faces or of a face not kept alone (`profile-faces`), an extrude not along its sketch's normal
@@ -122,8 +122,8 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
   moves both.
 - **Time and memory** (run 73): 54 assemblies and 28 parts get no result in 300 s, twice (run
   72 on 0.54.1: 38 and 21): 0.62.0 reads some STEP solids much more slowly (`3386-T.ipt`). 10
-  Fusion files opened as designs and 16 through the plugin. Assemblies and plugin stages run
-  with `--jobs 4`, Fusion's plugin stage with 3 (4 reached the 14 GB cap on 0.62.0). Of the 7
+  Fusion files opened as designs and 20 through the plugin. Assemblies and plugin stages run
+  with `--jobs 4`, Fusion's plugin stage with 2 (3 reached the 14 GB cap on 0.62.0). Of the 7
   assemblies that differ, 5 are designs larger than SolidCraft's 256 MB limit for a design
   file; 2 (`Bot 2.iam`, `flip down main_MIR.iam`) have one body whose box is 0.002 to 0.004 mm
   off on the weak check while volume, area and centre agree: not looked into. Which parts and

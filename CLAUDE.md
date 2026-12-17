@@ -207,7 +207,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   release round (`docs/RELEASING.md`). A sample is never recorded; a result that fell in it
   is looked into before the next task.
 - Each system has its own corpus, run and numbers, never one total. Inventor's run is
-  described below; Fusion's is `python3 tools/corpus.py run --system fusion --plugin --jobs 4`
+  described below; Fusion's is `python3 tools/corpus.py run --system fusion --plugin --jobs 2`
   (`tools/check_fusion.py`: each design's solids as SolidCraft reads them, each file written
   as a design and opened, each file through the plugin; report `out/fusion/check-fusion.md`;
   `--only-timeouts --plugin --jobs 2` measures its TIMEOUT files again; a full run is then
@@ -217,7 +217,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   --user --scope -p MemoryMax=14G -p MemorySwapMax=2G python3 tools/corpus.py run ...`. A run
   without the cap filled the machine's memory and took every session down (2026-12-02). A run
   with a plugin stage (`--plugin`) and Inventor's assemblies take `--jobs 4`: six reached the
-  cap.
+  cap; Fusion's takes `--jobs 2`: three reached it.
 - `python3 tools/corpus.py run --jobs 6` (6 of the 8 cores, never more), in the background,
   never after a single edit. Never wait for it inside an agent turn; `python3
   tools/progress.py` says how far it is. Read only the summary at the top of
