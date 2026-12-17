@@ -224,7 +224,8 @@ importer, and other values add an approval step or fail `plugin check`.
 5. **The history** ("History"): each component whose history was read is staged alone,
    its features in place of the import features, and compared with its bodies of step 3;
    then the design as it is handed over, the histories that passed with the solids of the
-   other components, is staged once.
+   other components, is staged once (without those solids where they are many and cannot
+   tell anything: "When the history is the component").
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -1117,6 +1118,15 @@ point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its so
 (`history-differs` with what `placed bodies` or `bodies of other components`) and the
 design is opened again without it; with no such component left, every component keeps
 its solids; without an answer `history-not-checked`.
+
+When the solids of the other components are more than one design of the check holds
+(`Batch::DESIGN`) and the histories are only sketches, revolves, bodies of base features and
+extrudes that start in no face and have no face as profile, that opening leaves those solids
+out (`selfcheck::alone_in_place`); components and occurrences are all there, and the
+built bodies must be there and no other. Nothing is lost by it: the solids come behind the
+histories in the timeline, no such feature names a face, an edge or a body, and each solid
+was measured in step 3 of the loop. SolidCraft's memory is why (`docs/WORKING-NOTES.md`
+"Limits and `evaluate`"). With any other feature the design is opened whole.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
