@@ -35,7 +35,7 @@ pub struct Loss {
 
 /// The codes that say nothing of the design is known to be missing.
 const INFO: &[&str] = &[
-    "body-used-up",
+    structure::USED_UP,
     "body-moved",
     "blob-unnamed",
     "component-unnamed",
@@ -55,11 +55,16 @@ const REMOVED: &[&str] = &[
     "occurrence-removed-with-component",
 ];
 const DEGRADED: &[&str] = &[
+    JOINED,
     "joints",
     "occurrence-several-components",
     "root-occurrence-moved",
     design::OVER_OPEN_LIMIT,
 ];
+
+/// The code of the bodies in the design that the timeline joined into another body
+/// ([`Structure::joined`]): each may be a solid too many.
+pub const JOINED: &str = "body-joined-kept";
 
 fn severity(code: &str) -> &'static str {
     if INFO.contains(&code) {
@@ -373,6 +378,8 @@ pub struct Body {
     pub tolerance: Tolerance,
     /// The body as STEP, lengths in mm.
     pub step: String,
+    /// The timeline joined it into another body ([`Structure::joined`]).
+    pub joined: bool,
     /// What the caller had SolidCraft measure of the STEP alone, for the report.
     pub alone: Option<Value>,
     /// Why the body is not written, when the caller left it out ([`Read::leave_out`]).
@@ -414,6 +421,9 @@ pub struct Candidate {
     /// Its bodies as SolidCraft measured each alone (the bodies of every `alone`); `None`:
     /// not every one was measured.
     pub stored: Option<Vec<Value>>,
+    /// Its bodies that the timeline joined into another body ([`Body::joined`]): the import
+    /// feature of each in the design document and its bodies among `stored`.
+    pub joined: Vec<(u64, std::ops::Range<usize>)>,
     /// Where the design has it: rotation and translation (mm) of each of its placements.
     pub placements: Vec<([[f64; 3]; 3], [f64; 3])>,
 }
@@ -446,6 +456,8 @@ struct Task {
     /// The blob among the design's ([`crate::blob_members`]).
     blob: usize,
     keys: Option<Vec<u64>>,
+    /// Those of them that the timeline joined into another body.
+    joined: Vec<u64>,
 }
 
 fn read_designs(
@@ -547,7 +559,10 @@ fn read_designs(
                         let keys: Vec<u64> = list.bodies.iter().map(|&(key, _)| key).collect();
                         let found = blobs.iter().enumerate().filter(|(_, b)| own(b)).find(|(_, b)| b.name == list.name);
                         match found {
-                            Some((blob, _)) => tasks.push(Task { component: c, design: d, blob, keys: Some(keys) }),
+                            Some((blob, _)) => {
+                                let joined = list.bodies.iter().filter(|b| s.joined.contains(&b.1)).map(|b| b.0).collect();
+                                tasks.push(Task { component: c, design: d, blob, keys: Some(keys), joined });
+                            }
                             None => {
                                 lose(&mut out.plan.losses, "blob-missing", keys.len(), "bodies listed in a blob that is not in the file are left out");
                                 *out.short.entry(c).or_insert(0) += keys.len();
@@ -559,7 +574,7 @@ fn read_designs(
                     // which bodies are the design's is not read (`crate::design_blobs`)
                     let history = blobs.iter().any(|b| b.history);
                     for (blob, _) in blobs.iter().enumerate().filter(|(_, b)| b.history == history) {
-                        tasks.push(Task { component: c, design: d, blob, keys: None });
+                        tasks.push(Task { component: c, design: d, blob, keys: None, joined: Vec::new() });
                     }
                 }
             }
@@ -572,7 +587,7 @@ fn read_designs(
         }
         let blob = members[&task.design][task.blob].read(&designs[task.design].1)?;
         let name = out.plan.components[task.component].name.clone();
-        out.take(task.component, &name, &blob, task.keys.as_deref());
+        out.take(task.component, &name, &blob, task.keys.as_deref(), &task.joined);
         // a design's bytes are given up when its bodies are read
         if tasks[done + 1..].iter().all(|t| t.design != task.design) {
             designs[task.design].1 = Vec::new();
@@ -620,8 +635,9 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
 }
 
 impl Read {
-    /// The bodies of `blob` with `keys` (or all) as bodies of the component `c`.
-    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>) {
+    /// The bodies of `blob` with `keys` (or all) as bodies of the component `c`; `joined`:
+    /// the keys of those the timeline joined into another body.
+    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>, joined: &[u64]) {
         let open = match crate::open_blob(blob, keys) {
             Ok(open) => open,
             Err(why) => {
@@ -669,6 +685,7 @@ impl Read {
                 faces,
                 tolerance,
                 step: text,
+                joined: key.is_some_and(|k| joined.contains(&k)),
                 alone: None,
                 left_out: None,
             });
@@ -691,6 +708,9 @@ impl Read {
         let Read { root, plan, bodies, refused, mut short, history, .. } = self;
         let mut stored: Vec<Option<Vec<Value>>> = vec![Some(Vec::new()); plan.components.len()];
         let mut kept = vec![0usize; plan.components.len()];
+        // per component, its bodies joined into another: the place among its solids, and
+        // their measured bodies
+        let mut joined: Vec<Vec<(usize, std::ops::Range<usize>)>> = vec![Vec::new(); plan.components.len()];
         let mut losses = plan.losses;
         let mut tree = Tree::default();
         for c in &plan.components {
@@ -719,19 +739,24 @@ impl Read {
                 continue;
             }
             kept[b.component] += 1;
+            let measured = |all: &Option<Vec<Value>>| all.as_ref().map_or(0, Vec::len);
+            let before = measured(&stored[b.component]);
             match (b.alone.as_ref().and_then(|a| a["bodies"].as_array()), &mut stored[b.component]) {
                 (Some(measured), Some(all)) => all.extend(measured.iter().cloned()),
                 (None, all) => *all = None,
                 _ => {}
             }
             let solids = &mut tree.components[b.component].solids;
+            if b.joined {
+                joined[b.component].push((solids.len(), before..measured(&stored[b.component])));
+            }
             place.push(Some(solids.len()));
             step_bytes += b.step.len();
             solids.push(design::Solid {
                 name: b.name,
                 step: b.step,
             });
-            facts.push(Some((b.component, about, b.solids, b.faces, b.tolerance, b.alone)));
+            facts.push(Some((b.component, about, b.solids, b.faces, b.tolerance, b.joined, b.alone)));
         }
         tree.occurrences = plan.occurrences;
         let top = tree.components.first().map(|c| c.name.clone()).unwrap_or_default();
@@ -750,7 +775,7 @@ impl Read {
         let mut part_of: Vec<Option<usize>> = Vec::with_capacity(facts.len());
         let mut unplaced = 0;
         for (fact, at) in facts.into_iter().zip(&place) {
-            let (Some((c, mut about, solids, faces, tolerance, alone)), Some(at)) = (fact, at) else {
+            let (Some((c, mut about, solids, faces, tolerance, joined, alone)), Some(at)) = (fact, at) else {
                 part_of.push(None);
                 continue;
             };
@@ -771,6 +796,9 @@ impl Read {
             about["tolerance_mm"] = json!(tolerance.mm);
             about["approximated_mm3"] = json!(tolerance.approximated_mm3);
             about["gap_mm"] = json!(tolerance.gap_mm);
+            if joined {
+                about["joined"] = json!(true);
+            }
             if let Some(alone) = alone {
                 about["alone"] = alone;
             }
@@ -875,6 +903,7 @@ impl Read {
                     bodies: kept[c],
                     left_out: plan.components[c].id.is_none() || short.get(&c).copied().unwrap_or(0) > 0,
                     stored: stored[c].take(),
+                    joined: joined[c].iter().filter_map(|(at, bodies)| Some((written.solids.get(c)?.get(*at)?.as_ref()?.0, bodies.clone()))).collect(),
                     placements: std::mem::take(&mut placements[c]),
                 })
             })
@@ -899,7 +928,8 @@ pub struct Imported {
     /// is the number of bodies the opened design shows), `not_solids`, `left_out` by code,
     /// `removed` by code (what the timeline removed: no loss),
     /// `bodies_refused` and `bodies_not_confirmed` by reason, `step_bytes`), `parts` (each
-    /// body written: component, blob, key, feature, STEP file, solids, faces, tolerance),
+    /// body written: component, blob, key, feature, STEP file, solids, faces, tolerance,
+    /// `joined` when the timeline joined it into another body; [`settle`] names those),
     /// `bodies_left_out` (each body the caller left out or the writer could not place),
     /// `instances` (each body placement: the path of occurrence names, the body, rotation by
     /// rows and translation in mm composed down the tree) and `loss`.
@@ -910,6 +940,105 @@ pub struct Imported {
     /// Each placed component whose design's history was read or refused, the design's own
     /// component first.
     pub histories: Vec<Candidate>,
+}
+
+/// The most bodies one loss item names (the report's `bodies_joined` lists them all).
+const MOST_NAMED: usize = 12;
+
+/// Ends the report of [`Read::write`] and its design `json` of exact solids once the
+/// histories are decided. The bodies whose import features are `left_out` (joined into
+/// another body, and not built by the checked history of their component) go out of both,
+/// counted with the used-up ones; every other body the timeline joined into another is
+/// named ([`JOINED`]) as SolidCraft names it in the design, and listed in `bodies_joined`.
+pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections::BTreeSet<u64>) {
+    let gone = |id: &Value| id.as_u64().is_some_and(|id| left_out.contains(&id));
+    let (mut bodies, mut solids, mut bodies_placed, mut solids_placed, mut step_bytes) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    // a part's new number; None: it is left out
+    let mut number: Vec<Option<usize>> = Vec::new();
+    let mut pieces: Vec<u64> = Vec::new();
+    let mut named: Vec<Value> = Vec::new();
+    // the components that hold their history: their solids are no imports of the design
+    // handed over, and with a history given unproved they are not in it at all
+    let held: std::collections::BTreeMap<u64, bool> = report["history"]["components"].as_array().into_iter().flatten().filter(|c| c["outcome"] == "history").filter_map(|c| Some((c["component"].as_u64()?, c["reason"].is_null()))).collect();
+    if let Some(parts) = report["parts"].as_array_mut() {
+        let mut taken = std::collections::BTreeSet::new();
+        parts.retain(|p| {
+            let many = p["solids"].as_u64().unwrap_or(1);
+            pieces.push(many);
+            if gone(&p["feature"]) {
+                number.push(None);
+                bodies += 1;
+                solids += many;
+                return false;
+            }
+            number.push(Some(number.iter().flatten().count()));
+            // each body takes the first free name of NAME, NAME (2), ...
+            let name = p["name"].as_str().unwrap_or_default();
+            let proved = p["component_id"].as_u64().and_then(|c| held.get(&c).copied());
+            let mut own = Vec::new();
+            let mut k = 1;
+            while (own.len() as u64) < many.max(1) {
+                let next = if k == 1 { name.to_string() } else { format!("{name} ({k})") };
+                if proved.is_some() || taken.insert(next.clone()) {
+                    own.push(next);
+                }
+                k += 1;
+            }
+            if p["joined"] == true && proved != Some(false) {
+                named.push(json!({ "name": own.join(", "), "component": p["component"], "component_id": p["component_id"], "blob": p["blob"], "key": p["key"], "step": p["step"] }));
+            }
+            true
+        });
+    }
+    if !left_out.is_empty() {
+        if let Some(instances) = report["instances"].as_array_mut() {
+            instances.retain_mut(|i| {
+                let part = i["part"].as_u64().unwrap_or(0) as usize;
+                match number.get(part).copied().flatten() {
+                    Some(new) => {
+                        i["part"] = json!(new);
+                        true
+                    }
+                    None => {
+                        bodies_placed += 1;
+                        solids_placed += pieces.get(part).copied().unwrap_or(1);
+                        false
+                    }
+                }
+            });
+        }
+        if let Some(features) = json["features"].as_array_mut() {
+            features.retain(|f| {
+                let out = f["type"] == "import" && gone(&f["id"]);
+                if out {
+                    step_bytes += f["step"].as_str().map_or(0, str::len) as u64;
+                }
+                !out
+            });
+        }
+        for (key, less) in [("bodies", bodies), ("bodies_placed", bodies_placed), ("solids", solids), ("solids_placed", solids_placed), ("step_bytes", step_bytes)] {
+            report["totals"][key] = json!(report["totals"][key].as_u64().unwrap_or(0).saturating_sub(less));
+        }
+    }
+    let Some(losses) = report["loss"].as_array_mut() else { return };
+    let mut add = |code: &'static str, count: usize, message: String| {
+        if count == 0 {
+            return;
+        }
+        match losses.iter_mut().find(|l| l["code"] == code) {
+            Some(l) => l["count"] = json!(l["count"].as_u64().unwrap_or(0) + count as u64),
+            None => losses.push(Loss { code, severity: severity(code), count, message }.json()),
+        }
+    };
+    add(structure::USED_UP, bodies as usize, structure::USED_UP_MESSAGE.into());
+    let said = |b: &Value| format!("{} (component {})", b["name"].as_str().unwrap_or_default(), b["component"].as_str().unwrap_or_default());
+    let more = named.len().saturating_sub(MOST_NAMED);
+    let list: Vec<String> = named.iter().take(MOST_NAMED).map(said).collect();
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    add(JOINED, named.len(), format!("the design's timeline joined these bodies into another body, and the file still stores them: each may be surplus, a solid beside the one it became part of. They are kept because a later feature may have changed that body: {}{more}", list.join("; ")));
+    if !named.is_empty() {
+        report["bodies_joined"] = json!(named);
+    }
 }
 
 #[cfg(test)]
@@ -1140,7 +1269,63 @@ mod tests {
             step: format!("ISO-10303-21; /* {name} */ END-ISO-10303-21;"),
             alone: None,
             left_out: None,
+            joined: false,
         }
+    }
+
+    #[test]
+    fn a_body_joined_into_another_is_named_or_goes_out_when_the_history_proves_it() {
+        let written = || {
+            let mut read = Read {
+                plan: plan(&[("a.f3d".into(), Ok(machine()))], 0, "file"),
+                bodies: vec![body(1, "frame"), body(2, "pin"), body(2, "pin"), body(2, "pin")],
+                ..Read::default()
+            };
+            read.bodies[2].joined = true;
+            read.history = [(2, Err(crate::history::Refusal { code: "feature-kind", what: String::new(), message: String::new() }))].into();
+            read.bodies[2].solids = 2;
+            for b in &mut read.bodies {
+                b.alone = Some(json!({ "bodies": vec![json!({}); b.solids] }));
+            }
+            read.write()
+        };
+        // named as SolidCraft names it beside the other pin, in the design and no loss of it
+        let mut w = written();
+        let before = (w.json.clone(), w.report["totals"].clone());
+        settle(&mut w.report, &mut w.json, &Default::default());
+        assert_eq!((&w.json, &w.report["totals"]), (&before.0, &before.1));
+        let loss = |r: &Value, code: &str| r["loss"].as_array().unwrap().iter().find(|l| l["code"] == code).cloned();
+        let named = loss(&w.report, JOINED).unwrap();
+        assert_eq!((&named["severity"], &named["count"]), (&json!("degraded"), &json!(1)));
+        assert!(named["message"].as_str().unwrap().contains(": pin (2), pin (3) (component "), "{named}");
+        assert_eq!(w.report["bodies_joined"][0]["name"], "pin (2), pin (3)");
+        assert!(loss(&w.report, structure::USED_UP).is_none());
+        // what the history of its component does not build goes out of the design, the parts,
+        // the places and the totals; the part after it keeps its own places
+        let mut w = written();
+        let pins = w.histories.iter().find(|c| !c.joined.is_empty()).unwrap();
+        assert_eq!((pins.joined.len(), &pins.joined[0].1, pins.stored.as_ref().unwrap().len()), (1, &(1..3), 4));
+        let id = pins.joined[0].0;
+        let mut left = w.json.clone();
+        left["features"].as_array_mut().unwrap().retain(|f| f["id"] != id);
+        settle(&mut w.report, &mut w.json, &[id].into());
+        assert_eq!(w.json, left);
+        assert_eq!(w.json["features"].as_array().unwrap().len(), 3);
+        let names: Vec<&str> = w.report["parts"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["frame", "pin", "pin"]);
+        let parts: Vec<u64> = w.report["instances"].as_array().unwrap().iter().map(|i| i["part"].as_u64().unwrap()).collect();
+        assert_eq!((parts.len(), parts.iter().filter(|p| **p == 2).count()), (5, 2));
+        let totals = &w.report["totals"];
+        assert_eq!((&totals["bodies"], &totals["bodies_placed"], &totals["solids"], &totals["solids_placed"]), (&json!(3), &json!(5), &json!(3), &json!(5)));
+        assert_eq!(totals["left_out"], json!({}));
+        assert_eq!(loss(&w.report, structure::USED_UP).unwrap()["count"], 1);
+        assert!(loss(&w.report, JOINED).is_none() && w.report["bodies_joined"].is_null());
+        // a history given unproved does not hold it as a solid: nothing to name
+        let mut w = written();
+        let component = w.histories.iter().find(|c| !c.joined.is_empty()).unwrap().component;
+        w.report["history"] = json!({ "components": [{ "component": component, "outcome": "history", "reason": "history-differs" }] });
+        settle(&mut w.report, &mut w.json, &Default::default());
+        assert!(loss(&w.report, JOINED).is_none());
     }
 
     #[test]

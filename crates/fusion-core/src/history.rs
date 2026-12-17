@@ -5327,6 +5327,32 @@ pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
     out
 }
 
+/// Every body object a joining extrude or revolve of the design's feature list took in
+/// whole, when the body's record says it is gone: those [`used_up`] holds and those it
+/// keeps because the body each went into may have changed since.
+pub(crate) fn joined(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
+    let Ok(design) = Design::new(meta, bulk) else { return BTreeSet::new() };
+    taken_whole(&design, &feature_list(&design).unwrap_or_default())
+}
+
+/// [`joined`] of the features `list`.
+fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
+    let used = list.iter().filter_map(|&f| match sweep(design, f) {
+        Some((1, Some(acts))) => Some(acts.used),
+        _ => None,
+    });
+    used.flatten().filter_map(|r| body_record(design, r)).filter(|b| b.2).map(|b| b.0).collect()
+}
+
+/// The operation of an extrude or a revolve, and its bodies.
+fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
+    match design.group(f) {
+        EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
+        REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
+        _ => None,
+    }
+}
+
 /// The body objects the joining extrudes and revolves of the features `list` took in whole,
 /// where the one body each went into still stands and holds it as it was
 /// (docs/fusion/MAPPING.md "Bodies of a join or cut"): all made in one component, and
@@ -5334,12 +5360,7 @@ pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 /// the features of each component ([`parts_of`]).
 fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
     let mut out = BTreeSet::new();
-    // the operation of an extrude or a revolve, and its bodies
-    let sweep = |f: u64| match design.group(f) {
-        EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
-        REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
-        _ => None,
-    };
+    let sweep = |f: u64| sweep(design, f);
     // the body records a feature names, itself or by its selections of bodies
     let named = |f: u64| -> Vec<u64> {
         let held = design.refs_of(f, PROFILE).into_iter().filter_map(|h| selections(design, h)).flatten();
@@ -6629,6 +6650,11 @@ mod tests {
     /// 42) and 33 (body 43) are gone when `gone` holds them; the selections of the holder
     /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44).
     fn joined(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> BTreeSet<u64> {
+        both(kind, join, later, own, gone).0
+    }
+
+    /// The same, and what [`taken_whole`] gives.
+    fn both(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> (BTreeSet<u64>, BTreeSet<u64>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let list = |ids: &[u64]| ids.iter().fold([vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec()].concat(), |mut d, &i| {
@@ -6651,7 +6677,8 @@ mod tests {
         let features: Vec<u64> = [10].into_iter().chain(later.iter().map(|l| l.1)).collect();
         let (mine, others) = features.iter().partition(|f| **f == 10 || own.contains(f));
         let none = [0; NEUTRAL.len()];
-        taken_in(&Design::new(&meta, &bulk).unwrap(), &features, &vec![(1, mine, none), (2, others, none)])
+        let design = Design::new(&meta, &bulk).unwrap();
+        (taken_in(&design, &features, &vec![(1, mine, none), (2, others, none)]), taken_whole(&design, &features))
     }
 
     #[test]
@@ -6696,6 +6723,11 @@ mod tests {
         assert_eq!(after(&[extrude(1, 15)], &[11]), out);
         assert_eq!(after(&[(EXTRUDE, 11, sweep(false, 4, &[&[34], &[], &[]], 0))], &[11]), out);
         assert_eq!(after(&[extrude(2, 16)], &[11]), out);
+        // a cut of it: the body stays, and is told to be named; not one that is not gone
+        let (later, own) = ([extrude(2, 15)], [11]);
+        assert_eq!(both(EXTRUDE, join(), &later, &own, &[32]), (BTreeSet::new(), out.clone()));
+        assert_eq!(both(EXTRUDE, join(), &later, &own, &[]).1, BTreeSet::new());
+        assert_eq!(both(EXTRUDE, sweep(false, 2, &[&[], &[32], &[14]], 0), &later, &own, &[32]).1, BTreeSet::new());
         // a cut of it, in whatever component, and one that does not tell what it cuts
         assert!(after(&[extrude(2, 15)], &[11]).is_empty());
         assert!(after(&[extrude(2, 15)], &[]).is_empty());
