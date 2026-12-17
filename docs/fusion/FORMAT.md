@@ -2705,6 +2705,65 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
 - Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
   bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
 
+#### Split
+
+A feature `65CA3206` (class version 0; named `Split` in 462, `Teilen` 34, `Dividir` 2) cuts
+bodies in pieces: 498 in 113 files, 485 in a feature list, 13 in a timeline only.
+**Splitting faces is another class**, `7C5886AE` SplitFace (version 1, 37 features, not
+decoded).
+
+- **The record**, all 498 read by one layout: the header; a u8 0; a u8, 1 with a u32 0 behind
+  it (471) or 0 (27); **a u8, 1 in 457 and 0 in 41**; a u32 1 and a reference to a `2E3AC990`
+  (391) or null (107), with a u64; then lists (u32 count, references) up to the s16 GUID: the
+  **tool's holder `2CA5A1CD`**; an empty list in 292 (stream versions 5, 8), not in 206 (3, 4,
+  5); the **body records `D26351F0` it made**; an empty list; the **holder of the body
+  split** (none in 7). Then the GUID (zeros in 479), `00 00 00`, a u32 count and the parts
+  (exactly the holders and their selections, 498 of 498), a u32 (not understood), the name, a
+  u64, the user's name and the common end, whose last reference is the item list.
+- **The body split** keeps its record and its maker; **only the other pieces get new
+  records**. The list of made records equals the records whose maker is the Split in 498 of
+  498: one in 408, two in 63, three or more in 20, none in 7. One body is split in 479, two to
+  six in 11. It was made by an extrude in 185, a base feature 130, **an earlier Split 109**, a
+  Mirror 12, a Revolve 11, a Combine 9, others 42.
+- **The tool** is what the first holder selects, told apart by the classes behind the selection:
+
+  | Tool | Splits |
+  |---|---|
+  | a plane: `90055C05`, a u64 at byte 21 with the id of the work or origin plane, whose frame `CC54ECAD` has point, u and v (nine f64 from byte 22, cm) | 198 (5 without a frame, `Halo Assembly.f3z`, 43983); two planes 4 |
+  | a face `5662F619` with its recipe | 155; two faces 5 |
+  | a body `9716F783` | 38; two bodies 3 |
+  | one sketch curve `E2CEFD18`: circle 38, line 17, spline 4, `98E8921B` 1 (perhaps an ellipse), no copy 1 | 61 |
+  | several sketch curves | 34 |
+
+- **The byte that is 0 in 41 is probably "extend the tool"**: 26 of the 41 Splits by bodies
+  have 0, where nothing is to be extended, 4 of 198 by one plane, 1 of 155 by one face, 9 of the
+  72 by one or two curves. Inferred; no design shows the two values on the same tool.
+- **Plane: the body split keeps the side against u × v, the new pieces are on the side of
+  u × v.** Vertices of both bodies in the `.smbh`, one plane, one body, one new piece:
+  about 124 of the Splits with a verdict agree, 78 with both bodies strictly on their sides.
+  20 disagree, all in three designs: `Case_Revision 1 v14` to `v52.f3d` with
+  `SmartBike2k Assembly v5.f3z`, 32432 (the next Split, 32775, agrees), one part of
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, 15275, and `DECODE_Differential_Turret_Fusion360.f3z`,
+  122671. Nothing found in the record or the frame tells them apart: **cause open**. The rest
+  gives no verdict (bodies gone, joined or moved later, blobs over 12 MB not read).
+  In `2602e-worlds-robot.f3z` the base bodies of 16 components give the proof from before the
+  split: their vertices read beyond the plane are found in the new piece (all but one or two
+  each), those before it in the body split (8; in the other 8 it was moved afterwards).
+- **Planar face: the body split keeps the side against the face's outward normal**: 62 agree,
+  one disagrees (`oat_guide_scope.f3z`, 7099), 4 have both bodies on one side (changed later).
+- **Each lump is a body of its own**: one plane makes two or three new bodies of one body in 8
+  Splits (`macro keyboard v2.f3z`, 649: one piece below, two above). Which lump gets which
+  record is not known; the body split can itself be cut into lumps on its own side
+  (`EnderWire-Open-Initial.f3z`, 717: two of three new bodies on the negative side).
+- Not looked at: which piece keeps the record for curves, bodies and curved faces (cone 16,
+  spline 3 of the faces whose copy was found; 23 have no copy in a blob).
+- Samples: plane `round_hydrogel_mould_smaller v5.f3d`, 2029 (stream version 5), `7.000 HS
+  Shaft.f3d`, 356 (8), `3777 TT Motor.f3d`, 1612 (3), `Voron_Design_Cube_v7.f3d`, 1889 to 2211
+  (4; eight in a chain); face `4-4 Sample File.f3d`, 2006; body `HapCompass.f3z`, 23719; circle
+  `Motorcycle Suspension Linkage.f3d`, 14377; lines `Micro Class Drone.f3d`, 74057 and 64970;
+  spline `Annelise.f3z`, 109437; the first byte 0 `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
+  v5.f3d`, 2689; no body holder `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574.
+
 #### Mirror
 
 Class `D1728651` (version 0 in all; a feature: its base is the feature class): 478 in 192

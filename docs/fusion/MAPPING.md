@@ -576,6 +576,40 @@ component stays its solids):
     about 11 different parts. Not read: `Nozzle (1)` of the same filter design (no copy alone)
     and `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 586. These are upper bounds:
     SolidCraft has built none of them.
+- **Not implemented, proposed: a Split is SolidCraft's `split`** (FORMAT.md "Split"), for one
+  body, one plane or one planar face as the tool, and one new piece: `body` the body's name,
+  `body_names` one name for the body of the record the Split made, `plane` `{"type": "custom",
+  "plane": {origin, x_dir, y_dir}}` **with the normal turned round**, as SolidCraft leaves the name
+  on the side the normal points to and Fusion the record on the other: x_dir = v, y_dir = u of the
+  frame; for a face the plane of its kept copy against its outward normal. So the body split
+  keeps its name, the new one is found by its record, and a Split of either half finds its body.
+  Headless trials on own boxes (0.62.0) gave the sides, names and volumes as said here;
+  `keep_name_at` (a point in one piece) sets the name too, but needs a point.
+  - Both programs make every lump a body of its own. Which lump has which record is not known,
+    so a Split with several new records is refused; when SolidCraft makes more pieces than
+    were named, the self-check finds the body count different.
+  - Refused, the component its exact solids: `split` with `record not read`, `several bodies`,
+    `several pieces`, `no piece`, `several tools`, `tool is a sketch curve`, `tool is a body`,
+    `plane not read`, `face not planar`, `face not stored`. SolidCraft has fields for more: a
+    sketch's `line` or `curves` with `extend`, a face with its surface extended. They wait until
+    the sides are proved. **A solid body as the tool has no equivalent**: refused by SolidCraft
+    ("is not a surface body").
+  - The 20 Splits with the sides the other way round cannot be told beforehand. They give no
+    wrong model: both solids are there, only the names are exchanged, and a later feature that
+    takes the wrong half fails the self-check.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record and gives the made record its name (as for a base
+    feature's bodies), a new `Feature::Split` is written as `Step::Split` of `inventor-core`'s `document.rs`
+    writes it; `combine-body` and `move-body` accept a body a Split made.
+  - What it would give: Split is the only reason in 28 components of 8 files. **At most 22 of them
+    in 6 files** are covered, 20 by a plane and 2 by a face: 17 of `2602e-worlds-robot.f3z` (5
+    parts by name, cut to several lengths), the 1x1 angle in aluminium and in steel of the VEX
+    library, `ER-TFT020-2` of hackxpansion's `Main.f3z` and `Wheel` in two versions of one
+    assembly: about 9 different parts. All are a base feature cut once, so what is gained is an
+    imported solid with a Split, no sketched history. Not covered: `Main body` (2, two
+    faces), three `Motor Mount` of `Halo Assembly.f3z` (a body), `endstop` of `uniDelta.f3z`
+    (three new pieces). Another 170 components have Split beside other reasons. Upper bounds:
+    SolidCraft has built none of them.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
   chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
   feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
