@@ -214,15 +214,19 @@
           "state": "done"
         },
         {
+          "text": "Box and cylinder bodies",
+          "state": "in progress"
+        },
+        {
+          "text": "Extrudes to two sides, taper",
+          "state": "not started"
+        },
+        {
           "text": "Sketches placed by their own frame where the placement gives another solid",
           "state": "in progress"
         },
         {
-          "text": "Bodies moved or pasted from another component",
-          "state": "not started"
-        },
-        {
-          "text": "Sketch regions as profiles, extrudes to two sides, taper",
+          "text": "Profiles of a sketch of another component",
           "state": "not started"
         },
         {
@@ -230,23 +234,31 @@
           "state": "not started"
         },
         {
-          "text": "Profiles of faces, sketches of another component, extrudes in other directions",
+          "text": "Sketch regions and faces as profiles",
           "state": "not started"
         },
         {
-          "text": "Patterns and mirrors, extrudes to an object, remaining sketch lines and text",
+          "text": "Offset faces, split; extrudes in other directions",
           "state": "not started"
         },
         {
-          "text": "Box, cylinder and circuit board bodies; offset faces",
+          "text": "Remaining sketch lines, removed bodies, shell",
           "state": "not started"
         },
         {
-          "text": "Tapped holes and threads, shell",
+          "text": "Mirrors of features, bodies moved from another component",
           "state": "not started"
         },
         {
-          "text": "Few files each: split by a plane, delete face",
+          "text": "Extrudes to an object, profiles of sketch text",
+          "state": "not started"
+        },
+        {
+          "text": "Tapped holes and other hole forms, circuit board bodies",
+          "state": "not started"
+        },
+        {
+          "text": "Remaining pattern and revolve forms, sweep, modelled threads",
           "state": "not started"
         }
       ]
