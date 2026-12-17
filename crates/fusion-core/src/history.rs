@@ -28,6 +28,8 @@ const SKETCH: &str = "44A64366";
 const PLACEMENT: &str = "7B6C3C2D";
 /// A sketch's own frame, beside its feature's placement.
 const SKETCH_FRAME: &str = "F47A46FB";
+/// From the component of the object a holder names to the holder's own.
+const HOLDER_TRANSFORM: &str = "2DF7DA30";
 const LINE: &str = "DCA267ED";
 const CIRCLE: &str = "F0130424";
 const SPLINE: &str = "D82E012F";
@@ -1346,6 +1348,56 @@ fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
 
 const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
+/// The transform of the holder `holder`: from the coordinates of the component of the
+/// object it names to those of its own component, as the two stood when its feature was
+/// made (docs/fusion/FORMAT.md "Which sketch", "The holder's transform"). None: the file
+/// holds none, or it is not read.
+fn transform(design: &Design, holder: u64) -> Option<[f64; 16]> {
+    let [id] = design.refs_of(holder, HOLDER_TRANSFORM)[..] else { return None };
+    match matrix(design, id) {
+        None if design.bytes(id).len() < 19 + 128 => Some(IDENTITY),
+        m => m,
+    }
+}
+
+fn alike(a: &[f64; 16], b: &[f64; 16]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 1e-7)
+}
+
+/// First `b`, then `a`.
+fn product(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
+    std::array::from_fn(|i| (0..4).map(|k| a[i / 4 * 4 + k] * b[4 * k + i % 4]).sum())
+}
+
+/// The vector `v` turned by `m`.
+fn turned(m: &[f64; 16], v: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| dot([m[4 * i], m[4 * i + 1], m[4 * i + 2]], v))
+}
+
+/// The point `p` (cm) moved by `m`.
+fn carried(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
+    let v = turned(m, p);
+    [0, 1, 2].map(|i| v[i] + m[4 * i + 3])
+}
+
+/// The sketches the extrudes and revolves of `list` take from a component that stood
+/// elsewhere, with the transform their holders name. The refusal: one sketch by two.
+fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 16]>, Refusal> {
+    let mut seen: HashMap<u64, [f64; 16]> = HashMap::new();
+    for &f in list.iter().filter(|f| [EXTRUDE, REVOLVE].contains(&design.group(**f))) {
+        for holder in design.refs_of(f, PROFILE) {
+            let Some(m) = transform(design, holder) else { continue };
+            for sketch in design.refs_of(holder, SELECTION).into_iter().filter_map(|s| selection_sketch(design.bytes(s))) {
+                if !alike(seen.entry(sketch).or_insert(m), &m) {
+                    return Err(refusal("profile-sketch", "sketch of another component, by two transforms", format!("the component takes the sketch {sketch} of another component from two places")));
+                }
+            }
+        }
+    }
+    seen.retain(|_, m| !alike(m, &IDENTITY));
+    Ok(seen)
+}
+
 /// The frame of the sketch `sketch` of the sketch feature `feature`, when it is another
 /// than the feature's placement (docs/fusion/FORMAT.md "A sketch whose frame is not its
 /// placement").
@@ -1544,7 +1596,7 @@ fn sketch_missing(design: &Design, shared: &Shared, component: u64, object: u64)
         None => ("sketch whose feature is not in the timeline", "has a feature the timeline does not hold"),
         Some((c, _)) if *c == component => ("sketch behind it in the timeline", "stands behind it in the timeline"),
         // one that stands before it is in the component's list ([`lent`])
-        Some(_) => ("sketch of another component, not before it in the feature list", "is another component's and does not stand before it in the feature list"),
+        Some(_) => ("sketch of another component, not before it in the timeline", "is another component's and does not stand before it in the timeline"),
     }
 }
 
@@ -2191,7 +2243,12 @@ fn held_plane(design: &Design, shared: &Shared, holder: Option<u64>) -> Result<(
     let Some(tags) = recipe_face(design, recipe) else {
         return Err(("face not read", "names an object whose recipe is not read or is no face's"));
     };
-    tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)
+    let (point, normal) = tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)?;
+    // a face of another component: where that stood when the feature was made
+    match holder.and_then(|h| transform(design, h)).filter(|t| !alike(t, &IDENTITY)) {
+        Some(t) => Ok((carried(&t, point.map(|c| c / MM)).map(|c| c * MM), turned(&t, normal))),
+        None => Ok((point, normal)),
+    }
 }
 
 /// A Combine's header (docs/fusion/FORMAT.md "Combine").
@@ -3807,21 +3864,21 @@ fn brought(design: &Design, sketch_of: &HashMap<u64, Option<u64>>, parts: &Split
     Ok((list, theirs))
 }
 
-/// The features `list` of the component `component` with, in front of each extrude whose
-/// profile is of a sketch of another component that stands before the extrude in the
-/// feature list, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
+/// The features `list` of the component `component` with, in front of each extrude or
+/// revolve whose profile is of a sketch of another component that stands before it in the
+/// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
 /// another component"); and how many were put in.
-fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &HashMap<u64, usize>, component: u64, list: &[u64]) -> (Vec<u64>, usize) {
+fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64, usize>], component: u64, list: &[u64]) -> (Vec<u64>, usize) {
+    let before = |a: u64, b: u64| order.iter().find_map(|o| Some(o.get(&a)? < o.get(&b)?)) == Some(true);
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = 0;
     for &f in list {
-        if design.group(f) == EXTRUDE {
+        if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
             for profile in design.refs_of(f, PROFILE) {
                 for selection in design.refs_of(profile, SELECTION) {
                     let home = selection_sketch(design.bytes(selection)).and_then(|s| homes.get(&s));
                     let Some(&(_, feature)) = home.filter(|h| h.0 != component) else { continue };
-                    let before = matches!((order.get(&feature), order.get(&f)), (Some(a), Some(b)) if a < b);
-                    if before && !out.contains(&feature) && !list.contains(&feature) {
+                    if before(feature, f) && !out.contains(&feature) && !list.contains(&feature) {
                         out.push(feature);
                         count += 1;
                     }
@@ -3861,8 +3918,9 @@ struct Shared<'a> {
     homes: HashMap<u64, (u64, u64)>,
     /// The frame of each sketch feature's sketch that is not the feature's placement.
     frames: HashMap<u64, [f64; 16]>,
-    /// Where each feature of the feature list stands in it.
-    order: HashMap<u64, usize>,
+    /// Where each feature stands: in the feature list, and in the timeline, which holds
+    /// those the list leaves out.
+    order: [HashMap<u64, usize>; 2],
     curves: HashMap<u64, Vec<Curve>>,
     unread_curves: HashMap<u64, String>,
     degenerate: HashMap<u64, usize>,
@@ -3930,7 +3988,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             homes.insert(sketch, (component, f));
         }
     }
-    let order: HashMap<u64, usize> = feature_list(&design)?.into_iter().enumerate().map(|(k, f)| (f, k)).collect();
+    let timeline = design.of(TIMELINE).into_iter().flat_map(|t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default());
+    let order = [feature_list(&design)?.into_iter().enumerate().map(|(k, f)| (f, k)).collect(), timeline.enumerate().map(|(k, f)| (f, k)).collect()];
     let mut shared = Shared {
         faces,
         stored: std::cell::OnceCell::new(),
@@ -4006,7 +4065,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
                 history.losses.push(Loss {
                     code: "sketches-of-other-components",
                     count,
-                    message: "a sketch of another component that an extrude of this one takes its profile from stands here as a copy: in Fusion it is the other component's".into(),
+                    message: "a sketch of another component that an extrude or a revolve of this one takes its profile from stands here as a copy: in Fusion it is the other component's".into(),
                 });
             }
             history
@@ -4217,7 +4276,9 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 /// the two alike.
 #[allow(clippy::too_many_arguments)]
 fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, by_frame: bool, past: Option<&Past>) -> Result<History, Refusal> {
-    if by_frame && !list.iter().any(|f| shared.frames.contains_key(f)) {
+    let carried_here = carried_sketches(design, list);
+    let is_carried = |f: &u64| carried_here.as_ref().is_ok_and(|c| shared.sketch_of.get(f).copied().flatten().is_some_and(|s| c.contains_key(&s)));
+    if by_frame && !list.iter().any(|f| shared.frames.contains_key(f) && !is_carried(f)) {
         return Err(refusal("sketch-frame", "", "every sketch's frame is its placement".into()));
     }
     if list.is_empty() {
@@ -4264,6 +4325,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         p.check.set(check);
         check >= p.sketches
     });
+    let carried_here = match carried_here {
+        Err(why) if past.is_none() => return Err(why),
+        read => read.unwrap_or_default(),
+    };
     for &f in list.iter().filter(|f| design.group(**f) == SKETCH_FEATURE) {
         match shared.sketch_of.get(&f).copied().flatten() {
             Some(sketch) if shared.times.get(&sketch) == Some(&1) || !asked(0) => used.insert(sketch),
@@ -4790,10 +4855,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(object) = shared.sketch_of.get(&f).copied().flatten() else { continue };
             let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
             own.sort_by_key(|c| c.object);
-            let frame = shared.frames.get(&f).copied().filter(|_| by_frame);
+            let moved = carried_here.get(&object);
+            let frame = shared.frames.get(&f).copied().filter(|_| by_frame || moved.is_some());
             let m = match frame {
                 Some(frame) => (frame != IDENTITY).then_some(frame),
                 None => placement(&design, f),
+            };
+            let m = match moved {
+                Some(t) => Some(product(t, &m.unwrap_or(IDENTITY))),
+                None => m,
             };
             let plane = m.map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
             let normal = plane.map_or([0.0, 0.0, 1.0], |p| cross(p[1], p[2]));
@@ -5040,7 +5110,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(axis) = header.axis else {
                 return Err(refusal("revolve-axis", "no axis", me("has no axis")));
             };
-            let (start, vector) = axis_line(design, axis).map_err(|(what, why)| refusal("revolve-axis", what, me(why)))?;
+            let (mut start, mut vector) = axis_line(design, axis).map_err(|(what, why)| refusal("revolve-axis", what, me(why)))?;
+            if let Some(t) = transform(design, axis) {
+                (start, vector) = (carried(&t, start), turned(&t, vector));
+            }
             let length = dot(vector, vector).sqrt();
             if length * MM < 1e-7 {
                 return Err(refusal("revolve-axis", "axis without length", me("has an axis without length")));
@@ -5273,7 +5346,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let (what, why) = sketch_missing(design, shared, component, object);
             return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
         };
-        let along: f64 = (0..3).map(|k| direction[k] * sketch.normal[k]).sum();
+        let mut along = dot(direction, sketch.normal);
+        if let Some(t) = carried_here.get(&object) {
+            // in the coordinates of the sketch's component; in its own where the extrude
+            // made the component itself (it stands in the timeline only)
+            let theirs = dot(turned(t, direction), sketch.normal);
+            let made = header.operation == 4 && !shared.order[0].contains_key(&f);
+            if (theirs.abs() - 1.0).abs() <= 1e-9 && !(made && (along.abs() - 1.0).abs() <= 1e-9) {
+                along = theirs;
+            }
+        }
         if (along.abs() - 1.0).abs() > 1e-9 {
             return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal")));
         }
@@ -6859,17 +6941,21 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         // the sketch 70 is of the feature 80 of the component 1, the sketch 71 of 81 of 4
         let homes: HashMap<u64, (u64, u64)> = [(70, (1, 80)), (71, (4, 81))].into();
-        let order = |list: &[u64]| list.iter().enumerate().map(|(i, &f)| (f, i)).collect::<HashMap<u64, usize>>();
+        let order = |list: &[u64]| [list.iter().enumerate().map(|(i, &f)| (f, i)).collect::<HashMap<u64, usize>>()];
         let all = order(&[80, 61, 81, 62, 63]);
         // the other component's sketch, before the extrude; once for two extrudes
         assert_eq!(lent(&design, &homes, &all, 4, &[61]), (vec![80, 61], 1));
         assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
         assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
         // the component's own sketch is not lent, nor one that does not stand before the
-        // extrude in the feature list, nor one for an extrude the list does not hold
+        // extrude in the feature list
         assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], 0));
         assert_eq!(lent(&design, &homes, &order(&[61, 80]), 4, &[61]), (vec![61], 0));
+        // what the list leaves out stands where the timeline has it
         assert_eq!(lent(&design, &homes, &order(&[80]), 4, &[61]), (vec![61], 0));
+        let both = |list: &[u64], timeline: &[u64]| [order(list), order(timeline)].concat();
+        assert_eq!(lent(&design, &homes, &both(&[80], &[80, 61]), 4, &[61]), (vec![80, 61], 1));
+        assert_eq!(lent(&design, &homes, &both(&[80], &[61, 80]), 4, &[61]), (vec![61], 0));
     }
 
     #[test]
@@ -7686,6 +7772,57 @@ mod tests {
             ],
             &[],
         )
+    }
+
+    #[test]
+    fn a_sketch_of_another_component_is_carried_by_its_holders_transform() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        // a quarter turn about x and 2 cm along z
+        let t = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0];
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let refs = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, i| {
+            d.extend(plain(*i, v));
+            d
+        });
+        let held = |m: &[f64]| m.iter().fold(vec![0; 22], |mut d, x| {
+            d.extend(x.to_le_bytes());
+            d
+        });
+        let groups = [EXTRUDE, PROFILE, SELECTION, HOLDER_TRANSFORM, REVOLVE].map(id);
+        let object = |g: usize, i: u64, d: Vec<u8>| (groups[g].as_str(), i, "", d);
+        let selection = [vec![0; 24], s16("1_70")].concat();
+        let (meta, bulk) = streams(
+            v,
+            &[
+                object(0, 61, refs(&[11])),
+                object(4, 62, refs(&[12])),
+                object(0, 63, refs(&[13])),
+                object(0, 64, refs(&[14])),
+                object(1, 11, refs(&[21, 31])),
+                object(1, 12, refs(&[21, 32])),
+                object(1, 13, refs(&[21, 33])),
+                object(1, 14, refs(&[21])),
+                object(2, 21, selection),
+                object(3, 31, held(&t)),
+                object(3, 32, held(&t)),
+                object(3, 33, vec![0; 5]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!([11, 13, 14].map(|h| transform(&design, h)), [Some(t), Some(IDENTITY), None]);
+        // an extrude's and a revolve's; one whose holder has none says nothing
+        assert_eq!(carried_sketches(&design, &[61, 62, 64]).unwrap(), [(70, t)].into());
+        // where the two components stood alike nothing is carried
+        assert!(carried_sketches(&design, &[63, 64]).unwrap().is_empty());
+        let two = carried_sketches(&design, &[61, 63]).unwrap_err();
+        assert_eq!((two.code, two.what.as_str()), ("profile-sketch", "sketch of another component, by two transforms"));
+        // the frame first, then the transform
+        let frame = [1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0];
+        assert_eq!(product(&t, &frame), [1.0, 0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 5.0, 0.0, -1.0, 0.0, -2.0, 0.0, 0.0, 0.0, 1.0]);
+        assert_eq!((carried(&t, [3.0, 4.0, 5.0]), turned(&t, [0.0, 0.0, 1.0])), ([3.0, 5.0, -2.0], [0.0, 1.0, 0.0]));
     }
 
     #[test]

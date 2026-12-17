@@ -405,18 +405,25 @@ component stays its solids):
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
   component's history or none (`several-components`).
-- **A sketch of another component under an extrude** (FORMAT.md "Extrude", "Which
-  sketch"; `history::lent`): SolidCraft's extrude takes a sketch of its own component
-  only. When the sketch's feature stands before the extrude in the feature list, it is
-  put in front of the extrude in the extrude's component, once, as it is stored (plane
-  and coordinates unchanged), and the other component keeps its own. The copies are
-  counted as `sketches-of-other-components` (degraded: in Fusion the sketch is the other
-  component's and one). Nothing is done about where the two components stand: the
-  self-check against the stored solids decides, and a component whose occurrence lies
-  elsewhere than the sketch's stays its exact solids (`history-differs`). A sketch that
-  does not stand before the extrude in the feature list, or under an extrude only the
-  timeline holds, is refused (`profile-sketch`: `sketch of another component, not before
-  it in the feature list`).
+- **A sketch of another component under an extrude or a revolve** (FORMAT.md "Extrude",
+  "Which sketch"; `history::lent`): SolidCraft takes a sketch of the feature's own component
+  only. When the sketch's feature stands before the feature that takes it (in the feature
+  list when both are in it, else in the timeline), it is put in front of that feature in its
+  component, once, and the other component keeps its own. The parameters stay the
+  document's. The copies are counted as `sketches-of-other-components` (degraded: in Fusion
+  the sketch is the other component's and one).
+  - **Where the copy stands** (`history::carried_sketches`): on the holder's transform times
+    the sketch's frame, in both candidates ("Sketch", below), when the transform is not the
+    identity: where the two components stood when the feature was made, not where they stand
+    now. With the identity, or none stored, it stands as a sketch of its own component.
+  - The direction of the extrude is turned by the same transform. One that does not lie
+    along the plane's normal then, and that of an extrude that made its component itself
+    (operation 4, in the timeline only), is taken as it is stored.
+  - A revolve's axis, and the plane of a face an extrude starts from or goes to, are moved
+    by the transform of their own holder.
+  - One sketch taken by two different transforms is refused (`profile-sketch`: `sketch of
+    another component, by two transforms`; no sample), and so is a sketch that does not
+    stand before the feature (`sketch of another component, not before it in the timeline`).
 - **A component with no feature in the feature list that makes or changes a body has
   the features of its item list that the timeline alone holds**, in the timeline's order
   (FORMAT.md "Features the feature list leaves out"; `history::unlisted`), and is then
@@ -779,7 +786,8 @@ component stays its solids):
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
   object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
-  another component, not before it in the feature list`. `profile-faces` says which
+  another component, not before it in the timeline`, `sketch of another component, by
+  two transforms`. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `several faces`, `one face, not from its plane to one side` (a start from an
   object or at an offset, an extent to an object), `face not read` (its
@@ -844,7 +852,8 @@ component stays its solids):
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
   history yet; the check decides each one as for every history.
   Where a sketch's frame is not its placement (FORMAT.md "A sketch whose frame is not its
-  placement"), the component has a second history, with every sketch on its frame. It is
+  placement"), the component has a second history, with every sketch on its frame (a copied
+  sketch that is moved stands on its frame in both and asks for no second one). It is
   tried once, when the first is refused or does not pass the check: two tries at most for a
   component, and the same check for both. The report's component then says `by_frame`. When
   neither passes, the first one's reason stands, also where that is `extrude-direction`; the option `content` = `history` gives the
