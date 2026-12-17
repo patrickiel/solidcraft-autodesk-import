@@ -688,6 +688,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     failing feature can take long (one fillet of `eyebolt_small.ipt` takes 42 s to fail), and
     SolidCraft's build of the returned design comes on top (`Combustion Shell.ipt`: 496 s
     for the history the plugin wrote).
+  - **SolidCraft keeps memory of every staged design until the plugin ends**, in
+    `solidcraft-cli`'s own process beside the plugin's memory (which never shrinks either);
+    `evaluate`'s reset gives nearly nothing back. `Dropbear (with materials).f3z`, measured
+    as RSS: 1.1 GB before the first design, 5.6 GB after six of 147 MB of STEP together; 40
+    designs of a few KB add nothing to see. The design the plugin returns is then opened on
+    top of that (10.3 GB, where a cap of 10 GB ends it or not). So solids are not staged a
+    second time unless it can tell something.
+  - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a
   STEP body. What is left on the heavy parts is the stored-solid reader testing vertices and
