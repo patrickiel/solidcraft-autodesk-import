@@ -71,7 +71,7 @@ bytes were not looked at, so its size is the least certain.
 |---|---|---|---|---|---|---|
 | 1. Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
 | 2. Extrudes of two sides, taper | small | 1106 | 602 | 195 | 86 | 18 / 8 |
-| 3. Sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
+| 3. Done since run 12 (measured below): sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
 | 4. Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
 | 5. Fillets and chamfers on spline and ellipse edges * | medium | 1190 | 657 | 225 | 97 | 12 / 10 |
 | 6. Fillet and chamfer chains and edge sets (`fillet-chain`, `chamfer-chain`, `fillet-set`) * | medium | 1229 | 686 | 237 | 105 | 16 / 3 |
@@ -97,6 +97,12 @@ bytes were not looked at, so its size is the least certain.
 | 26. Other revolve forms | small | 2241 | 1268 | 391 | 217 | 3 / 2 |
 | 27. Sweep * | large | 2278 | 1291 | 400 | 224 | 9 / 2 |
 | 28. Modelled threads | medium | 2326 | 1317 | 404 | 229 | 14 / 4 |
+
+Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
+Not measured with the frame, left to the next full run: `CNC-Router v34.f3z` and
+`Dropbear (with materials).f3z` (12 components each), `Top_Assembly_112926.f3z` (5),
+`Prusawire.2026.R1_Modeled_Belts.f3z` and `Sideswipe_V3_Fusion360.f3z` (1 each), four
+`PrintNC V4 Metalcutter` variants (V4.0.38, V4.0.39-B1 to B3).
 
 How it was counted: the refusals of `autodesk2sc --history-blockers`, run 12's outcomes, and
 for every moved body its chain from the records; a component with one is free only when each

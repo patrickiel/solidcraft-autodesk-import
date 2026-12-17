@@ -838,10 +838,14 @@ component stays its solids):
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
-  history yet; the check decides each one as for every history. Proposed, not built: where
-  the sketch's frame differs from its placement (FORMAT.md "A sketch whose frame is not its
-  placement"), the history is built with the placement and, when that fails the check or
-  the extrude's direction is the frame's normal, with the frame.
+  history yet; the check decides each one as for every history.
+  Where a sketch's frame is not its placement (FORMAT.md "A sketch whose frame is not its
+  placement"), the component has a second history, with every sketch on its frame. It is
+  tried once, when the first is refused or does not pass the check: two tries at most for a
+  component, and the same check for both. The report's component then says `by_frame`. When
+  neither passes, the first one's reason stands, also where that is `extrude-direction`; the option `content` = `history` gives the
+  second only where the first is not read. A component that needs the placement for one
+  sketch and the frame for another is not covered.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the
