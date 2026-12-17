@@ -748,7 +748,9 @@ BUILT = (SKETCH_FEATURE, EXTRUDE, FILLET, CHAMFER)
 
 def blob_records(b):
     """A solid blob's records as (name, tokens), a token (kind, value) (docs/inventor/FORMAT.md
-    section 6; FORMAT.md "The solids")."""
+    section 6; FORMAT.md "The solids"). A record ends at its tag 11; a name in front of that (a
+    spline's or a curve's kind, in braces or, in a `tcoedge-coedge`, without) is a token `n` of it
+    and has no number of its own. Only the markers (`Begin-of-`, `End-of-`) are not closed."""
     wide = b[14:15] == b'8'
     n, q = (8, '<q') if wide else (4, '<i')
     p = 15 + 4 * n
@@ -778,10 +780,13 @@ def blob_records(b):
             name.append(b[p + 1:p + 1 + b[p]].decode('latin1'))
             p += 1 + b[p]
             if t == 0x0d:
+                full, name = '-'.join(name), []
+                if cur is not None and not cur[0].startswith(('Begin-of-', 'End-of-')):
+                    cur[1].append(('n', full))
+                    continue
                 if cur is not None:
                     recs.append(cur)
-                cur = ('-'.join(name), [])
-                name = []
+                cur = (full, [])
                 if cur[0].startswith('End-of-'):
                     break
             continue
