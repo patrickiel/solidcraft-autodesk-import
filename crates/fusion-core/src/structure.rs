@@ -689,7 +689,7 @@ impl Structure {
             .map(|(id, d)| (id, owner(d)))
             .collect();
         let mut blobs: BTreeMap<Option<u64>, Vec<BlobList>> = BTreeMap::new();
-        // the tools a Combine used up are still listed, and stored as they last were
+        // the bodies a Combine or a join used up are still listed, and stored as they last were
         let used_up = crate::history::used_up(&meta, bulk);
         // and so is a body that was moved into a new component, which stores its own
         let moved_out = crate::history::moved_out(&meta, bulk);
@@ -709,7 +709,7 @@ impl Structure {
                 bodies.retain(|(_, body)| {
                     let gone = used_up.contains(body);
                     if gone {
-                        lose(losses, "body-used-up", "a body a Combine used up as a tool is not in the design");
+                        lose(losses, "body-used-up", "a body a Combine used up as a tool, or a join took in whole, is not in the design");
                     }
                     let moved = !gone && moved_out.contains(body);
                     if moved {

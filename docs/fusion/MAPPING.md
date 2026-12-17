@@ -95,6 +95,9 @@ SolidCraft opens the design.
   body record says it is gone, is left out though its blob lists and stores it, counted
   as `info` (`body-used-up`). A tool whose holder does not name one body record is not
   found and stays.
+- **A body a join took in whole is not in the design** when the body that took it in still
+  holds it as it was ("Bodies of a join or cut", rule 1), counted the same way
+  (`body-used-up`); otherwise it stays, a solid beside the other.
 - **A body moved into a new component is in that component only** (FORMAT.md
   "ComponentFromBodies"): a body that a ComponentFromBodies of the feature list names and
   whose body record says it is gone is left out of the component it was taken from,
@@ -935,14 +938,26 @@ counted), and the tool counts for each reason the components where it is the onl
 pairs and triples that are all that blocks a component, and a greedy order of reading. Its
 counts are upper bounds: SolidCraft's check may still refuse a component the reading frees.
 
-**Bodies of a join or cut: proposed, not implemented yet** (FORMAT.md "The bodies an
-extrude or a revolve acts on"; counted on the bytes, not tried in SolidCraft).
+**Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on").
+Rule 1 is in force (`history::used_up`, `taken_in`; read by `structure.rs`, so it holds for
+the exact solids and for the solids a history is compared with). Rules 2 and 3 are proposed:
+counted on the bytes, not tried in SolidCraft.
 
-1. **A body a join took in whole is not in the design**: a body whose record stands in list
-   2 of an extrude or a revolve of the feature list, and says it is gone, is left out of
-   the bodies to import and to compare with, counted as `info` (`body-used-up`), as a
-   Combine's tool is. This holds for the exact solids too: today such a body is imported as
-   a solid beside the body that holds it.
+1. **A body a join took in whole is not in the design**, counted as `info`
+   (`body-used-up`), as a Combine's tool is: a body whose record stands in list 2 of a
+   joining extrude or revolve of the feature list and says it is gone. Only where the bytes
+   leave no doubt that one remaining body holds it, else it stays:
+   - list 3 names exactly one body beside those of list 2; that body is not gone, or a
+     later join took it in whole under this same rule; the bodies and the join are of one
+     component;
+   - every later feature of the component is a sketch, an entry that makes no geometry, an
+     extrude or a revolve that joins or makes a new body, or one that cuts and names other
+     bodies only; a fillet or a chamfer names edges and not its body, so any one counts as
+     a change;
+   - no later feature of another component names that body, but to join to it.
+
+   Without the last two conditions solids go that do not lie in a remaining body any more
+   (FORMAT.md has the counts). Lists that are not read use nothing up.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
    only where the component has other bodies at that step; their makers get `body_names`
    as for a Combine. A join of named bodies keeps the first one's name (a command's
@@ -957,14 +972,17 @@ is not gone; a join that leaves two or more of its bodies; one of the several bo
 feature (which record is which lump is not known), unless the feature takes them all.
 Where every body of the component takes part nothing is written and nothing refused.
 
-What it can free, an upper bound: 18 components whose history is read and refused by the
-check store bodies of a list 2 (17 `body count`, 1 `history-rebuild`), 12 of them two
-inserts in six versions of one design. Rule 2 concerns 5 others. Rule 1 also takes bodies
-out of 123 designs (91 files) that import them now.
+Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
+32 lies wholly in one remaining body of its component (measured in SolidCraft), and no
+component loses its last solid. Without its narrowing it would take 452 solids of 84 files
+and leave 11 components with none. What it keeps though it may be surplus: 420 solids, and
+with them the histories of `Design 1 v1.f3d`, `Rudder.f3d` and `Slider_bottom.f3d` (`body
+count`), which the rule without the narrowing gives. Open: to leave such a body out where the
+history is built and equals the other solids. Rule 2 concerns 5 components whose history is
+read and refused by the check.
 
-Code: `history::used_up` (rule 1, read by `structure.rs`, whose loss text names only a
-Combine); `extrude_header` and `revolve_header` (read the lists); the component reader's
-`gone` and the writer of extrudes and revolves (rules 2 and 3).
+Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), the component
+reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude of two sides, to an object or from one whose face is not had as one plane

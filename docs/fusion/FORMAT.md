@@ -1767,9 +1767,9 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     over sketch objects failed on finding each sketch's feature). `1.000 Standoff (8-32,
     Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
-    in the body count (5 and 4 stored, 1 built): the solids a later join took in whole
-    are still stored as bodies of the component. The join lists them as used up ("The
-    bodies an extrude or a revolve acts on").
+    in the body count (5 and 4 stored, 1 built) while the solids a later join took in
+    whole count as bodies of the component: they are still stored. The join lists them as
+    used up ("The bodies an extrude or a revolve acts on"); without them both are equal.
   - `Pen Cap` of `CAM Turning Pen Assembly.f3d` (one sketch, one full turn): the built
     solid is the profile's region turned (5528.67 mm³, by hand 5528.65) and the stored one
     is 6213.20 mm³ in the same box: something beside the component's own features adds
@@ -1811,6 +1811,16 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
 - **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
   123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
   listed, two solids).
+- **Such a body is stored as it was when the join took it in**, and what came later is
+  not in it. For 322 of the 494 the survivor is still there in the same component, for 170 it
+  is gone later itself (mostly moved into a new component by ComponentFromBodies: the used-up
+  body then lies in that component's body, `cable drag chain`), for 2 it is of another
+  component (`Air_Quality_Sensor_Assembly` join 12397). So the body need not lie in a
+  remaining body of its component: of those measured in SolidCraft, 51 do not or not wholly,
+  nearly all with a later cut, fillet, chamfer, hole or split (`Slider_bottom.f3d` 4313 to
+  99.76 %, a chamfer and a fillet after the join; `3102 Mini Joystick.f3d` 9207 to 97.85 %;
+  `case bottom - F3Z.f3z` 20 to 0 %, six cuts and a Split after). Leaving out every one would
+  take the last solid of 11 components.
 - **The survivor** is the participant that is not in list 2, not the first by position: of
   224 joins that leave one, it is first in 191, last in 31, between in 2. Some joins
   leave two or more (24 with one record in each selection: `EnderWire-Open-Initial.f3z`
@@ -3005,7 +3015,7 @@ The chain is body object, blob object, container, component:
 - A blob object also lists bodies that are empty now (no lump: 32; a tool body a combine
   used up, key 13 of `09a07846423dc09621de/11.f3d`), **and bodies that are gone and still
   stored as they last were**: the tools a Combine used up ("Combine"), the bodies a join
-  took in whole ("The bodies an extrude or a revolve acts on": not left out yet), a body RemoveBody
+  took in whole ("The bodies an extrude or a revolve acts on"), a body RemoveBody
   took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: not left
   out yet).
 - **Name**: a body the user named has the name as s16 near the end, after two references
