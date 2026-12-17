@@ -914,6 +914,19 @@
     }
    ],
    "status": "the zip also holds the author's own import (FlangeCutter.sc) and its report (FlangeCutter import report.txt), made with SolidCraft 0.62.0 and plugin 0.3.4"
+  },
+  {
+   "name": "upload-1a251d540ef94d6e",
+   "url": null,
+   "page": "https://autodesk-import-upload.oapp.workers.dev",
+   "manual": "sent privately through the upload page (receipt 1a251d540ef94d6e, 2026-12-17), with no issue and no note; only the owner has it: put the .f3d into corpus/fusion/files/upload-1a251d540ef94d6e/ and keep it there",
+   "terms": "Testing only, chosen by its author on the upload page: never published or passed on; reports and docs name it by file name at most.",
+   "got": [
+    {
+     "path": "Handregler_v132.f3d",
+     "sha256": "80d3280be497a4f2a49bb28e34ebcdc1474110a205bd111b777562df145e3630"
+    }
+   ]
   }
  ],
  "catalogs": [
