@@ -787,16 +787,19 @@ component stays its solids):
 - Every fillet has the header that is read, and each of its edge sets is of one radius
   above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
-  layout that is read (`fillet-set`) (F is 0 or 1, else the layout is not read), with its edges where the layout has them
-  (`fillet-selection`), each edge a selection with a copy (`fillet-selection` with `edge not
-  stored`) whose copies are straight or circular edges
-  (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...).
+  layout that is read (`fillet-set`) (F is 0 or 1, else the layout is not read), with edges, picked faces or both where the layout has them
+  (`fillet-selection` with `no edges` or `another object`), each edge a selection with a copy
+  (`fillet-selection` with `edge not stored`) whose copies are straight or circular edges
+  (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...), and the
+  copies of the picked faces told ("**Fillet**" below; `fillet-selection` with `face not read`,
+  `face not stored`, `no copy of the face alone`, `several copies of the face`, `fewer copies
+  than picks`, `face with an edge not read`, `face without edges`).
 - Every chamfer has the header that is read (`chamfer-header`), and each of its sets is of
   one distance above 0 (`chamfer-kind` with `two distances`, `distance and angle`, `other
   parameters` or `no distance`: which face takes which distance is not known), its
   parameter read under the role `Distance` or `leftDistance` (`chamfer-set`), with B
-  and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges and nothing else picked (`chamfer-selection` with `no
-  edges` or `several selections`), each edge as for a fillet (`chamfer-edge`,
+  and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges, picked faces or both (`chamfer-selection` with `no
+  edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
 - Every hole (FORMAT.md "Hole") is of class version 5 to 7 with the layout read
   (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
@@ -918,6 +921,12 @@ component stays its solids):
   builds the same bodies, so what Fusion does there is not known). The copy is the edge as
   it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
+  **A picked face** gives the edges around its copy, the one face of the `.smb` that stands
+  alone under the tags of the recipe's first entry, of whatever surface: behind the edges
+  picked, a point on each, a straight edge its middle, another curve the point at the middle
+  parameter; a seam and a cone's tip are none, an edge met twice is written once. Where n
+  picks of one set name the same tags, n different copies are needed and all are taken
+  (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
 - **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written); the same distance on both faces, the tangent
@@ -1230,16 +1239,6 @@ for a feature, so each set stays one feature, in the sets' order (with the two s
 `[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
 decides every one of these, as ever.
 
-1. **Picked faces** (a second holder, alone or beside the edges). The set's `edges` are those of
-   its edge selections, then for each picked face a point on every edge of the copy
-   `kept_face` finds by the recipe's first entry: a straight edge its middle, a circle or
-   arc, an ellipse or a spline the point at the middle parameter; an edge without a curve (a
-   cone's tip) and one the face meets on both sides (a seam) are left out, and an edge met twice
-   is written once. Unlike `kept_face`, any surface will do. With n picks of one set naming the same
-   tags, n different copies are needed and all are taken; copies whose edges are the same count
-   as one. Refused: `fillet-selection` or `chamfer-selection` with `face not read`, `face not
-   stored`, `no copy of the face alone`, `several copies of the face`, `face with an edge not
-   read`, `face without edges`, `another object` (the sets with `90055C05` or `60403D47`).
 3. **Ellipse and spline edges**: the point at the middle of the start and end parameter, by
    the copy's own formula (an ellipse's two directions are its axes, no normal) or the
    spline's value there (rational with weights). Refused: `spline edge` or `ellipse edge`
@@ -1267,21 +1266,13 @@ tried by hand give exactly their stored solids.
 
 | Step | Components | Distinct parts | Files | Files wholly freed | Exact by hand |
 |---|---|---|---|---|---|
-| 1. Picked faces | 28 | 23 | 17 | 3 | 5 |
 | 3. Ellipse and spline edges | 20 | 16 | 16 | 6 | 0 |
 | 4. Two distances, distance and angle | 8 | 8 | 5 | 1 | 3 |
 
-- Step 1: 14 of the 20 parts looked at have their copies told apart (3 of the 5 exact; not
-  `[a]_Railstops_x6.f3d` and design 58 of `Top_Assembly_112926.f3z`); the others need the
-  open question of FORMAT.md or the face asked of SolidCraft (`model.faces` before the
-  feature). Three parts (designs 4, 31 and 79 of `EnderWire-Open-Initial.f3z`) miss by d³ / 12 for
-  each corner of three chamfers, which SolidCraft builds otherwise (`docs/WORKING-NOTES.md`).
 - Step 3: no part is exact. In each one tried SolidCraft refuses a fillet or chamfer, not always the
   one with such an edge.
 - Step 4: 45° (two parts) and two distances (one); no other angle is exact yet.
 
-Functions: `edge_set` and `chamfer_set` (second holder, kinds), 
-`edge_point` (ellipse, spline), `kept_face` with
-`StoredFace` (a face of any surface with its edges), `ChamferSet` and `Feature::Chamfer` with
+Functions: `chamfer_set` (kinds), `edge_point` (ellipse, spline), `ChamferSet` and `Feature::Chamfer` with
 its writer (`distance2`, `angle`, `flip`), the fillet and chamfer branches of
 `component_history`, `edge_copies` and `holder_edges` of `tools/fusion_history.py`.

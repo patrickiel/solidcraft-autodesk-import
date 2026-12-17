@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
-use autodesk_core::brep::{Curve as EdgeCurve, NamedEdge, Surface, TaggedFace};
+use autodesk_core::brep::{Border, Curve as EdgeCurve, NamedEdge, Surface, TaggedFace};
 use autodesk_core::curve::{Flat, Nurbs};
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
@@ -1896,6 +1896,9 @@ pub struct StoredFace {
     /// The edges around a cylinder, whatever else they bound: where along its axis the
     /// face lies. None for other faces and where the edges are not told.
     pub around: Option<Vec<NamedEdge>>,
+    /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
+    /// a cone). None where one of them does not read.
+    pub borders: Option<Vec<[f64; 3]>>,
 }
 
 /// The id of the link by which the sketch of an extrude of a face holds that face.
@@ -1937,6 +1940,78 @@ fn picked_face(design: &Design, shared: &Shared, selection: u64) -> Result<Picke
         return Err(("face not read", "is a face whose recipe is not read"));
     };
     kept_face(shared.stored.get_or_init(|| (shared.faces)()), &tags)
+}
+
+/// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
+/// on each, as the copies of the faces have them.
+fn face_points(design: &Design, shared: &Shared, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+    let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of faces (object {holder}) that is not read")))?;
+    let mut picks = Vec::with_capacity(list.len());
+    for s in list {
+        let tags = match design.refs_of(s, RECIPE)[..] {
+            [recipe] if design.group(s) == FACES_PROFILE => recipe_face(design, recipe),
+            _ => None,
+        };
+        picks.push(tags.ok_or_else(|| ("face not read", format!("names a face (object {s}) whose recipe is not read")))?);
+    }
+    borders_of(shared.stored.get_or_init(|| (shared.faces)()), &picks).map_err(|(what, why)| (what, format!("names {why}")))
+}
+
+/// The borders of the faces picked by their tags, of the copies kept alone among `faces`. As
+/// many copies are wanted as picks name the same tags: which is whose does not matter then.
+fn borders_of(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for (k, tags) in picks.iter().enumerate() {
+        if picks[..k].iter().any(|p| same(p, tags)) {
+            continue;
+        }
+        let stored: Vec<&StoredFace> = faces.iter().filter(|f| same(&f.face.tags, tags)).collect();
+        if stored.is_empty() {
+            return Err(("face not stored", "a face the design stores no copy of"));
+        }
+        let mut copies: Vec<&[[f64; 3]]> = Vec::new();
+        for face in stored.iter().filter(|f| f.alone.is_some()) {
+            let borders = face.borders.as_deref().ok_or(("face with an edge not read", "a face with an edge that is not read"))?;
+            if borders.is_empty() {
+                return Err(("face without edges", "a face without edges"));
+            }
+            // the same face kept twice
+            if !copies.iter().any(|c| c.len() == borders.len() && borders.iter().all(|p| c.iter().any(|q| near(p, q)))) {
+                copies.push(borders);
+            }
+        }
+        match copies.len().cmp(&picks.iter().filter(|p| same(p, tags)).count()) {
+            _ if copies.is_empty() => return Err(("no copy of the face alone", "a face the design keeps no copy of as it was picked")),
+            std::cmp::Ordering::Less => return Err(("fewer copies than picks", "faces of one name the design keeps fewer copies of")),
+            std::cmp::Ordering::Greater => return Err(("several copies of the face", "a face the design keeps several copies of")),
+            std::cmp::Ordering::Equal => {}
+        }
+        for p in copies.into_iter().flatten() {
+            if !points.iter().any(|q| near(p, q)) {
+                points.push(p.map(num));
+            }
+        }
+    }
+    Ok(points)
+}
+
+/// The points of a fillet's or a chamfer's set: on the edges `edges` lists, then on those of the
+/// faces `faces` lists, each edge once. A refusal says whether it is the faces'.
+fn set_points(design: &Design, shared: &Shared, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
+    let mut points = match edges {
+        Some(holder) => edge_points(design, holder).map_err(|(what, why)| (what == "edge not stored", what, why))?,
+        None => Vec::new(),
+    };
+    if let Some(holder) = faces {
+        for p in face_points(design, shared, holder).map_err(|(what, why)| (true, what, why))? {
+            if !points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-5)) {
+                points.push(p);
+            }
+        }
+    }
+    Ok(points)
 }
 
 /// As [`picked_face`], of the stored faces `faces` by the tags `tags`.
@@ -2917,10 +2992,10 @@ fn chain_of(lead: &[u8], version: u32) -> Option<bool> {
     plain.then(|| chain.is_some_and(|k| lead[k] == 0))
 }
 
-/// The object that lists the edges of the edge set `id`, when the set is of one radius
-/// (`roles`: those of its parameters), and whether its tangent chain byte is 0, which is
+/// The objects that list the edges and the faces of the edge set `id`, when the set is of one
+/// radius (`roles`: those of its parameters), and whether its tangent chain byte is 0, which is
 /// not understood (docs/fusion/FORMAT.md "Fillet"). The refusal is (code, what, the sentence's end).
-fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(u64, bool), (&'static str, &'static str, String)> {
+fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(Option<u64>, Option<u64>, bool), (&'static str, &'static str, String)> {
     let kind = |what: &'static str| Err(("fillet-kind", what, format!("is not of one radius ({what})")));
     if roles.iter().any(|r| r.contains("Start") || r.contains("End") || r.contains("Mid")) {
         return kind("variable radius");
@@ -2942,14 +3017,24 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(u64, bool), (&'
     let mut c = Cursor { d, p };
     let lead = edge_set_lead(version).and_then(|l| c.take(l.0)).ok_or_else(unread)?;
     let no_chain = chain_of(lead, version).ok_or_else(unread)?;
-    let holder = design.reference(&mut c).ok_or_else(unread)?.id().filter(|h| design.group(*h) == PROFILE);
-    let Some(holder) = holder else {
-        return Err(("fillet-selection", "no edges", "has an edge set that names no edges where the layout has them (a selection of another kind)".into()));
-    };
-    if design.refs_of(id, PROFILE) != [holder] {
-        return Err(("fillet-selection", "several selections", "has an edge set with several selections".into()));
+    let edges = design.reference(&mut c).ok_or_else(unread)?.id();
+    if edges.is_some_and(|h| design.group(h) != PROFILE) {
+        return Err(("fillet-selection", "another object", "has an edge set that names something else where its edges stand".into()));
     }
-    Ok((holder, no_chain))
+    // the faces stand behind zeros; nothing but them may be named beside the edges
+    let mut faces = None;
+    let all = design.refs_of(id, PROFILE);
+    if all.len() != usize::from(edges.is_some()) {
+        let zeros = if version == 10 { 19 } else { 17 };
+        faces = c.take(zeros).filter(|z| z.iter().all(|b| *b == 0)).and_then(|_| design.reference(&mut c)?.id());
+        if faces.is_none() || all != edges.into_iter().chain(faces).collect::<Vec<u64>>() {
+            return Err(("fillet-selection", "another object", "has an edge set with another object in front of its faces".into()));
+        }
+    }
+    if edges.is_none() && faces.is_none() {
+        return Err(("fillet-selection", "no edges", "has an edge set that names neither edges nor faces where the layout has them".into()));
+    }
+    Ok((edges, faces, no_chain))
 }
 
 /// The one copy of the edge or face the selection `id` names; `marked`: its third lead byte
@@ -3059,11 +3144,6 @@ fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static 
     Ok(points)
 }
 
-/// The code of a refused list of edges: an edge that is not stored is the selection's.
-fn edge_code(what: &str, edge: &'static str, selection: &'static str) -> &'static str {
-    if what == "edge not stored" { selection } else { edge }
-}
-
 /// One set of a chamfer: its kind (1 equal distance, 2 two distances, 3 distance and
 /// angle), the items of its parameters and what it names.
 #[derive(Debug, PartialEq)]
@@ -3076,7 +3156,9 @@ struct ChamferSet {
     lead: Option<u8>,
     /// The holder of its edges.
     edges: Option<u64>,
-    /// Another holder beside it (picks that are no edges).
+    /// The holder of the faces picked.
+    faces: Option<u64>,
+    /// A third holder beside them, not understood.
     others: bool,
 }
 
@@ -3105,7 +3187,7 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
         0 => {
             let (kind, chain) = (c.u32()?, c.u8()?);
             let (distance, second, angle) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
-            (chain, vec![ChamferSet { kind, distance, more: second.is_some() || angle.is_some(), lead: None, edges: None, others: false }])
+            (chain, vec![ChamferSet { kind, distance, more: second.is_some() || angle.is_some(), lead: None, edges: None, faces: None, others: false }])
         }
         2 | 3 => {
             if c.u32()? != 1 || (version == 3 && c.u8()? != 0) {
@@ -3167,7 +3249,8 @@ fn chamfer_set(
         more: first.is_some() || angle.is_some() || second.is_some(),
         lead,
         edges,
-        others: faces.is_some() || third.is_some(),
+        faces,
+        others: third.is_some(),
     })
 }
 
@@ -4217,7 +4300,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
-    let mut chains = 0;
+    let (mut chains, mut by_faces) = (0, 0);
     // (the feature, SolidCraft's key of a hole's size, its parameter)
     let mut hole_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // the cosmetic threads written, and those left out
@@ -4733,7 +4816,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("fillet-set", "", me("has parameters that are not read")));
                 }
                 let roles: Vec<&str> = own.iter().map(|p| p.role.as_str()).collect();
-                let (holder, no_chain) = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
+                let (picked, faces, no_chain) = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
                 let radius = own.iter().copied().find(|p| p.role == "Radius");
                 let Some(radius) = radius.filter(|p| p.value * MM > 1e-7) else {
                     return Err(refusal("fillet-kind", "no radius", me("has no radius")));
@@ -4741,7 +4824,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal(edge_code(what, "fillet-edge", "fillet-selection"), what, me(&why)))?;
+                let edges = set_points(&design, shared, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                by_faces += usize::from(faces.is_some());
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
                 }
@@ -4775,17 +4859,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if distance.value * MM <= 1e-7 {
                     return Err(refusal("chamfer-kind", "no distance", me("has no distance")));
                 }
-                let holder = match (set.edges, set.others) {
-                    (Some(holder), false) => holder,
-                    (None, _) => return Err(refusal("chamfer-selection", "no edges", me("names no edges where the layout has them (a selection of another kind)"))),
-                    (Some(_), true) => return Err(refusal("chamfer-selection", "several selections", me("has a set with several selections"))),
-                };
+                if set.others {
+                    return Err(refusal("chamfer-selection", "another object", me("has a set with a third selection")));
+                }
+                if set.edges.is_none() && set.faces.is_none() {
+                    return Err(refusal("chamfer-selection", "no edges", me("names neither edges nor faces where the layout has them")));
+                }
                 if chain > 1 || set.lead.is_some_and(|l| l > 1) {
                     let what = if chain > 1 { "chamfer" } else { "set" };
                     return Err(refusal("chamfer-chain", what, me(&format!("has neither a 0 nor a 1 where the tangent chain of a {what} is said"))));
                 }
                 chains += usize::from(chain == 0 || set.lead == Some(0));
-                let edges = edge_points(&design, holder).map_err(|(what, why)| refusal(edge_code(what, "chamfer-edge", "chamfer-selection"), what, me(&why)))?;
+                let edges = set_points(&design, shared, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
+                by_faces += usize::from(set.faces.is_some());
                 if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                     wanted.push(distance);
                 }
@@ -5341,6 +5427,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
+    lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
@@ -5540,7 +5627,7 @@ fn stored_faces(data: &[u8]) -> Vec<StoredFace> {
         let Ok(blob) = member.read(data) else { continue };
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
             let tagged = autodesk_core::brep::tagged_faces(&parsed, &stream);
-            out.extend(with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream)));
+            out.extend(with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied())));
         }
     }
     out
@@ -5548,8 +5635,8 @@ fn stored_faces(data: &[u8]) -> Vec<StoredFace> {
 
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
 /// same order, the tagged ones under the name of the tag records. Where the two lists do
-/// not agree face by face, no face gets edges.
-fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named) -> Vec<StoredFace> {
+/// not agree face by face, no face gets edges. `borders` reads edges of a face that stands alone.
+fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
     let mut uses: HashMap<usize, usize> = HashMap::new();
     for e in all.faces.iter().flat_map(|f| &f.edges) {
         *uses.entry(*e).or_default() += 1;
@@ -5561,7 +5648,15 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named) -> Vec<
         let alone = found.filter(|f| !f.edges.is_empty() && f.edges.iter().all(|e| uses[e] == 1));
         let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
         let around = found.filter(|f| !f.edges.is_empty() && matches!(face.surface, Some(Surface::Cone { .. }))).map(edges);
-        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around }
+        let borders = alone.and_then(|f| {
+            let read = borders(&f.edges);
+            let at = |e: &usize| match read.get(e)? {
+                Border::Inner => Some(None),
+                Border::At(p) => Some(Some(*p)),
+            };
+            f.edges.iter().map(at).collect::<Option<Vec<_>>>().map(|b| b.into_iter().flatten().collect())
+        });
+        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders }
     };
     tagged.into_iter().enumerate().map(stored).collect()
 }
@@ -5993,6 +6088,7 @@ mod tests {
             forward: true,
             alone: None,
             around,
+            borders: None,
         };
         let cylinder = |t: &str, around: Option<Vec<NamedEdge>>| band(t, 10.0, 2.5, around);
         let moved = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [11.0, 20.0, 2.0], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.5, ratio: 1.0 }), ends: None };
@@ -6001,6 +6097,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
+            borders: None,
         };
         let faces = vec![
             cylinder("a", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
@@ -6167,17 +6264,17 @@ mod tests {
             let meta = structure::meta(&meta).unwrap();
             chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10)
         };
-        let set = |kind, more, lead, edges, others| ChamferSet { kind, distance: Some(20), more, lead: Some(lead), edges, others };
+        let set = |kind, more, lead, edges, faces: Option<u64>| ChamferSet { kind, distance: Some(20), more, lead: Some(lead), edges, faces, others: false };
         // equal distance on edges
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((1, vec![set(1, false, 1, Some(12), false)])));
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((1, vec![set(1, false, 1, Some(12), None)])));
         // the two bytes whose 0 is not understood come out as they are
-        assert_eq!(read(0, 0, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((0, vec![set(1, false, 0, Some(12), false)])));
+        assert_eq!(read(0, 0, 1, [None, None, Some(20), None], [Some(12), None, None]), Some((0, vec![set(1, false, 0, Some(12), None)])));
         // two distances; distance and angle
-        assert_eq!(read(1, 1, 2, [None, None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![set(2, true, 1, Some(12), false)])));
-        assert_eq!(read(1, 1, 3, [None, Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![set(3, true, 1, Some(12), false)])));
-        // picks that are no edges: alone, and beside edges
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [None, Some(13), None]), Some((1, vec![set(1, false, 1, None, true)])));
-        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), Some(13), None]), Some((1, vec![set(1, false, 1, Some(12), true)])));
+        assert_eq!(read(1, 1, 2, [None, None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![set(2, true, 1, Some(12), None)])));
+        assert_eq!(read(1, 1, 3, [None, Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![set(3, true, 1, Some(12), None)])));
+        // faces: alone, and beside edges
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [None, Some(13), None]), Some((1, vec![set(1, false, 1, None, Some(13))])));
+        assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(12), Some(13), None]), Some((1, vec![set(1, false, 1, Some(12), Some(13))])));
         // a slot that names something that is no holder: not read
         assert_eq!(read(1, 1, 1, [None, None, Some(20), None], [Some(20), None, None]), None);
     }
@@ -6229,8 +6326,6 @@ mod tests {
         assert_eq!(read(&[(STRAIGHT_EDGE, &line[..5], 0)]), Err("edge copy of another length"));
         // a pick that is stored nowhere
         assert_eq!(read(&[]), Err("edge not stored"));
-        assert_eq!(edge_code("edge not stored", "fillet-edge", "fillet-selection"), "fillet-selection");
-        assert_eq!(edge_code("spline edge", "fillet-edge", "fillet-selection"), "fillet-edge");
     }
 
     #[test]
@@ -7414,7 +7509,7 @@ mod tests {
     #[test]
     fn the_face_of_a_tag_set_is_one_plane_or_none() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
-        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None };
+        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None };
         let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| stored(TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) });
         let faces = vec![
             plane(15.0, vec![tag("2", 305)]),
@@ -7486,6 +7581,43 @@ mod tests {
     }
 
     #[test]
+    fn the_edges_of_picked_faces_are_those_of_as_many_copies() {
+        let tag = |t: &str| vec![(t.to_string(), vec![7])];
+        let face = |t: &str, alone: bool, borders: Option<Vec<[f64; 3]>>| StoredFace {
+            face: TaggedFace { tags: tag(t), surface: None },
+            forward: true,
+            alone: alone.then(Vec::new),
+            around: None,
+            borders,
+        };
+        let (p, q, r) = ([1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]);
+        let faces = [
+            face("a", true, Some(vec![p, q])),
+            // on a larger body, and the same copy a second time
+            face("a", false, None),
+            face("a", true, Some(vec![q, p])),
+            face("b", true, Some(vec![q, r])),
+            face("c", true, Some(vec![p])),
+            face("c", true, Some(vec![r])),
+            face("d", false, None),
+            face("e", true, None),
+            face("f", true, Some(vec![])),
+        ];
+        let of = |picks: &[&str]| borders_of(&faces, &picks.iter().map(|t| tag(t)).collect::<Vec<_>>()).map_err(|e| e.0);
+        assert_eq!(of(&["a"]), Ok(vec![p, q]));
+        // an edge between two faces picked once
+        assert_eq!(of(&["a", "b"]), Ok(vec![p, q, r]));
+        // two copies told apart by nothing: only both picked together
+        assert_eq!(of(&["c"]), Err("several copies of the face"));
+        assert_eq!(of(&["c", "c"]), Ok(vec![p, r]));
+        assert_eq!(of(&["b", "b"]), Err("fewer copies than picks"));
+        assert_eq!(of(&["d"]), Err("no copy of the face alone"));
+        assert_eq!(of(&["e"]), Err("face with an edge not read"));
+        assert_eq!(of(&["f"]), Err("face without edges"));
+        assert_eq!(of(&["x"]), Err("face not stored"));
+    }
+
+    #[test]
     fn a_picked_face_is_the_one_copy_kept_alone() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
         let frame = outline(&[[0.0, 0.0, 10.0, 0.0], [10.0, 0.0, 10.0, 4.0], [10.0, 4.0, 0.0, 4.0], [0.0, 4.0, 0.0, 0.0]], &[]);
@@ -7494,8 +7626,9 @@ mod tests {
             forward,
             alone: alone.then(|| frame.clone()),
             around: None,
+            borders: None,
         };
-        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None };
+        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None };
         let faces = vec![plane("4", false, true), plane("4", true, false), plane("5", true, false), plane("6", true, true), plane("6", true, true), cone];
         // the copy alone, not the face of the later body: its outward normal
         let (point, normal) = kept_face(&faces, &[tag("4", 301)]).unwrap();

@@ -1935,8 +1935,8 @@ sets.
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
-  (edges), the second 20 bytes behind the lead's start when the first is null, 17 zeros
-  behind the first when it is not (faces); 3 zeros, then the item `Radius`. A set has one
+  (edges), the second behind the first, null or not, and 17 zeros (19 in class version 10)
+  (faces); 3 zeros, then the item `Radius`. A set has one
   of them or both. The selections of the second have a copy of class `C46D3EEB` ("A face
   picked for a fillet or a chamfer"). Design 41 of `b5492214701c95e8efee`, Fillet2 (set
   417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
