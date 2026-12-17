@@ -671,8 +671,8 @@ component stays its solids):
     symmetric: `symmetric`;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
-    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not read (`9716F783`):
-  every body it meets, and the check decides. An extrude that makes a new body gives its
+    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
+  ("Bodies of a join or cut" below): every body it meets, and the check decides. An extrude that makes a new body gives its
   bodies names (`body_names`: `Body` and the id of the body record) only when a Combine
   names one of them; else SolidCraft names them.
   - from a face: `from`, the point of the sketch's origin moved along the sketch's normal
@@ -934,6 +934,37 @@ only follows from another, as a body made by a feature that is not read, is mark
 counted), and the tool counts for each reason the components where it is the only one, the
 pairs and triples that are all that blocks a component, and a greedy order of reading. Its
 counts are upper bounds: SolidCraft's check may still refuse a component the reading frees.
+
+**Bodies of a join or cut: proposed, not implemented yet** (FORMAT.md "The bodies an
+extrude or a revolve acts on"; counted on the bytes, not tried in SolidCraft).
+
+1. **A body a join took in whole is not in the design**: a body whose record stands in list
+   2 of an extrude or a revolve of the feature list, and says it is gone, is left out of
+   the bodies to import and to compare with, counted as `info` (`body-used-up`), as a
+   Combine's tool is. This holds for the exact solids too: today such a body is imported as
+   a solid beside the body that holds it.
+2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
+   only where the component has other bodies at that step; their makers get `body_names`
+   as for a Combine. A join of named bodies keeps the first one's name (a command's
+   `targets`, docs/WORKING-NOTES.md "Bodies by name"), so the survivor, the one not in
+   list 2, is written first; that a document does the same is to be tried.
+3. A body of list 2 is used up for every later feature that names one.
+
+Refused by name, where rule 2 is needed (`participant-body`, with what): a feature with no
+holder; a selection that names no record or several; a body no earlier feature of the
+component made; a body used up before; a body of list 2 that list 3 does not name or that
+is not gone; a join that leaves two or more of its bodies; one of the several bodies of one
+feature (which record is which lump is not known), unless the feature takes them all.
+Where every body of the component takes part nothing is written and nothing refused.
+
+What it can free, an upper bound: 18 components whose history is read and refused by the
+check store bodies of a list 2 (17 `body count`, 1 `history-rebuild`), 12 of them two
+inserts in six versions of one design. Rule 2 concerns 5 others. Rule 1 also takes bodies
+out of 123 designs (91 files) that import them now.
+
+Code: `history::used_up` (rule 1, read by `structure.rs`, whose loss text names only a
+Combine); `extrude_header` and `revolve_header` (read the lists); the component reader's
+`gone` and the writer of extrudes and revolves (rules 2 and 3).
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude of two sides, to an object or from one whose face is not had as one plane
