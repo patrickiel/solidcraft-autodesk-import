@@ -451,8 +451,7 @@ component stays its solids):
   is not read: the self-check against the new component's stored solids decides, and a
   body a later fillet or cut of the old component changed stays the exact solid
   (`history-differs`: 62 components of 35 files, `nut` of `nut+bolt v1.f3d`, whose cut and
-  thread stand in the old component's list). Proposed, not built: take along the features of
-  the old component up to the move that act on that body. Refusing by the kinds that stand between the extrude and the move
+  thread stand in the old component's list; the next point is the rule for them). Refusing by the kinds that stand between the extrude and the move
   was tried and lost four of nine histories: an extrude there mostly cuts another body.
   The component is `bodies-of-another-component`, with the case, when the feature took
   several bodies (`ComponentFromBodies: several bodies`), the body's record is not found
@@ -461,6 +460,72 @@ component stays its solids):
   component`), or by an extrude of several bodies (`one of an extrude's several
   bodies`). The component the bodies left has the ComponentFromBodies in its list and
   stays `feature-kind`: taking a body away is no feature SolidCraft's document has.
+- **Not implemented, proposed: a moved body brings all the features that act on it**
+  (FORMAT.md "ComponentFromBodies", "The features of a moved body"). It replaces the one
+  extrude of the rule above; a component with one mover and one record is taken, as today.
+  - **Which**: the record's maker and every feature in front of the mover, in the old
+    component's feature list, that changes the record, and the same for the bodies joined
+    into it; through a third component where an earlier mover brought the body. They stand
+    in the order of the feature list in place of the base feature, then the new component's
+    own features. A feature that only names the body (a sketch, work geometry, a Mirror that
+    makes another body of it, an extrude's start or end face, the Combine that uses it up)
+    does not come along. By the records, not by the tags: a feature whose faces are gone
+    again still shaped the body. The tags are a guard: a listed feature in front of the mover
+    that has a face on the body and is not in the chain refuses it (`a face of a feature
+    outside its history`).
+  - **A feature on several bodies** comes along for this body only: records outside the chain
+    are dropped from its targets, and the edges of a fillet or chamfer that name them.
+  - **Sketches**: the sketch feature of each profile goes in front of the first feature that
+    needs it, once, with its numbers unchanged (no matrix). Where the sketch's frame and its
+    placement differ, the frame is the second candidate, as for any sketch. A sketch two
+    components use stands in both.
+  - **Parameters** are the document's: each once, under its one name, whichever components
+    use it.
+  - **The old component** keeps its own list and, as today, its exact solids
+    (`feature-kind: ComponentFromBodies`); it loses nothing by the copy. Every feature that
+    is copied counts in `features-of-parent` (degraded).
+  - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
+    bodies`, `body not found`, `one of an extrude's several bodies` (as today, for every
+    maker in the chain); `body made by BaseFeature` (an imported body), `body pasted from
+    another place`; `body made by Mirror`, `... RectangularPattern`, `... CircularPattern` and
+    `... Split` when the body is the copy or the piece: the source would stay beside it as a
+    body the component does not have; `a face of a feature outside its history`. A feature in
+    the chain of a kind that is not read, or not in that form, refuses the component by its own reason
+    (`feature-kind: OffsetFaces`, `thread-modelled`, ...): leaving it out would only make
+    `history-differs`.
+  - The self-check decides, as for every history: a feature too many or too few costs the
+    history, never gives a wrong model.
+  - **PasteBodies is not covered**: the source lives on and may change after the paste.
+  - In the code (`history.rs`): `brought` gives the chain (today: sketch feature, maker, own
+    features) and `moved_records` the record it starts from; a new reader gives, for a
+    component list, record → features that change it, from the three selections; `lent` and
+    `parts_of` put the sketches in; the extrude, revolve, Combine, hole, fillet and chamfer
+    readers get the set of records of the chain and drop the others; `blockers` and `every`
+    follow the same list, so that the named reason is the chain's; `moved_out` and
+    `base_bodies` stay. A reader of `5D89B935` gives the guard.
+  - **Steps**, cheapest first, with **upper bounds** on run 12 (no other reason to refuse the
+    new component's own features, the chain's kinds read; whether each feature's *form* is
+    read was not settled, and in only 3 of the 33 is it certain that none of the old
+    component's refusals touches the chain):
+
+    | Step | Components | Parts | Files |
+    |---|---|---|---|
+    | a. one extrude as maker, then extrudes, fillets, chamfers, holes, threads on it | 19 | 19 | 12 |
+    | b. a revolve as maker, or bodies joined in (Combine, an extrude joining two) | 10 | 8 | 4 |
+    | c. patterns and mirrors of features in the chain | 3 | 3 | 2 |
+    | d. through a third component | 1 | 1 | 1 |
+    | a to d | 33 | 31 | 16 |
+
+    6 of the 19 of step a, and the radial engine's in c, need the sketch's frame as second
+    candidate first; 8 of the 19 are of `CNC-Router v34.f3z`. `nut` goes from `history-differs` to
+    `thread-modelled`. In a and b 4 features of 3 components act on another body too. The 15
+    components that have their history today by the rule above all have the extrude alone
+    as their chain and keep it.
+  - **What is left**: 129 components of 44 files (81 parts) wait for a kind in the chain, not for
+    this rule alone: Box and Cylinder with Scale 35 (10 files), Split 15 (10), OffsetFaces 13
+    (10), DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7
+    files), extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), a
+    face not explained 10 (6), pasted bodies 3 (3).
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"; the table is `NEUTRAL`): what makes, places or removes an occurrence (component
   made or placed, CreateComponent, PasteInstance, a component or fastener inserted from

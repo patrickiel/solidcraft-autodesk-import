@@ -581,6 +581,20 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 - **State of an item** `6CCF41D5`: after a reference, pairs of (reference to an item or
   part, u64); the u64 are times in microseconds since 1970 (`78 b5 3b c0 c4 3b 06 00` =
   August 2025), by the look of it when each was last computed.
+  As read in 1170 states: after the empty name, u32 n and n × (body GUID, u64 time), two
+  bytes, u32 n and n × (reference, u64 time) of what the item was computed from, then the
+  item itself with its time. No input stands behind its item in the feature list.
+- **The operations of a face: the table `5D89B935`** (one object a component's history;
+  read in each of the 1837 designs of the files up to 4 MB, stream versions 3, 4, 5, 7, 8). After the empty
+  name at offset 15 and `00 00`: with class version 1 or more, u32 n and n × (u64 object id
+  of a feature, u32 k, k × u64 operation id); with every version, u32 m and m × (u64
+  operation id, u64 object id of the feature); then 15 bytes, or 15 + 8k, not read. The
+  operation ids are the numbers in the faces' tags (`generic_tag_attrib_def`, "The face a
+  selection names"), there negative for a face the operation only trimmed. So each stored
+  face names the features that made and changed it: `nut+bolt v1.f3d`, 301 is Extrude 248,
+  304 Extrude 372, 306 Thread 415, 310 the base feature 500 of the moved nut. A few entries
+  name an object that is no feature or is gone; 27 of 666 moved bodies have an id the table
+  lacks.
 - **Open: suppression and the marker.** Leads: of the 19 bytes after a sketch feature's
   name (u64 number, u32 0 of the empty name, 7 bytes) the bytes 16 and 17 are 0 in nearly
   all and 1 in a few (byte 16: objects 8888, 191446 of design 1 of `1ee532c776f0d6cff8ab`;
@@ -2502,24 +2516,75 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   body of the component whose blob lists it.
 - **Where the body stands**: the new component's body is in that component's coordinates.
   In the sample every occurrence of a new component is the identity and the two copies
-  lie on each other; whether the copy in the old component is always the new one moved by
-  the occurrence's matrix was not measured.
+  lie on each other, and so over the corpus: see "Coordinates" below.
 - **Who made the bodies that left** (the maker of the record, 666 bodies): an extrude
   392, a base feature 109 (bodies that were moved or imported before), `D1728651` 55,
   Split `65CA3206` 36, `E3849A15` 20, Combine 11, `6AA4C36C` 8, `AE12AD3F` 8, `FCBB1707` 5,
-  Box `F193B033` 5, others 17. The features of the old component that changed the body
-  between its maker and the move are not named by the record; a fillet or a hole names
-  the body's record in its selections ("Fillet", "The face a selection names"), not
-  followed here.
+  Box `F193B033` 5, others 17. What else made it: "The features of a moved body" below.
 - **The new component's features**: 371 of the 663 new components (78 files) hold no
   listed feature: the base feature alone 283, with JointOrigin 70, with Chamfer and
   `D087EFE5` 5, with Hole and `AE12AD3F` 4, with RemoveBody, Extrude or Fillet 9, all
   outside the feature list ("Features the feature list leaves out"). The others hold
   listed features behind the base feature (Extrude, Hole, Fillet, Combine, Move, further
   base features).
-- Open: the entries of the second form; the two u32 in front of the RemoveBody; whether
-  the stale copy always equals the new component's body; which features of the old
-  component changed a body before it left.
+- **Coordinates (proved by the points).** The vertices of the body in the old component's
+  history blob against those of the new component's body, within 2e-5 cm, for 661 of the 666
+  bodies: where no later feature of the new component has a face on the body, 422 are the
+  same point for point and 8 are not, and in each of the 8 a Move of the new component names
+  the body (`BiomecanichalLegProsthesisPrototype.f3d`, `Wheel truing stand (copy).f3z` mover
+  1902, `torch extender.f3d` in `butane torch v2.f3z`); the rest have later features and differ.
+  So there is **no matrix between the two components**: a sketch or a feature of the old one
+  stands in the new one with its numbers unchanged, whatever the occurrence's placement.
+- **The features of a moved body** (the rule; its evidence is the next point). For
+  the body record the mover's holder names, and the mover's place in the feature list:
+  1. the record's maker;
+  2. every feature in front of the mover whose selection names the record as what it
+     changes: `9716F783` of an extrude or revolve that joins or cuts, of a Combine (its
+     target), hole, Split, Shell, Scale, Move; `5662F619` (a face or an edge of the record)
+     of a Fillet, Chamfer, DeleteFace, Draft, OffsetFaces, MoveFace, Shell, Thread, Emboss;
+     `5A1BF548` of a pattern or mirror of features;
+  3. the same again for each body that went into it: a Combine's tools (up to the Combine),
+     the other records a joining extrude names, the source of the Mirror, pattern or Split
+     that made it;
+  4. where the maker is a base feature that an earlier mover filled, the same for that
+     mover's record, in the third component.
+
+  The order is the feature list's. A feature that names the record and **does not change
+  it** (features in front of a move; with a face on the body): sketches 732 (0), WorkPlane 41
+  (0), WorkAxis 10 (0), patterns of components 20 (0), PasteBodies 14 (0), another
+  ComponentFromBodies 3 (0), the Combine whose tool it is 54 (0), an extrude that names only
+  its face, as start, end or profile, 25 (9), a Mirror whose source it is 53 (8: the copy was
+  joined to it). A Move leaves no tag and does count.
+- **Checked by the tags**: each face's operation ids ("The operations of a face"), put
+  through the table, name features of this chain only in 644 of 666 bodies. The 22 others are
+  not explained (`ROBOTIC ARM.f3z` mover 102189, `Micro Class Drone.f3d` 55281, `Optical
+  Path.f3z` 15125, `Raspberry Pi 5 Case.f3z` 42665, `Prusawire` 5112). The maker is on the
+  faces in 652 of 664. A changer of the chain without a face is no contradiction: later
+  features took its faces away, or it only trimmed others (a cut extrude has one in 945 of
+  1035, a Fillet in 442 of 500, a Chamfer in 333 of 367, a Combine in 175 of 190).
+- **Where the chains end**: in the old component's own makers 510, in an imported body (a base
+  feature no mover filled) 85, through a third component 25, in a pasted body 25, two of
+  these 21.
+- **Built by hand** in SolidCraft from the chain, the old component's numbers unchanged:
+  volume, area, number of faces, box and centre are the stored solid's in
+  - `Slider Joint Trial.f3d` mover 2232, body 1206: extrude 1170, cuts 1680 and 1796:
+    11141485.2683 mm³, 958529.4488 mm², 14 faces;
+  - `Leadscrew Coupler` of `RailCoreII-ZL v1.f3z` (member `ba44c8a8...`) mover 499: extrude 199,
+    cuts 277 and 394: 6061.3103 mm³;
+  - `Motor` of `Motor design v3.f3d` mover 1562: extrude 1390, fillet 1431: 75344.8907 mm³;
+  - `Flywheel with crankshaft` of `3d-printable-radial-engine-final-f3d.f3d` mover 3718:
+    extrude 3548, joins 3579 and 3620: 120452.3505 mm³. Only with the sketch's **frame**: with
+    the placement it lies 10.387 mm off in z ("A sketch whose frame is not its
+    placement"; `Connecting Rod` there, one extrude and nothing after it, differs for the
+    same reason).
+- **Not a sign of membership**: the inputs of a feature's state `6CCF41D5` ("State of an
+  item"). The last one is the body-changing feature of the component in front of it, of
+  whichever body.
+- **PasteBodies** has the same holder, selection and records, and its bodies' tags behave
+  alike (the maker on the faces in 1610 of 1615), but 63 of 1661 sources are changed after
+  the paste, so the old component's blob is not the pasted state; coordinates not measured.
+- Open: the entries of the second form; the two u32 in front of the RemoveBody; the 22
+  bodies with a face of a feature outside the chain.
 
 #### PasteBodies
 

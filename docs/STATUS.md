@@ -76,6 +76,13 @@ estimates; the bytes of steps 3, 4 and 6 to 8 were not looked at for this count.
 | 7. Box, Cylinder, PCBExtrude; OffsetFaces | medium | 2307 | 1255 | 355 | 187 |
 | 8. Tapped holes, modelled threads; Shell | medium | 2428 | 1336 | 381 | 218 |
 
+Row 2 is far too high, and the rows below it with it: it counts every refused component as
+freed. The features of the old component (`docs/fusion/MAPPING.md` "a moved body brings all
+the features that act on it") can free at most 33 components (31 parts, 16 files, 11 of them
+without a history today); 129 more wait for a kind that is not read in their chain (Box,
+Cylinder, Scale, Split, OffsetFaces, DeleteFace, Shell), 64 hold an imported body. 7 of the
+33 need step 1 first.
+
 The three parts of step 6 pay together (26 files, alone 13, 4 and 8). Split, DeleteFace,
 PasteBodies, RemoveBody and MoveFace come after: alone they free mostly imported solids with
 one change.
