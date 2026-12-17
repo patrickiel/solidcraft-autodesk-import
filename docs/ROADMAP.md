@@ -75,17 +75,25 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 5 of 7 steps done.
+**In progress**, 6 of 15 steps done.
 
-Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.
+Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.
 
 - ✅ Cosmetic threads
 - ✅ A revolve by one angle about a line in its sketch's plane
 - ✅ Timeline items that make no geometry (joints, new components)
 - ✅ Circular pattern
-- ⬜ Split, offset faces, delete face, shell
 - ✅ Bodies a join used up: named in the report, left out where that is safe
-- 🔄 Pasted bodies
+- ✅ What unlocks the most files: every obstacle of each component, ranked
+- 🔄 Sketches placed by their own frame where the placement gives another solid
+- ⬜ Bodies moved or pasted from another component
+- ⬜ Sketch regions as profiles, extrudes to two sides, taper
+- ⬜ The remaining fillet and chamfer forms
+- ⬜ Profiles of faces, sketches of another component, extrudes in other directions
+- ⬜ Patterns and mirrors, extrudes to an object, remaining sketch lines and text
+- ⬜ Box, cylinder and circuit board bodies; offset faces
+- ⬜ Tapped holes and threads, shell
+- ⬜ Few files each: split by a plane, delete face
 
 ## 6. Inventor parts: history that matches
 

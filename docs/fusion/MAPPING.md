@@ -452,7 +452,9 @@ component stays its solids):
   in each of their components). What the old component did to the body before it left
   is not read: the self-check against the new component's stored solids decides, and a
   body a later fillet or cut of the old component changed stays the exact solid
-  (`history-differs`). Refusing by the kinds that stand between the extrude and the move
+  (`history-differs`: 62 components of 35 files, `nut` of `nut+bolt v1.f3d`, whose cut and
+  thread stand in the old component's list). Proposed, not built: take along the features of
+  the old component up to the move that act on that body. Refusing by the kinds that stand between the extrude and the move
   was tried and lost four of nine histories: an extrude there mostly cuts another body.
   The component is `bodies-of-another-component`, with the case, when the feature took
   several bodies (`ComponentFromBodies: several bodies`), the body's record is not found
@@ -528,6 +530,127 @@ component stays its solids):
   found`), or when a body is in no `.smb` list or its record is not read (`body not
   read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
   its body is a profile as every face is.
+- **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
+  "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
+  body in the component's `.smb`, which is the solid as pasted, in the component's own
+  coordinates, so no matrix is applied. Features behind it that name the pasted body find its
+  maker. Today they are refused as `bodies of another component`. Loss
+  `pasted-bodies`: the copy no longer follows its source. Refused, the component its exact
+  solids: `paste-bodies` with `record not read`, `no base feature`, or `another number of
+  bodies` (own bodies, body records and holders not equal in number: six pastes), and `base-feature-body` as for every base feature;
+  a body that is no closed solid is refused too, not left out. A component of pastes and base
+  features only is `base-features-only`. The component a cut body left is not helped: its
+  RemoveBody is in no feature list, and the self-check decides there. In the code
+  (`crates/fusion-core/src/history.rs`): `parts_of` puts the base feature in the paste's
+  place in the component's list, `is_read` and `KINDS` follow, `component_history` takes the
+  loss and the refusals; `open_base_blob` stays as it is.
+  What it would give: of the 350 components with solids that hold a PasteBodies it is the only
+  reason in 52, and 49 of those hold only pastes and base features, so 3 gain a history. With
+  the refusals of the features behind the paste that it lifts, 121 components of 13 files have
+  no reason left: 108 are the same 18 components in six files of one design (PrintNC V4), and
+  75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
+  230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
+  (not looked at). The 121 are an upper bound: the self-check has not run on them.
+- **Not implemented, proposed: an OffsetFaces is SolidCraft's `offset_face`** (FORMAT.md
+  "OffsetFaces"): `faces` a point inside each picked face as it was before, `distance` the
+  parameter with its sign (both count along the outward normal), `component`, under the
+  feature's name. The thread's size already writes this feature. Headless trials on own
+  solids gave the hand-calculated volumes: a plane in and out, beside a slanted wall, with
+  an edge's fillet beside it (the radius stays) and picked with it (the radius grows), several
+  faces in one feature, a bore and an outer cylinder. SolidCraft refuses a face moved in by the
+  body's thickness or a boss's whole height (a rebuild error, so the exact solids).
+  - A face is found as a profile's face is (`kept_face`): the copy kept alone in the `.smb`
+    under exactly the recipe's tags. With n selections of one feature naming the same tags,
+    n copies are needed, and all are taken. A plane's point is `inside_face`'s, a cylinder's is
+    found as for a thread.
+  - Refused, the component its exact solids: `offset-faces` with `record not read`, `face not
+    read`, `face not stored`, `no copy of the face alone`, `several copies of the face`
+    (another number than selections) and `face neither plane nor cylinder` (cones, spheres,
+    tori: few proved; splines: none). A distance of zero is written: it moves nothing.
+  - A tangent neighbour that is not picked is no reason to refuse: what was found of fillets
+    agrees in both. Every other difference is the self-check's to find.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record, `kept_face` gives all copies and a cylinder's point
+    (shared with `thread_face`), `Feature::Offset` takes several faces.
+  - What it would give: OffsetFaces is the only reason in 29 components of 20 files (97 files
+    have it among a component's reasons, one file unanswered). The rule reads 27 of them; one of
+    these (`Housing` of `Completed Filter Design.f3d`) has a stored solid that cannot be carried
+    over, so **26 components of 19 files at most** gain a checked history. Eight of the 26 are the
+    part `Stepper_Shelf` in eight versions of one design and two one bearing in two files:
+    18 different parts by name. Not read: `Nozzle (1)` of the same filter design (a spline) and
+    `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 965. These are upper bounds:
+    SolidCraft has built none of them.
+- **Not implemented, proposed: a Split is SolidCraft's `split`** (FORMAT.md "Split"), for one
+  body, one plane or one planar face as the tool, and one new piece: `body` the body's name,
+  `body_names` one name for the body of the record the Split made, `plane` `{"type": "custom",
+  "plane": {origin, x_dir, y_dir}}` **with the normal turned round**, as SolidCraft leaves the name
+  on the side the normal points to and Fusion the record on the other: x_dir = v, y_dir = u of the
+  frame; for a face the plane of its kept copy against its outward normal. So the body split
+  keeps its name, the new one is found by its record, and a Split of either half finds its body.
+  Headless trials on own boxes (0.62.0) gave the sides, names and volumes as said here;
+  `keep_name_at` (a point in one piece) sets the name too, but needs a point.
+  - Both programs make every lump a body of its own. Which lump has which record is not known,
+    so a Split with several new records is refused; when SolidCraft makes more pieces than
+    were named, the self-check finds the body count different.
+  - Refused, the component its exact solids: `split` with `record not read`, `several bodies`,
+    `several pieces`, `no piece`, `several tools`, `tool is a sketch curve`, `tool is a body`,
+    `plane not read`, `face not planar`, `face not stored`. SolidCraft has fields for more: a
+    sketch's `line` or `curves` with `extend`, a face with its surface extended. They wait until
+    the sides are proved. **A solid body as the tool has no equivalent**: refused by SolidCraft
+    ("is not a surface body").
+  - The 20 Splits with the sides the other way round cannot be told beforehand. They give no
+    wrong model: both solids are there, only the names are exchanged, and a later feature that
+    takes the wrong half fails the self-check.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record and gives the made record its name (as for a base
+    feature's bodies), a new `Feature::Split` is written as `Step::Split` of `inventor-core`'s `document.rs`
+    writes it; `combine-body` and `move-body` accept a body a Split made.
+  - What it would give: Split is the only reason in 28 components of 8 files. **At most 22 of them
+    in 6 files** are covered, 20 by a plane and 2 by a face: 17 of `2602e-worlds-robot.f3z` (5
+    parts by name, cut to several lengths), the 1x1 angle in aluminium and in steel of the VEX
+    library, `ER-TFT020-2` of hackxpansion's `Main.f3z` and `Wheel` in two versions of one
+    assembly: about 9 different parts. All are a base feature cut once, so what is gained is an
+    imported solid with a Split, no sketched history. Not covered: `Main body` (2, two
+    faces), three `Motor Mount` of `Halo Assembly.f3z` (a body), `endstop` of `uniDelta.f3z`
+    (three new pieces). Another 170 components have Split beside other reasons. Upper bounds:
+    SolidCraft has built none of them.
+- **Not implemented, proposed: a DeleteFace is SolidCraft's `delete_face`** (FORMAT.md
+  "DeleteFace"), which closes the gap by extending the neighbours too, but **not every gap
+  Fusion closes**: `{"type": "delete_face", "faces": [a point on each picked face], "component"}`
+  under the feature's name, with no `heal` (`false` leaves an open surface body). What it cannot
+  close it refuses with an error, never with another solid; the self-check decides the rest.
+  - The points come from the faces' copies in the `.smb`, found as for OffsetFaces. **A point
+    beside the face takes the nearest face without an error**, so it must lie on the face;
+    cones, tori and splines need a rule for one that `inside_face` and `thread_face` do not have.
+  - What SolidCraft (0.62.0) closes: on own solids with hand-calculated volumes holes, pockets,
+    bosses, steps, rounds and chamfers picked whole. Refused: faces whose neighbours are not planar
+    ("healing this selection requires planar neighbours"), one wall of a pocket, a counterbore's
+    step. `grow` (the command's default) takes a blind hole's floor with its wall.
+  - Refused by name, the component its exact solids: `delete-face` with `record not read`,
+    `several bodies`, `makes bodies`, `no holder`, `face not read`, `no copy of the face alone`,
+    `several copies of the face`, `face without a point`.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record, `kept_face` gives every copy, a new
+    `Feature::DeleteFace` with its writer, and a `Step` for it in `inventor-core`'s `document.rs`.
+  - What it would give: DeleteFace is the only reason in 25 components of 18 files, 18 different
+    parts by name; every face of all 25 has its copy. **All start from an imported solid**; 8
+    hold another modelling feature, 2 a sketch. Tried in SolidCraft on the base bodies before
+    the change (the 25, each distinct body once):
+    - **3 give exactly the stored solid** (volume and faces): `Pen Tip Add Features.f3d` (4
+      tori), the cover of `DIY_Electronics_Cabinet_v68.f3d`, `DM542T Driver` of
+      `MPX_Electronics_Cabinet_v29.f3d` (60 faces). All are the import with DeleteFaces only.
+    - 3 build, but other features around them were not built and nothing was compared:
+      `Case_Undermount_Gripper` (`CENTERSTAGE_Off_Season_Fusion360.f3z`) and
+      `Steering_HexAdapterFrontWheel` (`Full Kit Rev2 Assembly.f3z`), the two with a sketch, and
+      `coax_mini_support_plate` (`DECODE_Differential_Turret_Fusion360.f3z`).
+    - 9 are refused by SolidCraft: `Z 1204 Ballscrew` in six PrintNC V4 files (a cone beside a
+      cylinder), `BF15`, `150W Power Supply Clip`, `right_hood_support_arm`. 3 more are refused on the base body, where an
+      extrude in front of them was left out: `left_hood_support_arm`, `spool_top_mount_plate`, `other_side`.
+    - 7 not told: the three `BF12` and the two of `TechCNC_AP4060_25052026.f3d` (solids with
+      open edges), `Claw_D` (SolidCraft reads its base body as not closed), `M5 Heat Set` (a
+      face not matched).
+    - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
+      DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
   chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
   feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
@@ -650,7 +773,10 @@ component stays its solids):
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
-  history yet; the check decides each one as for every history.
+  history yet; the check decides each one as for every history. Proposed, not built: where
+  the sketch's frame differs from its placement (FORMAT.md "A sketch whose frame is not its
+  placement"), the history is built with the placement and, when that fails the check or
+  the extrude's direction is the frame's normal, with the frame.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the

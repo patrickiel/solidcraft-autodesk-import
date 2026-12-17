@@ -910,16 +910,12 @@ extrudes, fillets and chamfers).
 - **A sketch on a work plane**: the sketch feature's plane selection `5A1BF548` has a state
   object `6CCF41D5` that names the work plane (and the frame leads to it, "Sketches").
   The placement matrix of such a sketch gives the stored solid in `PCB Mockup` (above:
-  one plane, one sketch on it, 6 features). **Open: two that do not.** `rods` of
-  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336 with an
-  `AlongDistance` of 22 mm, sketch feature 364, extrude 796 of −176 mm; the same design
-  in three more archives): the placement has the origin (87.5, 15.38, 4.88) mm, x =
-  −Z, y = +Y, and two circles at (5.24, 15.38) and (−15.00, 15.38); the stored rods
-  have their axes at y = 15.38, z = −5.24 and z = 15.00, which is the placement with
-  the origin (87.5, 0, 0): the matrix is off by (0, 15.38, 4.88) in the plane, volume
-  and area agree. And `led cover` of `946b88961450785ccaed/7.f3d` (4 features, one
-  sketch on its work plane), which differs in volume too; not looked into. What tells
-  the three apart is not found; the importer builds them and the check refuses the two.
+  one plane, one sketch on it, 6 features). Two did not with it: `rods` of
+  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336, sketch feature 364,
+  extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
+  `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
+  ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
+  cover` is not built with it yet.
 
 #### Base features
 
@@ -1762,9 +1758,20 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     (5.12, 5.595, −4.24), and the 16 f64 it carries are the frame's) and the stored solid
     (about x 51.2, y 55.95 mm) agree with the points only through the frame. `LampCap`
     there is the same case. The placement of such a sketch names two joints `549FBB80`,
-    so it may be the frame moved by the component's position; how many sketches differ
-    so, and whether `F47A46FB` is the frame to take always, is not counted (a first count
-    over sketch objects failed on finding each sketch's feature). `1.000 Standoff (8-32,
+    and may be the frame moved by the component's position. The frame object has no matrix
+    when it is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Counted over the
+    files under 120 MB: 924 of 9223 sketches differ, in 121 files. Built by hand with the
+    frame, two components have the stored box and centre, where the placement misses them:
+    `rods` of `single puller  with rubber band (v4).f3z` (placement origin (87.5, 15.38,
+    4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
+    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **The frame is not the one to
+    take always**: `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (sketch 50019, z 3
+    and 26 mm) equals its stored solid with the placement. What tells them apart is open.
+    Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
+    `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
+    along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
+    (direction −Y, both normals Z), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
+    of `Roof+Mounted+Solar+Panel+Array+IND.f3d`. `1.000 Standoff (8-32,
     Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
     in the body count (5 and 4 stored, 1 built) while the solids a later join took in
@@ -2042,29 +2049,29 @@ same tags, no other) are the picked face, each time it was kept. Evidence:
   final body and kept in the `.smb`. The `.smbh` body alone is not enough.
 - `python3 -I tools/fusion_history.py FILE --faces` lists it for every extrude.
 
-**Counts**, over 2382 designs (members of `.f3z` counted), a row for each use of an
-extrude, by what the tags find in the `.smb` (counted with a reader that did not find the
-surface of some faces: "surface not found"):
+**Counts**, over 2412 design files (members of `.f3z` counted), a row for each use of an
+extrude, by what the tags find in the `.smb` (a surface is found for every face):
 
 | | to | from | second side to | profile |
 |---|---|---|---|---|
-| one plane, parallel to the sketch | 685 | 490 | 19 | 827 |
-| one plane, not parallel | 48 | 24 | | 205 |
-| several planes | 8 | 13 | | |
-| a cone or cylinder | 65 | few | | few |
-| a sphere, torus, spline | about 12 | few | | few |
-| surface not found (with or without a plane beside it) | 220 | 119 | | 688 |
-| no face with the tags stored | 227 | 104 | | 623 |
-| recipe of another layout | 98 | 23 | | 848 |
-| a vertex's recipe | 42 | | | |
-| a selection of class `5A1BF548` (not read) | 118 | 71 | | 535 |
-| a selection of a body `9716F783` | 9 | | | |
-| no body record | 19 | | | |
+| one plane, parallel to the sketch | 1119 | 669 | 27 | 2083 |
+| one plane, not parallel | 121 | 46 | 2 | 717 |
+| several planes | 24 | 15 | | 98 |
+| a cone or cylinder | 71 | 1 | 4 | |
+| a sphere, torus, spline | 40 | 10 | 4 | |
+| surfaces of several kinds | 6 | | | |
+| no face with the tags stored | 35 | 44 | | 17 |
+| not looked for, a blob over 25 MB | 3 | | | 309 |
+| a vertex's recipe | 48 | 3 | | 3 |
+| an edge's recipe | 1 | | | 1 |
+| a selection of class `5A1BF548` (not read) | 118 | 71 | 5 | 541 |
+| a selection of a body `9716F783` | 336 | | 51 | 12556 |
+| no body record | 30 | | 1 | 64 |
 
 **Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
 number does not say; the tags do, and where they find faces in several surfaces nothing
 decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
-after a recipe's name; why 227 picked faces are in no blob (the face may be a
+after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
 
@@ -2514,6 +2521,60 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   the stale copy always equals the new component's body; which features of the old
   component changed a body before it left.
 
+#### PasteBodies
+
+A feature `BA3059E4` (class version 1; named `CopyPasteBodies` 482, `CutPasteBodies` 198,
+`Körper kopieren/einfügen` 50, `Körper ausschneiden/einfügen` 1) puts bodies of the design
+into a component, as copies or taken out of where they were: 731 in 115 designs, every one in
+the feature list. Samples: the smallest cut `BooleanIntersectDouble.f3d` of
+`AutodeskAILab__Fusion360GalleryDataset/tools/testdata/common`, object 733; the smallest copy
+design 98 of `out/fusion-extracted/9edd175c9209f8c6817a`, object 426.
+
+- **The record** (731 of 731 read so), after the header: an empty name; a flag byte (1: u32 0
+  follows); **a list (u32 n, references) of holders `2CA5A1CD`**, one for each body taken; **one
+  reference to the base feature `D7015B81` that the paste makes**; 8 zero bytes; u32 k and k
+  pairs of u32 (not read; k = n 276 and k = 0 198 in stream version 8, k = 0 nearly always
+  before); a list of references to RemoveBody `4A782808` (a cut: one for each body; a copy:
+  none); zeros, or a list of references to ReparentDecal `221EA5C3`, or entries of a joint or an
+  occurrence (not read); an s16 GUID (zeros in a copy); `00 00 00`; u32 2n and references to
+  the holders and their selections; `ff ff ff ff`; the name and the common end of a feature,
+  the last reference being the item list of **the component pasted into**. No matrix.
+  Bodies in a paste: one 656, two to eight 67, more 8 (up to 1480 and 1527).
+- **The source**: a holder has one selection `9716F783`, of one body record `D26351F0` of the
+  same design (4099 of 4124 holders; none 23, two 2, all in cuts). No paste names another
+  design. The body is of another component in 3598, of the component itself in 501 (copies
+  only); made by a base feature 3555, an extrude 262, a circular pattern 138, others 144. The
+  record of a cut body says it is gone (pair `01 01`, 413 of 415); its RemoveBody stands in the
+  component the body leaves (415 of 415) and not in the feature list.
+- **The pasted body is a base feature's body.** The base feature is of the component pasted
+  into, is not in the feature list and is the next entry of the timeline behind the paste (731
+  of 731). It holds an own body, a timeline body and a body record for each body pasted (725;
+  three pastes of two bodies in `PrintNC_Logo.f3d`, object 11292 the first, hold three own
+  bodies and two records; the pastes of 70, 1480 and 1527 bodies hold 70, 395 and 644 own
+  bodies and 52, 227 and 356 records). The own bodies are all in the component's `.smb` ("Base features"
+  says which record). The body record's maker is this base feature, so a later Move, Combine or
+  pattern names a body of a feature the feature list does not have.
+- **The own body is the solid exactly as pasted; the timeline's body is as later features left
+  it.** Measured on the pastes of one body (faces, edges and vertices by number, the places
+  of all vertices, the planes, cones, spheres and tori):
+  - no later feature names the pasted body: own and timeline body the same, in place, 54 of
+    54 read. A later feature does: the same 48, moved 399, changed 126.
+  - no later feature names the source: the own body has the source's stored shape in 278 of
+    278 read (212 in the same place, 66 moved: all 66 between two components). A later feature
+    does: 59 of 347 differ. So neither the source's blob nor the `.smbh` gives the pasted
+    solid, the `.smb` does.
+- **Where it stands**: in the coordinates of the component pasted into, as its timeline body
+  does (the 54). Inferred: the 66 moved ones differ from their source by the two components'
+  placements when pasted; the motion was not compared with the occurrences' matrices.
+- Samples: stream version 3 design 28 of `out/fusion-extracted/641992bb91ff0366c027`, object
+  222; version 8 design 5 of `335772af2ca7f4a37da4`, 928; four bodies copied
+  design 3 of `968bf7af111cbf3b6328`, 7193; five cut `DIY_Electronics_Cabinet_v68.f3d`, 144316;
+  with ReparentDecal design 11 of `b1f4d467219eea4c29d4`, 296959; with a joint's entries design
+  13 of `edf9aa4b088a5212c9fc`, 2016; a paste and a Move of it `PrintNC V4 Metalcutter
+  V4.0.39-B1.f3d`, 4282310 and 4282348.
+- Open: the u32 pairs; the entries of a joint or an occurrence; the 23 holders without a body
+  record (the base feature still holds bodies); the six pastes whose numbers differ.
+
 #### Move
 
 A feature `64E40C8E` (class version 0 in every design; named `Move`, `Verschieben` in 42)
@@ -2596,6 +2657,172 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   have to come from the placements); the selections of other classes; a copy; whether an
   unlisted Move beside listed features moves a body of its component ("Features the
   feature list leaves out").
+
+#### OffsetFaces
+
+A feature `D087EFE5` (class version 0; named `OffsetFaces`, `Flächen versetzen` in 152,
+`CarasDesfase` in 3) moves picked faces along their normals: 1198 in 222 designs (stream
+versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeline only.
+
+- **The record**, all 1198 read so to the end: the header; `00 00` (656) or `00 01` and a
+  u32 0; a reference to its **distance, a parameter item `D91D429C`**; u32 1; a reference to
+  its **holder `2CA5A1CD`**; an s16 GUID (zeros in 1156); `00 00 00`; a u32 count and the
+  references to its parts (exactly the holder, its selections and the item); a u32 (not
+  understood); the name and the common end of a feature, whose last reference is the item
+  list. No option stands in it: nothing for tangent faces, nothing for a kind of offset.
+- **The holder names the faces**: `00 00`, a u32 count and the references to selections
+  `5662F619` (class version 2 in 980 features, 3 in 174, 1 in 44), one for each face: one in
+  908, two in 106, four in 78, up to 310. A selection holds a recipe `7ACC2A03`
+  `bounded_face_recipe_data`, a copy `C46D3EEB` and the body record `D26351F0`; the recipe's
+  first entry is the tags of the picked face ("The face a selection names"), the others its
+  surroundings. 3023 selections: 2 without a recipe; 1811 on a body an extrude made, 710 a
+  base feature, 327 a Split.
+- **The distance**: the item's role is `distance`, its value in cm like every length (unit mm
+  in 1152, in in 46); negative in 671, positive in 524, zero in 3 (`PrintNC-V3.0.f3d`, 2040883).
+- **Positive is along the face's outward normal** (material is added), negative inwards: a
+  bore with a positive distance gets smaller. Proved by geometry: the `.smb` keeps the picked
+  face as a body of that one face under the tags of the recipe, as it was before; the
+  `.smbh` holds the moved face under the same tags, often with ids appended. In 2134 of
+  3023 selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm).
+  The only two that lie apart by the opposite were moved twice (next but one point). Mostly
+  planes and cylinders, also 17 cones, 10 tori and 5 spheres; the cylinder's radius changes by
+  the distance, its axis stays.
+- **What the neighbours do**: they stay in their own surfaces and are extended or trimmed. A
+  cylinder tangent to the moved plane that was not picked (a fillet) stays tangent and keeps
+  its radius (97 pairs of 12 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
+  1216), so it moves along (another radius only in 9 pairs of one design, `vz200.f3d`, 86637);
+  one that was picked too changes its radius (331 pairs of 17 designs, `bike mount v4.f3d`, 5705).
+  Faces that vanish or that the move makes: not looked at.
+- **A later OffsetFaces can pick the moved face under its longer tags**; then the distances
+  add up: design 155 of `fc149a5a7d76ad524c1d`, 48698 moves a face by 0.1 (the `.smb` keeps it
+  there under the tags with an id appended), 56539 picks that one, -0.2, and the final face lies at
+  -0.1. Such sums give the final place in 52 of the 181 measured selections that do not lie at
+  their own distance.
+- **Not proved**: in 365 selections no face of the final solid has the tags (later features took
+  or renamed it), 288 are of surfaces not measured, 49 have no copy to compare, and 129 lie
+  elsewhere without an explanation: 36 in `vz200.f3d` (79264), 18 in design 2 of `42336f7c5741ecc1cb26`
+  (21447), 16 in `PrintNC-V3.0.f3d` (11115), 10 in design 4 of `3ea40d57a417437a7a7d`
+  (6 more, whose copy is a larger body, were not looked at); also design 73 of
+  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved) and `Orbiter Toolhead Sensor Mount v3.f3d`,
+  10418 (a sphere).
+- **Picked faces** with one surface found: plane 1512, cylinder 1144, spline 197, cone 24,
+  torus 10, sphere 6; none or several in 130.
+- **Two faces can have the same tags** (one face cut in two): then the feature has two
+  selections with equal recipes and the `.smb` two copies, at different places
+  (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
+  as both move.
+- Samples: a plane, stream version 5 design 12 of `a1509ac8f21d558b353d`, 331 (-0.28 mm);
+  version 8 design 96 of `4493bbb4944cdf004a2a`, 374 (+0.1 mm); version 3 design 51 of
+  `a26a26d5165a618d0db8`, 548; an outer cylinder, design 4 of `09a07846423dc09621de`, 242
+  (-1 mm, radius 10 to 9 mm).
+- Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
+  bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
+
+#### Split
+
+A feature `65CA3206` (class version 0; named `Split` in 462, `Teilen` 34, `Dividir` 2) cuts
+bodies in pieces: 498 in 113 files, 485 in a feature list, 13 in a timeline only.
+**Splitting faces is another class**, `7C5886AE` SplitFace (version 1, 37 features, not
+decoded).
+
+- **The record**, all 498 read by one layout: the header; a u8 0; a u8, 1 with a u32 0 behind
+  it (471) or 0 (27); **a u8, 1 in 457 and 0 in 41**; a u32 1 and a reference to a `2E3AC990`
+  (391) or null (107), with a u64; then lists (u32 count, references) up to the s16 GUID: the
+  **tool's holder `2CA5A1CD`**; an empty list in 292 (stream versions 5, 8), not in 206 (3, 4,
+  5); the **body records `D26351F0` it made**; an empty list; the **holder of the body
+  split** (none in 7). Then the GUID (zeros in 479), `00 00 00`, a u32 count and the parts
+  (exactly the holders and their selections, 498 of 498), a u32 (not understood), the name, a
+  u64, the user's name and the common end, whose last reference is the item list.
+- **The body split** keeps its record and its maker; **only the other pieces get new
+  records**. The list of made records equals the records whose maker is the Split in 498 of
+  498: one in 408, two in 63, three or more in 20, none in 7. One body is split in 479, two to
+  six in 11. It was made by an extrude in 185, a base feature 130, **an earlier Split 109**, a
+  Mirror 12, a Revolve 11, a Combine 9, others 42.
+- **The tool** is what the first holder selects, told apart by the classes behind the selection:
+
+  | Tool | Splits |
+  |---|---|
+  | a plane: `90055C05`, a u64 at byte 21 with the id of the work or origin plane, whose frame `CC54ECAD` has point, u and v (nine f64 from byte 22, cm) | 198 (5 without a frame, `Halo Assembly.f3z`, 43983); two planes 4 |
+  | a face `5662F619` with its recipe | 155; two faces 5 |
+  | a body `9716F783` | 38; two bodies 3 |
+  | one sketch curve `E2CEFD18`: circle 38, line 17, spline 4, `98E8921B` 1 (perhaps an ellipse), no copy 1 | 61 |
+  | several sketch curves | 34 |
+
+- **The byte that is 0 in 41 is probably "extend the tool"**: 26 of the 41 Splits by bodies
+  have 0, where nothing is to be extended, 4 of 198 by one plane, 1 of 155 by one face, 9 of the
+  72 by one or two curves. Inferred; no design shows the two values on the same tool.
+- **Plane: the body split keeps the side against u × v, the new pieces are on the side of
+  u × v.** Vertices of both bodies in the `.smbh`, one plane, one body, one new piece:
+  about 124 of the Splits with a verdict agree, 78 with both bodies strictly on their sides.
+  20 disagree, all in three designs: `Case_Revision 1 v14` to `v52.f3d` with
+  `SmartBike2k Assembly v5.f3z`, 32432 (the next Split, 32775, agrees), one part of
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, 15275, and `DECODE_Differential_Turret_Fusion360.f3z`,
+  122671. Nothing found in the record or the frame tells them apart: **cause open**. The rest
+  gives no verdict (bodies gone, joined or moved later, blobs over 12 MB not read).
+  In `2602e-worlds-robot.f3z` the base bodies of 16 components give the proof from before the
+  split: their vertices read beyond the plane are found in the new piece (all but one or two
+  each), those before it in the body split (8; in the other 8 it was moved afterwards).
+- **Planar face: the body split keeps the side against the face's outward normal**: 62 agree,
+  one disagrees (`oat_guide_scope.f3z`, 7099), 4 have both bodies on one side (changed later).
+- **Each lump is a body of its own**: one plane makes two or three new bodies of one body in 8
+  Splits (`macro keyboard v2.f3z`, 649: one piece below, two above). Which lump gets which
+  record is not known; the body split can itself be cut into lumps on its own side
+  (`EnderWire-Open-Initial.f3z`, 717: two of three new bodies on the negative side).
+- Not looked at: which piece keeps the record for curves, bodies and curved faces (cone 16,
+  spline 3 of the faces whose copy was found; 23 have no copy in a blob).
+- Samples: plane `round_hydrogel_mould_smaller v5.f3d`, 2029 (stream version 5), `7.000 HS
+  Shaft.f3d`, 356 (8), `3777 TT Motor.f3d`, 1612 (3), `Voron_Design_Cube_v7.f3d`, 1889 to 2211
+  (4; eight in a chain); face `4-4 Sample File.f3d`, 2006; body `HapCompass.f3z`, 23719; circle
+  `Motorcycle Suspension Linkage.f3d`, 14377; lines `Micro Class Drone.f3d`, 74057 and 64970;
+  spline `Annelise.f3z`, 109437; the first byte 0 `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
+  v5.f3d`, 2689; no body holder `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574.
+
+#### DeleteFace
+
+A feature `29EF07D3` (class version 0; named `DeleteFace` in 2181, `Fläche löschen` 45,
+`SuprimirCaras` 10) removes picked faces and closes the gap: 2236 in 160 designs (stream
+versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a timeline only.
+
+- **The record**, all 2236 read so to the end: the header; a u8 0; a u8, 1 with a u32 0 behind
+  it (459) or 0; then lists (u32 count, references): an empty one, the **body records
+  `D26351F0` it made** (empty in all but about 7, e.g. `Monitor_5-Zoll.f3d`, 66320), one more
+  empty one in stream versions 5 (most), 7 and 8, and its **holder `2CA5A1CD`** (none in 2,
+  `Cable_Chains_24mm_holes.f3d`, 16234). Then an s16 GUID (zeros in 2187), `00 00 00`, a u32 count and
+  the parts (exactly the holder and its selections), a u32 (not understood), the name and the
+  common end, whose last reference is the item list. Two records have the made body in the
+  third list (`f9e90b35b108808f65c9`, design 1, 65840).
+- **No option stands in it**: nothing about healing, nothing about tangent faces. A second
+  class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
+  one that leaves the gap open (inferred from its name; not looked at).
+- **The holder names the faces** as for OffsetFaces: selections `5662F619` (class version 2 in
+  4437, 3 in 1278), one for each face: one in 1722 features, two in 200, three in 81, four in 66,
+  more in the rest. Two selections have no recipe (`Z_Axis_Stepper_Mounts.f3d`, 17685), two an
+  `edge_recipe_data` (`4c2028a7ea375de7ae2f`, design 2, 514538). The first entry of the recipe is
+  the picked face's tags, the others are its neighbours' (mostly exactly, else some of them).
+  The bodies: one in 2218, two in 14, three in 2; made by a base feature in about 1360, an
+  extrude 544, a Mirror 132, a Split 132.
+- **The picked faces are kept as they were before**, each as a body of one face in the `.smb`: of
+  5517 selections 5459 have copies with exactly the tags and one surface, 18 with several
+  surfaces, 38 no copy. 2078 of 2099 features have all. Surfaces: plane 1906, cylinder 1676,
+  spline 991, cone 582, torus 274, sphere 30. In the final bodies (`.smbh`) the tags are gone
+  for 5165 and still there for 350 (not looked at one by one).
+- **The gap is closed by the neighbours in their own surfaces.** Proof: where a component holds
+  a base feature and DeleteFaces only, the base feature's own body is the solid before and the
+  `.smbh` body the one after. In all 26 such bodies (25 components, few different parts) **no
+  new surface appears**, only extended and trimmed ones; a closed body stays closed, open
+  edges of a body that had them before do not grow. 1 to 60 picks in one feature,
+  planes, cylinders, cones and splines.
+- **More faces can go than were picked**: in 20 of the 26 exactly the picked surfaces are gone,
+  in 4 further ones went with them, the rest of a hole or boss that lost its place
+  (`DIY_Electronics_Cabinet_v68.f3d`, 181959: 16 cylinders picked, 24 surfaces gone;
+  design 24 of `a26a26d5165a618d0db8`, 226: 1 picked, 4 gone). In 2 the picks of a second feature are
+  not found in the base body (`MPX_Electronics_Cabinet_v29.f3d`, 136563).
+- Samples: a cone, `PrintNC V4 Metalcutter V4.0.38.f3d`, 619456; tori, `Pen Tip Add
+  Features.f3d`, 475 to 514 (four features); 30 planes and 30 cylinders,
+  `MPX_Electronics_Cabinet_v29.f3d`, 155756; planes, then cones, `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`,
+  36329 and 36367; splines, `xy_joints.f3d`, 90046.
+- Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
+  behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
 
 #### Mirror
 

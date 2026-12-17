@@ -186,7 +186,7 @@
     {
       "title": "Fusion designs: more history",
       "short": "Fusion: more history",
-      "goal": "Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.",
+      "goal": "Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.",
       "note": null,
       "steps": [
         {
@@ -206,16 +206,48 @@
           "state": "done"
         },
         {
-          "text": "Split, offset faces, delete face, shell",
-          "state": "not started"
-        },
-        {
           "text": "Bodies a join used up: named in the report, left out where that is safe",
           "state": "done"
         },
         {
-          "text": "Pasted bodies",
+          "text": "What unlocks the most files: every obstacle of each component, ranked",
+          "state": "done"
+        },
+        {
+          "text": "Sketches placed by their own frame where the placement gives another solid",
           "state": "in progress"
+        },
+        {
+          "text": "Bodies moved or pasted from another component",
+          "state": "not started"
+        },
+        {
+          "text": "Sketch regions as profiles, extrudes to two sides, taper",
+          "state": "not started"
+        },
+        {
+          "text": "The remaining fillet and chamfer forms",
+          "state": "not started"
+        },
+        {
+          "text": "Profiles of faces, sketches of another component, extrudes in other directions",
+          "state": "not started"
+        },
+        {
+          "text": "Patterns and mirrors, extrudes to an object, remaining sketch lines and text",
+          "state": "not started"
+        },
+        {
+          "text": "Box, cylinder and circuit board bodies; offset faces",
+          "state": "not started"
+        },
+        {
+          "text": "Tapped holes and threads, shell",
+          "state": "not started"
+        },
+        {
+          "text": "Few files each: split by a plane, delete face",
+          "state": "not started"
         }
       ]
     },

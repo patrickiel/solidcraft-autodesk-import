@@ -374,7 +374,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `solid.split_body {body, plane: {origin, normal} | "XY" | work plane name, name,
     body_name?}`: `body` is required. The piece on the side the normal points to keeps the
     name; the other is `body_name`, by default `NAME (1)` (a second split: `NAME (1)'`). Each
-    side is one body, also in several lumps. The answer has `created_bodies`, `changed_bodies`,
+    lump is a body of its own (0.62.0: the U of a box cut across both legs gives three), named by
+    `body_names`; when the side that keeps the name has two lumps, one keeps it. `keep_name_at` (a point in one
+    piece) chooses the piece that keeps the name. The answer has `created_bodies`, `changed_bodies`,
     `removed_bodies`. A plane that misses or only touches: "the tool does not split the body". A
     body SolidCraft's own check fails cannot be split.
   - `solid.remove {bodies: [names], name}` takes bodies out from there on. No command trims: a
