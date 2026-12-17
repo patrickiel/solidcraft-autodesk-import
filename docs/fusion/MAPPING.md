@@ -993,7 +993,10 @@ in 76 files) is told, or proved surplus:
   not hold it as a solid, so there it is not named.
 
 The check counts both apart ("Bodies a join took in" in `check-fusion.md`), in no verdict: the
-command line's design holds the named bodies too. Rule 2 concerns 5 components whose history is
+command line's design holds the named bodies too. Each route decides a history alone, so one
+may prove a body surplus that the other keeps and names (`EnderWire-Open-Initial.f3z`,
+`Test Plate`): no difference between them, counted in `bodies.joined_one_route`
+(`plugin_judged`; told by name and component, not measured against each other). Rule 2 concerns 5 components whose history is
 read and refused by the check.
 
 Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), the component
