@@ -97,7 +97,8 @@ SolidCraft opens the design.
   found and stays.
 - **A body a join took in whole is not in the design** when the body that took it in still
   holds it as it was ("Bodies of a join or cut", rule 1), counted the same way
-  (`body-used-up`); otherwise it stays, a solid beside the other.
+  (`body-used-up`); otherwise it stays, a solid beside the other, and the report names it
+  (`body-joined-kept`), or the history of its component proves it surplus and it goes out.
 - **A body moved into a new component is in that component only** (FORMAT.md
   "ComponentFromBodies"): a body that a ComponentFromBodies of the feature list names and
   whose body record says it is gone is left out of the component it was taken from,
@@ -149,6 +150,7 @@ incomplete, `info` and `degraded` do not):
 | `body-not-read`, `blob-unread`, `body-not-in-blob`, `blob-missing` | solid bodies the reader does not carry over (its reasons: the report's `totals.bodies_refused`), listed bodies a blob does not hold, a blob that is missing |
 | `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design") |
 | `body-not-confirmed` | SolidCraft does not read the body's STEP as written (`totals.bodies_not_confirmed`) |
+| `body-joined-kept` | degraded: a body in the design that the timeline joined into another one, each named with its component as SolidCraft names it (the report's `bodies_joined`): it may be surplus ("Bodies of a join or cut") |
 | `design-over-open-limit` | degraded: the design is written whole and is larger than SolidCraft opens by default (256 MiB, `design::OPEN_LIMIT_BYTES`); the item says where the user raises the limit. Named by the command line, which knows the size written |
 | the writer's | `occurrence-not-rigid` (a mirrored or scaled occurrence: SolidCraft refuses the transform), `occurrence-inside-itself`, `occurrence-over-placements`, `occurrence-no-component`, with the components and bodies only they place |
 
@@ -161,7 +163,7 @@ bodies the opened design shows; `Schematic practice v1.f3d`: a copper layer of 8
 for what the timeline removed, `bodies_refused` and
 `bodies_not_confirmed` by reason, `step_bytes`), `parts` (each body written: component,
 blob, key, record, feature, `step`, solids, faces, tolerance, `alone`: SolidCraft's measure
-of it alone), `bodies_left_out`, `instances` (each body placement as Inventor's report has
+of it alone, `joined`), `bodies_left_out`, `bodies_joined`, `instances` (each body placement as Inventor's report has
 it: the path of occurrence names, the body, rotation by rows and translation in mm composed
 down the tree), `loss`, `document` (file, bytes), `check`, `rebuild`.
 
@@ -1101,10 +1103,26 @@ Where every body of the component takes part nothing is written and nothing refu
 Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
 32 lies wholly in one remaining body of its component (measured in SolidCraft), and no
 component loses its last solid. Without its narrowing it would take 452 solids of 84 files
-and leave 11 components with none. What it keeps though it may be surplus: 420 solids, and
-with them the histories of `Design 1 v1.f3d`, `Rudder.f3d` and `Slider_bottom.f3d` (`body
-count`), which the rule without the narrowing gives. Open: to leave such a body out where the
-history is built and equals the other solids. Rule 2 concerns 5 components whose history is
+and leave 11 components with none.
+
+What rule 1 keeps though it may be surplus (`history::joined`, `Structure::joined`: 418 bodies
+in 76 files) is told, or proved surplus:
+
+- **The history proves it** (`selfcheck::decide`): when the built history does not equal all
+  stored solids of the component, it is compared with those without the bodies a join took in,
+  all of them at once. Equal in every measure, and at least one solid left: the component
+  holds its history, and these bodies are in no design written, counted as `body-used-up` and
+  in `history.used_up` (`import::settle`, the same for both routes). A component refused
+  later, in the whole design, keeps them.
+- **Otherwise it stays and is named** (`body-joined-kept`). The choice between history and
+  solids does not change by it. A history given only by the option `content` = `history` does
+  not hold it as a solid, so there it is not named.
+
+The check counts both apart ("Bodies a join took in" in `check-fusion.md`), in no verdict: the
+command line's design holds the named bodies too. Each route decides a history alone, so one
+may prove a body surplus that the other keeps and names (`EnderWire-Open-Initial.f3z`,
+`Test Plate`): no difference between them, counted in `bodies.joined_one_route`
+(`plugin_judged`; told by name and component, not measured against each other). Rule 2 concerns 5 components whose history is
 read and refused by the check.
 
 Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), the component

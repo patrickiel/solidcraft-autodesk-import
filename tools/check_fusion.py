@@ -295,8 +295,10 @@ def _open_design(row, path, folder, checker, clock):
         memo['part-' + hashlib.sha256(ca.read(os.path.join(folder, q['step']))).hexdigest()] = q.get('alone') or {'error': 'the importer gave no measure of the body alone'}
     placed, by_ids, parts, defs, known, no_ref, _ = ca.expect(rep, folder, doc, checker, clock, memo)
     # what the plugin's design is compared with (--plugin): each body with its component's id in the document
-    for e in known: e['component_id'] = rep['parts'][e['part']].get('component_id')
-    row['_known'] = known
+    for e in known:
+        q = rep['parts'][e['part']]
+        e.update(component_id=q.get('component_id'), joined=bool(q.get('joined')))
+    row['_known'], row['_proved'] = known, proved_surplus(rep.get('history'))
     diffs = []
     # placement only, for every placement: the document's transforms composed against the report
     for ins in rep['instances']:
@@ -423,6 +425,35 @@ def opened_summary(rows):
 REMOVED = ('occurrence-removed', 'component-removed', 'body-removed', 'occurrence-removed-with-component')
 
 
+# The bodies of the design that the timeline joined into another body, named by the importer
+# because each may be surplus (fusion_core::import, `JOINED`).
+JOINED = 'body-joined-kept'
+
+
+def joined_markdown(rows):
+    """The report's part on the bodies a join used up; empty when no file was opened."""
+    these = [r for r in rows if r.get('opened')]
+    if not these: return []
+    out = ['## Bodies a join took in', '',
+           'The timeline joined these bodies into another one and the file still stores them (docs/fusion/MAPPING.md "Bodies of a join or cut"). Named: each is in '
+           'the design and in the import report, and may be surplus, which no verdict says. Left out by the history: the history of the component gives every other '
+           'stored solid and not these. The used-up bodies the timeline alone proves are not counted here.', '',
+           '| Route | Named: files | Bodies | Left out by the history: files | Bodies |', '|---|---:|---:|---:|---:|']
+    line = [(r, (r['opened'].get('loss_codes') or {}).get(JOINED, 0), (r['opened'].get('history') or {}).get('used_up') or 0) for r in these]
+    through = [(r, p.get('joined') or 0, (p.get('history') or {}).get('used_up') or 0) for r in these for p in [r['opened'].get('plugin')] if p]
+    for route, of in (('Command line', line), ('Plugin', through)):
+        if of: out += ['| %s | %d | %d | %d | %d |' % (route, sum(1 for x in of if x[1]), sum(x[1] for x in of), sum(1 for x in of if x[2]), sum(x[2] for x in of))]
+    out += ['']
+    apart = [(r, r['opened']['plugin']['bodies']['joined_one_route']) for r in these if ((r['opened'].get('plugin') or {}).get('bodies') or {}).get('joined_one_route')]
+    if apart:
+        out += ['Placed bodies that one route\'s history leaves out and the other route keeps and names (no difference between them; told by name and component, not measured '
+                'against each other): ' + ', '.join('`%s` %d' % (r['file'], n) for r, n in apart), '']
+    for title, k in (('Files with named bodies', 1), ('Files with bodies left out by the history', 2)):
+        of = sorted((x for x in line if x[k]), key=lambda x: key(x[0]))
+        if of: out += ['### %s (%d)' % (title, len(of)), ''] + ['- `%s`: %d' % (x[0]['file'], x[k]) for x in of] + ['']
+    return out
+
+
 def opened_markdown(rows):
     """The report's part on the second stage; empty when no file was opened."""
     these = [r for r in rows if r.get('opened')]
@@ -526,12 +557,27 @@ def history_built(about):
     return {c['component'] for c in (about or {}).get('components') or [] if checked_history(c) and c.get('component') is not None}
 
 
-def plugin_judged(told, count, measured, expected, line_left_out=None):
+def proved_surplus(about):
+    """The ids of the components whose checked history left out bodies a join took in."""
+    return {c['component'] for c in (about or {}).get('components') or [] if checked_history(c) and c.get('used_up') and c.get('component') is not None}
+
+
+def named_joined(g, named):
+    """Whether the body `g` of a design (named \"NAME\" or \"NAME (its occurrences)\") is one the
+    importer names (`named`) as joined into another."""
+    name = str(g.get('name'))
+    return any(name == n or name.startswith(n + ' (') and not re.match(r' \(\d+\)( \(|$)', name[len(n):]) for n in named)
+
+
+def plugin_judged(told, count, measured, expected, line_left_out=None, line_proved=()):
     """The plugin's row of a file it imported: `told` its loss report, `count` the bodies of the
     design SolidCraft opened, `measured` those bodies where they stand, `expected` the bodies the
     command line places (None when it gave none to compare with), `line_left_out` what the
     command line left out by loss code. `less`: what the user gets less of than from the command
-    line (bodies, and the plugin's own reasons)."""
+    line (bodies, and the plugin's own reasons). `line_proved`: the components whose history
+    left out bodies a join took in on the command line (proved_surplus). Each route decides a
+    history alone (the plugin has less room), so such a body may be in one design, named, and
+    left out of the other as proved: no difference, counted in `bodies.joined_one_route`."""
     details = told.get('details') or {}
     totals = details.get('totals') or {}
     codes = [i.get('code') for i in told.get('items') or []]
@@ -542,6 +588,7 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     row = {'result': 'ERROR', 'differences': [], 'left_out': left_out, 'summary': told.get('summary') or '',
            'bodies': {'reported': shown, 'in_design': count}, 'check': details.get('check') or {}, 'memory_mib': details.get('memory_mib'), 'step_bytes': totals.get('step_bytes'),
            'unchecked': codes[:1] == [UNCHECKED]}
+    if (details.get('loss') or {}).get(JOINED): row['joined'] = details['loss'][JOINED]
     if details.get('history'): row['history'] = history_of(details['history'])
     built = history_built(details.get('history'))
     if UNCHECKED in codes and not row['unchecked']:
@@ -555,6 +602,12 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     # the bodies of a component that holds its checked history are built by it, not the stored solids themselves
     expected = [dict(e, by_history=True) if e.get('component_id') in built else e for e in expected]
     pairs, strange, blind, missing, within = matched(expected, measured)
+    named = [n for b in details.get('bodies_joined') or [] if b.get('component_id') in line_proved for n in str(b.get('name')).split(', ')]
+    proved = proved_surplus(details.get('history'))
+    kept = [g for g in strange if named_joined(g, named)]
+    gone = [e for e in missing if e.get('joined') and e.get('component_id') in proved]
+    strange, missing = [g for g in strange if not any(g is k for k in kept)], [e for e in missing if not any(e is k for k in gone)]
+    if kept or gone: row['bodies']['joined_one_route'] = len(kept) + len(gone)
     row['bodies'].update(expected=len(expected), equal=len(pairs), not_compared=len(blind))
     if built: row['bodies']['by_history'] = sum(1 for e, _ in pairs if e.get('by_history'))
     if within: row['bodies']['within_tolerance'] = within
@@ -577,7 +630,7 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     return row
 
 
-def plugin_judged_again(told, first, again, expected, line_left_out=None):
+def plugin_judged_again(told, first, again, expected, line_left_out=None, line_proved=()):
     """plugin_judged of a design measured twice: `first` its bodies in the process that imported
     it, `again` those of the same design saved and opened (None: not asked, or no answer).
     SolidCraft heals an imported solid beside what is asked next (docs/WORKING-NOTES.md
@@ -588,20 +641,20 @@ def plugin_judged_again(told, first, again, expected, line_left_out=None):
     line's are judged once more as the saved design holds them: the same comparison, on
     the state the command line measured. The second look counts only for a design with the
     same bodies by name, and is said in the row (`bodies.healed`: how many bodies it took)."""
-    row = plugin_judged(told, len(first), first, expected, line_left_out)
+    row = plugin_judged(told, len(first), first, expected, line_left_out, line_proved)
     strange = row['bodies'].get('strange')
     if not strange or again is None: return row
     names = lambda bodies: sorted(str(b.get('name')) for b in bodies)
     if names(first) != names(again):
         row['differences'].append('saved and opened, the design holds other bodies: %d, by name not those of the import' % len(again)); return row
-    second = plugin_judged(told, len(again), again, expected, line_left_out)
+    second = plugin_judged(told, len(again), again, expected, line_left_out, line_proved)
     if second['bodies'].get('strange'):
         row['differences'].append('saved and opened, %d of them still are none' % second['bodies']['strange']); return row
     second['bodies']['healed'] = strange
     return second
 
 
-def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left_out):
+def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left_out, line_proved=()):
     """What the installed plugin gives for the file `path` (the `plugin` of its row): the file
     is imported headless with the plugin (`file.import`), every body of the design SolidCraft
     then holds is measured where it stands, and compared with the bodies the command line
@@ -627,7 +680,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
             key = 'plugin-' + h.hexdigest()
             got = checker._get(key)
             # An answer kept without its saved design cannot be looked at again: import anew.
-            if got and 'error' not in got and 'again' not in got and plugin_judged_again(got['told'], got['bodies'], None, expected, line_left_out)['bodies'].get('strange'): got = None
+            if got and 'error' not in got and 'again' not in got and plugin_judged_again(got['told'], got['bodies'], None, expected, line_left_out, line_proved)['bodies'].get('strange'): got = None
             if got is None:
                 if checker._stuck(key): raise ca.OutOfTime('the plugin\'s import did not finish in an earlier run (not tried again)')
                 sfile, reply = os.path.join(folder, 's.json'), os.path.join(folder, 'o.json')
@@ -647,7 +700,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
             if 'error' in got:
                 row.update(result='REFUSED', differences=[got['error']])
             else:
-                row = plugin_judged_again(got['told'], got['bodies'], got.get('again'), expected, line_left_out)
+                row = plugin_judged_again(got['told'], got['bodies'], got.get('again'), expected, line_left_out, line_proved)
                 if row['bodies'].get('strange') and 'again' not in got and os.path.exists(saved):
                     sfile, reply = os.path.join(folder, 'a.json'), os.path.join(folder, 'a.out.json')
                     with open(sfile, 'w', encoding='utf-8') as f: json.dump(script[1:2], f)
@@ -657,7 +710,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
                     if isinstance(replies, list) and len(replies) == 1:
                         got.update(again=[ca.slim(b) for b in replies[0].get('bodies') or []], seconds=round(got.get('seconds', 0) + seconds, 1))
                         checker._put(key, got)
-                        row = plugin_judged_again(got['told'], got['bodies'], got['again'], expected, line_left_out)
+                        row = plugin_judged_again(got['told'], got['bodies'], got['again'], expected, line_left_out, line_proved)
                     else: row['differences'].append('the design saved was not opened and measured again')
             row['seconds'] = got.get('seconds')
         except ca.OutOfTime as e: row.update(result='TIMEOUT', differences=[ca.timed_out(checker.timeout, e)])
@@ -731,7 +784,7 @@ def plugin_markdown(rows):
 
 def history_of(about):
     """What a row keeps of the importer's `history` (fusion_core::selfcheck::history)."""
-    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'revolves', 'fillets', 'chamfers', 'holes', 'combines', 'params', 'stored', 'built')
+    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'revolves', 'fillets', 'chamfers', 'holes', 'combines', 'params', 'stored', 'built', 'used_up')
     out = {k: about[k] for k in keys if about.get(k) not in (None, '')}
     parts = [{k: c[k] for k in ('name',) + keys[:4] if c.get(k) not in (None, '')} for c in about.get('components') or []]
     if parts: out['components'] = parts
@@ -961,6 +1014,7 @@ def markdown(rows, nfiles, before, note):
             out += ['']
     out += opened_markdown(rows)
     out += plugin_markdown(rows)
+    out += joined_markdown(rows)
     out += history_markdown(rows)
     return '\n'.join(out)
 
@@ -1072,9 +1126,9 @@ def run_checks(argv, control):
             def two(item):
                 n, path = item
                 o = open_design(n, path, out, checker)
-                known = o.pop('_known', None)
+                known, proved = o.pop('_known', None), o.pop('_proved', ())
                 if plugin:
-                    p = o['plugin'] = plugin_design(n, path, out, checker, with_plugin, archive_hash, known, o.get('left_out'))
+                    p = o['plugin'] = plugin_design(n, path, out, checker, with_plugin, archive_hash, known, o.get('left_out'), proved)
                     say('plugin: %-17s %s%s' % (p['result'], label(path, tops), '  (%s)' % '; '.join(p['differences'][:3]) if p['differences'] else ''))
                 # no line of this stage starts with a verdict word: tools/progress.py counts those as designs of the first
                 say('opened: %-17s %s%s' % (o['result'], label(path, tops), '  (%s)' % '; '.join(o['differences'][:3]) if o['differences'] else ''))

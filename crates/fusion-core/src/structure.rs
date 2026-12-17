@@ -157,6 +157,10 @@ pub struct Structure {
     /// For each listed body, by the id of its body object, what its box object holds; none
     /// for a body whose box object is not found or not read.
     pub boxes: BTreeMap<u64, BodyBox>,
+    /// The listed bodies, by the id of their body object, that the timeline joined into
+    /// another body and that stay all the same: what came after the join may have changed
+    /// the body that holds them (docs/fusion/MAPPING.md "Bodies of a join or cut").
+    pub joined: BTreeSet<u64>,
     /// False when a blob object was not read: which bodies are the design's is then not known.
     pub blobs_read: bool,
     pub losses: Vec<Loss>,
@@ -661,6 +665,10 @@ fn left_by_timeline<'a>(
     Some(left)
 }
 
+/// The code of the bodies the timeline used up and the design leaves out, and what it says.
+pub(crate) const USED_UP: &str = "body-used-up";
+pub(crate) const USED_UP_MESSAGE: &str = "a body a Combine used up as a tool, or a join took in whole, is not in the design";
+
 impl Structure {
     /// The structure from the two streams of a design's segment folder.
     pub fn of(meta_stream: &[u8], bulk: &[u8]) -> Result<Structure, String> {
@@ -709,7 +717,7 @@ impl Structure {
                 bodies.retain(|(_, body)| {
                     let gone = used_up.contains(body);
                     if gone {
-                        lose(losses, "body-used-up", "a body a Combine used up as a tool, or a join took in whole, is not in the design");
+                        lose(losses, USED_UP, USED_UP_MESSAGE);
                     }
                     let moved = !gone && moved_out.contains(body);
                     if moved {
@@ -727,6 +735,9 @@ impl Structure {
                 });
             }
         }
+        let joined = crate::history::joined(&meta, bulk);
+        let listed = blobs.values().flatten().flat_map(|list| &list.bodies);
+        out.joined = listed.map(|b| b.1).filter(|body| joined.contains(body)).collect();
         // what each listed body keeps for its display: the one box object it refers to
         let box_ids: BTreeSet<u64> = of(BODY_BOX).into_iter().map(|(id, _)| id).collect();
         for &(_, body) in blobs.values().flatten().flat_map(|list| &list.bodies) {

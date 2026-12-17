@@ -450,8 +450,9 @@ pub fn import(data: Vec<u8>, name: &str, route: Route) -> Result<Given, Error> {
     if !progress(0.92, "Checking the history") {
         return Err(Error::Cancelled);
     }
-    let Historied { report: about, document } = history(histories, &json, host, keep_history);
+    let Historied { report: about, document, left_out } = history(histories, &json, host, keep_history);
     report["history"] = about;
+    import::settle(&mut report, &mut json, &left_out);
     if let Some(document) = document {
         json = document;
     }
@@ -486,6 +487,10 @@ pub struct Historied {
     pub report: Value,
     /// The design with the histories, when a component holds one.
     pub document: Option<Value>,
+    /// The import features of the design of exact solids whose bodies the timeline joined
+    /// into another body and the checked history of their component does not build: they
+    /// are not in `document`, and [`import::settle`] takes them out of the rest.
+    pub left_out: BTreeSet<u64>,
 }
 
 /// The limits of "the history gives the stored solid" (Inventor's, `oracle::Limits`):
@@ -714,6 +719,9 @@ struct Decided {
     /// Its solids in the design as SolidCraft measured each alone; `None`: not every one.
     stored: Option<Vec<Value>>,
     placements: Vec<([[f64; 3]; 3], [f64; 3])>,
+    /// The import features of its bodies that the timeline joined into another and the
+    /// history rightly does not build; empty when it builds every stored body.
+    without: Vec<u64>,
 }
 
 /// The outcome of a component of a design that stores no history.
@@ -734,15 +742,22 @@ impl Decided {
         if !keep {
             self.history = None;
         }
+        // not proved after all: the component's solids all stay
+        if !std::mem::take(&mut self.without).is_empty() {
+            self.about["stored"] = json!(self.stored.as_ref().map_or(0, Vec::len));
+            self.about["used_up"] = json!(0);
+        }
         self.about["outcome"] = json!(if self.history.is_some() { "history" } else { "solids" });
     }
 }
 
 /// Decides for one component whether it holds its history: when the history was read, all
 /// its stored bodies are in the design and measured, and the history alone, opened by
-/// `host`, gives exactly those bodies.
+/// `host`, gives exactly those bodies, or exactly those that the timeline did not join into
+/// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
+/// cut").
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
-    let import::Candidate { component, design, name, history, left_out, stored, placements, .. } = candidate;
+    let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
     let mut out = Decided {
         component,
         about: json!({ "name": name, "component": component, "outcome": "solids", "checked": false }),
@@ -750,6 +765,7 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         built: None,
         stored: stored.clone(),
         placements,
+        without: Vec::new(),
     };
     let h = match history {
         Ok(h) => h,
@@ -810,7 +826,16 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         return out;
     }
     let built: Vec<Value> = reply["bodies"].as_array().cloned().unwrap_or_default();
-    let differ = compared(&want.iter().collect::<Vec<&Value>>(), &built);
+    let mut differ = compared(&want.iter().collect::<Vec<&Value>>(), &built);
+    if !differ.is_empty() && !joined.is_empty() {
+        let rest: Vec<&Value> = want.iter().enumerate().filter(|(k, _)| !joined.iter().any(|j| j.1.contains(k))).map(|(_, b)| b).collect();
+        if !rest.is_empty() && compared(&rest, &built).is_empty() {
+            differ.clear();
+            out.about["stored"] = json!(rest.len());
+            out.about["used_up"] = json!(joined.len());
+            out.without = joined.iter().map(|j| j.0).collect();
+        }
+    }
     out.about["built"] = json!(built.len());
     out.built = Some(built);
     out.about["checked"] = json!(true);
@@ -836,6 +861,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         report: json!({ "outcome": "solids", "checked": false, "reason": code, "what": what, "message": message,
                         "components": [], "components_history": 0, "components_solids": 0 }),
         document: None,
+        left_out: BTreeSet::new(),
     };
     // the design's own refusal, for a design without a solid body
     let own = histories.first().and_then(|c| c.history.as_ref().err().cloned());
@@ -997,7 +1023,7 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
-        "built": sum("built"), "stored": sum("stored"),
+        "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"),
         "loss": loss,
         "timelines_without_solid": idle,
     });
@@ -1010,7 +1036,8 @@ pub fn history(histories: Vec<import::Candidate>, solids: &Value, mut host: Opti
         }
     }
     about["components"] = all.iter().map(|d| d.about.clone()).collect();
-    Historied { report: about, document }
+    let left_out = kept.iter().flat_map(|d| d.without.iter().copied()).collect();
+    Historied { report: about, document, left_out }
 }
 
 // The host's limits for a loss report: a summary of 240 characters, a message of 1024, a
@@ -1077,6 +1104,8 @@ fn title(code: &str) -> (&'static str, &'static str) {
         "root-occurrence-moved" => ("Transform of the root occurrence not applied", "design"),
         "body-not-read" | "blob-unread" => ("Solid body not carried over", "body"),
         "body-not-in-blob" => ("Listed body missing from its blob", "body"),
+        crate::structure::USED_UP => ("Body used up by a Combine or a join", "body"),
+        import::JOINED => ("Body joined into another, may be surplus", "body"),
         "body-no-solid" => ("Surfaces and wires left out", "body"),
         import::NOT_CONFIRMED => ("Solid body SolidCraft does not read as written", "body"),
         "design-not-placed" => ("Design of the file that nothing places", "design"),
@@ -1392,6 +1421,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     let mut left_out: Vec<Value> = report["bodies_left_out"].as_array().cloned().unwrap_or_default();
     let more = left_out.len().saturating_sub(MOST_BODIES_NAMED);
     left_out.truncate(MOST_BODIES_NAMED);
+    let joined: Vec<&Value> = report["bodies_joined"].as_array().into_iter().flatten().take(MOST_BODIES_NAMED).collect();
     let loss: BTreeMap<&str, &Value> = losses
         .iter()
         .filter_map(|l| Some((l["code"].as_str()?, &l["count"])))
@@ -1414,6 +1444,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
             "loss": loss,
             "check": report["check"],
             "bodies_left_out": left_out,
+            "bodies_joined": joined,
             "bodies_left_out_not_listed": more,
         },
     })
@@ -1447,6 +1478,7 @@ mod tests {
             step: text(name, bytes),
             alone: None,
             left_out: None,
+            joined: false,
         }
     }
 
@@ -1796,6 +1828,7 @@ mod tests {
             bodies: 1,
             left_out: false,
             stored: Some(vec![stored()]),
+            joined: vec![],
             placements: vec![(UNIT, [0.0; 3])],
         }
     }
@@ -1916,6 +1949,36 @@ mod tests {
         // no SolidCraft: not checked, so the exact solids
         let got = history(vec![one()], &solids, None, false);
         assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("solids"), &json!(false), &json!("history-not-checked")));
+    }
+
+    #[test]
+    fn a_history_that_builds_all_but_the_bodies_a_join_took_in_is_held_without_them() {
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 7, "name": "body", "component": 1, "step": "ISO" },
+            { "type": "import", "id": 8, "name": "taken in", "component": 1, "step": "ISO" },
+        ], "components": [{ "id": 1, "name": "d", "parent": 0 }], "occurrences": [{ "id": 2, "component": 1 }] });
+        let small = json!({ "volume": 1.0, "area": 6.0, "center": [0.5, 0.5, 0.5], "bbox": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]] });
+        let one = |joined: Vec<(u64, std::ops::Range<usize>)>| import::Candidate { bodies: 2, stored: Some(vec![stored(), small.clone()]), joined, ..candidate(1, "d", Ok(a_history())) };
+        let mut host = Builds { bodies: json!([built(8.0, [1.0; 3])]), parameters: json!([{ "name": "d2", "value": 2.0 }]), error: None, whole: None, asked: 0, last: Value::Null, fails: None };
+        let ask = |host: &mut Builds, one: import::Candidate, keep: bool| history(vec![one], &solids, Some(host), keep);
+        let got = ask(&mut host, one(vec![(8, 1..2)]), false);
+        assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("history"), &json!(true), &Value::Null));
+        assert_eq!((&got.report["built"], &got.report["stored"], &got.report["used_up"]), (&json!(1), &json!(1), &json!(1)));
+        assert_eq!(got.left_out, [8].into());
+        assert!(got.document.unwrap()["features"].as_array().unwrap().iter().all(|f| f["type"] != "import"));
+        // no body the timeline joined, the other one, or every one: the solids stay
+        for joined in [vec![], vec![(7, 0..1)], vec![(7, 0..1), (8, 1..2)]] {
+            let got = ask(&mut host, one(joined), false);
+            assert_eq!((&got.report["outcome"], &got.report["what"]), (&json!("solids"), &json!("body count")));
+            assert!(got.left_out.is_empty() && got.document.is_none());
+        }
+        // the design with the history is not as it should be: the body stays, whatever the option
+        host.whole = Some(json!([built(8.0, [1.0, 1.0, 6.0])]));
+        for keep in [false, true] {
+            let got = ask(&mut host, one(vec![(8, 1..2)]), keep);
+            assert_eq!((&got.report["reason"], &got.report["components"][0]["stored"], &got.report["components"][0]["used_up"]), (&json!("history-differs"), &json!(2), &json!(0)));
+            assert!(got.left_out.is_empty());
+        }
     }
 
     #[test]
