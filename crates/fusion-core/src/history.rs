@@ -83,7 +83,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 10] = [
+const NEUTRAL: [(&str, &str); 27] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -94,7 +94,32 @@ const NEUTRAL: [(&str, &str); 10] = [
     ("02E8AA49", "joint-origins"),
     (EXTERNAL_DERIVED, "derive-links"),
     (DERIVED_CONTEXT, "derive-links"),
+    // what makes, places again or removes an occurrence: the design holds the occurrences
+    // the file has, each where it stands
+    (CREATE_COMPONENT, ""),
+    ("D57B1A22", ""),
+    ("428B5C6E", ""),
+    ("2931E994", ""),
+    ("66E375EA", ""),
+    ("8DBAF917", ""),
+    ("D3DC9613", ""),
+    ("E8816367", "component-copies"),
+    ("85B1FC69", "component-copies"),
+    ("EBCDE6CC", "component-copies"),
+    ("71BBEDD5", "component-copies"),
+    // what holds occurrences to each other: counted for the design ([`joints`])
+    (JOINTS[0], ""),
+    (JOINTS[1], ""),
+    (JOINTS[2], ""),
+    (JOINTS[3], ""),
+    (JOINTS[4], ""),
+    ("1339A425", "decals"),
 ];
+/// The feature that makes an empty component and its occurrence; no feature list holds it.
+const CREATE_COMPONENT: &str = "78B9DEFC";
+/// Joint, As-built joint, Ground, Motion link and Geometric relationship: they hold occurrences to each other or
+/// to the design, and change no body (FORMAT.md "Entries that make no geometry").
+const JOINTS: [&str; 5] = ["8DFDD543", "AA8B3D40", "21E03EC1", "29098FE8", "D0F69AAA"];
 /// The refusal of a timeline of base features only: its bodies have no history in the
 /// file, so the stored solids are all there is to import.
 pub const BASE_ONLY: &str = "base-features-only";
@@ -122,7 +147,7 @@ const CURVES_NOT_READ: [(&str, &str); 6] = [
 /// (FORMAT.md "Splines", "Ellipses"): the handle of a spline, an axis of an ellipse.
 const HELPER_LINES: [&str; 2] = ["AE42BAB6", "58751243"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 51] = [
+const KINDS: [(&str, &str); 61] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -174,6 +199,16 @@ const KINDS: [(&str, &str); 51] = [
     ("2BB91A84", "PCBExtrude"),
     ("94B9F77E", "PCBExtrude"),
     ("3E2187AA", "PCBHole"),
+    ("1339A425", "Decal"),
+    ("E8816367", "RectangularComponentPattern"),
+    ("85B1FC69", "CircularComponentPattern"),
+    ("EBCDE6CC", "PathComponentPattern"),
+    ("29098FE8", "MotionLink"),
+    ("D0F69AAA", "GeometricRelationship"),
+    ("2931E994", "inserted fastener"),
+    ("8DBAF917", "component made (8DBAF917)"),
+    ("359F7902", "Align"),
+    ("8ADB24F3", "Arrange"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -4895,6 +4930,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "work-geometry" => "the timeline's work planes, axes and points are not imported: a sketch made on one stands on its own plane, where the file has it",
             "canvases" => "the timeline's canvases (pictures on a plane) are not imported",
             "joint-origins" => "the timeline's joint origins are not imported",
+            "component-copies" => "the timeline's patterns and mirrors of components are not imported: each copy they made is placed where the file has it, and no longer follows them",
+            "decals" => "the timeline's decals (pictures on a face) are not imported",
             "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
         };
@@ -4934,6 +4971,14 @@ pub(crate) fn used_up(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
         out.extend(records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0));
     }
     out
+}
+
+/// How many entries of the design's feature list hold occurrences to each other or to the
+/// design ([`JOINTS`]).
+pub(crate) fn joints(meta: &Meta, bulk: &[u8]) -> usize {
+    let Ok(design) = Design::new(meta, bulk) else { return 0 };
+    let list = feature_list(&design).unwrap_or_default();
+    list.iter().filter(|f| JOINTS.contains(&design.group(**f))).count()
 }
 
 /// The body objects the ComponentFromBodies features of the design's feature list took out
@@ -5058,6 +5103,63 @@ mod tests {
         assert_eq!(h, before);
     }
 
+    /// The entries of [`NEUTRAL`] by their classes, as [`Split`] counts them.
+    fn counted(of: &[(&str, usize)]) -> [usize; NEUTRAL.len()] {
+        NEUTRAL.map(|(group, _)| of.iter().filter(|x| x.0 == group).map(|x| x.1).sum())
+    }
+
+    #[test]
+    fn what_changes_bodies_or_is_not_decided_is_not_passed_over() {
+        // Align, ComponentFromBodies, PasteBodies, RemoveBody, Move; Arrange, PCB
+        for group in ["359F7902", MOVER, "BA3059E4", "4A782808", "64E40C8E", "8ADB24F3", "B0EEF272"] {
+            assert!(NEUTRAL.iter().all(|n| n.0 != group), "{group}");
+        }
+        // every entry is there once and has a name
+        for (k, (group, _)) in NEUTRAL.iter().enumerate() {
+            assert!(NEUTRAL[..k].iter().all(|n| n.0 != *group) && KINDS.iter().any(|n| n.0 == *group), "{group}");
+        }
+    }
+
+    #[test]
+    fn joints_and_made_occurrences_are_counted_for_the_component_that_lists_them() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
+        let owner = |list: u64, component: u64| [vec![0, 0], plain(list, v), plain(component, v)].concat();
+        let features = [61u64, 62, 63, 64, 65, 66];
+        let mut listed = [vec![0, 0], plain(41, v), (features.len() as u32).to_le_bytes().to_vec()].concat();
+        features.iter().for_each(|&f| listed.extend(plain(f, v)));
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, "8DFDD543", "21E03EC1", "D57B1A22", "E8816367", FEATURES].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let objects = [
+            object(0, 1, vec![0, 0]),
+            object(0, 2, vec![0, 0]),
+            object(1, 31, vec![0, 0]),
+            object(1, 32, vec![0, 0]),
+            object(2, 41, owner(31, 1)),
+            object(2, 42, owner(32, 2)),
+            object(3, 61, ends(31)),
+            object(4, 62, ends(31)),
+            object(4, 63, ends(32)),
+            object(5, 64, ends(31)),
+            object(6, 65, ends(31)),
+            object(7, 66, ends(31)),
+            object(8, 90, listed),
+        ];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(
+            split(&design, &features).unwrap(),
+            vec![
+                (1, vec![61], counted(&[("8DFDD543", 1), ("21E03EC1", 1), ("D57B1A22", 1), ("E8816367", 1)])),
+                (2, vec![], counted(&[("8DFDD543", 1)])),
+            ]
+        );
+        assert_eq!(joints(&meta, &bulk), 3);
+    }
+
     #[test]
     fn the_features_go_to_their_components_and_the_entries_without_geometry_are_counted() {
         use crate::structure::tests::{plain, streams};
@@ -5091,7 +5193,7 @@ mod tests {
         // with nothing behind it
         assert_eq!(
             split(&design, &[61, 62, 63, 64, 65, 66, 68]).unwrap(),
-            vec![(1, vec![61], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]), (2, vec![65], [0, 0, 1, 1, 0, 0, 0, 0, 0, 0])]
+            vec![(1, vec![61], counted(&[("54F9ACE8", 1), ("8EE00B00", 1)])), (2, vec![65], counted(&[(GROUP, 1), ("D869265F", 1)]))]
         );
         // a feature that names no item list: no component is given the others
         assert_eq!(split(&design, &[61, 67]).unwrap_err().code, "feature-component");
@@ -5143,7 +5245,7 @@ mod tests {
         let moved = unlisted(&design, &list, &mut parts);
         assert_eq!(
             parts,
-            vec![(1, vec![61, 75], [0; 10]), (3, vec![71, 72], [0, 0, 0, 0, 0, 0, 1, 0, 0, 0]), (4, vec![74], [0; 10])]
+            vec![(1, vec![61, 75], counted(&[])), (3, vec![71, 72], counted(&[("0EE4A83E", 1)])), (4, vec![74], counted(&[]))]
         );
         assert_eq!(moved, HashMap::from([(4, 75)]));
     }
@@ -5180,7 +5282,7 @@ mod tests {
         design.base.insert(EXTRUDE, FEATURE);
         assert_eq!(feature_list(&design).unwrap(), Vec::<u64>::new());
         let (parts, moved) = parts_of(&design).unwrap();
-        assert_eq!((parts, moved.len()), (vec![(1, vec![72], [0; 10])], 0));
+        assert_eq!((parts, moved.len()), (vec![(1, vec![72], counted(&[]))], 0));
     }
 
     #[test]
@@ -6005,7 +6107,7 @@ mod tests {
 
     #[test]
     fn a_moved_body_takes_the_extrude_that_made_it_along() {
-        let parts: Split = vec![(1, vec![61, 62, 75], [0; 10]), (4, vec![74, 77], [0; 10])];
+        let parts: Split = vec![(1, vec![61, 62, 75], counted(&[])), (4, vec![74, 77], counted(&[]))];
         let brought = |maker: u64, parts: &Split| {
             let (meta, bulk) = mover_streams(true, maker);
             let meta = structure::meta(&meta).unwrap();
@@ -6019,7 +6121,7 @@ mod tests {
         let no = |what: &str| Err(("bodies-of-another-component", format!("ComponentFromBodies: {what}")));
         assert_eq!(brought(62, &parts), no("body made by BaseFeature"));
         assert_eq!(brought(77, &parts), no("body made in a third component"));
-        assert_eq!(brought(61, &vec![(1, vec![75, 61], [0; 10])]), no("body made in a third component"));
+        assert_eq!(brought(61, &vec![(1, vec![75, 61], counted(&[]))]), no("body made in a third component"));
     }
 
     #[test]
