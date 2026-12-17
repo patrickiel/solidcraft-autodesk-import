@@ -2709,17 +2709,97 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     aside; `CNC-Router v34` object 1473: 1 mm for a spacing of 2), as bodies changed
     by later features would.
   A box says where a body is at the end of the timeline, not after the pattern.
-- **CircularPattern** `11F1A5CE` (327, 326 listed) has a definition of its own class
-  and layout, `7493A99D` (version 0): three zero bytes; a reference to the angle's item
-  `D91D429C`; one to the axis (`F2A7590D`); a count and body records; u32s and a byte;
-  the entries (key, 0, entity id); the instance objects `AD719C1A`; the count's item
-  `A085449A`; the pattern; the holder `2CA5A1CD`; the suppressed keys. It shares the
-  object classes and the tail from the entries on, not the head.
 - Open: the option; what says four or eight zero bytes; which body record is which
   instance; the coordinates of a direction's object, and what turns the first
   direction for a base feature's bodies (above); the definition in stream version 3;
   what "symmetric" gives with an even count and what an extent spans with it; the patterns of faces and of features beyond their
-  kind; 55 records whose first references a first survey misread.
+  kind (a circular pattern's selected features are read, "CircularPattern": the selections have
+  the same classes here); 55 records whose first references a first survey misread.
+
+#### CircularPattern
+
+Class `11F1A5CE` (version 0; a feature): 327 records (326 in a feature list) in 135 designs;
+named `C-Pattern`. All 327 parse to the exact end of their definition by this layout. It shares
+the record, the items, the instance objects, the holder and the axis' class with
+RectangularPattern, not the definition. Samples: `Caster.f3d` object 976 (a body, six
+times), `Exercise12_Rudder/Rudder.f3d` object 506 (a body), `Basic Designs/Design 1 v1.f3d`
+object 641 (a cut), `PrintNC V4 Metalcutter V4.0.38.f3d` objects 1475764 and 1507958
+(instances left out).
+
+- **The record**: a zero byte; the attributes (0, or 1 and a u32 0); a reference to the
+  **definition** `7493A99D`; one to the result map `8DB90DAE`; in the newest layout a u32 0; a
+  u32 count and the references to the **body records of the bodies it made**; eight zero
+  bytes; an s16 GUID of zeros; the parts; the name; the common end.
+- **The definition** `7493A99D` (class version 0):
+  - three zero bytes (no sample says what they are: "symmetric" may be one of them, no sample
+    is symmetric);
+  - a reference to the **angle** (an item `D91D429C`, the parameter's role `TotalAngle`,
+    unit deg, the value in radians) and one to the **axis** (`F2A7590D`, below);
+  - a u32 count and references to the body records of the bodies a pattern of features
+    changes (none for a pattern of bodies; one reference is null in `end effector.f3d` object
+    201031 and the two assemblies that hold that design);
+  - zero bytes: none in stream versions 3 and 4 and part of 5 (82 records); four in the rest
+    of 5 and in part of 8 (146); eight in the rest of 8 (99). Nothing found in front says
+    which: a reader takes the one that ends at the object's end;
+  - a u32 **option** (0, 1, 2; not understood) and a u32 **kind**: **2 bodies** (124: option 2
+    in 111, 1 in 13), **1 features** (186: option 2 in 122, 1 in 38, 0 in 26), **0 faces**
+    (17, option 2); in the two later layouts a u32 `FFFFFFFF`;
+  - a byte, 1 in all 327 (a lead for "the angle is an extent", as the rectangular
+    pattern's byte);
+  - a u32 count and 16-byte entries (u32 instance key, u32 0, u64 an entity id), the keys 2,
+    3, ...; a u32 count and references to instance objects `AD719C1A`, one more than entries;
+  - a reference to the **count** (an item `A085449A`, role `countU`, the original
+    included); one to the pattern itself; one to the **holder of what is patterned**
+    (`2CA5A1CD`; none once);
+  - a u32 count and the **keys of the suppressed instances** (in about 56 patterns: [3, 7] of
+    8, [3, 4] of 4, [4, 5] of 18, ...). The object ends here.
+- **The count and the keys.** Key 1 is the original, key k stands (k - 1) steps on. In 8
+  patterns more keys are listed than the count has instances (count 20 with 99 entries, 102
+  with 119, ...; the count is a user parameter in 6): `CNC-Router v34` object 66176 made 19
+  bodies for its count 20. So the count holds and the keys past it stay from a larger one.
+- **The angle** is positive in all and a full turn in 324: the step is 360/n. The 3 others
+  are patterns of features with count 2 and option 1: 95 degrees (object 39183 in
+  `C01_2_base_snapshot.f3d` and a member of `Assembly_2.f3z`) and 45 degrees (object 691943 of
+  a design in `...Assembly_112926.f3z`). With two instances a spacing and an extent give the
+  same place, and nothing else was found to tell them apart.
+- **The axis** `F2A7590D` is stored as for a rectangular pattern: two bytes, a u32 8, a point
+  and a vector of any length (cm), a u32 type. Types: 9 a circular edge 127, 7 an origin or
+  construction axis 109, 6 a cylinder's or cone's face 53, 10 a sketch line 33, 8 a
+  straight edge 2, 11 not looked into 3.
+- **What is patterned.** Bodies: selections `9716F783`, each naming a body record. Faces:
+  `5662F619`. Features: selections `5A1BF548`, each with a name object `90055C05` whose u64
+  behind its two lead bytes is **the feature's object id** (as an origin plane is named). The
+  186 patterns of features select extrudes only (82), extrudes and fillets (55), one Sweep
+  (19), revolves (6), holes (4), `3ADC8F37` (4), none (4), fillets and a revolve (2), a Box
+  (2); the rest once each, among them Draft, Combine, Thread, Mirror and `DB2E4EDC`.
+- **The bodies made.** Bodies: sources x (count - 1 - suppressed), in all 124 but those with
+  keys past the count, which follow the count. Features: 25 of 186 made bodies (a patterned
+  step that makes a new body). Faces: none.
+- **Order and sense, by the stored boxes** (centres of the boxes of the bodies made against
+  those of the body copied, turned about the axis by (k - 1) x 360/n; only steps of a quarter
+  turn and copies with a box of the same size can be compared, and a box is that of the end of
+  the timeline):
+  - every copy where it should be in 20 patterns of bodies, among the copies alone in 13
+    more (the source changed later): a positive turn about the vector, and **the body records
+    stand body by body, and for each body by rising key**. The sense is told apart
+    by those of more than two instances, the order by the two with several bodies;
+  - suppressed keys: `Metalcutter V4.0.38` object 1475764 (count 8, keys 2 and 6 left
+    out) made copies at 90, 135, 180, 270 and 315 degrees from the source, object 1507958 (3
+    and 7 left out) at 45, 135, 180, 225 and 315: the order and the numbering above;
+  - in those two, 1259310 and 1481734 (all of the `PrintNC` family, whose patterned body is
+    an imported screw and whose axis is a circular edge) the bodies turn about Z of their own
+    component where the axis' object says Y or another place: **the axis is in other
+    coordinates than the bodies**, as noted for the rectangular pattern, likely those of
+    the component that holds the edge. With origin axes and sketch lines of the component
+    itself it agrees.
+- **Checked by the solid.** `Caster.f3d` `Steel Ball TD` (a body, count 6, about a sketch line)
+  rebuilds exactly. `Hexagon Regular Nut DIN EN ISO 4032 - M5` (a member of `New assembly.f3z`; a
+  cut, count 6, about the origin's Z axis) built alone gives the stored 189.06 mm3 and
+  261.78 mm2.
+- Open: the option (0, 1, 2); the byte 1 and the three zero bytes (spacing, symmetric); a part
+  of a turn with more than two instances; the patterns of faces; the axis' coordinates when it
+  is taken from another component; type 11.
+
 
 ### Other designs (a `.f3z`)
 
@@ -3041,7 +3121,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its
-      item), then the next kinds by count: WorkPlane, CircularPattern.
+      item), then the next kinds by count: WorkPlane. Of CircularPattern the option, a part of a
+      turn, the faces and the axis of another component are open ("CircularPattern").
    11. Designs without a history ("Designs without a history": 477, with 5679 placed
       components; the reader says `no-history` of them, no refusal). Nothing is left to
       read for their bodies. Open: a flag that names the design's type in one place; the
