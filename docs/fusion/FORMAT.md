@@ -915,7 +915,7 @@ extrudes, fillets and chamfers).
   extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
   `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
   ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
-  cover` is not built with it yet.
+  cover` with neither.
 
 #### Base features
 
@@ -1766,7 +1766,17 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
     v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **The frame is not the one to
     take always**: `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (sketch 50019, z 3
-    and 26 mm) equals its stored solid with the placement. What tells them apart is open.
+    and 26 mm) equals its stored solid with the placement, and so does `Shifter_Cover v9.f3d`
+    (sketches 3047 and 12936). What tells them apart is open: the bytes before and after the
+    two matrices have the same form in `Shifter_Cover v9` (placement) and in `Motor design
+    v3.f3d` sketch 3446, `3d-printable-radial-engine-final-f3d.f3d` 1889 and `single chanel
+    puller (rubber band).f3d` 997 (frame), only ids and one f64 near 1e-4 differ. So the
+    importer tries both (MAPPING.md "History", Sketch). With
+    the frame 22 components of 16 files give exactly their stored solids (`45V Wires` of the
+    `DIY_Electronics_Cabinet_v68`, four of `PrintNC-V3.0.f3d`, `LampDiffuser` and `LampCap`), 8 of
+    them refused for `extrude-direction` with the placement. With neither: `led cover`
+    158364 of `macro keyboard v2.f3z`, `stump1` 6432 of
+    `BiomecanichalLegProsthesisPrototype_Version2.f3d`, `Master Rod` 2922 of the radial engine.
     Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
     `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
     along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
@@ -3392,8 +3402,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
-      the settings bytes, symmetric and two angles, the axis of a face, and the sketch
-      whose frame `F47A46FB` is not its placement, which is an extrude's question too.
+      the settings bytes, symmetric and two angles, the axis of a face. What says whether a
+      sketch stands on its frame `F47A46FB` or on its placement, where the two differ.
    6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
       ("Entities"), construction geometry (the attribute `EntityGenesis` and the
       subclass of point are the leads), entities with z ≠ 0, a sketch on a

@@ -67,7 +67,7 @@ estimates; the bytes of steps 3, 4 and 6 to 8 were not looked at for this count.
 
 | Step | Size | Components | Parts | Files | Whole files |
 |---|---|---|---|---|---|
-| 1. Sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1070 | 580 | 179 | 81 |
+| 1. Done since run 12, 22 components of 16 files so far (below): sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1070 | 580 | 179 | 81 |
 | 2. Bodies moved from another component: its later features on them, makers other than one extrude | large | 1240 | 697 | 216 | 92 |
 | 3. Profile regions (`profile-curve`, `profile-pieces`), two sides, taper | medium | 1322 | 760 | 231 | 100 |
 | 4. Fillets and chamfers with several selections, chains, other forms | medium | 1451 | 852 | 263 | 121 |
@@ -75,6 +75,11 @@ estimates; the bytes of steps 3, 4 and 6 to 8 were not looked at for this count.
 | 6. Patterns and mirrors, extents and starts at an object, sketch line subclasses and text | large | 2135 | 1143 | 321 | 167 |
 | 7. Box, Cylinder, PCBExtrude; OffsetFaces | medium | 2307 | 1255 | 355 | 187 |
 | 8. Tapped holes, modelled threads; Shell | medium | 2428 | 1336 | 381 | 218 |
+
+Of step 1 measured: 22 components more have their history, 7 files their first, 1 is whole.
+Not measured with the frame, left to the next full run: `CNC-Router v34.f3z` and
+`Dropbear (with materials).f3z` (12 components each), `Top_Assembly_112926.f3z` (5),
+`Prusawire.2026.R1_Modeled_Belts.f3z` and `Sideswipe_V3_Fusion360.f3z` (1 each).
 
 The three parts of step 6 pay together (26 files, alone 13, 4 and 8). Split, DeleteFace,
 PasteBodies, RemoveBody and MoveFace come after: alone they free mostly imported solids with
