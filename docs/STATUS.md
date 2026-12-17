@@ -56,10 +56,36 @@ release that follows run 8: a design opens as its exact solids, and a component 
 history when SolidCraft builds exactly its stored solids from it (sketches with lines, arcs,
 circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
 revolves, holes, Combines, circular patterns, cosmetic threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
-checked as it is handed over. Open for the history, by "What blocks the most designs
-(history)" of `out/fusion/check-fusion.md` (files, run 12): Split 94, OffsetFaces 93,
-DeleteFace 78, PasteBodies 71, RemoveBody 68, Shell 57,
-ComponentFromBodies 52, MoveFace 43. The timeouts of the opened stage (10)
+checked as it is handed over.
+
+**Order of the history work** (counted on run 12). Of 691 files 113 can never have a history
+(base features only, or none stored) and 11 have no solids or were not read; 567 can, with
+3961 components. Today 1037 components (554 distinct parts) of 172 files have one, 80 files
+whole. Each row adds to the ones above it and is an **upper bound**: it counts every history
+read as passing SolidCraft's check; today 1037 of 1304 (80 %) do. Sizes are
+estimates; the bytes of steps 3, 4 and 6 to 8 were not looked at for this count.
+
+| Step | Size | Components | Parts | Files | Whole files |
+|---|---|---|---|---|---|
+| 1. Sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1070 | 580 | 179 | 81 |
+| 2. Bodies moved from another component: its later features on them, makers other than one extrude | large | 1240 | 697 | 216 | 92 |
+| 3. Profile regions (`profile-curve`, `profile-pieces`), two sides, taper | medium | 1322 | 760 | 231 | 100 |
+| 4. Fillets and chamfers with several selections, chains, other forms | medium | 1451 | 852 | 263 | 121 |
+| 5. Profiles of faces, sketches of another component, the other extrude directions | medium | 1607 | 972 | 295 | 143 |
+| 6. Patterns and mirrors, extents and starts at an object, sketch line subclasses and text | large | 2135 | 1143 | 321 | 167 |
+| 7. Box, Cylinder, PCBExtrude; OffsetFaces | medium | 2307 | 1255 | 355 | 187 |
+| 8. Tapped holes, modelled threads; Shell | medium | 2428 | 1336 | 381 | 218 |
+
+The three parts of step 6 pay together (26 files, alone 13, 4 and 8). Split, DeleteFace,
+PasteBodies, RemoveBody and MoveFace come after: alone they free mostly imported solids with
+one change.
+
+The 267 components whose history is read and fails: 74 only an imported solid; 62 of step 2;
+53 that SolidCraft does not build (its fillets and chamfers where looked at: `Tweezers.f3d`,
+`finger shim v4.f3d`); 15 with bodies a join used up; 14 of step 1; 49 others, no common
+cause found.
+
+The timeouts of the opened stage (10)
 are not looked into; those of the plugin (20) include five that took 110 to 290 s in run 10: three timed
 alone against 0.4.0 took 160, 393 and 349 s (0.4.0: 237, 367, 255), so the limit, not a steady slowdown. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history

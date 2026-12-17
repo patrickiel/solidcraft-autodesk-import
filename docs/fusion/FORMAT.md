@@ -910,16 +910,12 @@ extrudes, fillets and chamfers).
 - **A sketch on a work plane**: the sketch feature's plane selection `5A1BF548` has a state
   object `6CCF41D5` that names the work plane (and the frame leads to it, "Sketches").
   The placement matrix of such a sketch gives the stored solid in `PCB Mockup` (above:
-  one plane, one sketch on it, 6 features). **Open: two that do not.** `rods` of
-  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336 with an
-  `AlongDistance` of 22 mm, sketch feature 364, extrude 796 of −176 mm; the same design
-  in three more archives): the placement has the origin (87.5, 15.38, 4.88) mm, x =
-  −Z, y = +Y, and two circles at (5.24, 15.38) and (−15.00, 15.38); the stored rods
-  have their axes at y = 15.38, z = −5.24 and z = 15.00, which is the placement with
-  the origin (87.5, 0, 0): the matrix is off by (0, 15.38, 4.88) in the plane, volume
-  and area agree. And `led cover` of `946b88961450785ccaed/7.f3d` (4 features, one
-  sketch on its work plane), which differs in volume too; not looked into. What tells
-  the three apart is not found; the importer builds them and the check refuses the two.
+  one plane, one sketch on it, 6 features). Two did not with it: `rods` of
+  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336, sketch feature 364,
+  extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
+  `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
+  ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
+  cover` is not built with it yet.
 
 #### Base features
 
@@ -1762,9 +1758,20 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     (5.12, 5.595, −4.24), and the 16 f64 it carries are the frame's) and the stored solid
     (about x 51.2, y 55.95 mm) agree with the points only through the frame. `LampCap`
     there is the same case. The placement of such a sketch names two joints `549FBB80`,
-    so it may be the frame moved by the component's position; how many sketches differ
-    so, and whether `F47A46FB` is the frame to take always, is not counted (a first count
-    over sketch objects failed on finding each sketch's feature). `1.000 Standoff (8-32,
+    and may be the frame moved by the component's position. The frame object has no matrix
+    when it is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Counted over the
+    files under 120 MB: 924 of 9223 sketches differ, in 121 files. Built by hand with the
+    frame, two components have the stored box and centre, where the placement misses them:
+    `rods` of `single puller  with rubber band (v4).f3z` (placement origin (87.5, 15.38,
+    4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
+    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **The frame is not the one to
+    take always**: `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (sketch 50019, z 3
+    and 26 mm) equals its stored solid with the placement. What tells them apart is open.
+    Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
+    `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
+    along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
+    (direction −Y, both normals Z), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
+    of `Roof+Mounted+Solar+Panel+Array+IND.f3d`. `1.000 Standoff (8-32,
     Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
     in the body count (5 and 4 stored, 1 built) while the solids a later join took in
