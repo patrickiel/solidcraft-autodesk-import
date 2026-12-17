@@ -423,7 +423,7 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`BaseFeature`, `Box`, `PCBExtrude`, ...). A
+  (`BaseFeature`, `PCBExtrude`, ...). A
   component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
   self-check refuses the history when it needed one of them. A feature list without an
@@ -524,7 +524,7 @@ component stays its solids):
     components that have their history today by the rule above all have the extrude alone
     as their chain and keep it.
   - **What is left**: 129 components of 44 files (81 parts) wait for a kind in the chain, not for
-    this rule alone: Box and Cylinder with Scale 35 (10 files), Split 15 (10), OffsetFaces 13
+    this rule alone: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13
     (10), DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7
     files), extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), a
     face not explained 10 (6), pasted bodies 3 (3).
