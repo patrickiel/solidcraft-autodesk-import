@@ -49,7 +49,7 @@ const USAGE: &str =
               asks SolidCraft nothing (docs/fusion/MAPPING.md \"Writing a design\"). A
               design of sketches, extrudes of one side or symmetric (by a distance or through all, from
               the profile's plane or an offset), revolves by one angle about a line of the sketch's
-              plane, fillets of one radius and chamfers of one distance on
+              plane, boxes and cylinders, fillets of one radius and chamfers of one distance on
               straight and circular edges, and holes (simple, counterbore, countersink; by a
               depth or through all) whose history gives exactly
               those solids in SolidCraft gets NAME.sc with that history, written as

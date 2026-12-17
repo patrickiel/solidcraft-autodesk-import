@@ -349,13 +349,13 @@ pub fn design(args: &Args) -> Result<u8, String> {
     let about = &report["history"];
     match about["outcome"].as_str() {
         Some("history") => println!(
-            "feature history ({} sketches, {} extrudes, {} revolves, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters): {}",
-            about["sketches"], about["extrudes"], about["revolves"], about["fillets"], about["chamfers"], about["holes"], about["combines"], about["params"],
+            "feature history ({} sketches, {} extrudes, {} revolves, {} boxes and cylinders, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters): {}",
+            about["sketches"], about["extrudes"], about["revolves"], about["primitives"], about["fillets"], about["chamfers"], about["holes"], about["combines"], about["params"],
             about["message"].as_str().unwrap_or("it gives exactly the stored solids")
         ),
         Some("partly") => println!(
-            "feature history of {} components ({} sketches, {} extrudes, {} revolves, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters), exact solids of {} (the first, {}: {})",
-            about["components_history"], about["sketches"], about["extrudes"], about["revolves"], about["fillets"], about["chamfers"], about["holes"], about["combines"], about["params"], about["components_solids"],
+            "feature history of {} components ({} sketches, {} extrudes, {} revolves, {} boxes and cylinders, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters), exact solids of {} (the first, {}: {})",
+            about["components_history"], about["sketches"], about["extrudes"], about["revolves"], about["primitives"], about["fillets"], about["chamfers"], about["holes"], about["combines"], about["params"], about["components_solids"],
             about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()
         ),
         _ if about["reason"] == fusion_core::history::BASE_ONLY => println!("exact solids of base features only: Fusion keeps no history of these bodies"),

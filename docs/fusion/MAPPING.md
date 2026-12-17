@@ -716,9 +716,9 @@ component stays its solids):
       face not matched).
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
-  chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
-  feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
+- Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
+  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
+  a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -756,6 +756,14 @@ component stays its solids):
   (`revolve-axis` with `no axis`, `axis not read`, `the axis of a face`, `no straight
   line`, `axis without length`, `not in the sketch's plane`). Its profile is asked as an
   extrude's; a face as its profile is `profile-faces` with `a revolve's`.
+- Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
+  (`box-record`, `cylinder-record` with its class version), the operation new body, join or
+  cut (`primitive-operation`), a placement and a right-handed frame of unit axes
+  (`primitive-place` with `no placement`, `no right-handed frame`), all its size and offset
+  parameters, none of the sizes zero, and negative only the one along the plane's normal
+  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
+  turned against the component's axes has no offsets (`primitive-place` with `a turned box
+  with offsets`: none seen).
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
@@ -852,6 +860,21 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis or the edge it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **Cylinder** → SolidCraft's `cylinder`: `base` the origin of the file's frame, `axis` its z,
+  `radius` `(NAME) / 2` with the Diameter parameter's name, `height` the Height parameter's
+  name with the sign it has (a negative one runs against the axis in both).
+- **Box** → SolidCraft's `box`, which lies along the component's axes only, when the file's
+  frame does: `corner` the frame's origin, each length on the component's axis its own runs
+  along (`length` x, `width` y, `height` z), `-NAME` where it runs against it (a negative size
+  runs the other way). An offset that is not a plain zero stands in the corner with its
+  parameter (`12 mm + NAME`); a plain zero is the corner itself and its parameter is not
+  written.
+- **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
+  a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
+  extrude of it by DistanceZ.
+- Box and Cylinder alike: a size whose parameter is not written is its length in mm;
+  operations and body names as for an extrude; the plane, face or point the shape was placed
+  on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
@@ -1138,13 +1161,13 @@ counted on the bytes, not tried in SolidCraft.
 
 1. **A body a join took in whole is not in the design**, counted as `info`
    (`body-used-up`), as a Combine's tool is: a body whose record stands in list 2 of a
-   joining extrude or revolve of the feature list and says it is gone. Only where the bytes
+   joining extrude, revolve, Box or Cylinder of the feature list and says it is gone. Only where the bytes
    leave no doubt that one remaining body holds it, else it stays:
    - list 3 names exactly one body beside those of list 2; that body is not gone, or a
      later join took it in whole under this same rule; the bodies and the join are of one
      component;
    - every later feature of the component is a sketch, an entry that makes no geometry, an
-     extrude or a revolve that joins or makes a new body, or one that cuts and names other
+     extrude, a revolve, a Box or a Cylinder that joins or makes a new body, or one that cuts and names other
      bodies only; a fillet or a chamfer names edges and not its body, so any one counts as
      a change;
    - no later feature of another component names that body, but to join to it.
