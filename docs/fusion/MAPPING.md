@@ -734,14 +734,18 @@ component stays its solids):
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
-  or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
+  or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
+  sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
+  1 with one side through all, where FORMAT.md does not know which side it turns), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start` with
   `offset against the normal`: an offset other than 0 where the direction is against the
   sketch's normal, which no file proves; or with `from an object: ` and why the face
   below is not had), an extent by a distance, through all or to a face (`extrude-extent`
   with `to an object: ` and why; `no length`; `parameters` when the items the header
-  names are not the ones its start and extent ask for), taper 0 (`extrude-taper`) and its
+  names are not the ones its start and extent ask for; `no length` also for two sides that
+  end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
+  end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
   direction along the sketch's normal (`extrude-direction`). These are asked in this
   order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
@@ -778,7 +782,7 @@ component stays its solids):
   another component, not before it in the feature list`. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `several faces`, `one face, not from its plane to one side` (a start from an
-  object or at an offset, an extent to an object, two sides), `face not read` (its
+  object or at an offset, an extent to an object), `face not read` (its
   recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
   (only on larger bodies, which are later states), `several copies of the face`, `face
   not planar`, `not along the face's normal`, and of the copy's outline `face without
@@ -817,8 +821,8 @@ component stays its solids):
 
 **What is written**
 
-- **Parameter** → a SolidCraft parameter: the user parameters, then the distance of each
-  extrude, the radius of each fillet, the distance of each chamfer and the sizes of each
+- **Parameter** → a SolidCraft parameter: the user parameters, then the distances of each
+  extrude and its taper angles other than 0, the radius of each fillet, the distance of each chamfer and the sizes of each
   hole. The expression as typed when it is made only of numbers with a unit SolidCraft
   reads as Fusion does (`mm`, `cm`, `m`, `in`, `ft`, `deg`, or none), names of parameters
   written, `+ - * /` and brackets; otherwise the stored value (cm × 10 = mm, radians as
@@ -827,7 +831,7 @@ component stays its solids):
   that is neither a length nor an angle (`parameter-unit`), a name that is not letters,
   digits and `_`, stands for a unit or function, or is taken (`parameter-name`), a parameter
   object of a layout not read (`parameters-unread`), and the parameters of sketch
-  dimensions and taper angles (`parameters-of-sketches`: nothing written follows them).
+  dimensions and the taper angles of 0 (`parameters-of-sketches`: nothing written follows them).
 - **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
@@ -869,6 +873,16 @@ component stays its solids):
   - through all: `through_all` with the distance `0`; one side: `positive` when the
     header's direction, turned round when its byte P is 1, is along the sketch's normal;
     symmetric: `symmetric`;
+  - Two sides: the first side as one side is, the second as `distance2`, a length against
+    the first side's direction as in the file; or `through_all2` with `distance2` `0`
+    (without that length SolidCraft leaves the second side out and says nothing). Both are
+    the parameters' names without a sign of their own: `direction` is the header's, and a
+    parameter that is negative turns its own side only;
+  - Taper angles: `taper`, and for two sides `taper2` (both or none: SolidCraft gives the
+    second side the first one's angle when it is missing), the parameters' names. The sign
+    is the file's: a positive angle widens the way the side runs in both. An angle of 0 is
+    not written. SolidCraft refuses a taper on two sides that end on one side of the start
+    ("not supported yet") and with a second side through all;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
     direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
@@ -1198,10 +1212,10 @@ Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), t
 reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude of two sides, to an object or from one whose face is not had as one plane
+extrude to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
-against the sketch's normal, a taper,
-the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
+against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
+not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
 operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
 face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable

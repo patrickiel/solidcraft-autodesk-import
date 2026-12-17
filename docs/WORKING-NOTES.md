@@ -212,6 +212,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
   side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
+  A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
+  length the document's second side through all is left out and nothing says so.
 - A join that starts at a `start_offset` and only meets its body face to face there leaves two
   bodies where Fusion has one (design 37 of the Fusion corpus's `be3fb4177f31d1bea2e2`: a
   flange 7.5 mm above its sketch, on the hub's top); the self-check refuses it by the body count.

@@ -1419,8 +1419,46 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   d > 0 in 17, < 0 in 2; cut d < 0 in 5 of 5 (a cut made from a face of the body goes
   against the normal).
 - **b, the sides**: 1 = one side, 2 = two sides (AgainstDistance or Side2Offset with
-  Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470), 3 = symmetric (one
-  AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 = 4).
+  Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470; "Two sides" below), 3 =
+  symmetric (one AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 =
+  4; one angle for both sides: field 10 names the TaperAngle item again).
+- **Two sides (b = 2): the first side ends at AlongDistance, the second at minus
+  AgainstDistance**, both measured from the start along the direction of field 7 and each
+  with its own sign: a positive AgainstDistance goes against the direction, a negative one
+  along it, so both ends may lie on one side of the start. Proved on the planes of the
+  stored faces that carry the extrude's tags, in the files up to 30 MB: both ends found, by
+  the signs of (along, against): (+, +) 44 and 26 more with equal lengths, (−, −) 19,
+  (−, +) 41, (+, −) 20, a 0 on one of them 7. The second end never lay at plus
+  AgainstDistance alone; in 9 the first end was not among the tagged planes (taken away
+  later, by the look). Samples (the plane of the start is 0, mm): `handle_a_x2.f3d` 1881
+  (4, 3 → 4 and −3), `chain_anchor_generic.f3d` 787 (4.15, 1.85), `Design 19 v1.f3d` 583
+  (−120, −180 → −120 and 180), `Monitor_5-Zoll.f3d` 3329 (−2, 1 → −2 and −1), 3414 (1, −6 →
+  1 and 6), 19458 (0, 10 → −10 and 0), 62229 (0, −2 → 0 and 2).
+  Checked by the solids of whole histories: `Advance Design 1 v1.f3d` (2447), `3-4 Sample
+  File.f3d` (677), the rotor of `HapCompass.f3z`, the 500 mm profile of `New assembly.f3z`,
+  the header pins of `Air_Quality_Sensor_Assembly.f3z`.
+  (t1, t2) of 460 two-sided extrudes in 147 designs (copies in archives counted): (1, 1)
+  384, (2, 2) 31, (4, 4) 18, (1, 2) 13, (2, 1) 11, (1, 4) 2, (4, 1) 1. Through all on both
+  sides has no distance item and cuts to both sides: `x_carriage_pivot_block.f3d` 1315
+  (its stored solid is symmetric about the sketch; a cut to one side leaves 86.532 mm³ too
+  much). Not proved: (1, 4) and (4, 1), and which side P = 1 turns when one of the two goes
+  through all.
+- **The taper angles** (TaperAngle of the first side or of both when symmetric,
+  Side2TaperAngle of the second; parameters in radians, as typed in degrees): **a positive
+  angle widens the profile away from the start the way the side runs, a negative one
+  narrows it**, also when the distance is negative (the angle follows the way the side
+  runs, not the direction). Proved on the stored side faces of joins and new bodies, whose
+  outward normal has the part −sin(angle) along the way the side runs: 13 joins with d > 0
+  and a negative angle, 2 new bodies with d < 0 and a negative one, 2 with d > 0 and a
+  positive one (one of them `Front_Cover_OV5648_120DEG_AF v13.f3d` 391, 10 deg). Of cuts some show
+  both signs under one extrude's tags: not explained. Checked by the solids of whole
+  histories: a join of 2 mm and two cuts with 10 deg in that file, and a cut through all
+  with −45 deg in `[a]_z_drive_baseplate_a_x2.f3d` (930). 182 extrudes of one side or
+  symmetric in 64 designs are tapered, 4 of them through all, 1 symmetric (−2 deg:
+  `Dial Caliper Case.f3d` 421, which no built history checks). Two sides with an angle that is not 0:
+  `Monitor_5-Zoll.f3d` 5118 (0, 20 deg) and 25769 (30, −30), `vz200.f3d` 59332 and 59401
+  (0, −20). That the second angle is the second side's is by its name and place only: no
+  built history and no face measured proves it.
 - **Symmetric (b = 3): the distance is the whole length or the half, the measure of field
   10 says which**: **1 = the distance is the whole length** (plane ± d/2), **2 = the
   distance is each side's** (plane ± d, the body 2·d long); 1 in 163, 2 in 276. Checked on
@@ -3516,7 +3554,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    angle and axis line, a profile as outlines of
    loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
    with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles,
-   arcs, splines and ellipses, extrudes of one side or symmetric, by a distance or through all, from the profile's
+   arcs, splines and ellipses, extrudes of one side, two sides or symmetric, by a distance or through all, with their taper angles, from the profile's
    plane or an offset, with a new body, join or cut, fillets of one
    radius and chamfers of one distance on straight and circular edges): 29 of the 49 designs whose features are
    sketches and extrudes only, 14 of the 41 that add only fillets and 6 of the 38 that add chamfers, give exactly the
@@ -3537,7 +3575,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       history is given only when it equals the stored solids, which the check ensures).
    5. An extrude to or from an object where "The face a selection names" does not give
       one plane parallel to the sketch (its "Open"), the sign of a start offset from a
-      face, and the outline of a profile that is a face. Then two sides, the taper's sign, a start offset
+      face, and the outline of a profile that is a face. Then a start offset
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
