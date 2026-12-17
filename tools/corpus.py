@@ -22,6 +22,13 @@ usage: tools/corpus.py fetch [--system S] [NAME...]
                                         tools/check_fusion.py on every .f3d and .f3z under corpus/fusion/files
                                         (and DIR...): each design's solids as SolidCraft reads them
                                         (out/fusion/check-fusion.md). Its own run and numbers
+       tools/corpus.py jobs [N] [--system S] [--out DIR]
+                                        how many files the run that is going checks at once; with N
+                                        (0 to 6, 0 is a pause) changes it for that run, as the slider of
+                                        tools/progress.py --serve does. --jobs is the number a run starts
+                                        with, also above what a stage advises; a change goes at most to the
+                                        stage's ceiling (parts 6, assemblies 4, Fusion with --plugin 2) and
+                                        in --only-timeouts at most to --jobs (tools/run_control.py)
 
 Corpus files are third-party data. They stay in corpus/SYSTEM/files (git-ignored) and are never
 committed or redistributed; corpus/SYSTEM/sources.json and github.json record where each set comes
@@ -190,4 +197,8 @@ if __name__ == '__main__':
         fetch(args, system)
     elif len(sys.argv) > 2 and sys.argv[1] == 'fetch-github': fetch_github(sys.argv[2])
     elif len(sys.argv) > 1 and sys.argv[1] == 'run': run(sys.argv[2:])
+    elif len(sys.argv) > 1 and sys.argv[1] == 'jobs':
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import run_control
+        sys.exit(run_control.command(sys.argv[2:], os.path.join(ROOT, 'out')))
     else: sys.exit(__doc__)

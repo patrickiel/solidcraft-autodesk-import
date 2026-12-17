@@ -53,6 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE)); sys.path.insert(0, HERE)
 import autodesk2sc
 import assembly_refs
+import run_control
 
 VERDICTS = ['ASSEMBLY EXACT', 'ASSEMBLY INCOMPLETE', 'ASSEMBLY DIFFERS', 'NO REFERENCE', 'TIMEOUT', 'ERROR']
 NOT_INCOMPLETE = ('occurrence-suppressed',)      # left out as Inventor shows it
@@ -171,8 +172,9 @@ def counts(rows, verdicts, field='differences'):
 class Checker:
     """Checks assemblies side by side: at most `jobs` processes at once over all of them; a part
     measured for one assembly is measured once for all."""
-    def __init__(self, jobs, timeout, cache=None, keep=False, plugin=False, recheck=False, retry=False, confirm=False):
-        self.slots, self.timeout, self.cache, self.keep, self.plugin = threading.BoundedSemaphore(jobs), timeout, cache, keep, plugin
+    def __init__(self, jobs, timeout, cache=None, keep=False, plugin=False, recheck=False, retry=False, confirm=False, slots=None):
+        # `slots`: the run's gate, whose number can change while it runs (tools/run_control.py)
+        self.slots, self.timeout, self.cache, self.keep, self.plugin = slots or run_control.Gate(jobs), timeout, cache, keep, plugin
         self.lock, self.measuring = threading.Lock(), {}
         self.new_parts = 0
         # `recheck`: every design opened by the check itself, none of the importer's replies taken
@@ -188,15 +190,16 @@ class Checker:
         self.work = {k: {'calls': 0, 'seconds': 0.0, 'cpu': 0.0, 'kept': 0} for k, _ in WORK}
         if cache: os.makedirs(cache, exist_ok=True)
 
-    def run(self, cmd, clock, limit=None, kind='write'):
+    def run(self, cmd, clock, limit=None, kind='write', began=None):
         """((returncode, stdout, stderr) of `cmd` in a slot, or None when it ran out of the
         assembly's time (the process group is killed); the seconds it ran). Raises Ended when a
         process was ended by a signal (ended()): no answer to keep. The wait for the slot
         is no part of those seconds: they are what is kept as the input's time and what marks an
-        input as not finishing."""
+        input as not finishing. `began`: an event set once it has its slot."""
         clock.wait()
         self.slots.acquire()
         clock.enter()
+        if began: began.set()
         started, cpu = None, 0.0
         try:
             left = clock.left() if limit is None else min(limit, clock.left())
@@ -303,10 +306,14 @@ class Checker:
             if self._stuck(key): return {'error': UNFINISHED}
             event = self.measuring.get(key)
             mine = event is None
-            if mine: event = self.measuring[key] = [threading.Event(), None, None]
+            if mine: event = self.measuring[key] = [threading.Event(), None, None, threading.Event()]
         if not mine:
-            while not event[0].wait(1):
-                if clock.left() <= 0: raise OutOfTime('waiting for the measure of the part %s' % os.path.basename(step))
+            # until the other assembly's measure has its slot, this one waits for that slot too
+            clock.wait(); event[3].wait(); clock.enter()
+            try:
+                while not event[0].wait(1):
+                    if clock.left() <= 0: raise OutOfTime('waiting for the measure of the part %s' % os.path.basename(step))
+            finally: clock.leave()
             if event[1] is None:
                 # the other assembly's measure ran out and marked it: not compared here either
                 if self._stuck(key): return {'error': UNFINISHED}
@@ -314,7 +321,7 @@ class Checker:
             return event[1]
         try:
             out = step + '.measure.json'
-            try: ran, seconds = self.run([autodesk2sc.CLI, 'eval', step, '--json-out', out], clock, self.timeout, 'measure')
+            try: ran, seconds = self.run([autodesk2sc.CLI, 'eval', step, '--json-out', out], clock, self.timeout, 'measure', event[3])
             except Ended as e:
                 event[2] = e; raise
             if ran is None:
@@ -336,7 +343,7 @@ class Checker:
             event[1] = got
             return got
         finally:
-            event[0].set()
+            event[0].set(); event[3].set()
             with self.lock: self.measuring.pop(key, None)
 
     def design(self, script, document, clock, folder, shared=None):
@@ -712,7 +719,7 @@ def expect(rep, folder, doc, checker, clock, memo=None):
             parts[k] = dict(checker.part(os.path.join(folder, facts(rep, k)['step']), clock, memo))
             parts[k]['whole_faces'] = whole_faces(os.path.join(folder, facts(rep, k)['step']))
             parts[k]['spline_faces'] = spline_faces(os.path.join(folder, facts(rep, k)['step']))
-        except OutOfTime as e: errors.append(e)
+        except (OutOfTime, run_control.Closed) as e: errors.append(e)
         except Exception as e: parts[k] = {'error': '%s: %s' % (type(e).__name__, e)}
     for k in need:
         if 'step' not in facts(rep, k): parts[k] = {'error': 'no STEP file'}; continue
@@ -1153,14 +1160,14 @@ def times(rows):
 
 def work_line(work, jobs, wall):
     """Where a run's time went, in one line: per kind of work what was started, the seconds it ran
-    in its slot and the answers kept from earlier runs; how busy the `jobs` slots were over the
-    `wall` seconds ('' when nothing was counted)."""
+    in its slot and the answers kept from earlier runs; how busy the `jobs` slots (their mean when
+    the number changed) were over the `wall` seconds ('' when nothing was counted)."""
     if not work or not any(w['calls'] or w['kept'] for w in work.values()): return ''
     # (the CPU seconds: of the process and of those it waited for; not of those killed with it)
     parts = ['%s in %d s, %d s CPU' % (text % work[k]['calls'], work[k]['seconds'], work[k].get('cpu', 0))
              + (' (%d more kept)' % work[k]['kept'] if k in ('open', 'measure') else '') for k, text in WORK if k in work]
     busy = sum(w['seconds'] for w in work.values())
-    return 'where the time went: ' + ', '.join(parts) + ('; the %d slots were busy %.0f %% of %d s' % (jobs, 100 * busy / (jobs * wall), wall) if wall > 0 else '')
+    return 'where the time went: ' + ', '.join(parts) + ('; the %g slots were busy %.0f %% of %d s' % (jobs, 100 * busy / (jobs * wall), wall) if wall > 0 and jobs else '')
 
 
 def markdown(rows, timeout):
@@ -1245,13 +1252,14 @@ def page(rows, timeout):
     return '\n'.join(out)
 
 
-def run_all(paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, confirm=False):
+def run_all(paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, confirm=False, control=None):
     """The rows of every assembly in `paths`; with `plugin` also what the plugin would give.
     `numbers`: each assembly's number (its folder in `out`/assemblies), else 0, 1, ...; `recheck`:
     the check opens every design itself; `retry`: the timeouts of an earlier run checked again;
-    `confirm`: that retry is --only-timeouts (Checker)."""
-    from concurrent.futures import ThreadPoolExecutor
-    checker = Checker(jobs, timeout, cache, keep, plugin, recheck, retry, confirm)
+    `confirm`: that retry is --only-timeouts (Checker); `control`: the run whose number of files at
+    a time holds instead of `jobs` (run_control.Run)."""
+    files = control.files if control else run_control.Gate(jobs)
+    checker = Checker(jobs, timeout, cache, keep, plugin, recheck, retry, confirm, control and control.slots)
 
     def one(item):
         try: row = check(item[0], item[1], tops, out, checker)
@@ -1261,5 +1269,5 @@ def run_all(paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, 
         say('%-20s %5.0f s  %s%s%s' % (row['result'], row['seconds'], row['assembly'], '  (' + '; '.join(row['differences'] + row.get('notes', []))[:160] + ')' if row['differences'] or row.get('notes') else '',
                                        '  [plugin: %s]' % row['plugin']['result'] if row.get('plugin') else ''))
         return row
-    with ThreadPoolExecutor(jobs) as pool: rows = list(pool.map(one, list(zip(numbers, paths)) if numbers is not None else list(enumerate(paths))))
+    with (control.pool() if control else run_control.Pool(jobs, (files, checker.slots))) as pool: rows = pool.map(one, list(zip(numbers, paths)) if numbers is not None else list(enumerate(paths)), files)
     return rows, checker.new_parts, checker.summary()
