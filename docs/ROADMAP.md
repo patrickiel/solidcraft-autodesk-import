@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 13 December 2026.
+Last changed 17 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -75,14 +75,14 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 2 of 5 steps done.
+**In progress**, 3 of 5 steps done.
 
 Components that open as their exact solids today because a feature of their timeline is not read get their history, kind by kind, each checked against the stored solids.
 
 - ✅ Cosmetic threads
 - ✅ A revolve by one angle about a line in its sketch's plane
-- 🔄 Timeline items that make no geometry (joints, new components)
-- ⬜ Circular pattern
+- ✅ Timeline items that make no geometry (joints, new components)
+- 🔄 Circular pattern
 - ⬜ Split, offset faces, delete face, shell
 
 ## 6. Inventor parts: history that matches
