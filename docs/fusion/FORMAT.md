@@ -2764,6 +2764,53 @@ decoded).
   spline `Annelise.f3z`, 109437; the first byte 0 `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
   v5.f3d`, 2689; no body holder `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574.
 
+#### DeleteFace
+
+A feature `29EF07D3` (class version 0; named `DeleteFace` in 2181, `Fläche löschen` 45,
+`SuprimirCaras` 10) removes picked faces and closes the gap: 2236 in 160 designs (stream
+versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a timeline only.
+
+- **The record**, all 2236 read so to the end: the header; a u8 0; a u8, 1 with a u32 0 behind
+  it (459) or 0; then lists (u32 count, references): an empty one, the **body records
+  `D26351F0` it made** (empty in all but about 7, e.g. `Monitor_5-Zoll.f3d`, 66320), one more
+  empty one in stream versions 5 (most), 7 and 8, and its **holder `2CA5A1CD`** (none in 2,
+  `Cable_Chains_24mm_holes.f3d`, 16234). Then an s16 GUID (zeros in 2187), `00 00 00`, a u32 count and
+  the parts (exactly the holder and its selections), a u32 (not understood), the name and the
+  common end, whose last reference is the item list. Two records have the made body in the
+  third list (`f9e90b35b108808f65c9`, design 1, 65840).
+- **No option stands in it**: nothing about healing, nothing about tangent faces. A second
+  class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
+  one that leaves the gap open (inferred from its name; not looked at).
+- **The holder names the faces** as for OffsetFaces: selections `5662F619` (class version 2 in
+  4437, 3 in 1278), one for each face: one in 1722 features, two in 200, three in 81, four in 66,
+  more in the rest. Two selections have no recipe (`Z_Axis_Stepper_Mounts.f3d`, 17685), two an
+  `edge_recipe_data` (`4c2028a7ea375de7ae2f`, design 2, 514538). The first entry of the recipe is
+  the picked face's tags, the others are its neighbours' (mostly exactly, else some of them).
+  The bodies: one in 2218, two in 14, three in 2; made by a base feature in about 1360, an
+  extrude 544, a Mirror 132, a Split 132.
+- **The picked faces are kept as they were before**, each as a body of one face in the `.smb`: of
+  5517 selections 5459 have copies with exactly the tags and one surface, 18 with several
+  surfaces, 38 no copy. 2078 of 2099 features have all. Surfaces: plane 1906, cylinder 1676,
+  spline 991, cone 582, torus 274, sphere 30. In the final bodies (`.smbh`) the tags are gone
+  for 5165 and still there for 350 (not looked at one by one).
+- **The gap is closed by the neighbours in their own surfaces.** Proof: where a component holds
+  a base feature and DeleteFaces only, the base feature's own body is the solid before and the
+  `.smbh` body the one after. In all 26 such bodies (25 components, few different parts) **no
+  new surface appears**, only extended and trimmed ones; a closed body stays closed, open
+  edges of a body that had them before do not grow. 1 to 60 picks in one feature,
+  planes, cylinders, cones and splines.
+- **More faces can go than were picked**: in 20 of the 26 exactly the picked surfaces are gone,
+  in 4 further ones went with them, the rest of a hole or boss that lost its place
+  (`DIY_Electronics_Cabinet_v68.f3d`, 181959: 16 cylinders picked, 24 surfaces gone;
+  design 24 of `a26a26d5165a618d0db8`, 226: 1 picked, 4 gone). In 2 the picks of a second feature are
+  not found in the base body (`MPX_Electronics_Cabinet_v29.f3d`, 136563).
+- Samples: a cone, `PrintNC V4 Metalcutter V4.0.38.f3d`, 619456; tori, `Pen Tip Add
+  Features.f3d`, 475 to 514 (four features); 30 planes and 30 cylinders,
+  `MPX_Electronics_Cabinet_v29.f3d`, 155756; planes, then cones, `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`,
+  36329 and 36367; splines, `xy_joints.f3d`, 90046.
+- Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
+  behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
+
 #### Mirror
 
 Class `D1728651` (version 0 in all; a feature: its base is the feature class): 478 in 192

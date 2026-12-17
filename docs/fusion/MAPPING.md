@@ -610,6 +610,43 @@ component stays its solids):
     faces), three `Motor Mount` of `Halo Assembly.f3z` (a body), `endstop` of `uniDelta.f3z`
     (three new pieces). Another 170 components have Split beside other reasons. Upper bounds:
     SolidCraft has built none of them.
+- **Not implemented, proposed: a DeleteFace is SolidCraft's `delete_face`** (FORMAT.md
+  "DeleteFace"), which closes the gap by extending the neighbours too, but **not every gap
+  Fusion closes**: `{"type": "delete_face", "faces": [a point on each picked face], "component"}`
+  under the feature's name, with no `heal` (`false` leaves an open surface body). What it cannot
+  close it refuses with an error, never with another solid; the self-check decides the rest.
+  - The points come from the faces' copies in the `.smb`, found as for OffsetFaces. **A point
+    beside the face takes the nearest face without an error**, so it must lie on the face;
+    cones, tori and splines need a rule for one that `inside_face` and `thread_face` do not have.
+  - What SolidCraft (0.62.0) closes: on own solids with hand-calculated volumes holes, pockets,
+    bosses, steps, rounds and chamfers picked whole. Refused: faces whose neighbours are not planar
+    ("healing this selection requires planar neighbours"), one wall of a pocket, a counterbore's
+    step. `grow` (the command's default) takes a blind hole's floor with its wall.
+  - Refused by name, the component its exact solids: `delete-face` with `record not read`,
+    `several bodies`, `makes bodies`, `no holder`, `face not read`, `no copy of the face alone`,
+    `several copies of the face`, `face without a point`.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record, `kept_face` gives every copy, a new
+    `Feature::DeleteFace` with its writer, and a `Step` for it in `inventor-core`'s `document.rs`.
+  - What it would give: DeleteFace is the only reason in 25 components of 18 files, 18 different
+    parts by name; every face of all 25 has its copy. **All start from an imported solid**; 8
+    hold another modelling feature, 2 a sketch. Tried in SolidCraft on the base bodies before
+    the change (the 25, each distinct body once):
+    - **3 give exactly the stored solid** (volume and faces): `Pen Tip Add Features.f3d` (4
+      tori), the cover of `DIY_Electronics_Cabinet_v68.f3d`, `DM542T Driver` of
+      `MPX_Electronics_Cabinet_v29.f3d` (60 faces). All are the import with DeleteFaces only.
+    - 3 build, but other features around them were not built and nothing was compared:
+      `Case_Undermount_Gripper` (`CENTERSTAGE_Off_Season_Fusion360.f3z`) and
+      `Steering_HexAdapterFrontWheel` (`Full Kit Rev2 Assembly.f3z`), the two with a sketch, and
+      `coax_mini_support_plate` (`DECODE_Differential_Turret_Fusion360.f3z`).
+    - 9 are refused by SolidCraft: `Z 1204 Ballscrew` in six PrintNC V4 files (a cone beside a
+      cylinder), `BF15`, `150W Power Supply Clip`, `right_hood_support_arm`. 3 more are refused on the base body, where an
+      extrude in front of them was left out: `left_hood_support_arm`, `spool_top_mount_plate`, `other_side`.
+    - 7 not told: the three `BF12` and the two of `TechCNC_AP4060_25052026.f3d` (solids with
+      open edges), `Claw_D` (SolidCraft reads its base body as not closed), `M5 Heat Set` (a
+      face not matched).
+    - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
+      DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
   chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
   feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
