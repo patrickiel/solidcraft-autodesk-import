@@ -37,8 +37,11 @@ Say which of the two you choose when you give the file. Without an answer, it is
 
 Open an issue with the **Import problem** template. GitHub does not take `.ipt`, `.iam` or `.f3d`
 as attachments: put the files in a `.zip` first. A file attached to an issue is **public at
-once**, whatever terms you choose: if it must stay private, do not attach it, say so in the
-issue, and a private way to send it will be arranged.
+once**, whatever terms you choose. A file that must stay private goes through the upload page
+<https://autodesk-import-upload.oapp.workers.dev> instead: it lands in a private store only the maintainer reads (deleted
+there after 90 days, once moved to the private test collection), you choose the terms on the
+page, and you mention its receipt in the issue. If the page does not work for your file, say
+so in the issue.
 
 CAD files carry more than the shape: Inventor files hold the folder paths of the machine that
 saved them and the iProperties (author, company, ...); both systems keep the names of components,

@@ -72,7 +72,10 @@ many hours of paid agent work. Support on Ko-fi pays for the next milestone:
   <a href="https://ko-fi.com/patrickiel"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support this project on Ko-fi" height="36"></a>
 </p>
 
-A file that does not import well, sent through an [issue](CONTRIBUTING.md), shows what to fix next.
+A file that does not import well shows what to fix next. Report it in an
+[issue](https://github.com/patrickiel/solidcraft-autodesk-import/issues/new/choose); a file that
+must stay private goes through the [upload page](https://autodesk-import-upload.oapp.workers.dev)
+instead of the issue: only the maintainer sees it ([terms](CONTRIBUTING.md#giving-test-files)).
 
 ## How it is made
 

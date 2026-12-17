@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for reporting. Only give a `.f3d`, `.f3z`, `.ipt` or `.iam` that you made yourself or are allowed to share (zip it: GitHub does not take these as attachments; an assembly with all its parts).
-        A file attached here is public at once: if it must stay private, do not attach it and say so below.
+        A file attached here is public at once: if it must stay private, send it through https://autodesk-import-upload.oapp.workers.dev instead and give its receipt below.
         Terms for parts: see CONTRIBUTING.md.
   - type: input
     id: release
@@ -43,7 +43,7 @@ body:
         - No file given
         - Testing only, never published
         - Testing, and it may be published in tests/fixtures/ under MIT OR Apache-2.0
-        - Not attached here, please arrange a private way
+        - Sent privately through the upload page (terms chosen there)
       default: 0
     validations:
       required: true

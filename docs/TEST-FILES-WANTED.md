@@ -4,7 +4,7 @@ Some questions about the file formats cannot be settled from files found in the 
 files saved for the purpose, usually a pair that differs in one thing only. Each entry says
 what to make, step by step, and what it settles. Terms and how to send files are in
 [CONTRIBUTING.md](../CONTRIBUTING.md) "Giving test files"; a file that must stay private is
-never attached to an issue.
+never attached to an issue but sent through the upload page <https://autodesk-import-upload.oapp.workers.dev>.
 
 For every entry:
 
