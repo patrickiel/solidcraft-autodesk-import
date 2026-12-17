@@ -2651,6 +2651,60 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   unlisted Move beside listed features moves a body of its component ("Features the
   feature list leaves out").
 
+#### OffsetFaces
+
+A feature `D087EFE5` (class version 0; named `OffsetFaces`, `Flächen versetzen` in 152,
+`CarasDesfase` in 3) moves picked faces along their normals: 1198 in 222 designs (stream
+versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeline only.
+
+- **The record**, all 1198 read so to the end: the header; `00 00` (656) or `00 01` and a
+  u32 0; a reference to its **distance, a parameter item `D91D429C`**; u32 1; a reference to
+  its **holder `2CA5A1CD`**; an s16 GUID (zeros in 1156); `00 00 00`; a u32 count and the
+  references to its parts (exactly the holder, its selections and the item); a u32 (not
+  understood); the name and the common end of a feature, whose last reference is the item
+  list. No option stands in it: nothing for tangent faces, nothing for a kind of offset.
+- **The holder names the faces**: `00 00`, a u32 count and the references to selections
+  `5662F619` (class version 2 in 980 features, 3 in 174, 1 in 44), one for each face: one in
+  908, two in 106, four in 78, up to 310. A selection holds a recipe `7ACC2A03`
+  `bounded_face_recipe_data`, a copy `C46D3EEB` and the body record `D26351F0`; the recipe's
+  first entry is the tags of the picked face ("The face a selection names"), the others its
+  surroundings. 3023 selections: 2 without a recipe; 1811 on a body an extrude made, 710 a
+  base feature, 327 a Split.
+- **The distance**: the item's role is `distance`, its value in cm like every length (unit mm
+  in 1152, in in 46); negative in 671, positive in 524, zero in 3 (`PrintNC-V3.0.f3d`, 2040883).
+- **Positive is along the face's outward normal** (material is added), negative inwards: a
+  bore with a positive distance gets smaller. Proved by geometry: the `.smb` keeps the picked
+  face as a body of that one face under the tags of the recipe, as it was before; the
+  `.smbh` holds the moved face under the same tags, often with ids appended. In 1294
+  selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm), in
+  none by the opposite. Planes and cylinders carry the proof; the cylinder's radius changes by
+  the distance, its axis stays.
+- **What the neighbours do**: they stay in their own surfaces and are extended or trimmed. A
+  cylinder tangent to the moved plane that was not picked (a fillet) stays tangent and keeps
+  its radius (43 pairs of 9 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
+  1216), so it moves along; one that was picked too changes its radius by the distance (252 pairs
+  of 6, `bike mount v4.f3d`, 5705). Faces that vanish or that the move makes: not looked at.
+- **Not proved**: in about 1420 selections no face of the final solid has the tags (later
+  features took or renamed it), about 170 are of surfaces not measured (splines most), about 75
+  do not lie at the distance: some are picked again by a later OffsetFaces or have
+  tags that many faces share (design 11 of `d1d000b9f9f6258756fb`, 775 and 1110); not
+  explained are design 43 of `a26a26d5165a618d0db8`, 580 (-0.2 stored, -0.4 found), design 73 of
+  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved), `PrintNC-V3.0.f3d`, 1324413, and `Orbiter
+  Toolhead Sensor Mount v3.f3d`, 10418 (a sphere). Adding up the distances of features that pick
+  the same tags explains no more of them.
+- **Picked faces** with one surface found: plane 1354, cylinder 1059, spline 146, cone 25,
+  `null_surface` 17, torus 16, sphere 5; none or several in 401.
+- **Two faces can have the same tags** (one face cut in two): then the feature has two
+  selections with equal recipes and the `.smb` two copies, at different places
+  (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
+  as both move.
+- Samples: a plane, stream version 5 design 12 of `a1509ac8f21d558b353d`, 331 (-0.28 mm);
+  version 8 design 96 of `4493bbb4944cdf004a2a`, 374 (+0.1 mm); version 3 design 51 of
+  `a26a26d5165a618d0db8`, 548; an outer cylinder, design 4 of `09a07846423dc09621de`, 242
+  (-1 mm, radius 10 to 9 mm).
+- Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
+  bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
+
 #### Mirror
 
 Class `D1728651` (version 0 in all; a feature: its base is the feature class): 478 in 192

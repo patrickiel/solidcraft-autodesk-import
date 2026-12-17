@@ -547,6 +547,35 @@ component stays its solids):
   75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
   230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
   (not looked at). The 121 are an upper bound: the self-check has not run on them.
+- **Not implemented, proposed: an OffsetFaces is SolidCraft's `offset_face`** (FORMAT.md
+  "OffsetFaces"): `faces` a point inside each picked face as it was before, `distance` the
+  parameter with its sign (both count along the outward normal), `component`, under the
+  feature's name. The thread's size already writes this feature. Headless trials on own
+  solids gave the hand-calculated volumes: a plane in and out, beside a slanted wall, with
+  an edge's fillet beside it (the radius stays) and picked with it (the radius grows), several
+  faces in one feature, a bore and an outer cylinder. SolidCraft refuses a face moved in by the
+  body's thickness or a boss's whole height (a rebuild error, so the exact solids).
+  - A face is found as a profile's face is (`kept_face`): the copy kept alone in the `.smb`
+    under exactly the recipe's tags. With n selections of one feature naming the same tags,
+    n copies are needed, and all are taken. A plane's point is `inside_face`'s, a cylinder's is
+    found as for a thread.
+  - Refused, the component its exact solids: `offset-faces` with `record not read`, `face not
+    read`, `face not stored`, `no copy of the face alone`, `several copies of the face`
+    (another number than selections) and `face neither plane nor cylinder` (cones, spheres,
+    tori, splines: too few or none proved). A distance of zero is written: it moves nothing.
+  - A tangent neighbour that is not picked is no reason to refuse: what was found of fillets
+    agrees in both. Every other difference is the self-check's to find.
+  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
+    `component_history` reads the record, `kept_face` gives all copies and a cylinder's point
+    (shared with `thread_face`), `Feature::Offset` takes several faces.
+  - What it would give: OffsetFaces is the only reason in 23 components of 19 files (95 files
+    have it among a component's reasons, one timed out). The rule reads 21 of them; one of these
+    (`Housing` of `Completed Filter Design.f3d`) has a stored solid that cannot be carried over,
+    so **20 components of 18 files at most** gain a checked history. Eight of the 20 are the part
+    `Stepper_Shelf` in eight versions of one design and three are feet of `Sesame-Micro.f3z`:
+    about 11 different parts. Not read: `Nozzle (1)` of the same filter design (no copy alone)
+    and `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 586. These are upper bounds:
+    SolidCraft has built none of them.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
   chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
   feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
