@@ -194,7 +194,8 @@ pub fn as_plugin(args: &Args) -> Result<u8, String> {
 /// history (`history`: `read`, `base` for base features only, `refused`), the refusal the
 /// import gives (`refusal`) and everything that stands in the way (`reasons`, each with
 /// the features it is said of and whether it may only follow from another:
-/// `fusion_core::history::blockers`). Nothing is written and SolidCraft is not asked.
+/// `fusion_core::history::blockers`), and whether it has a second history to try, by its
+/// sketches' frames (`by_frame`). Nothing is written and SolidCraft is not asked.
 pub fn history_blockers(args: &Args) -> Result<u8, String> {
     use fusion_core::history;
     let shown = args.part.display();
@@ -210,6 +211,7 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
         let left_out = read.short.get(&c).copied().unwrap_or(0);
         let (outcome, refusal) = match read.history.get(&c) {
             Some(Ok(_)) => ("read", None),
+            Some(Err(_)) if read.by_frame.contains_key(&c) => ("read", None),
             Some(Err(r)) if r.code == history::BASE_ONLY => ("base", None),
             Some(Err(r)) if r.code == history::NO_HISTORY => ("no-history", None),
             Some(Err(r)) => ("refused", Some(key(r.code, &r.what))),
@@ -243,6 +245,7 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
             "left_out": left_out,
             "history": outcome,
             "refusal": refusal,
+            "by_frame": read.by_frame.contains_key(&c),
             "reasons": reasons,
         }));
     }

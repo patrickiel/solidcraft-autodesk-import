@@ -25,6 +25,8 @@ const ITEM: &str = "D91D429C";
 const SKETCH_FEATURE: &str = "8DA771B7";
 const SKETCH: &str = "44A64366";
 const PLACEMENT: &str = "7B6C3C2D";
+/// A sketch's own frame, beside its feature's placement.
+const SKETCH_FRAME: &str = "F47A46FB";
 const LINE: &str = "DCA267ED";
 const CIRCLE: &str = "F0130424";
 const SPLINE: &str = "D82E012F";
@@ -1287,20 +1289,37 @@ fn tables(curves: &[Curve]) -> Value {
     json!({ "points": points, "curves": written, "constraints": [] })
 }
 
+/// The 16 numbers, by rows, of the placement matrix the object `id` holds.
+fn matrix(design: &Design, id: u64) -> Option<[f64; 16]> {
+    let d = design.bytes(id);
+    (19..(d.len() + 1).saturating_sub(128).min(90)).find_map(|p| {
+        let m = f64s::<16>(&mut Cursor { d, p })?;
+        let column = |a: usize, b: usize| (0..3).map(|k| m[4 * k + a] * m[4 * k + b]).sum::<f64>();
+        let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-9));
+        (m[12..] == [0.0, 0.0, 0.0, 1.0] && orthonormal).then_some(m)
+    })
+}
+
 /// The 16 numbers of a sketch feature's placement, by rows; none stored: the identity.
 fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
-    for id in design.refs_of(feature, PLACEMENT) {
-        let d = design.bytes(id);
-        for p in 19..d.len().saturating_sub(128).min(90) {
-            let Some(m) = f64s::<16>(&mut Cursor { d, p }) else { continue };
-            let column = |a: usize, b: usize| (0..3).map(|k| m[4 * k + a] * m[4 * k + b]).sum::<f64>();
-            let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-9));
-            if m[12..] == [0.0, 0.0, 0.0, 1.0] && orthonormal {
-                return Some(m);
-            }
-        }
-    }
-    None
+    design.refs_of(feature, PLACEMENT).into_iter().find_map(|id| matrix(design, id))
+}
+
+const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+
+/// The frame of the sketch `sketch` of the sketch feature `feature`, when it is another
+/// than the feature's placement (docs/fusion/FORMAT.md "A sketch whose frame is not its
+/// placement").
+fn other_frame(design: &Design, feature: u64, sketch: u64) -> Option<[f64; 16]> {
+    let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
+    // no matrix: the identity, in an object too short for one; else it is not read
+    let frame = match matrix(design, id) {
+        Some(m) => m,
+        None if design.bytes(id).len() < 19 + 128 => IDENTITY,
+        None => return None,
+    };
+    let placed = placement(design, feature).unwrap_or(IDENTITY);
+    frame.iter().zip(placed).any(|(a, b)| (a - b).abs() > 1e-7).then_some(frame)
 }
 
 /// A sketch as read: its feature, its sketch object, its plane and its curves.
@@ -3731,6 +3750,8 @@ struct Shared<'a> {
     /// The component of each sketch a sketch feature of the timeline names, and that
     /// feature.
     homes: HashMap<u64, (u64, u64)>,
+    /// The frame of each sketch feature's sketch that is not the feature's placement.
+    frames: HashMap<u64, [f64; 16]>,
     /// Where each feature of the feature list stands in it.
     order: HashMap<u64, usize>,
     curves: HashMap<u64, Vec<Curve>>,
@@ -3760,12 +3781,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, None)
+    read_past(meta_stream, bulk, faces, None).map(|x| x.0)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -3785,12 +3806,16 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     let mut sketch_of: HashMap<u64, Option<u64>> = HashMap::new();
     let mut times: HashMap<u64, usize> = HashMap::new();
     let mut homes: HashMap<u64, (u64, u64)> = HashMap::new();
+    let mut frames: HashMap<u64, [f64; 16]> = HashMap::new();
     for (component, f) in parts.iter().flat_map(|p| p.1.iter().map(|f| (p.0, *f))).filter(|x| design.group(x.1) == SKETCH_FEATURE) {
         let sketch = match design.refs_of(f, SKETCH)[..] {
             [sketch] => Some(sketch),
             _ => None,
         };
         sketch_of.insert(f, sketch);
+        if let Some(frame) = sketch.and_then(|s| other_frame(&design, f, s)) {
+            frames.insert(f, frame);
+        }
         if let Some(sketch) = sketch {
             *times.entry(sketch).or_default() += 1;
             homes.insert(sketch, (component, f));
@@ -3806,6 +3831,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         sketch_of,
         times,
         homes,
+        frames,
         order,
         curves: HashMap::new(),
         unread_curves: HashMap::new(),
@@ -3861,7 +3887,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         }
     }
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
-    let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
+    let mut by_frame: Vec<(u64, History)> = Vec::new();
+    // `by_frame`: with the frames of the sketches in place of their placements, or a
+    // refusal when that changes no sketch
+    let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>, by_frame: bool| {
         let (component, features, neutral) = part;
         let borrowed = |mut history: History, count: usize| {
             if count > 0 {
@@ -3875,11 +3904,11 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         };
         let Some(&mover) = moved.get(component) else {
             let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
-            return component_history(&design, &shared, *component, &list, neutral, rest, None).map(|h| borrowed(h, count));
+            return component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None).map(|h| borrowed(h, count));
         };
         let (list, theirs) = brought(&design, &shared.sketch_of, &parts, mover, features)?;
         let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &list);
-        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, None)?;
+        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None)?;
         history.losses.push(Loss {
             code: "features-of-parent",
             count: theirs,
@@ -3888,7 +3917,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         Ok(borrowed(history, count))
     };
     for part in &parts {
-        out.push((part.0, one(part, None)));
+        out.push((part.0, one(part, None, false)));
+        if !shared.frames.is_empty() {
+            by_frame.extend(one(part, None, true).ok().map(|h| (part.0, h)));
+        }
         if let (Some(all), Some((_, Err(first)))) = (blockers.as_deref_mut(), out.last()) {
             let list = match moved.get(&part.0) {
                 None => Some(part.1.clone()),
@@ -3898,20 +3930,30 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, first)));
         }
     }
-    // what belongs to no component goes with the first history: the user parameters that
+    // what belongs to no component goes with the first history, by the frames too: the user parameters that
     // no feature's parameter names, the parameters that are not read
     let users = shared.all.iter().filter(|p| p.item.is_none());
-    let given: BTreeSet<&str> = out.iter().filter_map(|x| x.1.as_ref().ok()).flat_map(|h| h.users.iter().map(String::as_str)).collect();
+    let first = out.iter().position(|x| x.1.is_ok());
+    let read: Vec<&History> = match first {
+        Some(_) => out.iter().filter_map(|x| x.1.as_ref().ok()).collect(),
+        None => by_frame.iter().map(|x| &x.1).collect(),
+    };
+    let given: BTreeSet<&str> = read.iter().flat_map(|h| h.users.iter().map(String::as_str)).collect();
     let rest: BTreeSet<&str> = users.map(|p| p.name.as_str()).filter(|n| !given.contains(n)).collect();
     if !rest.is_empty() || shared.unread_parameters > 0 {
-        if let Some(first) = out.iter().position(|x| x.1.is_ok()) {
-            let again = one(&parts[first], Some(&rest));
+        if let Some(first) = first.or_else(|| out.iter().position(|x| by_frame.first().is_some_and(|b| b.0 == x.0))) {
+            let again = one(&parts[first], Some(&rest), false);
             if again.is_ok() {
                 out[first].1 = again;
             }
+            if let Some(b) = by_frame.iter_mut().find(|b| b.0 == parts[first].0) {
+                if let Ok(again) = one(&parts[first], Some(&rest), true) {
+                    b.1 = again;
+                }
+            }
         }
     }
-    Ok(out)
+    Ok((out, by_frame))
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
@@ -4032,7 +4074,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     let mut sketches = false;
     loop {
         past.at.set(None);
-        let Err(r) = component_history(design, shared, component, list, neutral, None, Some(&past)) else { break };
+        let Err(r) = component_history(design, shared, component, list, neutral, None, false, Some(&past)) else { break };
         match past.at.get() {
             // a check of the sketches' curves
             None if r.code != "no-extrude" => {
@@ -4061,8 +4103,14 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 /// The history of the component `component`, whose features in the timeline's order are
 /// `list` (the entries of [`NEUTRAL`] taken out: `neutral` counts them), or why it is not
 /// written. `rest`: the user parameters it holds although none of its parameters names
-/// them, and it says what of the design's parameters is not read.
-fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, past: Option<&Past>) -> Result<History, Refusal> {
+/// them, and it says what of the design's parameters is not read. `by_frame`: each sketch
+/// stands on its own frame and not on its feature's placement; refused when every sketch has
+/// the two alike.
+#[allow(clippy::too_many_arguments)]
+fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, by_frame: bool, past: Option<&Past>) -> Result<History, Refusal> {
+    if by_frame && !list.iter().any(|f| shared.frames.contains_key(f)) {
+        return Err(refusal("sketch-frame", "", "every sketch's frame is its placement".into()));
+    }
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
@@ -4632,7 +4680,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(object) = shared.sketch_of.get(&f).copied().flatten() else { continue };
             let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
             own.sort_by_key(|c| c.object);
-            let m = placement(&design, f);
+            let frame = shared.frames.get(&f).copied().filter(|_| by_frame);
+            let m = match frame {
+                Some(frame) => (frame != IDENTITY).then_some(frame),
+                None => placement(&design, f),
+            };
             let plane = m.map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
             let normal = plane.map_or([0.0, 0.0, 1.0], |p| cross(p[1], p[2]));
             out.features.push(Feature::Sketch {
@@ -5439,10 +5491,16 @@ pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     Ok(out)
 }
 
+/// Each component's history, or why it is not written; and the second candidates: the
+/// history of each component with a sketch whose frame is not its placement, with every
+/// sketch on its frame, where that reads. Which of the two holds is the check's to say
+/// (`selfcheck::history`).
+pub type Histories = (Vec<(u64, Result<History, Refusal>)>, Vec<(u64, History)>);
+
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
-pub fn of_design(data: &[u8]) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
+pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_with(&meta, &bulk, &|| stored_faces(data))
+    read_past(&meta, &bulk, &|| stored_faces(data), None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -7414,6 +7472,46 @@ mod tests {
             ],
             &[],
         )
+    }
+
+    #[test]
+    fn a_sketchs_frame_counts_only_when_it_is_read_and_not_the_placement() {
+        use crate::structure::tests::{plain, streams};
+        let version = 8;
+        let turned = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        // an object of a matrix after its head, or of none
+        let held = |m: Option<[f64; 16]>| {
+            let mut d = vec![0; 22];
+            m.iter().flatten().for_each(|v| d.extend(v.to_le_bytes()));
+            d
+        };
+        let frame = |placed: Option<[f64; 16]>, frames: &[Vec<u8>]| {
+            let refs = |ids: &[u64]| ids.iter().flat_map(|id| plain(*id, version)).collect::<Vec<u8>>();
+            let ids: Vec<u64> = (40..40 + frames.len() as u64).collect();
+            let mut objects = vec![
+                ("8DA771B7-0000-0000-0000-000000000000", 10, "", refs(&[20, 30])),
+                ("44A64366-0000-0000-0000-000000000000", 20, "", refs(&ids)),
+                ("7B6C3C2D-0000-0000-0000-000000000000", 30, "", held(placed)),
+            ];
+            objects.extend(ids.iter().zip(frames).map(|(id, f)| ("F47A46FB-0000-0000-0000-000000000000", *id, "", f.clone())));
+            let (meta, bulk) = streams(version, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            assert_eq!(placement(&design, 10), placed);
+            other_frame(&design, 10, 20)
+        };
+        // the two alike, stored or both the identity
+        assert_eq!(frame(Some(turned), &[held(Some(turned))]), None);
+        assert_eq!(frame(None, &[held(None)]), None);
+        // another: either of the two may be the identity, which is stored as no matrix
+        assert_eq!(frame(None, &[held(Some(turned))]), Some(turned));
+        assert_eq!(frame(Some(turned), &[held(None)]), Some(IDENTITY));
+        // a matrix that is no frame is not read; no frame, or two
+        let mut bent = turned;
+        bent[0] = 2.0;
+        assert_eq!(frame(None, &[held(Some(bent))]), None);
+        assert_eq!(frame(None, &[]), None);
+        assert_eq!(frame(None, &[held(Some(turned)), held(Some(turned))]), None);
     }
 
     const WHOLE: [f64; 13] = [1.0, 2.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.6, 0.35, 0.0, TAU];

@@ -481,7 +481,8 @@ pub struct Historied {
     /// not all history (`reason`, `what`, `message`: of the first component that is not),
     /// what the histories hold in all (`features`, `sketches`, `extrudes`, `params`, `loss`,
     /// `built`: the bodies SolidCraft measured of them, `stored`), `components` (each
-    /// component with solid bodies: the same of it alone), `components_history`,
+    /// component with solid bodies: the same of it alone, and `by_frame` when its sketches
+    /// stand on their frames and not on their placements), `components_history`,
     /// `components_solids`, and `timelines_without_solid` (the components without a solid
     /// body whose timeline holds features: not imported).
     pub report: Value,
@@ -751,12 +752,28 @@ impl Decided {
     }
 }
 
-/// Decides for one component whether it holds its history: when the history was read, all
+/// Decides for one component whether it holds its history, as [`decide_one`]: the history
+/// with its sketches on their placements first. When that is refused, or not read, the one
+/// with the sketches on their frames, if the component has it, once. When neither passes,
+/// the first one's reason stands; `keep` gives the second only where the first was not read.
+fn decide(mut candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let second = candidate.by_frame.take().filter(|_| host.is_some()).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let first = decide_one(candidate, host, keep);
+    let Some(second) = second.filter(|_| !first.about["reason"].is_null()) else { return first };
+    let mut second = decide_one(second, host, keep && first.history.is_none());
+    if second.history.is_none() {
+        return first;
+    }
+    second.about["by_frame"] = json!(true);
+    second
+}
+
+/// Decides for one component whether it holds `candidate.history`: when that was read, all
 /// its stored bodies are in the design and measured, and the history alone, opened by
 /// `host`, gives exactly those bodies, or exactly those that the timeline did not join into
 /// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
 /// cut").
-fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+fn decide_one(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
     let mut out = Decided {
         component,
@@ -1825,6 +1842,7 @@ mod tests {
             design: 0,
             name: name.into(),
             history,
+            by_frame: None,
             bodies: 1,
             left_out: false,
             stored: Some(vec![stored()]),
@@ -1949,6 +1967,65 @@ mod tests {
         // no SolidCraft: not checked, so the exact solids
         let got = history(vec![one()], &solids, None, false);
         assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("solids"), &json!(false), &json!("history-not-checked")));
+    }
+
+    /// SolidCraft building the stored solid from a sketch on a plane of its own (`framed`)
+    /// or from one on the component's XY plane, and from the other a solid elsewhere.
+    struct Planes {
+        framed: Option<bool>,
+        asked: usize,
+    }
+
+    impl Host for Planes {
+        fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+            let mut bytes = Vec::new();
+            design(&mut bytes).map_err(|e| e.to_string())?;
+            let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            self.asked += 1;
+            let good = self.framed == Some(design["features"][0]["plane"]["type"] == "custom");
+            let body = built(8.0, if good { [1.0; 3] } else { [1.0, 1.0, -1.0] });
+            Ok(json!({ "timeline": [{ "name": "Sketch1", "error": null }, { "name": "Extrude1", "error": null }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [body] }))
+        }
+    }
+
+    #[test]
+    fn the_sketches_frames_are_tried_once_where_the_placements_do_not_pass() {
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 7, "name": "body-0", "component": 1, "step": "ISO" },
+        ], "components": [{ "id": 1, "name": "d", "parent": 0 }], "occurrences": [{ "id": 2, "component": 1 }] });
+        let mut framed = a_history();
+        let Feature::Sketch { plane, .. } = &mut framed.features[0] else { unreachable!() };
+        *plane = Some([[0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]]);
+        let read = Ok(a_history());
+        let unread: Result<History, Refusal> = Err(Refusal { code: "extrude-direction", what: String::new(), message: "m".into() });
+        let ask = |history: &Result<History, Refusal>, good: Option<bool>, keep: bool| {
+            let mut host = Planes { framed: good, asked: 0 };
+            let one = import::Candidate { by_frame: Some(framed.clone()), ..candidate(1, "d", history.clone()) };
+            let got = super::history(vec![one], &solids, Some(&mut host), keep);
+            let plane = got.document.map(|d| d["features"][0]["plane"]["type"].clone());
+            let about = &got.report["components"][0];
+            (about["outcome"].clone(), about["reason"].clone(), about["by_frame"].clone(), plane, host.asked)
+        };
+        let (history, solid, custom) = (json!("history"), json!("solids"), Some(json!("custom")));
+        // the placement passes: the frame is not tried (the component, then the design)
+        let got = ask(&read, Some(false), false);
+        assert_eq!((&got.0, &got.1, &got.2, got.4), (&history, &Value::Null, &Value::Null, 2));
+        assert_ne!(got.3, custom);
+        // it does not, or is refused unread: the frame, and the report says so
+        assert_eq!(ask(&read, Some(true), false), (history.clone(), Value::Null, json!(true), custom.clone(), 3));
+        assert_eq!(ask(&read, Some(true), true), (history.clone(), Value::Null, json!(true), custom.clone(), 3));
+        assert_eq!(ask(&unread, Some(true), false), (history.clone(), Value::Null, json!(true), custom.clone(), 2));
+        // neither: the solids and the first one's reason, after two tries
+        assert_eq!(ask(&read, None, false), (solid.clone(), json!("history-differs"), Value::Null, None, 2));
+        assert_eq!(ask(&unread, None, false), (solid.clone(), json!("extrude-direction"), Value::Null, None, 1));
+        // the option keeps the placement's, the frame's only where that is all there is
+        let got = ask(&read, None, true);
+        assert_eq!((&got.0, &got.1, &got.2), (&history, &json!("history-differs"), &Value::Null));
+        let got = ask(&unread, None, true);
+        assert_eq!((&got.0, &got.1, &got.2, &got.3), (&history, &json!("history-differs"), &json!(true), &custom));
+        // without SolidCraft there is nothing to choose by
+        let one = import::Candidate { by_frame: Some(framed.clone()), ..candidate(1, "d", unread) };
+        assert_eq!(super::history(vec![one], &solids, None, false).report["reason"], "extrude-direction");
     }
 
     #[test]
