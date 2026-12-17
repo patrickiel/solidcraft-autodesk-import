@@ -85,7 +85,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Circular pattern
 - 🔄 What unlocks the most files: every obstacle of each component, ranked
 - 🔄 Offset faces
-- 🔄 Delete face
+- ⬜ Delete face
 - 🔄 Bodies a join used up: named in the report, left out where that is safe
 - 🔄 Pasted bodies
 - ⬜ Histories that are read but differ from the stored solid, do not rebuild or could not be checked
