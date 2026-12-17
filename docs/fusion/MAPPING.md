@@ -1136,9 +1136,7 @@ the operation `a` = 3, a revolve of two angles, symmetric, to an object, with th
 operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
 face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
-radius or a chord length, on a spline or an ellipse edge or with a selection that names no
-edges, a chamfer of two distances or of a distance and an angle or with picks that are
-no edges, a Move of faces, sketch objects or components, of a body another kind made or
+radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Mirror of features or faces or about a face, a rectangular
 pattern of features or faces, with instances left out or directions that are not proved, a
 circular pattern of faces, over a part of a turn or of a feature kind not named above,
@@ -1150,3 +1148,80 @@ The rules that hold for every system (the reference is the solid stored in the f
 dropped silently, the design SolidCraft gets) are in `CLAUDE.md` and
 [the Inventor mapping](../inventor/MAPPING.md); what Fusion shares with them moves to a shared
 doc when its first rule is written.
+
+#### More forms of fillets and chamfers (not implemented)
+
+The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
+for a feature, so each set stays one feature, in the sets' order (with the two sets of
+`[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
+decides every one of these, as ever.
+
+1. **Picked faces** (a second holder, alone or beside the edges). The set's `edges` are those of
+   its edge selections, then for each picked face a point on every edge of the copy
+   `kept_face` finds by the recipe's first entry: a straight edge its middle, a circle or
+   arc, an ellipse or a spline the point at the middle parameter; an edge without a curve (a
+   cone's tip) and one the face meets on both sides (a seam) are left out, and an edge met twice
+   is written once. Unlike `kept_face`, any surface will do. With n picks of one set naming the same
+   tags, n different copies are needed and all are taken; copies whose edges are the same count
+   as one. Refused: `fillet-selection` or `chamfer-selection` with `face not read`, `face not
+   stored`, `no copy of the face alone`, `several copies of the face`, `face with an edge not
+   read`, `face without edges`, `another object` (the sets with `90055C05` or `60403D47`).
+2. **Tangent chain bytes of 0** (F, B, L). Written as with 1: the chain SolidCraft's default. What
+   the bytes mean stays unproved; chain on and off gave the same in every exact component
+   tried, and a wrong chain is another solid, which the check refuses.
+   With `tangent_chain: false` SolidCraft refuses a picked edge that runs on into one not picked,
+   so that is no better choice.
+3. **Ellipse and spline edges**: the point at the middle of the start and end parameter, by
+   the copy's own formula (an ellipse's two directions are its axes, no normal) or the
+   spline's value there (rational with weights). Refused: `spline edge` or `ellipse edge`
+   when the lists do not fit (knots = points + degree + 1, start and end within the knots).
+4. **Two distances, distance and angle.** Kind 2 with equal distances is written as kind 1.
+   Otherwise `distance` is the first distance and `distance2` or `angle` the other, by the
+   parameters' names. The face of the first distance is the one for which the chamfer's plane,
+   computed from the edge and its two faces, is a plane of a stored solid of the
+   component. SolidCraft's own first face is the one with the larger z of its outward normal at
+   the edge's middle (`docs/WORKING-NOTES.md`): the same on every edge → no `flip`; the other on
+   every edge → `flip: true`. Refused, `chamfer-kind` with: `face of the first distance not
+   found` (neither or both planes stored, a face that is not planar), `faces of equal height`
+   (SolidCraft cannot be asked for the other one), `edges of both kinds` (some need the flip).
+   A chamfer of 45° needs no face where its two faces are at right angles: equal distance.
+   Of 40 chamfers whose face was found, 24 need no flip, 4 the flip, 9 have equal z and 3 are
+   mixed.
+5. **Longer copies, several copies.** A straight, circular or elliptic copy is read from its first
+   bytes whatever its length; a selection with n copies gives n edges. 0 copies:
+   `fillet-selection` or `chamfer-selection` with `edge not stored`.
+
+Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
+without `Radius` (`no radius`), a feature without sets.
+
+**Build steps**, largest gain first. The counts are **upper bounds**: components nothing else
+refuses, each step after the ones above it (691 files). Many stay exact solids, as
+SolidCraft refuses rounds "larger than the faces beside its edges allow". 13 of the 48 parts
+tried by hand give exactly their stored solids.
+
+| Step | Components | Distinct parts | Files | Files wholly freed | Exact by hand |
+|---|---|---|---|---|---|
+| 1. Picked faces | 28 | 23 | 17 | 3 | 5 |
+| 2. Chain bytes of 0 | 21 | 17 | 10 | 0 | 3 |
+| 3. Ellipse and spline edges | 20 | 16 | 16 | 6 | 0 |
+| 4. Two distances, distance and angle | 8 | 8 | 5 | 1 | 3 |
+| 5. Longer copies, several copies | 6 | 5 | 4 | 1 | 2 |
+
+- Step 5 needs no other step for its 6 components and is the smallest change; step 2 is as
+  small, 20 of its components without step 1.
+- Step 1: 14 of the 20 parts looked at have their copies told apart (3 of the 5 exact; not
+  `[a]_Railstops_x6.f3d` and design 58 of `Top_Assembly_112926.f3z`); the others need the
+  open question of FORMAT.md or the face asked of SolidCraft (`model.faces` before the
+  feature). Three parts (designs 4, 31 and 79 of `EnderWire-Open-Initial.f3z`) miss by d³ / 12 for
+  each corner of three chamfers, which SolidCraft builds otherwise (`docs/WORKING-NOTES.md`).
+- Step 3: no part is exact. In each one tried SolidCraft refuses a fillet or chamfer, not always the
+  one with such an edge.
+- Step 4: 45° (two parts) and two distances (one); no other angle is exact yet.
+- Step 5: the two exact are longer copies; in both parts with several copies SolidCraft
+  refuses another size (0.7 and 0.5 mm, with 0.6688 and 0.4999 mm the largest that fits).
+
+Functions: `edge_set` and `chamfer_set` (second holder, chain, kinds), `selection_copy`,
+`edge_point` and `edge_points` (ellipse, spline, length, n copies), `kept_face` with
+`StoredFace` (a face of any surface with its edges), `ChamferSet` and `Feature::Chamfer` with
+its writer (`distance2`, `angle`, `flip`), the fillet and chamfer branches of
+`component_history`, `edge_copy` and `holder_edges` of `tools/fusion_history.py`.
