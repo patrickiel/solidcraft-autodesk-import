@@ -423,6 +423,31 @@ def opened_summary(rows):
 REMOVED = ('occurrence-removed', 'component-removed', 'body-removed', 'occurrence-removed-with-component')
 
 
+# The bodies of the design that the timeline joined into another body, named by the importer
+# because each may be surplus (fusion_core::import, `JOINED`).
+JOINED = 'body-joined-kept'
+
+
+def joined_markdown(rows):
+    """The report's part on the bodies a join used up; empty when no file was opened."""
+    these = [r for r in rows if r.get('opened')]
+    if not these: return []
+    out = ['## Bodies a join took in', '',
+           'The timeline joined these bodies into another one and the file still stores them (docs/fusion/MAPPING.md "Bodies of a join or cut"). Named: each is in '
+           'the design and in the import report, and may be surplus, which no verdict says. Left out by the history: the history of the component gives every other '
+           'stored solid and not these. The used-up bodies the timeline alone proves are not counted here.', '',
+           '| Route | Named: files | Bodies | Left out by the history: files | Bodies |', '|---|---:|---:|---:|---:|']
+    line = [(r, (r['opened'].get('loss_codes') or {}).get(JOINED, 0), (r['opened'].get('history') or {}).get('used_up') or 0) for r in these]
+    through = [(r, p.get('joined') or 0, (p.get('history') or {}).get('used_up') or 0) for r in these for p in [r['opened'].get('plugin')] if p]
+    for route, of in (('Command line', line), ('Plugin', through)):
+        if of: out += ['| %s | %d | %d | %d | %d |' % (route, sum(1 for x in of if x[1]), sum(x[1] for x in of), sum(1 for x in of if x[2]), sum(x[2] for x in of))]
+    out += ['']
+    for title, k in (('Files with named bodies', 1), ('Files with bodies left out by the history', 2)):
+        of = sorted((x for x in line if x[k]), key=lambda x: key(x[0]))
+        if of: out += ['### %s (%d)' % (title, len(of)), ''] + ['- `%s`: %d' % (x[0]['file'], x[k]) for x in of] + ['']
+    return out
+
+
 def opened_markdown(rows):
     """The report's part on the second stage; empty when no file was opened."""
     these = [r for r in rows if r.get('opened')]
@@ -542,6 +567,7 @@ def plugin_judged(told, count, measured, expected, line_left_out=None):
     row = {'result': 'ERROR', 'differences': [], 'left_out': left_out, 'summary': told.get('summary') or '',
            'bodies': {'reported': shown, 'in_design': count}, 'check': details.get('check') or {}, 'memory_mib': details.get('memory_mib'), 'step_bytes': totals.get('step_bytes'),
            'unchecked': codes[:1] == [UNCHECKED]}
+    if (details.get('loss') or {}).get(JOINED): row['joined'] = details['loss'][JOINED]
     if details.get('history'): row['history'] = history_of(details['history'])
     built = history_built(details.get('history'))
     if UNCHECKED in codes and not row['unchecked']:
@@ -731,7 +757,7 @@ def plugin_markdown(rows):
 
 def history_of(about):
     """What a row keeps of the importer's `history` (fusion_core::selfcheck::history)."""
-    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'revolves', 'fillets', 'chamfers', 'holes', 'combines', 'params', 'stored', 'built')
+    keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'revolves', 'fillets', 'chamfers', 'holes', 'combines', 'params', 'stored', 'built', 'used_up')
     out = {k: about[k] for k in keys if about.get(k) not in (None, '')}
     parts = [{k: c[k] for k in ('name',) + keys[:4] if c.get(k) not in (None, '')} for c in about.get('components') or []]
     if parts: out['components'] = parts
@@ -961,6 +987,7 @@ def markdown(rows, nfiles, before, note):
             out += ['']
     out += opened_markdown(rows)
     out += plugin_markdown(rows)
+    out += joined_markdown(rows)
     out += history_markdown(rows)
     return '\n'.join(out)
 

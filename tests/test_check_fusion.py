@@ -224,6 +224,24 @@ class Plugin(unittest.TestCase):
             self.assertEqual(p['result'], 'PLUGIN DIFFERS')
             self.assertIn('other bodies', p['differences'][1])
 
+    def test_bodies_a_join_took_in_are_counted_apart_and_change_no_verdict(self):
+        measured = [body(c) for c in self.cube]
+        say = told(len(self.cube))
+        before = check_fusion.plugin_judged(say, len(self.cube), measured, self.cube)
+        say['details'].setdefault('loss', {})['body-joined-kept'] = 2
+        p = check_fusion.plugin_judged(say, len(self.cube), measured, self.cube)
+        self.assertEqual((p['result'], p['differences'], p['joined']), (before['result'], before['differences'], 2))
+        self.assertNotIn('joined', before)
+        about = {'outcome': 'history', 'checked': True, 'used_up': 3, 'components': []}
+        rows = [{'file': 'a.f3d', 'design': '', 'bytes': 1, 'opened': {'result': 'DESIGN EXACT', 'loss_codes': {'body-joined-kept': 2, 'body-used-up': 9}, 'plugin': p}},
+                {'file': 'b.f3d', 'design': '', 'bytes': 1, 'opened': {'result': 'DESIGN EXACT', 'history': check_fusion.history_of(about)}}]
+        md = check_fusion.joined_markdown(rows)
+        self.assertIn('| Command line | 1 | 2 | 1 | 3 |', md)
+        self.assertIn('| Plugin | 1 | 2 | 0 | 0 |', md)
+        self.assertIn('- `a.f3d`: 2', md)
+        self.assertIn('- `b.f3d`: 3', md)
+        self.assertEqual(check_fusion.joined_markdown([{'file': 'c.f3d', 'design': ''}]), [])
+
     def test_what_the_plugin_leaves_out_is_named_and_counted_against_the_command_line(self):
         measured = [body(self.cube[0]), body(self.cube[1])]
         p = check_fusion.plugin_judged(told(2, {'body-not-confirmed': 1, 'body-not-read': 2}), 2, measured, self.cube, {'body-not-read': 2})
