@@ -2042,29 +2042,29 @@ same tags, no other) are the picked face, each time it was kept. Evidence:
   final body and kept in the `.smb`. The `.smbh` body alone is not enough.
 - `python3 -I tools/fusion_history.py FILE --faces` lists it for every extrude.
 
-**Counts**, over 2382 designs (members of `.f3z` counted), a row for each use of an
-extrude, by what the tags find in the `.smb` (counted with a reader that did not find the
-surface of some faces: "surface not found"):
+**Counts**, over 2412 design files (members of `.f3z` counted), a row for each use of an
+extrude, by what the tags find in the `.smb` (a surface is found for every face):
 
 | | to | from | second side to | profile |
 |---|---|---|---|---|
-| one plane, parallel to the sketch | 685 | 490 | 19 | 827 |
-| one plane, not parallel | 48 | 24 | | 205 |
-| several planes | 8 | 13 | | |
-| a cone or cylinder | 65 | few | | few |
-| a sphere, torus, spline | about 12 | few | | few |
-| surface not found (with or without a plane beside it) | 220 | 119 | | 688 |
-| no face with the tags stored | 227 | 104 | | 623 |
-| recipe of another layout | 98 | 23 | | 848 |
-| a vertex's recipe | 42 | | | |
-| a selection of class `5A1BF548` (not read) | 118 | 71 | | 535 |
-| a selection of a body `9716F783` | 9 | | | |
-| no body record | 19 | | | |
+| one plane, parallel to the sketch | 1119 | 669 | 27 | 2083 |
+| one plane, not parallel | 121 | 46 | 2 | 717 |
+| several planes | 24 | 15 | | 98 |
+| a cone or cylinder | 71 | 1 | 4 | |
+| a sphere, torus, spline | 40 | 10 | 4 | |
+| surfaces of several kinds | 6 | | | |
+| no face with the tags stored | 35 | 44 | | 17 |
+| not looked for, a blob over 25 MB | 3 | | | 309 |
+| a vertex's recipe | 48 | 3 | | 3 |
+| an edge's recipe | 1 | | | 1 |
+| a selection of class `5A1BF548` (not read) | 118 | 71 | 5 | 541 |
+| a selection of a body `9716F783` | 336 | | 51 | 12556 |
+| no body record | 30 | | 1 | 64 |
 
 **Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
 number does not say; the tags do, and where they find faces in several surfaces nothing
 decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
-after a recipe's name; why 227 picked faces are in no blob (the face may be a
+after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
 
@@ -2675,25 +2675,31 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
 - **Positive is along the face's outward normal** (material is added), negative inwards: a
   bore with a positive distance gets smaller. Proved by geometry: the `.smb` keeps the picked
   face as a body of that one face under the tags of the recipe, as it was before; the
-  `.smbh` holds the moved face under the same tags, often with ids appended. In 1294
-  selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm), in
-  none by the opposite. Planes and cylinders carry the proof; the cylinder's radius changes by
+  `.smbh` holds the moved face under the same tags, often with ids appended. In 2134 of
+  3023 selections the two surfaces lie apart by exactly the distance with its sign (1e-6 cm).
+  The only two that lie apart by the opposite were moved twice (next but one point). Mostly
+  planes and cylinders, also 17 cones, 10 tori and 5 spheres; the cylinder's radius changes by
   the distance, its axis stays.
 - **What the neighbours do**: they stay in their own surfaces and are extended or trimmed. A
   cylinder tangent to the moved plane that was not picked (a fillet) stays tangent and keeps
-  its radius (43 pairs of 9 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
-  1216), so it moves along; one that was picked too changes its radius by the distance (252 pairs
-  of 6, `bike mount v4.f3d`, 5705). Faces that vanish or that the move makes: not looked at.
-- **Not proved**: in about 1420 selections no face of the final solid has the tags (later
-  features took or renamed it), about 170 are of surfaces not measured (splines most), about 75
-  do not lie at the distance: some are picked again by a later OffsetFaces or have
-  tags that many faces share (design 11 of `d1d000b9f9f6258756fb`, 775 and 1110); not
-  explained are design 43 of `a26a26d5165a618d0db8`, 580 (-0.2 stored, -0.4 found), design 73 of
-  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved), `PrintNC-V3.0.f3d`, 1324413, and `Orbiter
-  Toolhead Sensor Mount v3.f3d`, 10418 (a sphere). Adding up the distances of features that pick
-  the same tags explains no more of them.
-- **Picked faces** with one surface found: plane 1354, cylinder 1059, spline 146, cone 25,
-  `null_surface` 17, torus 16, sphere 5; none or several in 401.
+  its radius (97 pairs of 12 designs, e.g. design 15 of `out/fusion-extracted/b5492214701c95e8efee`,
+  1216), so it moves along (another radius only in 9 pairs of one design, `vz200.f3d`, 86637);
+  one that was picked too changes its radius (331 pairs of 17 designs, `bike mount v4.f3d`, 5705).
+  Faces that vanish or that the move makes: not looked at.
+- **A later OffsetFaces can pick the moved face under its longer tags**; then the distances
+  add up: design 155 of `fc149a5a7d76ad524c1d`, 48698 moves a face by 0.1 (the `.smb` keeps it
+  there under the tags with an id appended), 56539 picks that one, -0.2, and the final face lies at
+  -0.1. Such sums give the final place in 52 of the 181 measured selections that do not lie at
+  their own distance.
+- **Not proved**: in 365 selections no face of the final solid has the tags (later features took
+  or renamed it), 288 are of surfaces not measured, 49 have no copy to compare, and 129 lie
+  elsewhere without an explanation: 36 in `vz200.f3d` (79264), 18 in design 2 of `42336f7c5741ecc1cb26`
+  (21447), 16 in `PrintNC-V3.0.f3d` (11115), 10 in design 4 of `3ea40d57a417437a7a7d`
+  (6 more, whose copy is a larger body, were not looked at); also design 73 of
+  `fc149a5a7d76ad524c1d`, 19764 (0.55, not moved) and `Orbiter Toolhead Sensor Mount v3.f3d`,
+  10418 (a sphere).
+- **Picked faces** with one surface found: plane 1512, cylinder 1144, spline 197, cone 24,
+  torus 10, sphere 6; none or several in 130.
 - **Two faces can have the same tags** (one face cut in two): then the feature has two
   selections with equal recipes and the `.smb` two copies, at different places
   (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
@@ -2763,6 +2769,53 @@ decoded).
   `Motorcycle Suspension Linkage.f3d`, 14377; lines `Micro Class Drone.f3d`, 74057 and 64970;
   spline `Annelise.f3z`, 109437; the first byte 0 `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
   v5.f3d`, 2689; no body holder `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574.
+
+#### DeleteFace
+
+A feature `29EF07D3` (class version 0; named `DeleteFace` in 2181, `Fläche löschen` 45,
+`SuprimirCaras` 10) removes picked faces and closes the gap: 2236 in 160 designs (stream
+versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a timeline only.
+
+- **The record**, all 2236 read so to the end: the header; a u8 0; a u8, 1 with a u32 0 behind
+  it (459) or 0; then lists (u32 count, references): an empty one, the **body records
+  `D26351F0` it made** (empty in all but about 7, e.g. `Monitor_5-Zoll.f3d`, 66320), one more
+  empty one in stream versions 5 (most), 7 and 8, and its **holder `2CA5A1CD`** (none in 2,
+  `Cable_Chains_24mm_holes.f3d`, 16234). Then an s16 GUID (zeros in 2187), `00 00 00`, a u32 count and
+  the parts (exactly the holder and its selections), a u32 (not understood), the name and the
+  common end, whose last reference is the item list. Two records have the made body in the
+  third list (`f9e90b35b108808f65c9`, design 1, 65840).
+- **No option stands in it**: nothing about healing, nothing about tangent faces. A second
+  class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
+  one that leaves the gap open (inferred from its name; not looked at).
+- **The holder names the faces** as for OffsetFaces: selections `5662F619` (class version 2 in
+  4437, 3 in 1278), one for each face: one in 1722 features, two in 200, three in 81, four in 66,
+  more in the rest. Two selections have no recipe (`Z_Axis_Stepper_Mounts.f3d`, 17685), two an
+  `edge_recipe_data` (`4c2028a7ea375de7ae2f`, design 2, 514538). The first entry of the recipe is
+  the picked face's tags, the others are its neighbours' (mostly exactly, else some of them).
+  The bodies: one in 2218, two in 14, three in 2; made by a base feature in about 1360, an
+  extrude 544, a Mirror 132, a Split 132.
+- **The picked faces are kept as they were before**, each as a body of one face in the `.smb`: of
+  5517 selections 5459 have copies with exactly the tags and one surface, 18 with several
+  surfaces, 38 no copy. 2078 of 2099 features have all. Surfaces: plane 1906, cylinder 1676,
+  spline 991, cone 582, torus 274, sphere 30. In the final bodies (`.smbh`) the tags are gone
+  for 5165 and still there for 350 (not looked at one by one).
+- **The gap is closed by the neighbours in their own surfaces.** Proof: where a component holds
+  a base feature and DeleteFaces only, the base feature's own body is the solid before and the
+  `.smbh` body the one after. In all 26 such bodies (25 components, few different parts) **no
+  new surface appears**, only extended and trimmed ones; a closed body stays closed, open
+  edges of a body that had them before do not grow. 1 to 60 picks in one feature,
+  planes, cylinders, cones and splines.
+- **More faces can go than were picked**: in 20 of the 26 exactly the picked surfaces are gone,
+  in 4 further ones went with them, the rest of a hole or boss that lost its place
+  (`DIY_Electronics_Cabinet_v68.f3d`, 181959: 16 cylinders picked, 24 surfaces gone;
+  design 24 of `a26a26d5165a618d0db8`, 226: 1 picked, 4 gone). In 2 the picks of a second feature are
+  not found in the base body (`MPX_Electronics_Cabinet_v29.f3d`, 136563).
+- Samples: a cone, `PrintNC V4 Metalcutter V4.0.38.f3d`, 619456; tori, `Pen Tip Add
+  Features.f3d`, 475 to 514 (four features); 30 planes and 30 cylinders,
+  `MPX_Electronics_Cabinet_v29.f3d`, 155756; planes, then cones, `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`,
+  36329 and 36367; splines, `xy_joints.f3d`, 90046.
+- Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
+  behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
 
 #### Mirror
 
