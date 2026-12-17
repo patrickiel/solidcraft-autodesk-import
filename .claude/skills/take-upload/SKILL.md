@@ -59,7 +59,9 @@ CAD files, archives, the sender's own `.sc` and import reports are expected; any
 }
 ```
 
-  `url: null` makes `tools/corpus.py fetch` skip it. Credit given → `"credit": "NAME"`. The
+  Without an issue: `page` is the upload page's URL, `manual` says "with no issue", and a
+  single design keeps its own name without the receipt. `url: null` makes
+  `tools/corpus.py fetch` skip it. Credit given → `"credit": "NAME"`. The
   issue says the file name must not appear → leave the names out of `got` paths' documentation
   and of every report quoted publicly.
 - Commit the `sources.json` entry alone: `chore(corpus): the upload of issue N (SHORTNAME)`,
