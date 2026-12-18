@@ -95,7 +95,7 @@ Components that open as their exact solids today get their history, each checked
 - ⬜ Remaining sketch lines, removed bodies, shell
 - ⬜ Mirrors of features, bodies moved from another component
 - ⬜ Extrudes to an object, profiles of sketch text
-- ⬜ Tapped holes and other hole forms, circuit board bodies
+- 🔄 Tapped holes and other hole forms, circuit board bodies
 - ⬜ Remaining pattern and revolve forms, sweep, modelled threads
 
 ## 6. Inventor parts: history that matches
