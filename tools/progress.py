@@ -965,8 +965,8 @@ def parts_card(s):
 
 def step_day(step):
     """When a step was finished (its "done": the moment --step wrote, or only a day where no more is known), for
-    the right edge of its line; '' without one. The page's script writes it in the reader's language and
-    time zone (WHEN_JS); the text here is what shows without scripts."""
+    the right edge of its line; '' without one. The page's script writes how long ago that was (5m, 5h, 3d) with the moment in the
+    reader's language and time zone as its tooltip (WHEN_JS); the text here is what shows without scripts."""
     said = step.get('done')
     try:
         if isinstance(said, str) and len(said) == 10:
@@ -985,8 +985,10 @@ def step_moment(said):
     return at if at.tzinfo else at.astimezone()
 
 
-WHEN_JS = """(()=>{const F=o=>new Intl.DateTimeFormat(undefined,o),f=F({dateStyle:'medium',timeStyle:'short'}),l=F({dateStyle:'full',timeStyle:'long'}),d0=F({dateStyle:'medium'}),d1=F({dateStyle:'full'});
-document.querySelectorAll('time.when').forEach(t=>{const day=t.classList.contains('day'),d=new Date(day?t.dateTime+'T12:00':t.dateTime);if(!isNaN(d)){t.textContent=(day?d0:f).format(d);t.title=(day?d1:l).format(d)}})})();"""
+WHEN_JS = """(()=>{const F=o=>new Intl.DateTimeFormat(undefined,o),l=F({dateStyle:'full',timeStyle:'long'}),d1=F({dateStyle:'full'}),now=Date.now();
+const ago=m=>m<1?'now':m<60?Math.floor(m)+'m':m<2880?Math.floor(m/60)+'h':Math.floor(m/1440)+'d';
+document.querySelectorAll('time.when').forEach(t=>{const day=t.classList.contains('day'),d=new Date(day?t.dateTime+'T12:00':t.dateTime);
+if(!isNaN(d)){t.textContent=day?Math.max(0,Math.floor((now-d)/864e5))+'d':ago((now-d)/6e4);t.title=(day?d1:l).format(d)}})})();"""
 
 
 def roadmap_card(rm):
