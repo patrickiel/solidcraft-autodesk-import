@@ -837,11 +837,12 @@ fn decide_one(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, ke
     }
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
     let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let primitives = h.features.iter().filter(|f| matches!(f, Feature::Primitive { .. })).count();
     let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -1072,7 +1073,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_base": base,
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1176,6 +1177,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "extrude-from-face" => ("Extrude from a face starts at a fixed place", "extrude", "degraded"),
         "extrude-to-face" => ("Extrude to a face given as a length", "extrude", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
+        "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
         "parameter-value" => ("Parameter expression replaced by its value", "parameter", "degraded"),
         "parameter-renamed" => ("Parameter renamed", "parameter", "degraded"),
@@ -1196,6 +1198,7 @@ fn counted(count: u64, noun: &str) -> String {
     let plural = match noun {
         "body" => "bodies",
         "sketch" => "sketches",
+        "box or cylinder" => "boxes or cylinders",
         _ if count == 1 => return format!("1 {noun}"),
         _ => return format!("{count} {noun}s"),
     };
@@ -1313,7 +1316,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
+        for (key, noun) in [("revolves", "revolve"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }

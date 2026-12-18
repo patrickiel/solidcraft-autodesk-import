@@ -501,6 +501,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | extrude | `DD405BC2` | `3FED63D9` |
 | an extrude's profile | `2CA5A1CD` → selection `4BD53E5A` → pieces `0D57BD2F`; `5662F619` (a profile that is not sketch curves) | |
 | record of a body a feature makes | `D26351F0` | |
+| box, cylinder | `F193B033`, `6AA4C36C`; their definitions `CAA90BED`, `92112554` | |
 | fillet | `A07D5F17` | |
 | a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
 | a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
@@ -1844,6 +1845,54 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     is 6213.20 mm³ in the same box: something beside the component's own features adds
     685 mm³; not looked for.
 
+#### Box and Cylinder
+
+`F193B033` Box (109 objects, 85 in a feature list, in 35 files) and `6AA4C36C` Cylinder
+(76, all in a feature list, 32 files). Both class version 0; streams 3, 4, 5 and 8. They
+name no sketch and no profile: a plane's placement, a place on it, and sizes.
+
+- **The record, a fixed sequence of fields** from offset 19 (all 185 parse so):
+  1. `00`; a byte F (0 or 1); when F = 1 a u32 number of named values, as an extrude's (0
+     in all).
+  2. Byte 01; **u32 operation**, the extrude's numbers; byte 01. In the feature lists: Box
+     4 new body 64, 1 join 18, 2 cut 3; Cylinder 27, 40 and 9. 3 is not seen.
+  3. References. Box, seven: its definition `CAA90BED`; the parameter items (`D91D429C`) of
+     DistanceX, DistanceY and DistanceZ; the placement `7B6C3C2D` of the plane it was drawn
+     on; the items of OffsetDistanceX and OffsetDistanceY. Cylinder, four: `92112554`, the
+     items of Diameter and Height, the placement. The placement is null only in Boxes of no
+     feature list.
+  4. A byte: 1 = no matrix follows, the identity (16 Cylinders); 0 = 16 f64 by rows, **its
+     own place M** (cm).
+  5. The lists of bodies, three or four, the GUID and three bytes 0: the extrude's ("The
+     bodies an extrude or a revolve acts on").
+  6. u32 count and references of inputs, a u32, the name (`BoxPrimitive1`, localized), and at
+     the end the list `3A6D1E62` of its items. Not looked at further.
+- **Where it stands** (proved): the frame is **T = P·M**, P the placement's matrix (the
+  identity when it stores none) and M in the plane's coordinates. M alone or P alone puts
+  shapes in the wrong place. A cylinder's axis is T's z through T's origin, its radius
+  Diameter / 2, and it reaches from 0 to Height. A box reaches from OffsetDistanceX by
+  DistanceX along T's x, from OffsetDistanceY by DistanceY along y, and from 0 to DistanceZ
+  along z: **T's origin is a corner, not the middle**. A negative Height or DistanceZ
+  goes to −z.
+- Evidence: the faces of the stored solids whose tags name the feature's operation
+  (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. 59 of
+  the 85 Boxes have all six planes; the other 26 have the right sizes but the body
+  is stored elsewhere (`Case_Revision` 4375 and 4507 by exactly 5 cm, with a Move in the
+  timeline; `uniDelta` 13006, 31430, 67745 and 134393 moved or turned with no Move near them,
+  and the placement of their occurrences does not give the difference: open what moved them,
+  the joints and CutPastes that follow are the lead).
+- **Offsets** are 0 in all Boxes but three: `Machine v68.f3z` (and its copy
+  `bed-assembly`) 225, OffsetDistanceX 3.5 cm, and the `Optical Path` design of
+  `AzelogluLab__Sensor` 605, OffsetDistanceY −1.16 cm: the first corner is the offset, with its sign.
+- Negative heights: `Cardan Joint`, `Geneva Wheel`, `Design 4`, `4-4 Sample`,
+  `5036 RGB Matrix` 599, `vz200` 114224 and 115010, `uniDelta` 67745.
+- A box turned against its component's axes: `vz200` 88490 and 88675, `Case_Revision`
+  4375, `Left Finger BioMech Prosthesis V2 beta` 18390 and 62095, `uniDelta` 67745 and
+  134393.
+- Not seen, so not known: the operation 3, a negative DistanceX, DistanceY or Diameter, a
+  zero size, named values. What the definitions `CAA90BED` and `92112554` hold (what the
+  shape was placed on, presumably) is not read.
+
 #### The bodies an extrude or a revolve acts on
 
 Directly behind the list of the profile's holders stand lists (u32 count and that many
@@ -1906,6 +1955,7 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   two of them still there at that step: a body and the pieces a feature split off it
   (`Slider_bottom.f3d` cut 868: 1032, 1027 and 307) or bodies joined since; which of them
   is meant is not read. 29 name none (`Monitor_5-Zoll.f3d` 960, `DUAL Encoder.f3d` 2629).
+- A Box and a Cylinder have the same lists ("Box and Cylinder").
 - **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
   `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing
   says "all bodies"; what such a feature changes is not known.
