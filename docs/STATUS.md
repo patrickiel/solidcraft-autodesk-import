@@ -60,10 +60,12 @@ holes, Combines, OffsetFaces of planes and simple cylinders, circular patterns, 
 threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
 as it is handed over.
 
-**Next task: the speed of the second look at a design's histories.** `EnderWire-Open-Initial.f3z`
-is TIMEOUT in run 13 (run 12: incomplete, 32 components with their history): since a history
-that changes another component's body is taken out and the design opened again, the check of
-its histories takes about 1260 s. Run alone it gives 39 components as history.
+**`EnderWire-Open-Initial.f3z`** is TIMEOUT in run 13 (run 12: incomplete, 32 components with
+their history). Since then a design of many solids is opened whole only once the histories
+stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
+before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
+cost (240 s, cached in a run). Through the plugin it has no history: `inspect.measure` of the
+whole design is 1.62 MB and a reply of `evaluate.run` holds 1 MiB (`docs/WORKING-NOTES.md`).
 
 **Order of the history work** (counted on run 13). Of 693 files 113 can never have a history
 (base features only, or none stored) and 10 have no solids or were not read; 570 can, with
