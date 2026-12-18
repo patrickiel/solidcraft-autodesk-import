@@ -452,9 +452,11 @@ pub enum Feature {
         angle: f64,
         translate: [f64; 3],
     },
-    /// A Mirror of whole bodies about a plane.
+    /// A Mirror about a plane, of whole bodies or of features.
     Mirror {
         name: String,
+        /// The features it repeats, by their places among the features; empty: bodies.
+        features: Vec<usize>,
         /// The bodies by the names their makers give them.
         bodies: Vec<String>,
         /// The names of the copies, one for each body; empty when each copy joins its
@@ -563,7 +565,7 @@ impl History {
                 for f in &mut self.features {
                     let places = match f {
                         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } => std::slice::from_mut(sketch),
-                        Feature::Circular { features, .. } => features.as_mut_slice(),
+                        Feature::Circular { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
                         _ => continue,
                     };
                     for place in places.iter_mut().filter(|p| **p > at) {
@@ -814,15 +816,18 @@ impl History {
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
                 }),
                 // as SolidCraft saves a mirror of bodies: the copies named, or joined
-                Feature::Mirror { name, bodies, made, plane, origin } => {
+                Feature::Mirror { name, features, bodies, made, plane, origin } => {
                     let plane = match origin {
                         Some(name) => json!({ "type": "origin", "name": name }),
                         None => json!({ "type": "custom", "plane": { "origin": plane[0], "x_dir": plane[1], "y_dir": plane[2] } }),
                     };
+                    let features: Vec<u64> = features.iter().map(|k| first + *k as u64).collect();
                     let mut feature = json!({
-                        "type": "mirror", "id": id, "name": name, "features": [], "bodies": bodies, "plane": plane, "component": component,
+                        "type": "mirror", "id": id, "name": name, "features": features, "bodies": bodies, "plane": plane, "component": component,
                     });
-                    if made.is_empty() {
+                    if !features.is_empty() {
+                        // the steps are replayed: a cut cuts, a join joins, a new body is one
+                    } else if made.is_empty() {
                         feature["combine"] = json!(true);
                     } else {
                         feature["body_names"] = json!(made);
@@ -2537,6 +2542,20 @@ fn recipe_face(design: &Design, id: u64) -> Option<Vec<(String, Vec<i32>)>> {
     recipe_tags(d, p)
 }
 
+/// The tags of the face the recipe `id` of a Mirror's plane names: a recipe
+/// `face_recipe_data` of one entry, the face's tags (docs/fusion/FORMAT.md "Mirror").
+fn recipe_whole_face(design: &Design, id: u64) -> Option<Vec<(String, Vec<i32>)>> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    whole_face_tags(d, p)
+}
+
+fn whole_face_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
+    let (entries, name) = recipe_entries(d, p)?;
+    let [entry] = &entries[..] else { return None };
+    (name == "face_recipe_data" && !entry.is_empty()).then(|| entry.clone())
+}
+
 fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
     let (entries, name) = recipe_entries(d, p)?;
     entries.into_iter().next().filter(|f| name == "bounded_face_recipe_data" && !f.is_empty())
@@ -3096,7 +3115,13 @@ fn piece_distance(a: V2, b: V2, p: V2) -> f64 {
 
 /// The plane of the one face the object `holder` of an extrude lists ([`tagged_plane`]).
 fn held_plane(design: &Design, shared: &Shared, holder: Option<u64>) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
-    let Some(selections) = holder.and_then(|h| held(design, h)) else {
+    selected_plane(design, shared, holder, holder.and_then(|h| held(design, h)), recipe_face)
+}
+
+/// The plane of the one face among `selections`, those of the object `holder`, whose
+/// recipe `tags_of` reads.
+fn selected_plane(design: &Design, shared: &Shared, holder: Option<u64>, selections: Option<Vec<u64>>, tags_of: fn(&Design, u64) -> Option<Vec<(String, Vec<i32>)>>) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let Some(selections) = selections else {
         return Err(("object not read", "names an object that is not read"));
     };
     let [selection] = selections[..] else {
@@ -3110,7 +3135,7 @@ fn held_plane(design: &Design, shared: &Shared, holder: Option<u64>) -> Result<(
     let [recipe] = design.refs_of(selection, RECIPE)[..] else {
         return Err(("face not read", "names an object whose recipe is not found"));
     };
-    let Some(tags) = recipe_face(design, recipe) else {
+    let Some(tags) = tags_of(design, recipe) else {
         return Err(("face not read", "names an object whose recipe is not read or is no face's"));
     };
     let (point, normal) = tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)?;
@@ -3635,6 +3660,20 @@ fn mirror_plane(design: &Design, holder: u64) -> Option<([[f64; 3]; 3], Option<&
         Some(["YZ", "XZ", "XY"][axis])
     });
     Some(([o.map(|x| x * MM), u, v], origin))
+}
+
+/// A Mirror's plane: the one its selection names ([`mirror_plane`]), or that of the planar
+/// face it names, as the design stores the face ([`held_plane`]); else what is refused.
+fn mirror_about(design: &Design, shared: &Shared, holder: u64) -> Result<([[f64; 3]; 3], Option<&'static str>), (String, String)> {
+    if let Some(plane) = mirror_plane(design, holder) {
+        return Ok(plane);
+    }
+    let selections = listed(design, holder).filter(|s| s.len() == 1 && design.group(s[0]) == FACES_PROFILE);
+    if selections.is_none() {
+        return Err(("plane not read".into(), "has a plane that is not read".into()));
+    }
+    let (point, n) = selected_plane(design, shared, Some(holder), selections, recipe_whole_face).map_err(|(what, why)| (format!("about a face: {what}"), format!("mirrors about a face and {why}")))?;
+    Ok((face_plane(point, n), None))
 }
 
 /// A rigid motion `m` (rows of four, lengths in cm) as SolidCraft's move has it: the axis
@@ -5738,21 +5777,45 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("mirror-kind", "record not read", me("has a record that is not read")));
             };
             let classes: BTreeSet<&str> = listed(design, m.objects).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
+            if m.kind == 1 {
+                let no = |code: &'static str, what: &str, why: &str| Err(refusal(code, what, me(why)));
+                let Some(held) = held_features(design, m.objects).filter(|h| !h.is_empty()) else {
+                    return no("mirror-feature", "feature not found", "names a feature that is not found");
+                };
+                let mut features = Vec::new();
+                for g in held {
+                    let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
+                    if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | MIRROR | FILLET | CHAMFER | HOLE) {
+                        return no("mirror-feature", kind, &format!("repeats the feature {g} ({kind}), which SolidCraft's mirror does not take"));
+                    }
+                    let Some(k) = starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < starts.len()) else {
+                        if past.is_some() && list[..place].contains(&g) {
+                            // reading on past a refusal: the feature was stepped over
+                            continue;
+                        }
+                        return no("mirror-feature", "of another component", "repeats a feature that is not one before it in its component");
+                    };
+                    let own = starts[k].1..starts[k + 1].1;
+                    features.extend(own.filter(|at| !matches!(out.features[*at], Feature::Sketch { .. })));
+                }
+                features.sort_unstable();
+                let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
+                mirrors_fixed += usize::from(origin.is_none());
+                // the bodies its copies of new-body steps are get no name: a later feature
+                // that names one is refused
+                out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features, bodies: Vec::new(), made: Vec::new(), plane, origin });
+                continue;
+            }
             let whole = m.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
             let Some(held) = held_bodies(design, m.objects).filter(|h| whole && !h.is_empty()) else {
                 let what = match classes.iter().next() {
-                    _ if m.kind == 1 => "of features",
                     Some(&FACES_PROFILE) if classes.len() == 1 => "of faces",
                     Some(&BODY_SELECTION) if whole => "of a body that is not found",
                     _ => "of selections that are not read",
                 };
                 return Err(refusal("mirror-kind", what, me(&format!("is a Mirror {what}: only a Mirror of whole bodies is written"))));
             };
-            let Some((plane, origin)) = mirror_plane(design, m.plane) else {
-                let face = listed(design, m.plane).is_some_and(|s| s.len() == 1 && design.group(s[0]) == FACES_PROFILE);
-                let what = if face { "about a face" } else { "plane not read" };
-                return Err(refusal("mirror-plane", what, me(if face { "mirrors about a face of a body, whose plane is not read" } else { "has a plane that is not read" })));
-            };
+            let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
             if !m.join && m.made.len() != held.len() || m.join && !m.made.is_empty() {
                 let what = "another number of bodies made than mirrored";
                 return Err(refusal("mirror-body", what, me(&format!("made {} bodies from {}", m.made.len(), held.len()))));
@@ -5799,7 +5862,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             mirrored.extend(m.made.iter().copied());
             mirrors_fixed += usize::from(origin.is_none());
             let made = m.made.iter().map(|r| body(*r)).collect();
-            out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), bodies, made, plane, origin });
+            out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features: Vec::new(), bodies, made, plane, origin });
             continue;
         }
         if design.group(f) == PATTERN {
@@ -6861,7 +6924,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
-    lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane mirrors about that plane as the file has it: it no longer follows the plane");
+    lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out (the first: {})", thread_left.unwrap_or_default()));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
@@ -8924,7 +8987,7 @@ mod tests {
     #[test]
     fn a_mirror_of_bodies_is_written_with_its_copies_named_or_joined() {
         let plane = [[10.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let mirror = |made: Vec<String>, origin| Feature::Mirror { name: "Mirror1".into(), bodies: vec!["Body 34".into()], made, plane, origin };
+        let mirror = |made: Vec<String>, origin| Feature::Mirror { name: "Mirror1".into(), features: Vec::new(), bodies: vec!["Body 34".into()], made, plane, origin };
         let h = History { features: vec![mirror(vec!["Body 35".into()], None), mirror(vec![], Some("YZ"))], ..History::default() };
         let written = h.written(4, 2);
         assert_eq!(
@@ -8935,6 +8998,21 @@ mod tests {
             written[1],
             json!({ "type": "mirror", "id": 5, "name": "Mirror1", "features": [], "bodies": ["Body 34"], "combine": true, "plane": { "type": "origin", "name": "YZ" }, "component": 2 })
         );
+    }
+
+    #[test]
+    fn a_mirror_of_features_is_written_with_their_ids() {
+        let plane = [[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let mirror = |origin| Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec![], plane, origin };
+        let h = History { features: vec![mirror(Some("XZ")), mirror(None)], ..History::default() };
+        let written = h.written(10, 2);
+        // neither joined nor named: the steps are replayed as they are
+        assert_eq!(
+            written[0],
+            json!({ "type": "mirror", "id": 10, "name": "Mirror1", "features": [11, 13], "bodies": [], "plane": { "type": "origin", "name": "XZ" }, "component": 2 })
+        );
+        assert_eq!(written[1]["plane"], json!({ "type": "custom", "plane": { "origin": [0.0, 0.0, 5.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } }));
+        assert_eq!(written[1]["features"], json!([11, 13]));
     }
 
     /// A pattern 10 with its definition 11 (of the class version `version`, with `gap`
@@ -9300,6 +9378,12 @@ mod tests {
         // an edge's recipe, one without an entry and one cut short are no face's
         assert_eq!(recipe_tags(&recipe(&[&[("2", &[305])]], "edge_recipe_data"), 0), None);
         assert_eq!(recipe_tags(&recipe(&[], "bounded_face_recipe_data"), 0), None);
+        // a Mirror's plane: a recipe of another name with the face's tags in its one entry
+        let whole = |entries: &[&[(&str, &[i32])]], name| whole_face_tags(&recipe(entries, name), 0);
+        assert_eq!(whole(&[&[("6", &[331]), ("6", &[332])]], "face_recipe_data"), Some(vec![("6".to_string(), vec![331]), ("6".to_string(), vec![332])]));
+        assert_eq!(whole(&[&[("6", &[331])], &[("1", &[301])]], "face_recipe_data"), None);
+        assert_eq!(whole(&[&[("6", &[331])]], "bounded_face_recipe_data"), None);
+        assert_eq!(whole(&[], "face_recipe_data"), None);
         assert_eq!(recipe_tags(&d[..d.len() - 20], 0), None);
     }
 

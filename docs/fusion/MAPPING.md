@@ -1053,24 +1053,36 @@ component stays its solids):
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
-- **Mirror** of whole bodies about a plane → `mirror` (FORMAT.md "Mirror"), in its place,
-  as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
-  the bodies its selections' records name (named as for a Move), and `plane`: `{"type":
-  "origin", "name"}` when the selection names an origin plane, else `{"type": "custom",
-  "plane": {origin, x_dir, y_dir}}` from the selection's frame (cm × 10; loss
-  `mirror-fixed`, degraded: it no longer follows the construction plane). New bodies
+- **Mirror** of whole bodies or of features about a plane → `mirror` (FORMAT.md
+  "Mirror"), in its place. The `plane`: `{"type": "origin", "name"}` when the selection
+  names an origin plane, else `{"type": "custom", "plane": {origin, x_dir, y_dir}}`: from
+  the selection's frame (cm × 10), or, about a face, the plane of the stored faces that
+  carry the tags of the selection's recipe, with two directions across its normal (loss
+  `mirror-fixed`, degraded: it no longer follows the construction plane or the face).
+  Refused: `mirror-plane` with `plane not read` or `about a face: ...` and what an
+  extrude to a face says (`face not read`, `face not stored`, `face not planar`, `face
+  stored in several places`, ...).
+  Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
+  the features written for those it selects (their sketches left out), `bodies` empty,
+  neither `combine` nor `body_names`: SolidCraft replays each step, a cut cuts, a join
+  joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
+  fillets, chamfers, holes and Mirrors. Refused: `mirror-feature` with `feature not
+  found`, `of another component` (a feature that is not one before it in its component)
+  or the kind of another feature (patterns: SolidCraft's mirror is not shown to take
+  them; Thread, Draft, Sweep, Loft, OffsetFaces). The bodies its copies of new-body
+  steps are get no name: a later Combine, Move or Mirror that names one is refused
+  (`body made by Mirror`).
+  Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
+  the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
   records the Mirror lists, so that a later Combine, Move or Mirror finds the copies.
   Join (the byte 1): `"combine": true`, each copy joined to its body. Refused: a record
-  that is not read, a Mirror of features, of faces or of other selections (`mirror-kind`
-  with `record not read`, `of features`, `of faces`, `of selections that are not read`,
-  `of a body that is not found`); a plane that is a face of a body or is not read
-  (`mirror-plane` with `about a face`, `plane not read`); another number of bodies made
-  than mirrored, and a body as a Move refuses it (`mirror-body`, with what). A mirror of
-  features is not written: SolidCraft's `mirror {features}` replays the steps and makes a
-  body of each copy of a `new` step, which is not Fusion's result in general; it is its
-  own task, and so is MirrorComponent (class `71BBEDD5`, refused by the kind's name as
-  every unread kind). Which copy is which record when a Mirror copies several bodies is
+  that is not read, a Mirror of faces or of other selections (`mirror-kind`
+  with `record not read`, `of faces`, `of selections that are not read`,
+  `of a body that is not found`); another number of bodies made
+  than mirrored, and a body as a Move refuses it (`mirror-body`, with what).
+  MirrorComponent (class `71BBEDD5`) is its own task, refused by the kind's name as
+  every unread kind. Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
 - **RectangularPattern** of whole bodies → `pattern` (FORMAT.md "RectangularPattern"),
   in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` empty, `bodies`
@@ -1404,7 +1416,7 @@ operation 3, about the axis of a face or with a setting not proved, a profile of
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
-without a stored motion, a Mirror of features or faces or about a face, a rectangular
+without a stored motion, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
 pattern of features or faces, with instances left out or directions that are not proved, a
 circular pattern of faces, over a part of a turn or of a feature kind not named above,
 every other feature kind, and

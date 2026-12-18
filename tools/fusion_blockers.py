@@ -189,7 +189,7 @@ SIZES = {'small': 1, 'medium': 2, 'large': 4}
 STEPS = [
     ('PCBExtrude, PCBHole', 'small', ('feature-kind: PCB',)),
     ('Profile regions', 'medium', ('profile-curve', 'profile-pieces', 'profile-open', 'profile-regions')),
-    ('Mirrors of features, mirrors about a face', 'medium', ('mirror-kind', 'mirror-plane')),
+    ('Mirrors of features, mirrors about a face', 'medium', ('mirror-kind', 'mirror-plane', 'mirror-feature')),
     ('Profiles of faces', 'medium', ('profile-faces',)),
     ('Split', 'medium', ('feature-kind: Split',)),
     ('RemoveBody', 'small', ('feature-kind: RemoveBody',)),
