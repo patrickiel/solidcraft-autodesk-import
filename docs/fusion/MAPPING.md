@@ -783,7 +783,16 @@ component stays its solids):
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`), or it is one planar face of a solid that the design
-  keeps one copy of alone (`profile-faces`, below). `profile-sketch` says which case it is (FORMAT.md
+  keeps one copy of alone (`profile-faces`, below). A loop that names curves its sketch
+  no longer holds (FORMAT.md "A profile whose curves the sketch no longer holds") is the
+  loop its other records close alone, each cut as it says; else the loop that whole
+  curves of the sketch which it does not name close in the place of the gone records,
+  when those are all "1 of 1", the others are cut by each other alone as they say, and
+  one set of as many curves, each running as a record says, exists. Nothing else stands
+  in for a gone curve: `profile-curve` with `no curve of a loop left`, `loop not closed
+  by whole curves`, `loop closed in several ways`, `loop closed the other way round`,
+  `too many ways`, and `several curves of one id`. The stored solids decide as for every
+  history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
   object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
