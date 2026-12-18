@@ -786,11 +786,16 @@ component stays its solids):
   loop its other records close alone, each cut as it says; else the loop that whole
   curves of the sketch which it does not name close in the place of the gone records,
   when those are all "1 of 1", the others are cut by each other alone as they say, and
-  one set of as many curves, each running as a record says, exists. Nothing else stands
-  in for a gone curve: `profile-curve` with `no curve of a loop left`, `loop not closed
-  by whole curves`, `loop closed in several ways`, `loop closed the other way round`,
-  `too many ways`, and `several curves of one id`. The stored solids decide as for every
-  history. `profile-sketch` says which case it is (FORMAT.md
+  one set of as many curves, each running as a record says, exists. A loop that still
+  does not close (a gone curve, a cut count that is not the sketch's, ends that do not
+  meet) is the one loop the sketch closes now: each record left gives the piece it says
+  where its count holds and any one piece of its curve where not, and the fewest whole
+  open curves the loop does not name, at most 12, close the rest; several such loops
+  are none. A hole with no curve left is left out. What stays refused keeps its
+  reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
+  left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
+  `loop closed the other way round`, `too many ways`, and `several curves of one id`.
+  The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
   object`, `sketch without a feature` (drawn inside a base feature), `sketch whose

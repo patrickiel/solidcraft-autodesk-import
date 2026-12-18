@@ -1390,7 +1390,50 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
          (pieces 126037, sketch 125892; test-indicator-holder) names lines 108, 110, 112
          and the gone 113, the sketch's fourth line closes the rectangle; extrude 228284
          (sketch 228247; test-indicator-holder-plate) the same.
-    - **Not proved, so not used**: (a) rule 2 with three gone records of six (extrude
+      3. *The sketch as it is now closes the loop in one way alone.* Where rules 1 and 2
+         give nothing, and for a loop with every curve there that does not chain: each
+         record left gives one piece of its curve, the piece it says where the curve is
+         cut by the loop's others into as many pieces as the record says, any one piece
+         of it where not; whole open curves of the sketch that the loop does not name
+         close what stays open, as few as do it, in either sense; a gone record gives
+         nothing. Used when exactly one such loop exists with the fewest curves.
+         Built and equal: `[a]_z_chain_retainer_bracket_x2.f3d` (pieces 764 and 893:
+         four lines named, which no longer meet; the fillet arcs 206, 210, 214 and 218
+         now stand at the corners), Bell of `TinyEngineerBellButton.f3d` (the same
+         kind), XRollerShim of the six `PrintNC V4 ...f3d` and Enclosure Left Side of
+         `DIY_Electronics_Cabinet_v68.f3d` (a gone side that is several curves now),
+         the two panels End Unit Right of `Teaching+Wall+IND (1).f3z` (cut counts that
+         are no longer the sketch's).
+      4. *A hole of which no curve is left is no hole any more.* LampBase of
+         `TinyEngineer.f3d`, RCM Left Panel USB WiFi Plate of `RCM_f360_archive.f3z`.
+         An outline with no curve left stays unread.
+    - **The same without a gone id.** `profile-pieces` (a cut count that is not the
+      sketch's) and `profile-open` are this staleness too, not a tolerance of end
+      points: over the 55 files below 100 MB whose first reason is one of the three
+      refusals, the ends of a loop that does not close lie 1000 tolerances or more
+      apart in all but 3 loops (`Halo Controller`, `FlangeCutter.f3z`). Loops
+      refused there, each once: a cut count that differs 88 (the record says fewer
+      pieces than the sketch cuts now 34, more 30, both in one loop the rest), a gone
+      curve that was cut 73, gone curves all "1 of 1" 67, no curve left 42 (a single
+      record 30, 15 of them holes), not closed 30. Samples: `ElbowBracket.f3d` pieces
+      526 (the gone line 119 from (0,30) to (5,30) is the lines 149, 152 and 151
+      now); `mira_main_body.f3d` pieces 14295 (arc 3117 "1 of 2" now ends on arc 2631);
+      `front_idler.f3d` pieces 16598 (the offset arcs 171 and 180, "1 of 1", now cross
+      arc 121 0.05 mm inside it); `sr42-keyboard.f3d` pieces 14426 and 73688 (lines
+      that said two pieces are whole, a line twice in a loop as "1 of 2" and "2 of
+      2" is cut in three by the loop's curves); `z_mounts_front.f3d` pieces 47114
+      (the lines 189 and 192 are named and end on nothing the loop names).
+    - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
+      solid's in `soldering jig v4.f3d`, in the countersunk screw of (c) and, with
+      rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check
+      keeps their solids. Not looked at: why. (f) One loop of two records that are
+      two whole circles of one centre (`TinyEngineerLcdCabinet.f3d` pieces 5330190,
+      radii 1.2 and 1.3 mm): which of them the loop is now is not known. (g) A record
+      whose primary id two curves of the sketch have, told apart by the secondary
+      (`C01_2_base_snapshot.f3d` pieces 39009: 1945 with 1951 and 1952) beside a line
+      that is cut now. (h) Curves named by a stale loop that the sketch's unnamed
+      curves cut (`z_mounts_front.f3d` above): pieces by every curve of the sketch,
+      not tried. (a) rule 2 with three gone records of six (extrude
       225935 of that design, x-motor-mount: gone 301, 298, 296): the history does not
       rebuild; why was not looked at. (b) Rule 1 in design 21 of `d729df378faf06bf78eb`
       (`CNC-Router v34.f3z`, Al-bracket X: gone 1975 "2 of 3", the eight others close
