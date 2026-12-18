@@ -702,6 +702,15 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     designs of a few KB add nothing to see. The design the plugin returns is then opened on
     top of that (10.3 GB, where a cap of 10 GB ends it or not). So solids are not staged a
     second time unless it can tell something.
+  - **A design of many solids is dear to open, and SolidCraft takes every core for it.**
+    `EnderWire-Open-Initial.f3z` whole (745 import features, 113 MB of document, 62
+    histories in front): 32 to 95 s on eight cores for one opening with its measure (300 to
+    400 CPU seconds) and 4.6 to 5.7 GB. The same design without the solids (150 to 168
+    features of histories, all 1067 components and 2041 occurrences): 6 s, 0.4 GB. Its 61
+    histories each alone: 12 s together. Its 811 bodies measured alone on the command
+    line: 204 to 240 s, a process each. So the check of the histories opens the design
+    whole as seldom as it can (MAPPING.md "When the history is the component"), and a
+    check that runs beside another run is slower by the cores it does not get.
   - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a
