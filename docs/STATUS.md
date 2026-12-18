@@ -103,6 +103,7 @@ Of step 5 measured (fillets and chamfers by copies, with the tangent chain byte 
 Of step 7 measured (profiles whose pieces name a curve the sketch no longer holds; in since run 12): 2 components more; 28 of the 35 components refused by it alone stay refused, no table from old to new ids is in the stream (`docs/fusion/FORMAT.md`).
 Of step 4 measured (profiles of a sketch of another component; done since run 12): 11 components more have their history and 5 files more have some, of 87 of the 102 files concerned; the 15 largest are left to the next full run.
 Of step 9 measured (extrudes of several faces in one plane; in since run 12): 1 component more of 6 that are read; still refused are several copies of a face (22 components), an extent to an object (15), no point inside a face (14), a spline edge (11).
+Of step 11 measured (extrudes whose direction is in the design's coordinates; in since run 12): 15 components more, 2 files more with some history, `GreenArm-03` whole; `extrude-direction` stays in 70 components (alone in 10): oblique directions, directions with no matrix, an offset start against the normal.
 Of step 2 measured: 15 components more have their history, 4 files are whole.
 Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
 `Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).
