@@ -782,8 +782,8 @@ component stays its solids):
   refused too.
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
-  `profile-open`, `profile-regions`), or it is one planar face of a solid that the design
-  keeps one copy of alone (`profile-faces`, below). A loop that names curves its sketch
+  `profile-open`, `profile-regions`), or it is planar faces of a solid in one plane, each of which the
+  design keeps a copy of alone (`profile-faces`, below). A loop that names curves its sketch
   no longer holds (FORMAT.md "A profile whose curves the sketch no longer holds") is the
   loop its other records close alone, each cut as it says; else the loop that whole
   curves of the sketch which it does not name close in the place of the gone records,
@@ -799,13 +799,17 @@ component stays its solids):
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
   another component, not before it in the feature list`. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
-  curves`, `several faces`, `one face, not from its plane to one side` (a start from an
+  curves`, `one face, not from its plane to one side` (a start from an
   object or at an offset, an extent to an object), `face not read` (its
   recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
   (only on larger bodies, which are later states), `several copies of the face`, `face
   not planar`, `not along the face's normal`, and of the copy's outline `face without
   edges`, `face with an edge not read`, `face with an edge off its plane`, `face with a
-  spline edge`, `no point found inside the face`.
+  spline edge`, `no point found inside the face`. A profile of several faces has the
+  same names behind `several faces: ` (`not from their plane to one side`, `face not
+  read`, `face not stored`, `no copy of a face alone`, `several copies of a face`, `face
+  not planar`, the four of the outline, `no point found inside a face`), and `fewer
+  copies than faces` and `in several planes`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
   above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
@@ -954,6 +958,15 @@ component stays its solids):
   taken, where the arc chosen does not matter). A point on another face of the built
   body, or a face of another outline there, gives another solid: the check against the
   stored solids decides.
+  **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
+  same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
+  SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's
+  point, the extrude's profile all of them. For each first entry of the selections'
+  recipes the design must keep as many different one-face bodies under those tags as
+  selections have it (a face kept twice, the same plane and edges, counts once): fewer
+  or more is refused, since the picked ones would be a guess. Every face is planar with
+  a point found inside it, and all lie in one plane with one outward normal, which
+  the extrude runs along as one face's does.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
@@ -1283,8 +1296,8 @@ extrude to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
 against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
 not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
-operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
-face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
+operation 3, about the axis of a face or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
+face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Mirror of features or faces or about a face, a rectangular

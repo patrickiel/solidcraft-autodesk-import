@@ -317,8 +317,8 @@ pub enum Feature {
         from: Option<[f64; 3]>,
         /// The names of the bodies it makes, when a Combine names one of them; else none.
         bodies: Vec<String>,
-        /// Its profile is the face of a body that its sketch holds as a projection
-        /// ([`face_sketch`]) instead of regions; `points` is then empty.
+        /// Its profile is the faces of a body that its sketch holds as projections
+        /// ([`face_sketch`]: one or several) instead of regions; `points` is then empty.
         face: bool,
         more: Sides,
     },
@@ -748,7 +748,7 @@ impl History {
                     more.write(&mut extent);
                     let mut feature = json!({
                         "type": "extrude", "id": id, "name": name, "sketch": first + *sketch as u64,
-                        "profiles": if *face { json!({ "type": "linked_faces", "links": [FACE_LINK] }) } else { json!({ "type": "points", "points": points }) },
+                        "profiles": if *face { json!({ "type": "linked_faces", "links": face_links(self.features.get(*sketch)) }) } else { json!({ "type": "points", "points": points }) },
                         "extent": extent, "operation": operation, "component": component,
                     });
                     // SolidCraft names its bodies itself unless a Combine has to find them
@@ -2375,18 +2375,25 @@ pub struct StoredFace {
     pub borders: Option<Vec<[f64; 3]>>,
 }
 
-/// The id of the link by which the sketch of an extrude of a face holds that face.
-const FACE_LINK: &str = "j1";
-
-/// The tables of the sketch of an extrude of a face: nothing but the link that projects the
-/// planar face at `at` (the component's coordinates, mm). SolidCraft finds the face by the
-/// point, whatever the body's name, and draws its outline when it builds the sketch
-/// (docs/WORKING-NOTES.md "An extrude of a face").
-fn face_sketch(at: [f64; 3]) -> Value {
+/// The tables of the sketch of an extrude of faces: nothing but a link for each face, `j1`,
+/// `j2`, ..., that projects the planar face at that point of `at` (the component's
+/// coordinates, mm). SolidCraft finds each face by its point, whatever the body's name, and
+/// draws its outline when it builds the sketch (docs/WORKING-NOTES.md "An extrude of a
+/// face").
+fn face_sketch(at: &[[f64; 3]]) -> Value {
+    let link = |(k, at): (usize, &[f64; 3])| json!({ "id": format!("j{}", k + 1), "kind": "project", "source": { "type": "face", "at": at, "body": "" } });
     json!({
         "points": [{ "id": "origin", "pos": [0.0, 0.0], "fixed": true }], "curves": [], "constraints": [],
-        "links": [{ "id": FACE_LINK, "kind": "project", "source": { "type": "face", "at": at, "body": "" } }],
+        "links": at.iter().enumerate().map(link).collect::<Vec<_>>(),
     })
+}
+
+/// The ids of the links of the sketch `sketch` of an extrude of faces ([`face_sketch`]).
+fn face_links(sketch: Option<&Feature>) -> Vec<Value> {
+    match sketch {
+        Some(Feature::Sketch { sketch, .. }) => sketch["links"].as_array().into_iter().flatten().map(|l| l["id"].clone()).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// A plane (origin, x axis, y axis) through `at` whose normal x × y is the unit vector `normal`.
@@ -2414,6 +2421,81 @@ fn picked_face(design: &Design, shared: &Shared, selection: u64) -> Result<Picke
         return Err(("face not read", "is a face whose recipe is not read"));
     };
     kept_face(shared.stored.get_or_init(|| (shared.faces)()), &tags)
+}
+
+/// The faces the selections `selections` of one profile name: a point inside each and the
+/// outward normal they share, when the design keeps for each set of tags as many planar
+/// copies alone as selections name it (which is whose does not matter then) and all lie in
+/// one plane, facing one way (docs/fusion/FORMAT.md "A profile of faces", "Several faces"); else
+/// (what, the sentence's end).
+fn picked_faces(design: &Design, shared: &Shared, selections: &[u64]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
+    let mut picks = Vec::with_capacity(selections.len());
+    for s in selections {
+        let [recipe] = design.refs_of(*s, RECIPE)[..] else {
+            return Err(("several faces: face not read", "is several faces, one with a recipe that is not found"));
+        };
+        picks.push(recipe_face(design, recipe).ok_or(("several faces: face not read", "is several faces, one with a recipe that is not read"))?);
+    }
+    kept_faces(shared.stored.get_or_init(|| (shared.faces)()), &picks)
+}
+
+/// As [`picked_faces`], of the stored faces `faces` by the tags `picks` of each selection.
+fn kept_faces(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
+    let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut plane: Option<([f64; 3], [f64; 3])> = None;
+    for (k, tags) in picks.iter().enumerate() {
+        if picks[..k].iter().any(|p| same(p, tags)) {
+            continue;
+        }
+        let stored: Vec<&StoredFace> = faces.iter().filter(|f| same(&f.face.tags, tags)).collect();
+        if stored.is_empty() {
+            return Err(("several faces: face not stored", "is several faces, one of which the design stores no copy of"));
+        }
+        // the same face kept twice is one copy: the same middles of the same edges
+        let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+        let twice = |a: &StoredFace, b: &StoredFace| match (&a.borders, &b.borders) {
+            (Some(a), Some(b)) => !a.is_empty() && a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| near(p, q))),
+            _ => false,
+        };
+        let mut kept: Vec<&StoredFace> = Vec::new();
+        for face in stored.into_iter().filter(|f| f.alone.is_some()) {
+            if !kept.iter().any(|k| twice(k, face)) {
+                kept.push(face);
+            }
+        }
+        match kept.len().cmp(&picks.iter().filter(|p| same(p, tags)).count()) {
+            _ if kept.is_empty() => return Err(("several faces: no copy of a face alone", "is several faces, one of which the design keeps no copy of as it was picked")),
+            std::cmp::Ordering::Less => return Err(("several faces: fewer copies than faces", "is several faces of one name the design keeps fewer copies of")),
+            std::cmp::Ordering::Greater => return Err(("several faces: several copies of a face", "is several faces, one of which the design keeps several copies of")),
+            std::cmp::Ordering::Equal => {}
+        }
+        for face in kept {
+            let Some(Surface::Plane { origin, normal, u }) = &face.face.surface else {
+                return Err(("several faces: face not planar", "is several faces, one of them not planar"));
+            };
+            let outward = if face.forward { *normal } else { normal.map(|c| -c) };
+            let point = inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
+                "face without edges" => ("several faces: face without edges", "is several faces, one without edges"),
+                "face with an edge not read" => ("several faces: face with an edge not read", "is several faces, one with an edge that is not read"),
+                "face with an edge off its plane" => ("several faces: face with an edge off its plane", "is several faces, one with an edge off its plane"),
+                "face with a spline edge" => ("several faces: face with a spline edge", "is several faces, one with a spline edge"),
+                _ => ("several faces: no point found inside a face", "is several faces, one with an outline no point is found well inside of"),
+            })?;
+            match plane {
+                None => plane = Some((point, outward)),
+                Some((o, n)) => {
+                    let off = dot([point[0] - o[0], point[1] - o[1], point[2] - o[2]], n);
+                    if dot(n, outward) < 1.0 - 1e-9 || off.abs() > 1e-6 {
+                        return Err(("several faces: in several planes", "is several faces that do not lie in one plane and face one way"));
+                    }
+                }
+            }
+            points.push(point);
+        }
+    }
+    let normal = plane.ok_or(("several faces: face not stored", "is several faces, none of which is stored"))?.1;
+    Ok((points, normal))
 }
 
 /// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
@@ -5926,13 +6008,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if holders.iter().any(|h| [SELECTION, TEXT_SELECTION, PLANE_SELECTION].iter().any(|g| !design.refs_of(*h, g).is_empty())) {
                 return Err(no("faces and sketch curves", "is faces and sketch curves"));
             }
-            let [selection] = picked[..] else {
-                return Err(no("several faces", "is several faces"));
-            };
             if from.is_some() || to.is_some() || offset.is_some() || symmetric.is_some() {
-                return Err(no("one face, not from its plane to one side", "is a face and does not start in its plane and run to one side by a distance or through all"));
+                return Err(if picked.len() == 1 {
+                    no("one face, not from its plane to one side", "is a face and does not start in its plane and run to one side by a distance or through all")
+                } else {
+                    no("several faces: not from their plane to one side", "is several faces and does not start in their plane and run to one side by a distance or through all")
+                });
             }
-            let (point, normal) = picked_face(design, shared, selection).map_err(|(what, why)| no(what, why))?;
+            let (points, normal) = match picked[..] {
+                [selection] => picked_face(design, shared, selection).map(|(point, normal)| (vec![point], normal)),
+                _ => picked_faces(design, shared, &picked),
+            }
+            .map_err(|(what, why)| no(what, why))?;
             let along = dot(direction, normal);
             if (along.abs() - 1.0).abs() > 1e-9 {
                 return Err(no("not along the face's normal", "is a face and does not run along its normal"));
@@ -5943,7 +6030,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             let name = unique(named(d, "Extrude", place));
-            out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(point, normal).map(|v| v.map(num))), sketch: face_sketch(point.map(num)) });
+            out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(points[0], normal).map(|v| v.map(num))), sketch: face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
             if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
             }
@@ -7587,7 +7674,7 @@ mod tests {
         }
         let h = History {
             features: vec![
-                Feature::Sketch { name: "Extrude2 (face)".into(), plane: Some(face_plane([4.0, 3.0, 5.0], [0.0, 0.0, 1.0])), sketch: face_sketch([4.0, 3.0, 5.0]) },
+                Feature::Sketch { name: "Extrude2 (face)".into(), plane: Some(face_plane([4.0, 3.0, 5.0], [0.0, 0.0, 1.0])), sketch: face_sketch(&[[4.0, 3.0, 5.0]]) },
                 Feature::Extrude {
                     name: "Extrude2".into(), sketch: 0, points: vec![], distance: "d3".into(), positive: true, operation: "join",
                     symmetric: None, all: false, offset: None, from: None, face: true, bodies: vec![], more: Sides::default(),
@@ -7603,6 +7690,23 @@ mod tests {
             "type": "extrude", "id": 8, "name": "Extrude2", "sketch": 7, "profiles": { "type": "linked_faces", "links": ["j1"] },
             "extent": { "distance": "d3", "convention": "total_distance", "direction": "positive" }, "operation": "join", "component": 2,
         }));
+        // several faces: a link for each in the one sketch, all of them the profile
+        let h = History {
+            features: vec![
+                Feature::Sketch { name: "Extrude3 (face)".into(), plane: Some(face_plane([4.0, 3.0, 5.0], [0.0, 0.0, 1.0])), sketch: face_sketch(&[[4.0, 3.0, 5.0], [9.0, 3.0, 5.0]]) },
+                Feature::Extrude {
+                    name: "Extrude3".into(), sketch: 0, points: vec![], distance: "d3".into(), positive: false, operation: "cut",
+                    symmetric: None, all: false, offset: None, from: None, face: true, bodies: vec![], more: Sides::default(),
+                },
+            ],
+            ..History::default()
+        };
+        let written = h.written(7, 2);
+        assert_eq!(written[0]["sketch"]["links"], json!([
+            { "id": "j1", "kind": "project", "source": { "type": "face", "at": [4.0, 3.0, 5.0], "body": "" } },
+            { "id": "j2", "kind": "project", "source": { "type": "face", "at": [9.0, 3.0, 5.0], "body": "" } },
+        ]));
+        assert_eq!(written[1]["profiles"], json!({ "type": "linked_faces", "links": ["j1", "j2"] }));
     }
 
     #[test]
@@ -8670,6 +8774,52 @@ mod tests {
         assert_eq!(kept_face(&faces, &[tag("6", 301)]).unwrap_err().0, "several copies of the face");
         assert_eq!(kept_face(&faces, &[tag("7", 301)]).unwrap_err().0, "face not planar");
         assert_eq!(kept_face(&faces, &[tag("9", 301)]).unwrap_err().0, "face not stored");
+    }
+
+    #[test]
+    fn several_picked_faces_are_as_many_copies_in_one_plane() {
+        let tag = |t: &str, id: i32| vec![(t.to_string(), vec![id])];
+        // a square of side 2 at (x, 0) in the plane z = `z`, its outward normal up or down
+        let square = |t: &str, x: f64, z: f64, forward: bool, alone: bool| {
+            let p = |dx: f64, dy: f64| [x + dx, dy, z];
+            let corners = [p(0.0, 0.0), p(2.0, 0.0), p(2.0, 2.0), p(0.0, 2.0)];
+            let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
+            let middles = (0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect();
+            StoredFace {
+                face: TaggedFace { tags: tag(t, 301), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
+                forward,
+                alone: alone.then_some(edges),
+                around: None,
+                borders: alone.then_some(middles),
+            }
+        };
+        let faces = vec![
+            // two faces of one name, each kept twice, and the face of a later body
+            square("2", 0.0, 5.0, true, true), square("2", 10.0, 5.0, true, true), square("2", 10.0, 5.0, true, true), square("2", 0.0, 5.0, true, true),
+            square("2", 0.0, 7.0, true, false),
+            square("3", 20.0, 5.0, true, true),
+            square("4", 30.0, 6.0, true, true),
+            square("5", 40.0, 5.0, false, true),
+            square("6", 50.0, 5.0, true, false),
+            // three faces of one name
+            square("7", 60.0, 5.0, true, true), square("7", 70.0, 5.0, true, true), square("7", 80.0, 5.0, true, true),
+        ];
+        // two selections of one name and one of another: three faces, whichever is whose
+        let (points, normal) = kept_faces(&faces, &[tag("2", 301), tag("3", 301), tag("2", 301)]).unwrap();
+        assert_eq!(normal, [0.0, 0.0, 1.0]);
+        let mut starts: Vec<f64> = points.iter().map(|p| (p[0] / 10.0).floor() * 10.0).collect();
+        starts.sort_by(f64::total_cmp);
+        assert_eq!(starts, [0.0, 10.0, 20.0]);
+        assert!(points.iter().all(|p| p[2] == 5.0 && p[1] > 0.0 && p[1] < 2.0 && p[0] % 10.0 > 0.0 && p[0] % 10.0 < 2.0), "{points:?}");
+        let refused = |picks: &[Vec<(String, Vec<i32>)>]| kept_faces(&faces, picks).unwrap_err().0;
+        // more copies than selections, or fewer: which face is meant is not told
+        assert_eq!(refused(&[tag("7", 301), tag("7", 301)]), "several faces: several copies of a face");
+        assert_eq!(refused(&[tag("3", 301), tag("3", 301)]), "several faces: fewer copies than faces");
+        // faces in two planes, or facing two ways, are not one sketch's
+        assert_eq!(refused(&[tag("3", 301), tag("4", 301)]), "several faces: in several planes");
+        assert_eq!(refused(&[tag("3", 301), tag("5", 301)]), "several faces: in several planes");
+        assert_eq!(refused(&[tag("3", 301), tag("6", 301)]), "several faces: no copy of a face alone");
+        assert_eq!(refused(&[tag("3", 301), tag("9", 301)]), "several faces: face not stored");
     }
 
     /// A sketch entity's bytes up to its fields: the two curve ids as attributes.
