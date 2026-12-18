@@ -80,7 +80,7 @@ refused. The table's first row not marked + follows the next task.
 | Step | Size | Components | Files | Whole files | Alone: components / files |
 |---|---|---|---|---|---|
 | 1. Read since run 13, no gain: fillets and chamfers on spline and ellipse edges (of 24 components where it was the only reason SolidCraft refuses the blend in all: 15 "larger than the faces beside its edges", `docs/WORKING-NOTES.md`) + | medium | 1209 | 229 | 103 | 29 / 24 |
-| 2. PCBExtrude * | small | 1232 | 236 | 105 | 23 / 7 |
+| 2. Not buildable from its record: PCBExtrude (drill centres only, no radii, no vias: `docs/fusion/FORMAT.md` "PCBExtrude and PCBHole"; lead: PCBHole) | small | 1232 | 236 | 105 | 23 / 7 |
 | 3. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) + | medium | 1302 | 249 | 114 | 64 / 37 |
 | 4. Mirrors of features, mirrors about a face | medium | 1334 | 262 | 123 | 25 / 21 |
 | 5. Profiles of faces + | medium | 1399 | 269 | 127 | 53 / 21 |
