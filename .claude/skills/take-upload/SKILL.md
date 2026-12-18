@@ -109,6 +109,10 @@ the file's finding. Write `out/uploads/NAME/REPORT.md`: what opens, what is lost
   finding about the bytes goes into the system's `FORMAT.md` (by file name at most); new work
   becomes a roadmap step (`tools/progress.py --add-step`), not a fix in this skill.
 - Report to the owner: verdicts, the blockers it adds, what is next.
+- Code is not changed here (an experiment is reverted before the report). A fix goes to the
+  session that works on the importer (`ListAgents`, then `SendMessage` with the report's path,
+  the cause, the experiment's numbers and what is still open); with none running, it becomes
+  a roadmap step.
 
 ## 6. Reply and clean up (owner's word for each)
 
