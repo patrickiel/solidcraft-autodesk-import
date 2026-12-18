@@ -4,13 +4,14 @@ Replaced after every full corpus run. The numbers of every run are in `docs/resu
 for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-17: Inventor's run 74 and Fusion's run 12 on SolidCraft 0.62.0 (design
-document `solidcraft/89`), each after its timeout retries. New since Fusion's run 10: revolves,
-timeline items without geometry (joints, inserted and patterned components, decals) and circular
-patterns in a component's history; a history SolidCraft refuses costs its own component only;
-a body a join used up is left out where it lies wholly in the survivor (32 solids in 19 files).
-**Known wrong**: about 410 more solids a join used up still come in beside the body that holds
-them, in 73 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
+Last update: 2026-12-18: Inventor's run 75 and Fusion's run 13 on SolidCraft 0.62.0 (design
+document `solidcraft/89`), each after its timeout retries. Inventor's verdicts are those of run
+74. New in a Fusion component's history since run 12: extrudes of two sides and with a taper,
+Box and Cylinder, more fillet and chamfer forms, profiles of a sketch of another component,
+extrudes whose direction is in the design's coordinates, OffsetFaces of planes and simple
+cylinders; a history that changes another component's body costs only its own component.
+**Known wrong**: 396 solids a join used up still come in beside the body that holds them, in
+71 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
 cut"); the import report names each one, and the check counts them apart.
 
 ## Where it stands
@@ -18,13 +19,13 @@ cut"); the import report names each one, and the check counts them apart.
 | | Files | Result |
 |---|---|---|
 | Inventor parts (`.ipt`) | 17716 | 7338 exact, 85 within tolerance, 5154 import only, 3834 differ, 446 no reference, 768 no solid, 25 rebuild failed, 28 timeout, 38 error |
-| The plugin would give | | 7411 history, 5147 import only, 3884 exact body, 1204 history unchecked, 70 not known |
+| The plugin would give | | 7411 history, 5150 import only, 3884 exact body, 1208 history unchecked, 63 not known |
 | Inventor assemblies (`.iam`) | 8304 | 5922 exact, 1249 incomplete, 7 differ, 1032 no reference, 51 timeout, 43 error |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2383 in 691 files | 2161 solids, 24 incomplete, 93 no reference, 97 no solid, 7 timeout, 1 error |
-| Fusion files opened as designs | 691 | 524 exact, 140 incomplete, 0 differ, 9 no reference, 7 no solid, 10 timeout, 1 error |
-| Fusion files through the plugin | 691 | 524 exact, 132 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 20 timeout |
-| Fusion files with feature history | 682 | 80 as checked history, 93 with that of some components (1041 of 3939 components with a history to import hold it) |
+| Fusion designs (`.f3d`, `.f3z`) | 2432 in 693 files | 2207 solids, 25 incomplete, 94 no reference, 98 no solid, 7 timeout, 1 error |
+| Fusion files opened as designs | 693 | 524 exact, 141 incomplete, 0 differ, 9 no reference, 7 no solid, 11 timeout, 1 error |
+| Fusion files through the plugin | 693 | 524 exact, 137 incomplete, 0 differ, 8 no reference, 7 no solid, 1 refused, 16 timeout |
+| Fusion files with feature history | 684 | 92 as checked history, 117 with that of some components (1180 of 3920 components with a history to import hold it); through the plugin 94 and 113 of 676 (1157 of 3809) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -51,95 +52,94 @@ the solids that assembly features changed, the weld beads, the assembly's own wo
 
 ## Now
 
-The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json` is delivered with the
-release that follows run 8: a design opens as its exact solids, and a component as its feature
-history when SolidCraft builds exactly its stored solids from it (sketches with lines, arcs,
-circles, splines and ellipses; extrudes, also from and to a planar face; fillets, chamfers,
-revolves, holes, Combines, circular patterns, cosmetic threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design
-checked as it is handed over.
+The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json`: a design opens as its
+exact solids, and a component as its feature history when SolidCraft builds exactly its stored
+solids from it (sketches with lines, arcs, circles, splines and ellipses; extrudes, also of two
+sides, with a taper, from and to a planar face; boxes, cylinders, fillets, chamfers, revolves,
+holes, Combines, OffsetFaces of planes and simple cylinders, circular patterns, cosmetic
+threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
+as it is handed over.
 
-**Order of the history work** (counted on run 12). Of 691 files 113 can never have a history
-(base features only, or none stored) and 11 have no solids or were not read; 567 can, with
-3961 components. Today 1037 components (554 distinct parts) of 172 files have one, 80 files
-whole. Each row adds to the ones above it; the last column is what the step frees alone.
-All are **upper bounds**: every history read counts as passing SolidCraft's check; today 1037
-of 1304 (80 %) do. The order is the files gained for the size of the work (small 1, medium 2,
-large 4, estimates), looking up to three steps ahead. A step marked * rests on forms whose
-bytes were not looked at, so its size is the least certain.
+**Next task: the speed of the second look at a design's histories.** `EnderWire-Open-Initial.f3z`
+is TIMEOUT in run 13 (run 12: incomplete, 32 components with their history): since a history
+that changes another component's body is taken out and the design opened again, the check of
+its histories takes about 1260 s. Run alone it gives 39 components as history.
 
-| Step | Size | Components | Parts | Files | Whole files | Alone: components / files |
-|---|---|---|---|---|---|---|
-| 1. Done since run 12 (measured below): Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
-| 2. Done since run 12 (measured below): extrudes of two sides, taper | small | 1106 | 602 | 195 | 86 | 18 / 8 |
-| 3. Done since run 12 (measured below): sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
-| 4. Done since run 12 (measured below): Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
-| 5. Fillets and chamfers on spline and ellipse edges * | medium | 1190 | 657 | 225 | 97 | 12 / 10 |
-| 6. Fillet and chamfer chains and edge sets (`fillet-chain`, `chamfer-chain`, `fillet-set`) * | medium | 1229 | 686 | 237 | 105 | 16 / 3 |
-| 7. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) * | medium | 1289 | 730 | 249 | 113 | 42 / 6 |
-| 8. Fillets and chamfers with several selections, no edges or another layout * | medium | 1353 | 771 | 259 | 118 | 32 / 5 |
-| 9. Profiles of faces | medium | 1391 | 802 | 269 | 126 | 17 / 6 |
-| 10. Done since run 12 (measured below): OffsetFaces of planes and simple cylinders | medium | 1422 | 823 | 280 | 131 | 5 / 4 |
-| 11. Extrudes not along the sketch's normal | small | 1486 | 875 | 285 | 133 | 38 / 6 |
-| 12. Split | medium | 1519 | 893 | 291 | 136 | 27 / 6 |
-| 13. Sketch line subclasses, curves off the plane * | medium | 1549 | 911 | 302 | 145 | 6 / 2 |
-| 14. RemoveBody * | small | 1578 | 930 | 311 | 151 | 17 / 5 |
-| 15. Shell * | medium | 1602 | 951 | 321 | 157 | 10 / 5 |
-| 16. Chamfers of two distances or an angle, other fillet kinds | small | 1624 | 970 | 327 | 163 | 7 / 2 |
-| 17. Mirrors of features, mirrors about a face | medium | 1665 | 1000 | 337 | 176 | 9 / 4 |
-| 18. Moved bodies with all the features that act on them (`docs/fusion/MAPPING.md` "a moved body brings all the features that act on it") | medium | 1726 | 1052 | 345 | 179 | 1 / 0 |
-| 19. Extents and starts at an object | medium | 1824 | 1124 | 352 | 184 | 14 / 1 |
-| 20. Profiles of a sketch text, of single curves, of several sketches * | medium | 1975 | 1169 | 360 | 189 | 3 / 1 |
-| 21. Tapped holes | small | 1997 | 1186 | 366 | 190 | 12 / 1 |
-| 22. Other hole forms | medium | 2022 | 1201 | 374 | 198 | 4 / 2 |
-| 23. PCBExtrude * | small | 2046 | 1210 | 377 | 203 | 19 / 6 |
-| 24. Patterns of features | medium | 2062 | 1223 | 383 | 208 | 5 / 1 |
-| 25. Other pattern forms (faces, second direction, instances left out) * | medium | 2224 | 1256 | 388 | 215 | 124 / 1 |
-| 26. Other revolve forms | small | 2241 | 1268 | 391 | 217 | 3 / 2 |
-| 27. Sweep * | large | 2278 | 1291 | 400 | 224 | 9 / 2 |
-| 28. Modelled threads | medium | 2326 | 1317 | 404 | 229 | 14 / 4 |
+**Order of the history work** (counted on run 13). Of 693 files 113 can never have a history
+(base features only, or none stored) and 10 have no solids or were not read; 570 can, with
+4182 components. Today 1180 components of 209 files have one, 92 files whole. Each row adds to
+the ones above it; the last column is what the step frees alone. All are **upper bounds**:
+every history read counts as passing SolidCraft's check; today 1180 of 1488 (79 %) do. The
+order is the files gained for the size of the work (small 1, medium 2, large 4, estimates),
+looking up to three steps ahead. A step marked * rests on forms whose bytes were not looked
+at, so its size is the least certain; one marked + is what a first round on the step left
+refused. The table's first row not marked + follows the next task.
 
-Of step 1 measured (Box and Cylinder; done since run 12): 10 components more have their history, 3 files more have some; a Box that is turned is built by a sketch and an extrude and has no stored solid to confirm it yet.
-Of step 5 measured (fillets and chamfers by copies, with the tangent chain byte 0, of picked faces, of two sizes; in since run 12): 17 components more have their history in the 54 files concerned; edges on ellipses and splines stay refused.
-Of step 7 measured (profiles whose pieces name a curve the sketch no longer holds; in since run 12): 2 components more; 28 of the 35 components refused by it alone stay refused, no table from old to new ids is in the stream (`docs/fusion/FORMAT.md`).
-Of step 4 measured (profiles of a sketch of another component; done since run 12): 11 components more have their history and 5 files more have some, of 87 of the 102 files concerned; the 15 largest are left to the next full run.
-Of step 9 measured (extrudes of several faces in one plane; in since run 12): 1 component more of 6 that are read; still refused are several copies of a face (22 components), an extent to an object (15), no point inside a face (14), a spline edge (11).
-Of step 11 measured (extrudes whose direction is in the design's coordinates; in since run 12): 15 components more, 2 files more with some history, `GreenArm-03` whole; `extrude-direction` stays in 70 components (alone in 10): oblique directions, directions with no matrix, an offset start against the normal.
-Of step 10 measured (OffsetFaces of planes and of cylinders outlined by two circles or two arcs and two lines, as `offset_face`; in since run 12): read in 14 components more, history gained in 2 (of 12 files checked); SolidCraft refuses the offset in 5 ("no certified bound", "a blend on a moved face could not be taken off"), 6 stop at another feature. Still refused in the 97 files with the feature: several copies of the face 31, face neither plane nor cylinder 26, cylinder of another outline 20, face not stored 20, face with a spline edge 11, no point inside the face 7.
-Of step 2 measured: 15 components more have their history, 4 files are whole.
-Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
-`Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).
-Not measured with the frame, left to the next full run: `CNC-Router v34.f3z` (12
-components), `Top_Assembly_112926.f3z` (5),
-`Prusawire.2026.R1_Modeled_Belts.f3z` and `Sideswipe_V3_Fusion360.f3z` (1 each), four
-`PrintNC V4 Metalcutter` variants (V4.0.38, V4.0.39-B1 to B3).
+| Step | Size | Components | Files | Whole files | Alone: components / files |
+|---|---|---|---|---|---|
+| 1. Fillets and chamfers on spline and ellipse edges + | medium | 1209 | 229 | 103 | 29 / 24 |
+| 2. PCBExtrude * | small | 1232 | 236 | 105 | 23 / 7 |
+| 3. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) + | medium | 1302 | 249 | 114 | 64 / 37 |
+| 4. Mirrors of features, mirrors about a face | medium | 1334 | 262 | 123 | 25 / 21 |
+| 5. Profiles of faces + | medium | 1399 | 269 | 127 | 53 / 21 |
+| 6. Split | medium | 1433 | 278 | 131 | 31 / 11 |
+| 7. RemoveBody * | small | 1468 | 288 | 138 | 20 / 14 |
+| 8. Sketch line subclasses, curves off the plane * | medium | 1498 | 299 | 147 | 9 / 8 |
+| 9. Shell * | medium | 1527 | 307 | 153 | 17 / 10 |
+| 10. Chamfers of two distances or an angle, other fillet kinds | small | 1541 | 311 | 156 | 4 / 3 |
+| 11. Other hole forms | medium | 1557 | 317 | 161 | 9 / 5 |
+| 12. Patterns of features | medium | 1585 | 324 | 166 | 11 / 9 |
+| 13. Fillets and chamfers with several selections or another layout, `fillet-set` * | medium | 1604 | 327 | 168 | 11 / 8 |
+| 14. Extents and starts at an object | medium | 1692 | 337 | 175 | 23 / 14 |
+| 15. Components with no extrude, revolve, Box or Cylinder among their features (`no-extrude`) * | small | 1729 | 340 | 175 | 37 / 25 |
+| 16. Other pattern forms (faces, second direction, instances left out) * | medium | 1880 | 345 | 181 | 133 / 9 |
+| 17. Other revolve forms | small | 1897 | 348 | 183 | 4 / 4 |
+| 18. Profiles of a sketch text, of single curves, of several sketches * | medium | 2049 | 353 | 187 | 4 / 4 |
+| 19. OffsetFaces of other faces + | medium | 2064 | 358 | 189 | 4 / 4 |
+| 20. Sweep * | large | 2101 | 367 | 196 | 13 / 6 |
+| 21. Tapped holes | small | 2135 | 369 | 198 | 25 / 4 |
+| 22. Box and Cylinder with no placement (`primitive-place`) + | small | 2159 | 371 | 200 | 24 / 6 |
+| 23. Modelled threads | medium | 2198 | 375 | 202 | 35 / 5 |
+| 24. Extrudes not along the sketch's normal + | small | 2229 | 375 | 204 | 11 / 10 |
+| 25. ContourFlange (`7AFA0A65`, sheet metal) * | large | 2267 | 375 | 204 | 24 / 1 |
 
-How it was counted: the refusals of `autodesk2sc --history-blockers`, run 12's outcomes, and
-for every moved body its chain from the records; a component with one is free only when each
-kind in the chain is read and the old component has no open refusal of such a kind (it may
-concern another feature, so this is the careful side). Imported, pasted and unexplained moved bodies,
-several at once, one of an extrude's several bodies and the copy or piece of a mirror,
-pattern or Split stay refused in every row.
+What the first rounds left, by components that name the reason (alone or beside others):
+- `profile-curve` 175, the only kind of reason of 37: loop not closed by whole curves 136, no
+  curve of a loop left 50, loop closed the other way round 13. The pieces name curves the
+  sketch no longer holds, and no table from old to new ids is in the stream
+  (`docs/fusion/FORMAT.md`).
+- OffsetFaces 105 in 61 files: several copies of the face 35, face neither plane nor cylinder
+  26, cylinder of another outline 20, face not stored 20, face with a spline edge 15, no point
+  inside the face 8, three others 1 each. Where it is read SolidCraft may still refuse the
+  offset ("no certified bound", "a blend on a moved face could not be taken off").
+- `extrude-direction` 77 in 41 files, the only reason of 11: oblique directions, directions
+  with no matrix; an offset start against the normal 7.
+- A Box that is turned is built by a sketch and an extrude; no stored solid confirms it yet.
+- ContourFlange is the first reason of 35 components of issue 16's file
+  (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
 
-Moved bodies free 1 component alone and 8 files at their place: the chains wait for the
-other rows. After the table come Moves and Combines with bodies of another component,
-DeleteFace, MoveFace, Loft, PasteBodies and Emboss (large), Draft, Scale and patterns along an
-origin axis (small to medium). With them all: 2982
-components (1591 parts) of 437 files, 273 whole.
+How it was counted: the refusals of `tools/fusion_blockers.py` (`autodesk2sc
+--history-blockers`: every reason of a component, not the first alone) and run 13's outcomes;
+a component is free when each of its reasons is read. Moved bodies with all the features that
+act on them (`docs/fusion/MAPPING.md` "a moved body brings all the features that act on it")
+are a step of their own that was not counted on run 13: it needs each moved body's chain from
+the records, and the chains wait for the other rows. Imported, pasted and unexplained moved
+bodies, several at once, one of an extrude's several bodies and the copy or piece of a
+mirror, pattern or Split stay refused in every row.
 
-The 267 components whose history is read and fails: 74 only an imported solid; 62 with a moved
-body that its old component changed (22 stay refused or have no cause found, 40 wait for step
-18 and the forms in their chains);
-53 that SolidCraft does not build (its fillets and chamfers where looked at: `Tweezers.f3d`,
-`finger shim v4.f3d`); 15 with bodies a join used up; 14 of step 3; 49 others, no common
-cause found.
+After the table come Moves and Combines with bodies of another component, DeleteFace,
+MoveFace, Loft, PasteBodies and Emboss (large), Draft, Scale and patterns along an origin axis
+(small to medium). With them all: 2905 components of 416 files, 244 whole.
 
-The timeouts of the opened stage (10)
-are not looked into; those of the plugin (20) include five that took 110 to 290 s in run 10: three timed
-alone against 0.4.0 took 160, 393 and 349 s (0.4.0: 237, 367, 255), so the limit, not a steady slowdown. Also open:
+The 308 components whose history is read and not kept: 163 differ from their stored solids (73
+files), 57 SolidCraft does not build (38 files; its fillets and chamfers where looked at:
+`Tweezers.f3d`, `finger shim v4.f3d`), 88 not checked (56 files: not asked or no answer).
+Their causes were not sorted on run 13.
+
+The timeouts of the opened stage (11: run 12's ten and EnderWire) and of the plugin (16, five
+of them ended by a signal) are not looked into beyond EnderWire. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
-- a profile of several faces or of a face not kept alone (`profile-faces`), an extrude not along its sketch's normal
-  (`extrude-direction`), the line subclasses of a sketch (`sketch-curve`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
   extrude becomes which body);
 - bodies a RemoveBody removed are still imported; a suppressed Combine is not decoded
@@ -191,16 +191,19 @@ Read the current lists at the top of `out/check-report.md`; the loss codes are r
 - **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1022, `part-not-found`
   529, part not measured by SolidCraft 261 (not compared), `occurrence-no-document` 90,
   `part-solid-refused` 67.
-- **Fusion files that do not open exact** (run 3, by files; run 5's counts are in `out/fusion/check-fusion.md`):
-  a body SolidCraft reads as open 55 or with faces left out 43 (not confirmed, left out);
-  structure not read 35 (older stream versions); the reader's refusals: lump with several
-  shells 25, edge or vertex off a spline surface 35, `VBL_SURF` 16, vertex off an intcurve
-  13, edge shared by more than two faces 12, body not closed 12, `cyl_spl_sur` 10;
-  occurrences not read 22. The body reasons are Inventor's too: one fix in the shared reader
-  moves both.
-- **Time and memory** (run 74): 51 assemblies and 28 parts get no result in 300 s, twice (run
-  72 on 0.54.1: 38 and 21): 0.62.0 reads some STEP solids much more slowly (`3386-T.ipt`). 10
-  Fusion files opened as designs and 20 through the plugin. Assemblies and plugin stages run
+- **Fusion files that do not open exact** (run 13, by files; the list is in
+  `out/fusion/check-fusion.md`): a body SolidCraft reads with faces left out 40 or as open 32
+  (not confirmed, left out); structure not read 35 (older stream versions); occurrences not
+  read 22; the reader's refusals: lump with several shells 20, edge 20 or vertex 16 off a
+  spline surface, `VBL_SURF` 15, vertex off an intcurve 14, edge shared by more than two faces
+  12, body not closed 12, a left-handed `helix_spl_circ` 8. The body reasons are Inventor's
+  too: one fix in the shared reader moves both.
+- **Fusion histories** (run 13, files where it is a component's first reason): Split 95,
+  DeleteFace 78, PasteBodies 70, RemoveBody 68, Shell 59, ComponentFromBodies 53, MoveFace 43,
+  a loop not closed by whole curves 37, Sweep 35, Loft 34; `streams` 35.
+- **Time and memory** (run 75): 51 assemblies and 28 parts get no result in 300 s, twice (run
+  72 on 0.54.1: 38 and 21): 0.62.0 reads some STEP solids much more slowly (`3386-T.ipt`). 11
+  Fusion files opened as designs and 16 through the plugin. Assemblies and plugin stages run
   with `--jobs 4`, Fusion's plugin stage with 2 (3 reached the 14 GB cap on 0.62.0). Of the 7
   assemblies that differ, 5 are designs larger than SolidCraft's 256 MB limit for a design
   file; 2 (`Bot 2.iam`, `flip down main_MIR.iam`) have one body whose box is 0.002 to 0.004 mm
@@ -285,3 +288,8 @@ Stored solid:
   remark". The thin-ring rule is empirical (inner radius above 0.9 of the outer).
 - Edges where the solid touches itself: the radial order and the material rule rest on corpus
   statistics (694 of 694 rings), not on a geometric check; only rings of four are accepted.
+
+Both systems:
+
+- The status colours: blue inside an Inventor assembly and yellow in either system are
+  covered by unit tests only.
