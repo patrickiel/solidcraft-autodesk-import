@@ -458,7 +458,7 @@ pub fn import(data: Vec<u8>, name: &str, route: Route) -> Result<Given, Error> {
     }
     let mut told = told(&report, &checked);
     if colors {
-        let looks = status_colors::looks(&components, checked.outcome == Outcome::Checked);
+        let looks = status_colors::looks(&components, checked.outcome == Outcome::Checked, &report["history"]);
         status_colors::apply(&mut json, &looks);
         // the legend after the items that say what the design holds
         if let Some(items) = told["items"].as_array_mut() {
@@ -749,7 +749,7 @@ struct Decided {
 }
 
 /// The outcome of a component of a design that stores no history.
-const NONE: &str = "no-history";
+pub(crate) const NONE: &str = "no-history";
 
 /// Whether the outcome is of a component that has no history to hold: of base features only,
 /// or of a design that stores none. Counted apart, never as solids in place of a history.

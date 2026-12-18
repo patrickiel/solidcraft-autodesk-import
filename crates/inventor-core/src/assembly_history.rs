@@ -727,9 +727,9 @@ mod tests {
         assert_eq!(
             crate::assembly_import::looks(&c.written, &plan),
             [
-                (id("a"), Status::Verified),
-                (id("c"), Status::Verified),
-                (id("b"), Status::ExactSolid)
+                (id("a"), Status::History),
+                (id("c"), Status::History),
+                (id("b"), Status::NotTaken)
             ]
         );
         plan.parts[2].kept = Kept::History {
@@ -738,7 +738,13 @@ mod tests {
         };
         assert_eq!(
             crate::assembly_import::looks(&c.written, &plan)[1],
-            (id("c"), Status::Differs)
+            (id("c"), Status::Lost)
+        );
+        // a part whose own history is a body brought in whole has none to give: blue
+        plan.parts[1].kept = Kept::Solid { code: NONE, why: String::new() };
+        assert_eq!(
+            crate::assembly_import::looks(&c.written, &plan)[2],
+            (id("b"), Status::NoHistory)
         );
     }
 
@@ -782,9 +788,9 @@ mod tests {
         assert_eq!(
             looks.iter().map(|l| l.1).collect::<Vec<_>>(),
             [
-                crate::status_colors::Status::Verified,
-                crate::status_colors::Status::ExactSolid,
-                crate::status_colors::Status::ExactSolid
+                crate::status_colors::Status::History,
+                crate::status_colors::Status::NotTaken,
+                crate::status_colors::Status::NotTaken
             ]
         );
         assert!(

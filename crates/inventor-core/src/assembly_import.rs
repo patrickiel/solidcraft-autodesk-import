@@ -136,9 +136,12 @@ pub struct Imported {
     pub looks: Vec<(u64, Status)>,
 }
 
-/// The status of each part's component in `written`, in the document's order: a history of
-/// `history_parts` is verified, or differs where it is kept on request; a component with an
-/// import feature (a part as its solid, a changed solid, the weld beads) is its exact solid.
+/// The status of each part's component in `written`, in the document's order, the worst
+/// of what holds for it: a history of `history_parts` is checked, or lost where it is kept
+/// on request although it differs; a part as its stored solid has no history to give when
+/// its own history is a body brought in whole (`part-history-none`), and one that is not
+/// taken otherwise; a changed solid and the weld beads are the results of features made in
+/// the assembly, which are not taken.
 pub(crate) fn looks(written: &assembly_design::Written, plan: &Plan) -> Vec<(u64, Status)> {
     let features = written.json["features"]
         .as_array()
@@ -150,25 +153,32 @@ pub(crate) fn looks(written: &assembly_design::Written, plan: &Plan) -> Vec<(u64
         let component = features.get(at).and_then(|f| f["component"].as_u64());
         at += n;
         let status = match plan.parts.get(i).map(|p| &p.kept) {
-            Some(Kept::History { although: None, .. }) => Status::Verified,
+            Some(Kept::History { although: None, .. }) => Status::History,
             Some(Kept::History {
                 although: Some(_), ..
-            }) => Status::Differs,
+            }) => Status::Lost,
             _ => continue,
         };
-        if let Some(c) = component.filter(|c| looks.iter().all(|(l, _)| l != c)) {
+        if let Some(c) = component {
             looks.push((c, status));
         }
     }
-    for f in features.iter().filter(|f| f["type"] == "import") {
-        if let Some(c) = f["component"]
-            .as_u64()
-            .filter(|c| looks.iter().all(|(l, _)| l != c))
-        {
-            looks.push((c, Status::ExactSolid));
+    for (k, f) in features.iter().enumerate().filter(|(_, f)| f["type"] == "import") {
+        // the import features of the parts are those of `feature_parts` after the histories
+        let part = written
+            .feature_parts
+            .get(k)
+            .filter(|_| k >= written.history_features)
+            .and_then(|&i| plan.parts.get(i));
+        let status = match part.map(|p| &p.kept) {
+            Some(Kept::Solid { code: crate::assembly_history::NONE, .. }) => Status::NoHistory,
+            _ => Status::NotTaken,
+        };
+        if let Some(c) = f["component"].as_u64() {
+            looks.push((c, status));
         }
     }
-    looks
+    autodesk_core::status::worst(&looks)
 }
 
 /// The import option `status_colors`: each part's component coloured by how it came in, and

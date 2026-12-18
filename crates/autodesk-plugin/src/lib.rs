@@ -274,14 +274,14 @@ pub(crate) fn status_colors(options: &Value) -> Result<bool, PluginError> {
 /// How the part came in, for its colour: none when the design holds no body.
 fn part_status(outcome: &Outcome) -> Option<Status> {
     match outcome.design {
-        Design::ExactBody => Some(Status::ExactSolid),
-        Design::HistoryKept => Some(Status::Differs),
+        Design::ExactBody => Some(Status::NotTaken),
+        Design::HistoryKept => Some(Status::Lost),
         Design::History => match outcome.loss.first().map(|l| (l.code, l.severity)) {
-            Some(("history-exact" | "history-within-tolerance", _)) => Some(Status::Verified),
-            // the part's own history is a body brought in whole
-            Some(("history-import-only", _)) => Some(Status::ExactSolid),
+            Some(("history-exact" | "history-within-tolerance", _)) => Some(Status::History),
+            // the part's own history is a body brought in whole: the file has no more
+            Some(("history-import-only", _)) => Some(Status::NoHistory),
             // the file holds no solid, and the history builds one, or none
-            Some(("no-solid", "degraded")) => Some(Status::Differs),
+            Some(("no-solid", "degraded")) => Some(Status::Lost),
             Some(("no-solid", _)) => None,
             _ => Some(Status::Unchecked),
         },
@@ -1061,11 +1061,11 @@ mod tests {
         let cases = [
             (
                 with(Design::History, "history-exact", "info"),
-                Some(Status::Verified),
+                Some(Status::History),
             ),
             (
                 with(Design::History, "history-within-tolerance", "info"),
-                Some(Status::Verified),
+                Some(Status::History),
             ),
             (
                 with(Design::History, "history-unchecked", "degraded"),
@@ -1077,20 +1077,20 @@ mod tests {
             ),
             (
                 with(Design::History, "history-import-only", "info"),
-                Some(Status::ExactSolid),
+                Some(Status::NoHistory),
             ),
             (
                 with(Design::History, "no-solid", "degraded"),
-                Some(Status::Differs),
+                Some(Status::Lost),
             ),
             (with(Design::History, "no-solid", "info"), None),
             (
                 with(Design::HistoryKept, "history-kept", "degraded"),
-                Some(Status::Differs),
+                Some(Status::Lost),
             ),
             (
                 with(Design::ExactBody, "exact-body", "dropped"),
-                Some(Status::ExactSolid),
+                Some(Status::NotTaken),
             ),
         ];
         for (outcome, want) in &cases {
