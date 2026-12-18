@@ -624,35 +624,6 @@ component stays its solids):
   75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
   230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
   (not looked at). The 121 are an upper bound: the self-check has not run on them.
-- **Not implemented, proposed: an OffsetFaces is SolidCraft's `offset_face`** (FORMAT.md
-  "OffsetFaces"): `faces` a point inside each picked face as it was before, `distance` the
-  parameter with its sign (both count along the outward normal), `component`, under the
-  feature's name. The thread's size already writes this feature. Headless trials on own
-  solids gave the hand-calculated volumes: a plane in and out, beside a slanted wall, with
-  an edge's fillet beside it (the radius stays) and picked with it (the radius grows), several
-  faces in one feature, a bore and an outer cylinder. SolidCraft refuses a face moved in by the
-  body's thickness or a boss's whole height (a rebuild error, so the exact solids).
-  - A face is found as a profile's face is (`kept_face`): the copy kept alone in the `.smb`
-    under exactly the recipe's tags. With n selections of one feature naming the same tags,
-    n copies are needed, and all are taken. A plane's point is `inside_face`'s, a cylinder's is
-    found as for a thread.
-  - Refused, the component its exact solids: `offset-faces` with `record not read`, `face not
-    read`, `face not stored`, `no copy of the face alone`, `several copies of the face`
-    (another number than selections) and `face neither plane nor cylinder` (cones, spheres,
-    tori: few proved; splines: none). A distance of zero is written: it moves nothing.
-  - A tangent neighbour that is not picked is no reason to refuse: what was found of fillets
-    agrees in both. Every other difference is the self-check's to find.
-  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
-    `component_history` reads the record, `kept_face` gives all copies and a cylinder's point
-    (shared with `thread_face`), `Feature::Offset` takes several faces.
-  - What it would give: OffsetFaces is the only reason in 29 components of 20 files (97 files
-    have it among a component's reasons, one file unanswered). The rule reads 27 of them; one of
-    these (`Housing` of `Completed Filter Design.f3d`) has a stored solid that cannot be carried
-    over, so **26 components of 19 files at most** gain a checked history. Eight of the 26 are the
-    part `Stepper_Shelf` in eight versions of one design and two one bearing in two files:
-    18 different parts by name. Not read: `Nozzle (1)` of the same filter design (a spline) and
-    `SteelBall (1)` (a sphere). Of all 1198 features the rule reads 965. These are upper bounds:
-    SolidCraft has built none of them.
 - **Not implemented, proposed: a Split is SolidCraft's `split`** (FORMAT.md "Split"), for one
   body, one plane or one planar face as the tool, and one new piece: `body` the body's name,
   `body_names` one name for the body of the record the Split made, `plane` `{"type": "custom",
@@ -1128,6 +1099,57 @@ component stays its solids):
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
   fit, size and fastener are texts nothing follows and are not written. Which bodies it
   drills is not read: every body under it, and the check decides.
+- **OffsetFaces** → `offset_face` (FORMAT.md "OffsetFaces"), in its place, under its name
+  (made unique): `faces` one point inside each picked face as it was before the feature,
+  `distance` the parameter's name (its value with its sign, in mm, when the parameter is not
+  written), `component`. Both programs count along the face's outward normal; a distance
+  of zero is written and moves nothing. A tangent neighbour that is not picked (a fillet)
+  moves along in both.
+  - A face is the copy the `.smb` keeps alone under exactly the tags of its selection's
+    recipe (as a profile's face, `kept_face`). The feature needs as many different copies
+    of those tags as it has selections of them (copies with the same edge middles are
+    one), and takes each.
+  - The point: of a plane a point well inside its outline (`inside_face`); of a cylinder
+    that is a whole band between two circles about its axis, half way along and away from
+    the seam; of a cylinder between two arcs about its axis and two lines along it, the
+    middle of the patch.
+  - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
+    or a distance that is no length parameter of role `distance`), `face not read` (a
+    selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
+    copies than faces`, `several copies of the face` (which is the picked one is not told),
+    `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
+    `cylinder of another outline` (where the face lies between such edges is not told), and
+    of a plane `face without edges`, `face with an edge not read`, `face with an edge off
+    its plane`, `face with a spline edge`, `no point found inside the face`.
+  - What SolidCraft builds, measured headless on real components: the moved faces stand
+    where the stored solid has them, and the volume changes by area × distance. Two faces
+    of a step, 2 × 37 × 21 mm by -0.15 mm: -233.1 mm³ (`BF12 Block` of `PrintNC-V3.0.f3d`);
+    the eight sides of an octagon 1.8 mm high from apothem 9 to 8.875 mm: -13.3273 mm³
+    (`Logo Inlay` of `EnderWire-Open-Initial.f3z`); six walls of a pocket by 0.03 in and
+    -0.005 in, each then at the stored solid's place (`F-L3` of `Sesame-Micro.f3z`). All
+    three keep their solids for another feature (a cut that leaves a sliver body, a
+    chamfer SolidCraft builds on 8 of 24 edges, features the history does not hold).
+  - SolidCraft refuses some offsets it is given, a rebuild error, so the exact solids:
+    "the offset is refused at face 0: how far its neighbours extend to meet it has no
+    certified bound" (a side face under a filleted edge, `Plug` of `Shifter_Cover_single.f3d`), "a
+    blend on a moved face could not be taken off" (`ESP32_TouchDown_Case_with_Grid.f3z`),
+    a face moved in by the body's thickness. "no face at [x, y, z]" says that the body is
+    not there as Fusion had it: features before the offset are missing or differ (`Generic
+    30mm wide` of `bike mount v4.f3d`, whose body other components' features made).
+  - A face is named by a point, which SolidCraft finds among the bodies of every component:
+    the solids of the other components are opened with such a history
+    (`selfcheck::alone_in_place` is false), and when the placed bodies differ the last
+    component with a face offset or a thread gives up its history first.
+  - Measured (whole corpus, reading only): OffsetFaces was the only reason of 39 components
+    in 28 files and one of several in 247. Of the 97 files with one, the rule reads 14
+    components more in 13 files; of 13 checked, SolidCraft builds exactly the stored
+    solids from 2 (planes of a base feature's body, `Component` of `Claw2D2 v41.f3z`; a
+    plane beside a fillet, `4mm x 2mm Neodymium Magnet v2` of the OpenHornet design); 5
+    are offsets SolidCraft refuses, 6 stop at another feature. Not checked: `rulment_cum_folosim
+    v0` of `Sideswipe_V3_Fusion360.f3z`.
+    What still refuses by this feature, in components (files): several copies of the face
+    31 (24), neither plane nor cylinder 26 (18), cylinder of another outline 20 (18), face
+    not stored 20 (20), a spline edge 11 (6), no point inside 7 (7), no copy alone 1.
 - **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's
   cosmetic thread (`thread`: `face` a point on the cylinder, `designation`, `series`,
   `class`; no extent: the whole face), under the thread's name (made unique). Fusion sets
@@ -1191,7 +1213,7 @@ component `CHIPLED_0603_NOOUTLINE`). When SolidCraft does not open the design at
 answer begins with a feature's name, the last component with a feature of that name gives
 way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone). When the bodies are not as said, the last component
-whose history holds a thread (its face and the face of its `offset_face` are points, which
+whose history holds a thread or a face offset (their faces are points, which
 SolidCraft finds among the bodies of every component: `New assembly.f3z`, where the
 point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its solids
 (`history-differs` with what `placed bodies` or `bodies of other components`) and the

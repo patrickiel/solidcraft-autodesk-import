@@ -50,6 +50,7 @@ const HOLE: &str = "1C037A07";
 const HOLE_POINT: &str = "69EE2FA7";
 const HOLE_PLANE: &str = "F2A7590D";
 const THREAD: &str = "584D9526";
+const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
@@ -404,13 +405,14 @@ pub enum Feature {
         /// `cs_diameter`, `cs_angle`), each an expression.
         sizes: Vec<(&'static str, String)>,
     },
-    /// A face moved along its outward normal: the cylinder a thread sets to its size.
+    /// Faces moved along their outward normals: an OffsetFaces, and the cylinder a thread
+    /// sets to its size.
     Offset {
         name: String,
-        /// A point on the face, the component's coordinates in mm.
-        face: [f64; 3],
-        /// mm; negative: inwards.
-        distance: f64,
+        /// A point on each face, the component's coordinates in mm.
+        faces: Vec<[f64; 3]>,
+        /// An expression, a length; negative: inwards.
+        distance: String,
     },
     /// A cosmetic thread on one cylindrical face, over the face's whole length: a thread
     /// of the file on several faces is one of these for each.
@@ -701,7 +703,8 @@ impl History {
                     *count = swapped(count);
                     *angle = swapped(angle);
                 }
-                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+                Feature::Offset { distance, .. } => *distance = swapped(distance),
+                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Thread { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -897,8 +900,8 @@ impl History {
                     }
                     feature
                 }
-                Feature::Offset { name, face, distance } => json!({
-                    "type": "offset_face", "id": id, "name": name, "faces": [face], "distance": format!("{} mm", num(*distance)), "component": component,
+                Feature::Offset { name, faces, distance } => json!({
+                    "type": "offset_face", "id": id, "name": name, "faces": faces, "distance": distance, "component": component,
                 }),
                 // as SolidCraft saves a cosmetic thread: without an extent it runs over the
                 // whole face
@@ -2620,6 +2623,153 @@ fn set_points(design: &Design, shared: &Shared, edges: Option<u64>, faces: Optio
         }
     }
     Ok(points)
+}
+
+/// An OffsetFaces' record (docs/fusion/FORMAT.md "OffsetFaces"): the item of its distance
+/// and the holder of the selections of its faces.
+fn offset_record(design: &Design, id: u64) -> Option<(u64, u64)> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let item = design.reference(&mut c)?.id().filter(|i| design.group(*i) == ITEM)?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    let holder = design.reference(&mut c)?.id().filter(|h| design.group(*h) == PROFILE)?;
+    Some((item, holder))
+}
+
+/// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
+/// was picked ([`offset_points`]); else (what, the sentence's end).
+fn offset_faces(design: &Design, shared: &Shared, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
+    let mut picks = Vec::with_capacity(list.len());
+    for s in list {
+        let tags = match design.refs_of(s, RECIPE)[..] {
+            [recipe] if design.group(s) == FACES_PROFILE => recipe_face(design, recipe),
+            _ => None,
+        };
+        picks.push(tags.ok_or(("face not read", "names a face whose recipe is not read"))?);
+    }
+    offset_points(shared.stored.get_or_init(|| (shared.faces)()), &picks)
+}
+
+/// A point on each face picked by its tags `picks`, of the copies kept alone among `faces`:
+/// planes and cylinders. As many copies are wanted as picks name the same tags: which is
+/// whose does not matter then, as all are moved.
+fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    // the same face kept twice is one copy: the same middles of the same edges
+    let twice = |a: &StoredFace, b: &StoredFace| match (&a.borders, &b.borders) {
+        (Some(a), Some(b)) => !a.is_empty() && a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| near(p, q))),
+        _ => false,
+    };
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for (k, tags) in picks.iter().enumerate() {
+        if picks[..k].iter().any(|p| same(p, tags)) {
+            continue;
+        }
+        let stored: Vec<&StoredFace> = faces.iter().filter(|f| same(&f.face.tags, tags)).collect();
+        if stored.is_empty() {
+            return Err(("face not stored", "names a face the design stores no copy of"));
+        }
+        let mut kept: Vec<&StoredFace> = Vec::new();
+        for face in stored.into_iter().filter(|f| f.alone.is_some()) {
+            if !kept.iter().any(|k| twice(k, face)) {
+                kept.push(face);
+            }
+        }
+        match kept.len().cmp(&picks.iter().filter(|p| same(p, tags)).count()) {
+            _ if kept.is_empty() => return Err(("no copy of the face alone", "names a face the design keeps no copy of as it was picked")),
+            std::cmp::Ordering::Less => return Err(("fewer copies than faces", "names faces of one name the design keeps fewer copies of")),
+            std::cmp::Ordering::Greater => return Err(("several copies of the face", "names a face the design keeps several copies of")),
+            std::cmp::Ordering::Equal => {}
+        }
+        for face in kept {
+            let point = match &face.face.surface {
+                Some(Surface::Plane { origin, normal, u }) => inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
+                    "face without edges" => ("face without edges", "names a face without edges"),
+                    "face with an edge not read" => ("face with an edge not read", "names a face with an edge that is not read"),
+                    "face with an edge off its plane" => ("face with an edge off its plane", "names a face with an edge off its plane"),
+                    "face with a spline edge" => ("face with a spline edge", "names a face with a spline edge"),
+                    _ => ("no point found inside the face", "names a face with an outline no point is found well inside of"),
+                })?,
+                Some(Surface::Cone { sine, ratio, .. }) if sine.abs() <= 1e-12 && *ratio == 1.0 => cylinder_point(face)?,
+                _ => return Err(("face neither plane nor cylinder", "names a face that is neither a plane nor a cylinder")),
+            };
+            if !points.iter().any(|q| near(q, &point)) {
+                points.push(point.map(num));
+            }
+        }
+    }
+    Ok(points)
+}
+
+/// A point inside the cylindrical face `face` that stands alone, mm: of a whole band between
+/// two circles about its axis half way along, away from its seam; of a patch between two
+/// arcs about the axis and two lines along it half way between the arcs' middles. Every
+/// other outline is refused: where such a face lies between its edges is not told.
+fn cylinder_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
+    const NO: (&str, &str) = ("cylinder of another outline", "names a cylinder that is neither a whole band nor a patch between two arcs and two lines");
+    let Some(Surface::Cone { centre, axis, major, radius, .. }) = &face.face.surface else {
+        return Err(NO);
+    };
+    let (Some(edges), Some(borders)) = (&face.alone, &face.borders) else {
+        return Err(("face with an edge not read", "names a face with an edge that is not read"));
+    };
+    let add = |a: [f64; 3], b: [f64; 3], k: f64| [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
+    let long = |v: [f64; 3]| dot(v, v).sqrt();
+    let across = |v: [f64; 3]| add(v, *axis, -dot(v, *axis));
+    let height = |p: [f64; 3]| dot(add(p, *centre, -1.0), *axis);
+    let mut seam: Option<[f64; 3]> = None;
+    let (mut lines, mut whole) = (0, true);
+    let mut heights: Vec<f64> = Vec::new();
+    for edge in edges {
+        match &edge.curve {
+            Some(EdgeCurve::Ellipse { centre: at, normal, radius: own, ratio, .. })
+                if *ratio == 1.0 && (own - radius).abs() < 1e-6 && (dot(*normal, *axis).abs() - 1.0).abs() < 1e-9 && long(across(add(*at, *centre, -1.0))) < 1e-6 =>
+            {
+                whole &= edge.ends.is_none_or(|(a, b)| long(add(a, b, -1.0)) < 1e-6);
+                heights.push(height(*at));
+            }
+            Some(EdgeCurve::Line { origin, direction }) if (dot(*direction, *axis).abs() - 1.0).abs() < 1e-9 => {
+                lines += 1;
+                seam = Some(across(add(*origin, *centre, -1.0)));
+            }
+            _ => return Err(NO),
+        }
+    }
+    let [low, high] = heights[..] else { return Err(NO) };
+    let (low, high) = (low.min(high), low.max(high));
+    if !(high - low > 1e-6) {
+        return Err(NO);
+    }
+    let out = if whole && lines <= 1 && borders.len() == 2 {
+        seam.map_or(across(*major), |s| s.map(|c| -c))
+    } else if !whole && lines == 2 && borders.len() == 4 {
+        // the arcs' middles stand at the two ends, the lines' between them
+        let ends: Vec<[f64; 3]> = borders.iter().copied().filter(|p| (height(*p) - low).abs() < 1e-6 || (height(*p) - high).abs() < 1e-6).collect();
+        let [a, b] = ends[..] else { return Err(NO) };
+        let (a, b) = (across(add(a, *centre, -1.0)), across(add(b, *centre, -1.0)));
+        if long(add(a, b, -1.0)) > 1e-6 || (long(a) - radius).abs() > 1e-6 {
+            return Err(NO);
+        }
+        a
+    } else {
+        return Err(NO);
+    };
+    if long(out) < 1e-9 {
+        return Err(NO);
+    }
+    Ok(add(add(*centre, *axis, (low + high) / 2.0), out, radius / long(out)))
 }
 
 /// As [`picked_face`], of the stored faces `faces` by the tags `tags`.
@@ -4844,9 +4994,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
-/// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base feature.
+/// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
+/// OffsetFaces or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -5082,6 +5233,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
     let mut side_values: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
+    // (the OffsetFaces, its distance)
+    let mut face_moves: Vec<(usize, &Parameter)> = Vec::new();
     // (the revolve, its angle)
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
@@ -5690,6 +5843,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if design.group(f) == OFFSET_FACES {
+            let me = |what: &str| format!("the face offset {} (object {f}) {what}", named(d, "OffsetFaces", place));
+            let Some((item, holder)) = offset_record(&design, f) else {
+                return Err(refusal("offset-faces", "record not read", me("has a record that is not read")));
+            };
+            let Some(distance) = by_item.get(&item).copied().filter(|p| p.role == "distance" && p.value.is_finite() && LENGTHS.contains(&p.unit.as_str())) else {
+                return Err(refusal("offset-faces", "record not read", me("has a distance whose parameter is not read")));
+            };
+            let faces = offset_faces(&design, shared, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
+            if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
+                wanted.push(distance);
+            }
+            face_moves.push((out.features.len(), distance));
+            out.features.push(Feature::Offset { name: unique(named(d, "OffsetFaces", place)), faces, distance: String::new() });
+            continue;
+        }
         if design.group(f) == THREAD {
             let me = |what: &str| format!("the thread {} (object {f}) {what}", named(d, "Thread", place));
             let Some(t) = thread_record(&design, f) else {
@@ -5705,7 +5874,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let name = named(d, "Thread", place);
                     for ThreadFace { before, at } in faces {
                         if let Some((face, distance)) = before {
-                            out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), face, distance });
+                            out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), faces: vec![face], distance: format!("{} mm", num(distance)) });
                         }
                         out.features.push(Feature::Thread { name: unique(name.clone()), face: at, designation: designation.clone(), class: t.class.clone(), series });
                     }
@@ -6286,6 +6455,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+        }
+    }
+    // with its sign: both programs count along the outward normal
+    for (k, p) in face_moves {
+        if let Feature::Offset { distance, .. } = &mut out.features[k] {
+            *distance = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
         }
     }
     for (k, key, p) in side_values {
@@ -7100,7 +7275,7 @@ mod tests {
         assert_eq!(thread_face(&faces, &tag("x"), 2.5, true), Err("face not stored"));
 
         let h = History {
-            features: vec![Feature::Offset { name: "Thread1 (size)".into(), face: [10.0, 22.5, 5.0], distance: 0.5 }],
+            features: vec![Feature::Offset { name: "Thread1 (size)".into(), faces: vec![[10.0, 22.5, 5.0]], distance: "0.5 mm".into() }],
             ..History::default()
         };
         assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "Thread1 (size)", "faces": [[10.0, 22.5, 5.0]], "distance": "0.5 mm", "component": 2 }));
@@ -8860,6 +9035,72 @@ mod tests {
         assert_eq!(kept_face(&faces, &[tag("6", 301)]).unwrap_err().0, "several copies of the face");
         assert_eq!(kept_face(&faces, &[tag("7", 301)]).unwrap_err().0, "face not planar");
         assert_eq!(kept_face(&faces, &[tag("9", 301)]).unwrap_err().0, "face not stored");
+    }
+
+    #[test]
+    fn the_faces_of_a_face_offset_are_points_on_planes_and_simple_cylinders() {
+        let tag = |t: &str| vec![(t.to_string(), vec![301])];
+        // a square of side 2 at (x, 0) in the plane z = 5
+        let square = |t: &str, x: f64, alone: bool| {
+            let p = |dx: f64, dy: f64| [x + dx, dy, 5.0];
+            let corners = [p(0.0, 0.0), p(2.0, 0.0), p(2.0, 2.0), p(0.0, 2.0)];
+            let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
+            let middles = (0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect();
+            StoredFace {
+                face: TaggedFace { tags: tag(t), surface: Some(Surface::Plane { origin: [x, 0.0, 5.0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
+                forward: true,
+                alone: alone.then_some(edges),
+                around: None,
+                borders: alone.then_some(middles),
+            }
+        };
+        // a cylinder of radius 3 about z through (x, 0), from z = 0 to 4
+        let surface = |x: f64, sine: f64| Some(Surface::Cone { centre: [x, 0.0, 0.0], axis: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 3.0, ratio: 1.0, sine, cosine: 1.0 });
+        let circle = |x: f64, z: f64, ends: Option<([f64; 3], [f64; 3])>| NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [x, 0.0, z], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 3.0, ratio: 1.0 }), ends };
+        let line = |at: [f64; 3]| NamedEdge { curve: Some(EdgeCurve::Line { origin: at, direction: [0.0, 0.0, 1.0] }), ends: Some((at, [at[0], at[1], 4.0])) };
+        let cylinder = |t: &str, x: f64, sine: f64, edges: Vec<NamedEdge>, borders: Vec<[f64; 3]>| StoredFace {
+            face: TaggedFace { tags: tag(t), surface: surface(x, sine) },
+            forward: true,
+            alone: Some(edges),
+            around: None,
+            borders: Some(borders),
+        };
+        // a whole band with its seam at +x, and a quarter between +x and +y
+        let band = |t: &str, x: f64, sine: f64| cylinder(t, x, sine, vec![circle(x, 0.0, None), circle(x, 4.0, None), line([x + 3.0, 0.0, 0.0])], vec![[x - 3.0, 0.0, 0.0], [x - 3.0, 0.0, 4.0]]);
+        let h = 0.5f64.sqrt() * 3.0;
+        let quarter = |t: &str, x: f64, more: Option<NamedEdge>| {
+            let (a, b) = ([x + 3.0, 0.0, 0.0], [x, 3.0, 0.0]);
+            let top = |p: [f64; 3]| [p[0], p[1], 4.0];
+            let mut edges = vec![circle(x, 0.0, Some((a, b))), line(b), circle(x, 4.0, Some((top(a), top(b)))), line(a)];
+            edges.extend(more);
+            cylinder(t, x, 0.0, edges, vec![[x + h, h, 0.0], [x, 3.0, 2.0], [x + h, h, 4.0], [x + 3.0, 0.0, 2.0]])
+        };
+        let faces = vec![
+            square("p", 0.0, true), square("p", 0.0, true), square("p", 0.0, false),
+            square("q", 10.0, true), square("q", 20.0, true),
+            band("b", 30.0, 0.0),
+            quarter("c", 40.0, None),
+            band("k", 50.0, 0.1),
+            quarter("o", 60.0, Some(circle(60.0, 2.0, None))),
+            square("n", 70.0, false),
+        ];
+        let points = offset_points(&faces, &[tag("p"), tag("q"), tag("b"), tag("q"), tag("c")]).unwrap();
+        assert_eq!(points.len(), 5);
+        assert!(points[..3].iter().all(|p| p[2] == 5.0 && p[1] > 0.0 && p[1] < 2.0 && p[0] % 10.0 > 0.0 && p[0] % 10.0 < 2.0), "{points:?}");
+        assert_eq!(points[3], [27.0, 0.0, 2.0]);
+        assert!((points[4][0] - (40.0 + h)).abs() < 1e-6 && (points[4][1] - h).abs() < 1e-6 && points[4][2] == 2.0, "{points:?}");
+        let refused = |picks: &[Vec<(String, Vec<i32>)>]| offset_points(&faces, picks).unwrap_err().0;
+        assert_eq!(refused(&[tag("q")]), "several copies of the face");
+        assert_eq!(refused(&[tag("b"), tag("b")]), "fewer copies than faces");
+        assert_eq!(refused(&[tag("k")]), "face neither plane nor cylinder");
+        assert_eq!(refused(&[tag("o")]), "cylinder of another outline");
+        assert_eq!(refused(&[tag("n")]), "no copy of the face alone");
+        assert_eq!(refused(&[tag("x")]), "face not stored");
+        let h = History {
+            features: vec![Feature::Offset { name: "OffsetFaces1".into(), faces: points[3..].to_vec(), distance: "-d3".into() }],
+            ..History::default()
+        };
+        assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "OffsetFaces1", "faces": [points[3], points[4]], "distance": "-d3", "component": 2 }));
     }
 
     #[test]
