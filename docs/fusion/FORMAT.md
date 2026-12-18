@@ -521,9 +521,17 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   feature list's in 1837 of 1838 designs.
   **An entry can be null** (`00`, one byte, not the 11 of a reference): the root design of
   issue 16's `FlangeCutter.f3z` (stream version 8, object 36) lists 818 entries, the last
-  three null; the corpus check refuses no list for it. What a null stands for is not known (a lead:
-  the design's 13 components linked from other designs). A reader that bounds the count by 11
-  bytes an entry refuses this list (8968 bytes for 818 entries).
+  three null (the object ends `... 01 50 05 0f 00 00 00 00 00 00 00 | 00 00 00`: 815
+  references of 11 bytes, 3 bytes, nothing behind them; 8968 bytes after the count, 30
+  fewer than 818 references); the corpus check refuses no list for it. So the count is of
+  entries, and its only bound is one byte an entry. What a null stands for is not known
+  (a lead: the design's 13 components linked from other designs); that it is no feature is
+  inferred, not proved: the reader leaves it out. With that list read,
+  the design's one ComponentFromBodies (object 445595) is found: its selection names the
+  body record 234315 (pair `01 01`) of the body 159 of `LegGussetTube`, and the STEP files
+  of that body and of body 158 of the new component `Leg Gusset 1` (occurrence 445576 in
+  `LegGussetTube`, the identity) are the same but for the name: "ComponentFromBodies",
+  "The body is stored twice".
 - **The owner's table of kinds** (s8 `Dc<Kind>MetaType`, u64) counts names given, not
   features alive: at least the list's count in every design (extrudes: 20254 in the
   tables, 15179 in the lists). The u64 after the table is the counter of parameter names
