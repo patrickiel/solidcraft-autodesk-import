@@ -100,6 +100,7 @@ bytes were not looked at, so its size is the least certain.
 
 Of step 1 measured (Box and Cylinder; done since run 12): 10 components more have their history, 3 files more have some; a Box that is turned is built by a sketch and an extrude and has no stored solid to confirm it yet.
 Of step 5 measured (fillets and chamfers by copies, with the tangent chain byte 0, of picked faces, of two sizes; in since run 12): 17 components more have their history in the 54 files concerned; edges on ellipses and splines stay refused.
+Of step 7 measured (profiles whose pieces name a curve the sketch no longer holds; in since run 12): 2 components more; 28 of the 35 components refused by it alone stay refused, no table from old to new ids is in the stream (`docs/fusion/FORMAT.md`).
 Of step 2 measured: 15 components more have their history, 4 files are whole.
 Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
 `Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).
