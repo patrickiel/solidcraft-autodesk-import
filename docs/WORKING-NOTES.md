@@ -135,7 +135,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `positive` is along the face's outward normal, `negative` into the body (a cut of 2 mm takes
   2 mm off; `through_all` negative takes the whole body). It saves two features: a sketch on
   the face holding its outline as curves of a link, and an extrude with `"profiles": {"type":
-  "linked_faces", "links": ["j1"]}`. A document needs less: a sketch on a `custom` plane
+  "linked_faces", "links": ["j1"]}` (several faces: the one sketch with links `j1`, `j2`, ...,
+  all of them in `links`). A document needs less: a sketch on a `custom` plane
   through the point with no curves and `"links": [{"id": "j1", "kind": "project", "source":
   {"type": "face", "at": [x, y, z], "body": ""}}]`; opening projects the face found at the
   point and the extrude takes it. `body` must be there ("missing field `body`") but any text
