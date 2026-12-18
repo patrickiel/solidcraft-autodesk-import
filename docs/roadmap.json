@@ -322,7 +322,8 @@
         },
         {
           "text": "Designs whose structure is not read: the design segment outside an active folder",
-          "state": "in progress"
+          "state": "done",
+          "done": "2026-12-18T22:49:31+01:00"
         }
       ]
     },
