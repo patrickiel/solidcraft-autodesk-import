@@ -235,7 +235,7 @@
         },
         {
           "text": "Sketch regions and faces as profiles",
-          "state": "in progress"
+          "state": "done"
         },
         {
           "text": "Offset faces, split; extrudes in other directions",
