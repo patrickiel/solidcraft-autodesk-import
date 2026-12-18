@@ -473,7 +473,7 @@ KILLED = "no result: SolidCraft's process was ended by signal 9 (out of memory a
 @unittest.skipIf(os.name == 'nt', 'the stand-ins are shell scripts')
 class Ended(unittest.TestCase):
     """A process ended by a signal gave no answer, at every stage: TIMEOUT with words that say so,
-    nothing kept, and --only-timeouts asks it again."""
+    no answer kept, and --only-timeouts asks it again."""
     def setUp(self):
         from test_check import killer
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
@@ -556,6 +556,74 @@ class Ended(unittest.TestCase):
             rows, md = self.run_check('--only-timeouts', '--plugin', '--plugin-zip', archive)
         self.assertEqual(self.called(), ['-o'])                                # opened and imported again
         self.assertEqual((rows[0]['result'], rows[0]['opened']['plugin']['result'], rows[0]['opened']['plugin']['differences']), ('SOLIDS', 'TIMEOUT', [KILLED]))
+
+    # One run, no timeout pass: a stage that has no result once is not started by the runs after.
+    def record(self):
+        with open(os.path.join(self.tmp.name, 'out', 'check-fusion.json')) as f: return json.load(f)
+
+    def marks(self):
+        return sorted(f for _d, _s, fs in os.walk(self.cache) for f in fs if f.endswith('.timeout'))
+
+    def test_one_timeout_and_the_design_is_not_started_again(self):
+        ca = check_fusion.check_assembly
+        good = 'mkdir -p "$4"; echo \'%s\' > "$4/fusion.report.json"' % json.dumps(SOLIDS)
+        self.importer(good, 'exit 1')
+        rows, md = self.run_check('--no-design', '--no-cache')
+        self.assertEqual((rows[0]['result'], self.called()), ('SOLIDS', ['--check']))
+        self.assertIn('New timeouts: not known', md)
+        self.importer('kill -9 $$', 'exit 1')
+        rows, md = self.run_check('--no-design')             # it has no result, once
+        self.assertEqual((rows[0]['result'], self.called(), len(self.marks())), ('TIMEOUT', ['--check'], 1))
+        self.assertTrue(self.marks()[0].startswith('fusion-'))
+        self.assertIn('New timeouts (designs and files of a stage that had a result in the run before and are TIMEOUT now): 1\n- `big.f3d` (solids): was SOLIDS', md)
+        r = self.record()
+        self.assertEqual((r['new_timeouts'], r['not_started'], r['marks']),
+                         ([{'file': 'big.f3d', 'before': 'SOLIDS', 'route': 'solids'}], {'solids': 0, 'opened': 0, 'plugin': 0}, True))
+        self.importer(good, 'exit 1')                         # it would be fast now: not started
+        rows, md = self.run_check('--no-design')
+        self.assertEqual((rows[0]['result'], rows[0]['reasons'], self.called()), ('TIMEOUT', [ca.ENDED_KEPT], []))
+        self.assertIn('1 of them a process ended by a signal', md)
+        self.assertIn('TIMEOUT now): none', md)
+        r = self.record()
+        self.assertEqual((r['new_timeouts'], r['not_started']['solids']), ([], 1))
+        with open(os.path.join(self.tmp.name, 'out', 'check-fusion.log')) as f: log = f.read()
+        self.assertIn('# designs: 1 (1 kept: timed out before, not started)\n', log)
+        self.assertIn('not started (timed out before): solids 1\n', log)
+        # by hand: the pass starts it, and what finishes there is started by the next run
+        rows, _ = self.run_check('--no-design', '--only-timeouts')
+        self.assertEqual((rows[0]['result'], self.called(), self.marks()), ('SOLIDS', ['--check'], []))
+        rows, _ = self.run_check('--no-design')
+        self.assertEqual(rows[0]['result'], 'SOLIDS')
+
+    def test_a_timeout_of_a_report_before_this_rule_is_kept_without_another_attempt(self):
+        self.importer('kill -9 $$', 'exit 1')
+        self.run_check('--no-design', '--no-cache')           # a run that kept nothing
+        self.assertEqual((self.called(), self.marks(), self.record()['marks']), (['--check'], [], False))
+        rows, _ = self.run_check('--no-design')
+        self.assertEqual((rows[0]['result'], self.called(), len(self.marks())), ('TIMEOUT', [], 1))
+        self.assertTrue(check_fusion.check_assembly.is_kept(rows[0]['reasons'][0]))
+        self.run_check('--no-design', '--only-timeouts')      # by hand: started
+        self.assertEqual(self.called(), ['--check'])
+
+    def test_the_opened_stage_is_kept_alone(self):
+        self.importer('mkdir -p "$4"; echo \'%s\' > "$4/fusion.report.json"' % json.dumps(SOLIDS), 'echo "%s" >&2; exit 5' % KILLED)
+        self.run_check()
+        self.assertEqual((self.called(), len(self.marks())), (['--check', '-o'], 1))
+        rows, _ = self.run_check()
+        self.assertEqual((rows[0]['result'], rows[0]['opened']['result']), ('SOLIDS', 'TIMEOUT'))
+        self.assertNotIn('-o', self.called())
+        self.assertEqual(self.record()['not_started'], {'solids': 0, 'opened': 1, 'plugin': 0})
+        with open(os.path.join(self.tmp.name, 'out', 'check-fusion.log')) as f: self.assertIn('# opened as designs: 1 files (1 kept: timed out before, not started)', f.read())
+
+    def test_new_timeouts_by_stage(self):
+        was = [dict(row('a.f3d', 'SOLIDS'), opened={'result': 'DESIGN EXACT', 'plugin': {'result': 'PLUGIN EXACT'}}), row('b.f3d', 'TIMEOUT')]
+        now = [dict(row('a.f3d', 'SOLIDS'), opened={'result': 'TIMEOUT', 'plugin': {'result': 'TIMEOUT'}}), row('b.f3d', 'TIMEOUT'), row('c.f3d', 'TIMEOUT')]
+        found = check_fusion.new_timeouts(now, was)
+        self.assertEqual(found, [{'file': 'a.f3d', 'before': 'DESIGN EXACT', 'route': 'opened'}, {'file': 'a.f3d', 'before': 'PLUGIN EXACT', 'route': 'plugin'}])
+        self.assertEqual(check_fusion.new_lines(found)[1:], ['- `a.f3d` (opened): was DESIGN EXACT', '- `a.f3d` (plugin): was PLUGIN EXACT'])
+        self.assertTrue(check_fusion.new_lines([])[0].endswith(': none'))
+        self.assertIsNone(check_fusion.new_timeouts(now, None))
+
 
 
 if __name__ == '__main__':

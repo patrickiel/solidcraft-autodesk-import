@@ -127,16 +127,19 @@ class Stuck(unittest.TestCase):
     def killed(self, script, timeout=1, **more):
         return check_with(stub(self.tmp.name, script), self.part, os.path.join(self.tmp.name, 'out'), timeout=timeout, cache=self.cache, **more)
 
+    def inputs(self):
+        return [m for m in os.listdir(self.cache) if not m.startswith('file-')]
+
     def test_input_that_took_the_whole_limit_is_marked(self):
         row = self.killed('mkdir -p "$3"; echo abc123 > "$3/running"; sleep 60\n')
         self.assertEqual(row['result'], 'TIMEOUT')
-        self.assertEqual(os.listdir(self.cache), ['abc123.timeout'])
+        self.assertEqual(self.inputs(), ['abc123.timeout'])      # the part itself is kept too (Again)
 
     def test_input_that_only_came_last_is_not_marked(self):
         # most of the limit went into earlier inputs: this one may well finish next time
         row = self.killed('mkdir -p "$3"; sleep 1.5; echo abc123 > "$3/running"; sleep 60\n', timeout=2)
         self.assertEqual(row['result'], 'TIMEOUT')
-        self.assertEqual(os.listdir(self.cache), [])
+        self.assertEqual(self.inputs(), [])
 
     def test_marked_input_is_a_timeout_at_once(self):
         row = self.killed('echo "no result after 300 s in an earlier run on the same input (not tried again)" >&2; exit 4\n', timeout=30)
@@ -154,43 +157,19 @@ class Stuck(unittest.TestCase):
         self.assertFalse(left(300, retry=True))
         self.assertEqual(os.listdir(self.cache), [])
 
-    def test_an_input_marked_again_in_a_retry_of_the_timeouts_stays_marked(self):
-        """--only-timeouts tries a marked input once more; marked again there, the retries after
-        it keep the mark: the same bytes are the same work. --retry-timeouts and a longer limit ask again."""
-        slow = 'mkdir -p "$3"; echo abc123 > "$3/running"; sleep 60\n'
-        only = lambda limit=300: check.clear_marks(self.cache, limit, retry=True, keep_parts=True)
-        here = lambda: sorted(os.listdir(self.cache))
-        def killed(**more):      # at the test's limit of 1 s; the mark as a run with 300 s writes it
-            self.killed(slow, **more)
-            with open(os.path.join(self.cache, 'abc123.timeout'), 'w') as f: f.write('290')
-        killed()                                             # a run marks it
-        only()                                               # the retry forgets the mark and notes the second attempt
-        self.assertEqual(here(), ['abc123.tried'])
-        killed(confirm=True)                                 # no result again
-        self.assertEqual(here(), ['abc123.confirmed', 'abc123.timeout', 'abc123.tried'])
-        only()                                               # the next retry keeps it
-        self.assertIn('abc123.timeout', here())
-        check.clear_marks(self.cache, 300)                   # and so does a plain run
-        self.assertIn('abc123.timeout', here())
-        only(600)                                            # a longer limit asks again, from the start
-        self.assertEqual(here(), [])
-        # an input marked for the first time in such a retry is tried once more by the next
-        killed(confirm=True)
-        self.assertEqual(here(), ['abc123.timeout'])
-        only()
-        self.assertEqual(here(), ['abc123.tried'])
-        killed(confirm=True)
-        check.clear_marks(self.cache, 300, retry=True)       # --retry-timeouts forgets everything
-        self.assertEqual(here(), [])
-        # a plain run that marks an input tried before does not confirm it: only a retry of the timeouts does
-        killed(); only(); killed()
-        self.assertEqual(here(), ['abc123.timeout', 'abc123.tried'])
-
-    def test_the_mark_of_a_whole_file_is_never_kept(self):
-        for name in ('file-abc', 'abc123'): check.mark_input(self.cache, name, 300)
-        open(os.path.join(self.cache, 'abc123.tried'), 'w').close(); check.mark_input(self.cache, 'abc123', 300, confirm=True)
-        check.clear_marks(self.cache, 300, retry=True, keep_parts=True)
-        self.assertEqual(sorted(os.listdir(self.cache)), ['abc123.confirmed', 'abc123.timeout', 'abc123.tried'])
+    def test_a_retry_asks_every_input_again_and_the_kept_files_only_when_all_are_retried(self):
+        """One run, no second attempt to count: --only-timeouts and --retry-timeouts forget every
+        marked input. The mark of a file kept for a timeout is its file's matter: only
+        --retry-timeouts, which starts every file, takes them all away."""
+        asm = os.path.join(self.cache, 'assemblies'); os.makedirs(asm)
+        def marks(**how):
+            for folder, name in ((self.cache, 'abc123'), (self.cache, 'file-abc'), (asm, 'assembly-abc'), (asm, 'part-abc')): check.mark_input(folder, name, 290)
+            check.clear_marks(self.cache, **how)
+            return sorted(f for _d, _s, fs in os.walk(self.cache) for f in fs)
+        self.assertEqual(len(marks(limit=300)), 4)                                               # a plain run
+        self.assertEqual(marks(limit=600), ['assembly-abc.timeout', 'file-abc.timeout'])       # a longer limit: each kept file is looked at alone
+        self.assertEqual(marks(limit=300, retry=True, only=True), ['assembly-abc.timeout', 'file-abc.timeout', 'part-abc.timeout'])
+        self.assertEqual(marks(limit=300, retry=True), [])
 
 
 def row(part, result, gives=None, **more):
@@ -254,8 +233,8 @@ class Routes(unittest.TestCase):
 
 @unittest.skipIf(os.name == 'nt', 'the stub is a shell script')
 class Again(unittest.TestCase):
-    """A part's route that has no result within the limit again when the timeouts are retried is
-    not started by the runs after it, until the next retry (as an assembly's)."""
+    """One run, no timeout pass: a part's route that has no result within the limit once is not
+    started by the runs after it (as an assembly's), until --only-timeouts or --retry-timeouts."""
     REPORT = {'release': {'year': 2024}, 'loss': [], 'rebuild': {'ok': True}, 'reference': {'kind': 'stored solid', 'verdict': 'exact', 'differences': []}}
 
     def setUp(self):
@@ -268,7 +247,7 @@ class Again(unittest.TestCase):
         self.tools = {slow: stub(os.path.join(t, slow), 'echo "$2" >> %s\ncase "$2" in --as-plugin) %s\n mkdir -p "$4"; echo \'{"gives": "history", "reason": "exact"}\' > "$4/slow.plugin.json";;\n'
                                                         '*) %s\n mkdir -p "$3"; echo \'%s\' > "$3/slow.report.json";; esac\n'
                                  % (self.calls, 'sleep 60' if slow == 'plugin' else '', 'sleep 60' if slow == 'script' else '', json.dumps(self.REPORT)))
-                      for slow in ('script', 'plugin') if not os.makedirs(os.path.join(t, slow))}
+                      for slow in ('script', 'plugin', 'none') if not os.makedirs(os.path.join(t, slow))}
 
     def run_part(self, slow, retry=False, timeout=1):
         if os.path.exists(self.calls): os.remove(self.calls)
@@ -276,39 +255,48 @@ class Again(unittest.TestCase):
         row = check_with(self.tools[slow], self.part, os.path.join(self.tmp.name, 'out'), timeout=timeout, cache=self.cache, document=True, retry=retry)
         with open(self.calls) if os.path.exists(self.calls) else io.StringIO('') as f: return row, f.read().split(), time.time() - start
 
-    def test_a_timeout_in_a_plain_run_is_tried_again(self):
-        for _ in range(2):
-            row, calls, _ = self.run_part('script')
-            self.assertEqual((row['result'], calls), ('TIMEOUT', ['-o']))
-        self.assertEqual(os.listdir(self.cache), [])
-
-    def test_the_script_route_is_not_started_after_a_retry_ran_out_again(self):
-        row, calls, _ = self.run_part('script', retry=True)
+    def test_one_timeout_and_the_part_is_not_started_again(self):
+        row, calls, _ = self.run_part('script')
         self.assertEqual((row['result'], calls), ('TIMEOUT', ['-o']))
-        # the plugin's route had none of the part's limit left in the retry: no result either, not started
+        self.assertFalse(check.not_started(row))             # it ran, and ran out
+        # the plugin's route had none of the part's limit left: no result either, kept too
         self.assertEqual(len(os.listdir(self.cache)), 2)
         self.assertTrue(all(m.startswith('file-') and m.endswith('.timeout') for m in os.listdir(self.cache)))
-        row, calls, took = self.run_part('script', timeout=30)
+        row, calls, took = self.run_part('none', timeout=1)  # the next run, whatever the part would do now
         self.assertEqual((row['result'], calls), ('TIMEOUT', []))
-        self.assertLess(took, 5)
-        self.assertIn('not tried again until the next retry', row['differences'][0])
-        self.assertEqual(row['plugin']['gives'], 'not known'); self.assertIn('not tried again until the next retry', row['plugin']['reason'])
-        self.assertTrue(check.timed_out(row))      # the next retry takes it
-        # the next retry clears the marks and tries both routes; the part is fast now
-        check.clear_marks(self.cache, 30, retry=True, keep_parts=True)
-        row, calls, _ = self.run_part('plugin', retry=True, timeout=1)
-        self.assertEqual((row['result'], calls, row['plugin']['gives']), ('EXACT', ['-o', '--as-plugin'], 'not known'))
+        self.assertLess(took, 0.9)
+        self.assertEqual(row['differences'], [check.check_assembly.KEPT])
+        self.assertTrue(check.not_started(row))
+        self.assertEqual(row['plugin']['gives'], 'not known'); self.assertIn('not started: ', row['plugin']['reason'])
+        self.assertTrue(check.timed_out(row))                # --only-timeouts takes it
+
+    def test_a_retry_starts_it_and_takes_it_off_the_list_when_it_finishes(self):
+        self.run_part('script')
+        row, calls, _ = self.run_part('script', retry=True)  # started again, no result again: it stays kept
+        self.assertEqual((row['result'], calls), ('TIMEOUT', ['-o']))
+        self.assertEqual(len(os.listdir(self.cache)), 2)
+        row, calls, _ = self.run_part('none', retry=True)    # the part is fast now
+        self.assertEqual((row['result'], calls, row['plugin']['gives']), ('EXACT', ['-o', '--as-plugin'], 'history'))
+        self.assertEqual(os.listdir(self.cache), [])
+        row, calls, _ = self.run_part('none')                # and the next run starts it
+        self.assertEqual((row['result'], calls), ('EXACT', ['-o', '--as-plugin']))
+
+    def test_a_longer_limit_starts_it(self):
+        self.run_part('script')
+        row, calls, _ = self.run_part('none', timeout=30)
+        self.assertEqual((row['result'], calls), ('EXACT', ['-o', '--as-plugin']))
 
     def test_the_plugins_route_alone(self):
-        row, calls, _ = self.run_part('plugin', retry=True)
+        row, calls, _ = self.run_part('plugin')
         self.assertEqual((row['result'], row['plugin']['gives'], len(os.listdir(self.cache))), ('EXACT', 'not known', 1))
-        row, calls, took = self.run_part('plugin', timeout=30)
+        row, calls, took = self.run_part('plugin')
         self.assertEqual((row['result'], calls), ('EXACT', ['-o']))      # the script route runs as ever
-        self.assertTrue(row['plugin']['reason'].startswith('timeout: '), row['plugin'])
-        self.assertLess(took, 5)
+        self.assertTrue(row['plugin']['reason'].startswith('timeout: not started: '), row['plugin'])
+        self.assertFalse(check.not_started(row))
+        self.assertLess(took, 0.9)
 
     def test_a_mark_is_for_the_file_as_it_was(self):
-        self.run_part('script', retry=True)
+        self.run_part('script')
         with open(self.part, 'wb') as f: f.write(b'another part now')
         row, calls, _ = self.run_part('plugin', timeout=1)
         self.assertEqual((row['result'], calls), ('EXACT', ['-o', '--as-plugin']))
@@ -316,8 +304,45 @@ class Again(unittest.TestCase):
     def test_without_a_cache_nothing_is_marked(self):
         old = os.environ.get('AUTODESK2SC'); os.environ['AUTODESK2SC'] = self.tools['script']
         self.addCleanup(lambda: os.environ.pop('AUTODESK2SC') if old is None else os.environ.update(AUTODESK2SC=old))
-        row = check.check_one(0, self.part, [self.tmp.name], os.path.join(self.tmp.name, 'out'), False, timeout=1, document=True, retry=True)
-        self.assertEqual(row['result'], 'TIMEOUT')
+        for _ in range(2):
+            row = check.check_one(0, self.part, [self.tmp.name], os.path.join(self.tmp.name, 'out'), False, timeout=1, document=True)
+            self.assertEqual(row['result'], 'TIMEOUT'); self.assertFalse(check.not_started(row))
+
+
+class NewTimeouts(unittest.TestCase):
+    """The list a run gives of its new timeouts: what had a result in the run before and is
+    TIMEOUT now, by name with that result."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.base = os.path.join(self.tmp.name, 'check-report')
+
+    def before(self, rows):
+        with open(self.base + '.prev.json', 'w') as f: json.dump(rows, f)
+
+    def test_by_name_with_the_result_before(self):
+        self.before([row('a.ipt', 'EXACT', 'history'), row('b.ipt', 'TIMEOUT', 'not known'), row('c.ipt', 'DIFFERS', 'exact body'), row('d.ipt', 'EXACT', 'history')])
+        now = [row('a.ipt', 'TIMEOUT', 'not known'), row('b.ipt', 'TIMEOUT', 'not known'), row('c.ipt', 'DIFFERS', 'exact body'), row('new.ipt', 'TIMEOUT', 'not known'),
+               dict(row('d.ipt', 'EXACT', 'not known'), plugin={'gives': 'not known', 'reason': 'timeout: no result'})]
+        found = check.new_timeouts(now, self.base)
+        self.assertEqual(found, [{'file': 'a.ipt', 'before': 'EXACT'}, {'file': 'd.ipt', 'route': 'plugin', 'before': 'plugin gave history'}])
+        self.assertEqual(check.new_lines(found, 'parts'), ['New timeouts (parts that had a result in the run before and are TIMEOUT now): 2',
+                                                           '- `a.ipt`: was EXACT', '- `d.ipt` (plugin): was plugin gave history'])
+        self.assertIn('- `a.ipt`: was EXACT', check.markdown(now, *check.blockers(now), new=check.new_lines(found, 'parts')))
+
+    def test_none_is_said(self):
+        self.before([row('a.ipt', 'EXACT', 'history')])
+        self.assertEqual(check.new_timeouts([row('a.ipt', 'EXACT', 'history')], self.base), [])
+        self.assertEqual(check.new_lines([], 'parts'), ['New timeouts (parts that had a result in the run before and are TIMEOUT now): none'])
+
+    def test_without_a_run_before_it_is_not_known(self):
+        self.assertIsNone(check.new_timeouts([row('a.ipt', 'TIMEOUT')], self.base))
+        self.assertIn('not known', check.new_lines(None, 'parts')[0])
+
+    def test_an_assembly_by_either_route(self):
+        asm = lambda name, result, plugin=None: dict({'assembly': name, 'file': '/x/' + name, 'result': result, 'differences': []}, **({'plugin': {'result': plugin, 'differences': []}} if plugin else {}))
+        self.before([asm('a.iam', 'ASSEMBLY EXACT', 'ASSEMBLY EXACT'), asm('b.iam', 'ASSEMBLY DIFFERS', 'ASSEMBLY EXACT')])
+        found = check.new_timeouts([asm('a.iam', 'ASSEMBLY EXACT', 'TIMEOUT'), asm('b.iam', 'TIMEOUT', 'TIMEOUT')], self.base, 'assembly')
+        self.assertEqual(found, [{'file': 'a.iam', 'route': 'plugin', 'before': 'ASSEMBLY EXACT'}, {'file': 'b.iam', 'before': 'ASSEMBLY DIFFERS'}])
 
 
 def killer(folder):
@@ -333,7 +358,7 @@ def killer(folder):
 @unittest.skipIf(os.name == 'nt', 'the stub is a shell script')
 class Ended(unittest.TestCase):
     """A process ended by a signal gave no answer: the part is TIMEOUT with words that say so,
-    nothing is kept, and the timeout pass asks it again."""
+    no answer is kept, and the part is not started again, as after a timeout."""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.cache = os.path.join(self.tmp.name, 'cache'); os.makedirs(self.cache)
@@ -344,13 +369,14 @@ class Ended(unittest.TestCase):
         row = check_with(tool, self.part, os.path.join(self.tmp.name, 'out'), timeout=30, cache=self.cache, document=True)
         self.assertEqual(row['result'], 'TIMEOUT')
         self.assertEqual(row['differences'], ["no result: the importer's process was ended by signal 9 (out of memory at the run's cap?)"])
-        self.assertEqual(os.listdir(self.cache), [])          # nothing kept, nothing marked
+        self.assertEqual(len(os.listdir(self.cache)), 1)      # no answer kept; the part's script route is
+        self.assertTrue(os.listdir(self.cache)[0].startswith('file-'))
         self.assertTrue(check.timed_out(row))                  # --only-timeouts takes it
         self.assertIn('1 TIMEOUT (1 of them a process ended by a signal, 0 out of time)', check.markdown([row], *check.blockers([row]))[2])
 
-    def test_a_retry_that_ends_again_holds_the_route_with_its_reason(self):
+    def test_a_part_that_was_ended_is_held_with_its_reason(self):
         tool = stub(self.tmp.name, 'echo "$2" >> %s\nkill -9 $$\n' % os.path.join(self.tmp.name, 'calls'))
-        row = check_with(tool, self.part, os.path.join(self.tmp.name, 'out'), timeout=30, cache=self.cache, document=True, retry=True)
+        row = check_with(tool, self.part, os.path.join(self.tmp.name, 'out'), timeout=30, cache=self.cache, document=True)
         self.assertEqual((row['result'], row['plugin']['gives']), ('TIMEOUT', 'not known'))
         self.assertTrue(check.timed_out(row))
         marks = sorted(os.listdir(self.cache))
@@ -359,10 +385,11 @@ class Ended(unittest.TestCase):
         os.remove(os.path.join(self.tmp.name, 'calls'))
         row = check_with(tool, self.part, os.path.join(self.tmp.name, 'out'), timeout=30, cache=self.cache, document=True)
         self.assertFalse(os.path.exists(os.path.join(self.tmp.name, 'calls')))      # not started
-        self.assertEqual(row['differences'], [check.check_assembly.ENDED_AGAIN])
-        self.assertEqual(row['plugin']['reason'], check.check_assembly.ENDED_AGAIN)
-        self.assertTrue(check.timed_out(row))                                       # the next retry takes it
-        check.clear_marks(self.cache, 30, retry=True, keep_parts=True)              # --retry-timeouts asks again
+        self.assertEqual(row['differences'], [check.check_assembly.ENDED_KEPT])
+        self.assertEqual(row['plugin']['reason'], check.check_assembly.ENDED_KEPT)
+        self.assertTrue(check.timed_out(row))                                       # a retry by hand takes it
+        self.assertIn('1 TIMEOUT (1 of them a process ended by a signal, 0 out of time)', check.markdown([row], *check.blockers([row]))[2])
+        check.clear_marks(self.cache, 30, retry=True)                               # --retry-timeouts starts everything
         self.assertEqual(os.listdir(self.cache), [])
 
     @unittest.skipUnless(os.path.isfile(os.path.join(ROOT, 'target', 'release', 'autodesk2sc')), 'needs the built autodesk2sc')
@@ -377,7 +404,7 @@ class Ended(unittest.TestCase):
         self.assertEqual(row['differences'], ["no result: SolidCraft's process was ended by signal 9 (out of memory at the run's cap?)"])
         self.assertEqual((row['plugin']['gives'], row['plugin']['reason']), ('not known', row['differences'][0]))
         self.assertTrue(os.path.exists(os.path.join(folder, 'calls')))
-        self.assertEqual([f for _d, _s, fs in os.walk(self.cache) for f in fs], [])      # no answer kept
+        self.assertEqual([f for _d, _s, fs in os.walk(self.cache) for f in fs if not f.startswith('file-')], [])      # no answer kept
         self.assertTrue(check.timed_out(row))
 
 
@@ -453,26 +480,75 @@ class OnlyTimeouts(unittest.TestCase):
         check.main([self.parts, '--out', self.out, '--no-pictures', '--jobs', '4', '--timeout', str(timeout)] + ([] if cache else ['--no-cache']) + list(more))
         with open(os.path.join(self.out, 'check-report.json')) as f: return {r['part']: r for r in json.load(f)}
 
-    def test_what_a_retry_marks_holds_for_the_runs_after_it(self):
-        """The marks are cleared once in a run, before its parts: those the parts' retry sets are
-        there after the assemblies', and the next run does not start those routes."""
+    def with_cache(self):
         cache = os.path.join(self.tmp.name, 'cache', 'build'); os.makedirs(cache)
-        open(os.path.join(self.parts, 'x.iam'), 'wb').close()
         def run_all(paths, tops, out, *more, **named):
             return [{'assembly': os.path.basename(p), 'file': p, 'set': 'files', 'result': 'ASSEMBLY EXACT', 'differences': [], 'left_out': {}, 'loss_codes': {},
                      'bodies': {}, 'seconds': 1, 'totals': {'occurrences': 2, 'placed': 2}} for p in paths], 0, {}
-        marks = lambda: sorted(m for m in os.listdir(cache) if m.endswith('.timeout'))
-        with unittest.mock.patch.object(check, 'answers_folder', return_value=cache), unittest.mock.patch.object(check.check_assembly, 'run_all', run_all):
-            self.run_check(cache=True)
-            self.assertEqual(marks(), [])                    # a plain run marks no file
-            self.run_check('--only-timeouts', cache=True)
-            self.assertEqual(len(marks()), 3)                # heavy: both routes; plug: the plugin's
-            os.remove(self.calls)
-            rows = self.run_check(cache=True)                # (a longer limit would ask again)
+        for patch in (unittest.mock.patch.object(check, 'answers_folder', return_value=cache), unittest.mock.patch.object(check.check_assembly, 'run_all', run_all),
+                      unittest.mock.patch.object(check, 'ROOT', self.tmp.name)):      # no report of this checkout's out/ is read
+            patch.start(); self.addCleanup(patch.stop)
+        return cache, lambda: sorted(m for m in os.listdir(cache) if m.endswith('.timeout'))
+
+    def read(self, name):
+        with open(os.path.join(self.out, name)) as f: return f.read()
+
+    def test_one_run_keeps_its_timeouts_and_the_next_does_not_start_them(self):
+        """What a run marks holds for the runs after it (the marks are cleared once, before the
+        parts), and the run names its new timeouts."""
+        cache, marks = self.with_cache()
+        open(os.path.join(self.parts, 'x.iam'), 'wb').close()
+        os.remove(self.slow)
+        self.run_check(cache=True)                           # every part has a result
+        self.assertEqual(marks(), [])
+        self.assertIn('New timeouts: not known', self.read('check-run.log'))
+        open(self.slow, 'w').close()
+        self.run_check(cache=True)                           # heavy and plug run out of time, once
+        self.assertEqual(len(marks()), 3)                    # heavy: both routes; plug: the plugin's
+        log = self.read('check-run.log')
+        self.assertIn('New timeouts (parts that had a result in the run before and are TIMEOUT now): 2\n- `heavy.ipt`: was EXACT\n- `plug.ipt` (plugin): was plugin gave history\n', log)
+        self.assertNotIn(' kept (', log.splitlines()[0])
+        md = self.read('check-report.md')
+        self.assertIn('- `heavy.ipt`: was EXACT', md)
+        self.assertIn('New timeouts (assemblies that had a result in the run before and are TIMEOUT now): none', md)
+        self.assertIn('New timeouts (assemblies that had a result in the run before and are TIMEOUT now): none', self.read('check-assemblies.md'))
+        run = json.loads(self.read('check-report.run.json'))
+        self.assertEqual((run['new_timeouts'], run['not_started'], run['marks']),
+                         ([{'file': 'heavy.ipt', 'before': 'EXACT'}, {'file': 'plug.ipt', 'route': 'plugin', 'before': 'plugin gave history'}], 0, True))
+        self.assertEqual(json.loads(self.read('check-assemblies.run.json'))['new_timeouts'], [])
+        os.remove(self.calls); os.remove(self.slow)
+        rows = self.run_check(cache=True)                    # the parts would be fast now: they are not started
         with open(self.calls) as f: self.assertEqual(sorted(l.strip() for l in f), ['a --as-plugin', 'a -o', 'b --as-plugin', 'b -o', 'plug -o'])
         self.assertEqual((rows['heavy.ipt']['result'], rows['plug.ipt']['result'], rows['plug.ipt']['plugin']['gives']), ('TIMEOUT', 'EXACT', 'not known'))
-        self.assertIn('not tried again until the next retry', rows['heavy.ipt']['differences'][0])
+        self.assertEqual(rows['heavy.ipt']['differences'], [check.check_assembly.KEPT])
         self.assertEqual(len(marks()), 3)
+        log = self.read('check-run.log')
+        self.assertTrue(log.startswith('# check: 4 parts (then 1 assemblies), 1 kept (timed out before, not started), '), log)
+        self.assertIn('\nnot started (timed out before): 1\n', log)
+        self.assertIn('TIMEOUT now): none', log)             # a timeout of the run before is no new one
+        run = json.loads(self.read('check-report.run.json'))
+        self.assertEqual((run['new_timeouts'], run['not_started']), ([], 1))
+        # by hand, for a task about speed: the pass starts them, and what finishes is off the list
+        again = self.run_check('--only-timeouts', cache=True)
+        self.assertEqual((again['heavy.ipt']['result'], again['plug.ipt']['plugin']['gives'], marks()), ('EXACT', 'history', []))
+        os.remove(self.calls)
+        self.run_check(cache=True)
+        with open(self.calls) as f: self.assertEqual(len(f.readlines()), 8)
+
+    def test_a_timeout_of_a_report_before_this_rule_is_kept_without_another_attempt(self):
+        cache, marks = self.with_cache()
+        self.run_check()                                     # a run that kept nothing (--no-cache)
+        self.assertEqual(marks(), [])
+        run = json.loads(self.read('check-report.run.json')); self.assertFalse(run['marks'])
+        os.remove(self.calls); os.remove(self.slow)
+        rows = self.run_check(cache=True)
+        with open(self.calls) as f: self.assertEqual(sorted(l.strip() for l in f), ['a --as-plugin', 'a -o', 'b --as-plugin', 'b -o', 'plug -o'])
+        self.assertEqual(rows['heavy.ipt']['differences'], [check.check_assembly.KEPT])
+        self.assertEqual(len(marks()), 3)
+        self.assertIn('1 kept (timed out before, not started)', self.read('check-run.log').splitlines()[0])
+        # --retry-timeouts is a whole run that starts every file
+        rows = self.run_check('--retry-timeouts', cache=True)
+        self.assertEqual((rows['heavy.ipt']['result'], rows['plug.ipt']['plugin']['gives'], marks()), ('EXACT', 'history', []))
 
     def test_only_the_parts_that_ran_out_of_time_run_again(self):
         first = self.run_check()

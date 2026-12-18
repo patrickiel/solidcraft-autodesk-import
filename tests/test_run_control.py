@@ -210,12 +210,18 @@ class Runs(Folder):
     def test_a_killed_run_is_not_going(self):
         p = subprocess.Popen([sys.executable, '-c', RUN, self.out, '1000'], stdout=subprocess.PIPE, text=True)
         self.addCleanup(p.stdout.close)
+        self.assertIsNone(run_control.going(self.out))             # no word of a run
         p.stdout.readline(); self.assertTrue(view(self.out)['live'])
+        self.assertIs(run_control.going(self.out), True)
         p.kill(); p.wait()
         self.assertIn('is gone', view(self.out)['text'])
+        self.assertIs(run_control.going(self.out), False)          # it never said it ended: the page shows it stopped
         state = run_control.read_json(os.path.join(self.out, run_control.STATE))
         run_control.write_json(os.path.join(self.out, run_control.STATE), dict(state, pid=os.getpid()))      # the number used again
         self.assertFalse(view(self.out)['live'])
+        self.assertIs(run_control.going(self.out), False)
+        run_control.write_json(os.path.join(self.out, run_control.STATE), dict(state, ended=True))
+        self.assertIs(run_control.going(self.out), False)
         for broken in ('{', '{}', '{"ended": false, "pid": "x"}', '{"ended": false, "pid": 1e99}'):
             with open(os.path.join(self.out, run_control.STATE), 'w') as f: f.write(broken)
             self.assertFalse(view(self.out)['live'])

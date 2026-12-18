@@ -78,8 +78,8 @@ class AssemblyCheck(unittest.TestCase):
 
     def test_a_process_ended_by_a_signal_is_no_result(self):
         """A solidcraft-cli the kernel ends (here: itself, by SIGKILL) gave no answer: the assembly is
-        TIMEOUT with words that say so, nothing is kept, the timeout pass takes it, and a retry
-        that ends again holds the route with its own reason."""
+        TIMEOUT with words that say so, no answer is kept, and the runs after it do not start it,
+        with its own reason, until a retry by hand."""
         import check
         from test_check import killer
         folder = os.path.join(self.tmp.name, 'killer'); killer(folder)
@@ -95,18 +95,26 @@ class AssemblyCheck(unittest.TestCase):
         self.assertEqual(r['differences'], ["no result: SolidCraft's process was ended by signal 9 (out of memory at the run's cap?)"])
         self.assertEqual(r['plugin']['result'], 'TIMEOUT')
         self.assertTrue(os.path.exists(os.path.join(folder, 'calls')))
-        self.assertEqual([f for _d, _s, fs in os.walk(cache) for f in fs], [])      # no answer kept, nothing marked
+        marks = [f for _d, _s, fs in os.walk(cache) for f in fs]
+        self.assertEqual(len(marks), 2)                       # no answer kept; the assembly's two routes are
+        self.assertTrue(all(m.startswith('assembly-') and m.endswith('.timeout') for m in marks), marks)
         self.assertTrue(check.assembly_timed_out(r))
         self.assertIn('1 TIMEOUT (1 of them a process ended by a signal, 0 out of time)', check_assembly.summary([r]))
-        # in a retry: marked with its reason, held back until the next retry
-        r = run(retry=True)
-        self.assertEqual(r['result'], 'TIMEOUT')
+        # the next run: not started on either route, the reason said
         os.remove(os.path.join(folder, 'calls'))
-        r = run()
-        self.assertEqual(r['differences'], [check_assembly.ENDED_AGAIN])
+        r = run(plugin=True)
+        self.assertEqual((r['result'], r['differences']), ('TIMEOUT', [check_assembly.ENDED_KEPT]))
+        self.assertEqual((r['plugin']['result'], r['plugin']['differences']), ('TIMEOUT', [check_assembly.ENDED_KEPT]))
+        self.assertTrue(check_assembly.is_kept(r['differences'][0]))
         self.assertFalse(os.path.exists(os.path.join(folder, 'calls')))
-        self.assertTrue(check.assembly_timed_out(r))
-        check.clear_marks(os.path.dirname(cache), 300, retry=True, keep_parts=True)
+        self.assertTrue(check.assembly_timed_out(r))          # --only-timeouts takes it
+        self.assertIn('1 of them a process ended by a signal', check_assembly.summary([r]))
+        r = run(retry=True)                                   # and starts it: ended again, it stays kept
+        self.assertTrue(os.path.exists(os.path.join(folder, 'calls')))
+        self.assertEqual(len(os.listdir(cache)), 2)
+        check.clear_marks(os.path.dirname(cache), 300, retry=True, only=True)
+        self.assertEqual(len(os.listdir(cache)), 2)
+        check.clear_marks(os.path.dirname(cache), 300, retry=True)             # --retry-timeouts starts everything
         self.assertEqual(os.listdir(cache), [])
 
     def test_a_part_changed_by_an_assembly_feature_is_not_exact(self):
@@ -215,28 +223,55 @@ class AssemblyCheck(unittest.TestCase):
         self.assertEqual(take(build='c'), (None, 'of another SolidCraft build'))
         self.assertEqual(check_assembly.shared_replies(os.path.join(folder, 'none.json'), sha, script, 'b'), (None, 'no replies from the importer'))
 
-    def test_an_assembly_that_runs_out_of_time_again_in_a_retry_is_marked(self):
-        cache = os.path.join(self.tmp.name, 'retry-cache')
+    def test_an_assembly_that_runs_out_of_time_once_is_not_started_again(self):
+        cache = os.path.join(self.tmp.name, 'kept-cache')
         path = os.path.join(FIX, 'bar.ipt')
         def late(): raise check_assembly.OutOfTime('slow')
+        plain = check_assembly.Checker(jobs=1, timeout=300, cache=cache)
+        with self.assertRaises(check_assembly.OutOfTime) as first: check_assembly.retried(plain, path, 'command line', late)
+        self.assertNotIsInstance(first.exception, check_assembly.Kept)       # it ran
+        # the next run: not started, the reason said; another route is not concerned
+        started = []
+        with self.assertRaises(check_assembly.Kept) as e: check_assembly.retried(plain, path, 'command line', lambda: started.append(1))
+        self.assertEqual((str(e.exception), started), (check_assembly.KEPT, []))
+        self.assertTrue(check_assembly.is_kept(check_assembly.timed_out(300, e.exception)))
+        check_assembly.retried(plain, path, 'plugin True', lambda: None)
+        # a rebuilt importer: the mark holds until a retry by hand
+        with unittest.mock.patch.object(check_assembly.autodesk2sc, 'tool', return_value=os.path.join(FIX, 'bar.ipt')):
+            with self.assertRaises(check_assembly.Kept): check_assembly.retried(check_assembly.Checker(jobs=1, timeout=300, cache=cache), path, 'command line', lambda: None)
+        # a run that gives every file more time starts it
+        check_assembly.retried(check_assembly.Checker(jobs=1, timeout=600, cache=cache), path, 'command line', lambda: started.append(2))
+        self.assertEqual(started, [2])
+        # a retry starts it: out of time again it stays, finished it is off the list
         retry = check_assembly.Checker(jobs=1, timeout=300, cache=cache, retry=True)
         with self.assertRaises(check_assembly.OutOfTime): check_assembly.retried(retry, path, 'command line', late)
-        # the next plain run: not tried, the reason said; another route is not concerned
-        plain = check_assembly.Checker(jobs=1, timeout=300, cache=cache)
-        with self.assertRaisesRegex(check_assembly.OutOfTime, 'ran out of time again when the timeouts of an earlier run were retried'):
-            check_assembly.retried(plain, path, 'command line', lambda: None)
-        check_assembly.retried(plain, path, 'plugin True', lambda: None)
-        # a rebuilt importer: the mark holds until the next retry
-        with unittest.mock.patch.object(check_assembly.autodesk2sc, 'tool', return_value=os.path.join(FIX, 'bar.ipt')):
-            with self.assertRaisesRegex(check_assembly.OutOfTime, 'not tried again until the next retry'):
-                check_assembly.retried(check_assembly.Checker(jobs=1, timeout=300, cache=cache), path, 'command line', lambda: None)
-        # a plain run that runs out of time marks nothing whole
-        with self.assertRaises(check_assembly.OutOfTime): check_assembly.retried(plain, path, 'plugin True', late)
-        check_assembly.retried(plain, path, 'plugin True', lambda: None)
+        with self.assertRaises(check_assembly.Kept): check_assembly.retried(plain, path, 'command line', lambda: None)
+        check_assembly.retried(retry, path, 'command line', lambda: None)
+        check_assembly.retried(plain, path, 'command line', lambda: started.append(3))
+        self.assertEqual(started, [2, 3])
+        # without a cache nothing is marked
+        bare = check_assembly.Checker(jobs=1, timeout=300)
+        with self.assertRaises(check_assembly.OutOfTime): check_assembly.retried(bare, path, 'command line', late)
+        check_assembly.retried(bare, path, 'command line', lambda: None)
+
+    def test_the_timeouts_of_a_report_before_this_rule_are_kept(self):
+        cache = os.path.join(self.tmp.name, 'seed-cache')
+        path = os.path.join(FIX, 'bar.ipt')
+        mark = check_assembly.kept_mark(cache, 'assembly', path, 'command line')
+        self.assertEqual(check_assembly.seed([(mark, False), (mark, False), (None, False)], 300), 1)
+        self.assertEqual(check_assembly.seed([(mark, True)], 300), 0)                # known already
+        with self.assertRaises(check_assembly.Kept): check_assembly.retried(check_assembly.Checker(jobs=1, timeout=300, cache=cache), path, 'command line', lambda: None)
+
+    def test_new_timeouts(self):
+        before = {'a': 'EXACT', 'b': 'TIMEOUT', 'c': 'DIFFERS'}
+        found = check_assembly.new_timeouts({'a': 'TIMEOUT', 'b': 'TIMEOUT', 'c': 'DIFFERS', 'd': 'TIMEOUT'}, before)
+        self.assertEqual(found, [{'file': 'a', 'before': 'EXACT'}])
+        self.assertEqual(check_assembly.new_timeout_lines(found, 'designs')[1:], ['- `a`: was EXACT'])
+        self.assertTrue(check_assembly.new_timeout_lines([])[0].endswith(': none'))
 
     def test_a_part_whose_measure_did_not_finish_is_not_compared(self):
         # its mark (an earlier run killed its measure): an answer that leaves its placements out, not kept,
-        # instead of the assembly running out of time; a retry with --only-timeouts keeps the mark
+        # instead of the assembly running out of time; --only-timeouts keeps the mark, and forgets the design's
         import check
         top = os.path.join(self.tmp.name, 'unfinished-cache'); cache = os.path.join(top, 'assemblies')
         step = os.path.join(self.tmp.name, 'slow.step')
@@ -247,15 +282,12 @@ class AssemblyCheck(unittest.TestCase):
         self.assertEqual(checker.part(step, check_assembly.Clock(300)), {'error': check_assembly.UNFINISHED})
         self.assertFalse(os.path.exists(os.path.join(cache, key + '.json')))
         with open(os.path.join(cache, 'design-x.timeout'), 'w') as f: f.write('300')
-        check.clear_marks(top, 300, retry=True, keep_parts=True)
-        self.assertEqual(sorted(os.listdir(cache)), ['design-x.tried', key + '.timeout'])      # the design is on its second attempt
-        # the design's opening runs out again in that retry: confirmed, and kept by the retries after it;
-        # the importer's own call is keyed by the file and is not
-        retry = check_assembly.Checker(jobs=1, timeout=300, cache=cache, retry=True, confirm=True)
-        retry._mark('design-x', 290); retry._mark('importer-y', 290, of_input=False); retry._mark('design-z', 100)
-        self.assertEqual(sorted(os.listdir(cache)), ['design-x.confirmed', 'design-x.timeout', 'design-x.tried', 'importer-y.timeout', key + '.timeout'])
-        check.clear_marks(top, 300, retry=True, keep_parts=True)
-        self.assertEqual(sorted(os.listdir(cache)), ['design-x.confirmed', 'design-x.timeout', 'design-x.tried', key + '.timeout'])
+        check.clear_marks(top, 300, retry=True, only=True)
+        self.assertEqual(os.listdir(cache), [key + '.timeout'])
+        # a design's opening that runs out is marked whatever the run; an input that only came last is not
+        retry = check_assembly.Checker(jobs=1, timeout=300, cache=cache, retry=True)
+        retry._mark('design-x', 290); retry._mark('design-z', 100)
+        self.assertEqual(sorted(os.listdir(cache)), ['design-x.timeout', key + '.timeout'])
         check.clear_marks(top, 300, retry=True)
         self.assertEqual(os.listdir(cache), [])
 

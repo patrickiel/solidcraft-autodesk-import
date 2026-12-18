@@ -145,8 +145,8 @@ OOM = ' (out of memory at the run\'s cap?)'
 def ended(cmd, returncode, stderr):
     """Why the run of `cmd` gave no result when a process of it was ended by a signal (the kernel's
     at the run's memory cap, a kill: a negative return code, or autodesk2sc's ENDED), else None.
-    Such a run says nothing about the file: it takes the route of a TIMEOUT, is never kept, and
-    the timeout pass asks it again (docs/inventor/MAPPING.md "Checking an assembly")."""
+    Such a run says nothing about the file: it takes the route of a TIMEOUT, with no answer kept
+    (docs/inventor/MAPPING.md "Checking an assembly")."""
     if returncode is not None and returncode < 0:
         who = 'SolidCraft\'s' if cmd[0] == autodesk2sc.CLI else 'the importer\'s'
         return 'no result: %s process was ended by signal %d%s' % (who, -returncode, OOM if returncode == -signal.SIGKILL else '')
@@ -157,8 +157,8 @@ def ended(cmd, returncode, stderr):
 
 
 def is_ended(text):
-    """Whether a row's reason is that of a run ended by a signal (ended(), ENDED_AGAIN)."""
-    return text.startswith('no result: ') and ' was ended by ' in text
+    """Whether a row's reason is that of a run ended by a signal (ended(), ENDED_KEPT)."""
+    return text.startswith(('no result: ', NOT_STARTED)) and ' was ended by ' in text
 
 
 def counts(rows, verdicts, field='differences'):
@@ -172,16 +172,15 @@ def counts(rows, verdicts, field='differences'):
 class Checker:
     """Checks assemblies side by side: at most `jobs` processes at once over all of them; a part
     measured for one assembly is measured once for all."""
-    def __init__(self, jobs, timeout, cache=None, keep=False, plugin=False, recheck=False, retry=False, confirm=False, slots=None):
+    def __init__(self, jobs, timeout, cache=None, keep=False, plugin=False, recheck=False, retry=False, slots=None):
         # `slots`: the run's gate, whose number can change while it runs (tools/run_control.py)
         self.slots, self.timeout, self.cache, self.keep, self.plugin = slots or run_control.Gate(jobs), timeout, cache, keep, plugin
         self.lock, self.measuring = threading.Lock(), {}
         self.new_parts = 0
         # `recheck`: every design opened by the check itself, none of the importer's replies taken
         self.recheck, self.build = recheck, solidcraft_build()
-        # `retry` (--only-timeouts): an assembly that runs out of time again is marked as not finishing
-        # `confirm` (--only-timeouts): an input marked again is kept by the retries after this one
-        self.retry, self.confirm = retry, confirm
+        # `retry` (--only-timeouts, --retry-timeouts): a file kept for a timeout is started again
+        self.retry = retry
         # the importer's replies taken for the check's first opening, and why not when they were offered
         self.shared, self.not_shared, self.not_shared_at = 0, collections.Counter(), collections.defaultdict(list)
         # where the run's time goes: per kind of work, the processes started, the seconds they ran
@@ -260,13 +259,11 @@ class Checker:
         try: return read(os.path.join(self.cache, key + '.timeout')).decode().strip()
         except OSError: return None
 
-    def _mark(self, key, ran, of_input=True):
-        """Mark `key` as not finishing when it ran most of the limit. `of_input`: the key is the
-        bytes SolidCraft was given, so a mark set again in --only-timeouts is confirmed
-        (tools/check.py mark_input); the importer's own call is keyed by the file and is not."""
+    def _mark(self, key, ran):
+        """Mark `key` as not finishing when it ran most of the limit (tools/check.py mark_input)."""
         if self.cache and ran >= STUCK * self.timeout:
             import check
-            check.mark_input(self.cache, key, ran, self.confirm and of_input)
+            check.mark_input(self.cache, key, ran)
 
     stuck_key = staticmethod(lambda kind, *what: stuck_key(kind, *what))
 
@@ -568,7 +565,7 @@ def fmt(box): return '[%s]' % ', '.join('%.3f' % x for x in box[0] + box[1])
 def timed_out(limit, why):
     """What a TIMEOUT row says: the check's limit, or a process ended by a signal (Ended); not a
     finding on the design."""
-    if isinstance(why, Ended): return str(why)
+    if isinstance(why, (Ended, Kept)): return str(why)
     return 'no result within %g s (%s): the check\'s time limit (wall clock), not a finding on the design' % (limit, why)
 
 
@@ -607,47 +604,122 @@ def design_names(imports):
     return names
 
 
-AGAIN = 'it ran out of time again when the timeouts of an earlier run were retried (not tried again until the next retry)'
-ENDED_AGAIN = 'no result: its SolidCraft process was ended by a signal again when the timeouts of an earlier run were retried (not tried again until the next retry)'
+# --- the files kept for a timeout ---
+# A file whose route ran out of time once (or whose process a signal ended) is marked and not
+# started again by the runs after it, whatever importer reads it: `KIND-HASH.timeout` in the
+# check's cache, which is the SolidCraft build's. --only-timeouts and --retry-timeouts start it
+# again; when it finishes there the mark goes. The three checks keep theirs the same way
+# (tools/check.py for the parts, here for the assemblies, tools/check_fusion.py per stage).
+
+NOT_STARTED = 'not started: '
+KEPT = NOT_STARTED + 'it ran out of time in an earlier run (--only-timeouts or --retry-timeouts start it again)'
+ENDED_KEPT = NOT_STARTED + 'its SolidCraft process was ended by a signal in an earlier run (--only-timeouts or --retry-timeouts start it again)'
+
+
+class Kept(OutOfTime):
+    """Not started: the file is kept for a timeout of an earlier run."""
+
+
+class EndedKept(Kept, Ended):
+    """Not started: a process of the file was ended by a signal in an earlier run."""
+
+
+def is_kept(text):
+    """Whether a row's reason is that of a file not started because it is kept."""
+    return text.startswith(NOT_STARTED) or text.startswith('timeout: ' + NOT_STARTED)
 
 
 def again_mark(seconds, ended=False):
-    """The text of the mark of a route with no result again in a retry: the limit, and `ended`
+    """The text of the mark of a route with no result: the limit it was given, and `ended`
     when a process of it was ended by a signal (again_why)."""
     return '%d' % seconds + (' ended' if ended else '')
 
 
 def again_why(text):
-    """What holds a route back whose mark (again_mark) reads `text`: OutOfTime or Ended."""
-    return Ended(ENDED_AGAIN) if text.split()[1:] == ['ended'] else OutOfTime(AGAIN)
+    """What holds a route back whose mark (again_mark) reads `text`: Kept or EndedKept."""
+    return EndedKept(ENDED_KEPT) if text.split()[1:] == ['ended'] else Kept(KEPT)
 
 
 def stuck_key(kind, *what):
-    """The key of a mark for `what`. It holds for every importer binary, until the next retry
-    clears the marks (the cache folder is the SolidCraft build's)."""
+    """The key of a mark for `what`. It holds for every importer binary (the cache folder is the
+    SolidCraft build's)."""
     return kind + '-' + hashlib.sha256(json.dumps(list(what)).encode()).hexdigest()
 
 
 def again_key(kind, path, route):
-    """The key of the mark of a file's `route` that ran out of time again in a retry: for the file
-    as it is now (its size and time), whatever importer reads it. `kind`: 'assembly', or 'file'
-    for a part (tools/check.py)."""
+    """The key of the mark of a file's `route` that ran out of time: for the file as it is now
+    (its size and time), whatever importer reads it. `kind`: 'assembly', 'file' for a part
+    (tools/check.py) or 'fusion' (tools/check_fusion.py)."""
     info = os.stat(path)
     return stuck_key(kind, os.path.abspath(path), route, info.st_size, info.st_mtime_ns)
 
 
+def kept_mark(cache, kind, path, route):
+    """The file that marks the `route` of the file `path` as kept; None without a cache or a file."""
+    if not cache: return None
+    try: return os.path.join(cache, again_key(kind, path, route) + '.timeout')
+    except OSError: return None
+
+
+def kept_why(mark, limit, retry=False):
+    """Why the route of `mark` is not started (Kept or EndedKept), or None: no mark, a retry, or
+    a mark of a run that gave the file less time than `limit` seconds."""
+    if not mark or retry: return None
+    try: text = read(mark).decode().strip()
+    except OSError: return None
+    try:
+        if float(text.split()[0]) < STUCK * limit: return None
+    except (ValueError, IndexError): return None
+    return again_why(text)
+
+
+def mark_kept(mark, limit, ended=False):
+    """Mark a route that had no result within `limit` seconds: the runs after this one do not start it."""
+    if not mark: return
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    with open(mark, 'w') as f: f.write(again_mark(limit, ended))
+
+
+def unmark_kept(mark):
+    """A kept route that was started again and finished: the next run starts it."""
+    if mark and os.path.exists(mark): os.remove(mark)
+
+
+def seed(marks, limit):
+    """Keep what the last report holds as a timeout and no mark names yet (`marks`: (mark,
+    ended) of each such route; `limit`: the seconds that report's run gave a file): a file with
+    one timeout is kept without another attempt. How many marks were written."""
+    n = 0
+    for mark, was_ended in marks:
+        if mark and not os.path.exists(mark): mark_kept(mark, limit, was_ended); n += 1
+    return n
+
+
+def new_timeouts(now, before):
+    """The new timeouts of a run: [{file, before}] for each file that is TIMEOUT now and had
+    another result in the run before (`now`, `before`: {file: result}; a result None or absent is none)."""
+    return [{'file': f, 'before': before[f]} for f in sorted(now) if now[f] == 'TIMEOUT' and before.get(f) not in (None, 'TIMEOUT')]
+
+
+def new_timeout_lines(found, noun='files'):
+    """The list of the new timeouts for a report and the terminal: one head line, then each by name."""
+    if not found: return ['New timeouts (%s that had a result in the run before and are TIMEOUT now): none' % noun]
+    return ['New timeouts (%s that had a result in the run before and are TIMEOUT now): %d' % (noun, len(found))] + [
+        '- `%s`%s: was %s' % (x['file'], ' (%s)' % x['route'] if x.get('route') else '', x['before']) for x in found]
+
+
 def retried(checker, path, route, work):
-    """`work` (one route's check of the assembly), unless that route ran out of time again in the
-    retry of an earlier run (--only-timeouts): then OutOfTime, not tried again until the next
-    retry (tools/check.py clears the marks then). In a retry, running out of time again marks it."""
-    key = again_key('assembly', path, route)
-    mark = None if checker.retry else checker._stuck(key)
-    if mark: raise again_why(mark)
+    """`work` (one route's check of the assembly), unless that route is kept for a timeout of an
+    earlier run: then Kept, not started. Running out of time marks it; started again in a retry
+    (--only-timeouts, --retry-timeouts) and finished, its mark goes."""
+    mark = kept_mark(checker.cache, 'assembly', path, route)
+    why = kept_why(mark, checker.timeout, checker.retry)
+    if why: raise why
     try: work()
     except OutOfTime as e:
-        if checker.retry and checker.cache:
-            with open(os.path.join(checker.cache, key + '.timeout'), 'w') as f: f.write(again_mark(checker.timeout, isinstance(e, Ended)))
+        mark_kept(mark, checker.timeout, isinstance(e, Ended))
         raise
+    if checker.retry: unmark_kept(mark)
 
 
 def check(n, path, tops, out, checker, plan=False, after_write=None):
@@ -662,7 +734,11 @@ def check(n, path, tops, out, checker, plan=False, after_write=None):
            'bodies': {}, 'seconds': 0}
     try:
         try: retried(checker, path, 'command line', lambda: _check(row, path, root, folder, checker, clock, plan, after_write))
-        except OutOfTime as e: row.update(result='TIMEOUT', differences=[timed_out(checker.timeout, e)])
+        except OutOfTime as e:
+            row.update(result='TIMEOUT', differences=[timed_out(checker.timeout, e)])
+            if isinstance(e, Kept):      # an assembly not started is started on no route
+                if checker.plugin: row['plugin'] = {'result': 'TIMEOUT', 'differences': [str(e)], 'left_out': {}, 'loss_codes': {}, 'bodies': {}, 'seconds': 0}
+                return row
         if checker.plugin:
             # what the plugin would give: its design checked the same way, with a limit of its own
             sub = {'result': 'ERROR', 'differences': [], 'left_out': {}, 'loss_codes': {}, 'bodies': {}}
@@ -901,7 +977,7 @@ def _check(row, path, root, folder, checker, clock, plan, after_write, as_plugin
     if checker._stuck(stuck): raise OutOfTime('the design was not written in an earlier run (not tried again)')
     ran, seconds = checker.run(cmd, clock, kind='plugin' if as_plugin else 'prove' if looked else 'write')
     if ran is None:
-        checker._mark(stuck, seconds, of_input=False)
+        checker._mark(stuck, seconds)
         checker.mark_running(folder)
         raise OutOfTime('the design was not written')
     if ran[0] == 4:      # an input of the importer's own opening marked as not finishing in an earlier run
@@ -1252,14 +1328,14 @@ def page(rows, timeout):
     return '\n'.join(out)
 
 
-def run_all(paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, confirm=False, control=None):
+def run_all(paths, tops, out, jobs, timeout, cache=None, say=print, keep=False, plugin=False, numbers=None, recheck=False, retry=False, control=None):
     """The rows of every assembly in `paths`; with `plugin` also what the plugin would give.
     `numbers`: each assembly's number (its folder in `out`/assemblies), else 0, 1, ...; `recheck`:
-    the check opens every design itself; `retry`: the timeouts of an earlier run checked again;
-    `confirm`: that retry is --only-timeouts (Checker); `control`: the run whose number of files at
+    the check opens every design itself; `retry`: the files kept for a timeout are started again
+    (Checker); `control`: the run whose number of files at
     a time holds instead of `jobs` (run_control.Run)."""
     files = control.files if control else run_control.Gate(jobs)
-    checker = Checker(jobs, timeout, cache, keep, plugin, recheck, retry, confirm, control and control.slots)
+    checker = Checker(jobs, timeout, cache, keep, plugin, recheck, retry, control and control.slots)
 
     def one(item):
         try: row = check(item[0], item[1], tops, out, checker)

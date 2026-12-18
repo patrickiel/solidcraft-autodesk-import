@@ -47,8 +47,8 @@ class Progress(unittest.TestCase):
         return err.getvalue()
 
     def test_log_changes_and_forecast(self):
-        total, start, new, finished = progress.read_log(self.log)
-        self.assertEqual((total, finished), (4, False))
+        total, start, new, finished, kept = progress.read_log(self.log)
+        self.assertEqual((total, finished, kept), (4, False, (0, 0)))
         self.assertEqual(new, {'a/one.ipt': 'EXACT', 'a/two (2).ipt': 'WITHIN TOLERANCE', 'b.ipt': 'TIMEOUT'})
         s = progress.run_state(self.tmp.name, NOW)
         self.assertEqual((s['done'], s['gained'], s['lost'], s['before']), (3, 1, 1, 1))
@@ -58,6 +58,59 @@ class Progress(unittest.TestCase):
         s = progress.run_state(self.tmp.name, NOW)
         self.assertTrue(s['finished'])
         self.assertIn('exact: 1 before, now 1 of 4', progress.run_text(s))
+
+    def test_a_run_that_was_stopped_shows_as_ended(self):
+        """A check without its report whose process is gone was stopped: never 'running', no time left."""
+        state = os.path.join(self.tmp.name, progress.run_control.STATE)
+        json.dump({'ended': False, 'pid': os.getpid(), 'born': progress.run_control.born(os.getpid())}, open(state, 'w'))
+        s = progress.run_state(self.tmp.name, NOW)
+        self.assertEqual((s['stopped'], s['finished']), (False, False))       # its process goes
+        self.assertIn('check running: 3 of 4 parts', progress.run_text(s))
+        json.dump({'ended': False, 'pid': 2 ** 22 + 7, 'born': 1}, open(state, 'w'))
+        s = progress.run_state(self.tmp.name, NOW)
+        self.assertEqual((s['stopped'], s['finished'], s['left']), (True, True, None))
+        text = progress.run_text(s)
+        self.assertIn('check stopped before its end: 3 of 4 parts (75.0 %)', text)
+        self.assertNotIn('left', text); self.assertNotIn('running', text)
+        page = self.page()
+        self.assertIn('before its end: 3 of 4 parts', page)
+        self.assertNotIn('Inventor check running', page); self.assertNotIn('In progress', page)
+        self.assertIsNone(progress.whole_left(progress.states(self.tmp.name, NOW)))
+        # a run that ended and wrote its report is finished, whatever its process
+        open(self.log, 'a').write('DIFFERS        2022   c.ipt\n\nreport: out/check-report.html, out/check-report.md\n')
+        s = progress.run_state(self.tmp.name, NOW)
+        self.assertEqual((s['stopped'], s['finished']), (False, True))
+
+    def test_files_kept_for_a_timeout_are_no_work_left(self):
+        """The files a run does not start (timed out before) are counted and shown, never as work
+        left: the time left is that of the files it starts."""
+        open(self.log, 'w').write('# check: 6 parts, 3 kept (timed out before, not started), 2 jobs, limit 300 s, started 2026-11-20T10:00:00\n'
+                                  'EXACT          2022   a/one.ipt\n'
+                                  'TIMEOUT        ?      b.ipt  (not started: no result within the limit in an earlier run)\n')
+        total, start, new, finished, kept = progress.read_log(self.log)
+        self.assertEqual((total, len(new), kept), (6, 2, (3, 1)))
+        s = progress.run_state(self.tmp.name, NOW)
+        self.assertEqual((s['done'], s['total'], s['kept']), (4, 6, 3))     # the three kept are done from the start
+        self.assertAlmostEqual(s['left'], 30 * 60 * 2 / 1 * 2 / 2)          # one file started in 30 min of 2 jobs, two to start
+        text = progress.run_text(s)
+        self.assertIn('  not started (timed out before): 3', text)
+        self.assertNotIn('new timeouts', text)                               # the run goes: not known yet
+        self.assertIn('not started (timed out before): <b>3</b>', self.page())
+        # only kept files so far: no time left to reckon, and none shown
+        open(self.log, 'w').write('# check: 6 parts, 3 kept (timed out before, not started), 2 jobs, limit 300 s, started 2026-11-20T10:00:00\n'
+                                  'TIMEOUT        ?      b.ipt  (not started: no result within the limit in an earlier run)\n')
+        self.assertIsNone(progress.run_state(self.tmp.name, NOW)['left'])
+        # finished: the count of its new timeouts, from the run's record
+        open(self.log, 'a').write('\nreport: out/check-report.html, out/check-report.md\n')
+        self.assertIsNone(progress.run_state(self.tmp.name, NOW)['new_timeouts'])      # a record without the list
+        json.dump({'new_timeouts': [{'file': 'x.ipt', 'before': 'EXACT'}, {'file': 'y.ipt', 'route': 'plugin', 'before': 'plugin gave history'}], 'not_started': 3},
+                  open(os.path.join(self.tmp.name, 'check-report.run.json'), 'w'))
+        s = progress.run_state(self.tmp.name, NOW)
+        self.assertEqual((s['new_timeouts'], s['kept'], s['left']), (2, 3, None))
+        self.assertIn('  new timeouts: 2', progress.run_text(s))
+        self.assertIn('new timeouts: <b>2</b>', self.page())
+        json.dump({'new_timeouts': []}, open(os.path.join(self.tmp.name, 'check-report.run.json'), 'w'))
+        self.assertIn('  new timeouts: 0', progress.run_text(progress.run_state(self.tmp.name, NOW)))
 
     def test_page(self):
         text = self.page()
@@ -284,6 +337,70 @@ class Kinds(unittest.TestCase):
         self.assertIn('Assemblies (.iam) to look at', page)
         self.assertIn('<button class="copy" data-path="/x/a.iam">Copy path</button>', page)
         self.assertIn('assembly incomplete, now assembly exact', page)
+
+    def test_a_pass_over_the_assemblies_that_ended_is_not_in_progress(self):
+        """The owner's case: a pass that was stopped after 8 of 51 assemblies showed 'IN PROGRESS,
+        3h48m left' for good. With the assemblies kept for a timeout: nothing running, nothing left."""
+        lines = open(self.log).read().splitlines(True)
+        lines[0] = lines[0].replace('4 parts,', '4 parts (then 51 assemblies),')
+        open(self.log, 'w').write(''.join(lines) + 'DIFFERS        2022   c.ipt\n\nreport: out/check-report.html, out/check-report.md\n')
+        log = os.path.join(self.tmp.name, 'check-assemblies.log')
+        head = '# assemblies: 51, %s2 jobs, limit 300 s, started 2026-11-20T10:20:00\n'
+        rows = ''.join('TIMEOUT               300 s  t%d.iam  (no result within 300 s)\n' % i for i in range(8))
+        state = os.path.join(self.tmp.name, progress.run_control.STATE)
+        open(log, 'w').write(head % '' + rows)
+        json.dump({'ended': False, 'pid': 2 ** 22 + 7, 'born': 1}, open(state, 'w'))      # its process is gone
+        a = progress.states(self.tmp.name, NOW)['assemblies']
+        self.assertEqual((a['done'], a['total'], a['stopped'], a['finished'], a['left']), (8, 51, True, True, None))
+        self.assertIn('Assemblies (.iam) check stopped before its end: 8 of 51 assemblies', progress.run_text(a))
+        page = self.page()
+        self.assertIn('before its end: 8 of 51 assemblies', page)
+        self.assertNotIn('In progress', page); self.assertNotIn('check running', page); self.assertNotIn(' left</span>', page)
+        self.assertIsNone(progress.whole_left(progress.states(self.tmp.name, NOW)))
+        # the next run does not start the 43 it kept: 8 files are its work, and they are done
+        kept = ''.join('TIMEOUT                 0 s  k%d.iam  (not started: no result within the limit in an earlier run)\n' % i for i in range(43))
+        open(log, 'w').write(head % '43 kept (timed out before, not started), ' + kept + rows.replace('TIMEOUT               300 s', 'ASSEMBLY EXACT          3 s')
+                             + '\nreport: x\n')
+        json.dump({'ended': True, 'pid': os.getpid(), 'born': None}, open(state, 'w'))
+        json.dump({'new_timeouts': [], 'not_started': 43}, open(os.path.join(self.tmp.name, 'check-assemblies.run.json'), 'w'))
+        a = progress.states(self.tmp.name, NOW)['assemblies']
+        self.assertEqual((a['done'], a['total'], a['kept'], a['stopped'], a['finished'], a['new_timeouts']), (51, 51, 43, False, True, 0))
+        text = progress.run_text(a)
+        self.assertIn('check finished: 51 of 51 assemblies', text)
+        self.assertIn('  not started (timed out before): 43', text); self.assertIn('  new timeouts: 0', text)
+        # while it goes, with 4 of the 8 done: the time left is that of the other 4
+        open(log, 'w').write(head % '43 kept (timed out before, not started), ' + kept[:len(kept) // 43 * 10] + rows.replace('TIMEOUT               300 s', 'ASSEMBLY EXACT          3 s')[:len(rows) // 8 * 4])
+        json.dump({'ended': False, 'pid': os.getpid(), 'born': progress.run_control.born(os.getpid())}, open(state, 'w'))
+        a = progress.states(self.tmp.name, NOW)['assemblies']
+        self.assertEqual((a['done'], a['total'], a['kept'], a['finished']), (47, 51, 43, False))
+        self.assertAlmostEqual(a['left'], 10 * 60 * 2 / 4 * 4 / 2)           # 4 started in 10 min of 2 jobs, 4 to start
+        self.assertIn('not started (timed out before): <b>43</b>', self.page())
+
+    def test_a_fusion_check_with_kept_files_and_one_that_was_stopped(self):
+        folder = os.path.join(self.tmp.name, 'fusion'); os.makedirs(folder)
+        log = os.path.join(folder, 'check-fusion.log')
+        text = ('# fusion check: 3 files, 1 jobs, limit 300 s, started 2026-11-20T10:00:00\n# designs: 3 (1 kept: timed out before, not started)\n'
+                'SOLIDS        a.f3d\nTIMEOUT       b.f3d  (not started: no result within the limit in an earlier run)\nSOLIDS        c.f3d\n'
+                '# opened as designs: 3 files (2 kept: timed out before, not started)\nopened: DESIGN EXACT a.f3d\n'
+                'opened: TIMEOUT      b.f3d  (not started: no result within the limit in an earlier run)\n')
+        open(log, 'w').write(text)
+        state = os.path.join(folder, progress.run_control.STATE)
+        json.dump({'ended': False, 'pid': 2 ** 22 + 7, 'born': 1}, open(state, 'w'))
+        s = progress.fusion_state(self.tmp.name, NOW)
+        self.assertEqual((s['stopped'], s['kept'], s['opened']['kept'], s['opened']['done'], s['opened']['total']), (True, 1, 2, 3, 3))
+        said = progress.fusion_text(s)
+        self.assertIn('Fusion check stopped before its end', said)
+        self.assertIn('designs not started (timed out before): 1', said); self.assertIn('opened as designs not started (timed out before): 2', said)
+        self.assertNotIn('running', said); self.assertNotIn('left', said)
+        page = self.page()
+        self.assertNotIn('Fusion check running', page); self.assertIn('Last Fusion check stopped', page)
+        # finished: each stage's new timeouts from the record
+        open(log, 'a').write('opened: DESIGN EXACT c.f3d\n\nreport: x\n')
+        json.dump({'rows': [], 'new_timeouts': [{'file': 'c.f3d', 'route': 'opened', 'before': 'DESIGN EXACT'}], 'not_started': {'solids': 1, 'opened': 2}},
+                  open(os.path.join(folder, 'check-fusion.json'), 'w'))
+        s = progress.fusion_state(self.tmp.name, NOW)
+        self.assertEqual((s['stopped'], s['finished'], s['new_timeouts'], s['opened']['new_timeouts']), (False, True, 0, 1))
+        self.assertIn('opened as designs new timeouts: 1', progress.fusion_text(s))
 
     # the open issues on the overview: GitHub's answer is a stub, kept in issues.json of the test's folder
     ISSUES = [{'number': 5, 'title': 'Loft <b>fails</b> & "more"', 'url': 'https://github.com/o/r/issues/5', 'author': {'login': 'ann<i>'},

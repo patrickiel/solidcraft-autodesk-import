@@ -117,7 +117,7 @@ def measure(report):
         run["percent"]["plugin_history"] = pct(run["plugin"]["history"], n)
     try: took = json.load(open(report[:-len(".json")] + ".run.json")).get("seconds")
     except (OSError, ValueError): took = None
-    if took is not None: run["seconds"] = took      # the parts' phase of the full run, without its retries
+    if took is not None: run["seconds"] = took      # the parts' phase of the run (a pass by hand over its timeouts is not in it)
     return run
 
 
@@ -186,7 +186,7 @@ def measure_fusion(report):
     through = [x["plugin"] for x in opened if x.get("plugin")]
     if through:                               # the run imported each file through the plugin (--plugin)
         run["plugin"] = dict({"files": len(through)}, **{key: sum(1 for x in through if x["result"] == verdict) for key, verdict in FUSION_PLUGIN})
-    if got.get("seconds") is not None: run["seconds"] = got["seconds"]      # the run, without the pass over its timeouts
+    if got.get("seconds") is not None: run["seconds"] = got["seconds"]      # the run (a pass by hand over its timeouts is not in it)
     return run, got.get("sample")
 
 
