@@ -3460,7 +3460,7 @@ fn edge_set_lead(version: u32) -> Option<(usize, usize, Option<usize>)> {
 
 /// Whether the bytes `lead` in front of the edges of an edge set of class version `version` say 0
 /// for the tangent chain; None when they are not the layout's.
-fn chain_of(lead: &[u8], version: u32) -> Option<bool> {
+fn tangent_chain_of(lead: &[u8], version: u32) -> Option<bool> {
     let (length, one, chain) = edge_set_lead(version)?;
     let plain = lead.len() == length && (0..length).all(|k| lead[k] == u8::from(k == one) || (Some(k) == chain && lead[k] == 1));
     plain.then(|| chain.is_some_and(|k| lead[k] == 0))
@@ -3490,7 +3490,7 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(Option<u64>, Op
     let version = design.class_version(id);
     let mut c = Cursor { d, p };
     let lead = edge_set_lead(version).and_then(|l| c.take(l.0)).ok_or_else(unread)?;
-    let no_chain = chain_of(lead, version).ok_or_else(unread)?;
+    let no_chain = tangent_chain_of(lead, version).ok_or_else(unread)?;
     let edges = design.reference(&mut c).ok_or_else(unread)?.id();
     if edges.is_some_and(|h| design.group(h) != PROFILE) {
         return Err(("fillet-selection", "another object", "has an edge set that names something else where its edges stand".into()));
@@ -7182,12 +7182,12 @@ mod tests {
 
     #[test]
     fn a_chain_byte_of_0_comes_out_beside_the_edges() {
-        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 1, 0, 0], 9), Some(false));
-        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 0, 0, 0], 9), Some(true));
-        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 2, 0, 0], 9), None);
-        assert_eq!(chain_of(&[0, 0, 0, 0, 0, 1, 0, 0], 9), None);
+        assert_eq!(tangent_chain_of(&[0, 0, 0, 1, 0, 1, 0, 0], 9), Some(false));
+        assert_eq!(tangent_chain_of(&[0, 0, 0, 1, 0, 0, 0, 0], 9), Some(true));
+        assert_eq!(tangent_chain_of(&[0, 0, 0, 1, 0, 2, 0, 0], 9), None);
+        assert_eq!(tangent_chain_of(&[0, 0, 0, 0, 0, 1, 0, 0], 9), None);
         // a layout that says nothing of the chain
-        assert_eq!(chain_of(&[0, 0, 0, 1, 0, 0, 0], 7), Some(false));
+        assert_eq!(tangent_chain_of(&[0, 0, 0, 1, 0, 0, 0], 7), Some(false));
     }
 
     #[test]
