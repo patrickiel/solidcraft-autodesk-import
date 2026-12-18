@@ -224,7 +224,8 @@ importer, and other values add an approval step or fail `plugin check`.
 5. **The history** ("History"): each component whose history was read is staged alone,
    its features in place of the import features, and compared with its bodies of step 3;
    then the design as it is handed over, the histories that passed with the solids of the
-   other components, is staged once.
+   other components, is staged once (without those solids where they are many and cannot
+   tell anything: "When the history is the component").
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -734,14 +735,18 @@ component stays its solids):
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
-  or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
+  or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
+  sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
+  1 with one side through all, where FORMAT.md does not know which side it turns), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start` with
   `offset against the normal`: an offset other than 0 where the direction is against the
   sketch's normal, which no file proves; or with `from an object: ` and why the face
   below is not had), an extent by a distance, through all or to a face (`extrude-extent`
   with `to an object: ` and why; `no length`; `parameters` when the items the header
-  names are not the ones its start and extent ask for), taper 0 (`extrude-taper`) and its
+  names are not the ones its start and extent ask for; `no length` also for two sides that
+  end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
+  end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
   direction along the sketch's normal (`extrude-direction`). These are asked in this
   order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
@@ -786,7 +791,7 @@ component stays its solids):
   another component, not before it in the feature list`. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `several faces`, `one face, not from its plane to one side` (a start from an
-  object or at an offset, an extent to an object, two sides), `face not read` (its
+  object or at an offset, an extent to an object), `face not read` (its
   recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
   (only on larger bodies, which are later states), `several copies of the face`, `face
   not planar`, `not along the face's normal`, and of the copy's outline `face without
@@ -825,8 +830,8 @@ component stays its solids):
 
 **What is written**
 
-- **Parameter** → a SolidCraft parameter: the user parameters, then the distance of each
-  extrude, the radius of each fillet, the distance of each chamfer and the sizes of each
+- **Parameter** → a SolidCraft parameter: the user parameters, then the distances of each
+  extrude and its taper angles other than 0, the radius of each fillet, the distance of each chamfer and the sizes of each
   hole. The expression as typed when it is made only of numbers with a unit SolidCraft
   reads as Fusion does (`mm`, `cm`, `m`, `in`, `ft`, `deg`, or none), names of parameters
   written, `+ - * /` and brackets; otherwise the stored value (cm × 10 = mm, radians as
@@ -835,7 +840,7 @@ component stays its solids):
   that is neither a length nor an angle (`parameter-unit`), a name that is not letters,
   digits and `_`, stands for a unit or function, or is taken (`parameter-name`), a parameter
   object of a layout not read (`parameters-unread`), and the parameters of sketch
-  dimensions and taper angles (`parameters-of-sketches`: nothing written follows them).
+  dimensions and the taper angles of 0 (`parameters-of-sketches`: nothing written follows them).
 - **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
@@ -846,10 +851,14 @@ component stays its solids):
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
-  history yet; the check decides each one as for every history. Proposed, not built: where
-  the sketch's frame differs from its placement (FORMAT.md "A sketch whose frame is not its
-  placement"), the history is built with the placement and, when that fails the check or
-  the extrude's direction is the frame's normal, with the frame.
+  history yet; the check decides each one as for every history.
+  Where a sketch's frame is not its placement (FORMAT.md "A sketch whose frame is not its
+  placement"), the component has a second history, with every sketch on its frame. It is
+  tried once, when the first is refused or does not pass the check: two tries at most for a
+  component, and the same check for both. The report's component then says `by_frame`. When
+  neither passes, the first one's reason stands, also where that is `extrude-direction`; the option `content` = `history` gives the
+  second only where the first is not read. A component that needs the placement for one
+  sketch and the frame for another is not covered.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the
@@ -888,6 +897,16 @@ component stays its solids):
   - through all: `through_all` with the distance `0`; one side: `positive` when the
     header's direction, turned round when its byte P is 1, is along the sketch's normal;
     symmetric: `symmetric`;
+  - Two sides: the first side as one side is, the second as `distance2`, a length against
+    the first side's direction as in the file; or `through_all2` with `distance2` `0`
+    (without that length SolidCraft leaves the second side out and says nothing). Both are
+    the parameters' names without a sign of their own: `direction` is the header's, and a
+    parameter that is negative turns its own side only;
+  - Taper angles: `taper`, and for two sides `taper2` (both or none: SolidCraft gives the
+    second side the first one's angle when it is missing), the parameters' names. The sign
+    is the file's: a positive angle widens the way the side runs in both. An angle of 0 is
+    not written. SolidCraft refuses a taper on two sides that end on one side of the start
+    ("not supported yet") and with a second side through all;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
     direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
@@ -1123,6 +1142,15 @@ point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its so
 design is opened again without it; with no such component left, every component keeps
 its solids; without an answer `history-not-checked`.
 
+When the solids of the other components are more than one design of the check holds
+(`Batch::DESIGN`) and the histories are only sketches, revolves, bodies of base features and
+extrudes that start in no face and have no face as profile, that opening leaves those solids
+out (`selfcheck::alone_in_place`); components and occurrences are all there, and the
+built bodies must be there and no other. Nothing is lost by it: the solids come behind the
+histories in the timeline, no such feature names a face, an edge or a body, and each solid
+was measured in step 3 of the loop. SolidCraft's memory is why (`docs/WORKING-NOTES.md`
+"Limits and `evaluate`"). With any other feature the design is opened whole.
+
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
 `partly`: some do; `solids`: none, with the reason `base-features-only` or `no-history`
@@ -1217,16 +1245,14 @@ Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), t
 reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude of two sides, to an object or from one whose face is not had as one plane
+extrude to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
-against the sketch's normal, a taper,
-the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
+against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
+not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
 operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
 face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
-radius or a chord length, on a spline or an ellipse edge or with a selection that names no
-edges, a chamfer of two distances or of a distance and an angle or with picks that are
-no edges, a Move of faces, sketch objects or components, of a body another kind made or
+radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Mirror of features or faces or about a face, a rectangular
 pattern of features or faces, with instances left out or directions that are not proved, a
 circular pattern of faces, over a part of a turn or of a feature kind not named above,
@@ -1238,3 +1264,80 @@ The rules that hold for every system (the reference is the solid stored in the f
 dropped silently, the design SolidCraft gets) are in `CLAUDE.md` and
 [the Inventor mapping](../inventor/MAPPING.md); what Fusion shares with them moves to a shared
 doc when its first rule is written.
+
+#### More forms of fillets and chamfers (not implemented)
+
+The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
+for a feature, so each set stays one feature, in the sets' order (with the two sets of
+`[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
+decides every one of these, as ever.
+
+1. **Picked faces** (a second holder, alone or beside the edges). The set's `edges` are those of
+   its edge selections, then for each picked face a point on every edge of the copy
+   `kept_face` finds by the recipe's first entry: a straight edge its middle, a circle or
+   arc, an ellipse or a spline the point at the middle parameter; an edge without a curve (a
+   cone's tip) and one the face meets on both sides (a seam) are left out, and an edge met twice
+   is written once. Unlike `kept_face`, any surface will do. With n picks of one set naming the same
+   tags, n different copies are needed and all are taken; copies whose edges are the same count
+   as one. Refused: `fillet-selection` or `chamfer-selection` with `face not read`, `face not
+   stored`, `no copy of the face alone`, `several copies of the face`, `face with an edge not
+   read`, `face without edges`, `another object` (the sets with `90055C05` or `60403D47`).
+2. **Tangent chain bytes of 0** (F, B, L). Written as with 1: the chain SolidCraft's default. What
+   the bytes mean stays unproved; chain on and off gave the same in every exact component
+   tried, and a wrong chain is another solid, which the check refuses.
+   With `tangent_chain: false` SolidCraft refuses a picked edge that runs on into one not picked,
+   so that is no better choice.
+3. **Ellipse and spline edges**: the point at the middle of the start and end parameter, by
+   the copy's own formula (an ellipse's two directions are its axes, no normal) or the
+   spline's value there (rational with weights). Refused: `spline edge` or `ellipse edge`
+   when the lists do not fit (knots = points + degree + 1, start and end within the knots).
+4. **Two distances, distance and angle.** Kind 2 with equal distances is written as kind 1.
+   Otherwise `distance` is the first distance and `distance2` or `angle` the other, by the
+   parameters' names. The face of the first distance is the one for which the chamfer's plane,
+   computed from the edge and its two faces, is a plane of a stored solid of the
+   component. SolidCraft's own first face is the one with the larger z of its outward normal at
+   the edge's middle (`docs/WORKING-NOTES.md`): the same on every edge → no `flip`; the other on
+   every edge → `flip: true`. Refused, `chamfer-kind` with: `face of the first distance not
+   found` (neither or both planes stored, a face that is not planar), `faces of equal height`
+   (SolidCraft cannot be asked for the other one), `edges of both kinds` (some need the flip).
+   A chamfer of 45° needs no face where its two faces are at right angles: equal distance.
+   Of 40 chamfers whose face was found, 24 need no flip, 4 the flip, 9 have equal z and 3 are
+   mixed.
+5. **Longer copies, several copies.** A straight, circular or elliptic copy is read from its first
+   bytes whatever its length; a selection with n copies gives n edges. 0 copies:
+   `fillet-selection` or `chamfer-selection` with `edge not stored`.
+
+Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
+without `Radius` (`no radius`), a feature without sets.
+
+**Build steps**, largest gain first. The counts are **upper bounds**: components nothing else
+refuses, each step after the ones above it (691 files). Many stay exact solids, as
+SolidCraft refuses rounds "larger than the faces beside its edges allow". 13 of the 48 parts
+tried by hand give exactly their stored solids.
+
+| Step | Components | Distinct parts | Files | Files wholly freed | Exact by hand |
+|---|---|---|---|---|---|
+| 1. Picked faces | 28 | 23 | 17 | 3 | 5 |
+| 2. Chain bytes of 0 | 21 | 17 | 10 | 0 | 3 |
+| 3. Ellipse and spline edges | 20 | 16 | 16 | 6 | 0 |
+| 4. Two distances, distance and angle | 8 | 8 | 5 | 1 | 3 |
+| 5. Longer copies, several copies | 6 | 5 | 4 | 1 | 2 |
+
+- Step 5 needs no other step for its 6 components and is the smallest change; step 2 is as
+  small, 20 of its components without step 1.
+- Step 1: 14 of the 20 parts looked at have their copies told apart (3 of the 5 exact; not
+  `[a]_Railstops_x6.f3d` and design 58 of `Top_Assembly_112926.f3z`); the others need the
+  open question of FORMAT.md or the face asked of SolidCraft (`model.faces` before the
+  feature). Three parts (designs 4, 31 and 79 of `EnderWire-Open-Initial.f3z`) miss by d³ / 12 for
+  each corner of three chamfers, which SolidCraft builds otherwise (`docs/WORKING-NOTES.md`).
+- Step 3: no part is exact. In each one tried SolidCraft refuses a fillet or chamfer, not always the
+  one with such an edge.
+- Step 4: 45° (two parts) and two distances (one); no other angle is exact yet.
+- Step 5: the two exact are longer copies; in both parts with several copies SolidCraft
+  refuses another size (0.7 and 0.5 mm, with 0.6688 and 0.4999 mm the largest that fits).
+
+Functions: `edge_set` and `chamfer_set` (second holder, chain, kinds), `selection_copy`,
+`edge_point` and `edge_points` (ellipse, spline, length, n copies), `kept_face` with
+`StoredFace` (a face of any surface with its edges), `ChamferSet` and `Feature::Chamfer` with
+its writer (`distance2`, `angle`, `flip`), the fillet and chamfer branches of
+`component_history`, `edge_copy` and `holder_edges` of `tools/fusion_history.py`.

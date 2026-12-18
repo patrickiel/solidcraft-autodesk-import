@@ -403,6 +403,9 @@ pub struct Read {
     /// one component's; which component of a design of several a feature is in is not
     /// read. Whether a history gives the stored solids is `selfcheck::history`'s.
     pub history: BTreeMap<usize, Result<History, Refusal>>,
+    /// Of the components with a sketch whose frame is not its placement, the same history
+    /// with the sketches on their frames: the second candidate, where it reads.
+    pub by_frame: BTreeMap<usize, History>,
 }
 
 /// A component whose design's history was read or refused, for `selfcheck::history`.
@@ -414,6 +417,9 @@ pub struct Candidate {
     pub design: usize,
     pub name: String,
     pub history: Result<History, Refusal>,
+    /// The history to try when `history` is refused or does not pass the check
+    /// ([`Read::by_frame`]).
+    pub by_frame: Option<History>,
     /// The solid bodies written into it.
     pub bodies: usize,
     /// Solid bodies of it were not carried over, or which bodies are its own is not read.
@@ -500,7 +506,10 @@ fn read_designs(
         let mut bases: Option<Option<std::collections::HashMap<u64, std::collections::BTreeSet<u64>>>> = None;
         for &c in components {
             let refuse = |code: &'static str, what: &str, message: &str| Err(Refusal { code, what: what.into(), message: message.into() });
-            let history = match (&mut histories, out.plan.components[c].id) {
+            // the component the history is of, when its design is not read: the one it has
+            let of = out.plan.components[c].id.or(histories.as_ref().ok().filter(|h| h.0.len() == 1).map(|h| h.0[0].0));
+            let by_frame = histories.as_mut().ok().and_then(|h| h.1.iter().position(|x| Some(x.0) == of).map(|at| h.1.swap_remove(at).1));
+            let history = match (histories.as_mut().map(|h| &mut h.0), out.plan.components[c].id) {
                 (Err(r), _) => Err(r.clone()),
                 (Ok(all), Some(id)) => match all.iter().position(|x| x.0 == id) {
                     Some(at) => all.swap_remove(at).1,
@@ -533,6 +542,11 @@ fn read_designs(
                 }
                 other => other,
             };
+            if let Some(mut h) = by_frame {
+                if h.base_bodies().is_empty() || base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h).is_ok() {
+                    out.by_frame.insert(c, h);
+                }
+            }
             out.history.insert(c, history);
         }
     }
@@ -705,7 +719,7 @@ impl Read {
 
     /// The design document and the report. The STEP texts move into the document.
     pub fn write(self) -> Imported {
-        let Read { root, plan, bodies, refused, mut short, history, .. } = self;
+        let Read { root, plan, bodies, refused, mut short, history, mut by_frame, .. } = self;
         let mut stored: Vec<Option<Vec<Value>>> = vec![Some(Vec::new()); plan.components.len()];
         let mut kept = vec![0usize; plan.components.len()];
         // per component, its bodies joined into another: the place among its solids, and
@@ -900,6 +914,7 @@ impl Read {
                     design: plan.components[c].design,
                     name: plan.components[c].name.clone(),
                     history,
+                    by_frame: by_frame.remove(&c),
                     bodies: kept[c],
                     left_out: plan.components[c].id.is_none() || short.get(&c).copied().unwrap_or(0) > 0,
                     stored: stored[c].take(),

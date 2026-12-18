@@ -930,7 +930,7 @@ extrudes, fillets and chamfers).
   extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
   `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
   ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
-  cover` is not built with it yet.
+  cover` with neither.
 
 #### Base features
 
@@ -1420,8 +1420,46 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   d > 0 in 17, < 0 in 2; cut d < 0 in 5 of 5 (a cut made from a face of the body goes
   against the normal).
 - **b, the sides**: 1 = one side, 2 = two sides (AgainstDistance or Side2Offset with
-  Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470), 3 = symmetric (one
-  AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 = 4).
+  Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470; "Two sides" below), 3 =
+  symmetric (one AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 =
+  4; one angle for both sides: field 10 names the TaperAngle item again).
+- **Two sides (b = 2): the first side ends at AlongDistance, the second at minus
+  AgainstDistance**, both measured from the start along the direction of field 7 and each
+  with its own sign: a positive AgainstDistance goes against the direction, a negative one
+  along it, so both ends may lie on one side of the start. Proved on the planes of the
+  stored faces that carry the extrude's tags, in the files up to 30 MB: both ends found, by
+  the signs of (along, against): (+, +) 44 and 26 more with equal lengths, (−, −) 19,
+  (−, +) 41, (+, −) 20, a 0 on one of them 7. The second end never lay at plus
+  AgainstDistance alone; in 9 the first end was not among the tagged planes (taken away
+  later, by the look). Samples (the plane of the start is 0, mm): `handle_a_x2.f3d` 1881
+  (4, 3 → 4 and −3), `chain_anchor_generic.f3d` 787 (4.15, 1.85), `Design 19 v1.f3d` 583
+  (−120, −180 → −120 and 180), `Monitor_5-Zoll.f3d` 3329 (−2, 1 → −2 and −1), 3414 (1, −6 →
+  1 and 6), 19458 (0, 10 → −10 and 0), 62229 (0, −2 → 0 and 2).
+  Checked by the solids of whole histories: `Advance Design 1 v1.f3d` (2447), `3-4 Sample
+  File.f3d` (677), the rotor of `HapCompass.f3z`, the 500 mm profile of `New assembly.f3z`,
+  the header pins of `Air_Quality_Sensor_Assembly.f3z`.
+  (t1, t2) of 460 two-sided extrudes in 147 designs (copies in archives counted): (1, 1)
+  384, (2, 2) 31, (4, 4) 18, (1, 2) 13, (2, 1) 11, (1, 4) 2, (4, 1) 1. Through all on both
+  sides has no distance item and cuts to both sides: `x_carriage_pivot_block.f3d` 1315
+  (its stored solid is symmetric about the sketch; a cut to one side leaves 86.532 mm³ too
+  much). Not proved: (1, 4) and (4, 1), and which side P = 1 turns when one of the two goes
+  through all.
+- **The taper angles** (TaperAngle of the first side or of both when symmetric,
+  Side2TaperAngle of the second; parameters in radians, as typed in degrees): **a positive
+  angle widens the profile away from the start the way the side runs, a negative one
+  narrows it**, also when the distance is negative (the angle follows the way the side
+  runs, not the direction). Proved on the stored side faces of joins and new bodies, whose
+  outward normal has the part −sin(angle) along the way the side runs: 13 joins with d > 0
+  and a negative angle, 2 new bodies with d < 0 and a negative one, 2 with d > 0 and a
+  positive one (one of them `Front_Cover_OV5648_120DEG_AF v13.f3d` 391, 10 deg). Of cuts some show
+  both signs under one extrude's tags: not explained. Checked by the solids of whole
+  histories: a join of 2 mm and two cuts with 10 deg in that file, and a cut through all
+  with −45 deg in `[a]_z_drive_baseplate_a_x2.f3d` (930). 182 extrudes of one side or
+  symmetric in 64 designs are tapered, 4 of them through all, 1 symmetric (−2 deg:
+  `Dial Caliper Case.f3d` 421, which no built history checks). Two sides with an angle that is not 0:
+  `Monitor_5-Zoll.f3d` 5118 (0, 20 deg) and 25769 (30, −30), `vz200.f3d` 59332 and 59401
+  (0, −20). That the second angle is the second side's is by its name and place only: no
+  built history and no face measured proves it.
 - **Symmetric (b = 3): the distance is the whole length or the half, the measure of field
   10 says which**: **1 = the distance is the whole length** (plane ± d/2), **2 = the
   distance is each side's** (plane ± d, the body 2·d long); 1 in 163, 2 in 276. Checked on
@@ -1781,7 +1819,17 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
     v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **The frame is not the one to
     take always**: `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (sketch 50019, z 3
-    and 26 mm) equals its stored solid with the placement. What tells them apart is open.
+    and 26 mm) equals its stored solid with the placement, and so does `Shifter_Cover v9.f3d`
+    (sketches 3047 and 12936). What tells them apart is open: the bytes before and after the
+    two matrices have the same form in `Shifter_Cover v9` (placement) and in `Motor design
+    v3.f3d` sketch 3446, `3d-printable-radial-engine-final-f3d.f3d` 1889 and `single chanel
+    puller (rubber band).f3d` 997 (frame), only ids and one f64 near 1e-4 differ. So the
+    importer tries both (MAPPING.md "History", Sketch). With
+    the frame 22 components of 16 files give exactly their stored solids (`45V Wires` of the
+    `DIY_Electronics_Cabinet_v68`, four of `PrintNC-V3.0.f3d`, `LampDiffuser` and `LampCap`), 8 of
+    them refused for `extrude-direction` with the placement. With neither: `led cover`
+    158364 of `macro keyboard v2.f3z`, `stump1` 6432 of
+    `BiomecanichalLegProsthesisPrototype_Version2.f3d`, `Master Rod` 2922 of the radial engine.
     Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
     `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
     along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
@@ -1955,19 +2003,35 @@ sets.
   in Fusion), **not proved**: no design that builds tells the two apart. Of the 41
   designs two have F = 0 (designs 1 and 7 of `b5492214701c95e8efee`); design 1 gives
   exactly the stored solid with the chain and without (its edges have no smooth
-  neighbours), and so do all 14 designs with F = 1 that build. Versions 3 to 7 have no byte
+  neighbours), and so do all 14 designs with F = 1 that build. Three more components with
+  F = 0 give exactly their stored solids both ways: `Plug` of `Shifter_Cover`, design 2 of
+  `Iteration 1.f3z`, design 0 of `RCM_f360_archive.f3z`; and so do 27 components with
+  F, B and L of 1. The picks hold whole tangent chains at either value, so a file can
+  carry every edge by itself. Versions 3 to 7 have no byte
   that varies in the lead. A sample settles it (`docs/TEST-FILES-WANTED.md`).
 - **Kinds by the roles of the set's parameters** (all 4340 fillets): `Radius` alone or
   with `TangencyWeight`: constant radius. `ChordLen` with `TangencyWeight` (lead
-  `00 00 01 00 00 01 00`, the item first): chord length. `StartRadius`, `EndRadius`,
-  `MidRadius`, `MidParams` (with counts in the set): variable radius. No parameter at all
-  (26 sets of version 9, 16 of version 10; the holders lead to `A9D2884D` and `DFE2F969`):
-  not read, rule fillets or full rounds by the look.
-- **A set without edges where the layout has them**: the holder's reference is null
-  and a second slot further on (after zeros) names a holder whose selection holds a
-  copy of class `C46D3EEB` (190 bytes, with GUIDs): something that is no edge was picked
-  (faces or features: a lead). Design 41 of `b5492214701c95e8efee`, Fillet2 (set 417);
-  design 2 of `cdd00e3067bc49fe6fc5`, Fillet2. A set with both holders exists.
+  `00 00 01 00 00 01 00`, the item first): chord length, 1 set. `StartRadius`, `EndRadius`,
+  `MidRadius`, `MidParams`: variable radius, 4 sets; in version 9 (sets 14435 and 16340 of
+  `Motorcycle Suspension Linkage.f3d`) the lead is `00` × 5, `01 00 00`, then the holder,
+  5 zeros, u32 n, n items `MidParams`, 4 zeros, u32 n + 2, the items `StartRadius`,
+  `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`. No parameter at
+  all (45 sets): 32 zeros, the holder, 15 zeros in version 10 (28 in version 9); the
+  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`) or
+  `DFE2F969` (2, 7624 and 7626 of `side_skirt_a_300_x2.f3d`): not read, rule fillets or full
+  rounds by the look.
+- **Several sets in one fillet are several radii**, each set with its own holder; the u32
+  4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
+- **Faces picked**: a set has two slots for a holder, the first directly behind the lead
+  (edges), the second 20 bytes behind the lead's start when the first is null, 17 zeros
+  behind the first when it is not (faces); 3 zeros, then the item `Radius`. A set has one
+  of them or both. The selections of the second have a copy of class `C46D3EEB` ("A face
+  picked for a fillet or a chamfer"). Design 41 of `b5492214701c95e8efee`, Fillet2 (set
+  417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
+  object in front of the second holder, `90055C05` (5054 of `CUBIC TORCH v11.f3d`) and
+  `60403D47` (5957 of `Filter_Challenge Exercise_CAD.f3d`): not read.
+- **No set at all** (13 fillets, e.g. 6956 of `door_hinge_x4.f3d`, 13185 of `3-8 Sample
+  File.f3d`, 539 of `Reciprocating Motion.f3d`): what it rounds is not found.
 
 **The holder `2CA5A1CD`** (class version 1) from byte 19: `00 00`, u32 count, that many
 references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, ...
@@ -1983,10 +2047,55 @@ when the fillet was made. A copy has the 19-byte head, `00 00`, the numbers from
 then `00 00 00 01 00`:
 
 - `50AEE8B4`, 74 bytes: a straight edge, its start point (3 f64) and the vector to its
-  end (3 f64). A variant of 94 bytes exists (16 in the corpus; not read).
+  end (3 f64).
 - `B0B3FA59`, 122 bytes: a circular edge: centre, normal, reference direction (unit, at
   right angles to the normal), radius, start angle, end angle, as a sketch circle (0 to
   2π: the whole circle), e.g. `0 0 1.2 | 0 0 1 | 1 0 0 | 0.15 | 0 | 6.28319`.
+- `98E8921B`, 130 bytes: an edge on an ellipse: centre, major direction, minor direction
+  (units at right angles; here the second triple is **not** the normal), major radius, minor
+  radius, start angle, end angle (13 f64). The point at the angle t is centre + major · cos t ·
+  first + minor · sin t · second. All 937 of the corpus' fillets and chamfers have this form;
+  proved by the ends: in 8 components 32 of 34 such edges end where another picked edge does
+  (read with a normal 4 of 34), e.g. Chamfer1 (1072) of design 101 of
+  `EnderWire-Open-Initial.f3z`; 2116 of `handle_a_x2.f3d`.
+- `2319971D`: an edge on a spline, behind the head `00 00 00 00`: u32 degree; f64 1e-9;
+  three lists, each u32 count, u32 room, u32 8 and its f64s: the knots, the weights (count 0
+  when not rational), the control points (3 f64 each); f64 ~1e-12; `01 01`; f64 start and
+  f64 end parameter; `00 00 00 01 00`. All 2292 have this form with knots = points +
+  degree + 1 (degree 3 in 2107, 2 in 124 of which 28 rational, 5 in 61); e.g. 2114 of
+  `handle_a_x2.f3d`.
+- **A copy longer than its layout** has the numbers of its class in their place, then bytes
+  that belong to nothing (leftovers up to the next object): the line of 94 bytes; line 378766
+  of `Teaching+Wall+IND (1).f3z` (4963 bytes), circles 29724 of `z_belt_cover_a_x2.f3d` (2581)
+  and 1499516 of `BKHM15_BF15_Risers_and_Stepper_Plates.f3d` (69439). The component of the
+  first gives its stored solid exactly with the edge read so.
+
+**A selection with several copies, or none.** The count of copies is also 2, 3 or 4, the
+references one behind the other: the edge lies in that many pieces, each copy one of them
+(selections 1836 of `Connector_piece.f3d`, 3011 of `chain_anchor_igus.f3d`, 6645 of
+`umbilical_mount_front.f3d`, 13523 of `front_idler.f3d`). With 0 copies (2390 of `3-8 Sample
+File.f3d`) the edge is not stored: a pick that was lost, by the look.
+
+**A face picked for a fillet or a chamfer** is a selection whose copy `C46D3EEB` (190 bytes: a
+u32 and two GUIDs as text) holds no geometry, and whose recipe is a `bounded_face_recipe_data`
+(in all 104 sets looked at). The recipe's first entry is the tags of the picked face
+("The face a selection names"), the others those of its neighbours (inferred; they tell apart
+two faces that a split left with the same tags: selections of Chamfer2 of
+`bowen_retainer.f3d`, the faces `10` of 312 and 313 with the neighbour (`5`, 320) and (`3`,
+320)). The size goes to **all the edges of that face as it was before the feature**. Proved by the
+solids: `deck_panel_front_m3_countersunk_screws.f3d` (Chamfer1, one face),
+`bowen_retainer.f3d` (Chamfer2, two faces), `[a]_Railstops_x6.f3d` (Chamfer2, two sets of one
+face each) and design 40 of `RCM_f360_archive.f3z` (Fillet2) give exactly their stored solids,
+with the edges taken in SolidCraft from the body before the feature and also with the
+edges of **the copy of the face kept alone in the `.smb`** under the first entry's tags ("The
+face a selection names"); design 58 of `Top_Assembly_112926.f3z` (Fillet1) with the former. Of
+the copies:
+
+- 168 picks in 34 designs: 104 have one such copy, 62 several, 2 none. In `bowen_retainer.f3d`
+  two picks have the same tags and two copies, one each; where one pick has several
+  copies, what tells them apart is open (the recipe's neighbours are the lead).
+- A copy can be an earlier state of the face: in `deck_panel_front_m3_countersunk_screws.f3d` it
+  lacks the arcs of the corners Fillet2 rounded before; the tangent chain brings them in.
 - `2319971D` (length varies; a spline by the look), `98E8921B` (130 bytes; an ellipse by
   the look), `C46D3EEB` (above), `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
@@ -2191,9 +2300,8 @@ selections in 1552 chamfers of one set of edges, fewer in 183, more in 28; the p
 numbers have gaps. In 13 chamfers a pick names a set number above the count of sets.
 
 **A set `0D383DB2`** is one size with what it is applied to. From byte 19: `00 00`; in
-class version 2 a byte L (version 0 has none); four references: one that is null in 2667
-of 2680 sets (in 13 sets of kind 3 it names an item no parameter read names, and the angle
-slot is null), the item of the angle (`Rotate Angle`), of the distance (`Distance`;
+class version 2 a byte L (version 0 has none); a byte X (1 in 13 sets of kind 3, 0 in
+every other set); three references: the item of the angle (`Rotate Angle`), of the distance (`Distance`;
 `Distance 1` with two distances; `leftDistance` in set version 0), of the second distance
 (`Distance 2`; `rightDistance`); u32 kind; three references: the holder of the edges, a
 second holder, a third (filled once, with the two others null: design 167 of
@@ -2202,26 +2310,40 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
 `01 00` or `01 01` from 7 on).
 
 - **The kind** agrees with the roles in every set: 1 equal distance (one distance: 2392
-  sets), 2 two distances (101), 3 distance and angle (174 with the angle, 13 as above).
-  The angles are 45° in 114, 60° in 22, 65° in 9 sets. Which face of an edge takes the
-  distance (or the first distance) is **not known**: neither the set nor the selection
-  has a field found for it. A sample settles it (`docs/TEST-FILES-WANTED.md`).
+  sets), 2 two distances (101), 3 distance and angle (187).
+  The angles are 45° in 132, 60° in 22, 65° in 9 sets.
+- **Which face takes the distance** (the first of two) is not found in the bytes, **but the
+  stored solid shows it**: the chamfer's own plane is there. For 122 straight edges between
+  two planes (40 chamfers of unequal sizes) the plane was computed for both ways; exactly
+  one of them is a plane of a stored solid (18 more have neither, their chamfer is cut away
+  later). The angle is the one between the chamfer and the face that takes the distance (21
+  of the 122). Ruled out as the sign: the order of the recipe's entries (first 48, second 74),
+  the sense of the edge's copy, the order of the tags, the larger z of the normal (24
+  chamfers higher, 4 lower, 3 mixed, 9 with equal z). Where edges follow each other
+  around one face, that face has the same one of the two sizes along all of them (7581 and 7886
+  of `Main.f3z` of `Glike__hackxpansion`, 9606 of `z_mount_rear.f3d`, 11078 and 14177 of
+  `Rover_Full.f3d`). X is the lead for the flip (98719 of design 17 of
+  `EnderWire-Open-Initial.f3z`): not proved.
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
-- **The second holder** names selections whose copy is `C46D3EEB` (841 copies; the class
-  a fillet's set without edges has): faces or features were picked, not edges. 113 sets
-  have only it, 162 have both holders.
+- **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
+  fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
   chamfers of `front_idler.f3d` of `VoronDesign__Voron-Trident`), L is 0 in 229 of 2324
   sets, about one in ten, as F of a fillet's edge set is. One of them is the tangent chain
-  by the look, **not proved**: no design that builds tells them apart
+  by the look, **not proved**: no design that builds tells them apart (27 components with
+  both 1 are the same with the chain and without)
   (`docs/TEST-FILES-WANTED.md`).
 - The holders, selections, copies and recipes are a fillet's ("Fillet"). The copies under
   chamfers: 11211 straight, 8309 circular, 841 `C46D3EEB`, 392 `2319971D`, 267
-  `98E8921B`; 92 selections are of a layout that is not read (other counts in place of
-  2, n, 1, or class version 1).
+  `98E8921B`; 92 selections have several copies or none, or are of
+  class version 1 (not looked at).
 
 **Evidence**
 
+- **Two distances and an angle, by the solids** (written by hand into the rest of the history):
+  design 3 of `EnderWire-Open-Initial.f3z` (Chamfer1, 2.4 and 2 mm), designs 59 and 85 there
+  (angle 45°) and `[a]_Railstops_x6.f3d` (45°, two sets) give exactly their stored solids.
+  An angle other than 45° has none yet.
 - By volume: design 145 of `fc149a5a7d76ad524c1d` (stream 8, chamfer and set version 2):
   a rod of 8 mm diameter and 320 mm, kind 1, `d4` = `0.4 mm` (role `Distance`), two
   circular copies (centre (0,0,0) and (0,0,32), normal z, radius 0.4, 0 to 2π). The
@@ -3445,8 +3567,8 @@ second witness of where a body is; not decoded beyond this.
 ### Not decoded
 
 Of the history ("The history" has each with its leads): every feature but the extrude's
-header and profile, the revolve's header and axis, the fillet and the chamfer; which face of an edge takes a chamfer's
-distance when it has two or an angle; an extrude's extents other than one distance and the symmetric one, its
+header and profile, the revolve's header and axis, the fillet and the chamfer; the bytes that say which face of an edge takes a
+chamfer's distance when it has two or an angle (the stored solid shows it); an extrude's extents other than one distance and the symmetric one, its
 `a` = 3, a profile of faces or of lines that overlap in part; sketch points of class
 version 10, splines, ellipses, constraints, dimensions, construction geometry;
 suppression and the marker; of a base feature all but its bodies; joints. The other segments
@@ -3482,7 +3604,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    angle and axis line, a profile as outlines of
    loops of curve pieces, a fillet's edge sets with their radius and a chamfer's sets
    with their kind and distances, both with their straight and circular edges, are read). **Imported** (parameters, sketches of lines, circles,
-   arcs, splines and ellipses, extrudes of one side or symmetric, by a distance or through all, from the profile's
+   arcs, splines and ellipses, extrudes of one side, two sides or symmetric, by a distance or through all, with their taper angles, from the profile's
    plane or an offset, with a new body, join or cut, fillets of one
    radius and chamfers of one distance on straight and circular edges): 29 of the 49 designs whose features are
    sketches and extrudes only, 14 of the 41 that add only fillets and 6 of the 38 that add chamfers, give exactly the
@@ -3503,12 +3625,12 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       history is given only when it equals the stored solids, which the check ensures).
    5. An extrude to or from an object where "The face a selection names" does not give
       one plane parallel to the sketch (its "Open"), the sign of a start offset from a
-      face, and the outline of a profile that is a face. Then two sides, the taper's sign, a start offset
+      face, and the outline of a profile that is a face. Then a start offset
       against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
-      the settings bytes, symmetric and two angles, the axis of a face, and the sketch
-      whose frame `F47A46FB` is not its placement, which is an extrude's question too.
+      the settings bytes, symmetric and two angles, the axis of a face. What says whether a
+      sketch stands on its frame `F47A46FB` or on its placement, where the two differ.
    6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
       ("Entities"), construction geometry (the attribute `EntityGenesis` and the
       subclass of point are the leads), entities with z ≠ 0, a sketch on a

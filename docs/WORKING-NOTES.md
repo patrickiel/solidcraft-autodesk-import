@@ -212,6 +212,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
   side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
+  A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
+  length the document's second side through all is left out and nothing says so.
 - A join that starts at a `start_offset` and only meets its body face to face there leaves two
   bodies where Fusion has one (design 37 of the Fusion corpus's `be3fb4177f31d1bea2e2`: a
   flange 7.5 mm above its sketch, on the hub's top); the self-check refuses it by the body count.
@@ -275,7 +277,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   histories compares such a body by `check_assembly.history_limits`, not as the stored solid.
 - **Chamfers at a corner.** Where three chamfered edges meet SolidCraft lets the three planes
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
-  (`kloc.ipt`: -40.25 against -40.333 mm³). No option of `solid.chamfer` changes it. Repro:
+  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. No option of `solid.chamfer` changes it. Repro:
   `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`.
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
@@ -688,6 +690,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     failing feature can take long (one fillet of `eyebolt_small.ipt` takes 42 s to fail), and
     SolidCraft's build of the returned design comes on top (`Combustion Shell.ipt`: 496 s
     for the history the plugin wrote).
+  - **SolidCraft keeps memory of every staged design until the plugin ends**, in
+    `solidcraft-cli`'s own process beside the plugin's memory (which never shrinks either);
+    `evaluate`'s reset gives nearly nothing back. `Dropbear (with materials).f3z`, measured
+    as RSS: 1.1 GB before the first design, 5.6 GB after six of 147 MB of STEP together; 40
+    designs of a few KB add nothing to see. The design the plugin returns is then opened on
+    top of that (10.3 GB, where a cap of 10 GB ends it or not). So solids are not staged a
+    second time unless it can tell something.
+  - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a
   STEP body. What is left on the heavy parts is the stored-solid reader testing vertices and
