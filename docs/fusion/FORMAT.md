@@ -3122,6 +3122,20 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   selections with equal recipes and the `.smb` two copies, at different places
   (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
   as both move.
+- **A face can have more copies alone than the feature has selections of it**: the `.smb`
+  keeps bodies of one face under the same tags for other features too, and at other times.
+  Looked at in the 47 files below 40 MB where an OffsetFaces is among a component's reasons:
+  27 picked faces, 2 copies for 1 selection in 21, 3 for 1 in 2, 4 for 1, 8 for 1, 4 for 3 in
+  2, 12 for 6 (`sr42-keyboard.f3d`, tags `1:[347]`). In 21 all copies lie on one surface with
+  different outlines; in 7 pairs every edge of one outline is an edge of the other, which has
+  more (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); in 6 the
+  surfaces differ. **Not told**: which copy is the face as this feature picked it; nothing
+  was found that ties a copy to the selection. A lead not followed: a point inside every
+  copy of one plane would be on the face whichever it is.
+- **Outlines of the picked cylinders** in those files (the copies alone, 222): two full
+  circles about the axis 135; two arcs about the axis and two lines along it 63; the other
+  24 hold more arcs and lines (a band with notches), ellipses that are no circles about the
+  axis (cut at a slant) or splines.
 - Samples: a plane, stream version 5 design 12 of `a1509ac8f21d558b353d`, 331 (-0.28 mm);
   version 8 design 96 of `4493bbb4944cdf004a2a`, 374 (+0.1 mm); version 3 design 51 of
   `a26a26d5165a618d0db8`, 548; an outer cylinder, design 4 of `09a07846423dc09621de`, 242
