@@ -519,6 +519,11 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   history") and it covers every component. 99016 features in all. The timeline's list holds the same features with their
   parts between them (parameter items, selections, placements); its count is at least the
   feature list's in 1837 of 1838 designs.
+  **An entry can be null** (`00`, one byte, not the 11 of a reference): the root design of
+  issue 16's `FlangeCutter.f3z` (stream version 8, object 36) lists 818 entries, the last
+  three null; the corpus check refuses no list for it. What a null stands for is not known (a lead:
+  the design's 13 components linked from other designs). A reader that bounds the count by 11
+  bytes an entry refuses this list (8968 bytes for 818 entries).
 - **The owner's table of kinds** (s8 `Dc<Kind>MetaType`, u64) counts names given, not
   features alive: at least the list's count in every design (extrudes: 20254 in the
   tables, 15179 in the lists). The u64 after the table is the counter of parameter names
@@ -555,7 +560,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `13BE0EF0` Torus,
   `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
-  `8DBAF917` (no name, 11).
+  `8DBAF917` (no name, 11). Outside the corpus: `7AFA0A65` ContourFlange (sheet metal; class
+  version 6): the refusal of 28 components in 11 designs of `FlangeCutter.f3z` (issue 16).
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
   one component; streams 3: 9, 4: 10, 5: 9, 8: 21; 13 are one sketch and one extrude);
   in 34 of them every extrude is one side by a distance with a profile that is read
