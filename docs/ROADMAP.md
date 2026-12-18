@@ -93,7 +93,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Sketch regions and faces as profiles
 - 🔄 Offset faces, split; extrudes in other directions
 - ⬜ Remaining sketch lines, removed bodies, shell
-- ⬜ Mirrors of features, bodies moved from another component
+- 🔄 Mirrors of features, bodies moved from another component
 - ⬜ Extrudes to an object, profiles of sketch text
 - 🔄 Tapped holes and other hole forms, circuit board bodies
 - ⬜ Remaining pattern and revolve forms, sweep, modelled threads
