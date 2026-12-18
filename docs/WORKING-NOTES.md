@@ -1769,6 +1769,13 @@ loop".
   `--only-timeouts` pass is TIMEOUT again at 300 s (`MountPlates.MASTER.ipt`: 1086 s, the same
   numbers): compare such a part only after that pass.
 
+- **`tools/check_fusion.py` given files one by one names each by its file name alone**: two
+  of the same name in different folders (the course files' `Challenge/` and `Practice/`
+  copies) share one row of the opened stage and one output folder (35 files, 29 opened).
+  Give it a folder, of links if need be (`set/01/NAME.f3d`, ...): rows are then by path. A
+  tool that calls `target/release/autodesk2sc` (`tools/fusion_blockers.py`) takes whatever
+  build is there when each file starts: do not rebuild while it runs.
+
 - `tools/check.py` takes the importer from `AUTODESK2SC`: copy `target/release/autodesk2sc` to
   scratch and point `AUTODESK2SC` at the copy for a background run, then the next `cargo build`
   cannot change the program under a run. Do not rebuild `target/release` while a corpus run or
