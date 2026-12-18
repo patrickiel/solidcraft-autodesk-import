@@ -84,6 +84,23 @@ systemd-run --user --scope -p MemoryMax=14G -p MemorySwapMax=2G \
 Run it in the background; read only the summary at the top of the report. Build the plugin
 first if the code changed since `out/autodesk-import.zip` was made.
 
+The command line alone (quicker, and what a report on one file is made from), each into
+`out/uploads/NAME/`, a run with SolidCraft in a capped scope (`systemd-run --user --scope -p
+MemoryMax=10G ...`) and one at a time:
+
+```sh
+autodesk2sc FILE -o out/uploads/NAME/design            # the design; losses on stdout
+autodesk2sc FILE --as-plugin -o out/uploads/NAME/plugin # what the plugin gives
+autodesk2sc FILE --structure -o ...  > structure.txt    # designs, components, occurrences, losses
+autodesk2sc FILE --history-blockers  > history-blockers.txt   # JSON: each component's refusal
+autodesk2sc FILE --emit step -o ...  > step.log         # names the body a reader refuses
+autodesk2sc FILE.f3z --designs -o ...                   # member designs, for tools/fusion_design.py
+```
+
+Tally the refusals from `history-blockers.txt` by design; a refusal no corpus report shows is
+the file's finding. Write `out/uploads/NAME/REPORT.md`: what opens, what is lost and why
+(known or new), what a fix would gain, the next steps, the points for the reply.
+
 ## 5. Analyze
 
 - Verdict per stage, what is left out and why (loss codes), the top blockers the file shows.
