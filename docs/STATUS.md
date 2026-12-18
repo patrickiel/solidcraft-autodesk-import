@@ -69,7 +69,7 @@ bytes were not looked at, so its size is the least certain.
 
 | Step | Size | Components | Parts | Files | Whole files | Alone: components / files |
 |---|---|---|---|---|---|---|
-| 1. Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
+| 1. Done since run 12 (measured below): Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
 | 2. Done since run 12 (measured below): extrudes of two sides, taper | small | 1106 | 602 | 195 | 86 | 18 / 8 |
 | 3. Done since run 12 (measured below): sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
 | 4. Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
