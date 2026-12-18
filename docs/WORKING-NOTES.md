@@ -290,6 +290,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
   or patterns. Only Fusion's circular pattern uses it yet: Inventor's patterns and Fusion's
   rectangular one still refuse or lose such copies.
+- **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
+  `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
+  new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
+  and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
+  both equal to their stored solids); patterns inside it are not tried.
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
