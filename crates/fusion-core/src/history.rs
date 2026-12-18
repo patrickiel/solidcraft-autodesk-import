@@ -1040,8 +1040,10 @@ fn feature_list(design: &Design) -> Result<Vec<u64>, Refusal> {
             let mut c = Cursor { d, p };
             c.take(2)?;
             design.reference(&mut c)?;
-            let n = c.count(11)?;
-            (0..n).map(|_| design.reference(&mut c)?.id()).collect()
+            // an entry is a reference of 11 bytes or a null of one, which is no feature
+            let n = c.count(1)?;
+            let entries: Option<Vec<Ref>> = (0..n).map(|_| design.reference(&mut c)).collect();
+            Some(entries?.into_iter().filter_map(Ref::id).collect())
         };
         match read() {
             None => return Err(refusal("feature-list", "", format!("the feature list (object {id}) is not read"))),
@@ -6895,6 +6897,34 @@ mod tests {
         assert_eq!(feature_list(&design).unwrap(), Vec::<u64>::new());
         let (parts, moved) = parts_of(&design).unwrap();
         assert_eq!((parts, moved.len()), (vec![(1, vec![72], counted(&[]))], 0));
+    }
+
+    #[test]
+    fn a_null_entry_of_the_feature_list_is_no_feature_and_a_count_the_bytes_cannot_hold_is_refused() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [COMPONENT, OWNER, FEATURES].map(class);
+        let listed = |count: u32, entries: &[Option<u64>]| {
+            let entries: Vec<u8> = entries.iter().flat_map(|e| e.map_or(vec![0], |id| plain(id, v))).collect();
+            let list = [vec![0, 0], plain(41, v), count.to_le_bytes().to_vec(), entries].concat();
+            let objects = [(classes[0].as_str(), 1, "", vec![0, 0]), (classes[1].as_str(), 41, "", vec![0, 0]), (classes[2].as_str(), 50, "", list)];
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            feature_list(&design).map_err(|no| no.code)
+        };
+        // a reference is 11 bytes, a null one: nulls between and at the end, as issue 16's
+        // design ends its list of 818 (three nulls, 30 bytes fewer than 818 references)
+        assert_eq!(plain(72, v).len(), 11);
+        assert_eq!(listed(6, &[Some(72), None, Some(73), Some(74), None, None]), Ok(vec![72, 73, 74]));
+        assert_eq!(listed(3, &[Some(72), Some(73), Some(74)]), Ok(vec![72, 73, 74]));
+        // nothing but nulls is a list without features, as an empty one
+        assert_eq!(listed(2, &[None, None]), Ok(vec![]));
+        // more entries than there are bytes, or than there are entries: not read
+        assert_eq!(listed(40, &[Some(72), None, Some(73)]), Err("feature-list"));
+        assert_eq!(listed(4, &[Some(72), None, Some(73)]), Err("feature-list"));
+        assert_eq!(listed(2, &[Some(72)]), Err("feature-list"));
     }
 
     #[test]

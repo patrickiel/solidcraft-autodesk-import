@@ -735,7 +735,9 @@ component stays its solids):
 - Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
   a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
-  `no-features`, `feature-list`).
+  `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
+  features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
+  reference nor a null, is not read (`feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
   `sketch-curve` with what stops it: `line` for a line of a subclass not read (`16DEFC4D`,
