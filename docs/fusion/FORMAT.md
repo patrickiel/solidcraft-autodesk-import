@@ -2180,6 +2180,35 @@ normal or its opposite; its start is the profile's plane.
   7.5) mm (the two circles one extrude made). Which selection is which is not told by
   the first entry; the entries after it and the topology numbers were not compared.
 
+**Several faces.** Each selection has a recipe of its own; selections of one extrude may
+have the same first entry (two faces one feature made) or different ones. Proved on the
+samples below: the `.smb` keeps a body of one face for each selection, so n selections
+with one first entry find n such bodies under it, and which selection is which of them
+need not be known, since the profile is all of them. In every extrude of the corpus
+whose faces were all found this way the faces lie in one plane and face one way
+(inferred to hold always: a profile of faces in several planes was not seen).
+
+- `SINGLE Encoder.f3d` and `DUAL Encoder.f3d`, component `Key Spacer`, Extrude9: a cut
+  of two faces at z = 7 mm. Built by hand in SolidCraft with the two faces found at a
+  point inside each copy, the body has 7252.054141 mm³, the stored one 7252.054216.
+- `Iteration 1.f3z`, component `1st stage planet carrier`: built so, the component
+  equals its stored solids.
+- **A face kept twice.** `Final gear box for robotic arm base.f3z`, component `Planet
+  Carrier`, Extrude4: two selections with the first entry (`2`, 464), four bodies of one
+  face under it, two and two the same face (the same plane, every edge the same within
+  1e-5 mm). Extrude5 there has three selections, faces at z = 21 mm. So the count that
+  must fit is that of different faces, not of bodies. Why a face is kept twice is not
+  known.
+- More one-face bodies under the tags than selections, different faces: the picked ones
+  are not told apart (22 components of 16 files; `Iteration 1.f3z` component `shoulder`).
+  The lead not followed: the recipe's entries after the first and its topology numbers.
+- A ring sector (two concentric arcs and two lines) is a common outline of such faces:
+  `robotic arm shoulder_BASE.f3d`. Since an edge's sense is not given out, which of the
+  two arcs between its ends an edge is, is not known there.
+
+Counted over the whole corpus (693 files read), an extrude with several face selections
+holds back a component in 52 files, and alone in 9 components of 7 files.
+
 **Counts**: the 524 extrudes with such a holder in the 557 `.f3d` files of the corpus up
 to 20 MB (92 files have one). By the Python study reader, whose surface and loop reading
 fails on some blobs ("not read" below):
