@@ -754,8 +754,12 @@ component stays its solids):
   names are not the ones its start and extent ask for; `no length` also for two sides that
   end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
   end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
-  direction along the sketch's normal (`extrude-direction`). These are asked in this
-  order, before the profile.
+  direction along the sketch's normal (`extrude-direction`). A direction that is not along
+  it is taken back through the matrix its sketch holds (FORMAT.md "The matrix a sketch
+  holds": the direction is in the design's coordinates there) and counts with the sense it
+  then has when it is along the normal; one along the normal as it stands is never turned
+  so. A direction along neither stays refused: SolidCraft's extrude runs along its
+  sketch's normal only. These are asked in this order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
   its class version), the operation new body, join or cut (`revolve-operation`), one
   angle (`revolve-extent` with `two angles` when the second side's angle is set, `to an

@@ -1410,6 +1410,31 @@ fn matrix(design: &Design, id: u64) -> Option<[f64; 16]> {
     })
 }
 
+/// The matrix the sketch `sketch` holds in front of the reference to its sketch feature:
+/// where its component stood in the design (docs/fusion/FORMAT.md "The matrix a sketch
+/// holds"). None: it holds none (the identity), or it is not read.
+fn stood(design: &Design, sketch: u64) -> Option<[f64; 16]> {
+    let d = design.bytes(sketch);
+    let end = design
+        .refs_of(sketch, SKETCH_FEATURE)
+        .into_iter()
+        .filter_map(|f| {
+            let mut named = vec![1u8];
+            named.extend(f.to_le_bytes());
+            (19..d.len().saturating_sub(8)).find(|p| d[*p..].starts_with(&named))
+        })
+        .min()?;
+    (20..end.saturating_sub(132)).find_map(|p| {
+        if d[p - 1] != 0 || d[p + 120..p + 128] != 1f64.to_le_bytes() {
+            return None;
+        }
+        let m = f64s::<16>(&mut Cursor { d, p })?;
+        let column = |a: usize, b: usize| (0..3).map(|k| m[4 * k + a] * m[4 * k + b]).sum::<f64>();
+        let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-9));
+        (m[12..] == [0.0, 0.0, 0.0, 1.0] && orthonormal).then_some(m)
+    })
+}
+
 /// The 16 numbers of a sketch feature's placement, by rows; none stored: the identity.
 fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
     design.refs_of(feature, PLACEMENT).into_iter().find_map(|id| matrix(design, id))
@@ -6088,7 +6113,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
         }
         if (along.abs() - 1.0).abs() > 1e-9 {
-            return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal")));
+            // in the design's coordinates, where the sketch holds its component's place
+            // there: back through that (docs/fusion/FORMAT.md "The matrix a sketch holds")
+            let back = stood(design, object).map(|m| dot([0, 1, 2].map(|i| dot([m[i], m[4 + i], m[8 + i]], direction)), sketch.normal));
+            match back {
+                Some(theirs) if (theirs.abs() - 1.0).abs() <= 1e-9 => along = theirs,
+                _ => return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal"))),
+            }
         }
         let mut points: Vec<V2> = Vec::new();
         for (_, q) in &found {
@@ -8864,6 +8895,39 @@ mod tests {
         let frame = [1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0];
         assert_eq!(product(&t, &frame), [1.0, 0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 5.0, 0.0, -1.0, 0.0, -2.0, 0.0, 0.0, 0.0, 1.0]);
         assert_eq!((carried(&t, [3.0, 4.0, 5.0]), turned(&t, [0.0, 0.0, 1.0])), ([3.0, 5.0, -2.0], [0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn a_sketch_gives_the_matrix_it_holds_in_front_of_its_feature() {
+        use crate::structure::tests::{plain, streams};
+        let version = 8;
+        // the component stood turned: its z is the design's -y
+        let place = [0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 9.2, 0.0, 0.0, 0.0, 1.0];
+        let sketch = |flag: &[u8], front: Option<[f64; 16]>, behind: Option<[f64; 16]>| {
+            let mut d = vec![0; 19];
+            d.extend([7, 0, 0, 0, 0]);
+            d.extend(flag);
+            front.iter().flatten().for_each(|v| d.extend(v.to_le_bytes()));
+            d.extend([0, 0, 0, 0, 0, 1]);
+            d.extend(plain(10, version));
+            behind.iter().flatten().for_each(|v| d.extend(v.to_le_bytes()));
+            let objects = [("8DA771B7-0000-0000-0000-000000000000", 10, "", plain(20, version)), ("44A64366-0000-0000-0000-000000000000", 20, "", d)];
+            let (meta, bulk) = streams(version, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            stood(&Design::new(&meta, &bulk).unwrap(), 20)
+        };
+        assert_eq!(sketch(&[0], Some(place), None), Some(place));
+        // none held (the identity); one behind the reference, or not after a zero, is another thing
+        assert_eq!(sketch(&[1], None, None), None);
+        assert_eq!(sketch(&[1], None, Some(place)), None);
+        assert_eq!(sketch(&[1], Some(place), None), None);
+        // no frame
+        let mut bent = place;
+        bent[1] = -2.0;
+        assert_eq!(sketch(&[0], Some(bent), None), None);
+        // the design's -y is the component's z again
+        let back = [0, 1, 2].map(|i| dot([place[i], place[4 + i], place[8 + i]], [0.0, -1.0, 0.0]));
+        assert_eq!(back, [0.0, 0.0, 1.0]);
     }
 
     #[test]
