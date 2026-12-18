@@ -312,11 +312,11 @@
         },
         {
           "text": "Count by whole files: what keeps each file from its full history after the listed steps, ranked",
-          "state": "not started"
+          "state": "in progress"
         },
         {
           "text": "Histories that are read but SolidCraft does not build: each refusal with its smallest file, ready to report",
-          "state": "not started"
+          "state": "in progress"
         }
       ]
     },
