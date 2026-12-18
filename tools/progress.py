@@ -1096,7 +1096,7 @@ def jobs_card(out):
                  f'aria-describedby="{key}-text" autocomplete="off" disabled><output for="{key}">{v.get("effective", "")}</output></span>'
                  f'<p><span class="jobs-text" id="{key}-text">{e(v["text"])}</span> <span class="jobs-told" role="status">{"picked up by the run at " + e(v["picked"]) if v.get("picked") else ""}</span></p></div>')
     return (f'<section class="jobs"><header><h2>Files checked at once</h2><span class="dim">0 is a pause</span></header>{rows}'
-            '<p class="dim jobs-off">To change it, start <code>python3 tools/progress.py --serve</code> and open the address it prints.</p></section>')
+            f'<p class="dim jobs-off">To change it, open the page that <code>python3 tools/progress.py --serve</code> serves (port {PORT}) instead of this file; the command prints its address, also when a server runs already.</p></section>')
 
 
 def last_commits():
@@ -1554,6 +1554,14 @@ PORT = 8765
 BODY = 256                                  # bytes of a request's body at most
 
 
+def serving(address):
+    """Whether a server of --serve answers at ADDRESS (its /state names the server)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(address + 'state', timeout=2) as r: return 'server' in json.load(r)
+    except (OSError, ValueError): return False
+
+
 def server(out=OUT, port=PORT, data=DATA, roadmap=ROADMAP, git=True):
     """The server of --serve, on this machine's own address only: GET / (the page), GET /state (what
     the runs report) and POST /jobs {"run": ID, "jobs": N}, the one thing it writes. Other
@@ -1658,7 +1666,12 @@ def main(argv=None):
     print(os.path.join(out, 'progress.html'))
     if a.serve:
         try: s = server(out, a.port, a.data, a.roadmap)
-        except (OSError, OverflowError) as x: sys.exit('port %d cannot be used (%s): is the server running already? --port N takes another' % (a.port, getattr(x, 'strerror', x)))
+        except (OSError, OverflowError) as x:
+            address = 'http://127.0.0.1:%d/' % a.port
+            if not serving(address): sys.exit('port %d cannot be used (%s): --port N takes another' % (a.port, getattr(x, 'strerror', x)))
+            print('the page with its slider on is served already: %s' % address, flush=True)
+            if a.open: webbrowser.open(address)
+            return
         address = 'http://127.0.0.1:%d/' % s.server_address[1]
         print('the page with its slider on: %s (Ctrl+C ends it; a run goes on as it is)' % address, flush=True)
         if a.open: webbrowser.open(address)

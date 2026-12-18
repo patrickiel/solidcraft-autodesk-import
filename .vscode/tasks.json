@@ -34,7 +34,9 @@
     {
       "label": "$(graph) Progress",
       "type": "shell",
-      "command": "xdg-open '${workspaceFolder}/out/progress.html'",
+      "command": "python3 tools/progress.py --serve --open",
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "silent", "panel": "dedicated" },
       "problemMatcher": [],
       "icon": {
         "id": "graph",
