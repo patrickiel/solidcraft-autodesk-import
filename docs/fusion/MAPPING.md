@@ -224,8 +224,9 @@ importer, and other values add an approval step or fail `plugin check`.
 5. **The history** ("History"): each component whose history was read is staged alone,
    its features in place of the import features, and compared with its bodies of step 3;
    then the design as it is handed over, the histories that passed with the solids of the
-   other components, is staged once (without those solids where they are many and cannot
-   tell anything: "When the history is the component").
+   other components, is staged once (where those solids are many, the histories without
+   them first, and only so when the solids cannot tell anything: "When the history is the
+   component").
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -1154,7 +1155,8 @@ component stays its solids):
     30mm wide` of `bike mount v4.f3d`, whose body other components' features made).
   - A face is named by a point, which SolidCraft finds among the bodies of every component:
     the solids of the other components are opened with such a history
-    (`selfcheck::alone_in_place` is false), and when the placed bodies differ the
+    (when they are many, after the histories stood without them), and when the placed
+    bodies differ the
     component gives up its history as "When the history is the component" says.
   - Measured (whole corpus, reading only): OffsetFaces was the only reason of 39 components
     in 28 files and one of several in 247. Of the 97 files with one, the rule reads 14
@@ -1255,13 +1257,24 @@ every component: a body more than the histories give, a solid of another compone
 not as measured alone. Without an answer `history-not-checked`.
 
 When the solids of the other components are more than one design of the check holds
-(`Batch::DESIGN`) and the histories are only sketches, revolves, bodies of base features and
-extrudes that start in no face and have no face as profile, that opening leaves those solids
-out (`selfcheck::alone_in_place`); components and occurrences are all there, and the
-built bodies must be there and no other. Nothing is lost by it: the solids come behind the
-histories in the timeline, no such feature names a face, an edge or a body, and each solid
-was measured in step 3 of the loop. SolidCraft's memory is why (`docs/WORKING-NOTES.md`
-"Limits and `evaluate`"). With any other feature the design is opened whole.
+(`Batch::DESIGN`), the histories are opened without them first: components and occurrences
+are all there, and the built bodies must be there and no other. What that opening finds
+costs a history as above, and it is repeated, still without those solids, until the
+histories stand among themselves: the solids come behind the histories in the timeline and
+take no pick, so which history gives way is decided among the histories.
+
+- Histories of only sketches, revolves, bodies of base features and extrudes that start in
+  no face and have no face as profile: that opening is the last
+  (`selfcheck::alone_in_place`). Nothing is lost by it: no such feature names a face, an
+  edge or a body, and each solid was measured in step 3 of the loop.
+- With any other feature the design is then opened whole, as it is handed over, and judged
+  as above; what it still finds is settled by whole openings. Nothing is handed over on
+  the word of an opening without the solids.
+
+SolidCraft's memory and time are why (`docs/WORKING-NOTES.md` "Limits and `evaluate`"): an
+opening of `EnderWire-Open-Initial.f3z` whole (745 solids, 113 MB) takes 32 to 79 s on
+eight cores and 4.6 to 5.7 GB, and eight histories give way there one after the other. A
+design with fewer solids of other components is opened whole each time.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
