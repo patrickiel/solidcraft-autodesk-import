@@ -83,16 +83,94 @@ A `.f3d` is a ZIP archive. Its members are stored, deflated (method 8, `Lego.f3d
 
 | Member | Holds |
 |---|---|
-| `Manifest.dat` | texts with a u32 count (`FusionDocType`, `.f3d`, GUIDs, the asset folders); not decoded further |
+| `Manifest.dat` | texts with a u32 count (`FusionDocType`, `.f3d`, GUIDs, the asset folders: "The asset folders") |
 | `Properties.dat` | a u32 byte count and JSON: `{}`, or `{"OldVersionUris":["urn:adsk.wipprod:fs.file:vf.<id>?version=N", ...]}` in a design of a `.f3z` |
 | `ComponentReferenceData.json` | `{}` in every file looked at; absent in `Lego.f3d` |
 | `RedirectionsStream.dat` | in a design of a `.f3z`: JSON, `designs` with `targetFileName` (the member), `displayName`, `lineageUrn`, `versionUrn`, `file-version` for the designs of the archive (section 3, "Other designs") |
-| `FusionAssetName[Active]/Manifest.dat` | not studied |
+| `FusionAssetName[Active]/Manifest.dat` | the asset's name, GUIDs and type ("The asset folders") |
 | `FusionAssetName[Active]/Breps.BlobParts/BREP.<guid>.smb`, `.smbh` | the solids (section 2) |
 | `FusionAssetName[Active]/Design1/MetaStream.dat`, `BulkStream.dat` | the design (section 3); the folder is `FusionDesignSegmentType1` in the 2026 file, which also has `FusionBrowserSegmentType1` and `FusionACTSegmentType1` with the same two streams |
 | `FusionAssetName[Active]/ProteinAssets.BlobParts/ProteinAsset.<guid>.protein` | not studied (the bulk stream names it beside a material name) |
 | `FusionAssetName[Active]/DesignConfigurationTable.BlobParts/*.dsgcfg`, `*.dsgcfgrule` | 2 bytes each |
 | `FusionAssetName[Active]/Previews/small.png` | a preview picture |
+
+### The asset folders
+
+A design's archive holds one folder for each asset of the document: the design itself and
+what the other workspaces made of it (toolpaths, animations, simulation models and studies,
+flat patterns). Counted on 2026-12-18 over the 1617 designs of the files up to 100 MB (the
+`.f3d` files and the designs unpacked from every `.f3z`).
+
+**Proved.**
+
+- **The design's folder is the one named `FusionAssetName`** (`FusionAssetName_2` in a
+  few). Every design has exactly one (1613 of 1613 looked at); it holds the design segment (`Design1` or
+  `FusionDesignSegmentType1`, section 3) and the blobs of the design's bodies.
+- **`[Active]` marks the asset that was open when the design was saved**, not the design:
+  exactly one folder of a design has it (1613 of 1613 looked at). It is the design's folder
+  in 1577 designs, and in 36 another asset's, the design's folder then being plain
+  `FusionAssetName`: `Toolpath[Active]` (30: saved in the Manufacture workspace),
+  `Animation[Active]` (4), `Simulation Case[Active]`, `Simulation Case_2_2[Active]` (1 each).
+- **In those 36 the design is in `FusionAssetName/Design1` as in any other design**: the
+  same classes, the same layouts, stream versions 4 and 5. The reader of the structure and
+  of the history reads it with no change but the folder: the three smallest
+  (`Caliper Bracket - CAM Setup.f3d`, `Part Off with Fillet.f3d`, `Toolpath Selection.f3d`:
+  one component each, a `.smbh` with one body) give a history with no refusal that
+  SolidCraft builds to exactly the stored solid. Of the 35 files of the corpus that hold
+  such a design 23 hold a history: 13 of their 84 components come in with it, checked, 7
+  files whole; the others are refused for the reasons any design is (`DeleteFace`,
+  `PasteBodies`, a revolve about a face's axis, bodies of a `ComponentFromBodies`, a
+  history that builds other solids). All 319 blobs of the 35 lie in
+  `FusionAssetName/Breps.BlobParts`, and with the structure read only the bodies the
+  components list are the design's (576 placed bodies where every body of every blob
+  with a history gave 215: `Caliper - Back - Setup.f3d` 84 before, 40 listed).
+- **The other assets' folders hold a `Design1` of their own that is not the design.** In
+  35 of the 36: `Toolpath` (31 segments), `Simulation Model` (31), `Animation` (9),
+  `Simulation Case` and `Simulation Studies` (1 each) have no component object
+  (`E03784ED`), no timeline (`B65B5682`), no feature list (`2F4C1849`) and no blob in their
+  folder; their class tables name the modules `CAM`, `SimIdealizations` and the like
+  beside `Body`, `Component`, `Geometry`. So a segment is the design's by its asset
+  folder's name, never by the mark and never by being a `Design1`.
+- **Each asset folder has a `Manifest.dat`**: s16 the folder's name without the mark
+  (1949 of 1949 folders), s16 a GUID (the asset's), s16 a GUID, s8 the asset's type, then
+  module names with versions (`Application`, `ParaMesh`, `Server`, `MSFWorkingModel`), s8
+  `Neutron3DAssetType`, the GUID pairs of the assets it is made from (the simulation
+  model's names the toolpath's and the design's) and s8 `Design` twice. Types seen:
+  `FusionAssetType` (1681 folders), `CAMAssetType` (83, all `Toolpath`),
+  `SimModelAssetType` (83, all `Simulation Model`), `AnimationAssetType` (67),
+  `SimCaseAssetType` (18), `SimStudiesAssetType` (17).
+- **The type does not single out the design**: `FusionAssetType` is also that of 68
+  folders derived from the design, each with a design segment of its own
+  (`FlatPatternAssetSubType...` 36, `SimulationModelAssetSubtype` 15, `AggregationAsset`
+  5, `MfgWorkingModel` 5, `SimGenerativeModelSubtype` 5, `MachineAsset` 2); 38 designs
+  have two to nine folders of that type. One `SimulationModelAssetSubtype` segment of the
+  35 holds a timeline and a feature list: a copy of the design for the simulation.
+- **The archive's own `Manifest.dat`** ends with: `00`, s16 the GUID of the marked asset
+  (the first GUID of that folder's manifest, 1613 of 1613), u32 count and s16 names, u32
+  count and s16 names, then `01`, or `00` or `01` and one or two s16 texts (a name, a
+  lineage URN). The two lists together are the archive's asset folders (1613 of 1613). The
+  first name of the first list is the design's folder (1613 of 1613); the second list
+  holds `Simulation Model` and nothing else (83 designs). Before them: s8 `3-2-0-0`, s8
+  `FusionDocType`, s16 `.f3d`, `Fusion Document`, `A Fusion Document`, two GUIDs, 4 bytes
+  that end `00 08`, u32, u32 count and (s8 module, u32 version) pairs (`Application`,
+  `CAM`, `ParaMesh`, `SimCommon`, ...).
+
+**Inferred.** The marked asset is the workspace that was in front at the save: the names
+say so (`Toolpath` is the Manufacture workspace's asset and those files are the course
+files of CAM lessons); no file saved on purpose in two workspaces was at hand.
+
+**Ruled out.** The design's timeline in another folder, under another stream name, in a
+nested archive or in a layout of another release: it is where it always is. The mark as
+the sign of the design's folder (the rule until 2026-12-18, which left these 36 designs
+without structure and history; their bodies came in all the same because the blobs were
+then taken from every folder, `bodies-not-chosen`). The asset type as that sign.
+
+**Open.** The four designs whose archive manifest the count's search from its end did
+not find (`Black Tote.f3z`, `Wheel truing stand (copy).f3z`,
+`wheel_aligment_arm_right_20mm_offset.f3d`, `uniDelta.f3z`: their folders are as above);
+what tells the two lists of the archive's manifest apart; the second GUID of an asset;
+the files above 100 MB (11, not looked at); the segments of the derived assets, whose
+blobs `design_blobs` leaves out as not the design's folder's.
 
 ## 2. The solids
 
@@ -218,8 +296,8 @@ ends with a reference that names its class).
 Counted on 2026-12-02 over the 2382 designs of the corpus (the `.f3d` files and the designs
 unpacked from every `.f3z`). 2346 have a design segment in a folder `FusionAssetName...[Active]`
 and are the base of the counts below; the other 36 have theirs in `FusionAssetName` without
-`[Active]` (another workspace's folder is the active one: `Toolpath[Active]`,
-`Animation[Active]`) and were not read. Counts "of 2336" leave out ten designs whose folder
+`[Active]` (another workspace's folder has the mark: section 1, "The asset folders") and
+are read the same way since 2026-12-18, without being in these counts. Counts "of 2336" leave out ten designs whose folder
 is `FusionAssetName_2[Active]`.
 
 ### MetaStream.dat
@@ -3924,8 +4002,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    "The timeline"; the 97 unread occurrences no list names); the fields of a component's
    list of occurrences; a `.smb` with several bodies beyond its keys; a reader for a body's
    name and for a component's name where the backward search fails (447); the occurrences
-   of another design in stream versions 2 to 4 (797 occurrences not read); the 36 designs
-   whose design folder is not the active one; a `BulkStream.dat` above 512 MiB (one design:
+   of another design in stream versions 2 to 4 (797 occurrences not read); a `BulkStream.dat` above 512 MiB (one design:
    the archive reader's limit). What a joint holds (its kind, limits, offsets) is not decoded ("Entries that make no geometry"),
    nor what Arrange `8ADB24F3` moves and what the PCB feature `B0EEF272` does in its component.
 4. The history ("The history": the feature list, the parameters, a sketch's placement,

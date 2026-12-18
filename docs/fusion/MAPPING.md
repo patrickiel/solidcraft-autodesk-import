@@ -23,6 +23,14 @@ not placed by their occurrences.
 ([FORMAT.md](FORMAT.md) "The design streams"); `autodesk2sc FILE --structure [-o DIR]` prints
 it, a line for each component, occurrence, other design and loss (`structure.json` with `-o`).
 
+- **The design's segment** is `Design1` or `FusionDesignSegmentType1` in the asset folder
+  named `FusionAssetName...`, whether or not the folder's name carries `[Active]`: the mark
+  names the asset that was open at the save, which is another one's (`Toolpath[Active]`,
+  `Animation[Active]`, `Simulation Case[Active]`) in a design saved in another workspace
+  ([FORMAT.md](FORMAT.md) "The asset folders"). Of two such folders the marked one is
+  taken (no file has two). The `Design1` of any other asset folder is never read as the
+  design. Structure, bodies and history of such a design follow the same rules as any other.
+
 - **Components**: every component object, with its name. The root component is the one the
   root occurrence places.
 - **Occurrences**: each with what it places (a component of the design, or the root component
@@ -54,7 +62,7 @@ Losses, each with a count (`structure::Loss`); nothing of them is left out in si
 
 | Code | What |
 |---|---|
-| `structure-unread` | no design segment in an active `FusionAssetName` folder, or its streams are not read: no structure |
+| `structure-unread` | no design segment in a `FusionAssetName` folder, or its streams are not read: no structure |
 | `bodies-not-chosen` | the structure, a blob object or a blob's component is not read: the bodies are every body of the blobs with a history when the design has any, else of all its blobs (of every folder) |
 | `blob-object-unread`, `blob-without-component` | why the bodies are not chosen |
 | `blob-missing` | a blob that lists bodies of a component is not in the file (the check: a blob that cannot be read) |
