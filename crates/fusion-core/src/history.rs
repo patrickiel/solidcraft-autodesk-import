@@ -144,6 +144,8 @@ const CHAMFER_SET: &str = "0D383DB2";
 const RECIPE: &str = "7ACC2A03";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
 const CIRCULAR_EDGE: &str = "B0B3FA59";
+const ELLIPSE_EDGE: &str = "98E8921B";
+const SPLINE_EDGE: &str = "2319971D";
 /// Sketch curves that are not read: (class, what it is).
 const CURVES_NOT_READ: [(&str, &str); 6] = [
     ("111A78C2", "curve of class 111A78C2"),
@@ -3900,12 +3902,95 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
             let (sin, cos) = ((v[10] + v[11]) / 2.0).sin_cos();
             Ok(([0, 1, 2].map(|k| (centre[k] + r * (cos * x[k] + sin * y[k])) * MM), [0, 1, 2].map(|k| cos * y[k] - sin * x[k])))
         }
+        ELLIPSE_EDGE if tail(13) => {
+            let v: [f64; 13] = f64s(&mut c).ok_or_else(|| unread("ellipse edge"))?;
+            let (centre, x, y, a, b) = ([v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]], v[9], v[10]);
+            let unit = |a: [f64; 3]| (dot(a, a) - 1.0).abs() < 1e-9;
+            let sweep = v[12] - v[11];
+            if !unit(x) || !unit(y) || dot(x, y).abs() > 1e-9 || a.min(b) * MM < 1e-7 || !(sweep > 0.0 && sweep <= TAU + 1e-9) {
+                return Err(unread("ellipse edge"));
+            }
+            let (sin, cos) = ((v[11] + v[12]) / 2.0).sin_cos();
+            let along = [0, 1, 2].map(|k| b * cos * y[k] - a * sin * x[k]);
+            let long = dot(along, along).sqrt();
+            Ok(([0, 1, 2].map(|k| (centre[k] + a * cos * x[k] + b * sin * y[k]) * MM), along.map(|v| v / long)))
+        }
+        SPLINE_EDGE => spline_edge_middle(&mut c).ok_or_else(|| unread("spline edge")),
         STRAIGHT_EDGE | CIRCULAR_EDGE => Err(unread("edge copy of another length")),
-        "2319971D" => Err(unread("spline edge")),
-        "98E8921B" => Err(unread("ellipse edge")),
+        ELLIPSE_EDGE => Err(unread("ellipse edge")),
         "C46D3EEB" => Err(unread("face")),
         _ => Err(unread("neither a line nor a circle")),
     }
+}
+
+/// The middle of a spline edge whose copy's numbers start at `c` (docs/fusion/FORMAT.md
+/// "Fillet"), mm, and its direction there: the spline at the middle of the edge's start and
+/// end parameter. None when the lists do not fit or the curve stands still there.
+fn spline_edge_middle(c: &mut Cursor) -> Option<([f64; 3], [f64; 3])> {
+    c.p -= 2;
+    if c.take(4)? != [0, 0, 0, 0] {
+        return None;
+    }
+    let degree = c.u32()? as usize;
+    c.f64()?;
+    let list = |c: &mut Cursor, width: usize| -> Option<Vec<f64>> {
+        let (n, room, size) = (c.u32()? as usize, c.u32()? as usize, c.u32()?);
+        if room < n || size != 8 || n.checked_mul(8 * width)? > c.d.len() - c.p {
+            return None;
+        }
+        let list: Vec<f64> = (0..n * width).map(|_| c.f64()).collect::<Option<_>>()?;
+        list.iter().all(|v| v.is_finite()).then_some(list)
+    };
+    let (knots, weights, points) = (list(c, 1)?, list(c, 1)?, list(c, 3)?);
+    c.f64()?;
+    if c.take(2)? != [1, 1] {
+        return None;
+    }
+    let (start, end) = (c.f64()?, c.f64()?);
+    if c.take(5)? != [0, 0, 0, 1, 0] {
+        return None;
+    }
+    let n = points.len() / 3;
+    let fits = (1..=9).contains(&degree)
+        && n > degree
+        && knots.len() == n + degree + 1
+        && knots.windows(2).all(|k| k[0] <= k[1])
+        && (weights.is_empty() || (weights.len() == n && weights.iter().all(|w| *w > 0.0)))
+        && start < end
+        && knots[degree] - 1e-9 <= start
+        && end <= knots[n] + 1e-9;
+    if !fits {
+        return None;
+    }
+    let (low, high) = (start.max(knots[degree]), end.min(knots[n]));
+    let at = |t: f64| spline_point(degree, &knots, &weights, &points, t.clamp(low, high));
+    let (middle, step) = ((low + high) / 2.0, (high - low) * 1e-4);
+    let (here, before, after) = (at(middle), at(middle - step), at(middle + step));
+    let along = [0, 1, 2].map(|k| after[k] - before[k]);
+    let long = dot(along, along).sqrt();
+    (long * MM > 1e-9).then(|| (here.map(|v| v * MM), along.map(|v| v / long)))
+}
+
+/// The point at `t` of the spline of `degree` with `knots`, `weights` (none: not rational)
+/// and control `points` (three numbers each), by de Boor's steps; `t` within the knots.
+fn spline_point(degree: usize, knots: &[f64], weights: &[f64], points: &[f64], t: f64) -> [f64; 3] {
+    let n = points.len() / 3;
+    // the span that holds t: the last one that starts at or before it
+    let span = (degree..n).rev().find(|k| knots[*k] <= t).unwrap_or(degree);
+    let mut d: Vec<[f64; 4]> = (span - degree..=span)
+        .map(|j| {
+            let w = weights.get(j).copied().unwrap_or(1.0);
+            [points[3 * j] * w, points[3 * j + 1] * w, points[3 * j + 2] * w, w]
+        })
+        .collect();
+    for r in 1..=degree {
+        for j in (r..=degree).rev() {
+            let (a, b) = (knots[j + span - degree], knots[j + 1 + span - r]);
+            let s = if b > a { (t - a) / (b - a) } else { 0.0 };
+            d[j] = [0, 1, 2, 3].map(|k| (1.0 - s) * d[j - 1][k] + s * d[j][k]);
+        }
+    }
+    [0, 1, 2].map(|k| d[degree][k] / d[degree][3])
 }
 
 /// The selections the object `holder` lists.
@@ -7583,6 +7668,91 @@ mod tests {
         assert_eq!(read(&[(STRAIGHT_EDGE, &line[..5], 0)]), Err("edge copy of another length"));
         // a pick that is stored nowhere
         assert_eq!(read(&[]), Err("edge not stored"));
+    }
+
+    /// A spline edge's copy behind its head: of
+    /// `degree`, with `knots`, `weights` and control `points`, from `start` to `end`.
+    fn spline_copy(degree: u32, knots: &[f64], weights: &[f64], points: &[[f64; 3]], start: f64, end: f64) -> Vec<u8> {
+        let mut d = vec![0, 0, 0, 0];
+        d.extend(degree.to_le_bytes());
+        d.extend(1e-9f64.to_le_bytes());
+        let flat: Vec<f64> = points.iter().flatten().copied().collect();
+        for (count, list) in [(knots.len(), knots), (weights.len(), weights), (points.len(), &flat[..])] {
+            [count as u32, count as u32, 8].iter().for_each(|n| d.extend(n.to_le_bytes()));
+            list.iter().for_each(|v| d.extend(v.to_le_bytes()));
+        }
+        d.extend(1e-12f64.to_le_bytes());
+        d.extend([1, 1]);
+        d.extend(start.to_le_bytes());
+        d.extend(end.to_le_bytes());
+        d.extend([0, 0, 0, 1, 0]);
+        d
+    }
+
+    #[test]
+    fn an_ellipse_edge_gives_the_point_at_its_middle_angle() {
+        let read = |numbers: &[f64]| {
+            let (meta, bulk) = edge_streams(&[(ELLIPSE_EDGE, numbers, 0)]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            edge_middle(&design, 11, 20).map_err(|e| e.0)
+        };
+        // centre, the two axes (the second is no normal), the two radii, from 0 to a quarter turn
+        let quarter = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 1.0, 0.0, PI / 2.0];
+        let (at, along) = read(&quarter).unwrap();
+        let h = 0.5f64.sqrt();
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9);
+        assert!(near(at, [10.0, 20.0 * h, 10.0 * h]), "{at:?}");
+        let long = (4.0 * h * h + h * h).sqrt();
+        assert!(near(along, [0.0, -2.0 * h / long, h / long]), "{along:?}");
+        // a whole ellipse: the point opposite its start, on no other edge
+        let whole = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 1.0, 0.0, TAU];
+        assert!(near(read(&whole).unwrap().0, [-20.0, 0.0, 0.0]));
+        // axes that are not at right angles, a radius of 0, no sweep
+        let mut skew = quarter;
+        skew[6..9].copy_from_slice(&[0.0, 1.0, 0.0]);
+        assert_eq!(read(&skew).map(|_| ()), Err("ellipse edge"));
+        let mut thin = quarter;
+        thin[10] = 0.0;
+        assert_eq!(read(&thin).map(|_| ()), Err("ellipse edge"));
+        let mut none = quarter;
+        none[12] = 0.0;
+        assert_eq!(read(&none).map(|_| ()), Err("ellipse edge"));
+        assert_eq!(read(&quarter[..12]).map(|_| ()), Err("ellipse edge"));
+    }
+
+    #[test]
+    fn a_spline_edge_gives_the_point_at_its_middle_parameter() {
+        let middle = |d: &[u8]| spline_edge_middle(&mut Cursor { d, p: 2 });
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+        // a parabola by three points: at 1/2 it is a quarter of the ends and half the middle
+        let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let points = [[0.0, 0.0, 1.0], [1.0, 2.0, 1.0], [2.0, 0.0, 1.0]];
+        let (at, along) = middle(&spline_copy(2, &knots, &[], &points, 0.0, 1.0)).unwrap();
+        assert!(near(at, [10.0, 10.0, 10.0]), "{at:?}");
+        assert!(near(along, [1.0, 0.0, 0.0]), "{along:?}");
+        // the edge is the part between its parameters: its middle is at 1/4
+        let (at, _) = middle(&spline_copy(2, &knots, &[], &points, 0.0, 0.5)).unwrap();
+        assert!(near(at, [5.0, 7.5, 10.0]), "{at:?}");
+        // rational: a quarter circle of radius 1 about the origin
+        let h = 0.5f64.sqrt();
+        let arc = [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        let (at, along) = middle(&spline_copy(2, &knots, &[1.0, h, 1.0], &arc, 0.0, 1.0)).unwrap();
+        assert!(near(at, [10.0 * h, 10.0 * h, 0.0]), "{at:?}");
+        assert!(near(along, [-h, h, 0.0]), "{along:?}");
+        // several spans with inner knots: a straight spline keeps its points on the line
+        let knots = [0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 2.0, 2.0];
+        let line: Vec<[f64; 3]> = [0.0, 1.0, 3.0, 5.0, 6.0].iter().map(|x| [*x / 3.0, 0.0, 0.0]).collect();
+        let (at, _) = middle(&spline_copy(3, &knots, &[], &line, 0.0, 2.0)).unwrap();
+        assert!(near(at, [10.0, 0.0, 0.0]), "{at:?}");
+        let (at, _) = middle(&spline_copy(3, &knots, &[], &line, 1.0, 2.0)).unwrap();
+        assert!(near(at, [15.0, 0.0, 0.0]), "{at:?}");
+        // lists that do not fit: knots, weights, a range outside the knots, a still curve
+        assert!(middle(&spline_copy(3, &knots[1..], &[], &line, 0.0, 2.0)).is_none());
+        assert!(middle(&spline_copy(3, &knots, &[1.0], &line, 0.0, 2.0)).is_none());
+        assert!(middle(&spline_copy(3, &knots, &[], &line, 0.0, 2.5)).is_none());
+        assert!(middle(&spline_copy(3, &knots, &[], &line, 1.0, 1.0)).is_none());
+        assert!(middle(&spline_copy(3, &knots, &[], &[[1.0; 3]; 5], 0.0, 2.0)).is_none());
     }
 
     #[test]

@@ -811,8 +811,9 @@ component stays its solids):
   radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
   layout that is read (`fillet-set`) (F is 0 or 1, else the layout is not read), with edges, picked faces or both where the layout has them
   (`fillet-selection` with `no edges` or `another object`), each edge a selection with a copy
-  (`fillet-selection` with `edge not stored`) whose copies are straight or circular edges
-  (`fillet-edge` with what it is instead: `spline edge`, `ellipse edge`, `face`, ...), and the
+  (`fillet-selection` with `edge not stored`) whose copies are straight or circular edges or
+  edges on an ellipse or a spline whose numbers fit (`fillet-edge` with what it is instead or
+  what does not fit: `face`, `ellipse edge`, `spline edge`, ...), and the
   copies of the picked faces told ("**Fillet**" below; `fillet-selection` with `face not read`,
   `face not stored`, `no copy of the face alone`, `several copies of the face`, `fewer copies
   than picks`, `face with an edge not read`, `face without edges`).
@@ -967,7 +968,16 @@ component stays its solids):
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
-  the vector; a circular edge: the point at the middle angle; cm × 10; a selection with
+  the vector; a circular edge: the point at the middle angle; an edge on an ellipse: the
+  point at the middle angle, its two directions being its axes; an edge on a spline: the
+  spline's value at the middle of its start and end parameter, rational with its weights;
+  the middle lies on no neighbour, also of a closed edge, whose ends are one point (no
+  history with such an edge is confirmed by its stored solids yet: of 24 components where
+  it was all that was not read one has no reference and SolidCraft refuses a fillet or
+  chamfer in 23, not always the one with such an edge: larger than the faces beside its
+  edges 15, a corner its blends do not build 3, a blend that fails 2, edges that are no
+  longer there 2, an edge whose faces meet smoothly 1);
+  cm × 10; a selection with
   several copies: each of them; a copy longer than its layout: its first bytes), `radius` as the
   parameter's name (a length in mm when the parameter is not written). The tangent chain
   is SolidCraft's default, on, also where F (a chamfer's B or L) is 0: what 0 means is not
@@ -1396,15 +1406,6 @@ The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamf
 for a feature, so each set stays one feature, in the sets' order (with the two sets of
 `[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
 decides every one of these, as ever.
-
-- **Ellipse and spline edges**: the point at the middle of the start and end parameter, by
-  the copy's own formula (an ellipse's two directions are its axes, no normal) or the
-  spline's value there (rational with weights). Refused: `spline edge` or `ellipse edge`
-  when the lists do not fit (knots = points + degree + 1, start and end within the knots).
-  At most 20 components (16 distinct parts, 16 files, 6 of them wholly freed) have nothing else
-  in the way; of those tried by hand none is exact: in each SolidCraft refuses a fillet or
-  chamfer, not always the one with such an edge. It is `edge_point`, and `edge_copies` of
-  `tools/fusion_history.py`.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
 without `Radius` (`no radius`), a feature without sets.

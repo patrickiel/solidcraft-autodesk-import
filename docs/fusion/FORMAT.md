@@ -506,7 +506,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
 | a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
 | a selection's copy of a straight edge, of a circular edge | `50AEE8B4`, `B0B3FA59` | |
-| other copies a selection holds | `2319971D`, `98E8921B`, `C46D3EEB`, `CD57BC48`, `E03784ED` (not read) | |
+| a selection's copy of an edge on an ellipse, on a spline | `98E8921B`, `2319971D` | |
+| other copies a selection holds | `C46D3EEB` (a face), `CD57BC48`, `E03784ED` (not read) | |
 | timeline group | `A917FE80` | `CB844AB6` |
 | base feature | `D7015B81` | `2FCB0587` |
 
@@ -2203,7 +2204,13 @@ then `00 00 00 01 00`:
   when not rational), the control points (3 f64 each); f64 ~1e-12; `01 01`; f64 start and
   f64 end parameter; `00 00 00 01 00`. All 2292 have this form with knots = points +
   degree + 1 (degree 3 in 2107, 2 in 124 of which 28 rational, 5 in 61); e.g. 2114 of
-  `handle_a_x2.f3d`.
+  `handle_a_x2.f3d`. The count of the third list is that of the points, not of its numbers
+  (6 points, 18 f64s, beside 10 knots of degree 3 in 2114). The edge is the spline from the
+  start to the end parameter, proved by the ends in Fillet2 of `handle_a_x2.f3d`: the
+  spline's value at the start parameter of 2114 is an end of the ellipse edge 2116 (2e-16
+  cm apart), its value at the end parameter the start of the spline edge 2115 (0 apart). The
+  two parameters are the first and the last knot in all 87 spline copies of 13 files looked
+  at; a range inside the knots is inferred to be read the same way.
 - **A copy longer than its layout** has the numbers of its class in their place, then bytes
   that belong to nothing (leftovers up to the next object): the line of 94 bytes; line 378766
   of `Teaching+Wall+IND (1).f3z` (4963 bytes), circles 29724 of `z_belt_cover_a_x2.f3d` (2581)
