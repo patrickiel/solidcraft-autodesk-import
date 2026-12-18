@@ -2023,8 +2023,8 @@ sets.
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
-  (edges), the second 20 bytes behind the lead's start when the first is null, 17 zeros
-  behind the first when it is not (faces); 3 zeros, then the item `Radius`. A set has one
+  (edges), the second behind the first, null or not, and 17 zeros (19 in class version 10)
+  (faces); 3 zeros, then the item `Radius`. A set has one
   of them or both. The selections of the second have a copy of class `C46D3EEB` ("A face
   picked for a fillet or a chamfer"). Design 41 of `b5492214701c95e8efee`, Fillet2 (set
   417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
@@ -2324,6 +2324,11 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   of `Main.f3z` of `Glike__hackxpansion`, 9606 of `z_mount_rear.f3d`, 11078 and 14177 of
   `Rover_Full.f3d`). X is the lead for the flip (98719 of design 17 of
   `EnderWire-Open-Initial.f3z`): not proved.
+- **An edge's recipe** does not always begin with the edge's two faces: an entry `-1` stands in
+  front of them in Chamfer1 of `Bearing Pin` (design 59 of `EnderWire-Open-Initial.f3z`),
+  and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
+  `Prusawire.2026.R1_Modele`). A copy of a face kept alone can have the opposite sense of the
+  same face of a larger body (the holes, tag `4` 795, of `[a]_heat_set_practice` there).
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.

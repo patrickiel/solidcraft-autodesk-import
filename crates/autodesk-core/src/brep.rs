@@ -4991,6 +4991,101 @@ impl Reader<'_> {
     }
 }
 
+/// What an edge is to the one face it bounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Border {
+    /// No border: the face meets it on both sides (a seam), or it is a point without a curve
+    /// (the tip of a cone).
+    Inner,
+    /// A border, with the point in the middle of its range, mm.
+    At(V3),
+}
+
+/// The edges `edges` (keys of [`Named::edges`]) of faces that stand alone, by the same keys;
+/// one that does not read is left out.
+pub fn borders(
+    parsed: &Parsed,
+    node: &[u8],
+    edges: impl IntoIterator<Item = usize>,
+) -> HashMap<usize, Border> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    edges
+        .into_iter()
+        .filter_map(|e| Some((e, reader.border(e)?)))
+        .collect()
+}
+
+impl Reader<'_> {
+    fn border(&mut self, number: usize) -> Option<Border> {
+        let (start, from, end, to, coedge, curve, reversed) = self
+            .decode_either(number, "edge", "tedge-edge", |f, _| {
+                let start = f.reference()?.ok_or(())?;
+                let from = f.float()?;
+                let end = f.reference()?.ok_or(())?;
+                let to = f.float()?;
+                let coedge = f.reference()?;
+                let curve = f.reference()?;
+                let reversed = f.flag()?;
+                f.at = f.end;
+                Ok((start, from, end, to, coedge, curve, reversed))
+            })
+            .ok()?;
+        let Some(curve) = curve else {
+            return (start == end).then_some(Border::Inner);
+        };
+        let coedge = coedge?;
+        if self
+            .coedge(coedge)
+            .ok()?
+            .partner
+            .is_some_and(|p| p != coedge)
+        {
+            return Some(Border::Inner);
+        }
+        let (a, b) = (self.vertex(start).ok()?, self.vertex(end).ok()?);
+        let (a, b) = (self.out.points[a], self.out.points[b]);
+        let curve = self.curve(curve).ok()?;
+        let curve = &self.out.curves[curve];
+        // the parameters run along the edge: a curve that runs against it has them negated
+        let at = |t: f64| -> Option<V3> {
+            let t = if reversed { -t } else { t };
+            match curve {
+                Curve::Line { .. } => None,
+                Curve::Ellipse {
+                    centre,
+                    normal,
+                    major,
+                    radius,
+                    ratio,
+                } => {
+                    let (sin, cos) = t.sin_cos();
+                    let minor = crate::geom::cross(*normal, *major);
+                    let along = crate::geom::add(mul(*major, cos), mul(minor, sin * ratio));
+                    Some(crate::geom::add(*centre, mul(along, *radius)))
+                }
+                Curve::Spline { knots, closed, .. } => {
+                    let (first, last) = (knots[0], knots[knots.len() - 1]);
+                    let t = if *closed {
+                        first + (t - first).rem_euclid(last - first)
+                    } else {
+                        t
+                    };
+                    curve.spline_point(t)
+                }
+            }
+        };
+        if matches!(curve, Curve::Line { .. }) {
+            return Some(Border::At(mul(crate::geom::add(a, b), 0.5)));
+        }
+        // the ends say whether the parameters are read as they are meant
+        let near = |p: Option<V3>, q: V3| p.is_some_and(|p| dot(sub(p, q), sub(p, q)) < 1e-4);
+        (near(at(from), a) && near(at(to), b))
+            .then(|| at((from + to) / 2.0))
+            .flatten()
+            .map(Border::At)
+    }
+}
+
 /// The faces and edges of the current model of `node` (split as `parsed`) by their names.
 /// It asks nothing of the bodies: a face is given as far as it reads, also in a part whose
 /// solid as a whole is [`Blocked`].
@@ -6432,6 +6527,66 @@ mod tests {
             }
         };
         assert!(offset(0x0b) && !offset(0x0a));
+    }
+
+    /// The middle of half a circle by the edge's range, whichever way its curve runs; an edge its
+    /// face meets twice is no border; a range that misses the ends is not read.
+    #[test]
+    fn the_borders_of_a_face_that_stands_alone() {
+        let pi = std::f64::consts::PI;
+        let border = |range: (f64, f64), sense: u8, partner: i32, ends: [V3; 2]| {
+            let mut edge = fields(&[3], &[]);
+            float(&mut edge, range.0);
+            refs(&mut edge, &[4]);
+            float(&mut edge, range.1);
+            refs(&mut edge, &[2, 7]);
+            edge.push(sense);
+            text(&mut edge, 0x07, "unknown");
+            let mut coedge = fields(&[2, 2, partner, 1], &[0x0b]);
+            refs(&mut coedge, &[-1]);
+            int(&mut coedge, 0x04, 0);
+            refs(&mut coedge, &[-1]);
+            let vertex = |point: i32| {
+                let mut v = fields(&[-1], &[]);
+                int(&mut v, 0x04, 0);
+                refs(&mut v, &[point]);
+                v
+            };
+            let point = |p: V3| {
+                let mut out = Vec::new();
+                triple(&mut out, p);
+                out
+            };
+            let mut circle = Vec::new();
+            for v in [[0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]] {
+                triple(&mut circle, v);
+            }
+            float(&mut circle, 1.0);
+            circle.extend_from_slice(&[0x0b; 2]);
+            let node = stream(&[
+                (&["asmheader"], vec![]),
+                (&["edge"], edge),
+                (&["coedge"], coedge),
+                (&["vertex"], vertex(5)),
+                (&["vertex"], vertex(6)),
+                (&["point"], point(ends[0])),
+                (&["point"], point(ends[1])),
+                (&["ellipse", "curve"], circle),
+            ]);
+            borders(&Parsed::of(&node).unwrap(), &node, [1]).remove(&1)
+        };
+        let (a, b) = ([1.0, 0.0, 5.0], [-1.0, 0.0, 5.0]);
+        let at = |found: Option<Border>, p: V3| {
+            let Some(Border::At(q)) = found else {
+                return false;
+            };
+            dot(sub(p, q), sub(p, q)) < 1e-12
+        };
+        assert!(at(border((0.0, pi), 0x0b, -1, [a, b]), [0.0, 10.0, 50.0]));
+        assert!(at(border((pi, 2.0 * pi), 0x0b, -1, [b, a]), [0.0, -10.0, 50.0]));
+        assert!(at(border((-pi, 0.0), 0x0a, -1, [b, a]), [0.0, 10.0, 50.0]));
+        assert_eq!(border((0.0, pi), 0x0b, 9, [a, b]), Some(Border::Inner));
+        assert_eq!(border((0.0, pi), 0x0b, -1, [b, a]), None);
     }
 
     #[test]
