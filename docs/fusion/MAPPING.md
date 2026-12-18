@@ -971,7 +971,12 @@ component stays its solids):
   the vector; a circular edge: the point at the middle angle; an edge on an ellipse: the
   point at the middle angle, its two directions being its axes; an edge on a spline: the
   spline's value at the middle of its start and end parameter, rational with its weights;
-  the middle lies on no neighbour, also of a closed edge, whose ends are one point;
+  the middle lies on no neighbour, also of a closed edge, whose ends are one point (no
+  history with such an edge is confirmed by its stored solids yet: of 24 components where
+  it was all that was not read one has no reference and SolidCraft refuses a fillet or
+  chamfer in 23, not always the one with such an edge: larger than the faces beside its
+  edges 15, a corner its blends do not build 3, a blend that fails 2, edges that are no
+  longer there 2, an edge whose faces meet smoothly 1);
   cm × 10; a selection with
   several copies: each of them; a copy longer than its layout: its first bytes), `radius` as the
   parameter's name (a length in mm when the parameter is not written). The tangent chain
