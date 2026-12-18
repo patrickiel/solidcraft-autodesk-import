@@ -3565,7 +3565,8 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   `ESP32_TouchDown_Case.f3z` component `Bottom`, `mira_assembly.f3z` component `Suporte
   Jetson`; of a Cylinder, `Cardan Joint v1.f3d` component `Yoke`; **of a Mirror** (the
   selection names the earlier Mirror's object id as any feature's), `Advance Design 1
-  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2). So the selections' u64 is
+  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2; shown with a build that took
+  it: the importer refuses a Mirror in a Mirror, see MAPPING.md). So the selections' u64 is
   the feature and the frame the plane, for a mirror of features as for one of bodies.
   Not equal: `Basic Designs/Design 21 v1.f3d` (9 extrudes, 11 fillets, two circular
   patterns and the Mirror: volume, area and centre differ; which step is not known) and

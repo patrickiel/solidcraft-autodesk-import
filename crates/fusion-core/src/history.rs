@@ -5785,7 +5785,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let mut features = Vec::new();
                 for g in held {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-                    if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | MIRROR | FILLET | CHAMFER | HOLE) {
+                    if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | FILLET | CHAMFER | HOLE) {
                         return no("mirror-feature", kind, &format!("repeats the feature {g} ({kind}), which SolidCraft's mirror does not take"));
                     }
                     let Some(k) = starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < starts.len()) else {

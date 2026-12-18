@@ -1066,10 +1066,13 @@ component stays its solids):
   the features written for those it selects (their sketches left out), `bodies` empty,
   neither `combine` nor `body_names`: SolidCraft replays each step, a cut cuts, a join
   joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
-  fillets, chamfers, holes and Mirrors. Refused: `mirror-feature` with `feature not
+  fillets, chamfers and holes. Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component)
   or the kind of another feature (patterns: SolidCraft's mirror is not shown to take
-  them; Thread, Draft, Sweep, Loft, OffsetFaces). The bodies its copies of new-body
+  them; Thread, Draft, Sweep, Loft, OffsetFaces; a Mirror: SolidCraft builds it, but in
+  the one file where it is the last reason the history then meets the fillet of another
+  component, which loses its own: FORMAT.md "Mirror", docs/WORKING-NOTES.md on a fillet's
+  edge point). The bodies its copies of new-body
   steps are get no name: a later Combine, Move or Mirror that names one is refused
   (`body made by Mirror`).
   Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
