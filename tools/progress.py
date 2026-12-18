@@ -456,7 +456,12 @@ def edit_roadmap(path, step=None, add=None):
     A done milestone stays closed: a step added to it is refused."""
     rm = load_roadmap(path)
     if step:
-        one([(s['text'], s) for ms in rm['milestones'] for s in ms['steps']], step[0], 'step')['state'] = STATES[step[1]]
+        it = one([(s['text'], s) for ms in rm['milestones'] for s in ms['steps']], step[0], 'step')
+        if step[1] == 'done' and it['state'] != 'done':
+            it['done'] = datetime.datetime.now().astimezone().isoformat(timespec='seconds')   # when it was finished, shown beside it on the page
+        elif step[1] != 'done':
+            it.pop('done', None)
+        it['state'] = STATES[step[1]]
     if add:
         ms = one([(ms['title'], ms) for ms in rm['milestones']], add[0], 'milestone')
         if milestone_state(ms) == 'done':
@@ -958,17 +963,45 @@ def parts_card(s):
     return f'<section><h2>Parts to look at</h2><p class="dim">{where}</p>{body or "<p class=dim>none</p>"}</section>'
 
 
+def step_day(step):
+    """When a step was finished (its "done": the moment --step wrote, or only a day where no more is known), for
+    the right edge of its line; '' without one. The page's script writes it in the reader's language and
+    time zone (WHEN_JS); the text here is what shows without scripts."""
+    said = step.get('done')
+    try:
+        if isinstance(said, str) and len(said) == 10:
+            return f'<time class="when day" datetime="{datetime.date.fromisoformat(said).isoformat()}">{said}</time>'
+        at = datetime.datetime.fromisoformat(said)
+    except (TypeError, ValueError):
+        return ''
+    if at.tzinfo is None:
+        return ''
+    return f'<time class="when" datetime="{at.isoformat(timespec="seconds")}">{at.astimezone().strftime("%Y-%m-%d %H:%M")}</time>'
+
+
+def step_moment(said):
+    """A step's "done" as a moment to order by: a day alone counts as its start, here."""
+    at = datetime.datetime.fromisoformat(said)
+    return at if at.tzinfo else at.astimezone()
+
+
+WHEN_JS = """(()=>{const F=o=>new Intl.DateTimeFormat(undefined,o),f=F({dateStyle:'medium',timeStyle:'short'}),l=F({dateStyle:'full',timeStyle:'long'}),d0=F({dateStyle:'medium'}),d1=F({dateStyle:'full'});
+document.querySelectorAll('time.when').forEach(t=>{const day=t.classList.contains('day'),d=new Date(day?t.dateTime+'T12:00':t.dateTime);if(!isNaN(d)){t.textContent=(day?d0:f).format(d);t.title=(day?d1:l).format(d)}})})();"""
+
+
 def roadmap_card(rm):
     if not isinstance(rm, dict):
         return f'<section><h2>Roadmap</h2><p class="down">The roadmap cannot be shown: {e(str(rm))}</p></section>'
     items = []
     for i, st in enumerate(rm['milestones'], 1):
         state = milestone_state(st)
-        steps = ''.join(f'<li class="{s["state"].replace(" ", "-")}">{e(s["text"])}</li>' for s in st['steps'])
+        steps = ''.join(f'<li class="{s["state"].replace(" ", "-")}">{e(s["text"])}{step_day(s)}</li>' for s in st['steps'])
         note = f'<p class="note">{e(st["note"])}</p>' if st.get('note') else ''
         done, total = sum(s['state'] == 'done' for s in st['steps']), len(st['steps'])
+        days = [s['done'] for s in st['steps'] if isinstance(s.get('done'), str)]
+        closed = step_day({'done': max(days, key=step_moment)}) if state == 'done' and days else ''       # a finished milestone: the day of its last step
         items.append(f'<li class="milestone {state.replace(" ", "-")}"><header><span class="num">{i}</span><h3>{e(st["title"])}</h3>'
-                     f'<span class="state">{state}</span><span class="frac">{done}/{total}</span>'
+                     f'<span class="state">{state}</span>{closed}<span class="frac">{done}/{total}</span>'
                      f'<span class="mini"><span style="width:{pct(done, total):.0f}%"></span></span></header>'
                      f'<p class="dim">{e(st.get("goal") or "")}</p><ul class="steps">{steps}</ul>{note}</li>')
     return f'<section><h2>Roadmap</h2><ol class="milestones">{"".join(reversed(items))}</ol></section>'      # the last milestone first, 1 at the bottom
@@ -1399,7 +1432,7 @@ section.issues{border-color:var(--note);box-shadow:inset 3px 0 0 var(--note)}sec
 .mini{width:70px;height:4px;border-radius:99px;background:var(--raise);overflow:hidden}.mini span{display:block;height:100%;background:var(--exact)}
 .milestone>p{margin-left:32px;font-size:.82rem}.milestone.not-started h3{color:var(--dim)}
 .steps{list-style:none;margin:6px 0 0 32px;padding:0;font-size:.82rem;color:var(--faint)}
-.steps li{padding:2px 0 2px 20px;position:relative}.steps li::before{content:"";position:absolute;left:2px;top:.6em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}
+.steps li{padding:2px 0 2px 20px;position:relative}.milestone header time{color:var(--faint);font-variant-numeric:tabular-nums}.steps li time{float:right;margin-left:12px;color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}.steps li::before{content:"";position:absolute;left:2px;top:.6em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}
 .steps li.done{color:var(--dim)}.steps li.done::before{box-shadow:none;background:var(--exact)}
 .steps li.in-progress{color:var(--ink);font-weight:500}.steps li.in-progress::before{background:var(--accent);box-shadow:0 0 0 3px rgba(61,220,132,.2)}
 .note{color:var(--note);font-size:.8rem;margin-left:32px!important}
@@ -1584,7 +1617,7 @@ body and occurrence in it and in place, as exact solids or as history; with hist
 feature history that builds exactly their stored solids; plugin correct = the file imported through the installed plugin, every body
 the command line places and nothing left out, counted apart; solids read = designs with every solid body read, and read by SolidCraft as written.
 Written {now:%Y-%m-%d %H:%M:%S} by tools/progress.py; reloads every {REFRESH} s, keeping the open tab.</footer>
-</main><script>{COPY_JS}{RUNS_JS}{FOLD_JS}{JOBS_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
+</main><script>{WHEN_JS}{COPY_JS}{RUNS_JS}{FOLD_JS}{JOBS_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
 """
 
 

@@ -11,47 +11,58 @@
       "steps": [
         {
           "text": "Rust core and the SolidCraft plugin, one zip to install",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Reader for the solid stored in each file, written as STEP: the reference for every check",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Self-check in the plugin: the history when it equals the stored solid, else the exact body",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Batch import scripts for Windows, Linux and macOS",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Features: extrude, revolve, hole, fillet, chamfer, shell, sweep, mirror, patterns, split at a plane, plain loft, sketch splines and ellipses",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Import option 'exact solid only, without the check'; edge gap in the tolerance",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Small fixes: parameter named pi, midpoint on an origin axis",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "iProperties as SolidCraft design properties",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Clean close: plugin zip, status and README numbers",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "The part as one component; iProperties as its properties (material, free properties)",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Check: the cache ignores properties, retry of timed-out parts only",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         }
       ]
     },
@@ -63,27 +74,33 @@
       "steps": [
         {
           "text": "A check for assemblies",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Occurrences (part file, name, placement): each part imported once, rigid copies placed",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Constraints and joints as SolidCraft joints",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Assembly-level features",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Constraints and joints in the plugin",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Parts inside an assembly with their feature history (plugin, by the Feature history option)",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         }
       ]
     },
@@ -95,47 +112,58 @@
       "steps": [
         {
           "text": "CI builds the plugin zip and tests the batch scripts on all three systems",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Release round: one release per SolidCraft version, each verified on a full run",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Stored solid of releases 2008 to 2013 read and checked",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Command-line tool and crates renamed from ipt to inventor (autodesk2sc)",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-02T08:55:47+01:00"
         },
         {
           "text": "Moved to SolidCraft 0.50.0, with its remembered import options",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Final full run on SolidCraft 0.50.0, then the release check",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "README and release notes current",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Tried in the app: a part and an assembly opened with the installed zip",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "History squashed to one commit",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Repository public, its workflow on",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         },
         {
           "text": "Release 0.1.0 published",
-          "state": "done"
+          "state": "done",
+          "done": "2026-11-28"
         }
       ]
     },
@@ -147,39 +175,48 @@
       "steps": [
         {
           "text": "One project for the Autodesk systems: shared core, one crate per system, one plugin and command line",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-02T08:55:47+01:00"
         },
         {
           "text": "Fusion corpus: the seed projects fetched and listed like the Inventor sets",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-02T10:24:30+01:00"
         },
         {
           "text": "What a .f3d and a .f3z hold (docs/fusion/FORMAT.md)",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-02T22:10:43+01:00"
         },
         {
           "text": "The stored solid as STEP, the reference; the shared readers and the check moved to autodesk-core",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-02T21:41:25+01:00"
         },
         {
           "text": "Where the design has each body: the body's place for bodies stored with a history",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-03T00:10:04+01:00"
         },
         {
           "text": "A design written by autodesk2sc as its exact solids, each body where its occurrences place it, checked as opened",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-03T00:41:49+01:00"
         },
         {
           "text": "Fusion designs open as exact solids through the plugin and autodesk2sc",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-03T07:30:04+01:00"
         },
         {
           "text": "The timeline as feature history, checked against the stored solid",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-10T12:54:52+01:00"
         },
         {
           "text": "A component of base features only is named as bodies without history and no longer counts against a design's history",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-06T22:35:10+01:00"
         }
       ]
     },
@@ -191,51 +228,63 @@
       "steps": [
         {
           "text": "Cosmetic threads",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-13T17:21:41+01:00"
         },
         {
           "text": "A revolve by one angle about a line in its sketch's plane",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-13T17:21:41+01:00"
         },
         {
           "text": "Timeline items that make no geometry (joints, new components)",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T02:59:38+01:00"
         },
         {
           "text": "Circular pattern",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T10:42:04+01:00"
         },
         {
           "text": "Bodies a join used up: named in the report, left out where that is safe",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T19:47:27+01:00"
         },
         {
           "text": "What unlocks the most files: every obstacle of each component, ranked",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T19:47:03+01:00"
         },
         {
           "text": "Box and cylinder bodies",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-18T01:12:10+01:00"
         },
         {
           "text": "Extrudes to two sides, taper",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T23:11:05+01:00"
         },
         {
           "text": "Sketches placed by their own frame where the placement gives another solid",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-17T21:41:22+01:00"
         },
         {
           "text": "Profiles of a sketch of another component",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-18T02:44:50+01:00"
         },
         {
           "text": "The remaining fillet and chamfer forms",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-18T01:28:15+01:00"
         },
         {
           "text": "Sketch regions and faces as profiles",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-18T04:50:07+01:00"
         },
         {
           "text": "Offset faces, split; extrudes in other directions",
@@ -271,11 +320,13 @@
       "steps": [
         {
           "text": "Stored solid: elliptical cone, face without edge loop, smaller gaps",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-01"
         },
         {
           "text": "Stored solid that SolidCraft reads as an open body (194 parts): ours or SolidCraft's",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-01T07:10:31+01:00"
         },
         {
           "text": "History that differs: projected edges and sketches on faces",
@@ -299,7 +350,8 @@
         },
         {
           "text": "Holes whose axis first meets an edge, a round face it touches or a sphere, torus or spline face",
-          "state": "done"
+          "state": "done",
+          "done": "2026-12-10T15:37:48+01:00"
         }
       ]
     },

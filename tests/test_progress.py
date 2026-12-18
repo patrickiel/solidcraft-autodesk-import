@@ -151,6 +151,19 @@ class Progress(unittest.TestCase):
         self.assertEqual(rm['milestones'][0]['steps'][1]['state'], 'done')
         self.assertEqual(progress.milestone_state(rm['milestones'][0]), 'done')
 
+    def test_done_step_keeps_its_day(self):
+        self.cli('--step', 'loft', 'done')
+        step = json.load(open(self.roadmap))['milestones'][0]['steps'][1]
+        at = datetime.datetime.fromisoformat(step['done'])
+        self.assertIsNotNone(at.tzinfo)                                       # a moment, not a day: the page shows it in the reader's zone
+        self.assertLess(abs((datetime.datetime.now().astimezone() - at).total_seconds()), 60)
+        self.assertIn('<time class="when" datetime="2026-12-05T14:03:00+01:00">', progress.step_day({'done': '2026-12-05T14:03:00+01:00'}))
+        self.assertIn('<time class="when day" datetime="2026-12-05">', progress.step_day({'done': '2026-12-05'}))   # only the day is known
+        self.assertEqual(progress.step_day({'done': 'soon'}), '')
+        self.assertEqual(progress.step_day({'text': 'no day'}), '')
+        self.cli('--step', 'loft', 'started')                                  # opened again: the day goes
+        self.assertNotIn('done', json.load(open(self.roadmap))['milestones'][0]['steps'][1])
+
     def test_done_milestone_stays_closed(self):
         self.cli('--step', 'loft', 'done')
         before = open(self.roadmap).read()
