@@ -98,6 +98,7 @@ bytes were not looked at, so its size is the least certain.
 | 27. Sweep * | large | 2278 | 1291 | 400 | 224 | 9 / 2 |
 | 28. Modelled threads | medium | 2326 | 1317 | 404 | 229 | 14 / 4 |
 
+Of step 1 measured (Box and Cylinder; done since run 12): 10 components more have their history, 3 files more have some; a Box that is turned is built by a sketch and an extrude and has no stored solid to confirm it yet.
 Of step 2 measured: 15 components more have their history, 4 files are whole.
 Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
 `Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).
