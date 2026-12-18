@@ -90,7 +90,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Sketches placed by their own frame where the placement gives another solid
 - 🔄 Profiles of a sketch of another component
 - 🔄 The remaining fillet and chamfer forms
-- ⬜ Sketch regions and faces as profiles
+- 🔄 Sketch regions and faces as profiles
 - ⬜ Offset faces, split; extrudes in other directions
 - ⬜ Remaining sketch lines, removed bodies, shell
 - ⬜ Mirrors of features, bodies moved from another component
