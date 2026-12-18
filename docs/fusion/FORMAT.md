@@ -1190,6 +1190,45 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
 - **Sketch** `44A64366`: attributes; s16 an id text (`1_198`); the list of its
   constraints; the list of its dimensions; a reference to the sketch feature; the list of
   its entities (points, curves, dimensions); a reference to `5275CBA4`.
+  - **The matrix a sketch holds.** In front of the reference to the sketch feature
+    stand: u32, u32 (7 in class version 18, 6, 2 in older ones), a byte 00, **a flag byte:
+    01 no matrix, 00 and 16 f64, a rigid matrix by rows (cm)**, then a list of references
+    (u32 count; 0 in most), a reference or 00, in class versions 14 to 18 a byte 01, and
+    the reference to the sketch feature. So the matrix ends 6 bytes in front of that
+    reference where the list is empty and the reference in front of it null (1072 of the
+    1595 in versions 14 to 18; 5 bytes in versions 11 and 12, 16 with the reference, more
+    with a list). 1790 sketches of the corpus hold one, 7113 none; the byte in front of it
+    is 00 in all. Sample: sketch 1669 of `CleanArm-01.f3d`, matrix at offset 122, rows
+    (0, −1, 0, 0) (0, 0, −1, 0) (1, 0, 0, 9.2); sketch 269 there has the flag 01.
+    - **What it is** (inferred): where the sketch's component stood in the design. It is
+      the transform of an occurrence of the same design in 833 of 1072 (`CleanArm-01.f3d`:
+      that of occurrence 1635 of the sketch's component 1584); the other 239 were not
+      looked into (a chain of occurrences, or an older place, would be cases).
+    - **Proved: an extrude's direction that is not along its sketch's normal is in the
+      design's coordinates there**; turned back by the matrix (its transposed rotation)
+      it is the sketch's normal with its sense. Extrude 1730 of `CleanArm-01.f3d`: direction
+      (0, −1, 0), sketch in z = −34 mm with normal +Z, AlongDistance 6 mm; M · (0, 0, 1) =
+      (0, −1, 0), and the stored body lies in z −34 to −28 mm. All 33 such extrudes of
+      `CleanArm-01.f3d` and all 406 of `GreenArm-03.f3d` (new bodies, one side, by a
+      distance): a stored body lies from the sketch's plane to plane + distance along the
+      normal, measured on the vertices of the stored solids; and the 12 components of
+      `GreenArm-03.f3d` (436 extrudes) rebuild exactly so.
+    - Counted on the extrudes with one sketch that holds a matrix (files below 80 MB, the
+      matrix looked for at offsets 60 to 220): the direction is along M · normal and not
+      along the normal in 450; along both (M leaves the normal's axis) in 480, and there
+      **M turns the normal round in 66 of them while the direction is the normal as the
+      component has it**: proved by whole histories for the 15 of the Adafruit boards
+      (`3965 MPRLS Pressure Sensor.f3d` extrude 1553: M rows (−1, 0, 0) (0, 1, 0) (0, 0, −1),
+      direction +Z, and the component's history gives its stored solid with +Z). So the
+      direction is not in the design's coordinates wherever a matrix stands. **Open: what
+      tells the two cases apart** (when the direction was written against when the
+      component was moved would be one reading; no byte was found). Along the normal only,
+      M turning it elsewhere: 9 (four screws of the `8-32` family, `tangletron-3000.f3z`
+      39976, `entire assembly v5.f3z` 711). Along neither: 31 with a matrix (they fit M ·
+      normal as well as Mᵀ · normal, not looked into) and 128 without one (`front_idler.f3d`
+      31, `Halo Controller v137.f3d` 29, `FlangeCutter.f3z` 11, `Halo Assembly.f3z` 7,
+      `PrintNC-V3.0.f3d` 5, `ROBOTIC ARM.f3z` 5, `RCM_f360_archive.f3z` 5: not explained;
+      the 128 include sketches whose matrix lies behind offset 220).
 - **Placement** `7B6C3C2D`: 16 f64, a matrix by rows (world = M · (x, y, z, 1): the
   origin is M[3], M[7], M[11], the x axis M[0], M[4], M[8], the y axis M[1], M[5], M[9]).
   **Absent as bytes when it is the identity** (the object is 128 or 129 bytes shorter:
@@ -1395,7 +1434,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   6. A byte Q: 01; 00 in 19, all new bodies. Not explained.
   7. **u32 the start: 0 the profile's plane (13877), 1 an offset from it (391), 2 an
      object (882; 23 of them with no object in field 2)**; then **3 f64, a unit vector:
-     the direction** in the coordinates of the component.
+     the direction** in the coordinates of the component, or in those of the design where
+     the sketch holds a matrix ("Sketches", "The matrix a sketch holds").
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
      symmetric extrude by a distance the AlongDistance item a second time); the **first
@@ -1918,8 +1958,9 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
     `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
     along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
-    (direction −Y, both normals Z), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
-    of `Roof+Mounted+Solar+Panel+Array+IND.f3d`. `1.000 Standoff (8-32,
+    (direction −Y, both normals Z: the direction is in the design's coordinates, "The
+    matrix a sketch holds"), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
+    of `Roof+Mounted+Solar+Panel+Array+IND.f3d` (20° off the normal). `1.000 Standoff (8-32,
     Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
     in the body count (5 and 4 stored, 1 built) while the solids a later join took in
