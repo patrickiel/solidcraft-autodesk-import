@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 9 of 18 steps done.
+**In progress**, 10 of 18 steps done.
 
 Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.
 
@@ -89,7 +89,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Extrudes to two sides, taper
 - ✅ Sketches placed by their own frame where the placement gives another solid
 - 🔄 Profiles of a sketch of another component
-- 🔄 The remaining fillet and chamfer forms
+- ✅ The remaining fillet and chamfer forms
 - 🔄 Sketch regions and faces as profiles
 - ⬜ Offset faces, split; extrudes in other directions
 - ⬜ Remaining sketch lines, removed bodies, shell
