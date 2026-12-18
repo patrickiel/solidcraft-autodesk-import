@@ -544,5 +544,62 @@
    "error": 0
   },
   "seconds": 8226
+ },
+ {
+  "run": 13,
+  "date": "2026-12-18",
+  "time": "13:15",
+  "commit": "b723b98",
+  "change": "history: two sides and taper, Box and Cylinder, fillet and chamfer forms, lent sketches, extrude directions, OffsetFaces, feature lists with nulls; a history that changes another component's body costs only its own; five status colours",
+  "designs": 2432,
+  "files": 693,
+  "solids": 2207,
+  "incomplete": 25,
+  "no_reference": 94,
+  "no_solid": 98,
+  "timeout": 7,
+  "error": 1,
+  "bodies": 50608,
+  "not_solids": 2987,
+  "solidcraft": "0.62.0-349696-1797039849",
+  "opened": {
+   "files": 693,
+   "exact": 524,
+   "incomplete": 141,
+   "differs": 0,
+   "no_reference": 9,
+   "no_solid": 7,
+   "timeout": 11,
+   "error": 1,
+   "bodies": {
+    "distinct": 40360,
+    "places": 66926
+   },
+   "occurrences": {
+    "read": 41268,
+    "placed": 36437
+   }
+  },
+  "history": {
+   "whole": 92,
+   "partly": 117,
+   "components": 3920,
+   "kept": 1180,
+   "base_only": 5125,
+   "no_history": 4994
+  },
+  "plugin": {
+   "files": 693,
+   "exact": 524,
+   "incomplete": 137,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 8,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 16,
+   "error": 0
+  },
+  "seconds": 8420
  }
 ]
