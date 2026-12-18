@@ -270,6 +270,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   before takes the pick of another component's fillet when its edge is nearer
   (`RCM_f360_archive.f3z`: `Fillet1` of `Motor Mounts v1` rounded `2 pole terminal block v7
   (1)`, 169.87 → 160.18 mm³, and left its own body at 17619.60 for 17608.01 mm³; no error).
+  The same between two histories, for a chamfer (`EnderWire-Open-Initial.f3z`: `5x30 Pin v0`
+  on `Thermal Pad`, both at the origin). In other components of that design SolidCraft
+  refuses instead ("[x, y, z] lies on edges of 2 bodies, Body36 and Body44: `Body36` is
+  blended; name the one to blend with `body`"): a `body` key on the feature is not tried.
   The histories are written in front of the import features, and the design as handed
   over is the one checked (MAPPING.md "History").
 - A fillet SolidCraft rebuilds can have the stored volume to 1e-9 and another area: 3.0e-6
