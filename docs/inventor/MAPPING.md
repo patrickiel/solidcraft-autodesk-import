@@ -1819,20 +1819,37 @@ as short as it is, and the appearance is changed or removed in SolidCraft like a
 
 ### Colours by import result (option `status_colors`)
 
-Owner's decision, 2026-11-25, off by default: the import form's checkbox "Colour by import
-result" (`status_colors`, boolean; missing or null = off, anything else is refused). With it
-on, each part's component gets an appearance that says how the part came in
-(`inventor_core::status_colors`), written as `appearances.components["ID"] = {color, name,
-opacity: 1}` (WORKING-NOTES), so every placement of the part shows it, in place of the part's
-Inventor appearance ("Appearance: the part's colour"). Okabe-Ito colours, told apart with the common colour
-blindnesses; a traffic light from "nothing to do" to "do not trust":
+Off by default: the import form's checkbox "Colour by import result" (`status_colors`,
+boolean; missing or null = off, anything else is refused). With it on, each component that
+holds a part's bodies gets an appearance that says how it came in, written as
+`appearances.components["ID"] = {color, name, opacity: 1}` (WORKING-NOTES), so every
+placement shows it, in place of the part's Inventor appearance ("Appearance: the part's
+colour"). One scheme for Inventor and Fusion (`autodesk_core::status`; owner, 2026-12-18),
+in Okabe-Ito colours, told apart with the common colour blindnesses. The appearance's name
+is the system's name, ` import: ` and the words of the table:
 
-| status | colour | name of the appearance | a part alone (first report item) | a part in an assembly |
-|---|---|---|---|---|
-| verified | green `#009e73` | Inventor import: history matches | `history-exact`, `history-within-tolerance` | `Kept::History` without `although` |
-| unchecked | yellow `#f0e442` | Inventor import: history not checked | any other history (`history-unchecked`, not checked, `exact-body-unavailable`) | never (a history is always checked there) |
-| exact solid | orange `#e69f00` | Inventor import: exact solid, no history | exact body, `history-import-only` | a component with an import feature: the part's solid, a changed solid, the weld beads |
-| differs | red `#d55e00` | Inventor import: history differs | `history-kept`, `no-solid` that builds a body | `Kept::History` with `although` (kept on request) |
+| status | colour | name of the appearance | means |
+|---|---|---|---|
+| `History` | green `#009e73` | history checked | editable feature history, checked against the stored solid |
+| `NoHistory` | blue `#0072b2` | exact solid, no history in the file | the exact solid, and the file has no history of it to give |
+| `NotTaken` | orange `#e69f00` | exact solid, history not taken | the exact solid while a history exists and is not taken (a feature not read, or not rebuilt exactly) |
+| `Unchecked` | yellow `#f0e442` | not checked | not checked against the stored solid |
+| `Lost` | red `#d55e00` | bodies left out or history differs | solid bodies left out, or a history kept although it differs |
+
+Where a component meets several, the worse one wins: red over yellow over orange over blue
+over green (`status::worst`). A component without a status has no colour of the option
+and shows in SolidCraft's default colour.
+
+Which status an Inventor part has (`inventor_core::status_colors`; Fusion's rule is
+docs/fusion/MAPPING.md "Colours by import result"):
+
+| status | a part alone (first report item) | a part in an assembly |
+|---|---|---|
+| `History` | `history-exact`, `history-within-tolerance` | `Kept::History` without `although` |
+| `NoHistory` | `history-import-only` (the part's own history is a body brought in whole) | its stored solid with `part-history-none` |
+| `NotTaken` | the exact body | its stored solid for any other reason or because `content` asks for solids; a changed solid; the weld beads (features made in the assembly are not taken) |
+| `Unchecked` | any other history (`history-unchecked`, not checked, `exact-body-unavailable`) | never (a history is always checked there) |
+| `Lost` | `history-kept`, `no-solid` that builds a body | `Kept::History` with `although` (kept on request) |
 
 No body (`no-solid` without a body), no colour. The legend is the report's
 second item (`status-colors`, info): the colours in use first (in an assembly with how many

@@ -145,7 +145,8 @@ class ThroughThePlugin(unittest.TestCase):
     def test_the_colours_of_the_import_result_take_its_place(self):
         active, look, items = self.imported({'status_colors': True})
         self.assertEqual(active, 'component')
-        self.assertTrue(look['name'].startswith('Inventor import: '), look)
+        # its history equals the stored solid: green of the five colours
+        self.assertEqual((look['name'], look['color']), ('Inventor import: history checked', '#009e73'))
         codes = [i['code'] for i in items]
         self.assertEqual(codes[1:3], ['status-colors', 'appearance'])
         self.assertTrue(items[2]['message'].startswith('Not shown while the option "Colour by import result" is on'), items[2]['message'])

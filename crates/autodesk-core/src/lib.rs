@@ -14,6 +14,7 @@ pub mod helix;
 pub mod layouts;
 pub mod measure;
 pub mod regions;
+pub mod status;
 pub mod step;
 pub mod winding;
 

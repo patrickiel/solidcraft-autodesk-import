@@ -257,15 +257,23 @@ does not apply (a design's properties are not decoded). `autodesk2sc --keep-hist
 `content` = `history`.
 
 **Colours by import result** (`status_colors`, off by default; `fusion_core::status_colors`):
-each component in the design that holds or lost a solid body gets an appearance, written as
-Inventor's (`autodesk_core::design::color_components`), in Inventor's colours: green
-`Fusion import: solids confirmed` (every solid body of it written, the check confirmed them),
-yellow `Fusion import: solids not checked` (every one written, `solids-unchecked`), red
-`Fusion import: solids left out` (one or more of its solid bodies left out by the reader
-or the check: `Read::short` and the bodies left out). Surfaces and wires
-(`body-no-solid`) and what the timeline removed do not count. The report's item
-`status-colors` (info, after `exact-solids`) gives the legend with how many components have
-each colour. The command line (`--as-plugin` too) writes no colours.
+each component in the design that holds or lost a solid body gets an appearance, in the one
+scheme of both systems: its five colours, their names and the order in which the worse one
+wins are docs/inventor/MAPPING.md "Colours by import result". Which status a component has,
+from the report's `history.components` and the bodies of `Imported::components`:
+
+| status | a component |
+|---|---|
+| `History` (green) | holds its history, checked (`outcome` `history`, no `reason`) |
+| `NoHistory` (blue) | of a design without a timeline or of direct modelling (`no-history`), or of base features only (`base`): its exact solids, confirmed |
+| `NotTaken` (orange) | its exact solids, confirmed, while its design's timeline was refused, not read or did not give them (`outcome` `solids`) |
+| `Unchecked` (yellow) | SolidCraft did not confirm the bodies written (`solids-unchecked`), or its history is kept by `content` = `history` unchecked |
+| `Lost` (red) | one or more of its solid bodies left out by the reader or the check (`Read::short` and the bodies left out), or its history kept by `content` = `history` although it differs |
+
+Surfaces and wires (`body-no-solid`) and what the timeline removed do not count. The
+report's item `status-colors` (info, after `exact-solids` or `history-checked`) gives the
+legend with how many components have each colour. The command line (`--as-plugin` too)
+writes no colours.
 
 ## Checking a design
 
