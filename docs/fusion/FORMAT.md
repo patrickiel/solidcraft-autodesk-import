@@ -1298,10 +1298,59 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     extrude 6525 takes "piece 2 of 2" with the lines to its left (the far half, π to
     2π: the ellipse and the area between it and the lines), its region 1 "piece 1 of 2"
     (0 to π, the near half).
-  - **A stale curve id**: the profile of extrude 543 of design 69 of
-    `d1d000b9f9f6258756fb` names curve 126; the sketch holds circle 124, ellipse 128 and
-    its axes 131 and 134, and no object of the design has the id 126 (the same in design
-    56). The stored solid has the ellipse as the sketch has it now.
+  - **A profile whose curves the sketch no longer holds** (a stale curve id). A record
+    of a pieces object can name a `crv_primary_id` that no curve of its sketch has. Over
+    the 69 `.f3d` files with such a record: 40491 records name a curve the sketch holds,
+    1563 an id that no object of the design has, about 213 an id that only curves of
+    other sketches have (the ids are counted in each sketch, so that is the same case).
+    None is a curve of a class not read. Whole corpus: 193 components in 100 files have
+    such a profile, 35 in 24 files nothing else in the way.
+    - **Proved**: the sketch was changed after the pieces object was written, and the
+      object was not written again. Extrude 410 of `single chanel pipette holder
+      (spring).f3d` (pieces 424, sketch 306): entry 0 names circle 132, which is gone;
+      the sketch holds circle 4698 (id 301) of the same radius 0.2375 cm at another
+      centre, which the later extrude 5334 uses alone. Extrude 527 there (pieces 13971,
+      sketch 446): lines 436, 437, 439, 144 and the id 441 with secondary 443; the sketch
+      now holds arc 14644 (id 482, secondary 494) in that place. Extrude 543 of design 69
+      of `d1d000b9f9f6258756fb` names curve 126; the sketch holds circle 124, ellipse 128
+      and its axes 131 and 134 (the same in design 56), and the stored solid has the
+      ellipse as the sketch has it now. So **the stored solid follows the sketch as it is
+      now**, not the pieces object.
+    - **No table from an old id to a new one was found.** The profile holder `2CA5A1CD`
+      also references an object `2DF7DA30`, the selection `4BD53E5A` an object
+      `C46D3EEB` (two GUID texts and a u64): neither holds an id of a curve or a
+      coordinate. The old curve's geometry is nowhere in the stream.
+    - **Proved by built histories** (each equals its stored solids):
+      1. *The records left close the loop alone, each cut as it says*: the loop is
+         theirs. Design 10 of `e6fc9352b0cb72a9a198` (`Top_Assembly_112926.f3z`, Front
+         PCB): 8 records, 124, 127, 129 and 132 gone, the lines 106, 126, 131 and 108
+         close it. Design 36 of `bd646639bbccaebafc36` (`FlangeCutter.f3z`, AirCyl
+         v14), opened alone: 14 records, 107 and 105 gone. (Design 35 of `e6fc...` has
+         a loop of 389 and the gone 387, which 389 closes alone; its component is
+         refused for other reasons, so not checked.)
+      2. *Whole curves of the sketch that the loop does not name close it in the place
+         of the gone records*, where every gone record is "1 of 1", the records left are
+         cut by each other alone as they say, the curves are as many as the gone
+         records, each runs as a record says, and only one such set exists. Design 9 of
+         `d190c38143724d85c1b9` (`the-circuit-graver-ii v42.f3z`): extrude 126023
+         (pieces 126037, sketch 125892; test-indicator-holder) names lines 108, 110, 112
+         and the gone 113, the sketch's fourth line closes the rectangle; extrude 228284
+         (sketch 228247; test-indicator-holder-plate) the same.
+    - **Not proved, so not used**: (a) rule 2 with three gone records of six (extrude
+      225935 of that design, x-motor-mount: gone 301, 298, 296): the history does not
+      rebuild; why was not looked at. (b) Rule 1 in design 21 of `d729df378faf06bf78eb`
+      (`CNC-Router v34.f3z`, Al-bracket X: gone 1975 "2 of 3", the eight others close
+      alone): the history differs in volume; in design 15 of
+      `e6fc...` (IRM-H638T: gone 234) it does not rebuild. The check keeps these as
+      their solids. (c) A gone curve that was cut ("n of m", m > 1) or that cut a curve
+      left: trying every unnamed curve of the sketch in its place and keeping the one
+      that fits all counts gave a wrong volume on the one component it freed (design 13
+      of `bd64...`, a countersunk screw, gone 218): **the counts do not prove the
+      curve**. (d) A loop with no curve left (7 entries in the `.f3d` files): nothing
+      to go by; the sketch as a whole may still hold the region (the pipette holder's
+      circle), a lead not followed.
+    - AirCyl v14 is built when its design is opened alone and fails to rebuild as a
+      member of `FlangeCutter.f3z`: not explained.
     One more case of "a profile may be stale" below.
   - `CC039B2C` (93 objects in 89 designs) **is no sketch entity** in 91: an object of
     32 bytes (head, id, empty name, `00` × 7, `01`, `00` × 5; object 187 in most
@@ -1652,8 +1701,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     looked at; the outline is what the volumes confirm).
   - **Over the 12203 profiles of the listed extrudes** (lines, circles and arcs in the
     plane, the rules above): 9721 give an area. The others: the loop does not chain 892;
-    a curve id not among the sketch's entities 661 (projected geometry or a curve of a
-    class not read: not looked at); a spline or an ellipse 443; the loop is not closed
+    a curve id not among the sketch's entities 661 (curves the sketch no longer holds:
+    "A profile whose curves the sketch no longer holds" above); a spline or an ellipse 443; the loop is not closed
     176; the cut count differs from the record's 264; a curve off the plane 46.
     **Not worked out**: lines that overlap in part (`BooleanOverlap3Way.f3d`: one curve
     twice in a loop with opposite senses; `BooleanSeparate.f3d` object 713), which is

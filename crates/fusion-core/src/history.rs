@@ -1521,23 +1521,194 @@ fn near(a: V2, b: V2, tol: f64) -> bool {
     (a[0] - b[0]).hypot(a[1] - b[1]) <= tol
 }
 
-/// The loop of the records, its pieces end to end.
-fn chained(records: &[Record], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
-    let mut curves: Vec<usize> = Vec::with_capacity(records.len());
-    for r in records {
-        let mut found: Vec<usize> = (0..sketch.curves.len()).filter(|&k| sketch.curves[k].primary == Some(r.primary)).collect();
-        if found.len() > 1 {
-            found.retain(|&k| sketch.curves[k].secondary.unwrap_or(0) == r.secondary);
+/// Why a loop with records of curves its sketch no longer holds is not written.
+fn stale(what: &str, gone: u64, why: &str) -> Refusal {
+    refusal("profile-curve", what, format!("the profile names the curve {gone}, which its sketch no longer holds{why}"))
+}
+
+/// The curves that stand in for the records `stale` of a loop (indices into `records`;
+/// `curves` holds the curves of the others), when each of those records is a whole curve
+/// and the pieces left are cut by each other alone: whole curves the loop does not name,
+/// end to end from where the pieces left stop to where the next start, as many as there are
+/// such records, each run as a record says. `None` when the loop is not of that kind or no
+/// curves close it so (FORMAT.md "A profile whose curves the sketch no longer holds").
+fn bridges(records: &[Record], curves: &[Option<usize>], stale_at: &[usize], sketch: &Sketch, tol: f64) -> Result<Option<Vec<usize>>, Refusal> {
+    let gone = records[stale_at[0]].primary;
+    if stale_at.iter().any(|&s| records[s].pieces != 1) {
+        return Ok(None);
+    }
+    // the pieces that are left, cut by each other alone
+    let named: BTreeSet<usize> = curves.iter().flatten().copied().collect();
+    let mut left: Vec<Piece> = Vec::new();
+    for (r, k) in records.iter().zip(curves) {
+        let Some(k) = *k else { continue };
+        let others: Vec<Piece> = named.iter().filter(|&&o| o != k).map(|&o| sketch.curves[o].piece.clone()).collect();
+        let parts = sketch.curves[k].piece.parts(&others, tol);
+        if parts.len() != r.pieces {
+            return Ok(None);
         }
-        match found[..] {
-            [one] => curves.push(one),
-            [] => return Err(refusal("profile-curve", "", format!("the profile names the curve {}, which is none of its sketch's curves", r.primary))),
-            _ => return Err(refusal("profile-curve", "", format!("the profile names the curve {}, which several curves of its sketch are", r.primary))),
+        let part = &parts[r.piece - 1];
+        let part = if r.along { part.clone() } else { part.reversed() };
+        let same = |q: &Piece| near(q.at(0.0), part.at(0.0), tol) && near(q.at(1.0), part.at(1.0), tol) && near(q.at(0.5), part.at(0.5), tol);
+        if !left.iter().any(same) {
+            left.push(part);
         }
     }
+    // chained to paths: (start, end)
+    let mut paths: Vec<(V2, V2)> = Vec::new();
+    while !left.is_empty() {
+        let first = left.remove(0);
+        let (mut start, mut end) = (first.at(0.0), first.at(1.0));
+        loop {
+            if let Some(n) = left.iter().position(|q| near(q.at(0.0), end, tol)) {
+                end = left.remove(n).at(1.0);
+            } else if let Some(n) = left.iter().position(|q| near(q.at(1.0), start, tol)) {
+                start = left.remove(n).at(0.0);
+            } else {
+                break;
+            }
+        }
+        if near(start, end, tol) {
+            return Ok(None);
+        }
+        paths.push((start, end));
+    }
+    // whole open curves the loop does not name: (curve, start, end)
+    let free: Vec<(usize, V2, V2)> = (0..sketch.curves.len())
+        .filter(|k| !named.contains(k))
+        .map(|k| (k, sketch.curves[k].piece.at(0.0), sketch.curves[k].piece.at(1.0)))
+        .filter(|(_, a, b)| !near(*a, *b, tol))
+        .collect();
+    // every way round: from the end of path 0 over curves to the start of a path not yet
+    // passed, and so on back to the start of path 0, with all the curves spent
+    struct Search<'a> {
+        paths: &'a [(V2, V2)],
+        free: &'a [(usize, V2, V2)],
+        tol: f64,
+        passed: Vec<bool>,
+        used: Vec<(usize, bool)>,
+        found: Vec<Vec<(usize, bool)>>,
+        steps: usize,
+    }
+    impl Search<'_> {
+        fn go(&mut self, at: V2, spend: usize) {
+            self.steps += 1;
+            if self.steps > 200_000 || self.found.len() > 1 {
+                return;
+            }
+            if spend == 0 && self.passed.iter().all(|p| *p) && near(at, self.paths[0].0, self.tol) {
+                let mut way: Vec<(usize, bool)> = self.used.iter().copied().filter(|u| u.0 != usize::MAX).collect();
+                way.sort();
+                if !self.found.contains(&way) {
+                    self.found.push(way);
+                }
+                return;
+            }
+            // on to a path that starts here
+            for n in 1..self.paths.len() {
+                if !self.passed[n] && near(at, self.paths[n].0, self.tol) {
+                    self.passed[n] = true;
+                    self.used.push((usize::MAX, true));
+                    self.go(self.paths[n].1, spend);
+                    self.used.pop();
+                    self.passed[n] = false;
+                }
+            }
+            if spend == 0 {
+                return;
+            }
+            for &(k, a, b) in self.free {
+                if self.used.iter().any(|u| u.0 == k) {
+                    continue;
+                }
+                for (from, to, along) in [(a, b, true), (b, a, false)] {
+                    if near(at, from, self.tol) {
+                        self.used.push((k, along));
+                        self.go(to, spend - 1);
+                        self.used.pop();
+                    }
+                }
+            }
+        }
+    }
+    let mut search = Search {
+        paths: &paths,
+        free: &free,
+        tol,
+        passed: vec![false; paths.len()],
+        used: Vec::new(),
+        found: Vec::new(),
+        steps: 0,
+    };
+    search.passed[0] = true;
+    search.go(paths[0].1, stale_at.len());
+    if search.steps > 200_000 {
+        return Err(stale("too many ways", gone, "; the ways to close its loop are too many to try"));
+    }
+    let mut way: Vec<(usize, bool)> = match &search.found[..] {
+        [one] => one.clone(),
+        [] => return Ok(None),
+        _ => return Err(stale("loop closed in several ways", gone, ", and the sketch's curves close its loop in several ways")),
+    };
+    // each record its curve: one run as the record says
+    let mut out = Vec::with_capacity(stale_at.len());
+    for &s in stale_at {
+        let Some(n) = way.iter().position(|u| u.1 == records[s].along) else {
+            return Err(stale("loop closed the other way round", gone, ", and the curves that close its loop do not run as its records say"));
+        };
+        out.push(way.remove(n).0);
+    }
+    Ok(Some(out))
+}
+
+/// The loop of records of which some name curves the sketch no longer holds (`found`: the
+/// curve of each record that names one): the loop the others close alone, else the one loop
+/// that whole curves of the sketch which the loop does not name close in the place of
+/// those records (FORMAT.md "A profile whose curves the sketch no longer holds").
+fn stale_loop(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
+    let at: Vec<usize> = (0..records.len()).filter(|&n| found[n].is_none()).collect();
+    let gone = records[at[0]].primary;
+    if at.len() == records.len() {
+        return Err(stale("no curve of a loop left", gone, ", and the sketch holds no curve of that loop any more"));
+    }
+    let kept: Vec<&Record> = records.iter().zip(found).filter(|(_, k)| k.is_some()).map(|(r, _)| r).collect();
+    let curves: Vec<usize> = found.iter().flatten().copied().collect();
+    if let Ok(pieces) = chain_of(&kept, &curves, sketch, tol) {
+        return Ok(pieces);
+    }
+    let not_closed = || stale("loop not closed by whole curves", gone, ", and no whole curves of the sketch close its loop in its place");
+    let ins = bridges(records, found, &at, sketch, tol)?.ok_or_else(not_closed)?;
+    let mut ins = ins.into_iter();
+    let with: Vec<usize> = found.iter().map(|k| k.unwrap_or_else(|| ins.next().expect("one for each"))).collect();
+    chain_of(&records.iter().collect::<Vec<_>>(), &with, sketch, tol).map_err(|_| not_closed())
+}
+
+/// The loop of the records, its pieces end to end.
+fn chained(records: &[Record], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
+    let mut found: Vec<Option<usize>> = Vec::with_capacity(records.len());
+    for r in records {
+        let mut hits: Vec<usize> = (0..sketch.curves.len()).filter(|&k| sketch.curves[k].primary == Some(r.primary)).collect();
+        if hits.len() > 1 {
+            hits.retain(|&k| sketch.curves[k].secondary.unwrap_or(0) == r.secondary);
+        }
+        match hits[..] {
+            [one] => found.push(Some(one)),
+            [] => found.push(None),
+            _ => return Err(refusal("profile-curve", "several curves of one id", format!("the profile names the curve {}, which several curves of its sketch are", r.primary))),
+        }
+    }
+    if found.iter().any(Option::is_none) {
+        return stale_loop(records, &found, sketch, tol);
+    }
+    let curves: Vec<usize> = found.into_iter().flatten().collect();
+    chain_of(&records.iter().collect::<Vec<_>>(), &curves, sketch, tol)
+}
+
+/// The loop of the records, each a piece of its curve of `curves`, end to end.
+fn chain_of(records: &[&Record], curves: &[usize], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
     let named: BTreeSet<usize> = curves.iter().copied().collect();
     let mut pieces: Vec<Piece> = Vec::with_capacity(records.len());
-    for (r, &k) in records.iter().zip(&curves) {
+    for (r, &k) in records.iter().zip(curves) {
         let others: Vec<Piece> = named.iter().filter(|&&o| o != k).map(|&o| sketch.curves[o].piece.clone()).collect();
         let parts = sketch.curves[k].piece.parts(&others, tol);
         if parts.len() != r.pieces {
@@ -8695,5 +8866,59 @@ mod tests {
         let mut none = WHOLE;
         none[10] = 0.0;
         assert_eq!(read(none).unwrap_err(), "the ellipse 20 is not read");
+    }
+
+    /// A sketch of lines: (id, from, to), mm.
+    fn lines(lines: &[(u64, V2, V2)]) -> Sketch {
+        let curves = lines.iter().map(|&(id, a, b)| Curve { object: 100 + id, primary: Some(id), secondary: None, piece: Piece::Line(a, b), ellipse: None, elliptic: false });
+        Sketch { place: 0, origin: [0.0; 3], normal: [0.0, 0.0, 1.0], curves: curves.collect() }
+    }
+
+    fn record(primary: u64, along: bool, piece: usize, pieces: usize) -> Record {
+        Record { primary, secondary: 0, along, piece, pieces }
+    }
+
+    const SQUARE: [(u64, V2, V2); 4] = [(1, [0.0, 0.0], [10.0, 0.0]), (2, [10.0, 0.0], [10.0, 10.0]), (3, [10.0, 10.0], [0.0, 10.0]), (4, [0.0, 10.0], [0.0, 0.0])];
+
+    #[test]
+    fn a_loop_with_curves_the_sketch_no_longer_holds_is_the_loop_the_others_close() {
+        let sketch = lines(&SQUARE);
+        let what = |sketch: &Sketch, records: &[Record]| {
+            let refused = chained(records, sketch, 1e-6).unwrap_err();
+            assert_eq!(refused.code, "profile-curve");
+            refused.what
+        };
+        // a record of a curve that is gone beside a loop that closes: the loop
+        let records = [record(1, true, 1, 1), record(2, true, 1, 1), record(9, false, 2, 3), record(3, true, 1, 1), record(4, true, 1, 1)];
+        let pieces = chained(&records, &sketch, 1e-6).unwrap();
+        assert_eq!(pieces.len(), 4);
+        assert!(near(pieces[0].at(1.0), pieces[1].at(0.0), 1e-6) && near(pieces[3].at(1.0), pieces[0].at(0.0), 1e-6));
+        // the curves that are gone were sides of the loop: the whole curves that close it
+        let two = [record(1, true, 1, 1), record(7, true, 1, 1), record(3, true, 1, 1), record(9, true, 1, 1)];
+        let pieces = chained(&two, &sketch, 1e-6).unwrap();
+        assert_eq!(pieces.len(), 4);
+        assert!(pieces.iter().any(|p| near(p.at(0.5), [10.0, 5.0], 1e-6)) && pieces.iter().any(|p| near(p.at(0.5), [0.0, 5.0], 1e-6)));
+        let three = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(9, true, 1, 1)];
+        assert_eq!(chained(&three, &sketch, 1e-6).unwrap().len(), 4);
+        // none closes it; two do, each another loop; the one that does runs against its record
+        assert_eq!(what(&lines(&SQUARE[..3]), &three), "loop not closed by whole curves");
+        let mut bowed = lines(&SQUARE);
+        let piece = Piece::Arc { c: [0.0, 5.0], r: 5.0, from: std::f64::consts::FRAC_PI_2, sweep: std::f64::consts::PI };
+        bowed.curves.push(Curve { object: 200, primary: Some(5), secondary: None, piece, ellipse: None, elliptic: false });
+        assert_eq!(what(&bowed, &three), "loop closed in several ways");
+        let against = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(9, false, 1, 1)];
+        assert_eq!(what(&sketch, &against), "loop closed the other way round");
+        // a curve that is gone and was cut, or cut another: nothing stands in for it
+        let crossed = lines(&[(1, [0.0, 0.0], [10.0, 0.0]), (2, [10.0, 0.0], [10.0, 15.0]), (3, [15.0, 10.0], [-5.0, 10.0]), (4, [0.0, 15.0], [0.0, 0.0])]);
+        let was_cut = [record(1, true, 1, 1), record(2, true, 1, 2), record(8, true, 2, 3), record(4, true, 2, 2)];
+        assert_eq!(what(&crossed, &was_cut), "loop not closed by whole curves");
+        // the curves left close a loop, but are not cut as their records say
+        let cut = [record(1, true, 1, 2), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1), record(9, true, 1, 1)];
+        assert_eq!(what(&sketch, &cut), "loop not closed by whole curves");
+        // no curve of the loop is left
+        assert_eq!(what(&sketch, &[record(6, true, 1, 1), record(7, true, 1, 1)]), "no curve of a loop left");
+        // every curve there: as before
+        assert_eq!(chained(&[record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)], &sketch, 1e-6).unwrap().len(), 4);
+        assert_eq!(chained(&three[..3], &sketch, 1e-6).unwrap_err().code, "profile-open");
     }
 }
