@@ -78,7 +78,7 @@ bytes were not looked at, so its size is the least certain.
 | 7. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) * | medium | 1289 | 730 | 249 | 113 | 42 / 6 |
 | 8. Fillets and chamfers with several selections, no edges or another layout * | medium | 1353 | 771 | 259 | 118 | 32 / 5 |
 | 9. Profiles of faces | medium | 1391 | 802 | 269 | 126 | 17 / 6 |
-| 10. OffsetFaces | medium | 1422 | 823 | 280 | 131 | 5 / 4 |
+| 10. Done since run 12 (measured below): OffsetFaces of planes and simple cylinders | medium | 1422 | 823 | 280 | 131 | 5 / 4 |
 | 11. Extrudes not along the sketch's normal | small | 1486 | 875 | 285 | 133 | 38 / 6 |
 | 12. Split | medium | 1519 | 893 | 291 | 136 | 27 / 6 |
 | 13. Sketch line subclasses, curves off the plane * | medium | 1549 | 911 | 302 | 145 | 6 / 2 |
@@ -104,6 +104,7 @@ Of step 7 measured (profiles whose pieces name a curve the sketch no longer hold
 Of step 4 measured (profiles of a sketch of another component; done since run 12): 11 components more have their history and 5 files more have some, of 87 of the 102 files concerned; the 15 largest are left to the next full run.
 Of step 9 measured (extrudes of several faces in one plane; in since run 12): 1 component more of 6 that are read; still refused are several copies of a face (22 components), an extent to an object (15), no point inside a face (14), a spline edge (11).
 Of step 11 measured (extrudes whose direction is in the design's coordinates; in since run 12): 15 components more, 2 files more with some history, `GreenArm-03` whole; `extrude-direction` stays in 70 components (alone in 10): oblique directions, directions with no matrix, an offset start against the normal.
+Of step 10 measured (OffsetFaces of planes and of cylinders outlined by two circles or two arcs and two lines, as `offset_face`; in since run 12): read in 14 components more, history gained in 2 (of 12 files checked); SolidCraft refuses the offset in 5 ("no certified bound", "a blend on a moved face could not be taken off"), 6 stop at another feature. Still refused in the 97 files with the feature: several copies of the face 31, face neither plane nor cylinder 26, cylinder of another outline 20, face not stored 20, face with a spline edge 11, no point inside the face 7. Open: `EnderWire` gave 0 history components in a direct run of main ("the histories, placed in the design, do not give the bodies where the file has them"), run 12 has 32.
 Of step 2 measured: 15 components more have their history, 4 files are whole.
 Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
 `Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).
