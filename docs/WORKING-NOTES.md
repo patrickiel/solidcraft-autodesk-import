@@ -347,6 +347,17 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     right angle (`holder1.ipt`).
 - Closed surface results (a full Surface Revolve, closed Surface Sweep, Loft, ...) stay surface
   bodies ("Stitch it into a solid first"); the importer writes none of these commands.
+- A fillet or chamfer along an edge whose face narrows to a point at the edge's end (another
+  edge of that face meets it there tangentially, or the face ends there) is refused as "larger
+  than the faces beside its edges allow" at the radius Fusion built it with; no way of naming
+  the edges changes it. `handle_a_x2.f3d` (Voron-Parametric) Fillet2, `2 mm`, the radius of
+  the stored solid's fillet face: its four points resolve to the four edges (`model.edges`
+  before it: 0, 0.001, 0.0001 and 0.2 mm from their middles); the same refusal with
+  SolidCraft's own middles, `tangent_chain` off, each edge alone and `1 mm`; at `0.5 mm` "a
+  face beside its edge narrows to a point at (-5.836, -3.000, 0.000) ... no fillet of any
+  size fits there" (the plane ends there in an arc of radius 1 tangent to the edge).
+  `single chanel end bit (spring).f3d` (liangy10__APP2) Chamfer1, `2.00 mm`, on a circular
+  edge our point names at its middle: built up to 1.113 mm only.
 
 ### Bodies
 
