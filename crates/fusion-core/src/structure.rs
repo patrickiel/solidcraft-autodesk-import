@@ -148,7 +148,8 @@ pub struct OtherDesign {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Structure {
-    /// The asset folder the design's segment lies in (`FusionAssetName[Active]`).
+    /// The asset folder the design's segment lies in (`FusionAssetName[Active]`, or
+    /// `FusionAssetName` in a design saved in another workspace).
     pub folder: String,
     pub stream_version: u32,
     pub components: Vec<Component>,
@@ -880,17 +881,18 @@ impl Structure {
 }
 
 /// The folder of the design's segment in the archive members `names`: one of [`SEGMENTS`]
-/// below the active asset folder (`FusionAssetName...[Active]`).
+/// below the design's asset folder, `FusionAssetName...`. The folder's name ends in
+/// `[Active]` when the design was saved in the Design workspace; saved in another
+/// (Manufacture, Animation, Simulation) that workspace's folder has the mark and the
+/// design's has none (docs/fusion/FORMAT.md "The asset folders"). A marked one goes first.
 fn design_folder<'a>(names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     names
         .filter_map(|n| n.strip_suffix("/MetaStream.dat"))
         .filter(|f| {
             let asset = f.split('/').next().unwrap_or_default();
-            asset.starts_with("FusionAssetName")
-                && asset.contains("[Active]")
-                && SEGMENTS.iter().any(|s| f.ends_with(s))
+            asset.starts_with("FusionAssetName") && SEGMENTS.iter().any(|s| f.ends_with(s))
         })
-        .min()
+        .min_by_key(|f| (!f.split('/').next().unwrap_or_default().contains("[Active]"), *f))
 }
 
 /// The segment folder and the two streams (`MetaStream.dat`, `BulkStream.dat`) of the design
@@ -899,7 +901,7 @@ pub(crate) fn streams(data: &[u8]) -> Result<(String, Vec<u8>, Vec<u8>), Error> 
     let unreadable = Error::Unreadable;
     let members = zip::members(data).map_err(unreadable)?;
     let folder = design_folder(members.iter().map(|m| m.name.as_str())).ok_or_else(|| {
-        Error::Unsupported("no design segment in an active FusionAssetName folder".into())
+        Error::Unsupported("no design segment in a FusionAssetName folder".into())
     })?;
     let read = |name: &str| -> Result<Vec<u8>, Error> {
         let path = format!("{folder}/{name}");
@@ -1629,7 +1631,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_design_segment_is_the_one_of_the_active_asset_folder() {
+    fn the_design_segment_is_the_one_of_the_designs_asset_folder() {
         let folder = |names: &[&'static str]| design_folder(names.iter().copied());
         assert_eq!(
             folder(&[
@@ -1643,9 +1645,48 @@ pub(crate) mod tests {
             folder(&["FusionAssetName_2[Active]/Design1/MetaStream.dat"]),
             Some("FusionAssetName_2[Active]/Design1")
         );
+        // saved in another workspace: that one's folder has the mark, each has a `Design1`
         assert_eq!(
-            folder(&["FusionAssetName/Design1/MetaStream.dat", "Toolpath[Active]/x"]),
+            folder(&[
+                "Toolpath[Active]/Design1/MetaStream.dat",
+                "FusionAssetName/Design1/MetaStream.dat",
+                "Simulation Model/Design1/MetaStream.dat",
+            ]),
+            Some("FusionAssetName/Design1")
+        );
+        // a marked folder goes before one without the mark, whatever their names
+        assert_eq!(
+            folder(&[
+                "FusionAssetName/Design1/MetaStream.dat",
+                "FusionAssetName_2[Active]/Design1/MetaStream.dat",
+            ]),
+            Some("FusionAssetName_2[Active]/Design1")
+        );
+        // the folders of other assets hold no design, marked or not
+        assert_eq!(
+            folder(&["Toolpath[Active]/Design1/MetaStream.dat", "Animation/Design1/MetaStream.dat"]),
             None
         );
+    }
+    #[test]
+    fn a_design_saved_in_another_workspace_gives_its_own_streams() {
+        let data = crate::zip::tests::archive(&[
+            ("Manifest.dat", b""),
+            ("Toolpath[Active]/Design1/MetaStream.dat", b"toolpath meta"),
+            ("Toolpath[Active]/Design1/BulkStream.dat", b"toolpath bulk"),
+            ("FusionAssetName/Design1/BulkStream.dat", b"design bulk"),
+            ("FusionAssetName/Design1/MetaStream.dat", b"design meta"),
+            ("Simulation Model/Design1/MetaStream.dat", b"model meta"),
+            ("Simulation Model/Design1/BulkStream.dat", b"model bulk"),
+        ]);
+        let (folder, meta, bulk) = super::streams(&data).unwrap();
+        assert_eq!(folder, "FusionAssetName/Design1");
+        assert_eq!((meta.as_slice(), bulk.as_slice()), (&b"design meta"[..], &b"design bulk"[..]));
+        // no asset folder of the design: refused by name, never another asset's segment
+        let other = crate::zip::tests::archive(&[
+            ("Toolpath[Active]/Design1/MetaStream.dat", b"toolpath meta"),
+            ("Toolpath[Active]/Design1/BulkStream.dat", b"toolpath bulk"),
+        ]);
+        assert!(matches!(super::streams(&other), Err(Error::Unsupported(_))));
     }
 }

@@ -143,8 +143,8 @@ class Design:
 
 def design_folder(zf):
     f = sorted(n[:-len('/MetaStream.dat')] for n in zf.namelist() if n.endswith('/MetaStream.dat'))
-    a = [x for x in f if '[Active]' in x.split('/')[0] and x.endswith(('/Design1', '/FusionDesignSegmentType1'))
-         and x.split('/')[0].startswith('FusionAssetName')]
+    a = [x for x in f if x.endswith(('/Design1', '/FusionDesignSegmentType1')) and x.split('/')[0].startswith('FusionAssetName')]
+    a.sort(key=lambda x: ('[Active]' not in x.split('/')[0], x))  # no mark: saved in another workspace
     return a[0] if a else None
 
 
