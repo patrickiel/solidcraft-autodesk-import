@@ -72,7 +72,7 @@ bytes were not looked at, so its size is the least certain.
 | 1. Done since run 12 (measured below): Box, Cylinder * | small | 1088 | 589 | 187 | 81 | 51 / 15 |
 | 2. Done since run 12 (measured below): extrudes of two sides, taper | small | 1106 | 602 | 195 | 86 | 18 / 8 |
 | 3. Done since run 12 (measured below): sketch frame as a second candidate (`FORMAT.md` "A sketch whose frame is not its placement") | small | 1144 | 632 | 204 | 87 | 33 / 7 |
-| 4. Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
+| 4. Done since run 12 (measured below): Profiles of a sketch of another component | small | 1174 | 647 | 214 | 90 | 25 / 8 |
 | 5. Fillets and chamfers on spline and ellipse edges * | medium | 1190 | 657 | 225 | 97 | 12 / 10 |
 | 6. Fillet and chamfer chains and edge sets (`fillet-chain`, `chamfer-chain`, `fillet-set`) * | medium | 1229 | 686 | 237 | 105 | 16 / 3 |
 | 7. Profile regions (`profile-curve`, `profile-pieces`, `profile-open`) * | medium | 1289 | 730 | 249 | 113 | 42 / 6 |
@@ -101,6 +101,7 @@ bytes were not looked at, so its size is the least certain.
 Of step 1 measured (Box and Cylinder; done since run 12): 10 components more have their history, 3 files more have some; a Box that is turned is built by a sketch and an extrude and has no stored solid to confirm it yet.
 Of step 5 measured (fillets and chamfers by copies, with the tangent chain byte 0, of picked faces, of two sizes; in since run 12): 17 components more have their history in the 54 files concerned; edges on ellipses and splines stay refused.
 Of step 7 measured (profiles whose pieces name a curve the sketch no longer holds; in since run 12): 2 components more; 28 of the 35 components refused by it alone stay refused, no table from old to new ids is in the stream (`docs/fusion/FORMAT.md`).
+Of step 4 measured (profiles of a sketch of another component; done since run 12): 11 components more have their history and 5 files more have some, of 87 of the 102 files concerned; the 15 largest are left to the next full run.
 Of step 2 measured: 15 components more have their history, 4 files are whole.
 Of step 3 measured: 22 components more have their history, 7 files their first, 1 is whole.
 `Dropbear (with materials).f3z` has 12 more since (the plugin, 10 GB cap: 337 s).

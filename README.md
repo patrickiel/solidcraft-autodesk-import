@@ -57,7 +57,7 @@ other Inventor readers, over 3× more parts open with editable history:
 
 <!-- roadmap: written by tools/progress.py from docs/roadmap.json -->
 <p align="center">
-  <a href="docs/ROADMAP.md"><img src="docs/img/roadmap.svg" alt="Roadmap: 1 Inventor parts: done; 2 Inventor assemblies: done; 3 Release pipeline: done; 4 Fusion designs: done; 5 Fusion: more history: 10 of 18 steps; 6 Inventor parts: more exact history: 3 of 8 steps; 7 Inventor parts: more features: next; 8 Inventor assemblies: linked parts: later; 9 Inventor drawings: later" width="760"></a>
+  <a href="docs/ROADMAP.md"><img src="docs/img/roadmap.svg" alt="Roadmap: 1 Inventor parts: done; 2 Inventor assemblies: done; 3 Release pipeline: done; 4 Fusion designs: done; 5 Fusion: more history: 11 of 18 steps; 6 Inventor parts: more exact history: 3 of 8 steps; 7 Inventor parts: more features: next; 8 Inventor assemblies: linked parts: later; 9 Inventor drawings: later" width="760"></a>
 </p>
 
 Every milestone with its steps: [detailed roadmap](docs/ROADMAP.md).
