@@ -95,7 +95,7 @@ today: components / files / files it alone holds back.
 
 | Step | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Designs whose structure is not read (`streams`: no design segment in an active folder; what their timelines hold is not known) ~ | large | 35 | 129 | 175 | 35 / 35 / 35 |
+| 1. Read since run 13 (designs saved in Manufacture, Animation or Simulation: of the 35 files 29 now open DESIGN EXACT, 11 with history, 7 whole; the rest hold base features and bodies with no chain): designs whose structure was not read (`streams`) | large | 35 | 129 | 175 | 35 / 35 / 35 |
 | 2. PCBExtrude, PCBHole | small | 5 | 134 | 180 | 35 / 12 / 5 |
 | 3. Box and Cylinder with no placement (`primitive-place`) | small | 5 | 139 | 185 | 24 / 6 / 0 |
 | 4. Mirrors of features, mirrors about a face | medium | 9 | 148 | 195 | 138 / 82 / 9 |
