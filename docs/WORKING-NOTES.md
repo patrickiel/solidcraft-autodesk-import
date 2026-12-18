@@ -857,8 +857,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `VE-151 LiftingLug.ipt` (2019 samples) measures an area 0.0010 % off its stored solid and is
   WITHIN TOLERANCE where it was exact.
 - On the 5 percent sample the parts' verdicts are otherwise as on 0.52.0 (3 became EXACT, 1
-  DIFFERS); every cached answer is asked again, so the first run is slow and its TIMEOUT count
-  is read only after `--only-timeouts`.
+  DIFFERS); every cached answer is asked again, so the first run is slow.
 
 ## SolidCraft 0.52.0 against 0.50.0
 
@@ -895,8 +894,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **The parts are short once their answers are kept**: the importer's two calls on a part take
   about 0.07 CPU s (median 0.009 s wall). What is left is the parts at the limit: on 2026-12-02
   16 of 17,716 took about 65 % of the phase's slot time, 6 of them on the plugin's route alone
-  after the script route was TIMEOUT at once. A run no longer starts a route that ran out again
-  in the last retry (below); a part that runs out for the first time is paid once.
+  after the script route was TIMEOUT at once. A run does not start a route that ran out once
+  (below): a timeout is paid once.
 - **The assemblies are SolidCraft's time, not the importer's**: the importer writes a 10 MB
   design in 0.3 s; SolidCraft opens it in 6 to 8 s (reading and checking each part's STEP is
   nearly all of it, `--validation off` saves nothing) and the check's time follows the megabytes
@@ -937,7 +936,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   Python about 1 % of that.
 - Each parts' run says where its time went: `seconds` in every row of `check-report.json` (the
   script route; `plugin.seconds` the plugin's), the phase's `started` and `seconds` in
-  `check-report.run.json` (a retry's in its `retries` entry), and one line in the report and the
+  `check-report.run.json` (those of `--only-timeouts` in its `retries` entry), and one line in the report and the
   log: median, the share of the slowest 1 %, what the parts at the limit took.
 - Each assemblies' run says where its time went (`work` in `check-assemblies.run.json`, last line
   of `check-assemblies.log`): the importer's calls apart (`write` = `--no-run`, `prove` =
@@ -947,51 +946,47 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 ### Traps of the run
 
-- **A TIMEOUT count is comparable only after the same retries, and a run that changes every
-  design starts from nothing.** Each importer call keeps every answer SolidCraft gave it before
-  it was killed, so a second and a third attempt finish what one cannot; a change to the bytes of
-  every design asks everything again, and most such assemblies are not inside 300 s on one cold
-  pass. Read a TIMEOUT count after `--only-timeouts` (twice when a change rewrote most designs)
-  and say how many passes it took.
-- **One input gets two attempts, the second in `--only-timeouts`; after that its mark is
-  confirmed** (`KEY.tried` when the retry forgets a mark, `KEY.confirmed` when the input is
-  marked again there) and the retries after it do not ask SolidCraft for the same bytes again:
-  a quiet pass costs what is new or what the importer now writes differently, not every known
-  timeout (2026-12-02: 16 parts took 40 minutes two at a time, every round). The price: an input
-  near the limit (205 s once, past 300 s twice) stays TIMEOUT; `--retry-timeouts` or a longer
-  `--timeout` ask again, and a new SolidCraft build starts a new cache. The marks of whole files
-  (`file-*`, `assembly-*`, `importer-*`) are never confirmed.
-- The marks are cleared once in a run, before its parts. (Cleared again before the assemblies,
-  the marks the parts' retry had just set were gone.)
+- **One run, no timeout pass** (owner, 2026-12-18): a part, an assembly or a Fusion stage of
+  a file that has no result within the limit once is kept (`file-HASH.timeout` and
+  `assembly-HASH.timeout` per route, `fusion-files/fusion-HASH.timeout` per stage, in
+  `out/cache/BUILD/`: key over the path, the route and the file's size and time, not the
+  importer) and the runs and samples after it do not start it: TIMEOUT "not started: ...",
+  counted in the log's header (`N kept`) and in the summary. A timeout of a report written
+  before this rule is kept the same way at the next run, without another attempt. What it
+  costs: a file that only ran out because the machine was busy, or that a change made fast,
+  stays TIMEOUT until `--only-timeouts` (the TIMEOUT rows of the last report, few jobs) or
+  Inventor's `--retry-timeouts` (a whole run that starts every file) is run by hand, for a
+  task about speed; a file that finishes there is off the list. A longer `--timeout` starts
+  what a shorter one kept, and a new SolidCraft build starts a new cache.
+- **A run's new timeouts are what to look into**: the files that had a result in the run
+  before and are TIMEOUT now, by name with that result, in the summary, the report and the
+  run's record (`new_timeouts`; `not_started` beside it). A TIMEOUT count is otherwise the
+  kept files' and says nothing new. A change that rewrites every design asks SolidCraft
+  everything again: its first run is the one whose new timeouts count.
+- The marks of inputs are cleared once in a run, before its parts. (Cleared again before the
+  assemblies, the marks the parts had just set were gone.)
 - **A process the kernel ends at the run's memory cap is no answer.** Its silence (signal 9, no
   output) would read as SolidCraft's reply, a refusal or a difference kept in the cache. A
   child ended by a signal is TIMEOUT "no result: ... ended by signal 9 (out of memory at
-  the run's cap?)", never kept, asked again by `--only-timeouts` (`autodesk2sc` exits with 5
+  the run's cap?)", no answer kept, the file kept as after a timeout (`autodesk2sc` exits with 5
   when its `solidcraft-cli` was; docs/inventor/MAPPING.md "Checking an assembly"). Many such
   rows in a summary mean the cap or `--jobs` is too tight, not that the files got worse. To
   see one headless: `systemd-run --user --scope -p MemoryMax=150M -p MemorySwapMax=0 -p
   OOMPolicy=continue python3 tools/check.py FILE --jobs 1 --out DIR`.
-- `tools/check.py` on an overloaded machine writes "no result after 299 s" into the cache; a
-  later plain run then says TIMEOUT without trying. `--only-timeouts` clears it, once: run that
-  pass on a machine that does nothing else, or its second timeout is confirmed
-  (`--retry-timeouts` undoes it).
+- `tools/check.py` on an overloaded machine keeps files that are not slow: run on a machine
+  that does nothing else, and take a new timeout of a busy run through `--only-timeouts`.
 - **A timeout is paid in full in every run unless it is marked.** An input `solidcraft-cli` ran
   on alone for 80 % of the limit is marked (`out/cache/*/HASH.timeout`) and is TIMEOUT at once
-  in later runs until the importer writes something else for it; `--retry-timeouts` tries again.
+  in later runs until the importer writes something else for it; `--only-timeouts` and
+  `--retry-timeouts` try again.
   A part killed while many short rebuild rounds added up is not marked: the next run has those
   rounds kept and gets further, so a part can go from TIMEOUT to a real verdict with no change.
   The importer's own call on an assembly is marked at 80 % (`importer-HASH.timeout`, key over its
   arguments and the file's size and time, not the binary; the importer then exits 4, read as
-  TIMEOUT), and an assembly that runs out of time again under `--only-timeouts` or
-  `--retry-timeouts` is marked whole (`assembly-HASH.timeout`, per route) until the next retry.
-  A part is marked the same way (`file-HASH.timeout`, per route: key over the path, the route
-  and the file's size and time): the runs after the retry give TIMEOUT, or "not known: timeout"
-  for the plugin's route, without starting the importer. The plugin's route is marked also when
-  the script route left it no time in the retry: started alone it would get the whole limit.
-- A TIMEOUT depends on the machine's load: do not read one as a regression. A part that builds
-  more takes longer, and the plugin column's measurement shares the part's 300 s ("not known:
-  timeout"); a change that keeps more sketches can make a part with many refusals TIMEOUT on its
-  first check. Run such a set twice more before calling it a regression.
+  TIMEOUT). A part's plugin route is kept also when the script route left it no time.
+- A TIMEOUT depends on the machine's load: a new timeout is first measured again alone
+  (`--only-timeouts --jobs 2`) before it is called a regression. A part that builds more takes
+  longer, and the plugin column's measurement shares the part's 300 s ("not known: timeout").
 - **Fresh runs differ in the bodies measured** of large assemblies: which bodies `choose` takes
   follows the parts' measure seconds kept with their answers, which depend on the load of the
   run that measured them. To compare two versions of the check, give both a cache holding only
@@ -1781,8 +1776,9 @@ loop".
   `--timeout` that came from the cache before can now be TIMEOUT.
 - A before/after pair of `tools/check.py` runs (`AUTODESK2SC=` the old build, then the new one)
   in one tree shares its cache: an input both builds write the same that timed out in the first
-  run is "not tried again" in the second. Run the second with `--retry-timeouts` or `--no-cache`
-  for the parts that time out.
+  run is "not tried again" in the second, and a file that timed out there is not started
+  (its mark is the file's, not the importer's). Run the second with `--retry-timeouts` or
+  `--no-cache` for the parts that time out.
 - Copies of corpus parts under other file names are other inputs: the STEP header and the
   document carry the part's name. A test set of symlinks keeps each original file name (one
   folder per part) and the corpus' folders, or the cache misses.
@@ -1837,9 +1833,9 @@ loop".
 - **The Fusion check's second stage logs its lines as `opened: VERDICT file`**: a line of
   `check-fusion.log` that starts with a verdict word is counted by `tools/progress.py` as a
   design of the first stage (NO REFERENCE, NO SOLID, TIMEOUT and ERROR are words of both).
-- **A Fusion design that runs out of time is not marked as a whole**: the importer measures
-  the bodies one after the other and each answer is kept, so the next run (`--only-timeouts`)
-  gets further; only a single body that ran most of the limit is marked.
+- **A Fusion design that runs out of time is kept as a whole**, as every file (above). The
+  importer measures the bodies one after the other and each answer is kept, so
+  `--only-timeouts` by hand gets further.
 
 ### Shell, git and the machine
 

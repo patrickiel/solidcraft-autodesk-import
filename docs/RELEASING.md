@@ -19,10 +19,10 @@ in that session, before other work.
    (`tools/release.py` reads the version and what follows the colon from it). Commit.
 2. **Fix what breaks.** `cargo test`, `python3 tools/run_tests.py`; then a quick look with
    `python3 tools/corpus.py run --percent 5 --jobs 6`. One topic per commit, as in any round.
-3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background), the
-   `--only-timeouts` retries, `python3 tools/record_run.py "SolidCraft X: ..."` (the row records
+3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background; one
+   run, no timeout pass), `python3 tools/record_run.py "SolidCraft X: ..."` (the row records
    the SolidCraft version of the run), `docs/STATUS.md` replaced, all committed. When a count fell
-   against the last release, fix it and run again, or know why.
+   against the last release or the run lists new timeouts, fix it and run again, or know why.
 4. **Verify**: `python3 tools/release.py verify` on main with a clean tree and no run in progress.
    It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the installed version, when code changed since
    that run (docs and tools may change), or when parts exact, within tolerance, distinct exact or

@@ -3461,8 +3461,8 @@ own, so the reference is put together per placed body:
    ("its measure alone did not finish within the limit in an earlier run (not tried
    again)"), as a part SolidCraft does not measure, and the assembly is checked with the rest
    (INCOMPLETE at best) instead of running out of time. Such a mark is kept
-   by `--only-timeouts` (a part's measure is one call that keeps nothing between attempts: a
-   retry would only repeat it) and cleared by `--retry-timeouts`, `--no-cache` or a longer
+   by `--only-timeouts` (a part's measure is one call that keeps nothing between attempts:
+   another would only repeat it) and cleared by `--retry-timeouts`, `--no-cache` or a longer
    `--timeout`. A first run whose parts take long can run out of time instead:
    TIMEOUT, below. (Reckoning the parts in at half their summed times measured nothing of the
    229 bodies of `A-Platform`, which a cached run measures in a minute.) Every other body is **placement only**: its transform in
@@ -3480,15 +3480,17 @@ processes ran, waiting for one of the check's process slots not counted; process
 part or design that ran out of time is marked in the cache and not tried again unless
 `--retry-timeouts`; so is the importer's call, and the input of
 its own opening named in its `running` file, each when that one call ran 80 % of the limit;
-an assembly that runs out of time again in `--only-timeouts` or `--retry-timeouts` is marked
-whole, and the next run lists it as TIMEOUT at once with that reason, until the next retry
-clears the marks; the marks hold for a rebuilt importer too), ERROR. A process of the check
+an assembly that runs out of time once is marked whole, each route apart, and the runs after
+it do not start it: TIMEOUT "not started: no result within the limit in an earlier run",
+until `--only-timeouts` or `--retry-timeouts`, run by hand for a task about speed, starts it
+and it finishes; the marks hold for a rebuilt importer too. One run, no timeout pass: a run
+lists its new timeouts, the assemblies that had a result in the run before and are TIMEOUT
+now, with that result), ERROR. A process of the check
 ended by a signal (a negative return code; `autodesk2sc` exits with 5 when a `solidcraft-cli` it
 started was, the kernel's at the run's memory cap) gave no answer: the row is TIMEOUT with
 words that say so and name the signal ("no result: SolidCraft's process was ended by signal 9
-(out of memory at the run's cap?)"), never another verdict; nothing is kept for it, the
-timeout pass asks it again, a route ended again in a retry is marked as one that ran out of
-time again with its own reason, and every summary line (parts, assemblies, each Fusion
+(out of memory at the run's cap?)"), never another verdict; no answer is kept for it, the
+route is marked as one that ran out of time, with its own reason, and every summary line (parts, assemblies, each Fusion
 stage) says how many of its TIMEOUT count were ended processes. The same holds for the parts'
 check. TIMEOUT is the check's time limit by the wall clock, not a finding on the design: the
 row says so ("the check's time limit (wall clock), not a finding on the design"), and it can

@@ -210,9 +210,8 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   described below; Fusion's is `python3 tools/corpus.py run --system fusion --plugin --jobs 2`
   (`tools/check_fusion.py`: each design's solids as SolidCraft reads them, each file written
   as a design and opened, each file through the plugin; report `out/fusion/check-fusion.md`;
-  `--only-timeouts --plugin --jobs 2` measures its TIMEOUT files again; a full run is then
-  recorded with `python3 tools/record_run.py --system fusion "what changed"` into
-  `docs/results-fusion.json`).
+  a full run is then recorded with `python3 tools/record_run.py --system fusion "what
+  changed"` into `docs/results-fusion.json`).
 - Every run starts in a memory-capped scope of its own, never as a plain command: `systemd-run
   --user --scope -p MemoryMax=14G -p MemorySwapMax=2G python3 tools/corpus.py run ...`. A run
   without the cap filled the machine's memory and took every session down (2026-12-02). A run
@@ -224,7 +223,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   `out/check-report.md`.
 - How many files a run checks at once can be changed while it goes: the slider of `python3
   tools/progress.py --serve`, or `python3 tools/corpus.py jobs N` (0 is a pause). The change holds
-  for that run only, up to each stage's ceiling; a timeout pass never goes above its `--jobs`.
+  for that run only, up to each stage's ceiling; `--only-timeouts` never goes above its `--jobs`.
 - It checks the parts, then every assembly; the two kinds are counted and reported apart, never
   in one total (only the README's picture shows them in one bar: owner, 2026-12-05).
   `--no-assemblies` and `--only-assemblies` take one kind; `--plugin` adds what the plugin
@@ -232,11 +231,13 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - The sample: `--percent P`, or `--sample N` (the same files every time, 10 holds every file
   of 5; `--seed S` is another draw). Give it `--out DIR` to keep the last full report.
 - Each file has `--timeout` seconds (default 300); a slower one is TIMEOUT, and so is one
-  whose process a signal ended (the kernel at the cap; counted apart). After a full run,
-  `python3 tools/corpus.py run --only-timeouts --jobs 2` measures those again on a machine that
-  does nothing else; read a TIMEOUT count only after that. What runs out again there is kept:
-  the next full run does not start that file, and the passes after it do not ask SolidCraft a
-  third time for an input it did not finish twice. `--retry-timeouts` asks everything again.
+  whose process a signal ended (the kernel at the cap; counted apart). One run, no timeout
+  pass (owner, 2026-12-18), for parts, assemblies and every Fusion stage: a file that is
+  TIMEOUT once is kept and not started by the runs and samples after it. The run's summary
+  and report list the new timeouts (a result in the run before, TIMEOUT now), by name with
+  that result: look into those. `--only-timeouts --jobs 2` and, for Inventor,
+  `--retry-timeouts` start kept files again by hand, for a task about speed only; a file
+  that finishes there is started by the next run.
 - SolidCraft's answers are kept in `out/cache/`, so a run after a small change is short; the
   results are the same either way (`--no-cache` asks everything again).
 - After every full run: `python3 tools/record_run.py "what changed"` (writes
