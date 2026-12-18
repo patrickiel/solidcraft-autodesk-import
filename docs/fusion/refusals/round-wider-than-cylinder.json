@@ -1,0 +1,189 @@
+{
+ "format": "solidcraft/89",
+ "name": "round-wider-than-cylinder",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "custom",
+    "plane": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "y_dir": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       5,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       5,
+       10
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       0,
+       22
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 3,
+      "b": 0
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "revolve",
+   "id": 5,
+   "name": "Revolve5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      2,
+      5
+     ]
+    ]
+   },
+   "axis": {
+    "type": "line",
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "dir": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "angle": "360 deg",
+   "convention": "sketch_normal",
+   "operation": "new_body",
+   "component": 2
+  },
+  {
+   "type": "fillet",
+   "id": 6,
+   "name": "Fillet6",
+   "edges": [
+    [
+     5,
+     0,
+     10
+    ]
+   ],
+   "radius": "20 mm",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "round-wider-than-cylinder",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "round-wider-than-cylinder:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

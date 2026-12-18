@@ -1,0 +1,199 @@
+{
+ "format": "solidcraft/89",
+ "name": "round-wider-than-cylinder.possible",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "custom",
+    "plane": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "y_dir": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       5,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       5,
+       6
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       3.4615384615384617,
+       13.692307692307692
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p4",
+      "pos": [
+       0,
+       22
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p5",
+      "pos": [
+       -15,
+       6
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "arc",
+      "c": 5,
+      "a": 2,
+      "b": 3
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 3,
+      "b": 4
+     },
+     {
+      "id": "k5",
+      "construction": false,
+      "type": "line",
+      "a": 4,
+      "b": 0
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "revolve",
+   "id": 5,
+   "name": "Revolve5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      2,
+      5
+     ]
+    ]
+   },
+   "axis": {
+    "type": "line",
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "dir": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "angle": "360 deg",
+   "convention": "sketch_normal",
+   "operation": "new_body",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "round-wider-than-cylinder.possible",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "round-wider-than-cylinder.possible:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,105 @@
+# Fusion histories SolidCraft refuses
+
+What SolidCraft 0.62.0 says of a feature of a Fusion history that is read, where the file's
+stored solid shows the feature built. For a report to SolidCraft's maintainers: each case has
+a small design of our own in `docs/fusion/refusals/` (written by `make.py` there; no byte,
+name or number of a third-party file) and one command that shows it. Third-party files are
+not attached.
+
+Counted on run 13's corpus with the check run again on 2026-12-18 for the files concerned
+(`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
+or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
+bounds: our reading was checked on the smallest file of a row only, and one such file was
+ours (below).
+
+## To see a case again
+
+    solidcraft-cli eval docs/fusion/refusals/NAME.json --quiet
+
+prints the feature and SolidCraft's words and exits 1; a design that builds prints nothing and
+exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data`).
+
+## Reproduced in a design of our own
+
+| | Design (`NAME.json`) | SolidCraft 0.62.0 | In the corpus: components / files | Smallest file |
+|---|---|---|---|---|
+| 1 | `round-wider-than-cylinder` | "the fillet is larger than the faces beside its edges allow, at the edge at (-5.000, -0.000, 10.000): the rolling ball does not fit a face it rolls on; it builds at a radius of 5 mm" | 3 / 3, the same words | `github/Magum23__DTS-diy-wheel-truing-stand/pin.f3d` |
+| 2 | `round-wider-than-the-face-above` | "the fillet is larger than the faces beside its edges allow" | 12 / 12, the same words | `github/sahko123__Analog-Watch/analclock v1/finger shim v4.f3d` |
+| 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000); the largest distance that fits is 0.097 mm" | 4 / 4 with these words; 9 / 8 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
+| 4 | `round-at-a-foot-onto-a-rounded-edge` | "the fillet is larger than the faces beside its edges allow" (at 0.2 mm too) | 8 / 7 with "a contact line leaves the face it rolls on", the sample's words | `github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/Handles/handle_a_x2.f3d` |
+| 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (not looked at) | |
+
+1. **A round larger than the cylinder it rolls in.** A pin of radius 5 mm with a conical tip
+   (revolve), the edge between cylinder and cone rounded with 20 mm. The round is a piece of a
+   torus that crosses its own axis (centre circle of radius 15 mm). That it is possible:
+   `round-wider-than-cylinder.possible` is the same solid revolved from the outline with the
+   arc in it, and builds (4 faces, 1068.86 mm³ against 1099.56 unrounded). The sample: radius
+   6 mm, round 28.5 mm; its stored solid holds the face (`DEGENERATE_TOROIDAL_SURFACE`, radii
+   22.5 and 28.5 = 28.5 − 6). Ruled out on our side: the radius and the edge are the file's,
+   and the stored solid has exactly that torus.
+2. **A round wider than the face above its edge.** A boss that stands 0.5 mm out of a block's
+   side, its top edge rounded with 2 mm: the round takes the whole top face of the boss and
+   ends on the block's side. `round-narrower-than-the-face-above` (0.3 mm) builds. The
+   sample: a ring that stands 0.35 mm out of both sides of a plate, rounded with 2 mm; its
+   stored solid has the two faces (splines between the ring's cylinder of 3.1 mm and the
+   plate's sides). No design of our own shows it possible: SolidCraft has no other way to
+   that face.
+3. **A chamfer on an edge that a hole cuts short.** A notch with a round wall in a block's
+   side and a hole that takes 0.1 mm off one tip of the notch's floor; the edge between floor
+   and wall chamfered with 2.5 mm. SolidCraft gives the width the hole takes off as the
+   largest distance (0.03, 0.1, 0.5 and 1 mm tried). That it is possible:
+   `chamfer-on-an-edge-a-hole-cuts-short.possible` chamfers before the hole is cut, the same
+   solid, and builds. Without the hole the chamfer builds too. The sample: chamfer 2 mm,
+   "the largest distance that fits is 1.113 mm", the hole taking 0.025 mm; its stored solid
+   has the chamfer's cone (half angle 45°). Without the sample's hole SolidCraft builds its
+   chamfer.
+4. **A round at the foot of a wall that runs from a plate onto the plate's rounded edge.**
+   The plate's top face narrows beside the wall to 0.3 mm and its outer edge is rounded with
+   1 mm, so the last 3 mm of the foot stand on that round. Refused at every radius tried
+   (0.2, 1.5, 3 mm); with the plate's edge sharp, or rounded with 0.2 mm (the wall then stays
+   on the plane), it builds. Picked by both pieces of the foot (4b) the words are those of a
+   corner. The sample: the foot's four pieces are picked, three of them on the round (0.01 to
+   0.73 mm below the plate's top), radius 2 mm; its stored solid has three spline faces
+   there. No design of our own shows it possible.
+
+## Not reproduced, reading not checked beyond the words
+
+By components / files, the words without names and places. No design of our own exists for
+them, and whether our reading is right was not looked at; they are not ready for a report.
+
+- Fillet, "larger than the faces beside its edges allow": "the blend runs off a face into the
+  material" 4 / 4 (`github/jyjblrd__single-propeller-drone/prop plate.f3d`), "no corner where
+  its rounds meet could be built at this size" 2 / 2, "one blend runs inside the band another
+  takes off a face they share" 2 / 2.
+- Chamfer, the same family: "the chamfer's offset does not fit a face it runs along" 5 / 4,
+  "the blend runs off a face into the material" 1.
+- Corners: "a fillet corner where a convex and a concave round leave the vertex along one
+  tangent, so that their contact lines cross before the corner" 4 / 4, "SmBlendSetback: a
+  round must be one Bezier span across its rails" 3 / 3, a chamfer's corner 1
+  (`autodesk-learn-dts-design-a-device-stand-course-resources/Design a device stand course
+  resources/Datasets/Device Clip.f3d` has the three fillet kinds).
+- "a face beside its edge narrows to a point, where the edge touches another edge of that
+  face tangentially": fillet 1, chamfer 1.
+- SMLib's own failures, 1 file each: "SMLib's result is not a closed solid"
+  (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Fillet Corner Error: Corner Geometry Computation
+  Failure", "Unable to Make Topology", "Fillet Surface Computation Failure" (fillet 1,
+  chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
+  the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
+- OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
+  no certified bound" 4 / 4, "a blend on a moved face could not be taken off" 1; a thread:
+  "its surface opens across its seam" 1, "an offset edge use's UV trim curve does not span
+  its edge's interval" 1.
+- Base-feature solids (32 components of 24 files; the solid is the file's, not a history):
+  "N seam edges added to faces that wind around their surface" 15 / 14, "N edges lie off
+  their faces' surfaces by more than N mm" 12 / 10, "healed SMLib's check failures: N curve
+  pieces of no length cut out" 3 / 3, "needs repair before it can be modelled" 2 / 2.
+
+## Looked at and ours
+
+- "the ball is as wide as a face it rolls on, so its centre stays put and the round cannot
+  end at the edge's end" (4 / 4; `github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise2_ElbowBracket/ElbowBracket.f3d`):
+  in that file three fillets of 7.5 mm are read and the stored solid has two such cylinders.
+  The points of `Fillet2`'s edges lie on no edge of the body (the sketch was changed under
+  it); SolidCraft rounds the bar's end with it all the same, and `Fillet4`, whose end it is,
+  finds it round. A full round on a slanted or a square end of a bar builds in a design of
+  our own. The other three files were not looked at.

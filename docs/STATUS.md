@@ -81,13 +81,14 @@ chain 8, all three 55.
 **At most 372 files are whole once the reading is complete** (259 by the steps the plan
 names, the others by record classes no step names yet), 458 were SolidCraft to keep every
 history read; 111 never, as bodies with no chain stand. 46 files are held by the check alone:
-22 by blends and offsets SolidCraft refuses (`docs/fusion/REFUSALS.md`), 8 by base-feature
+22 by blends and offsets SolidCraft refuses (`docs/fusion/REFUSALS.md`: four cases have a
+design of our own; the 22 is an upper bound, one sample looked at was ours), 8 by base-feature
 solids it does not take as they are stored, 12 by a solid that differs, 4 by other words of
 it or several of these.
 
 Each row adds to the ones above it. All are **upper bounds**: a step counts as reading every
 form of its reasons, and a history read since the check counts as passing it (of the
-components read, 1183 of 1650 pass today). The order is the whole files gained for the size
+components read, 1183 of 1603 pass today). The order is the whole files gained for the size
 of the work (small 1, medium 2, large 4), looking up to three steps ahead; a row marked ~ is
 named by no step of the plan and its size is a guess. The last column is what the step holds
 today: components / files / files it alone holds back.
@@ -148,7 +149,8 @@ binary of 2026-12-18: every reason of every component; the check's word of run 1
 the 111 files with a history SolidCraft did not build, one not checked or one read since, the
 check run again with that binary). Its three lists name every blocker with the smallest file.
 
-The check holds 467 components that are read: 165 differ from their stored solids (74 files;
+The check holds 420 components that are read (one of several refused features is under each
+of them here): 165 differ from their stored solids (74 files;
 causes not sorted), 83 have a blend or an offset SolidCraft refuses (51 files), 32 a
 base-feature solid it does not take (24 files: seam edges added, edges off their faces,
 "needs repair"), 89 sit in 7 designs not opened in time, 11 in one whose `bodies.check.json`
@@ -156,7 +158,9 @@ is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`). Proba
 not looked into: "there is no body to cut or intersect" 15 components, "the joined piece
 doesn't touch" 14 (10 a Box), "none of the selected edges exist any more" 12, "unknown
 profile" 8, "no closed profiles" 7, "no face at" 6, "the cut removes no material" 6, one
-point on edges of two bodies 5.
+point on edges of two bodies 5; and a fillet whose edge the body no longer has, which
+SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
+and ours").
 
 The timeouts of the opened stage (11: run 12's ten and EnderWire) and of the plugin (16, five
 of them ended by a signal) are not looked into beyond EnderWire. Also open:
