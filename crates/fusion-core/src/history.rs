@@ -1,7 +1,8 @@
 //! The history of a Fusion design as SolidCraft features (docs/fusion/FORMAT.md "The
 //! history", docs/fusion/MAPPING.md "History"): the user parameters, the sketches (lines,
-//! circles and arcs, fixed), the extrudes of one side or symmetric, by a distance or through
-//! all, from their profile's plane or an offset from it, the fillets of one
+//! circles and arcs, fixed), the extrudes of one side, of two or symmetric, by a distance or
+//! through all, from their profile's plane or an offset from it, with their taper angles,
+//! the fillets of one
 //! radius and the chamfers of one distance on straight and circular edges, of a design
 //! whose feature list holds nothing else. Whatever is not read by a rule of the docs is a
 //! [`Refusal`]: the design then stays its exact solids, and the refusal says why. Whether
@@ -34,6 +35,8 @@ const ELLIPSE: &str = "FF23079A";
 const SPLINE_CURVE: &str = "F81C561A";
 const EXTRUDE: &str = "DD405BC2";
 const REVOLVE: &str = "E3849A15";
+const BOX: &str = "F193B033";
+const CYLINDER: &str = "6AA4C36C";
 const PROFILE: &str = "2CA5A1CD";
 const SELECTION: &str = "4BD53E5A";
 const PIECES: &str = "0D57BD2F";
@@ -248,6 +251,39 @@ fn refusal(code: &'static str, what: &str, message: String) -> Refusal {
     }
 }
 
+/// What an extrude has besides its first side's length, as expressions. `distance` of an
+/// extrude with a second side is signed: a negative one ends on the other side of the start.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sides {
+    /// The second side's length, against the direction; empty when it goes through all.
+    pub second: Option<String>,
+    /// The second side goes through everything in the way.
+    pub second_all: bool,
+    /// The first side's taper angle, positive when it widens away from the start.
+    pub taper: Option<String>,
+    /// The second side's; written whenever an extrude of two sides has a taper.
+    pub second_taper: Option<String>,
+}
+
+impl Sides {
+    fn write(&self, extent: &mut Value) {
+        if self.second_all {
+            // as SolidCraft saves it: without the length it leaves the second side out
+            extent["distance2"] = json!("0");
+            extent["through_all2"] = json!(true);
+        }
+        for (key, value) in [("distance2", &self.second), ("taper", &self.taper), ("taper2", &self.second_taper)] {
+            if let Some(value) = value {
+                extent[key] = json!(value);
+            }
+        }
+    }
+
+    fn expressions(&mut self) -> impl Iterator<Item = &mut String> {
+        [&mut self.second, &mut self.taper, &mut self.second_taper].into_iter().flatten()
+    }
+}
+
 /// A feature of the history.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Feature {
@@ -284,6 +320,21 @@ pub enum Feature {
         /// Its profile is the face of a body that its sketch holds as a projection
         /// ([`face_sketch`]) instead of regions; `points` is then empty.
         face: bool,
+        more: Sides,
+    },
+    /// A box along the component's axes or a cylinder, SolidCraft's own features.
+    Primitive {
+        name: String,
+        /// The box's corner or the middle of the cylinder's base, in the component's
+        /// coordinates: each a number of mm or an expression.
+        at: [Value; 3],
+        /// The cylinder's axis, a unit vector; none: a box.
+        axis: Option<[f64; 3]>,
+        /// SolidCraft's keys of its sizes, each with its expression: a negative one runs
+        /// against the axis.
+        sizes: Vec<(&'static str, String)>,
+        operation: &'static str,
+        bodies: Vec<String>,
     },
     /// A profile turned about a line of its sketch's plane.
     Revolve {
@@ -594,13 +645,34 @@ impl History {
         }
         for f in &mut self.features {
             match f {
-                Feature::Extrude { distance, offset, .. } => {
+                Feature::Extrude { distance, offset, more, .. } => {
                     *distance = swapped(distance);
+                    for expression in more.expressions() {
+                        *expression = swapped(expression);
+                    }
                     if let Some(offset) = offset {
                         *offset = swapped(offset);
                     }
                 }
                 Feature::Revolve { angle, .. } => *angle = swapped(angle),
+                Feature::Primitive { at, sizes, .. } => {
+                    for c in at {
+                        if let Some(text) = c.as_str().map(swapped) {
+                            *c = json!(text);
+                        }
+                    }
+                    for (_, size) in sizes {
+                        *size = swapped(size);
+                    }
+                }
+                // the sizes of a box's outline name their parameters
+                Feature::Sketch { sketch, .. } => {
+                    for k in sketch["constraints"].as_array_mut().into_iter().flatten() {
+                        if let Some(text) = k.get("param").and_then(Value::as_str).map(swapped) {
+                            k["param"] = json!(text);
+                        }
+                    }
+                }
                 Feature::Fillet { radius, .. } => *radius = swapped(radius),
                 Feature::Chamfer { distance, second, .. } => {
                     *distance = swapped(distance);
@@ -627,7 +699,7 @@ impl History {
                     *count = swapped(count);
                     *angle = swapped(angle);
                 }
-                Feature::Sketch { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -654,7 +726,7 @@ impl History {
                     },
                     "sketch": sketch, "component": component,
                 }),
-                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset, from, bodies, face } => {
+                Feature::Extrude { name, sketch, points, distance, positive, operation, symmetric, all, offset, from, bodies, face, more } => {
                     let direction = match (symmetric, positive) {
                         (Some(_), _) => "symmetric",
                         (None, true) => "positive",
@@ -673,6 +745,7 @@ impl History {
                     if let Some(from) = from {
                         extent["from"] = json!(from);
                     }
+                    more.write(&mut extent);
                     let mut feature = json!({
                         "type": "extrude", "id": id, "name": name, "sketch": first + *sketch as u64,
                         "profiles": if *face { json!({ "type": "linked_faces", "links": [FACE_LINK] }) } else { json!({ "type": "points", "points": points }) },
@@ -693,6 +766,22 @@ impl History {
                         "axis": { "type": "line", "origin": origin, "dir": direction },
                         "angle": angle, "convention": "sketch_normal", "operation": operation, "component": component,
                     });
+                    if !bodies.is_empty() {
+                        feature["body_names"] = json!(bodies);
+                    }
+                    feature
+                }
+                Feature::Primitive { name, at, axis, sizes, operation, bodies } => {
+                    let mut feature = match axis {
+                        Some(axis) => json!({ "type": "cylinder", "base": at, "axis": axis }),
+                        None => json!({ "type": "box", "corner": at }),
+                    };
+                    for (key, value) in [("id", json!(id)), ("name", json!(name)), ("operation", json!(operation)), ("component", json!(component))] {
+                        feature[key] = value;
+                    }
+                    for (key, size) in sizes {
+                        feature[*key] = json!(size);
+                    }
                     if !bodies.is_empty() {
                         feature["body_names"] = json!(bodies);
                     }
@@ -1618,6 +1707,124 @@ fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
     (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles, acts })
 }
 
+/// The record of a Box or a Cylinder (docs/fusion/FORMAT.md "Box and Cylinder").
+struct PrimitiveRecord {
+    /// 4 a new body, 1 join, 2 cut.
+    operation: u32,
+    /// A box's items: its three lengths, then its two offsets; a cylinder's: its diameter
+    /// and its height.
+    items: Vec<Option<u64>>,
+    /// The placement of the plane it was drawn on.
+    placement: Option<u64>,
+    /// Its own place on that plane, by rows; none stored: the identity.
+    matrix: Option<[f64; 16]>,
+    /// The bodies it takes in and acts on; none when the lists are not read.
+    acts: Option<Acts>,
+}
+
+fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
+    if design.class_version(id) != 0 {
+        return None;
+    }
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    if c.u8()? != 1 {
+        return None;
+    }
+    let operation = c.u32()?;
+    if c.u8()? != 1 {
+        return None;
+    }
+    // what it is drawn by, its sizes, its plane and a box's offsets on it
+    design.reference(&mut c)?;
+    let is_box = design.group(id) == BOX;
+    let mut items = Vec::with_capacity(5);
+    for _ in 0..if is_box { 3 } else { 2 } {
+        items.push(design.reference(&mut c)?.id());
+    }
+    let placement = design.reference(&mut c)?.id();
+    if is_box {
+        for _ in 0..2 {
+            items.push(design.reference(&mut c)?.id());
+        }
+    }
+    let matrix = match c.u8()? {
+        0 => Some(f64s::<16>(&mut c)?),
+        1 => None,
+        _ => return None,
+    };
+    let placed = placement.is_none_or(|p| design.group(p) == PLACEMENT);
+    let acts = acts(design, &mut c);
+    (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, placement, matrix, acts })
+}
+
+/// The frame a box or a cylinder stands in: the plane's placement `plane` by its own place
+/// `own` on it, both by rows. Its origin in mm and its three axes; none when they are no
+/// right-handed unit axes.
+fn primitive_frame(plane: &[f64; 16], own: &[f64; 16]) -> Option<([f64; 3], [[f64; 3]; 3])> {
+    let at = |row: usize, column: usize| (0..4).map(|k| plane[4 * row + k] * own[4 * k + column]).sum::<f64>();
+    let axes = [0, 1, 2].map(|column| [0, 1, 2].map(|row| at(row, column)));
+    let unit = (0..3).all(|a| (0..3).all(|b| (dot(axes[a], axes[b]) - f64::from(a == b)).abs() < 1e-9));
+    let right = dot(cross(axes[0], axes[1]), axes[2]) > 0.0;
+    (unit && right && own[12..] == [0.0, 0.0, 0.0, 1.0]).then(|| ([0, 1, 2].map(|row| at(row, 3) * MM), axes))
+}
+
+/// The component's axis each of the axes `axes` runs along, and whether against it; none
+/// when one is parallel to none of them.
+fn along_axes(axes: &[[f64; 3]; 3]) -> Option<[(usize, bool); 3]> {
+    let mut out = [(0, false); 3];
+    for (axis, o) in axes.iter().zip(&mut out) {
+        let k = (0..3).find(|k| (axis[*k].abs() - 1.0).abs() < 1e-9)?;
+        if (0..3).any(|j| j != k && axis[j].abs() > 1e-9) {
+            return None;
+        }
+        *o = (k, axis[k] < 0.0);
+    }
+    Some(out)
+}
+
+/// A box or a cylinder of the history whose sizes are still to be written.
+struct Standing<'p> {
+    /// Its place among the features, and whether the sketch in front of it is its outline.
+    place: usize,
+    outline: bool,
+    /// Its lengths (a box's three, or a cylinder's diameter and height).
+    sizes: Vec<&'p Parameter>,
+    /// A box's offsets by the axis of its frame.
+    offsets: Vec<(usize, &'p Parameter)>,
+    /// The component's axes its own run along.
+    along: [(usize, bool); 3],
+}
+
+/// The outline of a box that stands turned: a rectangle from the fixed origin whose two
+/// lengths (mm) follow the parameters named with them.
+fn box_outline(sizes: [(f64, Option<&str>); 2]) -> Value {
+    let [x, y] = [num(sizes[0].0), num(sizes[1].0)];
+    let mut points = vec![json!({ "id": "origin", "pos": [0.0, 0.0], "fixed": true })];
+    for (k, pos) in [[x, 0.0], [x, y], [0.0, y]].into_iter().enumerate() {
+        points.push(json!({ "id": format!("p{}", k + 1), "pos": pos, "fixed": false }));
+    }
+    let curves: Vec<Value> = (0..4).map(|a| json!({ "type": "line", "a": a, "b": (a + 1) % 4, "id": format!("l{}", a + 1), "construction": false })).collect();
+    let mut constraints: Vec<Value> =
+        (0..4).map(|l| json!({ "type": if l % 2 == 0 { "horizontal" } else { "vertical" }, "l": l, "id": format!("k{}", l + 1) })).collect();
+    for (l, (value, param)) in [x, y].into_iter().zip(sizes.map(|s| s.1)).enumerate() {
+        let mut length = json!({ "type": "length", "l": l, "value": value, "id": format!("k{}", l + 5) });
+        if let Some(param) = param {
+            length["param"] = json!(param);
+        }
+        constraints.push(length);
+    }
+    json!({ "points": points, "curves": curves, "constraints": constraints })
+}
+
 /// The copy of the line the selection `id` of class `5A1BF548` names (FORMAT.md "Revolve",
 /// "The axis"): a line of a sketch or an axis.
 fn line_selection_copy(design: &Design, id: u64) -> Option<u64> {
@@ -1721,6 +1928,10 @@ struct ExtrudeHeader {
     /// A symmetric extrude's measure: 1 the distance is the whole length, 2 each side's;
     /// none when the fields behind the extent are not read.
     measure: Option<u32>,
+    /// The second side's extent, as the first's; `None`: not read.
+    second_extent: Option<u32>,
+    /// The item of the second side's taper angle: the first's again when symmetric.
+    second_taper: Option<u64>,
     /// The bodies it takes in and acts on; none when the lists are not read.
     acts: Option<Acts>,
 }
@@ -1805,13 +2016,14 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     if ![1, 2, 4].contains(&extent) {
         return None;
     }
-    let mut to_offset = None;
+    let (mut to_offset, mut second_extent, mut second_taper) = (None, None, None);
     let measure = (|| {
         // the first side's offset from its object, 8 bytes, the second side's extent, 6 bytes
         to_offset = Some(item(&mut c)?);
-        c.take(18)?;
-        // the second side's taper angle
-        item(&mut c)?;
+        c.take(8)?;
+        second_extent = Some(c.u32()?);
+        c.take(6)?;
+        second_taper = item(&mut c)?;
         c.u8()?;
         c.u32()
     })();
@@ -1825,7 +2037,72 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         }
         acts(design, &mut c)
     });
-    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, start_object, to_object, second_object, to_offset, acts })
+    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, second_extent, second_taper, start_object, to_object, second_object, to_offset, acts })
+}
+
+/// What an extrude has besides a first side's length: whether it has a second side, whether
+/// that goes through all, and the parameters of both by the name of their place.
+#[derive(Default)]
+struct MoreSides<'a> {
+    two: bool,
+    second_all: bool,
+    values: Vec<(&'static str, &'a Parameter)>,
+}
+
+/// The second side and the taper angles of the extrude with the header `h`
+/// (docs/fusion/MAPPING.md "History", "Two sides" and "Taper angles"), or why not: the
+/// refusal's code, its detail and what the extrude "has" or "is". `at` gives the parameter
+/// of an item by its role.
+fn more_sides<'a>(h: &ExtrudeHeader, at: impl Fn(Option<u64>, &str) -> Result<Option<&'a Parameter>, Refusal>, me: impl Fn(&str) -> String) -> Result<MoreSides<'a>, Refusal> {
+    let no = |code: &'static str, what: &str, why: &str| Err(refusal(code, what, me(why)));
+    let flat = |p: &Option<&Parameter>| p.is_none_or(|p| p.value.abs() <= 1e-12);
+    let taper = at(h.taper, "TaperAngle")?;
+    let mut out = MoreSides { two: h.sides == 2, ..MoreSides::default() };
+    if !out.two {
+        if h.sides == 3 && h.second_taper.is_some() && h.second_taper != h.taper {
+            return no("extrude-taper", "symmetric, two angles", "is symmetric and has a taper angle for each side");
+        }
+        out.values.extend(taper.filter(|_| !flat(&taper)).map(|t| ("taper", t)));
+        return Ok(out);
+    }
+    let Some(second_extent) = h.second_extent.filter(|e| [1, 4].contains(e) && h.measure.is_some()) else {
+        return no("extrude-sides", "two sides: second side not read", "is of two sides and its second side is not read");
+    };
+    out.second_all = second_extent == 4;
+    let first = at(h.along, "AlongDistance")?;
+    let second = at(h.against, "AgainstDistance")?;
+    let Some(second_taper) = at(h.second_taper, "Side2TaperAngle")? else {
+        return no("extrude-extent", "parameters", "is of two sides and has no second taper angle");
+    };
+    if second.is_some() == out.second_all {
+        return no("extrude-extent", "parameters", "has other parameters than its second side's extent asks for");
+    }
+    // an extent without a distance that runs the other way: which of the two sides is meant
+    // is not proved, and all the same when both go through all
+    if h.against_direction && !(h.extent == 4 && out.second_all) {
+        return no("extrude-sides", "two sides, turned", "is of two sides and turned against its direction");
+    }
+    let tapered = !flat(&taper) || !flat(&Some(second_taper));
+    if let (Some(a), Some(b)) = (first, second) {
+        if (a.value + b.value).abs() * MM < 1e-7 {
+            return no("extrude-extent", "no length", "has two sides that end in one plane");
+        }
+        // SolidCraft has no taper there
+        if tapered && a.value * b.value < 0.0 {
+            return no("extrude-taper", "two sides that end on one side of the start", "has a taper angle and two sides that end on one side of its start");
+        }
+    }
+    // nor on a second side through all
+    if tapered && out.second_all {
+        return no("extrude-taper", "second side through all", "has a taper angle and a second side through all");
+    }
+    out.values.extend(first.map(|p| ("distance", p)));
+    out.values.extend(second.map(|p| ("distance2", p)));
+    if tapered {
+        out.values.extend(taper.map(|p| ("taper", p)));
+        out.values.push(("taper2", second_taper));
+    }
+    Ok(out)
 }
 
 /// The tags of the face the recipe `id` names (docs/fusion/FORMAT.md "The face a selection
@@ -2814,7 +3091,7 @@ impl Known<'_> {
                     let what = if self.patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(no(what, &format!("names {what}, which are not told apart")));
                 }
-                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. }) = self.makers.get(&maker).map(|at| &mut features[*at]) {
+                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = self.makers.get(&maker).map(|at| &mut features[*at]) {
                     *bodies = made.iter().map(|r| body(*r)).collect();
                 }
             } else if !self.mirrored.contains(&record) {
@@ -4254,10 +4531,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     Ok((out, by_frame))
 }
 
-/// Whether features of the class `group` are read: a sketch, an extrude, a fillet, a chamfer,
+/// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, REVOLVE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD].contains(&group)
+    [SKETCH_FEATURE, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -4485,9 +4762,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut sketches: HashMap<u64, Sketch> = HashMap::new();
     let mut wanted: Vec<&Parameter> = Vec::new();
     let mut distances: Vec<(usize, &Parameter)> = Vec::new();
+    let mut side_values: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
     // (the revolve, its angle)
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
+    // the boxes and cylinders, and the offsets of boxes that are a plain zero
+    let mut primitives: Vec<Standing> = Vec::new();
+    let mut zero_offsets = 0;
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
     let (mut chains, mut by_faces, mut either_face) = (0, 0, 0);
@@ -4625,7 +4906,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
-                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
+                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
                     *bodies = made.iter().map(|r| body(*r)).collect();
                 }
             }
@@ -4680,7 +4961,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
                         return Err(refusal("move-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } = &mut out.features[at] {
+                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
                 } else if patterned.contains(&record) {
@@ -4749,7 +5030,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
                         return Err(refusal("mirror-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } = &mut out.features[at] {
+                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } = &mut out.features[at] {
                         *bodies = made.iter().map(|r| body(*r)).collect();
                     }
                 } else if patterned.contains(&record) {
@@ -5217,6 +5498,75 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if matches!(design.group(f), BOX | CYLINDER) {
+            let is_box = design.group(f) == BOX;
+            let (kind, word, own) = if is_box { ("Box", "box", "box-record") } else { ("Cylinder", "cylinder", "cylinder-record") };
+            let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, kind, place));
+            let Some(record) = primitive_record(design, f) else {
+                return Err(refusal(own, &format!("class version {}", design.class_version(f)), me("has a record that is not read")));
+            };
+            let operation = match record.operation {
+                4 => "new_body",
+                1 => "join",
+                2 => "cut",
+                _ => return Err(refusal("primitive-operation", word, me("has an operation whose meaning is not proved"))),
+            };
+            if record.placement.is_none() {
+                return Err(refusal("primitive-place", "no placement", me("names no placement")));
+            }
+            const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+            let Some((at, axes)) = primitive_frame(&placement(design, f).unwrap_or(IDENTITY), &record.matrix.unwrap_or(IDENTITY)) else {
+                return Err(refusal("primitive-place", "no right-handed frame", me("stands in a frame that is not read")));
+            };
+            let roles: &[&str] = if is_box { &["DistanceX", "DistanceY", "DistanceZ", "OffsetDistanceX", "OffsetDistanceY"] } else { &["Diameter", "Height"] };
+            let mut sizes: Vec<&Parameter> = Vec::with_capacity(roles.len());
+            for (item, role) in record.items.iter().zip(roles) {
+                match item.and_then(|i| by_item.get(&i).copied()).filter(|p| p.role == *role && p.value.is_finite()) {
+                    Some(p) => sizes.push(p),
+                    None => return Err(refusal("primitive-size", &format!("{role} not read"), me(&format!("has no parameter {role} that is read")))),
+                }
+            }
+            let shifts = sizes.split_off(if is_box { 3 } else { 2 });
+            // the last size runs along the plane's normal, a negative one against it
+            for (k, p) in sizes.iter().enumerate() {
+                if p.value.abs() * MM < 1e-7 {
+                    return Err(refusal("primitive-size", &format!("{} is zero", p.role), me(&format!("has a {} of zero", p.role))));
+                }
+                if p.value < 0.0 && k + 1 < sizes.len() {
+                    return Err(refusal("primitive-size", &format!("{} is negative", p.role), me(&format!("has a negative {}, whose side is not proved", p.role))));
+                }
+            }
+            // an offset of a plain zero is the corner itself
+            let follows = |p: &Parameter| words(&p.expression).iter().any(|w| all.iter().any(|u| u.item.is_none() && u.name == *w));
+            let offsets: Vec<(usize, &Parameter)> = shifts.iter().copied().enumerate().filter(|(_, p)| p.value.abs() > 1e-12 || follows(p)).collect();
+            zero_offsets += shifts.len() - offsets.len();
+            let along = if is_box { along_axes(&axes) } else { Some([(0, false); 3]) };
+            if along.is_none() && !offsets.is_empty() {
+                return Err(refusal("primitive-place", "a turned box with offsets", me("is turned against the component's axes and has offsets")));
+            }
+            for p in sizes.iter().copied().chain(offsets.iter().map(|o| o.1)) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+            }
+            let name = unique(named(d, kind, place));
+            if along.is_none() {
+                out.features.push(Feature::Sketch { name: unique(format!("{name} (base)")), plane: Some([at.map(num), axes[0].map(num), axes[1].map(num)]), sketch: Value::Null });
+            }
+            let standing = out.features.len();
+            if operation == "new_body" {
+                makers.insert(f, standing);
+            }
+            primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes });
+            out.features.push(match along {
+                None => Feature::Extrude {
+                    name, sketch: standing - 1, points: Vec::new(), distance: String::new(), positive: true, operation,
+                    symmetric: None, all: false, offset: None, from: None, face: false, bodies: Vec::new(), more: Sides::default(),
+                },
+                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), axis: (!is_box).then(|| axes[2].map(num)), sizes: Vec::new(), operation, bodies: Vec::new() },
+            });
+            continue;
+        }
         if design.group(f) == REVOLVE {
             let me = |what: &str| format!("the revolve {} (object {f}) {what}", named(d, "Revolve", place));
             let Some(header) = revolve_header(&design, f) else {
@@ -5328,8 +5678,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             2 => "cut",
             _ => return Err(refusal("extrude-operation", "", me("has the operation 3, whose meaning is not proved"))),
         };
-        if header.sides == 2 {
-            return Err(refusal("extrude-sides", "two sides", me("is of two sides")));
+        if header.sides == 2 && (header.start == 2 || header.extent == 2 || header.second_extent == Some(2)) {
+            return Err(refusal("extrude-sides", "two sides, from or to an object", me("is of two sides and starts from an object or goes to one")));
         }
         // the planes of the faces it starts from and goes to
         let from = match header.start {
@@ -5374,20 +5724,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let distance = at(header.along, "AlongDistance")?;
         let taper = at(header.taper, "TaperAngle")?;
         let all = header.extent == 4;
-        let second = if header.sides == 3 && !all { header.along } else { None };
-        if offset.is_some() != (header.start == 1 || header.start == 2) || distance.is_some() != (header.extent == 1) || (header.against_direction && !((all || to.is_some()) && header.sides == 1)) || header.against != second || taper.is_none() {
+        let second = match header.sides {
+            2 => header.against,
+            3 if !all => header.along,
+            _ => None,
+        };
+        if offset.is_some() != (header.start == 1 || header.start == 2) || distance.is_some() != (header.extent == 1) || (header.against_direction && header.sides != 2 && !((all || to.is_some()) && header.sides == 1)) || header.against != second || taper.is_none() {
             return Err(refusal("extrude-extent", "parameters", me("has other parameters than its start and its extent ask for")));
         }
-        if taper.is_some_and(|t| t.value.abs() > 1e-12) {
-            return Err(refusal("extrude-taper", "", me("has a taper angle")));
-        }
+        let more = more_sides(&header, at, me)?;
         // a start at an offset from a face: which way it counts is not proved
         let offset = match (offset, from.is_some()) {
             (Some(o), true) if o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset", me("starts at an offset from an object"))),
             (_, true) => None,
             (o, false) => o,
         };
-        if distance.is_some_and(|d| d.value.abs() * MM < 1e-7) {
+        if !more.two && distance.is_some_and(|d| d.value.abs() * MM < 1e-7) {
             return Err(refusal("extrude-extent", "no length", me("has no length")));
         }
         let symmetric = match (header.sides, all, header.measure) {
@@ -5414,16 +5766,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if (along.abs() - 1.0).abs() > 1e-9 {
                 return Err(no("not along the face's normal", "is a face and does not run along its normal"));
             }
-            if let Some(distance) = distance {
-                if !wanted.iter().any(|w| std::ptr::eq(*w, distance)) {
-                    wanted.push(distance);
+            for p in distance.into_iter().chain(more.values.iter().map(|v| v.1)) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
                 }
             }
             let name = unique(named(d, "Extrude", place));
             out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(point, normal).map(|v| v.map(num))), sketch: face_sketch(point.map(num)) });
-            if let Some(distance) = distance {
+            if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
             }
+            side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
@@ -5435,11 +5788,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 points: Vec::new(),
                 distance: String::new(),
                 from: None,
-                positive: along * distance.map_or(if header.against_direction { -1.0 } else { 1.0 }, |d| d.value) > 0.0,
+                positive: along * match distance {
+                    _ if more.two => 1.0,
+                    Some(d) => d.value,
+                    None if header.against_direction => -1.0,
+                    None => 1.0,
+                } > 0.0,
                 operation,
                 symmetric: None,
                 all,
                 offset: None,
+                more: Sides { second_all: more.second_all, ..Sides::default() },
             });
             continue;
         }
@@ -5490,14 +5849,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
         }
-        for p in distance.iter().chain(&offset) {
-            if !wanted.iter().any(|w| std::ptr::eq(*w, *p)) {
+        for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
+            if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                 wanted.push(p);
             }
         }
-        if let Some(distance) = distance {
+        if let Some(distance) = distance.filter(|_| !more.two) {
             distances.push((out.features.len(), distance));
         }
+        side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
         if let Some(offset) = offset {
             // proved where the direction is the sketch's normal, as SolidCraft measures it
             if along < 0.0 && offset.value.abs() * MM > 1e-7 {
@@ -5535,18 +5895,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
             from: from.map(|t| [0, 1, 2].map(|k| num(sketch.origin[k] + t * sketch.normal[k]))),
             // a distance's sign says the side, the header's byte that of an extent without
-            // one, the face's place that of an extent to a face
-            positive: length.unwrap_or(along * distance.map_or(if header.against_direction { -1.0 } else { 1.0 }, |d| d.value)) > 0.0,
+            // one, the face's place that of an extent to a face; two sides keep their signs
+            positive: length.unwrap_or(along * match distance {
+                _ if more.two => 1.0,
+                Some(d) => d.value,
+                None if header.against_direction => -1.0,
+                None => 1.0,
+            }) > 0.0,
             operation,
             symmetric,
             all,
             offset: None,
             face: false,
+            more: Sides { second_all: more.second_all, ..Sides::default() },
         });
     }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Base { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -5579,13 +5945,61 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+        }
+    }
+    for (k, key, p) in side_values {
+        let Feature::Extrude { distance, more, .. } = &mut out.features[k] else { continue };
+        let value = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        match key {
+            "distance" => *distance = value,
+            "distance2" => more.second = Some(value),
+            "taper" => more.taper = Some(value),
+            _ => more.second_taper = Some(value),
         }
     }
     for (k, p) in angles {
         // the file's angle is positive to the side the sketch's normal points to, as SolidCraft's
         if let Feature::Revolve { angle, .. } = &mut out.features[k] {
             *angle = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        }
+    }
+    let (outlines, standing) = (primitives.iter().filter(|s| s.outline).count(), primitives.len());
+    for s in primitives {
+        let name = |p: &Parameter| written.contains(p.name.as_str()).then(|| p.name.clone());
+        let size = |p: &Parameter, against: bool| match (name(p), against) {
+            (Some(n), false) => n,
+            (Some(n), true) => format!("-{n}"),
+            (None, _) => format!("{} mm", num(p.value * MM * if against { -1.0 } else { 1.0 })),
+        };
+        if s.outline {
+            let [x, y, z] = s.sizes[..] else { continue };
+            let names = [name(x), name(y)];
+            let length = size(z, z.value < 0.0);
+            let (before, behind) = out.features.split_at_mut(s.place);
+            if let (Some(Feature::Sketch { sketch, .. }), Some(Feature::Extrude { points, distance, positive, .. })) = (before.last_mut(), behind.first_mut()) {
+                *sketch = box_outline([(x.value * MM, names[0].as_deref()), (y.value * MM, names[1].as_deref())]);
+                *points = vec![[num(x.value * MM / 2.0), num(y.value * MM / 2.0)]];
+                (*distance, *positive) = (length, z.value > 0.0);
+            }
+            continue;
+        }
+        let Feature::Primitive { at, axis, sizes, .. } = &mut out.features[s.place] else { continue };
+        if axis.is_some() {
+            let [diameter, height] = s.sizes[..] else { continue };
+            *sizes = vec![("radius", format!("({}) / 2", size(diameter, false))), ("height", size(height, false))];
+            continue;
+        }
+        for (p, (k, against)) in s.sizes.iter().zip(s.along) {
+            sizes.push((["length", "width", "height"][k], size(p, against)));
+        }
+        for (axis, p) in s.offsets {
+            let (k, against) = s.along[axis];
+            let corner = at[k].as_f64().unwrap_or_default();
+            at[k] = match name(p) {
+                Some(n) => json!(format!("{corner} mm {} {n}", if against { "-" } else { "+" })),
+                None => json!(num(corner + p.value * MM * if against { -1.0 } else { 1.0 })),
+            };
         }
     }
     for (k, second, count, distance, turned) in pattern_values {
@@ -5641,15 +6055,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
+    lose("primitive-fixed", standing, "a box or a cylinder stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
-    lose("sketch-fixed", sketches, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
+    lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane mirrors about that plane as the file has it: it no longer follows the plane");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out (the first: {})", thread_left.unwrap_or_default()));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
-    lose("parameters-of-sketches", own.saturating_sub(features + move_parameters), "the parameters of sketch dimensions and of taper angles are not imported: nothing in the design would follow them");
+    lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles of splines and the axis lines of ellipses are left out: they shape a curve and are no geometry of the sketch");
@@ -5724,11 +6139,12 @@ fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
     used.flatten().filter_map(|r| body_record(design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
 
-/// The operation of an extrude or a revolve, and its bodies.
+/// The operation of an extrude, a revolve, a box or a cylinder, and its bodies.
 fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
     match design.group(f) {
         EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
         REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
+        BOX | CYLINDER => primitive_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
 }
@@ -5766,7 +6182,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
             let whole = features[k + 1..].iter().all(|&g| match design.group(g) {
                 SKETCH_FEATURE => true,
                 // a cut of other bodies, when it names the bodies it cuts
-                EXTRUDE | REVOLVE => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
+                EXTRUDE | REVOLVE | BOX | CYLINDER => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
                     let cut = named(g);
                     !cut.is_empty() && !cut.contains(&left)
                 },
@@ -5905,7 +6321,7 @@ mod tests {
                 json!({ "name": "d1_2", "expr": "d1 * 2", "unit": "mm" }),
             ],
             values: vec![("d1".into(), 2.5), ("d11".into(), 2.75), ("d1_2".into(), 5.0)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "-d1".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -6619,7 +7035,7 @@ mod tests {
         let h = History {
             features: vec![
                 Feature::Sketch { name: "Sketch1".into(), plane: Some([[0.0, 0.0, 5.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]), sketch: json!({ "points": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: false, operation: "cut", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() },
             ],
             ..History::default()
         };
@@ -6640,7 +7056,7 @@ mod tests {
                 base("Base: 1", 7),
                 base("Base: 1 (2)", 8),
                 Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({ "points": [] }) },
-                Feature::Extrude { name: "Extrude1".into(), sketch: 2, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false },
+                Feature::Extrude { name: "Extrude1".into(), sketch: 2, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() },
             ],
             ..History::default()
         };
@@ -6662,7 +7078,7 @@ mod tests {
             let h = History {
                 features: vec![Feature::Extrude {
                     name: "Extrude1".into(), sketch: 0, points: vec![], distance: if all { String::new() } else { "d1".into() },
-                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), from: None, face: false, bodies: vec![],
+                    positive: false, operation: "cut", symmetric, all, offset: offset.map(String::from), from: None, face: false, bodies: vec![], more: Sides::default(),
                 }],
                 ..History::default()
             };
@@ -6790,6 +7206,108 @@ mod tests {
         assert_eq!(axis_line(&design, 13).unwrap_err().0, "axis not read");
     }
 
+    /// A Box 10 (or a Cylinder) with the operation `operation`, the items 40 to 44, the
+    /// placement 60 and its own place `own`; it takes in the body 32.
+    fn primitive_streams(is_box: bool, operation: u32, own: Option<[f64; 16]>) -> (Meta, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let mut d = vec![0, 1, 0, 0, 0, 0, 1];
+        d.extend(operation.to_le_bytes());
+        d.push(1);
+        let refs: &[u64] = if is_box { &[70, 40, 41, 42, 60, 43, 44] } else { &[70, 40, 41, 60] };
+        refs.iter().for_each(|r| d.extend(plain(*r, v)));
+        d.push(own.is_none() as u8);
+        own.iter().flatten().for_each(|x| d.extend(x.to_le_bytes()));
+        for list in [&[][..], &[32], &[14]] {
+            d.extend((list.len() as u32).to_le_bytes());
+            list.iter().for_each(|r| d.extend(plain(*r, v)));
+        }
+        d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+        d.extend([0; 12]);
+        let empty = || vec![0, 0];
+        let mut objects = vec![(if is_box { BOX } else { CYLINDER }, 10, d), (PROFILE, 14, empty()), (BODY_RECORD, 32, empty()), (PLACEMENT, 60, empty()), ("CAA90BED", 70, empty())];
+        objects.extend((40..45).map(|id| (ITEM, id, empty())));
+        let named: Vec<(String, u64, Vec<u8>)> = objects.into_iter().map(|(c, id, d)| (format!("{c}-0000-0000-0000-000000000000"), id, d)).collect();
+        let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
+        let mut meta = structure::meta(&meta).unwrap();
+        meta.classes.iter_mut().for_each(|c| c.version = 0);
+        (meta, bulk)
+    }
+
+    #[test]
+    fn a_box_and_a_cylinder_give_their_operation_their_items_their_place_and_their_bodies() {
+        let own = [1.0, 0.0, 0.0, 3.5, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        for (is_box, items) in [(true, &[40, 41, 42, 43, 44][..]), (false, &[40, 41])] {
+            for own in [Some(own), None] {
+                let (mut meta, bulk) = primitive_streams(is_box, 1, own);
+                {
+                    let design = Design::new(&meta, &bulk).unwrap();
+                    let r = primitive_record(&design, 10).unwrap();
+                    assert_eq!((r.operation, r.placement, r.matrix), (1, Some(60), own));
+                    assert_eq!(r.items, items.iter().map(|i| Some(*i)).collect::<Vec<_>>());
+                    let acts = r.acts.unwrap();
+                    assert_eq!((acts.used, acts.holders), (vec![32], vec![14]));
+                    assert!(matches!(super::sweep(&design, 10), Some((1, Some(a))) if a.used == [32]));
+                }
+                // another class version is not read
+                meta.classes.iter_mut().for_each(|c| c.version = 1);
+                assert!(primitive_record(&Design::new(&meta, &bulk).unwrap(), 10).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_shape_stands_in_its_planes_placement_by_its_own_place() {
+        // the plane's x, y and z are the component's y, z and x, its origin at x = 1 cm
+        let plane = [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        // moved by (2, 3) on it and turned half round its normal
+        let own = [-1.0, 0.0, 0.0, 2.0, 0.0, -1.0, 0.0, 3.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let (at, axes) = primitive_frame(&plane, &own).unwrap();
+        assert_eq!(at, [10.0, 20.0, 30.0]);
+        assert_eq!(axes, [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]]);
+        assert_eq!(along_axes(&axes), Some([(1, true), (2, true), (0, false)]));
+        // turned by another angle it lies along no axes; a mirrored or a scaled place is none
+        let (c, s) = (0.8, 0.6);
+        let turned = [c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        assert_eq!(along_axes(&primitive_frame(&plane, &turned).unwrap().1), None);
+        for (k, value) in [(0, 1.0), (10, 2.0)] {
+            let mut wrong = own;
+            wrong[k] = value;
+            assert!(primitive_frame(&plane, &wrong).is_none());
+        }
+    }
+
+    #[test]
+    fn a_box_and_a_cylinder_are_written_with_their_parameters() {
+        let mut h = History {
+            features: vec![
+                Feature::Primitive { name: "Box1".into(), at: [json!("12.0 mm - d4"), json!(0.0), json!(3.0)], axis: None, sizes: vec![("length", "-d1".into()), ("width", "d2".into()), ("height", "5 mm".into())], operation: "new_body", bodies: vec!["Body 34".into()] },
+                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec![] },
+                Feature::Sketch { name: "Box2 (base)".into(), plane: None, sketch: box_outline([(20.0, Some("d1")), (10.0, None)]) },
+            ],
+            params: ["d1", "d4"].map(|n| json!({ "name": n, "expr": "20 mm", "unit": "mm" })).to_vec(),
+            ..History::default()
+        };
+        let written = h.written(4, 2);
+        assert_eq!(written[0], json!({
+            "type": "box", "id": 4, "name": "Box1", "corner": ["12.0 mm - d4", 0.0, 3.0], "length": "-d1", "width": "d2", "height": "5 mm",
+            "operation": "new_body", "component": 2, "body_names": ["Body 34"],
+        }));
+        assert_eq!(written[1], json!({
+            "type": "cylinder", "id": 5, "name": "Cylinder1", "base": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0], "radius": "(d1) / 2", "height": "d2",
+            "operation": "cut", "component": 2,
+        }));
+        let lengths = |v: &Value| v["sketch"]["constraints"].as_array().unwrap()[4..].to_vec();
+        assert_eq!(written[2]["sketch"]["points"][2]["pos"], json!([20.0, 10.0]));
+        assert_eq!(lengths(&written[2]), [json!({ "type": "length", "l": 0, "value": 20.0, "id": "k5", "param": "d1" }), json!({ "type": "length", "l": 1, "value": 10.0, "id": "k6" })]);
+        // a parameter that gets a name of its own has it in all of them
+        h.distinct(&mut ["d1".to_string(), "d4".to_string()].into());
+        let written = h.written(4, 2);
+        assert_eq!((&written[0]["corner"][0], &written[0]["length"]), (&json!("12.0 mm - d4_2"), &json!("-d1_2")));
+        assert_eq!(written[1]["radius"], json!("(d1_2) / 2"));
+        assert_eq!(lengths(&written[2])[0]["param"], json!("d1_2"));
+    }
+
     #[test]
     fn a_revolve_is_written_about_a_line_with_its_angle_as_the_file_has_it() {
         let revolve = |operation, bodies: Vec<String>| Feature::Revolve {
@@ -6810,6 +7328,84 @@ mod tests {
     }
 
     #[test]
+    fn the_second_side_and_the_tapers_of_an_extrude_are_written_and_renamed() {
+        let extrude = |more| Feature::Extrude {
+            name: "Extrude1".into(), sketch: 0, points: vec![], distance: "d1".into(), positive: true, operation: "new_body",
+            symmetric: None, all: false, offset: None, from: None, face: false, bodies: vec![], more,
+        };
+        let mut h = History {
+            params: ["d1", "d2", "d3", "d4"].map(|n| json!({ "name": n, "expr": "1" })).to_vec(),
+            features: vec![
+                extrude(Sides { second: Some("d2".into()), taper: Some("d3".into()), second_taper: Some("d4".into()), ..Sides::default() }),
+                extrude(Sides { second_all: true, ..Sides::default() }),
+                extrude(Sides { taper: Some("d3".into()), ..Sides::default() }),
+            ],
+            ..History::default()
+        };
+        h.distinct(&mut ["d2", "d4"].map(String::from).into());
+        let extent = |k: usize| h.written(1, 1)[k]["extent"].clone();
+        assert_eq!(extent(0), json!({ "distance": "d1", "distance2": "d2_2", "taper": "d3", "taper2": "d4_2", "convention": "total_distance", "direction": "positive" }));
+        assert_eq!(extent(1), json!({ "distance": "d1", "distance2": "0", "through_all2": true, "convention": "total_distance", "direction": "positive" }));
+        assert_eq!(extent(2), json!({ "distance": "d1", "taper": "d3", "convention": "total_distance", "direction": "positive" }));
+    }
+
+    #[test]
+    fn the_header_of_an_extrude_names_the_second_side_and_its_taper() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let null = || vec![0u8];
+        let words = |x: &[u32]| x.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let up: Vec<u8> = [0.0f64, 0.0, 1.0].iter().flat_map(|x| x.to_le_bytes()).collect();
+        // two sides: 41 against, 40 along, 42 and 43 the tapers; to 10 cm and through all
+        let extrude = [
+            vec![0; 5], words(&[4, 2, 1]), vec![0, 1], words(&[0]), up, null(), plain(41, v), plain(40, v), null(), null(), plain(42, v), null(),
+            words(&[1]), null(), vec![0; 8], words(&[4]), vec![0; 6], plain(43, v), vec![0], words(&[0]), vec![0; 11 + 4],
+        ].concat();
+        let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0, 0]);
+        let class = format!("{EXTRUDE}-0000-0000-0000-000000000000");
+        let (meta, bulk) = streams(v, &[(&class, 10, "", extrude), item(40), item(41), item(42), item(43)], &[]);
+        let mut meta = structure::meta(&meta).unwrap();
+        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
+        let h = extrude_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
+        assert_eq!((h.sides, h.extent, h.along, h.against, h.taper), (2, 1, Some(40), Some(41), Some(42)));
+        assert_eq!((h.second_extent, h.second_taper, h.measure), (Some(4), Some(43), Some(0)));
+    }
+
+    #[test]
+    fn the_sides_of_an_extrude_are_taken_from_its_header_or_refused_by_name() {
+        let parameter = |role: &str, value: f64| Parameter { name: role.into(), expression: String::new(), value, unit: "mm".into(), role: role.into(), item: None };
+        // the items: 1 AlongDistance, 2 AgainstDistance, 3 TaperAngle, 4 Side2TaperAngle
+        let ask = |sides: u32, ends: (u32, u32), turned: bool, values: [f64; 4]| {
+            let own = ["AlongDistance", "AgainstDistance", "TaperAngle", "Side2TaperAngle"];
+            let all: Vec<Parameter> = own.iter().zip(values).map(|(r, v)| parameter(r, v)).collect();
+            let h = ExtrudeHeader {
+                operation: 4, sides, start: 0, direction: [0.0, 0.0, 1.0], against_direction: turned, offset: None,
+                along: (ends.0 == 1).then_some(1), against: (sides == 2 && ends.1 == 1).then_some(2), taper: Some(3), extent: ends.0,
+                start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1),
+                second_extent: Some(ends.1), second_taper: match sides { 2 => Some(4), 3 => Some(3), _ => None }, acts: None,
+            };
+            let at = |item: Option<u64>, role: &str| Ok(item.map(|i| &all[i as usize - 1]).inspect(|p| assert_eq!(p.role, role)));
+            more_sides(&h, at, |what| what.to_string())
+                .map(|m| (m.two, m.second_all, m.values.iter().map(|v| v.0).collect::<Vec<_>>()))
+                .map_err(|r| (r.code, r.what))
+        };
+        // an angle of 0 is left out; with two sides both angles are written or none
+        assert_eq!(ask(1, (1, 0), false, [1.0, 0.0, 0.0, 0.0]), Ok((false, false, vec![])));
+        assert_eq!(ask(1, (1, 0), false, [1.0, 0.0, -0.1, 0.0]), Ok((false, false, vec!["taper"])));
+        assert_eq!(ask(3, (1, 0), false, [1.0, 0.0, -0.1, 0.0]), Ok((false, false, vec!["taper"])));
+        assert_eq!(ask(2, (1, 1), false, [1.0, -0.5, 0.0, 0.0]), Ok((true, false, vec!["distance", "distance2"])));
+        assert_eq!(ask(2, (1, 1), false, [-1.0, -0.5, 0.0, 0.1]), Ok((true, false, vec!["distance", "distance2", "taper", "taper2"])));
+        assert_eq!(ask(2, (1, 4), false, [1.0, 0.0, 0.0, 0.0]), Ok((true, true, vec!["distance"])));
+        assert_eq!(ask(2, (4, 4), true, [0.0; 4]), Ok((true, true, vec![])));
+        let refused = |code, what: &str| Err((code, what.to_string()));
+        assert_eq!(ask(2, (1, 1), false, [1.0, -1.0, 0.0, 0.0]), refused("extrude-extent", "no length"));
+        assert_eq!(ask(2, (1, 1), false, [1.0, -0.5, 0.1, 0.0]), refused("extrude-taper", "two sides that end on one side of the start"));
+        assert_eq!(ask(2, (1, 4), false, [1.0, 0.0, 0.1, 0.0]), refused("extrude-taper", "second side through all"));
+        assert_eq!(ask(2, (4, 1), true, [0.0, 1.0, 0.0, 0.0]), refused("extrude-sides", "two sides, turned"));
+        assert_eq!(ask(2, (1, 3), false, [1.0, 0.0, 0.0, 0.0]), refused("extrude-sides", "two sides: second side not read"));
+    }
+
+    #[test]
     fn an_extrude_of_a_face_is_written_as_a_sketch_that_projects_it() {
         // a plane through the point whose normal is the face's, whichever axis it is along
         for normal in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, -0.6, 0.8]] {
@@ -6823,7 +7419,7 @@ mod tests {
                 Feature::Sketch { name: "Extrude2 (face)".into(), plane: Some(face_plane([4.0, 3.0, 5.0], [0.0, 0.0, 1.0])), sketch: face_sketch([4.0, 3.0, 5.0]) },
                 Feature::Extrude {
                     name: "Extrude2".into(), sketch: 0, points: vec![], distance: "d3".into(), positive: true, operation: "join",
-                    symmetric: None, all: false, offset: None, from: None, face: true, bodies: vec![],
+                    symmetric: None, all: false, offset: None, from: None, face: true, bodies: vec![], more: Sides::default(),
                 },
             ],
             ..History::default()
@@ -6862,7 +7458,7 @@ mod tests {
         let mut h = History {
             params: vec![json!({ "name": "d1", "expr": "2.5 mm", "unit": "mm" })],
             values: vec![("d1".into(), 2.5)],
-            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()), from: None, bodies: vec![], face: false }],
+            features: vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![], distance: "4 mm".into(), positive: true, operation: "join", symmetric: None, all: false, offset: Some("d1".into()), from: None, bodies: vec![], face: false, more: Sides::default() }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -7279,7 +7875,7 @@ mod tests {
 
     #[test]
     fn a_combine_and_the_names_of_its_bodies_are_written() {
-        let extrude = |name: &str, bodies: Vec<String>| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies, face: false };
+        let extrude = |name: &str, bodies: Vec<String>| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies, face: false, more: Sides::default() };
         let h = History {
             features: vec![
                 extrude("Extrude1", vec!["Body 34".into()]),

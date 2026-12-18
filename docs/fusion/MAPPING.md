@@ -224,7 +224,8 @@ importer, and other values add an approval step or fail `plugin check`.
 5. **The history** ("History"): each component whose history was read is staged alone,
    its features in place of the import features, and compared with its bodies of step 3;
    then the design as it is handed over, the histories that passed with the solids of the
-   other components, is staged once.
+   other components, is staged once (without those solids where they are many and cannot
+   tell anything: "When the history is the component").
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -423,7 +424,7 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`BaseFeature`, `Box`, `PCBExtrude`, ...). A
+  (`BaseFeature`, `PCBExtrude`, ...). A
   component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
   self-check refuses the history when it needed one of them. A feature list without an
@@ -524,7 +525,7 @@ component stays its solids):
     components that have their history today by the rule above all have the extrude alone
     as their chain and keep it.
   - **What is left**: 129 components of 44 files (81 parts) wait for a kind in the chain, not for
-    this rule alone: Box and Cylinder with Scale 35 (10 files), Split 15 (10), OffsetFaces 13
+    this rule alone: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13
     (10), DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7
     files), extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), a
     face not explained 10 (6), pasted bodies 3 (3).
@@ -716,9 +717,9 @@ component stays its solids):
       face not matched).
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a fillet, a
-  chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or a base
-  feature, and one is an extrude or a revolve (`feature-kind` with the kinds named, `no-extrude`,
+- Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
+  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
+  a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines,
   ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
@@ -734,14 +735,18 @@ component stays its solids):
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
-  or cut (`extrude-operation`), one side or symmetric (`extrude-sides` with `two sides`, or
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`), a
+  or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
+  sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
+  1 with one side through all, where FORMAT.md does not know which side it turns), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start` with
   `offset against the normal`: an offset other than 0 where the direction is against the
   sketch's normal, which no file proves; or with `from an object: ` and why the face
   below is not had), an extent by a distance, through all or to a face (`extrude-extent`
   with `to an object: ` and why; `no length`; `parameters` when the items the header
-  names are not the ones its start and extent ask for), taper 0 (`extrude-taper`) and its
+  names are not the ones its start and extent ask for; `no length` also for two sides that
+  end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
+  end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
   direction along the sketch's normal (`extrude-direction`). These are asked in this
   order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
@@ -756,6 +761,14 @@ component stays its solids):
   (`revolve-axis` with `no axis`, `axis not read`, `the axis of a face`, `no straight
   line`, `axis without length`, `not in the sketch's plane`). Its profile is asked as an
   extrude's; a face as its profile is `profile-faces` with `a revolve's`.
+- Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
+  (`box-record`, `cylinder-record` with its class version), the operation new body, join or
+  cut (`primitive-operation`), a placement and a right-handed frame of unit axes
+  (`primitive-place` with `no placement`, `no right-handed frame`), all its size and offset
+  parameters, none of the sizes zero, and negative only the one along the plane's normal
+  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
+  turned against the component's axes has no offsets (`primitive-place` with `a turned box
+  with offsets`: none seen).
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
@@ -778,7 +791,7 @@ component stays its solids):
   another component, not before it in the feature list`. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `several faces`, `one face, not from its plane to one side` (a start from an
-  object or at an offset, an extent to an object, two sides), `face not read` (its
+  object or at an offset, an extent to an object), `face not read` (its
   recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
   (only on larger bodies, which are later states), `several copies of the face`, `face
   not planar`, `not along the face's normal`, and of the copy's outline `face without
@@ -821,8 +834,8 @@ component stays its solids):
 
 **What is written**
 
-- **Parameter** → a SolidCraft parameter: the user parameters, then the distance of each
-  extrude, the radius of each fillet, the distance of each chamfer and the sizes of each
+- **Parameter** → a SolidCraft parameter: the user parameters, then the distances of each
+  extrude and its taper angles other than 0, the radius of each fillet, the distance of each chamfer and the sizes of each
   hole. The expression as typed when it is made only of numbers with a unit SolidCraft
   reads as Fusion does (`mm`, `cm`, `m`, `in`, `ft`, `deg`, or none), names of parameters
   written, `+ - * /` and brackets; otherwise the stored value (cm × 10 = mm, radians as
@@ -831,7 +844,7 @@ component stays its solids):
   that is neither a length nor an angle (`parameter-unit`), a name that is not letters,
   digits and `_`, stands for a unit or function, or is taken (`parameter-name`), a parameter
   object of a layout not read (`parameters-unread`), and the parameters of sketch
-  dimensions and taper angles (`parameters-of-sketches`: nothing written follows them).
+  dimensions and the taper angles of 0 (`parameters-of-sketches`: nothing written follows them).
 - **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
@@ -860,6 +873,21 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis or the edge it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **Cylinder** → SolidCraft's `cylinder`: `base` the origin of the file's frame, `axis` its z,
+  `radius` `(NAME) / 2` with the Diameter parameter's name, `height` the Height parameter's
+  name with the sign it has (a negative one runs against the axis in both).
+- **Box** → SolidCraft's `box`, which lies along the component's axes only, when the file's
+  frame does: `corner` the frame's origin, each length on the component's axis its own runs
+  along (`length` x, `width` y, `height` z), `-NAME` where it runs against it (a negative size
+  runs the other way). An offset that is not a plain zero stands in the corner with its
+  parameter (`12 mm + NAME`); a plain zero is the corner itself and its parameter is not
+  written.
+- **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
+  a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
+  extrude of it by DistanceZ.
+- Box and Cylinder alike: a size whose parameter is not written is its length in mm;
+  operations and body names as for an extrude; the plane, face or point the shape was placed
+  on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
@@ -873,6 +901,16 @@ component stays its solids):
   - through all: `through_all` with the distance `0`; one side: `positive` when the
     header's direction, turned round when its byte P is 1, is along the sketch's normal;
     symmetric: `symmetric`;
+  - Two sides: the first side as one side is, the second as `distance2`, a length against
+    the first side's direction as in the file; or `through_all2` with `distance2` `0`
+    (without that length SolidCraft leaves the second side out and says nothing). Both are
+    the parameters' names without a sign of their own: `direction` is the header's, and a
+    parameter that is negative turns its own side only;
+  - Taper angles: `taper`, and for two sides `taper2` (both or none: SolidCraft gives the
+    second side the first one's angle when it is missing), the parameters' names. The sign
+    is the file's: a positive angle widens the way the side runs in both. An angle of 0 is
+    not written. SolidCraft refuses a taper on two sides that end on one side of the start
+    ("not supported yet") and with a second side through all;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
     direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
@@ -1129,6 +1167,15 @@ point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its so
 design is opened again without it; with no such component left, every component keeps
 its solids; without an answer `history-not-checked`.
 
+When the solids of the other components are more than one design of the check holds
+(`Batch::DESIGN`) and the histories are only sketches, revolves, bodies of base features and
+extrudes that start in no face and have no face as profile, that opening leaves those solids
+out (`selfcheck::alone_in_place`); components and occurrences are all there, and the
+built bodies must be there and no other. Nothing is lost by it: the solids come behind the
+histories in the timeline, no such feature names a face, an edge or a body, and each solid
+was measured in step 3 of the loop. SolidCraft's memory is why (`docs/WORKING-NOTES.md`
+"Limits and `evaluate`"). With any other feature the design is opened whole.
+
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
 `partly`: some do; `solids`: none, with the reason `base-features-only` or `no-history`
@@ -1167,13 +1214,13 @@ counted on the bytes, not tried in SolidCraft.
 
 1. **A body a join took in whole is not in the design**, counted as `info`
    (`body-used-up`), as a Combine's tool is: a body whose record stands in list 2 of a
-   joining extrude or revolve of the feature list and says it is gone. Only where the bytes
+   joining extrude, revolve, Box or Cylinder of the feature list and says it is gone. Only where the bytes
    leave no doubt that one remaining body holds it, else it stays:
    - list 3 names exactly one body beside those of list 2; that body is not gone, or a
      later join took it in whole under this same rule; the bodies and the join are of one
      component;
    - every later feature of the component is a sketch, an entry that makes no geometry, an
-     extrude or a revolve that joins or makes a new body, or one that cuts and names other
+     extrude, a revolve, a Box or a Cylinder that joins or makes a new body, or one that cuts and names other
      bodies only; a fillet or a chamfer names edges and not its body, so any one counts as
      a change;
    - no later feature of another component names that body, but to join to it.
@@ -1223,10 +1270,10 @@ Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), t
 reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude of two sides, to an object or from one whose face is not had as one plane
+extrude to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
-against the sketch's normal, a taper,
-the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
+against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
+not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
 operation 3, about the axis of a face or with a setting not proved, a profile of several faces, of faces with sketch curves or of a
 face the design keeps no single copy of alone (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
