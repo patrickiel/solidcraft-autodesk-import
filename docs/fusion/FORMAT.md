@@ -1616,13 +1616,46 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       `…/Advance Desing/Angular Transmitter Mechanism v0.f3d` (the using component has
       two occurrences, one at the identity, one moved),
       `github/MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Starting Fusion360/motor design/Motor design v3.f3d`
-      (sketches of a nested component). The coordinates are those of the sketch as stored;
-      whether Fusion takes them in the sketch's component or in the extrude's when the two
-      occurrences differ was not worked out from the bytes (the stored solids decide).
+      (sketches of a nested component). Where the sketch stands for the extrude's
+      component is told by the holder's transform (below).
       In 10 components (1 / 9) the sketch's feature does not stand before the extrude in
       the feature list: in `…/Fusion Electronics/Fusion with Eagle/Tutorial_4/tutorial4 v1.f3d` the
       extrude 279 of the component "Board" 215 is in the timeline only, not in the
       feature list, and its sketch 175 is of the root's sketch feature 180.
+      **The holder's transform.** Behind its list of selections and two references to
+      `2E3AC990` a holder `2CA5A1CD` has a reference to a **`2DF7DA30`**, or a null: a rigid
+      transform, 24 bytes for the identity, 152 with a matrix by rows at 22 (lengths in cm).
+      It takes the coordinates of the component that has the named object to those of the
+      component that has the feature, **as the two stood when the feature was made**. Counted
+      over the corpus:
+      - Proved: it is the identity in every holder of a component's own sketch (over 10300).
+        Of the holders of another component's sketch whose transform is not the identity,
+        it equals what the stored placements of the two components give in about 95 and
+        not in about 410, whose components were moved later: the placements the file stores
+        cannot stand in for it.
+      - Proved by hand: **the sketch's plane in the using component is the transform times
+        the sketch's frame `F47A46FB`**. `Micro Class Drone.f3d`, component `Board` 26146
+        (transform a quarter turn about x and z 0.07 cm): extrudes 26236, 34189 and 41432
+        built so have their stored bodies' box and centre (29.0003 × 29.0003 × 0.7; x
+        2.9517 to 7.9517, y 7.1588 to 12.1588, z −1 to 0; x −8.0326 to −5.0326, y −6.8099
+        to −5.3099, z 0.7 to 1.7 mm; small fillets and cuts of later features apart).
+        Revolve 12004 of `Fixing` 11955 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` (transform
+        (−2, −2.5, 0)): x and z of the stored cylinder and sphere fit, y after the Move
+        12255 behind it.
+      - **The direction** in the extrude's header is in the coordinates of the sketch's
+        component: turned by the transform it is the normal of that plane. Of the
+        extrudes with a turned transform about 470 lie along the frame's normal and only
+        seven holders' extrudes along the plane's normal unturned: the extrudes that made their
+        component themselves (operation 4, in the timeline only: Drone 26236, `Halo
+        Assembly.f3z` 307 twice, `Halo Controller v137.f3d` 145868 and 595798, every such
+        extrude found), and 29080 of `PrintNC-V3.0.f3d` and 251730 of `Halo Controller v137.f3d`
+        (not explained). Along neither: 251763, 460569, 460697, 473247 there, 2730416 of
+        `PrintNC-V3.0.f3d`, 235665 of `MOD_JOINT.f3z` (not explained).
+      - The holders of a revolve's axis, of faces and of bodies have the transform too
+        (`Fixing`: axis holder 12341 and profile holder 12328 the same one).
+      - No component takes one sketch by two different transforms.
+      - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
+        38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
     - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
       **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id
       (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
@@ -1866,13 +1899,16 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     frame, two components have the stored box and centre, where the placement misses them:
     `rods` of `single puller  with rubber band (v4).f3z` (placement origin (87.5, 15.38,
     4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
-    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **The frame is not the one to
-    take always**: `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (sketch 50019, z 3
-    and 26 mm) equals its stored solid with the placement, and so does `Shifter_Cover v9.f3d`
-    (sketches 3047 and 12936). What tells them apart is open: the bytes before and after the
-    two matrices have the same form in `Shifter_Cover v9` (placement) and in `Motor design
-    v3.f3d` sketch 3446, `3d-printable-radial-engine-final-f3d.f3d` 1889 and `single chanel
-    puller (rubber band).f3d` 997 (frame), only ids and one f64 near 1e-4 differ. So the
+    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **What tells the two
+    apart is who uses the sketch**: the frame holds for the sketch's own component, and the
+    holder's transform times the frame for another one ("Which sketch", above), which is
+    where the placement is right. `Shifter_Cover v9.f3d` has both on one sketch, 3043
+    (feature 3047): its own component `Strap` 1842 uses it on the frame, `strap v1` 2934
+    with the transform (a quarter turn, (11.014, −11.131, 0) cm) that gives the placement;
+    `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (feature 50019, z 26 − 23 = 3 mm)
+    is another component's user too. Counted for own sketches where the two normals differ:
+    the extrude goes along the frame's in 130, along the placement's only in 5 (inferred:
+    the frame always; the 5 were not looked into). So the
     importer tries both (MAPPING.md "History", Sketch). With
     the frame 22 components of 16 files give exactly their stored solids (`45V Wires` of the
     `DIY_Electronics_Cabinet_v68`, four of `PrintNC-V3.0.f3d`, `LampDiffuser` and `LampCap`), 8 of
