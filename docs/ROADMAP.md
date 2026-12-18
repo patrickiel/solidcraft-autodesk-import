@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 12 of 18 steps done.
+**In progress**, 12 of 20 steps done.
 
 Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.
 
@@ -97,6 +97,8 @@ Components that open as their exact solids today get their history, each checked
 - ⬜ Extrudes to an object, profiles of sketch text
 - 🔄 Tapped holes and other hole forms, circuit board bodies
 - ⬜ Remaining pattern and revolve forms, sweep, modelled threads
+- ⬜ Count by whole files: what keeps each file from its full history after the listed steps, ranked
+- ⬜ Histories that are read but SolidCraft does not build: each refusal with its smallest file, ready to report
 
 ## 6. Inventor parts: history that matches
 
