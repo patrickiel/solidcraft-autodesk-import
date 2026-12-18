@@ -13,15 +13,19 @@ usage: tools/corpus.py fetch [--system S] [NAME...]
        tools/corpus.py run [DIR...] [--sample N | --percent P [--seed S]] [--jobs J] [--pictures] [--no-cache] [--retry-timeouts | --only-timeouts]
                                         tools/check.py on every .ipt under corpus/inventor/files (and DIR...):
                                         the same verdicts and report (out/check-report.md and .html)
-                                        (--only-timeouts: only the parts that ran out of time in the last
-                                        report, with few jobs, e.g. --jobs 2; see tools/check.py)
+                                        (one run, no timeout pass: a file that runs out of time once is
+                                        TIMEOUT and not started by the runs after it; the summary lists
+                                        the new timeouts. --only-timeouts and --retry-timeouts start such
+                                        files again by hand, for a task about speed, with few jobs, e.g.
+                                        --jobs 2; see tools/check.py)
                                         and every .iam after the parts, each kind counted and reported apart
                                         (--no-assemblies: parts only, --only-assemblies: only them,
                                         --assembly-sample N, --plugin, --plugin-history: see tools/check.py)
        tools/corpus.py run --system fusion [DIR...] [--sample N | --percent P [--seed S]] [--jobs J] [--timeout S] [--no-cache]
                                         tools/check_fusion.py on every .f3d and .f3z under corpus/fusion/files
                                         (and DIR...): each design's solids as SolidCraft reads them
-                                        (out/fusion/check-fusion.md). Its own run and numbers
+                                        (out/fusion/check-fusion.md). Its own run and numbers; timeouts
+                                        kept as Inventor's (--only-timeouts by hand: tools/check_fusion.py)
        tools/corpus.py jobs [N] [--system S] [--out DIR]
                                         how many files the run that is going checks at once; with N
                                         (0 to 6, 0 is a pause) changes it for that run, as the slider of

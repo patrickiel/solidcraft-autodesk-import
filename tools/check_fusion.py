@@ -5,9 +5,10 @@ usage: python3 tools/check_fusion.py [DIR_OR_FILE ...] [--sample N | --percent P
                                      [--timeout SECONDS] [--out DIR] [--no-cache] [--keep] [--no-design]
                                      [--plugin [--plugin-zip FILE]]
        python3 tools/check_fusion.py --only-timeouts [--jobs J] [--timeout SECONDS] [--plugin]
-       (--only-timeouts measures the designs again that the report holds as TIMEOUT, on a machine
-        that does nothing else, and writes the report with their new rows; with --plugin also the
-        files whose plugin stage was TIMEOUT)
+       (--only-timeouts is a command by hand for a task about speed, no part of a run's routine:
+        it measures the designs again that the report holds as TIMEOUT, kept or not, and writes
+        the report with their new rows; with --plugin also the files whose plugin stage was
+        TIMEOUT. What finishes there is started again by the next run)
        (default: corpus/fusion/files; --sample takes the same N files every time; --percent P the
         same P percent, each file judged by its path as tools/check.py does; --timeout limits each
         design, default 300 s; --out DIR writes the reports there, default out/fusion; --keep leaves
@@ -27,8 +28,8 @@ design"). The unit counted is the design. The verdict for each:
   NO SOLID      the design holds no solid body (no blob, or only sketches and surfaces)
   TIMEOUT       no result: the design took longer than --timeout (each design of a file is
                 checked on its own), or a process was ended by a signal (the kernel's at the
-                run's memory cap; counted apart in the summary). Never kept; --only-timeouts
-                asks it again
+                run's memory cap; counted apart in the summary). Such a design is kept: the
+                runs after this one do not start it ("not started")
   ERROR         the file, or the design in it, is no archive the importer can read
 
 SOLIDS says the exact solids are there to import, not that the design opens. That is the second
@@ -174,8 +175,19 @@ def designs_of(path, tops, timeout):
         return [], [{'file': name, 'design': '', 'result': 'ERROR', 'reasons': [why], 'solids': 0, 'others': 0, 'seconds': 0, 'bytes': os.path.getsize(path)}]
 
 
-def check_design(n, task, out, timeout, cache, keep):
-    """The row of one design, checked on its own with its own time limit."""
+def check_design(n, task, out, timeout, cache, keep, marks=None, retry=False):
+    """The row of one design, checked on its own with its own time limit; not started when it
+    is kept for a timeout of an earlier run (`marks`: the folder of those marks; `retry`:
+    --only-timeouts starts it all the same)."""
+    why = held_why(marks, task['path'], 'solids', timeout, retry)
+    if why: return {'file': task['file'], 'design': task['design'], 'result': 'TIMEOUT', 'reasons': [str(why)], 'solids': 0, 'others': 0,
+                    'bytes': os.path.getsize(task['path']), 'seconds': 0}
+    r = _check_design(n, task, out, timeout, cache, keep)
+    settle(marks, task['path'], 'solids', timeout, r['result'], (r['reasons'] or [''])[0], retry)
+    return r
+
+
+def _check_design(n, task, out, timeout, cache, keep):
     folder, file = os.path.join(out, 'designs', '%05d' % n), task['path']
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -201,6 +213,88 @@ def check_design(n, task, out, timeout, cache, keep):
     finally:
         if not keep:
             shutil.rmtree(folder, ignore_errors=True)
+
+
+# --- the files kept for a timeout (tools/check_assembly.py "the files kept for a timeout") ---
+# One run, no timeout pass: what has no result once in a stage is marked for the file as it is
+# (`fusion-HASH.timeout` in MARKS of the cache, by stage) and not started again by the runs and
+# samples after it; --only-timeouts starts it, and its mark goes when it finishes there.
+
+MARKS = 'fusion-files'
+STAGES = ('solids', 'opened', 'plugin')
+
+
+def marks_folder(cache):
+    return os.path.join(cache, MARKS) if cache else None
+
+
+def stage_mark(marks, path, stage):
+    """The mark of the `stage` of the file `path` (a design of a .f3z: its unpacked file)."""
+    return check_assembly.kept_mark(marks, 'fusion', path, stage)
+
+
+def held_why(marks, path, stage, limit, retry=False):
+    """Why the `stage` of `path` is not started (check_assembly.Kept), or None."""
+    return check_assembly.kept_why(stage_mark(marks, path, stage), limit, retry)
+
+
+def settle(marks, path, stage, limit, result, why='', retry=False):
+    """After a stage ran: a TIMEOUT is kept (`why`: its reason, for a process ended by a
+    signal); another result of a retry takes the file off the list."""
+    mark = stage_mark(marks, path, stage)
+    if result == 'TIMEOUT': check_assembly.mark_kept(mark, limit, check_assembly.is_ended(why))
+    elif retry: check_assembly.unmark_kept(mark)
+
+
+def stage_results(rows):
+    """{stage: {design or file: result}} of a report's rows: `solids` by design, `opened` and
+    `plugin` by file."""
+    out = {stage: {} for stage in STAGES}
+    for r in rows:
+        out['solids'][key(r)] = r['result']
+        o = r.get('opened') or {}
+        if o: out['opened'][r['file']] = o.get('result')
+        if o.get('plugin'): out['plugin'][r['file']] = o['plugin'].get('result')
+    return out
+
+
+def new_timeouts(rows, before):
+    """The new timeouts of a run, each stage apart: [{file, route, before}] for what had a
+    result in the run before (`before`: its rows) and is TIMEOUT now; None with no run before."""
+    if before is None: return None
+    now, was = stage_results(rows), stage_results(before)
+    return [dict(x, route=stage) for stage in STAGES for x in check_assembly.new_timeouts(now[stage], was[stage])]
+
+
+def not_started(rows):
+    """{stage: how many designs or files of `rows` were not started because they are kept}."""
+    ca = check_assembly
+    first = lambda words: bool(words) and ca.is_kept(words[0])
+    opened = [r['opened'] for r in rows if r.get('opened')]
+    return {'solids': sum(r['result'] == 'TIMEOUT' and first(r['reasons']) for r in rows),
+            'opened': sum(o['result'] == 'TIMEOUT' and first(o['differences']) for o in opened),
+            'plugin': sum(o['plugin']['result'] == 'TIMEOUT' and first(o['plugin']['differences']) for o in opened if o.get('plugin'))}
+
+
+def keep_known(bases, marks, paths, designs):
+    """Keeps what the reports `bases` hold as a timeout and no mark names yet: a file with one
+    timeout is not started again. Only a report whose run wrote no marks (`marks` of the
+    record) and of the SolidCraft build installed now is read. `paths`: {a file's name in the
+    report: its path}, `designs`: {a design's key: its file}. How many marks were written."""
+    ca, found, n = check_assembly, [], 0
+    for base in dict.fromkeys(bases):
+        try: was = json.load(open(base + '.json', encoding='utf-8'))
+        except (OSError, ValueError): continue
+        if was.get('marks') or was.get('solidcraft') != check.solidcraft_build(): continue
+        for r in was.get('designs') or []:
+            o = r.get('opened') or {}
+            if r['result'] == 'TIMEOUT' and key(r) in designs:
+                found.append((stage_mark(marks, designs[key(r)], 'solids'), ca.is_ended((r['reasons'] or [''])[0])))
+            for stage, row in (('opened', o), ('plugin', o.get('plugin') or {})):
+                if row.get('result') == 'TIMEOUT' and r['file'] in paths:
+                    found.append((stage_mark(marks, paths[r['file']], stage), ca.is_ended((row.get('differences') or [''])[0])))
+        n += ca.seed(found, was.get('timeout', TIMEOUT)); found = []
+    return n
 
 
 # --- the second stage: the file written as a design, opened and compared body by body ---
@@ -939,6 +1033,17 @@ def attach(rows, file, opened, size):
     root['opened'] = opened
 
 
+def kept_words(n):
+    """What the log says of the designs or files a stage does not start (tools/progress.py reads it)."""
+    return ' (%d kept: timed out before, not started)' % n if n else ''
+
+
+def new_lines(found):
+    """The new timeouts for the report and the terminal, each with its stage."""
+    if found is None: return ['New timeouts: not known (no report of a run before in this folder to compare with)']
+    return check_assembly.new_timeout_lines(found, 'designs and files of a stage')
+
+
 def key(row):
     return row['file'] + ('!' + row['design'] if row['design'] else '')
 
@@ -977,8 +1082,8 @@ def summary(rows, nfiles):
     return 'Fusion designs (.f3d, .f3z): %d designs in %d files: %s' % (len(rows), nfiles, check_assembly.counts(rows, VERDICTS, 'reasons') or 'none')
 
 
-def markdown(rows, nfiles, before, note):
-    out = ['# Fusion check', '', summary(rows, nfiles), '']
+def markdown(rows, nfiles, before, note, new=()):
+    out = ['# Fusion check', '', summary(rows, nfiles), ''] + (list(new) + [''] if new else [])
     solids = sum(r['solids'] for r in rows)
     out += ['%d solid bodies carried over and read by SolidCraft as written; %d bodies that are no solid bodies (surfaces, wires) left out.' % (solids, sum(r['others'] for r in rows)), '']
     if before is not None:
@@ -1044,13 +1149,13 @@ def run_checks(argv, control):
     base = os.path.join(out, 'check-fusion')
     todo = files(tops)
     part = None                               # what makes the run a sample, for the report
-    kept = None                               # --only-timeouts: the report whose TIMEOUT rows are measured again
+    kept_report = None                           # --only-timeouts: the report whose TIMEOUT rows are measured again
     if again:
-        try: kept = json.load(open(base + '.json', encoding='utf-8'))
+        try: kept_report = json.load(open(base + '.json', encoding='utf-8'))
         except (OSError, ValueError): sys.exit('--only-timeouts needs the report of a run: %s.json' % base)
-        late = {key(r) for r in kept['designs'] if r['result'] == 'TIMEOUT'}
-        names = {r['file'] for r in kept['designs'] if r['result'] == 'TIMEOUT'}
-        late_opened = {r['file'] for r in kept['designs'] if (r.get('opened') or {}).get('result') == 'TIMEOUT'
+        late = {key(r) for r in kept_report['designs'] if r['result'] == 'TIMEOUT'}
+        names = {r['file'] for r in kept_report['designs'] if r['result'] == 'TIMEOUT'}
+        late_opened = {r['file'] for r in kept_report['designs'] if (r.get('opened') or {}).get('result') == 'TIMEOUT'
                        or plugin and ((r.get('opened') or {}).get('plugin') or {}).get('result') == 'TIMEOUT'} if opening else set()
         todo = [p for p in todo if label(p, tops) in names | late_opened]
     elif opt['percent']:
@@ -1062,6 +1167,9 @@ def run_checks(argv, control):
         part = 'a sample of %d files' % len(todo)
     if not todo: sys.exit('no design timed out in %s.json' % base if again else 'no .f3d or .f3z file under %s' % ', '.join(tops))
     cache = None if no_cache else check.answers_folder()
+    marks = marks_folder(cache)
+    # an input given less time than the limit allows now is asked again; --only-timeouts asks all
+    if cache: check.clear_marks(cache, opt['timeout'], again, again, (cache, os.path.join(cache, 'fusion-designs')))
     before = None
     if os.path.exists(base + ('.prev.json' if again else '.json')):
         if not again: shutil.copyfile(base + '.json', base + '.prev.json')
@@ -1078,7 +1186,7 @@ def run_checks(argv, control):
                 shown[0] = time.time()
                 check.progress_page(os.path.join(ROOT, 'out'))
     line = lambda r: '%-13s %s%s' % (r['result'], key(r), '  (%s)' % '; '.join(r['reasons']) if r['reasons'] else '')
-    nfiles = kept['files'] if again else len(todo)
+    nfiles = kept_report['files'] if again else len(todo)
     began = time.time()
     second = 'opened, plugin' if plugin else 'opened'
     control.begin(out, 'Fusion', opt['jobs'], check.JOBS, ['designs'] + ([second] if opening else []), again)
@@ -1090,32 +1198,37 @@ def run_checks(argv, control):
         # and each is a task of its own: the designs of one large archive use every job
         for found, unread in pool.map(lambda p: designs_of(p, tops, opt['timeout']), todo, control.files):
             tasks += found; rows += unread
+        # the runs before this rule kept nothing: what their report holds as a timeout is kept now
+        if marks and not again:
+            keep_known([base, os.path.join(ROOT, 'out', 'fusion', 'check-fusion')], marks, {label(p, tops): p for p in todo}, {key(t): t['path'] for t in tasks})
         if again:      # a file whose archive was not unpacked (its own row) has all its designs asked
             tasks = [t for t in tasks if key(t) in late or t['file'] in late]
             redo = {key(t) for t in tasks} | {t['file'] for t in tasks} | {key(r) for r in rows}
-            rows = [r for r in kept['designs'] if key(r) not in redo] + rows
+            rows = [r for r in kept_report['designs'] if key(r) not in redo] + rows
             for r in rows: say(line(r), show=False)      # the log holds the whole run again
         else:
             for r in rows: say(line(r))
-        say('# designs: %d' % (len(tasks) + len(rows)))
+        held = sum(1 for t in tasks if held_why(marks, t['path'], 'solids', opt['timeout'], again))
+        say('# designs: %d%s' % (len(tasks) + len(rows), kept_words(held)))
         def one(item):
-            try: r = check_design(item[0], item[1], out, opt['timeout'], cache, keep)
+            try: r = check_design(item[0], item[1], out, opt['timeout'], cache, keep, marks, again)
             except Exception as x:            # a design that breaks the tool is a row, not the end of the run
                 r = {'file': item[1]['file'], 'design': item[1]['design'], 'result': 'ERROR', 'reasons': ['%s: %s' % (type(x).__name__, x)], 'solids': 0, 'others': 0, 'seconds': 0, 'bytes': 0}
             say(line(r))
             return r
         rows += pool.map(one, enumerate(tasks, 1), control.files)
         if again:                             # a design measured again keeps what the second stage found
-            old = {key(r): r['opened'] for r in kept['designs'] if r.get('opened')}
+            old = {key(r): r['opened'] for r in kept_report['designs'] if r.get('opened')}
             for r in rows:
                 if key(r) in old: r.setdefault('opened', old[key(r)])
         if opening:
             # the second stage: each file written as a design, opened and compared body by body
             files_now = [p for p in todo if not again or label(p, tops) in late_opened]
-            checker = check_assembly.Checker(control.n, opt['timeout'], os.path.join(cache, 'fusion-designs') if cache else None, keep, retry=again, confirm=again, slots=control.slots)
-            checker.answers = cache
+            checker = check_assembly.Checker(control.n, opt['timeout'], os.path.join(cache, 'fusion-designs') if cache else None, keep, retry=again, slots=control.slots)
+            checker.answers, checker.marks = cache, marks
             control.stage(second)
-            say('# opened as designs: %d files' % len(files_now))
+            held = sum(1 for p in files_now if held_why(marks, p, 'opened', opt['timeout'], again))
+            say('# opened as designs: %d files%s' % (len(files_now), kept_words(held)))
             control.speak(say)
             if plugin:
                 archive = os.path.abspath(opt['plugin-zip'])
@@ -1125,10 +1238,18 @@ def run_checks(argv, control):
                 say('# through the plugin: %s installed in %s' % (archive, os.path.join(out, 'plugins')))
             def two(item):
                 n, path = item
-                o = open_design(n, path, out, checker)
+                why = held_why(marks, path, 'opened', checker.timeout, again)
+                if why: o = {'result': 'TIMEOUT', 'differences': [str(why)], 'left_out': {}, 'bodies': {}, 'seconds': 0, 'root': ''}
+                else:
+                    o = open_design(n, path, out, checker)
+                    settle(marks, path, 'opened', checker.timeout, o['result'], (o['differences'] or [''])[0], again)
                 known, proved = o.pop('_known', None), o.pop('_proved', ())
                 if plugin:
-                    p = o['plugin'] = plugin_design(n, path, out, checker, with_plugin, archive_hash, known, o.get('left_out'), proved)
+                    why = why or held_why(marks, path, 'plugin', checker.timeout, again)      # a file not opened is not imported either
+                    if why: p = o['plugin'] = {'result': 'TIMEOUT', 'differences': [str(why)], 'left_out': {}, 'bodies': {}}
+                    else:
+                        p = o['plugin'] = plugin_design(n, path, out, checker, with_plugin, archive_hash, known, o.get('left_out'), proved)
+                        settle(marks, path, 'plugin', checker.timeout, p['result'], (p['differences'] or [''])[0], again)
                     say('plugin: %-17s %s%s' % (p['result'], label(path, tops), '  (%s)' % '; '.join(p['differences'][:3]) if p['differences'] else ''))
                 # no line of this stage starts with a verdict word: tools/progress.py counts those as designs of the first
                 say('opened: %-17s %s%s' % (o['result'], label(path, tops), '  (%s)' % '; '.join(o['differences'][:3]) if o['differences'] else ''))
@@ -1137,20 +1258,26 @@ def run_checks(argv, control):
                 attach(rows, label(path, tops), o, os.path.getsize(path))
     rows.sort(key=key)
     note = 'This run is %s: its numbers are not the corpus\'s.' % part if part else ''
+    found = new_timeouts(rows, before)
+    new = new_lines(found)
     record = {'files': nfiles, 'sample': part, 'solidcraft': check.solidcraft_build(), 'importer': check.importer_hash(),
-              'finished': datetime.datetime.now().isoformat(timespec='seconds'), 'designs': rows}
+              'finished': datetime.datetime.now().isoformat(timespec='seconds'), 'timeout': kept_report.get('timeout', TIMEOUT) if again else opt['timeout'],
+              'marks': bool(marks) or bool(again and kept_report.get('marks')), 'new_timeouts': found, 'not_started': not_started(rows), 'designs': rows}
     # how long the whole run took: a pass over its timeouts keeps the run's own time
     took = {'started': datetime.datetime.fromtimestamp(began).isoformat(timespec='seconds'), 'seconds': round(time.time() - began)}
-    record.update({k: kept[k] for k in took if k in kept} if again else took)
+    record.update({k: kept_report[k] for k in took if k in kept_report} if again else took)
     with open(base + '.json', 'w', encoding='utf-8') as f:
         json.dump(record, f, indent=1)
     with open(base + '.md', 'w', encoding='utf-8') as f:
-        f.write(markdown(rows, nfiles, before, note) + '\n')
+        f.write(markdown(rows, nfiles, before, note, new) + '\n')
     say('')
     say(summary(rows, nfiles))
     if any(r.get('opened') for r in rows): say(opened_summary(rows))
     if plugin: say(plugin_summary(rows))
     if history_counts(rows)[0]: say(history_summary(rows))
+    held = not_started(rows)
+    if any(held.values()): say('not started (timed out before): ' + ', '.join('%s %d' % (stage, held[stage]) for stage in STAGES if held[stage]))
+    for text in new: say(text)
     if before is not None:
         gained, lost, _ = changes(rows, before)
         say('against the run before: %d became SOLIDS, %d no longer SOLIDS' % (len(gained), len(lost)))

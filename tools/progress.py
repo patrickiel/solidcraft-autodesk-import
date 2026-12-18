@@ -64,14 +64,48 @@ e = html.escape
 
 # --- the corpus check's log ------------------------------------------------------------------
 
+NOT_STARTED = '  (not started: '            # a file kept for a timeout of an earlier run (tools/check_assembly.py NOT_STARTED)
+
+
+def kept_said(line):
+    """How many files a log's header says are not started (`N kept`), 0 when it names none."""
+    words = line.replace('(', ' ').split()
+    return next((int(a) for a, b in zip(words, words[1:]) if b.rstrip(':') == 'kept' and a.isdigit()), 0)
+
+
+def kept_of(said, seen, done, total):
+    """(the files not started for a timeout before, the files done with those counted from the
+    start): the header's number, or the lines so far when there are more. They are no work
+    left: a run does not start them."""
+    kept = max(said, seen)
+    return kept, min(total or done + kept - seen, done + kept - seen)
+
+
+def stopped(folder, finished):
+    """Whether a check that did not write its report is not going either (run_control.going):
+    it was stopped, and shows as ended, never as running."""
+    return not finished and run_control.going(folder) is False
+
+
+def new_timeouts(path, route=None):
+    """How many new timeouts the record `path` of a finished run names (of `route` for
+    Fusion's stages); None when it names none or cannot be read."""
+    try: found = json.load(open(path, encoding='utf-8')).get('new_timeouts')
+    except (OSError, ValueError, AttributeError): return None
+    if not isinstance(found, list): return None
+    return sum(1 for x in found if route is None or x.get('route') == route)
+
+
 def read_log(path, kind=KIND['parts']):
-    """(total or None, start or None, {part: verdict}, finished) from the log of a kind of file."""
-    total = start = None; new = {}; finished = False
+    """(total or None, start or None, {part: verdict}, finished, (files not started as the
+    header says, as the lines so far say)) from the log of a kind of file."""
+    total = start = None; new = {}; finished = False; said = seen = 0
     for line in open(path, encoding='utf-8', errors='replace'):
         if line.startswith(('# check: ', '# assemblies: ')):
             words = line.split()
             total = int(words[2].rstrip(','))
             start = datetime.datetime.fromisoformat(words[words.index('started') + 1])
+            said = kept_said(line)
         elif line.startswith('report: '):
             finished = True
         else:
@@ -79,7 +113,8 @@ def read_log(path, kind=KIND['parts']):
             if v:
                 part = line[len(v):].split(None, kind['fields'])[kind['fields']]      # the release (the seconds) go first
                 new[part.split('  (')[0].strip()] = v
-    return total, start, new, finished
+                seen += NOT_STARTED in line
+    return total, start, new, finished, (said, seen)
 
 
 def job_time(path, start, now):
@@ -116,7 +151,7 @@ def run_state(out=OUT, now=None, kind=KIND['parts']):
     if not os.path.exists(log):
         return None
     now = now or datetime.datetime.now()
-    total, start, new, finished = read_log(log, kind)
+    total, start, new, finished, (said, seen) = read_log(log, kind)
     old = {}; paths = {}                    # a part's path is the same in every run: copyable while it runs
     for name in (kind['report'] + '.prev.json',) + (() if total or finished else (kind['report'] + '.json',)):
         path = os.path.join(out, name)
@@ -127,16 +162,21 @@ def run_state(out=OUT, now=None, kind=KIND['parts']):
                 continue
             old = {r[kind['name']]: r['result'] for r in rows}
             paths = {r[kind['name']]: r['file'] for r in rows if r.get('file')}; break
-    done = len(new)
+    whole = total or len(old) or len(new)
+    kept, done = kept_of(said, seen, len(new), whole)
     exact = kind['exact']
-    s = {'total': total or len(old) or done, 'done': done, 'finished': finished, 'counts': collections.Counter(new.values()),
+    halted = stopped(out, finished)
+    finished = finished or halted
+    s = {'total': whole, 'done': done, 'finished': finished, 'stopped': halted, 'kept': kept, 'counts': collections.Counter(new.values()),
+         'new_timeouts': new_timeouts(os.path.join(out, kind['report'] + '.run.json')) if finished and not halted else None,
          'ended': datetime.datetime.fromtimestamp(os.path.getmtime(log)), 'left': None, 'moves': collections.Counter(), 'gained': 0, 'lost': 0,
          'before': None, 'forecast': None, 'new': new, 'out': out, 'paths': paths, 'kind': kind, 'start': start, 'waiting': False,
          'changed': [(p, old[p], new[p]) for p in new if p in old and old[p] != new[p]]}
-    if start and done and not finished:
+    ran = len(new) - seen                   # the time left is that of the files the run starts
+    if start and ran and not finished:
         spent, n = job_time(log, start, now)
         s['paused'] = n == 0
-        if n: s['left'] = spent / done * (s['total'] - done) / n
+        if n: s['left'] = spent / ran * (s['total'] - done) / n
     both = [p for p in new if p in old]
     if both:
         s['moves'] = collections.Counter((a, b) for _, a, b in s['changed'])
@@ -158,7 +198,7 @@ def states(out=OUT, now=None):
     got = {'parts': parts} if parts else {}
     coming = announced(os.path.join(out, KIND['parts']['log'])) if parts else 0
     old = asm and parts and not (asm['start'] and parts['start'] and asm['start'] >= parts['start'])      # of a check before this run
-    if coming and (not asm or old):
+    if coming and (not asm or old) and not parts.get('stopped'):      # a run that was stopped checks no assemblies
         took = None
         try:
             was = json.load(open(os.path.join(out, KIND['assemblies']['report'] + '.run.json'), encoding='utf-8'))
@@ -168,7 +208,7 @@ def states(out=OUT, now=None):
         except (OSError, ValueError, KeyError):
             pass
         got['assemblies'] = {'total': coming, 'done': 0, 'finished': False, 'counts': collections.Counter(), 'left': took, 'moves': collections.Counter(), 'gained': 0,
-                             'lost': 0, 'before': None, 'forecast': None, 'new': {}, 'out': out, 'paths': {}, 'changed': [],
+                             'lost': 0, 'before': None, 'forecast': None, 'new': {}, 'out': out, 'paths': {}, 'changed': [], 'kept': 0, 'stopped': False, 'new_timeouts': None,
                              'kind': KIND['assemblies'], 'waiting': True, 'ended': parts['ended'], 'start': None}
     elif asm:
         got['assemblies'] = asm
@@ -198,14 +238,22 @@ def run_text(s):
     n, t, kind = s['done'], s['total'], s.get('kind', KIND['parts'])
     if s.get('waiting'):
         return '%s: %d to check after the parts%s' % (kind['title'], t, ', about %s (the last assemblies\' check)' % clock(s['left']) if s['left'] is not None else '')
-    lines = ['%scheck %s: %d of %d %s (%.1f %%)' % ('' if kind['key'] == 'parts' else kind['title'] + ' ', 'finished' if s['finished'] else 'running', n, t, kind['noun'], 100 * n / t if t else 0)
+    state = 'stopped before its end' if s.get('stopped') else 'finished' if s['finished'] else 'running'
+    lines = ['%scheck %s: %d of %d %s (%.1f %%)' % ('' if kind['key'] == 'parts' else kind['title'] + ' ', state, n, t, kind['noun'], 100 * n / t if t else 0)
              + (', about %s left' % clock(s['left']) if s['left'] is not None else '')]
     lines.append('  ' + ', '.join('%s %d' % (v.lower(), s['counts'][v]) for v in kind['verdicts'] if s['counts'][v]))
+    lines += kept_lines(s)
     if s['moves']:
         lines.append('  against the run before: %d became exact, %d no longer exact' % (s['gained'], s['lost']))
     if s['forecast'] is not None:
         lines.append('  %s: %d before, %s %d of %d' % (kind['exact'].lower(), s['before'], 'now' if s['finished'] else 'forecast', s['forecast'], t))
     return '\n'.join(lines)
+
+
+def kept_lines(s, name=''):
+    """A check's lines for the terminal on the files it did not start and on its new timeouts."""
+    return (['  %snot started (timed out before): %d' % (name, s['kept'])] if s.get('kept') else []) + (
+        ['  %snew timeouts: %d' % (name, s['new_timeouts'])] if s.get('new_timeouts') is not None else [])
 
 
 # --- the roadmap -----------------------------------------------------------------------------
@@ -631,6 +679,7 @@ def fusion_state(out=OUT, now=None, files=FUSION_FILES):
     except OSError: return None
     now = now or datetime.datetime.now()
     total = start = known = stage = None; new = {}; opened = {}; through = None; finished = False
+    said, seen = collections.Counter(), collections.Counter()      # the designs and files not started, by stage
     verdicts = sorted(FUSION['verdicts'], key=len, reverse=True)      # NO SOLID is not a SOLIDS
     for line in lines:
         if line.startswith('# fusion check: '):
@@ -638,23 +687,30 @@ def fusion_state(out=OUT, now=None, files=FUSION_FILES):
             total = int(words[3])
             start = datetime.datetime.fromisoformat(words[words.index('started') + 1])
         elif line.startswith('# designs: '):
-            known = int(line.split()[2])
+            known = int(line.split()[2]); said['solids'] = kept_said(line)
         elif line.startswith('# opened as designs: '):
-            stage = [int(line.split()[4]), datetime.datetime.fromtimestamp(os.path.getmtime(log))]
+            stage = [int(line.split()[4]), datetime.datetime.fromtimestamp(os.path.getmtime(log))]; said['opened'] = kept_said(line)
         elif line.startswith('# through the plugin: '):
             through = {}
         elif line.startswith('plugin: '):
             v = next((v for v in sorted(FUSION_PLUGIN['verdicts'], key=len, reverse=True) if line[8:].startswith(v + ' ') or line[8:] == v), None)
             if v: through = dict(through or {}, **{line[8 + len(v):].split('  (')[0].strip(): v})
+            seen['plugin'] += NOT_STARTED in line
         elif line.startswith('opened: '):
             v = next((v for v in sorted(FUSION_OPENED['verdicts'], key=len, reverse=True) if line[8:].startswith(v + ' ')), None)
             if v: opened[line[8 + len(v):].split('  (')[0].strip()] = v
+            seen['opened'] += NOT_STARTED in line
         elif line.startswith('report: '):
             finished = True
         else:
             v = next((v for v in verdicts if line.startswith(v + ' ')), None)
             if v:
                 new[line[len(v):].split('  (')[0].strip()] = v
+                seen['solids'] += NOT_STARTED in line
+    halted = stopped(os.path.join(out, 'fusion'), finished)
+    finished = finished or halted
+    record = os.path.join(out, FUSION['report'] + '.json')
+    news = lambda route: new_timeouts(record, route) if finished and not halted else None
     old = {}
     for name in ('.prev.json',) + (() if total or finished else ('.json',)):
         try: rows = json.load(open(os.path.join(out, FUSION['report'] + name), encoding='utf-8'))['designs']
@@ -665,7 +721,8 @@ def fusion_state(out=OUT, now=None, files=FUSION_FILES):
     # designs to come: as many for each file to come as for each file done
     designs = done if finished or not total or not done_files else max(done, round(done * total / done_files))
     if known and not finished: designs = max(done, known)      # the run said how many it holds
-    s = {'total': designs or len(old), 'done': done, 'finished': finished, 'counts': collections.Counter(new.values()),
+    kept, counted = kept_of(said['solids'], seen['solids'], done, designs or len(old))
+    s = {'total': designs or len(old), 'done': counted, 'finished': finished, 'stopped': halted, 'kept': kept, 'new_timeouts': news('solids'), 'counts': collections.Counter(new.values()),
          'ended': datetime.datetime.fromtimestamp(os.path.getmtime(log)), 'left': None, 'moves': collections.Counter(), 'gained': 0, 'lost': 0,
          'before': None, 'forecast': None, 'new': new, 'out': out, 'kind': FUSION, 'start': start, 'waiting': False,
          'paths': {k: os.path.join(files, k.split('!')[0]) for k in new}, 'files': (total, done_files),
@@ -674,15 +731,16 @@ def fusion_state(out=OUT, now=None, files=FUSION_FILES):
         spent, n = job_time(log, start, now)
         s['paused'] = n == 0
         if n: s['left'] = spent / done_files * (total - done_files) / n
-        if n and known: s['left'] = spent / done * (known - done) / n
+        if n and known: s['left'] = spent / (done - seen['solids']) * (known - counted) / n if done > seen['solids'] else None
     if stage:                                 # the designs are done: the files are being opened
         s['finished'] = True
-        s['opened'] = {'total': stage[0], 'done': len(opened), 'finished': finished, 'counts': collections.Counter(opened.values()),
+        okept, odone = kept_of(said['opened'], seen['opened'], len(opened), stage[0])
+        s['opened'] = {'total': stage[0], 'done': odone, 'finished': finished, 'stopped': halted, 'kept': okept, 'new_timeouts': news('opened'), 'counts': collections.Counter(opened.values()),
                        'ended': s['ended'], 'left': None, 'moves': collections.Counter(), 'gained': 0, 'lost': 0, 'before': None, 'forecast': None,
                        'new': opened, 'out': out, 'kind': FUSION_OPENED, 'start': start, 'waiting': False, 'changed': [],
                        'paths': {k: os.path.join(files, k) for k in opened}}
         if through is not None:               # the run has the third stage: each file through the plugin, counted apart
-            s['plugin'] = dict(s['opened'], done=len(through), counts=collections.Counter(through.values()), new=through, kind=FUSION_PLUGIN,
+            s['plugin'] = dict(s['opened'], done=len(through), kept=seen['plugin'], new_timeouts=news('plugin'), counts=collections.Counter(through.values()), new=through, kind=FUSION_PLUGIN,
                                moves=collections.Counter(), paths={k: os.path.join(files, k) for k in through})
     both = [k for k in new if k in old]
     if both:
@@ -700,19 +758,22 @@ def fusion_text(s):
         return ''
     counts = ', '.join('%s %d' % (v.lower(), s['counts'][v]) for v in FUSION['verdicts'] if s['counts'][v])
     total, done = s['files']
-    head = ('Fusion check finished: %d designs in %d files' % (s['done'], done) if s['finished'] else
+    head = ('Fusion check stopped before its end: %d of %s designs' % (s['done'], s['total'] or '?') if s.get('stopped') else
+            'Fusion check finished: %d designs in %d files' % (s['done'], done) if s['finished'] else
             'Fusion check running: %d of %s designs%s' % (s['done'], s['total'] or '?', ', about %s left' % clock(s['left']) if s['left'] else ''))
-    lines = [head, '  designs: %s' % (counts or 'none yet')]
+    lines = [head, '  designs: %s' % (counts or 'none yet')] + kept_lines(s, 'designs ')
     if s['before'] is not None:
         lines.append('  against the run before: %d became solids, %d no longer solids' % (s['gained'], s['lost']))
     o = s.get('opened')
     if o:
         lines.append('  opened as designs: %d of %d files%s: %s' % (o['done'], o['total'], '' if o['finished'] else ' (running)',
                      ', '.join('%s %d' % (v.lower(), o['counts'][v]) for v in FUSION_OPENED['verdicts'] if o['counts'][v]) or 'none yet'))
+        lines += kept_lines(o, 'opened as designs ')
     p = s.get('plugin')
     if p:
         lines.append('  through the plugin: %d of %d files%s: %s' % (p['done'], p['total'], '' if p['finished'] else ' (running)',
                      ', '.join('%s %d' % (v.lower(), p['counts'][v]) for v in FUSION_PLUGIN['verdicts'] if p['counts'][v]) or 'none yet'))
+        lines += kept_lines(p, 'through the plugin ')
     return '\n'.join(lines)
 
 
@@ -818,6 +879,7 @@ def run_card(s, now, whole=None):
                 f'<span class="eta dim">queued</span></header><p class="dim">{when}</p></section>')
     system = 'Fusion' if kind['key'].startswith('fusion') else 'Inventor'      # each system's check is its own
     head = (f'{system} check running: {n:,} of {t:,} {what}' if not s['finished']
+            else f'Last {system} check stopped {s["ended"]:%H:%M} before its end: {n:,} of {t:,} {what}' if s.get('stopped')
             else f'Last {system} check finished {s["ended"]:%H:%M}: {n:,} {what}')
     eta = (f'<span class="eta"><span class="state-live">In progress</span><b>{clock(s["left"])}</b> left</span>' if s['left'] is not None and not s['finished']
            else f'<span class="eta dim">{pct(n, t):.1f} %</span>')
@@ -825,6 +887,8 @@ def run_card(s, now, whole=None):
     meter = ''.join(f'<span style="width:{pct(s["counts"][v], t):.3f}%;--c:var({COLOUR[v]})" title="{e(short(v))}: {s["counts"][v]:,}"></span>'
                     for v in kind['verdicts'] if s['counts'][v])
     chips = ''.join(f'<li>{dot(COLOUR[v])}{e(short(v))} <b>{s["counts"][v]:,}</b></li>' for v in kind['verdicts'] if s['counts'][v])
+    if s.get('kept'): chips += f'<li class="dim">not started (timed out before): <b>{s["kept"]:,}</b></li>'
+    if s.get('new_timeouts') is not None: chips += f'<li class="dim">new timeouts: <b>{s["new_timeouts"]:,}</b></li>'
     rank = RANKS[kind['key']]
     exact = short(kind['exact'])
     moves = ''

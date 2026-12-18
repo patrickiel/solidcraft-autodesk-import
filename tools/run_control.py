@@ -327,6 +327,15 @@ def view(folder):
     except (KeyError, TypeError, ValueError, OverflowError, OSError): return off('What the last run reported cannot be read.')
 
 
+def going(folder):
+    """Whether the run of `folder` goes: True, False when it ended or its process is gone (a run
+    that was stopped never says it ended), None when the folder holds no word of a run."""
+    try:
+        s = read_json(os.path.join(folder, STATE))
+        return s['ended'] is not True and bool(alive(s['pid'], s['born']))
+    except (OSError, ValueError, KeyError, TypeError): return None
+
+
 def ask(folder, run, jobs):
     """Asks the run `run` of `folder` for `jobs` files at a time; the wish's id. ValueError when
     the number is none or that run is not going."""
