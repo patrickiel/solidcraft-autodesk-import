@@ -705,14 +705,24 @@ type Placed<'a> = (&'a [Value], &'a [([[f64; 3]; 3], [f64; 3])]);
 /// the area and the centre of mass moved by the placement. `more`: the design holds bodies
 /// that were not measured alone, so bodies may be left.
 fn placed(built: &[Placed], stored: &[Placed], more: bool, got: &[Value]) -> bool {
+    let (astray, left) = unplaced(built, stored, got);
+    astray.is_empty() && (more || left == 0)
+}
+
+/// What keeps [`placed`] from holding: the components, by their place in `built` and then
+/// in `stored`, with a body that is not among `got` where a placement has it, and how many
+/// bodies of `got` are none of theirs.
+fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, usize) {
     let mut free: Vec<&Value> = got.iter().collect();
+    let mut astray: Vec<usize> = Vec::new();
     let all = built.iter().map(|b| (b, ["volume_mm3", "area_mm2", "center_of_mass"])).chain(stored.iter().map(|s| (s, ["volume", "area", "center"])));
-    for ((bodies, placements), [volume, area, center]) in all {
+    for (k, ((bodies, placements), [volume, area, center])) in all.enumerate() {
         for (r, t) in placements.iter() {
             for b in bodies.iter() {
                 let c: Vec<f64> = b[center].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
                 if c.len() != 3 {
-                    return false;
+                    astray.push(k);
+                    continue;
                 }
                 let moved: Vec<f64> = (0..3).map(|i| (0..3).map(|x| r[i][x] * c[x]).sum::<f64>() + t[i]).collect();
                 let same = |g: &&Value| {
@@ -724,12 +734,24 @@ fn placed(built: &[Placed], stored: &[Placed], more: bool, got: &[Value]) -> boo
                     Some(k) => {
                         free.swap_remove(k);
                     }
-                    None => return false,
+                    None => astray.push(k),
                 }
             }
         }
     }
-    more || free.is_empty()
+    astray.dedup();
+    (astray, free.len())
+}
+
+/// Whether the feature names an edge, a face or a body. An edge or a face is a point, and
+/// SolidCraft finds it among the bodies of every component, each in its own space: in the
+/// design it may be on a body of another component that stands at the same numbers.
+fn names_geometry(f: &Feature) -> bool {
+    match f {
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
+        Feature::Extrude { from, face, .. } => from.is_some() || *face,
+        _ => true,
+    }
 }
 
 /// A component of [`history`] with what was decided for it.
@@ -960,10 +982,12 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut whole: Option<(bool, &'static str, &str, String)> = None;
     // a feature SolidCraft builds alone and not in the design costs its own component the
     // history, not the others: the design is asked again without it
-    let mut again: Option<(usize, &'static str, &'static str, String)> = None;
+    let mut again: Option<(Vec<usize>, &'static str, &'static str, String)> = None;
     loop {
-        if let Some((k, code, what, why)) = again.take() {
-            all[k].refuse(true, code, what, why, false);
+        if let Some((these, code, what, why)) = again.take() {
+            for k in these {
+                all[k].refuse(true, code, what, why.clone(), false);
+            }
         }
         let asked = all.iter().any(|d| d.history.is_some()) && all.iter().all(|d| d.history.is_none() || d.built.is_some());
         let (true, Some(host)) = (asked, host.as_mut()) else { break };
@@ -978,7 +1002,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let names = |d: &Decided| d.history.as_ref().is_some_and(|h| h.written(1, 1).iter().any(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|rest| rest.starts_with(": ")))));
                     let kept = all.iter().filter(|d| d.history.is_some()).count();
                     match all.iter().rposition(names) {
-                        Some(k) if !keep && kept > 1 => again = Some((k, "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))),
+                        Some(k) if !keep && kept > 1 => again = Some((vec![k], "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))),
                         _ => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
                     }
                 }
@@ -1000,11 +1024,20 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                             })
                         });
                         match owner {
-                            Some(k) if !keep && kept().count() > 1 => again = Some((k, code, "", why)),
+                            Some(k) if !keep && kept().count() > 1 => again = Some((vec![k], code, "", why)),
                             _ => whole = Some((true, code, "", why)),
                         }
                     } else {
-                        let differs = if !placed(&built, &[], others, &bodies) {
+                        // the components whose built bodies are not all there: a feature that
+                        // finds its edge or face by a point found it on a body of another
+                        // component, which is then not as built either. Those of them with
+                        // such a feature give up their history first, then the others of them;
+                        // the rest keep theirs, and the design is asked again
+                        let (astray, left) = unplaced(&built, &[], &bodies);
+                        let holders: Vec<usize> = all.iter().enumerate().filter(|(_, d)| d.history.is_some() && d.built.is_some()).map(|(k, _)| k).collect();
+                        let astray: Vec<usize> = astray.into_iter().filter_map(|k| holders.get(k).copied()).collect();
+                        let finders: Vec<usize> = astray.iter().copied().filter(|&k| all[k].history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry))).collect();
+                        let differs = if !astray.is_empty() || (!others && left > 0) {
                             Some(("placed bodies", "the histories, placed in the design, do not give the bodies where the file has them"))
                         } else if !placed(&built, &stored, more, &bodies) {
                             Some(("bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones"))
@@ -1016,8 +1049,11 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // with a thread gives up its history first, not all of them theirs
                         let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Thread { .. })));
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
+                        const BESIDE: &str = "the history, in the design beside the others, does not give the bodies it gives alone, where the file has them";
                         match (differs, all.iter().rposition(picks)) {
-                            (Some((what, why)), Some(k)) if !keep && kept > 1 => again = Some((k, "history-differs", what, why.into())),
+                            (Some((what, _)), _) if !keep && !finders.is_empty() && finders.len() < kept => again = Some((finders, "history-differs", what, BESIDE.into())),
+                            (Some((what, why)), Some(k)) if !keep && kept > 1 => again = Some((vec![k], "history-differs", what, why.into())),
+                            (Some((what, _)), None) if !keep && !astray.is_empty() && astray.len() < kept => again = Some((astray, "history-differs", what, BESIDE.into())),
                             (Some((what, why)), _) => whole = Some((true, "history-differs", what, why.into())),
                             (None, _) => {}
                         }
@@ -2172,11 +2208,12 @@ mod tests {
         let got = history(all(), &solids, Some(&mut host), false);
         assert_eq!((&got.report["components_history"], &got.report["components"][1]["reason"]), (&json!(0), &json!("history-not-checked")));
         host.fails = None;
-        // a body that is not where its component is placed: every component keeps its solids
+        // a body that is not where its component is placed: its component keeps its solids first, and
+        // every component when the body is not there as the solid either
         host.whole = Some(json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(8.0, [11.0, 1.0, 1.0]), built(8.0, [1.0, 1.0, 6.0])]));
         let got = history(all(), &solids, Some(&mut host), false);
         assert_eq!((&got.report["outcome"], &got.report["components_history"]), (&json!("solids"), &json!(0)));
-        assert_eq!(got.report["components"][1]["what"], "placed bodies");
+        assert_eq!((&got.report["components"][2]["what"], &got.report["components"][1]["what"]), (&json!("placed bodies"), &json!("bodies of other components")));
         assert!(got.document.is_none());
         // a feature of a history changed the solid of another component (a fillet's point
         // found its edge there), or made a body more: every component keeps its solids
@@ -2201,6 +2238,73 @@ mod tests {
             all
         };
         assert_eq!(history(unmeasured(), &solids, Some(&mut host), false).report["outcome"], "partly");
+    }
+
+    /// SolidCraft for a design of the components `top` (4, a solid), `b` (5) and `c` (6):
+    /// each history alone gives the stored body; the design gives `beside` while `b` and `c`
+    /// both hold their histories, else every body as stored.
+    struct Meets {
+        beside: Value,
+        asked: usize,
+    }
+
+    impl Host for Meets {
+        fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+            let mut bytes = Vec::new();
+            design(&mut bytes).map_err(|e| e.to_string())?;
+            let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            self.asked += 1;
+            let features = design["features"].as_array().unwrap();
+            let timeline: Vec<Value> = features.iter().map(|f| json!({ "name": f["name"], "error": null })).collect();
+            let holds = |component: u64| features.iter().any(|f| f["type"] == "sketch" && f["component"] == component);
+            let bodies = match (design["name"] == "the design", holds(5) && holds(6)) {
+                (false, _) => json!([built(8.0, [1.0; 3])]),
+                (true, true) => self.beside.clone(),
+                (true, false) => json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(27.0, [5.0; 3])]),
+            };
+            Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }, { "name": "d2_2", "value": 2.0 }], "bodies": bodies }))
+        }
+    }
+
+    #[test]
+    fn a_history_that_meets_another_in_the_design_costs_the_others_nothing() {
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 1, "name": "a", "component": 4, "step": "ISO" },
+            { "type": "import", "id": 2, "name": "b", "component": 5, "step": "ISO" },
+            { "type": "import", "id": 3, "name": "c", "component": 6, "step": "ISO" },
+        ], "components": [{ "id": 4, "name": "top", "parent": 0 }, { "id": 5, "name": "b", "parent": 4 }, { "id": 6, "name": "c", "parent": 4 }],
+           "occurrences": [{ "id": 7, "component": 4 }, { "id": 8, "component": 5 }, { "id": 9, "component": 6 }], "assembly": { "id": 11 } });
+        let refused = Refusal { code: "feature-kind", what: "Sweep".into(), message: "m".into() };
+        let large = json!({ "volume": 27.0, "area": 24.0, "center": [5.0, 5.0, 5.0], "bbox": [[0.0, 0.0, 0.0], [2.0, 2.0, 2.0]] });
+        let mut chamfered = a_history();
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false });
+        let all = |c: &History| vec![import::Candidate { stored: Some(vec![large.clone()]), ..candidate(4, "top", Err(refused.clone())) }, candidate(5, "b", Ok(a_history())), candidate(6, "c", Ok(c.clone()))];
+        let ask = |c: &History, beside: Value, keep: bool| {
+            let mut host = Meets { beside, asked: 0 };
+            let got = history(all(c), &solids, Some(&mut host), keep);
+            let about = |k: usize| (got.report["components"][k]["outcome"].as_str().unwrap().to_string(), got.report["components"][k]["what"].as_str().unwrap_or_default().to_string());
+            let kinds: Vec<(String, u64)> = got.document.iter().flat_map(|d| d["features"].as_array().unwrap()).map(|f| (f["type"].as_str().unwrap().to_string(), f["component"].as_u64().unwrap())).collect();
+            (about(1), about(2), host.asked, kinds)
+        };
+        let (history_, placed_) = (("history".to_string(), String::new()), ("solids".to_string(), "placed bodies".to_string()));
+        // the chamfer of `c` found its edge on the body of `b`, which stands at the same
+        // numbers: neither body is as built. `c` keeps its solids, `b` its history, and the
+        // design was opened again without the history of `c` (each alone, then twice)
+        let met = json!([built(7.5, [1.0; 3]), built(8.2, [1.0; 3]), built(27.0, [5.0; 3])]);
+        let got = ask(&chamfered, met.clone(), false);
+        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 4));
+        let kinds: Vec<(&str, u64)> = got.3.iter().map(|(t, c)| (t.as_str(), *c)).collect();
+        assert_eq!(kinds, [("sketch", 5), ("extrude", 5), ("import", 4), ("import", 6)]);
+        // one body elsewhere and no feature that finds anything: its component alone
+        let got = ask(&a_history(), json!([built(8.0, [1.0; 3]), built(8.0, [9.0; 3]), built(27.0, [5.0; 3])]), false);
+        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 4));
+        // every history astray: every component keeps its solids
+        let got = ask(&a_history(), met.clone(), false);
+        assert_eq!((&got.0, &got.1, got.2), (&placed_, &placed_, 3));
+        assert!(got.3.is_empty());
+        // the option keeps them all, named
+        let got = ask(&chamfered, met, true);
+        assert_eq!((got.0, got.1, got.2), (("history".to_string(), "placed bodies".to_string()), ("history".to_string(), "placed bodies".to_string()), 3));
     }
 
     #[test]

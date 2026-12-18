@@ -1152,8 +1152,8 @@ component stays its solids):
     30mm wide` of `bike mount v4.f3d`, whose body other components' features made).
   - A face is named by a point, which SolidCraft finds among the bodies of every component:
     the solids of the other components are opened with such a history
-    (`selfcheck::alone_in_place` is false), and when the placed bodies differ the last
-    component with a face offset or a thread gives up its history first.
+    (`selfcheck::alone_in_place` is false), and when the placed bodies differ the
+    component gives up its history as "When the history is the component" says.
   - Measured (whole corpus, reading only): OffsetFaces was the only reason of 39 components
     in 28 files and one of several in 247. Of the 97 files with one, the rule reads 14
     components more in 13 files; of 13 checked, SolidCraft builds exactly the stored
@@ -1226,13 +1226,31 @@ without it (the import feature of a base feature's body: SolidCraft's `evaluate`
 component `CHIPLED_0603_NOOUTLINE`). When SolidCraft does not open the design at all and its
 answer begins with a feature's name, the last component with a feature of that name gives
 way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
-found there though the nut opens alone). When the bodies are not as said, the last component
-whose history holds a thread or a face offset (their faces are points, which
-SolidCraft finds among the bodies of every component: `New assembly.f3z`, where the
-point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too) keeps its solids
-(`history-differs` with what `placed bodies` or `bodies of other components`) and the
-design is opened again without it; with no such component left, every component keeps
-its solids; without an answer `history-not-checked`.
+found there though the nut opens alone).
+
+When the bodies are not as said (`history-differs` with what `placed bodies` or `bodies of
+other components`), the components that are the cause keep their solids and the design is
+opened again without their histories, so that one history costs no other component its own
+(`selfcheck::unplaced`, `names_geometry`). The first of these that applies:
+
+1. Built bodies are missing where their components are placed, and some of those components
+   hold a feature that names an edge, a face or a body (any but a sketch, a revolve, a box
+   or cylinder, a base feature's body and an extrude that starts in no face and has no face
+   as profile): these keep their solids. An edge or a face is a point, which SolidCraft
+   finds among the bodies of every component,
+   each in its own space, and says nothing when it takes another component's edge
+   (`EnderWire-Open-Initial.f3z`: the chamfer of `5x30 Pin v0`, a cylinder of radius 2.5 at
+   the origin, took the edge of the hole of radius 2.5 at the origin of `Thermal Pad`,
+   built before it; the pin 588.44 → 588.74 mm³, the pad 23.84 → 23.59 mm³, and the one
+   check cost 49 components their histories). The body it changed is as built again once
+   that history is gone, and its component keeps its own.
+2. The last component whose history holds a thread or a face offset (`New assembly.f3z`,
+   where the point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too).
+3. The components whose built bodies are missing, whatever their features.
+
+Every component keeps its solids when none applies, or when it would take the history of
+every component: a body more than the histories give, a solid of another component that is
+not as measured alone. Without an answer `history-not-checked`.
 
 When the solids of the other components are more than one design of the check holds
 (`Batch::DESIGN`) and the histories are only sketches, revolves, bodies of base features and
