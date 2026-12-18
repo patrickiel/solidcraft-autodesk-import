@@ -673,7 +673,7 @@ sample):
 | BaseFeature alone, no listed feature refers to it (3D models of electronics packages; occurrences without a creation item) | 70 / 12 | `MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Fusion Electronics/Fusion with Eagle/Tutorial_4/tutorial4 v1.f3d`, component 421 `LED5MM` |
 | The board of a PCB design: Canvas `0EE4A83E` (two in the sample), Sketch, the extrude `Board` of the outline, Sketch, the cut of its holes, which begins with a colour ("Extrude", "The named values"); the PCB feature refers to them. With Combine, Decal or JointOrigin 7/4 more | 31 / 31 | `1487 NeoMatrix 8x8.f3d`, component 242 `Board` |
 | Box `F193B033` | 24 / 6 | `.../Fusion with Eagle/Tutorial_3/tutorial3 v1.f3d`, component 517 `DO41-10` |
-| `PCBExtrude` (classes `2BB91A84`, `94B9F77E`), with `PCBHole` `3E2187AA` 4/2 | 23 / 6 | `.../Tutorial_1/Schematic practice v1.f3d`, components 366 `1-copper` (object 429) and 235 `Board` (325; its PCBHoles 741 to 867 are listed) |
+| `PCBExtrude` (classes `2BB91A84`, `94B9F77E`), with `PCBHole` `3E2187AA` 4/2 | 23 / 6 | `.../Tutorial_1/Schematic practice v1.f3d`, components 366 `1-copper` (object 429) and 235 `Board` (325; its PCBHoles 741 to 867 are listed); "PCBExtrude and PCBHole" |
 
 - **Not only these components.** Of the 5390 components of the same files that do have a
   listed body-making feature, 3301 hold unlisted features too: JointOrigin 2572,
@@ -1496,7 +1496,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     (`Extrude3` to `Extrude5` in 6: the board has more sketches and extrudes).
   - **The board of a design with `PCBExtrude` features** (11: stream 5, and 8 once): the
     colour and the body's name; a new body, (4, 1, 0), one body record; the extrude
-    refers to one or two objects `94B9F77E` (`PCBExtrude`), which the others do not.
+    refers to one or two objects `94B9F77E` (`PCBExtrude`), which the others do not
+    ("PCBExtrude and PCBHole").
   Not known: whether another feature class or another extrude can hold named values of
   other types. A value's length is its type's, so a type not seen cannot be stepped
   over.
@@ -2551,6 +2552,97 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   above with the same chamfer, builds with the stored volume (2202.3835 against
   2202.3858 mm³) and bounding box but 0.63 mm² more area (3934.27 against 3933.64):
   not explained, the sketch is the lead, not the chamfer.
+
+#### PCBExtrude and PCBHole
+
+The features an electronics design (a board made from a PCB layout) puts into its
+components `Board`, `1-copper`, `16-copper`, `1-soldermask` and `16-soldermask`. Classes
+`94B9F77E` (version 4) and `2BB91A84` (version 0), both named `PCBExtrude`, and
+`3E2187AA` (version 1) `PCBHole`. Samples, all of
+`MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Fusion Electronics/` but the last: `Fusion with
+Eagle/Tutorial_4/tutorial4 v1.f3d` (the smallest: one board, no copper), `.../Tutorial_1/Schematic
+practice v1.f3d`, `.../Tutorial_1/Eagle tutorial video v5.f3d`, `.../Tutorial_2/PCB Module 3D
+PCB v1.f3d`, `Tut_1/Tut_1 v5.f3d`, `Game Controller PCB/Game Controller PCB v7.f3d`, and
+`adafruit__Adafruit_CAD_Parts/6516 GP8403 I2C DAC/6516 GP8403 I2C DAC.f3d`. No PCBExtrude
+is in a feature list; they are found in the timeline, by the item list they end with.
+
+- **Where they stand** (proved, the seven files):
+  - `Board`: the extrude `DD405BC2` with the named values `SpecifiedColor` and
+    `UserDefinedBodyName` ("Extrude", "The named values"), then one `94B9F77E` (tutorial4)
+    or two (the second with a named value `UserDefinedBodyName` = `CopperHoles`), then
+    Canvases, and PCBHoles where the board has them (listed in the feature list:
+    741, 783, 825, 867 of `Schematic practice`).
+  - `1-copper`, `16-copper`: one `2BB91A84` each, nothing else.
+  - `1-soldermask`, `16-soldermask`: one `94B9F77E` each, then PCBHoles that no feature
+    list holds (1194, 1302, 1410, 1518 of `Schematic practice`).
+- **The board's body is the plain extrude's, not the PCBExtrude's** (proved, tutorial4):
+  extrude 279 (new body, one side, AlongDistance 1.57 mm) takes the outline of the
+  **root's** sketch 180 (a rectangle 24.11 × 17.45 mm of four lines; its profile's pieces
+  name sketch 175 of the root) and gives the box 24.11 × 17.45 × 1.57 mm. The stored
+  solid `Board` is that box with six through holes: radius 0.508 mm at (3.81, 7.62) and
+  (3.81, 5.08), 0.4064 mm at (20.32, 6.35) and (17.78, 6.35), 0.175 mm at (9.2964,
+  9.144) and (17.9832, 12.8016). The component's `.smb` blob (`BREP.664a561b...`, no
+  body of it is listed) keeps the steps: the outline as a sheet at z 0 (twice) and at
+  z 1.57 mm, the box before the cut (6 faces), and **one body of six lumps, the six
+  hole cylinders** from z −200 to 200 mm. So `94B9F77E` 305 of a board is the cut of
+  its drill holes, and its tool is a body the blob holds.
+- **`94B9F77E` of a board** (object 305 of tutorial4, 684 bytes; from offset 19): `00`;
+  u8 1; u32 count of named values, each as an extrude's (`SpecifiedBodyColor`, the type
+  and layout of `SpecifiedColor`; `UserDefinedBodyName`); `00`; u32 0; a reference to a
+  face copy `C46D3EEB` (831: two GUID s16); u32 0; **u32 N; with N > 0 a u32 0 and N
+  entries of 40 bytes: f64 x, f64 y (cm), 24 bytes of zero**; a reference to the root's object
+  `369DDC0A` (below); a reference to a part item `F22BC522` that names the feature;
+  zeros; an s16 GUID; `00 00 00 01 00 00 00`; that item again; then the common feature
+  tail (u32 position, s16 `PCBExtrude`, ..., the state `6CCF41D5`), **a reference to
+  the board's extrude**, and the item list.
+  - N and the points (proved): 4 in tutorial4, (3.81, 7.62), (3.81, 5.08), (20.32,
+    6.35), (17.78, 6.35) mm: exactly the centres of the four larger holes, the pads'
+    drills; the two holes of radius 0.175 mm (vias, by the look) are not among them.
+    31 in object 305 of `Tut_1 v5.f3d` (1764 bytes = 524 + 31·40), 14 by its length in
+    346 of `6516 GP8403` (1085), 0 in 325 of `Schematic practice` (514 bytes: no face
+    copy either, `00` in its place) and in its `CopperHoles` record 359.
+  - **No radius** (proved by search, tutorial4): none of 0.0508, 0.1016, 0.04064,
+    0.08128, 0.0175 (cm, f64 or f32) and neither via centre (0.92964, 1.79832)
+    occurs in any object of `BulkStream.dat`; the archive holds no other member but the
+    blobs, two images and a `.protein` asset. The holes' sizes, and the vias at all,
+    are in the solids only (the tool body and the stored body).
+- **`94B9F77E` of a soldermask** (565 of `Schematic practice`, 389 bytes; 399 or 400 in
+  the others): u8 1, u32 0 (no named value), an s16 GUID, `00 00`, u32 2, the reference
+  to `369DDC0A`, the part item, u32 1 and a reference to a body record `D26351F0`
+  (1135: the body it makes), an s16 GUID, the item again, the tail; **no extrude and
+  no point**. Its body (blob `BREP.dbf1c54c...`) is the board's outline with its holes,
+  52.5 µm thick on the board's face (z 0 to 0.00525 cm; the other side −0.00525 to 0).
+  Its `.smb` holds the board's top face as sheets and hole cylinders as tool bodies.
+- **`2BB91A84`** (429 of `Schematic practice`, 629 bytes): the colour; u32 count of
+  layers, each a reference to a face copy `C46D3EEB`, 8 bytes, two s16 (`1_copper429`,
+  `1_copper`; `1_smd_copper429`, `1_smd_copper`); u32 0; u32 count and references to the
+  body records it makes (2: the two bodies of `1-copper`, 35 µm each, 8 lumps of
+  planes: the traces and pads); an s16 GUID; the tail. No count and no body in 496
+  (`16-copper`, 461 bytes: a layer without copper, the component has no body). **No
+  curve, point or sketch**: the copper's outlines are in the solids only.
+- **`369DDC0A`** (version 16, one for a design, in the root's item list; 173 in both
+  samples): references to the board's extrude and to the root's outline sketch feature,
+  f64 the board's thickness (0.157, 0.15 cm) and, in `Schematic practice`, f64 0.0035
+  (the copper's, 35 µm),
+  references to the board's PCBExtrudes, two equal s16 of a decimal number, a reference
+  to the feature list's `54F9ACE8`. The design's link to its PCB, by the look.
+- **PCBHole `3E2187AA`** (741 of `Schematic practice`, 518 bytes; a hole added to the 3D
+  board): references to two `69EE2FA7` and one `F2A7590D` (f64 −9.5, −0.5, 0.15: the
+  hole's centre on the board's top face, cm; f64 0, 0, 1 by the look its direction; the
+  `69EE2FA7` repeat the point), parameter items `D91D429C` (769: 0.6, the diameter: the
+  stored hole has radius 0.3 at (−9.5, −0.5); 766: 0.1605, a depth past the board's
+  0.15), a `3CDCCC70`, holders `2CA5A1CD` / `5662F619` that name the board's body record
+  (358) and face copies. The same hole is one PCBHole in the board (listed) and one in
+  each soldermask (unlisted). Not walked field by field.
+- **Open**: whether the cylinders in the `.smb` of the board of `Schematic practice`
+  (four, radius 3 mm, z −0.105 to 1.5 mm) are the PCBExtrude's tool or the PCBHoles';
+  the 8 bytes behind a copper layer's face copy; the roles of a PCBHole's parameters by
+  name; whether a board with only PCBHoles (no point in its PCBExtrude, no via) is its
+  extrude and those holes.
+- **What follows for an importer**: a PCBExtrude names what it makes or cuts but holds
+  no profile: the layout it was made from is not in the file. A board with points is
+  its extrude minus holes whose sizes only the solids give; copper and soldermask have
+  no source but their stored bodies.
 
 #### Hole
 

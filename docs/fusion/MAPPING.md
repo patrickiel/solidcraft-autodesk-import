@@ -442,7 +442,10 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`BaseFeature`, `PCBExtrude`, ...). A
+  (`BaseFeature`, `PCBExtrude`, ...). A PCBExtrude stays refused for good: its record
+  holds no profile (a board's has the centres of its pad drills without their sizes,
+  copper and soldermask nothing; FORMAT.md "PCBExtrude and PCBHole"), so such a
+  component is its stored solids. A
   component with listed features
   keeps exactly those: what the timeline holds beside them is not added, and the
   self-check refuses the history when it needed one of them. A feature list without an
