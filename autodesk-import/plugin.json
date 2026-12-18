@@ -42,7 +42,7 @@
             "status_colors": {
               "type": "boolean",
               "title": "Colour by import result",
-              "description": "Green: history matches the part. Yellow: history not checked. Orange: exact solid, no history. Red: history differs from the part.",
+              "description": "Green: history, checked. Blue: exact solid, the file has no history. Orange: exact solid, its history is not taken. Yellow: not checked. Red: bodies left out, or history that differs.",
               "default": false
             }
           }
@@ -69,7 +69,7 @@
             "status_colors": {
               "type": "boolean",
               "title": "Colour by import result",
-              "description": "Green: solids confirmed by SolidCraft. Yellow: solids not checked. Red: solids of the component left out.",
+              "description": "Green: history, checked. Blue: exact solid, the file has no history. Orange: exact solid, its history is not taken. Yellow: not checked. Red: bodies left out, or history that differs.",
               "default": false
             }
           }
