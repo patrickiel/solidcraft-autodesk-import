@@ -98,7 +98,7 @@ today: components / files / files it alone holds back.
 | 1. Read since run 13 (designs saved in Manufacture, Animation or Simulation: of the 35 files 29 now open DESIGN EXACT, 11 with history, 7 whole; the rest hold base features and bodies with no chain): designs whose structure was not read (`streams`) | large | 35 | 129 | 175 | 35 / 35 / 35 |
 | 2. PCBExtrude, PCBHole | small | 5 | 134 | 180 | 35 / 12 / 5 |
 | 3. Box and Cylinder with no placement (`primitive-place`) | small | 5 | 139 | 185 | 24 / 6 / 0 |
-| 4. Mirrors of features, mirrors about a face | medium | 9 | 148 | 195 | 138 / 82 / 9 |
+| 4. Read since run 13 (on the 19 files it changed: 14 components gained, 5 designs whole; left: bodies of another component 12, mirrors of faces 10, a Mirror or pattern inside a Mirror 19): mirrors of features, mirrors about a face + | medium | 9 | 148 | 195 | 138 / 82 / 9 |
 | 5. Profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
 | 6. Profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
 | 7. Profiles of faces | medium | 6 | 171 | 221 | 313 / 112 / 3 |
