@@ -17,7 +17,7 @@ class Refusals(unittest.TestCase):
         for name, d in designs.items():
             with open(os.path.join(HERE, name + '.json')) as f:
                 self.assertEqual(json.load(f), json.loads(json.dumps(d)), name)
-            self.assertEqual(d['format'], 'solidcraft/89')
+            self.assertEqual(d['format'], 'solidcraft/96')
 
 
 if __name__ == '__main__':
