@@ -257,11 +257,6 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Controlador-sonido.ipt` `Empalme2`, "SmBSplineCurve::Test #11 Bad SpeedPt"; own repro: a
     0.4 mm wall between two quadratic splines, r 0.5 where a boss meets it; report draft not
     sent).
-  - A blend whose contact line just touches a hole's or pocket's edge at one point is refused
-    ("the largest radius/distance that fits is 0.999 mm"); two top edges of a tab that runs
-    tangentially out of a ring, filleted together, are refused above about 1.25 mm on 3 mm
-    faces ("tangent propagation blended ..."; `tangent_chain: false` refused too). Repro 18 and
-    20 (`reports/to-send/`); nothing for the importer to change.
 - A fillet or chamfer edge point where edges of two bodies lie: the command refuses ("... lies
   on edges of 2 bodies, Body1 and Body2: name the one to chamfer with `body`"), a document
   feature takes the first body without a remark (`6807-outer.ipt` `Chamfer2`).
@@ -441,7 +436,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   Inventor stores such faces: the surface a hair larger than the face, the edge's curve a fit of
   its own. `Aluminum 2x1x1 C.ipt` (corpus, `62019S__2020-2021_CAD`) has 48 at its bends, in the
   body it starts from (`Fold1`, 1618 faces): 89 s to read, 2.3 s without them; SolidCraft's own
-  export of that body reads as slowly. Reported as #25553 (own repro). Our STEP
+  export of that body reads as slowly. Reported as #25553 (own repro: 0.68.0 reads its one
+  face in 0.2 s and its 20 in 3.2 s, where 0.52.0 took 2 s and 33.8 s; the controls take
+  milliseconds as before). Our STEP
   writer moves such a border 0.005 mm away (`docs/inventor/MAPPING.md` "Border of a spline
   surface beside its faces"): 2.8 s.
 - A sphere face comes in inside out unless a loop runs around the pole axis, and a face that
@@ -768,6 +765,60 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the line ends "no installed, enabled importer plugin reads this file".
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
+
+## SolidCraft 0.68.0 against 0.62.0
+
+Found by testing on 2026-12-19: the installed package carries no release notes for 0.63 to
+0.68 (its metainfo names the version and the date only), and no doc here names another source.
+
+- Design document `solidcraft/96`. No field the importer writes is gone or renamed
+  (`verbinder`, `seitenteil` and `bar` written, opened and saved: what the saved documents
+  have more is derived); a document that says `solidcraft/89` still opens. The plugin
+  interface, the capabilities and what `plugin check` says of the zip are unchanged, and the
+  1 MiB limits of `evaluate.run`'s arguments and reply, of an `evaluate.stage` chunk and of
+  a `design.write` chunk are still in the binary. The commands `evaluate` allows were not
+  listed again (the plugin's tests and the Fusion sample use the five the importer needs);
+  the `overflow` numbers of the fillet notes and the host's limits were not measured again.
+- **The refusals of `docs/fusion/REFUSALS.md` all stand**, the chamfer's with more words
+  ("... the round runs past the edge where it should end, into an opening beside its end").
+- **The own repro files** (`~/.local/share/solidcraft-inventor-import-repro/`, 183 run with
+  `solidcraft-cli eval`, against their rows of 0.46.1 and 0.46.2): 41 that failed read or
+  build, 22 still fail, none hangs.
+  - Blends: reports 18 (#21748, a contact line touching a hole's edge) and 20 (the tangent
+    chain of a tab) build with the volumes expected; the five of #20531 build measurable
+    bodies; of the 23 scripts of `fillet-refused/` taken from corpus parts 14 build, 10 of
+    them the file's body to 1e-6 of its volume (`casting2` `Fillet3`, `Prop Mount`, and those
+    named cannot-build-exactly, check-refuses-the-result, corner-corner-edge-computation,
+    corner-corner-geometry-computation, rails-the-trim-leaks, rounds-would-leave-openings,
+    too-large-contact-line-leaves-its-face, too-large-cuts-the-part) and 4 another body
+    (no-fillet-b-rep-edge-matches 2.0 % short, too-large-runs-off-a-face 0.52 %,
+    trim-at-the-creases-refused 1e-4, built-without-error 8e-6). Still refused:
+    calcfilletintsideface, corner-of-a-kind-not-handled, corner-unable-to-compute-geometry,
+    corner-unable-to-make-topology, corner-vertex-computation, result-not-a-closed-solid,
+    too-large-no-detail, too-large-other, too-large-takes-a-whole-face. Report 10 (a chamfer
+    of three edges at a corner) gives 946.0 mm³ as before.
+  - Booleans (#20533): the base repro and two of its four variants build, two still fail.
+  - STEP: the wrong volumes of #20527, #20528 and #20551 are right; the files that hung
+    (reports 17 and 21) return within 5 s, 21's as surfaces; the sphere's pole (27) still
+    leaves the body open; of #20529's nine faces-left-out files five read closed.
+- **Real parts, the stored solid as STEP: nothing changed.** `Tuned Pipe.ipt` no bodies,
+  `REV-11-2158.ipt` surfaces, `Chip block.ipt` surfaces in its 2017 to 2019 copies,
+  `472-2123.ipt` no bodies, each with the message it had; `3386-T.ipt` not read in 300 s.
+- **The samples** (5 %, against the same files of the recorded runs of 0.62.0). Inventor,
+  869 parts: one verdict changed, `V5 GPS Sensor.ipt` IMPORT ONLY to EXACT (a refused
+  feature builds); what the plugin gives is the same for every part; some DIFFERS parts lose
+  one to four losses. 419 assemblies: 412 the same, 7 TIMEOUT that had a verdict. Fusion,
+  47 designs in 36 files: 44 the same, two better by the importer's own changes since the
+  recorded run, `Afterburner_Assembly.f3d` TIMEOUT.
+- **Every new TIMEOUT there is the empty cache.** `out/cache/` is kept by SolidCraft's
+  version, so the first run on a new one measures every part's STEP again, and an assembly
+  of many parts, or one whose part takes minutes to read (`276-3526-004 Rev 1`, `4 Traction
+  Antistatic`: not read in 290 s), runs out of its 300 s. The eight files, started again
+  alone with the cache as the sample left it and `--timeout 1500`, gave the recorded
+  verdicts (one took 750 s; two named `part-not-found`, as a file checked outside its set
+  does). A run keeps a TIMEOUT and does not start it again: after a full run on a new
+  version, `--retry-timeouts` (Inventor) and `--only-timeouts` (Fusion) are due once.
+  Whether 0.68.0 reads those parts more slowly than 0.62.0 was not measured.
 
 ## SolidCraft 0.62.0 against 0.61.0
 
@@ -1103,13 +1154,17 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 ### SolidCraft 0.45.0 and later: the defect reports
 
 Repros and issue numbers in `~/.local/share/solidcraft-inventor-import-repro/reports/`
-(`INDEX.md`; `RERUN-0.46.1.md` the last full rerun). What was fixed by 0.46.1 is left out here;
-the rest was unchanged then and has not been rerun since.
+(`INDEX.md`; `RERUN-0.46.1.md` the last full rerun). What was fixed by 0.46.1 is left out here.
+The repro files were run again on 0.68.0 (`solidcraft-cli eval FILE`, once each; "SolidCraft
+0.68.0 against 0.62.0" has the list), and a line below says so where its own repro now reads
+or builds. The rules were not looked for again on other shapes, and the STEP writer keeps
+every way round them.
 
 - **STEP import can return a closed body with a wrong volume and no error** (loop order of a
   cylinder face, #20527; a rod with a cross hole and a joined tube, "volume sign", #20530; a face
   crossing a closed spline surface's seam, #20528): never take a closed import as right without
-  comparing its volume.
+  comparing its volume. 0.68.0 reads the repros of #20527, #20528 and #20551 with the right
+  volume (57487.7945, 6284.9447 and 61818.8210 mm³).
 - STEP import depends on order: the order of a face's bounds, of the faces in the shell, or
   where a cylinder's seam lies can decide between refused, right and wrong volume.
 - A seam vertex a few times the stated precision off, towards the side the face's edge leaves
@@ -1152,7 +1207,8 @@ the rest was unchanged then and has not been rerun since.
   body (so the first refusal is not always the feature at fault), and `total` leaves the body out
   silently. `autodesk2sc` finds the fillet and leaves it out with a loss.
   `solid.mirror {"features": [...]}` replays a fillet on the reflected body and can leave such a
-  copy; `solid.mirror {"bodies": [...]}` gives a measurable one.
+  copy; `solid.mirror {"bodies": [...]}` gives a measurable one. The five own repros of #20531
+  build a measurable body on 0.68.0.
 - `sketch.create {"plane":{"face":pt}}` stores the face's plane as held at that moment, rounding
   noise included (up to 4e-11 rad after a flush join); a document's face sketch keeps its stored
   plane. The script's solver moves points by up to 1e-9 mm from 9-decimal inputs. A cut meeting a
@@ -1179,7 +1235,8 @@ the rest was unchanged then and has not been rerun since.
   result fails SMLib's check. One command per edge is **not** the same body in general (where
   the rounds of two edges meet, the order decides), so the importer uses it only after measuring
   against the file's body (MAPPING.md "A fillet SolidCraft refuses, asked for another way").
-  Repro scripts per reason in `~/.local/share/solidcraft-inventor-import-repro/fillet-refused/`.
+  Repro scripts per reason in `~/.local/share/solidcraft-inventor-import-repro/fillet-refused/`:
+  0.68.0 builds 14 of the 23 ("SolidCraft 0.68.0 against 0.62.0").
   Refusals "is where N edges meet", "edge is smooth", "there is no body" and "no edge at" stood
   on a body already not the file's and say nothing about the fillet. `Exhaust.ipt` `Fillet1`
   ("no edge at" on an equal body) is ours: after an earlier loss rule 2 puts the point where the
