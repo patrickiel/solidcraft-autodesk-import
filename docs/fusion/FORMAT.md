@@ -3529,6 +3529,19 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   nine f64: a point, u, v, in cm in the component's coordinates) and through `90055C05`
   the plane's object id, an origin plane `8D424E29` or a construction plane. A selection
   `5662F619` names a planar face by its recipe ("The face a selection names"); no frame.
+  **The recipe of a plane's face** is named `face_recipe_data`, not
+  `bounded_face_recipe_data`, laid out the same, and holds **one entry: the tags of the
+  picked face** (the faces around it are not listed). Recipe 1801 of `Angular Transmitter
+  Mechanism v0.f3d` (Mirror 1751), behind its head: `00 00`, u32 1, u32 3, u32 1 entry,
+  u32 2 tags, (`6`, 331) and (`6`, 332), u32 0 (the second list), the name, u32 0,
+  `ff ff ff ff`. Proved by the stored faces: of the 40 Mirrors about a face in the files
+  up to 100 MB (blobs up to 25 MB), the faces that carry exactly the entry's tags lie in
+  one plane in 38 (1 tag 27, 2 tags 5, 3 tags 3, 4 tags 3; the sample: four faces of the
+  `.smb`, all in z = 0); in `UAV_V1.f3d` recipe 6433 no stored face carries the tags;
+  recipe 29094 of `Shifter Cover.f3d` has a second list and its two tags stand on two
+  stored faces apart and together with others on a third, none with exactly the two.
+  The plane is that of the faces as the file stores them: where the face stood when the
+  Mirror was made is inferred to be the same, and the solids decide (below).
 - **The result map** `8DB90DAE`: two zero bytes; a u32 2 and two references to
   `C46D3EEB`; a u32 count and for each selection of what is mirrored its reference, a
   u32 1 and a reference to a `C46D3EEB`. Not read further.
@@ -3542,6 +3555,23 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   YZ, `EnderWire-Open-Initial.f3z` component `2040 Forward Bed Beam Spacer` (the one
   stored body equal). No more of the corpus's Mirrors of bodies stand in a timeline
   that is read whole, so the join of a copy that does not touch its source is unseen.
+- **Mirrors of features, checked against the stored solids** (SolidCraft's mirror of the
+  features the selections name, about the plane, the histories built whole; each
+  component's solids equal the stored ones): about an origin plane or a construction
+  plane, joins and cuts copied, `KOEGlike__hackxpansion/website/animation/mockup.f3d`
+  component `Body` (Mirror1, object 1072), `Basic Designs/Design 17 v1.f3d`, `Design 23
+  v0.f3d`, `Angular Transmitter Mechanism v0.f3d` component `Fork`, `6-10 Example
+  File.f3d`, `6-11 Example File.f3d`, `Top_Assembly_081426a.f3z`,
+  `ESP32_TouchDown_Case.f3z` component `Bottom`, `mira_assembly.f3z` component `Suporte
+  Jetson`; of a Cylinder, `Cardan Joint v1.f3d` component `Yoke`; **of a Mirror** (the
+  selection names the earlier Mirror's object id as any feature's), `Advance Design 1
+  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2; shown with a build that took
+  it: the importer refuses a Mirror in a Mirror, see MAPPING.md). So the selections' u64 is
+  the feature and the frame the plane, for a mirror of features as for one of bodies.
+  Not equal: `Basic Designs/Design 21 v1.f3d` (9 extrudes, 11 fillets, two circular
+  patterns and the Mirror: volume, area and centre differ; which step is not known) and
+  `Bottom_Battery` of `ESP32_TouchDown_Case.f3z` (the same component of
+  `ESP32_TouchDown_Case_with_Grid.f3z` is equal).
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.

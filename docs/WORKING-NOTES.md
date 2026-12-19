@@ -273,7 +273,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   The same between two histories, for a chamfer (`EnderWire-Open-Initial.f3z`: `5x30 Pin v0`
   on `Thermal Pad`, both at the origin). In other components of that design SolidCraft
   refuses instead ("[x, y, z] lies on edges of 2 bodies, Body36 and Body44: `Body36` is
-  blended; name the one to blend with `body`"): a `body` key on the feature is not tried.
+  blended; name the one to blend with `body`"). A `body` key on the document's fillet
+  with the body's name does it: `Advance Design 1 v1.f3d` with the histories of `Base` and
+  `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored
+  (tried by hand; the importer does not write it, and which name a body gets is not
+  known where a fillet is written).
   The histories are written in front of the import features, and the design as handed
   over is the one checked (MAPPING.md "History").
 - A fillet SolidCraft rebuilds can have the stored volume to 1e-9 and another area: 3.0e-6
@@ -290,6 +294,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
   or patterns. Only Fusion's circular pattern uses it yet: Inventor's patterns and Fusion's
   rectangular one still refuse or lose such copies.
+- **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
+  `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
+  new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
+  and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
+  both equal to their stored solids); patterns inside it are not tried. The importer
+  refuses a mirror in a mirror all the same (MAPPING.md "History").
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
