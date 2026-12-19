@@ -1,12 +1,15 @@
 # Fusion histories SolidCraft refuses
 
-What SolidCraft 0.62.0 says of a feature of a Fusion history that is read, where the file's
+What SolidCraft 0.68.0 says of a feature of a Fusion history that is read, where the file's
 stored solid shows the feature built. For a report to SolidCraft's maintainers: each case has
 a small design of our own in `docs/fusion/refusals/` (written by `make.py` there; no byte,
 name or number of a third-party file) and one command that shows it. Third-party files are
 not attached.
 
-Counted on run 13's corpus with the check run again on 2026-12-18 for the files concerned
+Every design below was run on 0.68.0 on 2026-12-19: SolidCraft still refuses the five cases,
+the first, the second and both of the fourth in the words 0.62.0 had, the third in new words;
+the three designs that show a feature possible still build. The counts and the words of the
+corpus are run 13's, on 0.62.0, with the check run again on 2026-12-18 for the files concerned
 (`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
 or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
 bounds: our reading was checked on the smallest file of a row only, and one such file was
@@ -21,11 +24,11 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 
 ## Reproduced in a design of our own
 
-| | Design (`NAME.json`) | SolidCraft 0.62.0 | In the corpus: components / files | Smallest file |
+| | Design (`NAME.json`) | SolidCraft 0.68.0 | In the corpus (0.62.0): components / files | Smallest file |
 |---|---|---|---|---|
 | 1 | `round-wider-than-cylinder` | "the fillet is larger than the faces beside its edges allow, at the edge at (-5.000, -0.000, 10.000): the rolling ball does not fit a face it rolls on; it builds at a radius of 5 mm" | 3 / 3, the same words | `github/Magum23__DTS-diy-wheel-truing-stand/pin.f3d` |
 | 2 | `round-wider-than-the-face-above` | "the fillet is larger than the faces beside its edges allow" | 12 / 12, the same words | `github/sahko123__Analog-Watch/analclock v1/finger shim v4.f3d` |
-| 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000); the largest distance that fits is 0.097 mm" | 4 / 4 with these words; 9 / 8 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
+| 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000): the round runs past the edge where it should end, into an opening beside its end; the largest distance that fits is 0.097 mm" (0.62.0: the same without the words between the colon and the semicolon) | 4 / 4 with these words; 9 / 8 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
 | 4 | `round-at-a-foot-onto-a-rounded-edge` | "the fillet is larger than the faces beside its edges allow" (at 0.2 mm too) | 8 / 7 with "a contact line leaves the face it rolls on", the sample's words | `github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/Handles/handle_a_x2.f3d` |
 | 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (not looked at) | |
 
