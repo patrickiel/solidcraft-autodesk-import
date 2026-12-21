@@ -1507,6 +1507,31 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       4. *A hole of which no curve is left is no hole any more.* LampBase of
          `TinyEngineer.f3d`, RCM Left Panel USB WiFi Plate of `RCM_f360_archive.f3z`.
          An outline with no curve left stays unread.
+      5. *The loop on the sketch cut wherever its curves meet.* The `crv_primary_id`s of
+         a sketch grow with time, so a curve with an id above every id the profile names
+         is younger than the profile, and so is one that kept the primary id of a gone
+         record under another secondary (`Microfluidic.f3d` pieces 9617: 249 with 412,
+         now 249 with 1278 and 1279). Three things a sketch edit did, each on bytes:
+         - *New curves cross or cut the old ones, which bound in part*:
+           `Pinion.f3d` pieces 7349 (the new line 200 crosses circle 113) and 7271
+           (several lines on each other on y = 28).
+         - *A curve the loop names is still there and bounds nothing any more*:
+           `TinyEngineerBellButton.f3d` pieces 5284697 (line 265 at y = 15; the side is
+           the new line 271 at y = 13.5); `TinyEngineer.f3d` pieces 195736 (lines 103
+           and 171 beside the rectangle 133-136) and 43482 (267 and 270).
+         - *Most of the loop was drawn again*: `Optical Path Casing.f3d` pieces 2563 (one
+           line left, 181 on y = 5.0067; the rectangle 453-456 from (-1, 5) to (19, 9)
+           is new; the line itself bounds nothing), the pipette holder's pieces 424
+           (its one circle gone, one new circle).
+         Built and equal: Casing (the one component of its design), Base of
+         `TinyEngineerBellButton.f3d`, DeskTop and BottomCover of `TinyEngineer.f3d`
+         (BottomCover's Extrude6: 30 of 38 curves gone), Plate of `Annelise.f3z`,
+         Spacers of `Robotito v3.f3z`, top-cap and knob-bracket of
+         `the-circuit-graver-ii v42.f3z`, a Component of `Claw2D2 v41.f3z`, 24VoltPS of
+         `FlangeCutter.f3z`, Blank of `EnderWire-Open-Initial.f3z`.
+    - **Two whole circles on each other can start at opposite points**
+      (`Caliper - Back - Setup.f3d` pieces 14327, `TinyEngineer.f3d` pieces 6636907 and
+      6636981): a record each, one circle of the outline.
     - **The same without a gone id.** `profile-pieces` (a cut count that is not the
       sketch's) and `profile-open` are this staleness too, not a tolerance of end
       points: over the 55 files below 100 MB whose first reason is one of the three
@@ -1546,6 +1571,19 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       curve**. (d) A loop with no curve left (7 entries in the `.f3d` files): nothing
       to go by; the sketch as a whole may still hold the region (the pipette holder's
       circle), a lead not followed.
+      (i) Loops the sketch closes in several ways or in none by rule 5: pieces 356193,
+      242233, 375262 and 331784 of `pico_keyboard v102.f3z` (body; not looked at),
+      Connector of `EnderWire-Open-Initial.f3z` (115, one piece now, said 3), the outline
+      with no curve left of Enclosure Door (`DIY_Electronics_Cabinet_v68.f3d`, 2253) and
+      planet 4 (`MGB_3.f3z`, 62457). (j) Read by rule 5 and not the stored solid: Arm Steering
+      left of `Full Kit Rev2 Assembly.f3z` (the file stores a second small solid the
+      history does not build), Hexagon Socket Head Cap Screw of `FlangeCutter.f3z`
+      (volume), Prusa MK4 Frame of `Prusawire.2026.R1_Modeled_Belts.f3z` (area). In the
+      four `PrintNC V4` designs that read it (Drill Guide 10B, pieces 1572121) the loop is
+      right where it was compared (B1): each corner of the stored solid that no fillet cut is
+      a corner of the loop; the solid also has fillets and holes of 15 mm spacing the
+      component's history does not hold. Where they are made was not looked at. In B2
+      and B3 the same profile is refused (line 3244 cut in 3, said 1).
     - AirCyl v14 is built when its design is opened alone and fails to rebuild as a
       member of `FlangeCutter.f3z`: not explained.
     One more case of "a profile may be stale" below.
