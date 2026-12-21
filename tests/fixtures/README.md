@@ -12,3 +12,10 @@ Inventor 2024 parts made by the project's author and published with the project 
 | `verbinder copy.ipt` | one symmetric extrude |
 | `verbinder.ipt` | three extrudes, a mirror, two fillets |
 | `bar.ipt` | arcs, tangency, symmetry, two extrudes, fillets, a hole, a mirror (not fully imported yet) |
+
+`fusion/` holds a Fusion design its author gave for issue 18, to be published here under the
+project's licence (`MIT OR Apache-2.0`).
+
+| File | Contains |
+|---|---|
+| `fusion/Plant Platform.f3d` | an extrude of two bodies, a join that makes them one, a cut, a chamfer, a circular pattern and a Combine of its copies |

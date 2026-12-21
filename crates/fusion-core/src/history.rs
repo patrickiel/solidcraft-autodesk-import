@@ -320,7 +320,9 @@ pub enum Feature {
         /// A point of the plane it starts in instead of the sketch's, the component's
         /// coordinates in mm: the plane is parallel to the sketch's.
         from: Option<[f64; 3]>,
-        /// The names of the bodies it makes, when a Combine names one of them; else none.
+        /// The names of the bodies it makes, when a Combine names one of them; of a join
+        /// that took one of those into another, the bodies it acts on, the one it went
+        /// into first; else none.
         bodies: Vec<String>,
         /// Its profile is the faces of a body that its sketch holds as projections
         /// ([`face_sketch`]: one or several) instead of regions; `points` is then empty.
@@ -762,7 +764,7 @@ impl History {
                     });
                     // SolidCraft names its bodies itself unless a Combine has to find them
                     if !bodies.is_empty() {
-                        feature["body_names"] = json!(bodies);
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
                     feature
                 }
@@ -3755,6 +3757,8 @@ struct Known<'k> {
     /// The bodies Mirrors and patterns made.
     mirrored: &'k BTreeSet<u64>,
     patterned: &'k BTreeSet<u64>,
+    /// The joins that took bodies in whole.
+    taken: &'k [Taken],
 }
 
 impl Known<'_> {
@@ -3784,12 +3788,13 @@ impl Known<'_> {
                 let made = self.records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of a feature's several bodies is which is not read: right only when
                 // the pattern takes them all
-                if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                let taken = if self.makers.contains_key(&maker) { self.taken } else { &[] };
+                if one_of_several(made, taken, record, held) {
                     let what = if self.patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(no(what, &format!("names {what}, which are not told apart")));
                 }
-                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = self.makers.get(&maker).map(|at| &mut features[*at]) {
-                    *bodies = made.iter().map(|r| body(*r)).collect();
+                if let Some(&at) = self.makers.get(&maker) {
+                    name_made(features, at, made, self.taken);
                 }
             } else if !self.mirrored.contains(&record) {
                 let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
@@ -3799,6 +3804,86 @@ impl Known<'_> {
         }
         Ok(bodies)
     }
+}
+
+/// A join that took bodies in whole (docs/fusion/FORMAT.md "The bodies an extrude or a
+/// revolve acts on").
+struct Taken {
+    /// The record of the body it went into.
+    into: u64,
+    /// The records of the bodies it took in.
+    used: Vec<u64>,
+    /// Its extrude, by its place among the features.
+    at: usize,
+}
+
+impl Taken {
+    /// It joined bodies of `made`, the bodies one feature made, and no other.
+    fn among(&self, made: &[u64]) -> bool {
+        made.contains(&self.into) && self.used.iter().all(|r| made.contains(r))
+    }
+}
+
+/// The join that made the bodies of `made`, the bodies one feature made, one: it went into
+/// one of them and took in every other, and no body else.
+fn made_one<'t>(made: &[u64], taken: &'t [Taken]) -> Option<&'t Taken> {
+    taken.iter().find(|t| t.among(made) && made.iter().all(|r| *r == t.into || t.used.contains(r)))
+}
+
+/// The records of `made`, the bodies one feature made, that are still bodies apart: all of
+/// them, or the one a join took every other into. Which record is which lump is not read
+/// (docs/fusion/FORMAT.md "Extrude"); bodies joined into one no longer need it. A join of
+/// some of them does: it would name bodies that are not told apart.
+fn apart(made: &[u64], taken: &[Taken]) -> Vec<u64> {
+    made_one(made, taken).map_or(made.to_vec(), |t| vec![t.into])
+}
+
+/// Whether a feature that names `record` among the records `held` names one of the several
+/// bodies its maker made (`made`) and not all of them: then it is not known which body
+/// that is. Not so for the one body a join made of them all.
+fn one_of_several(made: &[u64], taken: &[Taken], record: u64, held: &[u64]) -> bool {
+    let lumps = apart(made, taken);
+    made.len() > 1 && lumps[..] != [record] && !(lumps.len() > 1 && lumps.iter().all(|r| held.contains(r)))
+}
+
+/// Gives the bodies the feature at `at` made (`made`: their records) their names, and the
+/// join that made them one the names of the bodies it acts on, the one it went into
+/// first: SolidCraft leaves that one its name (docs/fusion/MAPPING.md "Bodies of a join
+/// or cut").
+fn name_made(features: &mut [Feature], at: usize, made: &[u64], taken: &[Taken]) {
+    let body = |record: &u64| format!("Body {record}");
+    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = features.get_mut(at) {
+        *bodies = made.iter().map(body).collect();
+    }
+    if let Some(t) = made_one(made, taken) {
+        if let Some(Feature::Extrude { bodies, .. }) = features.get_mut(t.at) {
+            *bodies = std::iter::once(&t.into).chain(&t.used).map(body).collect();
+        }
+    }
+}
+
+/// The record of the body a joining extrude went into and the records of the bodies it
+/// took in whole (docs/fusion/FORMAT.md "The bodies an extrude or a revolve acts
+/// on": the participant that is not in list 2, and list 2), when it names exactly one
+/// such body, every selection one record, and every body it took in says it is gone.
+fn took_in(design: &Design, f: u64) -> Option<(u64, Vec<u64>)> {
+    let Some((1, Some(acts))) = sweep(design, f) else { return None };
+    if acts.used.is_empty() {
+        return None;
+    }
+    let mut left = None;
+    let mut named = Vec::new();
+    for holder in &acts.holders {
+        for selection in selections(design, *holder)? {
+            let [record] = design.refs_of(selection, BODY_RECORD)[..] else { return None };
+            named.push(record);
+            if !acts.used.contains(&record) && left.replace(record).is_some_and(|l| l != record) {
+                return None;
+            }
+        }
+    }
+    let gone = |r: &u64| named.contains(r) && body_record(design, *r).is_some_and(|b| b.2);
+    acts.used.iter().all(gone).then_some((left?, acts.used))
 }
 
 /// The body selections a holder lists.
@@ -5594,6 +5679,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut makers: HashMap<u64, usize> = HashMap::new();
     // the bodies a Combine used up
     let mut gone: BTreeSet<u64> = BTreeSet::new();
+    // the joins that took bodies in whole
+    let mut taken: Vec<Taken> = Vec::new();
     // the base features that hold no body
     let mut empty_bases = 0;
     let mut derived = 0;
@@ -5692,13 +5779,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of an extrude's or a pattern's several bodies is which is not read:
                 // right only when a join takes them all
-                let all = made.iter().all(|r| used.iter().any(|u| u.0 == *r));
-                if made.len() > 1 && !(operation == "join" && !c.keep && all) {
+                let lumps = if makers.contains_key(&maker) { apart(made, &taken) } else { made.to_vec() };
+                let all = lumps.len() > 1 && lumps.iter().all(|r| used.iter().any(|u| u.0 == *r));
+                if made.len() > 1 && lumps[..] != [record] && !(operation == "join" && !c.keep && all) {
                     let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
-                if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = makers.get(&maker).map(|at| &mut out.features[*at]) {
-                    *bodies = made.iter().map(|r| body(*r)).collect();
+                if let Some(&at) = makers.get(&maker) {
+                    name_made(&mut out.features, at, made, &taken);
                 }
             }
             if !c.keep {
@@ -5749,12 +5837,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     // which of an extrude's several bodies is which is not read: right only
                     // when the Move takes them all
-                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                    if one_of_several(made, &taken, record, &held) {
                         return Err(refusal("move-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } = &mut out.features[at] {
-                        *bodies = made.iter().map(|r| body(*r)).collect();
-                    }
+                    name_made(&mut out.features, at, made, &taken);
                 } else if patterned.contains(&record) {
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
@@ -5842,12 +5928,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     // which of an extrude's several bodies is which is not read: right only
                     // when the Mirror takes them all
-                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
+                    if one_of_several(made, &taken, record, &held) {
                         return Err(refusal("mirror-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
-                    if let Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } = &mut out.features[at] {
-                        *bodies = made.iter().map(|r| body(*r)).collect();
-                    }
+                    name_made(&mut out.features, at, made, &taken);
                 } else if patterned.contains(&record) {
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
@@ -5961,7 +6045,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if first_along && pattern_axis(design, p.directions.0) && held.iter().any(|r| body_record(design, *r).is_some_and(|b| is_base(design.group(b.1)))) {
                 return Err(refusal("pattern-direction", "an origin axis for a base feature's bodies", me("copies bodies of a base feature along an axis of the origin: which way that axis runs for them is not proved")));
             }
-            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
             let bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
             let body = |record: u64| format!("Body {record}");
             patterned.extend(p.made.iter().copied());
@@ -6034,7 +6118,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if p.made.len() != held.len() * copies {
                         return no("circular-body", "another number of bodies made than copies", &format!("made {} bodies from {} in {n} instances, {} left out", p.made.len(), held.len(), skip.len()));
                     }
-                    let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
+                    let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
                     bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("circular-body", &what, me(&why)))?;
                 }
                 0 => return no("circular-kind", "of faces", "is a pattern of faces"),
@@ -6746,6 +6830,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         from_faces += usize::from(from.is_some());
         to_faces += usize::from(to.is_some());
+        if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join") {
+            taken.push(Taken { into, used, at: out.features.len() });
+        }
         out.features.push(Feature::Extrude {
             bodies: Vec::new(),
             name: unique(named(d, "Extrude", place)),
@@ -8888,6 +8975,67 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    #[test]
+    fn bodies_a_join_took_into_one_of_their_own_are_no_longer_apart() {
+        let extrude = |name: &str, operation| Feature::Extrude { name: name.into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation, symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() };
+        // an extrude made the bodies 32 and 33, or 32, 33 and 34; a join took 33 into 32
+        let made = [32, 33, 34];
+        let taken = [Taken { into: 32, used: vec![33], at: 1 }];
+        assert_eq!(apart(&made[..2], &taken), [32]);
+        // a join of some of them would name bodies that are not told apart
+        assert_eq!(apart(&made, &taken), made);
+        // a join into a body of another feature, or of a body of another feature, tells nothing
+        assert_eq!(apart(&made[..2], &[Taken { into: 40, used: vec![33], at: 1 }]), made[..2]);
+        assert_eq!(apart(&made[..2], &[Taken { into: 32, used: vec![33, 40], at: 1 }]), made[..2]);
+        // a join took 32 and 33 into 34
+        let taken = [Taken { into: 40, used: vec![41], at: 1 }, Taken { into: 34, used: vec![32, 33], at: 2 }];
+        assert_eq!(apart(&made, &taken), [34]);
+        // the body that is left is no longer one of several; one that was taken in, and one
+        // of several with no such join, are
+        assert!(!one_of_several(&made, &taken, 34, &[34]));
+        assert!(one_of_several(&made, &taken, 32, &[32]));
+        assert!(one_of_several(&made, &taken, 32, &[32, 34]));
+        assert!(one_of_several(&made, &[], 34, &[34]));
+        assert!(!one_of_several(&made, &[], 34, &[32, 33, 34]));
+        assert!(!one_of_several(&made[..1], &[], 32, &[]));
+        let mut h = History { features: vec![extrude("Extrude1", "new_body"), extrude("Extrude2", "join"), extrude("Extrude3", "join"), extrude("Extrude4", "join")], ..History::default() };
+        name_made(&mut h.features, 0, &made, &taken);
+        let written = h.written(4, 2);
+        assert_eq!(written[0]["body_names"], json!(["Body 32", "Body 33", "Body 34"]));
+        assert_eq!(written[0].get("participants"), None);
+        // the body a join went into is the first it names: the one SolidCraft leaves its name
+        assert_eq!(written[2]["participants"], json!(["Body 34", "Body 32", "Body 33"]));
+        assert_eq!(written[2].get("body_names"), None);
+        // a join of other bodies names none
+        assert_eq!(written[1].get("participants"), None);
+        assert_eq!(written[3].get("participants"), None);
+    }
+
+    /// Issue 18 (`tests/fixtures/fusion/Plant Platform.f3d`): Extrude1 makes two bodies,
+    /// Extrude2 joins one into the other with a piece between them, and a circular pattern
+    /// and a Combine name the one that is left.
+    #[test]
+    fn a_pattern_of_the_body_a_join_made_of_an_extrudes_two_is_read() {
+        let path = format!("{}/../../tests/fixtures/fusion/Plant Platform.f3d", env!("CARGO_MANIFEST_DIR"));
+        let data = std::fs::read(path).unwrap();
+        let (histories, _) = of_design(&data).unwrap();
+        let [(_, Ok(history))] = &histories[..] else { panic!("one component with a history: {histories:?}") };
+        let written = history.written(10, 2);
+        let said = |key: &str| written.iter().map(|f| f[key].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
+        assert_eq!(said("name"), ["Sketch1", "Extrude1", "Extrude2", "Sketch2", "Extrude4", "Chamfer1", "C-Pattern1", "Combine1"]);
+        assert_eq!(said("operation"), ["", "new_body", "join", "", "cut", "", "", "join"]);
+        assert_eq!(written[1]["body_names"], json!(["Body 978", "Body 1189"]));
+        // the join names the body it went into first: it keeps that name, whichever lump had it
+        assert_eq!(written[2]["participants"], json!(["Body 978", "Body 1189"]));
+        assert_eq!(written[4].get("participants"), None);
+        assert_eq!(written[5]["edges"].as_array().map(Vec::len), Some(20));
+        assert_eq!(written[6]["bodies"], json!(["Body 978"]));
+        assert_eq!(written[6]["body_names"].as_array().map(Vec::len), Some(10));
+        assert_eq!(written[7]["target"], json!("Body 1429"));
+        let tools = written[7]["tools"].as_array().unwrap();
+        assert!(tools.len() == 10 && tools.contains(&json!("Body 978")) && !tools.contains(&json!("Body 1189")), "{tools:?}");
     }
 
     /// A Mirror 10 with its definition 11 and its result map 15: the plane's holder 12
