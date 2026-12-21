@@ -130,6 +130,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solidcraft-cli run SCRIPT --results` gives for every `solid.*` command `bodies`,
   `created_bodies`, `changed_bodies`, `removed_bodies` and `warning`: the body names at any step
   without cutting the script.
+- **A document's `intersect` takes every body of its component**: a revolve with
+  `"operation": "intersect"` and no `participants` removes a body it does not touch, without
+  a warning (0.68.0; two rings 50 mm apart, one left).
+- **A revolve's angles in a document** (0.68.0, `convention` `sketch_normal`): with
+  `symmetric` the `angle` is the whole turn, half to each side (360° too); `angle2` turns to
+  the side against the sketch's normal, whichever way the axis points.
 - **An extrude of a face.** `solid.extrude {face: [x, y, z]}` (`faces` for several coplanar
   faces of one body) extrudes a planar face of a body, holes and all; curved faces are refused.
   `positive` is along the face's outward normal, `negative` into the body (a cut of 2 mm takes
