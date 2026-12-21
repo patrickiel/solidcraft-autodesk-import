@@ -1035,9 +1035,29 @@ which bodies one owns. Not read: the rest of the object.
   u32 2 and two references, **the two body objects of its body** (their order differs from
   file to file); u32 1, `00`; `01 00 00 00` and two s16 GUID texts (the second is a GUID
   text of the second body's object) or zeros in their place; **a list (u32 n, references)
-  of body objects**; a reference to an object `493A89BA` (not decoded); **a list (u32 n,
+  of body objects**; a reference to an object `493A89BA` ("A sketch drawn inside a base feature"); **a list (u32 n,
   references) of body records `D26351F0`**; an s16 GUID; a second reference to the
   `493A89BA`; the name ("Base Feature") and the common end of a feature.
+- **A sketch drawn inside a base feature** is a sketch object `44A64366` that no sketch
+  feature `8DA771B7` names; it is in no feature list and has no name.
+  - **Which base feature**: the sketch and the base feature refer to the same `493A89BA`. Of
+    the corpus's sketches without a feature 1699 have one that exactly one base feature
+    refers to, 131 one that none refers to, 2744 have none at all; 11350 sketches with a
+    feature have none, 2 have both.
+  - **Its plane** is its frame `F47A46FB` (it has no placement `7B6C3C2D`; every sketch of
+    the corpus has a frame, four have two).
+  - The base feature stands in front of the extrude that uses the sketch in the feature list
+    wherever one is found.
+  - **The direction in such an extrude's header** is the frame's normal in 125 extrudes, never
+    its opposite; across it in 28 and oblique in 3, with nothing in the sketch that explains
+    it. There the extrude ran **along the frame's normal** all the same. Proved by the volume
+    of one: extrude 277 of `1.000 Standoff`, header (1, 0, 0), normal (0, 1, 0): along the
+    normal the solid has 536.372196 mm³, the stored one 536.372198, with the same box and
+    centre of mass.
+  - Samples (`github/VEX-CAD__VEX-CAD-Fusion-360-Library`): `1.750 Torx (Star) Screw (8-32,
+    Steel).f3d`, base feature 215, `493A89BA` 219, sketch 225, frame 226, extrude 249 (pieces
+    389); `1.000 Standoff`, base feature 253, `493A89BA` 257, sketch 165, extrudes 277, 343,
+    376. `SUN GEAR 2.6`, base feature 677, sketch 683, extrude 547.
 - **A base feature holds each of its bodies twice**, as two body objects `D3937028` that
   refer to each other and are told apart by a tag text in the body object (after a head of
   0x14 bytes: `01`, u32 1, s8 the tag, s8 `PassiveRefMetaType`, the reference to the other
@@ -1838,8 +1858,15 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
       sketch's text entity **`E0618268`** (attributes `tex_tag`, `txt_tag_base`, an s16
       font name `Impact`; its last reference is the sketch). No pieces object: the
-      outlines of the glyphs are not stored in the design stream found so far (lead: the
-      other reference of the selection, `C46D3EEB`). Sample
+      outlines of the glyphs are not stored in the design stream. The other reference of the
+      selection, `C46D3EEB`, holds two GUID texts and no geometry (190 bytes, 2550 of the
+      sample); the text entity is as long as its strings (442 texts in 48 files: 266 to 843
+      bytes), holds the font's name (`Impact`, `Arial`, `Segoe UI Black`, `Artifakt Element
+      Heavy`, ...), then the text itself, and about ten doubles; it refers only to `D91D429C`
+      (133 bytes) and to the sketch; what else refers to it is one `8B369926`
+      (180 bytes, with four `16DEFC4D`). None of these has room for an outline. So the profile is known by font name, text and size only: it
+      needs that font's own outlines, which the file does not hold. The one place they
+      stand is the edges of the stored solid that the extrude made. Sample
       `github/EtteGit__EnragedRabbitProject/usermods/Reprack_CP_Spool_Mount/ERCF Reprack Mount.f3d`:
       extrude 1710, holder 1718, selection 1721, name 1724, text 1693 of the sketch 1622
       (Sketch6, feature 1626).
@@ -1853,9 +1880,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       (`github/VoronDesign__Voron-Trident/CAD/native_assemblies/110mm_y_alignment_spacer.f3d`,
       extrude 1115 with four such holders 1126 to 1147); which of the two is not read.
     - **A sketch without a sketch feature**, 13 (2) / 39, 21 files: the sketch object is
-      there, no `8DA771B7` names it; it was drawn inside a base feature (it references
-      the base feature's objects). Sample
-      `github/VEX-CAD__VEX-CAD-Fusion-360-Library/Hardware/Screws/8-32/Steel/Torx (Star)/1.750 Torx (Star) Screw (8-32, Steel).f3d`: Base Feature 215, Extrude 249 with pieces 389 of the sketch 225.
+      there, no `8DA771B7` names it; it was drawn inside a base feature ("A sketch drawn
+      inside a base feature"). In two files no base feature is found for it
+      (`Game Controller PCB v7`, `Eagle tutorial video v5`).
     - **An id that is no object of the stream**, 0 / 16, 12 files: the selection's text
       names an id no object of the stream has
       (`github/doudar__SmartSpin2k/Hardware/Common Assets/Inserts/F3D_Designs/BH SB3 spinbike Insert v2.f3d`:
@@ -1864,8 +1891,17 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       further. Once the id is an object of another class
       (`github/EtteGit__EnragedRabbitProject/usermods/Orbiter_Toolhead_Sensor/CAD/Orbiter Toolhead Sensor Mount v3.f3d`,
       component "Omron_D2F_Bottom").
-    - **Selections of several sketches** under one extrude, 1 (1) / 7, 8 files
-      (`github/Ahmedshaikh77__Fusion-360/Basic Designs/Design 5 v1.f3d`).
+    - **Selections of several sketches** under one extrude, 1 (1) / 7, 8 files. The sketches
+      lie in one plane and look the same way in every one found; their origins may differ.
+      Sample `github/Ahmedshaikh77__Fusion-360/Basic Designs/Design 5 v1.f3d`: extrude 1224, a
+      cut of 225 mm to one side with the sketches 268 and 401 (features 273 and 405); one cut
+      for each sketch gives the stored solid. Others: a join or a cut in `Left Finger BioMech
+      Prosthesis V2 beta.f3d` (169166), `BiomechanicalLegProsthesisWithSocket.f3d` (1914),
+      `Arms_Body v1.f3d` (40723), `OpenHornet Canopy Bow.f3z` (669, 850), `Claw2D2 v41.f3z`
+      (59773, 59810), `Prusawire.2026.R1_Modeled_Belts.f3z` (613, 5924, 268419); a new body in
+      `Micro Class Drone.f3d` (41432, sketches 41363 and 40960). Four revolves of `Original
+      Filter_Challenge Research_CAD.f3d` (4641, 19613, 32446, 33111) have such a profile too
+      (operation not looked up).
     - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
       the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
