@@ -1050,10 +1050,11 @@ which bodies one owns. Not read: the rest of the object.
     wherever one is found.
   - **The direction in such an extrude's header** is the frame's normal in 125 extrudes, never
     its opposite; across it in 28 and oblique in 3, with nothing in the sketch that explains
-    it. There the extrude ran **along the frame's normal** all the same. Proved by the volume
-    of one: extrude 277 of `1.000 Standoff`, header (1, 0, 0), normal (0, 1, 0): along the
+    it. In the one built such an extrude ran **along the frame's normal** all the same:
+    extrude 277 of `1.000 Standoff`, header (1, 0, 0), normal (0, 1, 0): along the
     normal the solid has 536.372196 mm³, the stored one 536.372198, with the same box and
-    centre of mass.
+    centre of mass (its area differs, 933.9081 against 933.9597 mm²: not explained, so the
+    component stays its solid). Open: what that direction means.
   - Samples (`github/VEX-CAD__VEX-CAD-Fusion-360-Library`): `1.750 Torx (Star) Screw (8-32,
     Steel).f3d`, base feature 215, `493A89BA` 219, sketch 225, frame 226, extrude 249 (pieces
     389); `1.000 Standoff`, base feature 253, `493A89BA` 257, sketch 165, extrudes 277, 343,
