@@ -810,7 +810,16 @@ component stays its solids):
   meet) is the one loop the sketch closes now: each record left gives the piece it says
   where its count holds and any one piece of its curve where not, and the fewest whole
   open curves the loop does not name, at most 12, close the rest; several such loops
-  are none. A hole with no curve left is left out. What stays refused keeps its
+  are none. A hole with no curve left is left out. A loop that is still open is looked for
+  on the sketch cut wherever its curves meet (`fusion_core::closed`; FORMAT.md rule 5),
+  an outline clockwise, a hole the other way. A curve is new when its id is above every id
+  the profile names, or is that of a gone record. The first of these that finds a loop
+  decides: (1) more records gone than left: as many whole new curves as the loop has
+  records, which every curve left meets; (2) stretches of every curve left, run as the
+  records say, and of the fewest new curves; (3) stretches of the curves left alone, of
+  the most of them that close one, at least half; (4) as 2 with any curve of the sketch.
+  At most 12 lent curves and one for each gone record; of several loops the one that the
+  most records fit (count and piece), if one does, else none. What stays refused keeps its
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
