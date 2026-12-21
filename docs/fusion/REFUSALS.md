@@ -9,7 +9,7 @@ not attached.
 Every design below was run on 0.68.0 on 2026-12-19: SolidCraft still refuses the five cases,
 the first, the second and both of the fourth in the words 0.62.0 had, the third in new words;
 the three designs that show a feature possible still build. The fifth case is of 2026-12-21,
-on 0.68.0. The counts and the words of the
+on 0.68.0, reported with its four designs as tangency-labs/solidcraft#35976 (2026-12-21). The counts and the words of the
 corpus are run 13's, on 0.62.0, with the check run again on 2026-12-18 for the files concerned
 (`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
 or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
