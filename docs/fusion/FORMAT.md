@@ -2429,8 +2429,8 @@ says where the edge is.
 An extrude whose profile is faces of a solid has no sketch. Its profile holder
 `2CA5A1CD` (the one that is none of its start's and its extents') lists one selection
 `5662F619` for each face, read as "The face a selection names" says: recipe, copy, the
-body record of the body the face was picked on. The extrude's direction is the face's
-normal or its opposite; its start is the profile's plane.
+body record of the body the face was picked on. Its start is the profile's plane; which
+way it runs is "The direction and the side" below.
 
 - `Tweezers.f3d` (`github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise1_Tweezers/`,
   76 KB, nothing else unread): extrude 832 (join, a distance), holder 972 → selection
@@ -2448,16 +2448,128 @@ normal or its opposite; its start is the profile's plane.
   Tweezers, `Exercises/Exercise2_ElbowBracket/`) extrude 659 has two selections 670 and
   674, both with the first entry (`2`, 304) and the same body record 511; the `.smb` has
   two bodies of one face under that tag, the planes through (2 9.33975 7.5) and (2 22
-  7.5) mm (the two circles one extrude made). Which selection is which is not told by
-  the first entry; the entries after it and the topology numbers were not compared.
+  7.5) mm (the two circles one extrude made). Which selection is which is told by the
+  root faces (next), not by the first entry.
 
-**Several faces.** Each selection has a recipe of its own; selections of one extrude may
-have the same first entry (two faces one feature made) or different ones. Proved on the
-samples below: the `.smb` keeps a body of one face for each selection, so n selections
-with one first entry find n such bodies under it, and which selection is which of them
-need not be known, since the profile is all of them. In every extrude of the corpus
-whose faces were all found this way the faces lie in one plane and face one way
-(inferred to hold always: a profile of faces in several planes was not seen).
+**The roots: which kept face is a selection's.** The blob's list `E55D0457` ("The blob
+object `40DCC3F4` refers to an object `E55D0457`" above: n ids, falling) names the first
+n records of the `.smb` behind its header, the roots, one id for each in the stream's
+order; the listed bodies follow them. **An id is the counter of a copy `C46D3EEB` of
+the blob's component (the copy's u64 at offset 21, "The face a selection names"), and
+the record at the id's place is what that copy keeps**: a `face`, an `edge` or a
+`body`. A counter is one component's: the same number is another copy in another
+component. So the face of a selection is read, not searched: its copy, the copy's
+counter, the place of that number among the ids of its component's blob, the record at
+that place. A root face is the face of a one-face body further down the stream in
+most, a face of a whole body in some (`Shifter_Cover_single.f3d`,
+`github/doudar__SmartSpin2k/Hardware/Common Assets/Shifters/CAD/`, component 1842: root
+face #3 with the tag (`3`, 453) is a face of the 190-face body #1201; `#n` is the n-th
+record of the stream, the header being 0).
+
+- `btt-hdmi-5-prusawire-mount.f3d` (`github/Positron3D__Prusawire/Mods/BTT HDMI 5
+  Mount/`, stream 8, blob object 24, `…0085e89a03f1.smb`, list 25): 66 ids, 66 roots (12
+  faces, 20 bodies, 34 edges). Ids 2397 down to 2393 are the roots #1 to #5, faces, and
+  the counters of the copies of the selections 11373, 11369, 11365, 11361, 11357; 2388
+  is #6, a body, the copy 11195 of the `0897AF07` 10075; 2386 is #7, a face, the copy
+  11182 of selection 10065; 2385 to 2383 bodies (copies of `0897AF07` 2997 twice and of
+  the sketch selection `4BD53E5A` 8861); 2381 to 2366 the edges #12 to #27 (copies of 16
+  `50AEE8B4`); 2365 the face #28 (selection 2839); and so to the end: the faces #42,
+  #43, #53, #62, #63 are 2350 (selection 1119), 2348 (3793), 2338 (426), 2328 (567),
+  2326 (4328). 61 of the 66 ids are a copy's counter (12 of `5662F619`, 31 of
+  `50AEE8B4`, 3 of `B0B3FA59`, 10 of `0897AF07`, 5 of `4BD53E5A`); the bodies of the ids
+  2382, 2360, 2344, 2333 (each one below a `4BD53E5A` copy's) and 2257 have none.
+  Selection 10065 is the profile of Extrude7 (object 10054, cut `-6.00 mm`, holder
+  10062, recipe 10068 with the first entry (`2`, 301), body record 398); four bodies of
+  one face carry (`2`, 301), of 39, 39, 208 and 1080.05 mm², and the list gives the one
+  of 208 mm² at z = 15 mm.
+- `corner_ptfe_plate.f3d` (`github/VoronDesign__Voron-Trident/experimental/horiz_chain_umb/`,
+  component 3, `…ed1137d9.smb`, 98 roots): the root faces #2, #8, #9, #31 are the
+  counters 1411 (selection 8447, the profile of Extrude18), 1405 (5125, the plane of
+  Sketch7), 1403 (7289, OffsetFaces1), 1381 (7954, DeleteFace2); #32 to #49 the 18
+  copies 1380 down to 1363 of the six fillet sets `A9D2884D` 4218, 4232, 4246, 4642,
+  5482, 5496 of fillet 4213, three copies each; #52, #63, #72, #81, #88, #95 the
+  counters 1360, 1349, 1232, 1163, 1155, 1148; the 21 edges #10 to #30 the counters 1402
+  down to 1382.
+- A selection with several copies names several faces, one copy each:
+  `single chanel pipette holder (spring).f3d` (`github/liangy10__APP2/`), selection 5777
+  of `face_recipe_data` with the first entry (`2`, 301), (`24`, 347), (`26`, 347), (`4`,
+  350) has the copies of the counters 4348, 4347, 4346, and their root faces #60, #61,
+  #62 carry (`2`, 301), (`24`, 347); (`4`, 350); (`2`, 301), (`26`, 347); selection 6796
+  the same with 4329 to 4327 and #79 to #81. `corner_panel_clip_3mm_x12.f3d`
+  (`github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/`): selections
+  1992 and 2034, two copies each.
+- **Counted** on the 65 `.f3d` files up to 20 MB that hold an extrude of faces the
+  importer refuses (39 below 3 MB, 26 above), 582 blobs with a list: the ids fall in
+  every list, no blob has fewer leading records than ids, and each of the 4182 root
+  faces has an id that is the counter of a copy of its component's, held by a
+  `5662F619` (4124; whatever uses the selection: an extrude's profile, a sketch's plane,
+  a work plane, a chamfer, OffsetFaces, DeleteFace) or a fillet set `A9D2884D` (58).
+  The tags of the selection's first entry against the root face's: the same in 3933;
+  one a part of the other in 149 (a face made of several, or cut since); the same
+  texts with other ids in 25; some in common in 9; texts in common in 8; none shares
+  nothing. Of the 4183 copies of selections whose recipe is not an `edge_recipe_data`,
+  `vertex_recipe_data` or `body_recipe_data`, and of `A9D2884D`, every counter is in
+  its component's list and 4182 stand at a face. The one that does not:
+  `midspan_panel_clip_3mm_x12.f3d` (beside the corner clip), component 203 (blob
+  object 373, `…fc38acd0.smb`: ids 3, 1, 0, then its 3 bodies): id 3 is the counter of
+  copy 1755 of selection 1733 of an Align `359F7902` (object 1716; recipe 1736 of the
+  second layout with the first entry (`27`, −300), body record 430), and root #1 is an
+  `edge`. So the kind of record at the place says what a selection keeps, not its
+  recipe. That copy is a form of 200 bytes that ends with a reference to the `4B31DA1B`
+  1753 (not read). 14 copies of `5662F619` in all stand at an edge. Bodies and edges
+  were compared in `btt-hdmi-5-prusawire-mount.f3d` only (the classes of their copies'
+  holders are not led to a component by the study reader).
+- **The first entry's tags are not always the kept face's**, so a search by tags misses
+  faces the list gives: `Duct_Printed_Mount_Adapter.f3d`
+  (`github/railcore__parts/STL/cooling_shroud_hangtight_james_tongue/`, stream 3),
+  Extrude1 (object 203), selection 214: first entry (`3`, [300, −336]), (`4`, [316,
+  −336]), (`6`, [314, −336]), root face #18 with (`3`, [7260, −336]), (`4`, [7262,
+  −336]), (`6`, [7261, −336]), a plane of 513.1772 mm² through (16.7978 −20 −30) mm.
+  `TinyEngineerLcdCabinet.f3d` (`github/jamro__tiny-engineer/mods/lcd_cabinet/3d_models/cad/`)
+  component 5333764, selection 5333835: (`1`, 2837), (`5`, 2833) against root face #32
+  with (`1`, 2837), (`10`, 2833). `TinyEngineerHalloween.f3d` (`…/mods/halloween/…`)
+  selection 4241: (`25`, 319), (`3`, 317), (`4`, 319) against root face #46 with (`3`,
+  317), (`4`, 319), (`9`, 368). `DUAL Encoder.f3d`
+  (`github/daedalas1981__ProMicro-16-Keypad-Breakout/Fusion360/`) selection 22044
+  (Extrude33, counter 5174): (`6`, 397) against root face #82 with (`10`, 395), (`4`,
+  334), (`6`, 397), a face of 1722.64 mm², while the one face that carries (`6`, 397)
+  alone is a face of 418 mm² of a 6-face body.
+- **The stored solids bear it out.** The test: an extrude of one side by a distance
+  from the profile's plane; its face moved by that distance along its normal ("The
+  direction and the side"); a planar face of the `.smb` in that plane with the same
+  area and the same box is the extrude's end face. Where other one-face bodies of another
+  outline carry the selection's tags, the root face the list gives has an end face and
+  none of the others has one, in 20 extrudes of 7 files: `btt-hdmi-5-prusawire-mount.f3d`
+  Extrude7 (root face #7 of 208 mm², end face #5; #3, #4 of 39 mm² and #28 of 1080.05
+  mm²: none); `prop_v2.f3d` (`github/jyjblrd__single-propeller-drone/`) Extrude39
+  (object 44315, selections 77331 and 77335: root faces #61 and #62 of 2.5157 mm², end
+  faces #3201 and #3195; #71 of 103.7412 mm²: none) and Extrude40 (44388);
+  `VZ330-AluZ-BedWago.f3d` (`github/VzBoT3D__VzBoT-UserMods/CapnKrunchy/Aluminum_Z_WAGO_Mount/CAD/`)
+  Extrude4 (937: #45 and #44 of 9.5116 mm², end faces #901 and #895; #88 of 1773.5751
+  mm²: none); `Handregler_v132.f3d` (`upload-1a251d540ef94d6e/`) Extrusion4 (586490: #3
+  of 578.656 mm², end face #1037; #2, #4, #5: none); `wheel_mesh.f3d`
+  (`github/jcristancho2002__Hybrid-Air-land-Robot/`) Extrude11 (31522, four selections)
+  and `Arms_Body v1.f3d` beside it, 12 extrudes (Extrude48, object 53068, first entry
+  (`1`, 326): root face #879 of 243.4443 mm², end face #79945; #2192, #2193, #2194 under
+  the same tag: none); `ba_drive_units.f3d`
+  (`github/VoronDesign__Voron-Trident/CAD/native_assemblies/`) Extrude4 (192444) and
+  Extrude5 (192514). In 69 more the root face and another face both have one (the ten
+  `Case_Revision 1 v*.f3d` of `github/doudar__SmartSpin2k/Hardware/V1 - Archive/Case
+  Version1/F3D Files/`, six extrudes each, and 9 of `Arms_Body v1.f3d`), in 2 neither:
+  they decide nothing. No extrude has a root face without an end face while a face that
+  is no other selection's has one: `Arms_Body v1.f3d` Extrude19, 20, 21 (objects 9559,
+  9602, 9657) share the first entry (`1`, 326), the list gives them #2194, #2192, #2193,
+  and only #2194 has an end face (#40968), so the two others decide nothing.
+- Looked at and ruled out as what ties a selection to its kept face: attributes on the
+  kept body, its lump, shell and face (the tag attribute only; `sketch_attrib_def` on
+  edges); the order of the selections' object ids; the order of the timeline; the copy's
+  other bytes, which are of one form for every class that uses it.
+
+**Several faces.** Each selection has a recipe and a copy of its own; selections of one
+extrude may have the same first entry (two faces one feature made) or different ones.
+Each is its own root face. In every extrude of the corpus whose faces were all found
+the faces lie in one plane and face one way (inferred to hold always: a profile of
+faces in several planes was not seen).
 
 - `SINGLE Encoder.f3d` and `DUAL Encoder.f3d`, component `Key Spacer`, Extrude9: a cut
   of two faces at z = 7 mm. Built by hand in SolidCraft with the two faces found at a
@@ -2467,18 +2579,79 @@ whose faces were all found this way the faces lie in one plane and face one way
 - **A face kept twice.** `Final gear box for robotic arm base.f3z`, component `Planet
   Carrier`, Extrude4: two selections with the first entry (`2`, 464), four bodies of one
   face under it, two and two the same face (the same plane, every edge the same within
-  1e-5 mm). Extrude5 there has three selections, faces at z = 21 mm. So the count that
-  must fit is that of different faces, not of bodies. Why a face is kept twice is not
-  known.
-- More one-face bodies under the tags than selections, different faces: the picked ones
-  are not told apart (22 components of 16 files; `Iteration 1.f3z` component `shoulder`).
-  The lead not followed: the recipe's entries after the first and its topology numbers.
+  1e-5 mm). Extrude5 there has three selections, faces at z = 21 mm. What the root faces
+  say of it: every copy of every selection that keeps a face has its own root face, so a
+  face is kept once for each feature that picked it and once for each copy of a
+  selection of several. This file was not read again for it.
+- More one-face bodies under the tags than selections, different faces (22 components of
+  16 files; `Iteration 1.f3z` component `shoulder`): the root faces tell the picked ones
+  apart (above).
 - A ring sector (two concentric arcs and two lines) is a common outline of such faces:
-  `robotic arm shoulder_BASE.f3d`. Since an edge's sense is not given out, which of the
-  two arcs between its ends an edge is, is not known there.
+  `robotic arm shoulder_BASE.f3d`.
 
 Counted over the whole corpus (693 files read), an extrude with several face selections
 holds back a component in 52 files, and alone in 9 components of 7 files.
+
+**The direction and the side.** **An extrude of faces by a distance runs along the
+faces' outward normal for a positive distance and against it, into the body, for a
+negative one. The header's direction does not tell the side.** Proved on the stored
+solids by the end face (the test above, the root face moved by the distance along its
+outward normal and against it), over the extrudes of the 65 files that have faces alone
+as their profile, one side, a distance and the profile's plane as their start: 380 have
+an end face on one side only, and it is the side the rule gives in all (join, positive:
+206 outward; cut, negative: 160 inward; join, negative: 8 inward; cut, positive: 2
+outward; new body: 2 and 2). 14 have one on both sides and 21 none (a later feature
+took it away, or a cut ran out of the body): they decide nothing.
+
+- The header's direction is the outward normal in 367 of the 380, **its opposite in 5
+  and along neither in 8** (at right angles in all 8), and the side is the distance's in
+  each:
+  - opposite: `dual channel pipette holder (spring).f3d` (`github/liangy10__APP2/`),
+    component 844, Extrude19 (object 4275, join `0.35 mm`, direction (6.0e-15, −1,
+    1.4e-17)): selection 4286, root face #24 of 78 mm² at y = 2.34987 mm, outward +y; its
+    end face at y = 2.69987 mm is root face #18, the profile (selection 7086) of
+    Extrude21 (7075, join `0.4 mm`, the same direction), whose end face #1316 lies at y =
+    3.09987 mm. `single chanel pipette holder (spring).f3d` component 1580, Extrude19
+    (20585, join `0.35 mm`, direction (0, −1, 0)): selection 20596, root face #2 of 78
+    mm², outward +y, end face #866. `DUAL Encoder.f3d`
+    (`github/daedalas1981__ProMicro-16-Keypad-Breakout/Fusion360/`) Extrude33 (22033,
+    join `2.50 mm`, direction (−1, 0, 0) to the last bit): root face #82 at x = 75.6 mm,
+    outward +x, end face #10021 at x = 78.1 mm. `end effector.f3d`
+    (`github/itsebuka__3-DOF-Robotic-Arm/`) Extrude7 (203692, cut `-5 mm`, direction (0,
+    0, −1)): root face #4 at z = 30 mm, outward +z, end face #1294 5 mm inside.
+  - along neither: `arm.f3d` (same repository) Extrude3 (407, join `12 mm`, direction
+    (−1, 1.8e-26, 8.2e-15)): selection 418, root face #10 at z = 42 mm, outward −z, end
+    face #746 at z = 30 mm. `ERCF Reprack Mount.f3d`
+    (`github/EtteGit__EnragedRabbitProject/usermods/Reprack_CP_Spool_Mount/`) component
+    159, Extrude2, 4, 8, 9 (479, 650, 1216, 1419; cuts): e.g. 479, `-25.00 mm`, direction
+    (0, 0, 1), root face #76, outward +x, end face #70 25 mm inside. `sturdy_handles
+    8.5mm.f3d` (`github/Jaans__Voron-Printer-Mods/Sturdy-Handles/CAD/`) Extrude25 (13296,
+    join `15.5 mm`, direction +y, outward +z, end face #6609). `dual chanel middle bit
+    (spring).f3d` Extrude7 (2361, join `1 mm`, direction −y, outward +z, end face
+    #1831). `end effector.f3d` Extrude9 (207752, join `3 mm`, direction +z, outward −x,
+    end face #992).
+- So the solid runs along the face's normal whatever the header's direction. What the
+  direction is there (inferred): the normal as the design saw the face when the extrude
+  was written, as for a sketch ("The matrix a sketch holds"); many of these vectors
+  carry the rounding of a product (6.0e-15), `DUAL Encoder.f3d`'s does not. In the dual
+  pipette holder the component 844 has an `84E6245F` (object 1116) with the rows (−1, 0,
+  0, 6.49701) (0, −1, 0, 1.4) (0, 0, 1, 0), a half turn about z that takes +y to −y;
+  `DUAL Encoder.f3d`'s extrude is in the root component. **No object of the profile
+  holds a matrix**: no 16 f64 that are a rigid matrix other than the identity in the
+  extrude, its holders, selections, recipes, copies and body records, looked for in the
+  49 extrudes of the 65 files that are not of the plain form or not along the normal;
+  `arm.f3d` has none anywhere that turns −z into −x (its only ones: the `F47A46FB` 562
+  and 598, a turn about z).
+- Not shown: an extent through all (one extrude of faces in the corpus), where only
+  the header's byte P could tell the side; an offset start and a second side, which
+  count along the same normal by inference only.
+- **Faces and sketch curves in one profile follow another rule**, not found: `Cable
+  Chain Guide for Centre Gantry v9.f3d` extrude 523 (join `-7 mm`, direction the face's
+  outward normal −z): the end face #391 lies 7 mm outward. `TinyEngineer.f3d`
+  (`github/jamro__tiny-engineer/3d_models/cad/`) Extrude2 (3685392, join `2.5 mm`,
+  direction against the outward normal): end face inward. `TinyEngineerHalloween.f3d`
+  Extrude11 (5106824, join, positive, direction the outward normal): outward. The
+  sketch's normal was not compared.
 
 **Counts**: the 524 extrudes with such a holder in the 557 `.f3d` files of the corpus up
 to 20 MB (92 files have one). By the Python study reader, whose surface and loop reading
@@ -2503,7 +2676,7 @@ and their 675 face selections:
 | by another feature of the same component, earlier (`D7015B81` 44, `65CA3206` 36, `62B85DC3` 19, `F193B033` 10, others 14) | 123 |
 | by an extrude of another component, earlier | 21 |
 | no body record, or its maker not found | 39 |
-| one body of one face under the tags, a plane | 235 (14 of them: the extrude does not run along its normal) |
+| one body of one face under the tags, a plane | 235 (14 of them: the header's direction is not along its normal) |
 | several bodies of one face under the tags, planes (in several planes: 79) | 120 |
 | a body of one face, a cone | 1 |
 | the tags only on faces of larger bodies: planes | 82 |
@@ -2515,9 +2688,57 @@ outline of the 235 kept planar faces: one loop in most, two in 45; edges straigh
 only 125, circles or ellipses only 183, both 301 (counted over every body of one face).
 
 **The edges of the kept face.** The body of one face is a sheet: a `face` record with
-its loops, coedges, edges and vertices as in a solid, no other face on its edges. The
-shared reader gives an edge as its curve and its two end points, not which of the two
-arcs of a circle between them it is (the edge's sense is not given out).
+its loops, coedges, edges and vertices as in a solid, no other face on its edges.
+**Its outline is stored whole**: each loop's coedges in their `next` order, each edge
+with its two parameters and its sense (docs/inventor/FORMAT.md section 6: a reversed
+edge runs from curve(−t0) to curve(−t1), a reversed coedge walks it backwards), and each
+`intcurve-curve` with its control points (there, "Spline curves"). So which of the two arcs
+between an edge's ends it is, and where a spline edge runs, are in the bytes; the
+shared reader gives an edge as its curve and its two end points only. Walked so, with
+every edge sampled between its parameters, each loop closes and the edges end at their
+vertices:
+
+- A face with spline edges. `cover-arrow-vertical v4.f3d`
+  (`github/Jaans__Voron-Printer-Mods/Bouncy-Mouse/CAD/`, stream 5,
+  `…af2742afd.smb`), Extrude 207 (cut `-0.2 mm`): holder 215, selection 218, recipe 221
+  with the first entry (`16`, −300), body record 206; kept face #3 (body #32), a plane at
+  z = 0.8 mm, one loop of 16 coedges, 9 lines and 7 `intcurve-curve` (edges #81, #229,
+  #661 by `ref` 1, 4, 13; #667, #353, #148, #50 as `exact_int_cur` 22800 `nubs` of
+  degree 3 with the knots 0 and 1, 4 control points, parameters 0 to 1). Sampled: 48.638007
+  mm², the edges' ends 5.3e-13 mm off their vertices, no gap between one edge and the
+  next; the face #2290 of the 114-face body #5 has the same outline. Extrude 334 there
+  (join `0.4 mm`): selection 345, kept face #4 (body #37), 2 loops, 16 lines and 8 arcs,
+  18.727086 mm².
+- Several such faces. `cover-preheat v2.f3d` (same folder, stream 5), Extrude 210 (cut
+  `-0.2 mm`): selections 221, 225, 229, 233, 237, 241 with the first entries (`47`),
+  (`70`), (`118`), (`108`), (`81`), (`21`), all −300; kept faces #14, #13, #12, #11,
+  #10, #9 (bodies #117, #113, #109, #105, #101, #97) in z = 0.8 mm of 11.399589,
+  12.393514, 1.215896, 11.359696, 1.211725, 11.434654 mm², 4 to 19 spline edges each,
+  the ends at most 8.5e-14 mm off their vertices. Extrude 949 (join `0.4 mm`):
+  selection 960, kept face #2 (body #87), 18.727086 mm².
+- A face inside the whole circles of its own arcs. `7.000 HS Shaft.f3d`
+  (`github/VEX-CAD__VEX-CAD-Fusion-360-Library/Motion/HS Shafts/`, stream 8), Extrude
+  610 (join `3.50 in`): selection 621, recipe 624 with the first entry (`1`, 305), kept
+  face #4 (body #36) at x = 177.8 mm, one loop of 4 lines and 12 arcs: four of radius
+  3.81 mm about the face's middle and eight of radius 0.127 mm at the corners; 38.341840
+  mm². Every point of the face lies inside the circles of the four large arcs. Extrude
+  744 (cut): selection 755, first entry (`2`, 308), kept face #2 (body #31) at x = 266.7
+  mm.
+
+**Open.**
+
+- The root bodies whose id is no copy's counter (`btt-hdmi-5-prusawire-mount.f3d`: ids
+  2382, 2360, 2344, 2333, 2257), and the list's first n u64: what they are. Root bodies
+  and root edges against their copies in more files than that one.
+- The copy of 200 bytes that ends with a reference to a `4B31DA1B` (the Align's, which
+  keeps an edge): one sample.
+- A profile selection with several copies: whether all its faces are the profile (none
+  was looked at as an extrude's profile).
+- The 41 `.f3z` files and the 11 `.f3d` above 20 MB that hold a refused extrude of faces
+  were not run against the list or the side.
+- Why the header's direction is against the face's normal or across it, and where a
+  matrix for it is, if anywhere.
+- The side of a profile of faces and sketch curves, and of an extent through all.
 
 #### The face a selection names
 
