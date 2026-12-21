@@ -1089,8 +1089,8 @@ which bodies one owns. Not read: the rest of the object.
     object ends there. `cover-empty v2.f3d`: n 2, ids 1, 0, counter 2; `0.500 Hex Screw
     (8-32, Steel).f3d`: n 3, ids 0x1c9d, 0x1c9c, 0x1c89, counter 0x1c9e;
     `Printed_Mount_Spacer.f3d` (an empty base feature, no key): n 3, ids 0x10, 0xf, 0xe;
-    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. What an id
-    names is not read.
+    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. An id
+    is the counter of the copy whose geometry the record holds ("A profile of faces").
   - **Records at the top = 1 + n + the keys of the list, and the body with the key k is
     the record n + 1 + k**: the n records the later features keep come first, the base
     features' own bodies last, in the order of their keys. Measured on the `.smb` of every
@@ -2811,9 +2811,8 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
-**Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
-number does not say; the tags do, and where they find faces in several surfaces nothing
-decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
+Which of the `.smb`'s extra bodies belongs to which selection is said by the copy's counter
+("A profile of faces", "The roots"). **Open**: what a recipe's second list says; the class `5A1BF548`; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
