@@ -1050,8 +1050,9 @@ which bodies one owns. Not read: the rest of the object.
     wherever one is found.
   - **The direction in such an extrude's header** is the frame's normal in 125 extrudes, never
     its opposite; across it in 28 and oblique in 3, with nothing in the sketch that explains
-    it. In the one built such an extrude ran **along the frame's normal** all the same:
-    extrude 277 of `1.000 Standoff`, header (1, 0, 0), normal (0, 1, 0): along the
+    it. Such an extrude ran **along the frame's normal** all the same. Proved by built
+    histories equal to their stored solids: `RCM_Left_Panel v1`, `RCM_Front Panel v2` and
+    `RCM_Front Panel PS` of `RCM_f360_archive.f3z`. By volume: extrude 277 of `1.000 Standoff`, header (1, 0, 0), normal (0, 1, 0): along the
     normal the solid has 536.372196 mm³, the stored one 536.372198, with the same box and
     centre of mass (its area differs, 933.9081 against 933.9597 mm²: not explained, so the
     component stays its solid). Open: what that direction means.
