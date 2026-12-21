@@ -3742,7 +3742,9 @@ decoded).
 
 - **The byte that is 0 in 41 is probably "extend the tool"**: 26 of the 41 Splits by bodies
   have 0, where nothing is to be extended, 4 of 198 by one plane, 1 of 155 by one face, 9 of the
-  72 by one or two curves. Inferred; no design shows the two values on the same tool.
+  72 by one or two curves. Inferred; no design shows the two values on the same tool. The
+  bodies of the 5 by a plane or a face with 0, and of 2 by a plane with a GUID that is set
+  (`Halo Assembly.f3z`, 101588 and 101612), are cut like the others.
 - **Plane: the body split keeps the side against u × v, the new pieces are on the side of
   u × v.** Vertices of both bodies in the `.smbh`, one plane, one body, one new piece:
   about 124 of the Splits with a verdict agree, 78 with both bodies strictly on their sides.
@@ -3756,6 +3758,21 @@ decoded).
   each), those before it in the body split (8; in the other 8 it was moved afterwards).
 - **Planar face: the body split keeps the side against the face's outward normal**: 62 agree,
   one disagrees (`oat_guide_scope.f3z`, 7099), 4 have both bodies on one side (changed later).
+- **The plane and the face stand where the holder's transform puts them** ("The holder's
+  transform"): the plane of the cut is the transform times the frame, or times the face's
+  stored copy. The transform is a matrix, never the identity, in 18 of the Splits by
+  one plane and in 7 of those by one face; else the identity, null only where the plane
+  has no frame.
+  Vertices of the bodies against the plane with and without it:
+  - Plane, 12 read: in 10 the two planes differ, and in all 10 a body has vertices on the moved
+    plane (2 to 79 of them) and none on the frame's own. Both bodies touch it from their
+    own sides, the body split against u × v, in `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
+    v5.f3d`, 1069, and `Iteration 1.f3z`, 73437; in the others one of them
+    ends short of it or reaches beyond, probably by later features (Nozzle Brush 680, 2586, 2689, 2913; `Carrot_Patch_V1.1 2.5kg version.f3d`, 11934).
+    In Carrot Patch 18273 and 18313 the move is along the plane. 6 of
+    `DECODE_Differential_Turret_Fusion360.f3z` not read (blobs over 12 MB).
+  - Face, 4 read: the same in all (`Optical Path.f3z`, 12361; `Prusawire.2026.R1_Modeled_Belts.f3z`,
+    8812 and 22361, both bodies on their sides; `CENTERSTAGE_Off_Season_Fusion360.f3z`, 15164).
 - **Each lump is a body of its own**: one plane makes two or three new bodies of one body in 8
   Splits (`macro keyboard v2.f3z`, 649: one piece below, two above). Which lump gets which
   record is not known; the body split can itself be cut into lumps on its own side
