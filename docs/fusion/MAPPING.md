@@ -767,6 +767,25 @@ component stays its solids):
   (`revolve-axis` with `no axis`, `axis not read`, `the axis of a face`, `no straight
   line`, `axis without length`, `not in the sketch's plane`). Its profile is asked as an
   extrude's; a face as its profile is `profile-faces` with `a revolve's`.
+- **More forms of a revolve, settled and not in the code yet** (FORMAT.md "Revolve"; until
+  then each is refused as above). Settings of class version 2:
+  - Symmetric, `00 01 01 01 00`: SolidCraft's `symmetric` with `angle` = 2 × AlongAngle
+    (its angle is the whole turn); a full turn without `symmetric` when that is 360° or
+    AlongAngle is a full turn. AgainstAngle must equal AlongAngle.
+  - Two angles, `00 01 01 00 01`: `angle` = AlongAngle, `angle2` = AgainstAngle.
+  - In both a negative angle stays refused, and so does a whole turn over 360° but the
+    symmetric 360/360: no sample.
+  - `00 00 01 00 00` with a full turn: as `00 01 01 00 00`.
+  - The operation 3: `intersect`.
+  - The axis of a face: the one line on which all stored cylinders with exactly the tags of
+    the recipe's first entry (`face_recipe_data`, one entry) have their axis, moved by the
+    holder's transform as a copy is. The copies `C46D3EEB` are not asked, nor their number.
+    No such face, one of another kind or two lines: refused.
+  - A sketch line picked without a copy: the line of that sketch with that number, through
+    the sketch's frame. Not exactly one such line: refused.
+  - The axis must lie in the profile's sketch plane in every form.
+  - Stay refused: b2 = 0 (it makes a surface body) and every other setting, those of class
+    version 1 too, where no solid shows them.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a placement and a right-handed frame of unit axes
