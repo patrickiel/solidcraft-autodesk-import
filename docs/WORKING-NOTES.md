@@ -1879,7 +1879,10 @@ loop".
   always safe. The cache is 1.9 GB for the corpus (2026-12-02; the assemblies' answers are
   1.3 GB of it). There is no option for the cache folder: `--out` moves the reports only; to
   measure without touching it, run check.py from a small script that sets `check.cache_folder`
-  to a copy. A worktree keeps its own answers (`out/cache` below the checkout it runs from).
+  to a copy. A worktree keeps its own answers (`out/cache` below the checkout it runs from), and
+  the timeout marks with them: in a fresh worktree nothing is cached, so a large design that
+  takes seconds in the main report can run past `--timeout` there. Compare its TIMEOUTs with a
+  run of the code before the change in the same worktree, not with the main report.
 - The cache key leaves out the file properties (`KEY_IGNORES_PARAMS_OF`,
   `KEY_IGNORES_DOCUMENT_KEYS`, `KEY_IGNORES_COMPONENT_KEYS` in `autodesk2sc-cli`; the commands,
   the component's name and the structure stay in the key; `tests/test_check.py` `CacheKey`). An
