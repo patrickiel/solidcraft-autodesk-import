@@ -734,16 +734,20 @@ component stays its solids):
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
-- Every sketch is found by its feature and holds only lines, circles, arcs, splines,
-  ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
-  `sketch-curve` with what stops it: `line` for a line of a subclass not read (`16DEFC4D`,
-  `F279874A`, `EA3B930A`), `curve` for another class or a curve without its sketch, `curve
-  not read` for a spline or ellipse whose record does not read, `spline SolidCraft's sketch
-  does not take` with the reason: degree above 9, weights with a degree other than 2, knots
-  that do not fit or are not clamped). A curve without a length is left out (loss
-  `sketch-curves-without-length`). The handles of splines and the axis lines of ellipses
-  (`AE42BAB6`, `58751243`) are left out (loss `sketch-helper-lines`); a `CC039B2C` object
-  without a curve id is no sketch entity.
+- Every sketch is found by its feature and holds only lines, circles, arcs, splines, conics,
+  ellipses and elliptic arcs (`sketch-not-found`, `sketch-curve` with what stops it: `curve`
+  for another class or a curve without its sketch, `curve not read` for one whose record does
+  not read, `spline SolidCraft's sketch does not take` with the reason: degree above 9,
+  weights with a degree other than 2, knots that do not fit or are not clamped). What is left
+  out of a sketch is named: a curve without a length (loss `sketch-curves-without-length`);
+  the lines that shape a spline, an ellipse or a text (`AE42BAB6`, `58751243`, `F279874A`,
+  `16DEFC4D`, `EA3B930A`; loss `sketch-helper-lines`); a text (loss `sketch-texts`); a curve in
+  no plane parallel to the sketch's (loss `sketch-curves-off-plane`). A `CC039B2C` object
+  is no sketch entity.
+- No profile names a curve left out as off the plane, and all curves a profile names lie at
+  one height above its sketch's plane (`sketch-3d`; FORMAT.md "Curves off the sketch's
+  plane"). In the plane means within 1e-9 cm, one height within the same. A named curve
+  that is off the plane is never taken for one the sketch no longer holds.
 - Every extrude has the header that is read (`extrude-header`; the named values a
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
@@ -829,7 +833,7 @@ component stays its solids):
   object`, `sketch without a feature` (and no base feature found for it), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
   another component, not before it in the timeline`, `sketch of another component, by
-  two transforms`. A sketch text stays refused: its outlines are the
+  two transforms`. A sketch text stays refused, also beside regions: its outlines are the
   font's and not in the file, and with another font the solid differs. Single sketch curves
   bound no region: they make a surface or a thin wall. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
@@ -897,7 +901,11 @@ component stays its solids):
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
-  points. A whole ellipse is an `ellipse` (centre, the end of its longer half-axis, the
+  points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
+  another height than the sketch's plane stand in a sketch of their own, on the plane moved
+  by the height along its normal, one for each height (loss `sketch-heights`, degraded): an
+  extrude takes the one that holds its profile's curves and so starts there; a revolve takes
+  the sketch in the plane, or the lowest when no curve lies in it. A whole ellipse is an `ellipse` (centre, the end of its longer half-axis, the
   shorter radius). An elliptic arc is the same curve as a rational spline of degree 2,
   because SolidCraft's sketch has no ellipse with ends (loss `sketch-ellipse-pieces`,
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
