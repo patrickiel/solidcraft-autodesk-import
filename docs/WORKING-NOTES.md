@@ -363,6 +363,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   size fits there" (the plane ends there in an arc of radius 1 tangent to the edge).
   `single chanel end bit (spring).f3d` (liangy10__APP2) Chamfer1, `2.00 mm`, on a circular
   edge our point names at its middle: built up to 1.113 mm only.
+- **A join leaves faces on one cylinder apart** (it merges faces on one plane): two ring
+  sectors joined keep two faces on each wall (`faces` 8, `kernel.faces` 10), with a
+  tangent edge between them. A chamfer of two edges that meet at such a step is refused
+  where the same solid from one extrude and a cut builds it, and a chamfer's tangent chain
+  runs down the seam; a concave edge between two convex ones at a step on a cylinder is
+  refused either way, between planes it builds (`docs/fusion/REFUSALS.md` case 5).
 
 ### Bodies
 
@@ -371,7 +377,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   body in two pieces becomes `NAME` and `NAME (2)` (also a `new` extrude whose regions meet at
   points only; the file keeps one). `targets: [names]` on a join, cut or hole (saved as
   `"participants"`) limits it to those bodies; a name that does not exist is refused. A join of
-  two named bodies keeps the first one's name. A join with `targets: [NAME]` whose piece does
+  two named bodies keeps the first one's name, in a document's `participants` too; a document's
+  join without `participants` keeps the name of the first body the earlier feature made (its
+  first `body_names`). The `body_names` of a `new` extrude of several regions go to the
+  bodies in the order of its profile's points, not by where the regions lie. A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
   ..."). `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
   of its own; with `targets: ["*"]` the copies join.
@@ -762,7 +771,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A failed step of `run --results --json-out FILE` writes `{results, error: {step, command,
   error}}` to FILE, not a list: a reader must check that it is one. A failed import: exit code
   1, one line `error: step 1 (file.import): ...` on stderr, nothing saved. Without the plugin
-  the line ends "no installed, enabled importer plugin reads this file".
+  the line ends "no installed, enabled importer plugin reads this file". When a feature of
+  the design given with `--in` fails, FILE is not written at all: one left by an earlier
+  run is still there and reads as this run's. Delete it first.
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
 

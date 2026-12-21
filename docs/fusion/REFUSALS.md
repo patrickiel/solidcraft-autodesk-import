@@ -8,7 +8,8 @@ not attached.
 
 Every design below was run on 0.68.0 on 2026-12-19: SolidCraft still refuses the five cases,
 the first, the second and both of the fourth in the words 0.62.0 had, the third in new words;
-the three designs that show a feature possible still build. The counts and the words of the
+the three designs that show a feature possible still build. The fifth case is of 2026-12-21,
+on 0.68.0. The counts and the words of the
 corpus are run 13's, on 0.62.0, with the check run again on 2026-12-18 for the files concerned
 (`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
 or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
@@ -31,6 +32,8 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 | 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000): the round runs past the edge where it should end, into an opening beside its end; the largest distance that fits is 0.097 mm" (0.62.0: the same without the words between the colon and the semicolon) | 4 / 4 with these words; 9 / 8 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
 | 4 | `round-at-a-foot-onto-a-rounded-edge` | "the fillet is larger than the faces beside its edges allow" (at 0.2 mm too) | 8 / 7 with "a contact line leaves the face it rolls on", the sample's words | `github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/Handles/handle_a_x2.f3d` |
 | 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (not looked at) | |
+| 5 | `chamfers-at-a-step-on-a-cylinder` | "SMLib chamfer: operation: the blend failed (status 1001): not_found: the fillet edge matches none of the 8 edges of the fillet B-rep" | 1 / 1 (0.68.0), these words for two of its edges, "no distance tried builds" for the feature | `issue-18-plant-platform/Plant Platform.f3d` |
+| 5b | `chamfers-at-a-step-on-a-cylinder.foot` | "SMLib chamfer: operation: the blend failed (status 1001): failed: a step of the fillet executive failed (the error info says which): Fillet Corner Error: Vertex Computation Failure" | the same file | |
 
 1. **A round larger than the cylinder it rolls in.** A pin of radius 5 mm with a conical tip
    (revolve), the edge between cylinder and cone rounded with 20 mm. The round is a piece of a
@@ -64,6 +67,29 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    corner. The sample: the foot's four pieces are picked, three of them on the round (0.01 to
    0.73 mm below the plate's top), radius 2 mm; its stored solid has three spline faces
    there. No design of our own shows it possible.
+5. **Chamfers that meet at a step on a cylinder wall.** A ring (radii 20 and 30 mm) of two
+   sectors of 30°, one 5 mm and one 10 mm high; 1 mm on the low sector's inner arc and on
+   the riser's inner edge, which meet at the step's foot on the inner cylinder. Built as a
+   body and a join, each cylinder keeps the two sectors' walls as two faces (`faces` 8,
+   `kernel.faces` 10; a join merges faces on one plane, not on one cylinder), and the
+   chamfers are refused; each of the two edges alone builds. That it is possible:
+   `chamfers-at-a-step-on-a-cylinder.possible` is the same solid as one extrude and a cut,
+   with the same chamfer, and builds. Also refused on the joined body: the riser's edge
+   with the inner arc at the bottom, which it does not touch ("the chamfer is larger than
+   the faces beside its edges allow; none of the 18 sizes tried builds"; in the sample "the
+   largest distance that fits is 0.0008 mm": the riser's edge runs on tangentially down
+   the seam the join left).
+   With the step's foot as a third edge (5b; a concave edge between two convex ones) it is
+   refused both ways, on the joined body with "a convex and a concave round meeting at a
+   vertex of four edges are not supported unless one continues the other across a tangent
+   seam"; between planes the same three edges build (`chamfers-at-a-step-on-planes`), and
+   so do the three convex edges at the step's top corner on the cylinder. The sample: a
+   ring segment with a step at either end, a body and a join as here, 20 edges chamfered
+   with 0.4 mm, among them both feet; each edge alone builds, the 16 pairs that fail all
+   meet at a foot's two corners, and its stored solid has a plane face at each of the 8
+   corners where three of the edges meet (SolidCraft's corner between planes has none).
+   Ruled out on our side: each of the 20 points finds its edge, and without the chamfer
+   the history builds one body of 10946.49 mm³ against the stored 10843.23.
 
 ## Not reproduced, reading not checked beyond the words
 
