@@ -18,6 +18,7 @@ use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
 
+use crate::closed::{closed_now, Side};
 use crate::structure::{self, Cursor, Loss, Meta, Ref};
 
 const FEATURES: &str = "2F4C1849";
@@ -28,6 +29,8 @@ const SKETCH: &str = "44A64366";
 const PLACEMENT: &str = "7B6C3C2D";
 /// A sketch's own frame, beside its feature's placement.
 const SKETCH_FRAME: &str = "F47A46FB";
+/// What a base feature and the sketches drawn inside it both refer to.
+const BASE_EDIT: &str = "493A89BA";
 /// From the component of the object a holder names to the holder's own.
 const HOLDER_TRANSFORM: &str = "2DF7DA30";
 const LINE: &str = "DCA267ED";
@@ -1504,17 +1507,30 @@ fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 
     Ok(seen)
 }
 
+/// The frame of the sketch `sketch`. None: not read.
+fn sketch_frame(design: &Design, sketch: u64) -> Option<[f64; 16]> {
+    let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
+    match matrix(design, id) {
+        // the identity, in an object too short for a matrix
+        None if design.bytes(id).len() < 19 + 128 => Some(IDENTITY),
+        m => m,
+    }
+}
+
+/// The base feature the sketch `sketch`, which no sketch feature names, was drawn inside
+/// (docs/fusion/FORMAT.md "A sketch drawn inside a base feature"): the one of `bases` that
+/// refers to the same `493A89BA`.
+fn drawn_inside(design: &Design, bases: &[(u64, u64)], sketch: u64) -> Option<(u64, u64)> {
+    let [edit] = design.refs_of(sketch, BASE_EDIT)[..] else { return None };
+    let mut held = bases.iter().filter(|b| design.refs_of(b.1, BASE_EDIT).contains(&edit));
+    held.next().copied().filter(|_| held.next().is_none())
+}
+
 /// The frame of the sketch `sketch` of the sketch feature `feature`, when it is another
 /// than the feature's placement (docs/fusion/FORMAT.md "A sketch whose frame is not its
 /// placement").
 fn other_frame(design: &Design, feature: u64, sketch: u64) -> Option<[f64; 16]> {
-    let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
-    // no matrix: the identity, in an object too short for one; else it is not read
-    let frame = match matrix(design, id) {
-        Some(m) => m,
-        None if design.bytes(id).len() < 19 + 128 => IDENTITY,
-        None => return None,
-    };
+    let frame = sketch_frame(design, sketch)?;
     let placed = placement(design, feature).unwrap_or(IDENTITY);
     frame.iter().zip(placed).any(|(a, b)| (a - b).abs() > 1e-7).then_some(frame)
 }
@@ -1777,7 +1793,7 @@ fn stale_loop(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol:
 }
 
 /// The loop of the records, its pieces end to end.
-fn chained(records: &[Record], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
+fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
     let mut found: Vec<Option<usize>> = Vec::with_capacity(records.len());
     for r in records {
         let mut hits: Vec<usize> = (0..sketch.curves.len()).filter(|&k| sketch.curves[k].primary == Some(r.primary)).collect();
@@ -1796,7 +1812,19 @@ fn chained(records: &[Record], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, 
     };
     match strict {
         Ok(pieces) => Ok(pieces),
-        Err(why) => mended(records, &found, sketch, tol, why),
+        Err(why) => mended(records, &found, sketch, tol, why).or_else(|why| {
+            // a hole of which no curve is left is the caller's
+            if !outer && found.iter().all(Option::is_none) {
+                return Err(why);
+            }
+            let sides: Vec<Side> = records.iter().zip(&found).map(|(r, k)| Side { curve: *k, along: r.along, piece: r.piece, pieces: r.pieces }).collect();
+            // a curve that kept the id of one that is gone, and got another second one, is new too
+            let new = |k: usize| {
+                sketch.curves[k].primary.is_some_and(|id| id > newest || records.iter().zip(&found).any(|(r, f)| f.is_none() && r.primary == id))
+            };
+            let curves: Vec<Piece> = sketch.curves.iter().map(|c| c.piece.clone()).collect();
+            closed_now(&sides, outer, &new, &curves, tol).ok_or(why)
+        }),
     }
 }
 
@@ -1822,14 +1850,7 @@ fn mended(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol: f64
             false => parts.iter().map(turn).collect(),
         };
         // curves lying on each other give a record each: one of them
-        let same = |c: &Vec<Piece>| {
-            c.len() == 1 && mine.len() == 1 && {
-                let (q, part) = (&c[0], &mine[0]);
-                let ends = (near(q.at(0.0), part.at(0.0), tol) && near(q.at(1.0), part.at(1.0), tol))
-                    || (near(q.at(0.0), part.at(1.0), tol) && near(q.at(1.0), part.at(0.0), tol));
-                ends && near(q.at(0.5), part.at(0.5), tol)
-            }
-        };
+        let same = |c: &Vec<Piece>| c.len() == 1 && mine.len() == 1 && lie_together(&c[0], &mine[0], tol);
         if !choices.iter().any(same) {
             choices.push(mine);
         }
@@ -1957,6 +1978,18 @@ fn mended(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol: f64
     Err(why)
 }
 
+/// Whether two pieces are the same place, run either way; two full circles start anywhere.
+fn lie_together(q: &Piece, part: &Piece, tol: f64) -> bool {
+    if let (Piece::Arc { c: a, r, sweep, .. }, Piece::Arc { c: b, r: s, sweep: t, .. }) = (q, part) {
+        if [sweep, t].iter().all(|x| x.abs() > TAU - 1e-9) {
+            return near(*a, *b, tol) && (r - s).abs() <= tol;
+        }
+    }
+    let ends = (near(q.at(0.0), part.at(0.0), tol) && near(q.at(1.0), part.at(1.0), tol))
+        || (near(q.at(0.0), part.at(1.0), tol) && near(q.at(1.0), part.at(0.0), tol));
+    ends && near(q.at(0.5), part.at(0.5), tol)
+}
+
 /// The loop of the records, each a piece of its curve of `curves`, end to end.
 fn chain_of(records: &[&Record], curves: &[usize], sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
     let named: BTreeSet<usize> = curves.iter().copied().collect();
@@ -1973,12 +2006,7 @@ fn chain_of(records: &[&Record], curves: &[usize], sketch: &Sketch, tol: f64) ->
         let part = &parts[r.piece - 1];
         let part = if r.along { part.clone() } else { part.reversed() };
         // curves lying on each other give a record each: one of them
-        let same = |q: &Piece| {
-            let ends = (near(q.at(0.0), part.at(0.0), tol) && near(q.at(1.0), part.at(1.0), tol))
-                || (near(q.at(0.0), part.at(1.0), tol) && near(q.at(1.0), part.at(0.0), tol));
-            ends && near(q.at(0.5), part.at(0.5), tol)
-        };
-        if !pieces.iter().any(same) {
+        if !pieces.iter().any(|q| lie_together(q, &part, tol)) {
             pieces.push(part);
         }
     }
@@ -2002,12 +2030,14 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
         .ok_or_else(|| refusal("profile-pieces", "", format!("the profile's pieces (object {pieces}) are not read")))?;
     let size = sketch.curves.iter().flat_map(|c| [c.piece.at(0.0), c.piece.at(0.5)]).flatten().fold(1.0, |m: f64, v| m.max(v.abs()));
     let tol = 1e-6 * size;
+    // the ids of a sketch's curves grow with time: the youngest curve the profile knows
+    let newest = entries.iter().flatten().flat_map(|l| &l.1).map(|r| r.primary).max().unwrap_or(0);
     let mut loops: Vec<Loop> = Vec::new();
     for (outer, records) in entries.iter().flatten() {
         if records.is_empty() {
             return Err(refusal("profile-open", "", "a loop of the profile holds no curve".into()));
         }
-        let pieces = match chained(records, sketch, tol) {
+        let pieces = match chained(records, *outer, newest, sketch, tol) {
             Ok(p) => p,
             // a hole of which the sketch holds no curve any more is no hole any more
             Err(e) if !*outer && e.code == "profile-curve" && e.what == "no curve of a loop left" => continue,
@@ -2033,12 +2063,18 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
     }
 }
 
+/// Whether two planes, each an origin and a unit normal, are one and look the same way.
+fn one_plane(a: ([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3])) -> bool {
+    let from = [0, 1, 2].map(|k| b.0[k] - a.0[k]);
+    dot(a.1, b.1) >= 1.0 - 1e-9 && dot(from, a.1).abs() <= 1e-6
+}
+
 /// Why the sketch `object` a profile names is not among those read: (what, the sentence's end).
 fn sketch_missing(design: &Design, shared: &Shared, component: u64, object: u64) -> (&'static str, &'static str) {
     match shared.homes.get(&object) {
         _ if design.group(object).is_empty() => ("sketch not in the file", "the file does not hold"),
         _ if design.group(object) != SKETCH => ("no sketch object", "is no sketch"),
-        None if design.refs_of(object, SKETCH_FEATURE).is_empty() => ("sketch without a feature", "has no sketch feature (a sketch drawn inside a base feature)"),
+        None if design.refs_of(object, SKETCH_FEATURE).is_empty() => ("sketch without a feature", "has no sketch feature and is of no base feature that is found"),
         None => ("sketch whose feature is not in the timeline", "has a feature the timeline does not hold"),
         Some((c, _)) if *c == component => ("sketch behind it in the timeline", "stands behind it in the timeline"),
         // one that stands before it is in the component's list ([`lent`])
@@ -5056,20 +5092,31 @@ fn brought(design: &Design, sketch_of: &HashMap<u64, Option<u64>>, parts: &Split
 /// The features `list` of the component `component` with, in front of each extrude or
 /// revolve whose profile is of a sketch of another component that stands before it in the
 /// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
-/// another component"); and how many were put in.
-fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64, usize>], component: u64, list: &[u64]) -> (Vec<u64>, usize) {
+/// another component"); a sketch drawn inside a base feature, of any component, is put in
+/// the same way, as the sketch object itself. And how many of each of the two were put in.
+fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64, usize>], component: u64, list: &[u64]) -> (Vec<u64>, (usize, usize)) {
     let before = |a: u64, b: u64| order.iter().find_map(|o| Some(o.get(&a)? < o.get(&b)?)) == Some(true);
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
-    let mut count = 0;
+    let mut count = (0, 0);
     for &f in list {
         if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
             for profile in design.refs_of(f, PROFILE) {
                 for selection in design.refs_of(profile, SELECTION) {
-                    let home = selection_sketch(design.bytes(selection)).and_then(|s| homes.get(&s));
-                    let Some(&(_, feature)) = home.filter(|h| h.0 != component) else { continue };
+                    let Some(sketch) = selection_sketch(design.bytes(selection)) else { continue };
+                    let Some(&(home, feature)) = homes.get(&sketch) else { continue };
+                    if design.group(feature) == BASE_FEATURE {
+                        if before(feature, f) && !out.contains(&sketch) {
+                            out.push(sketch);
+                            count.1 += 1;
+                        }
+                        continue;
+                    }
+                    if home == component {
+                        continue;
+                    }
                     if before(feature, f) && !out.contains(&feature) && !list.contains(&feature) {
                         out.push(feature);
-                        count += 1;
+                        count.0 += 1;
                     }
                 }
             }
@@ -5177,6 +5224,18 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             homes.insert(sketch, (component, f));
         }
     }
+    // the sketches drawn inside a base feature: each stands in a list as its own feature ([`lent`])
+    let bases: Vec<(u64, u64)> = parts.iter().flat_map(|p| p.1.iter().map(|f| (p.0, *f))).filter(|x| design.group(x.1) == BASE_FEATURE).collect();
+    for sketch in design.of(SKETCH) {
+        if homes.contains_key(&sketch) || !design.refs_of(sketch, SKETCH_FEATURE).is_empty() || sketch_frame(&design, sketch).is_none() {
+            continue;
+        }
+        if let Some(base) = drawn_inside(&design, &bases, sketch) {
+            sketch_of.insert(sketch, Some(sketch));
+            times.insert(sketch, 1);
+            homes.insert(sketch, base);
+        }
+    }
     let timeline = design.of(TIMELINE).into_iter().flat_map(|t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default());
     let order = [feature_list(&design)?.into_iter().enumerate().map(|(k, f)| (f, k)).collect(), timeline.enumerate().map(|(k, f)| (f, k)).collect()];
     let mut shared = Shared {
@@ -5249,7 +5308,14 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     // refusal when that changes no sketch
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>, by_frame: bool| {
         let (component, features, neutral) = part;
-        let borrowed = |mut history: History, count: usize| {
+        let borrowed = |mut history: History, (count, inside): (usize, usize)| {
+            if inside > 0 {
+                history.losses.push(Loss {
+                    code: "sketches-of-base-features",
+                    count: inside,
+                    message: "a sketch drawn inside a base feature that an extrude or a revolve takes its profile from stands here as a sketch of its own: in Fusion it belongs to the base feature".into(),
+                });
+            }
             if count > 0 {
                 history.losses.push(Loss {
                     code: "sketches-of-other-components",
@@ -5317,7 +5383,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -5519,7 +5585,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         Err(why) if past.is_none() => return Err(why),
         read => read.unwrap_or_default(),
     };
-    for &f in list.iter().filter(|f| design.group(**f) == SKETCH_FEATURE) {
+    for &f in list.iter().filter(|f| [SKETCH_FEATURE, SKETCH].contains(&design.group(**f))) {
         match shared.sketch_of.get(&f).copied().flatten() {
             Some(sketch) if shared.times.get(&sketch) == Some(&1) || !asked(0) => used.insert(sketch),
             Some(_) => return Err(refusal("sketch-not-found", "", "two sketch features name one sketch".into())),
@@ -5562,6 +5628,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut zero_offsets = 0;
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
+    // the extrudes whose profile is of several sketches
+    let mut of_several = 0;
     let (mut chains, mut by_faces, mut either_face) = (0, 0, 0);
     // (the chamfer, SolidCraft's key of its second size, its parameter)
     let mut second_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
@@ -6073,12 +6141,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             });
             continue;
         }
-        if design.group(f) == SKETCH_FEATURE {
+        if [SKETCH_FEATURE, SKETCH].contains(&design.group(f)) {
             let Some(object) = shared.sketch_of.get(&f).copied().flatten() else { continue };
             let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
             own.sort_by_key(|c| c.object);
             let moved = carried_here.get(&object);
-            let frame = shared.frames.get(&f).copied().filter(|_| by_frame || moved.is_some());
+            // one drawn inside a base feature has no placement, its plane is its frame
+            let inside = (f == object).then(|| shared.homes.get(&object)).flatten();
+            let frame = match inside {
+                Some(_) => sketch_frame(design, object),
+                None => shared.frames.get(&f).copied().filter(|_| by_frame || moved.is_some()),
+            };
             let m = match frame {
                 Some(frame) => (frame != IDENTITY).then_some(frame),
                 None => placement(&design, f),
@@ -6090,7 +6163,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let plane = m.map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
             let normal = plane.map_or([0.0, 0.0, 1.0], |p| cross(p[1], p[2]));
             out.features.push(Feature::Sketch {
-                name: unique(named(d, "Sketch", place)),
+                name: unique(match inside {
+                    Some(&(_, base)) => format!("{} sketch", named(design.bytes(base), "Base Feature", place)),
+                    None => named(d, "Sketch", place),
+                }),
                 plane: plane.map(|p| p.map(|v| v.map(num))),
                 sketch: tables(&own),
             });
@@ -6670,104 +6746,122 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
             });
         };
-        if found.iter().any(|x| x.0 != object) {
-            return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
+        // of several sketches: one extrude for each. What is cut or joined by them one after
+        // the other is what they cut or join together
+        let mut of: Vec<u64> = vec![object];
+        of.extend(found.iter().map(|x| x.0).filter(|s| *s != object));
+        let mut met = BTreeSet::new();
+        of.retain(|s| met.insert(*s));
+        if of.len() > 1 && !["join", "cut"].contains(&operation) {
+            return Err(refusal("profile-sketch", "of several sketches, neither a join nor a cut", me("has a profile of several sketches and is neither a join nor a cut")));
         }
-        let Some(sketch) = sketches.get(&object) else {
-            let (what, why) = sketch_missing(design, shared, component, object);
-            return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
-        };
-        let mut along = dot(direction, sketch.normal);
-        if let Some(t) = carried_here.get(&object) {
-            // in the coordinates of the sketch's component; in its own where the extrude
-            // made the component itself (it stands in the timeline only)
-            let theirs = dot(turned(t, direction), sketch.normal);
-            let made = header.operation == 4 && !shared.order[0].contains_key(&f);
-            if (theirs.abs() - 1.0).abs() <= 1e-9 && !(made && (along.abs() - 1.0).abs() <= 1e-9) {
-                along = theirs;
-            }
-        }
-        if (along.abs() - 1.0).abs() > 1e-9 {
-            // in the design's coordinates, where the sketch holds its component's place
-            // there: back through that (docs/fusion/FORMAT.md "The matrix a sketch holds")
-            let back = stood(design, object).map(|m| dot([0, 1, 2].map(|i| dot([m[i], m[4 + i], m[8 + i]], direction)), sketch.normal));
-            match back {
-                Some(theirs) if (theirs.abs() - 1.0).abs() <= 1e-9 => along = theirs,
-                _ => return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal"))),
-            }
-        }
-        let mut points: Vec<V2> = Vec::new();
-        for (_, q) in &found {
-            let named = |mut r: Refusal| {
-                r.message = me(&format!("has a profile that is not read: {}", r.message));
-                r
+        of_several += usize::from(of.len() > 1);
+        let mut first: Option<([f64; 3], [f64; 3])> = None;
+        for object in of {
+            let Some(sketch) = sketches.get(&object) else {
+                let (what, why) = sketch_missing(design, shared, component, object);
+                return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
             };
-            for p in profile(&design, *q, sketch).map_err(named)? {
-                if !points.iter().any(|o| near(*o, p, 1e-6)) {
-                    points.push(p);
+            let plane = (sketch.origin, sketch.normal);
+            if !one_plane(*first.get_or_insert(plane), plane) {
+                return Err(refusal("profile-sketch", "of several sketches, not in one plane", me("has a profile of several sketches that do not lie in one plane")));
+            }
+            let mut along = dot(direction, sketch.normal);
+            if let Some(t) = carried_here.get(&object) {
+                // in the coordinates of the sketch's component; in its own where the extrude
+                // made the component itself (it stands in the timeline only)
+                let theirs = dot(turned(t, direction), sketch.normal);
+                let made = header.operation == 4 && !shared.order[0].contains_key(&f);
+                if (theirs.abs() - 1.0).abs() <= 1e-9 && !(made && (along.abs() - 1.0).abs() <= 1e-9) {
+                    along = theirs;
                 }
             }
-        }
-        for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
-            if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
-                wanted.push(p);
+            if (along.abs() - 1.0).abs() > 1e-9 {
+                // in the design's coordinates, where the sketch holds its component's place
+                // there: back through that (docs/fusion/FORMAT.md "The matrix a sketch holds")
+                let back = stood(design, object).map(|m| dot([0, 1, 2].map(|i| dot([m[i], m[4 + i], m[8 + i]], direction)), sketch.normal));
+                match back {
+                    Some(theirs) if (theirs.abs() - 1.0).abs() <= 1e-9 => along = theirs,
+                    // of a sketch drawn inside a base feature the header may hold another
+                    // direction; the extrude runs along the sketch's normal (docs/fusion/FORMAT.md
+                    // "A sketch drawn inside a base feature")
+                    _ if shared.sketch_of.contains_key(&object) => along = 1.0,
+                    _ => return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal"))),
+                }
             }
-        }
-        if let Some(distance) = distance.filter(|_| !more.two) {
-            distances.push((out.features.len(), distance));
-        }
-        side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
-        if let Some(offset) = offset {
-            // proved where the direction is the sketch's normal, as SolidCraft measures it
-            if along < 0.0 && offset.value.abs() * MM > 1e-7 {
-                return Err(refusal("extrude-start", "offset against the normal", me("starts at an offset and runs against its sketch's normal")));
+            let mut points: Vec<V2> = Vec::new();
+            for (_, q) in found.iter().filter(|x| x.0 == object) {
+                let named = |mut r: Refusal| {
+                    r.message = me(&format!("has a profile that is not read: {}", r.message));
+                    r
+                };
+                for p in profile(&design, *q, sketch).map_err(named)? {
+                    if !points.iter().any(|o| near(*o, p, 1e-6)) {
+                        points.push(p);
+                    }
+                }
             }
-            offsets.push((out.features.len(), offset));
+            for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+            }
+            if let Some(distance) = distance.filter(|_| !more.two) {
+                distances.push((out.features.len(), distance));
+            }
+            side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
+            if let Some(offset) = offset {
+                // proved where the direction is the sketch's normal, as SolidCraft measures it
+                if along < 0.0 && offset.value.abs() * MM > 1e-7 {
+                    return Err(refusal("extrude-start", "offset against the normal", me("starts at an offset and runs against its sketch's normal")));
+                }
+                offsets.push((out.features.len(), offset));
+            }
+            if operation == "new_body" {
+                makers.insert(f, out.features.len());
+            }
+            // a face it starts from or goes to: where its plane lies along the sketch's normal
+            let level = |plane: Option<([f64; 3], [f64; 3])>, code: &'static str, what: &str| match plane {
+                None => Ok(None),
+                Some((_, n)) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
+                Some((o, _)) => Ok(Some(dot([o[0] - sketch.origin[0], o[1] - sketch.origin[1], o[2] - sketch.origin[2]], sketch.normal))),
+            };
+            let from = level(from, "extrude-start", "from")?;
+            let to = level(to, "extrude-extent", "to")?;
+            // the offset from the face counts the way the extrude runs
+            let length = to.map(|to| to - from.unwrap_or(0.0));
+            if length.is_some_and(|l| l.abs() < 1e-7) {
+                return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
+            }
+            let length = length.map(|l| l + l.signum() * past);
+            if length.is_some_and(|l| l.abs() < 1e-7 || (l > 0.0) != (l - l.signum() * past > 0.0)) {
+                return Err(refusal("extrude-extent", "no length", me("ends at an offset from its face that leaves it no length")));
+            }
+            from_faces += usize::from(from.is_some());
+            to_faces += usize::from(to.is_some());
+            out.features.push(Feature::Extrude {
+                bodies: Vec::new(),
+                name: unique(named(d, "Extrude", place)),
+                sketch: sketch.place,
+                points,
+                distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
+                from: from.map(|t| [0, 1, 2].map(|k| num(sketch.origin[k] + t * sketch.normal[k]))),
+                // a distance's sign says the side, the header's byte that of an extent without
+                // one, the face's place that of an extent to a face; two sides keep their signs
+                positive: length.unwrap_or(along * match distance {
+                    _ if more.two => 1.0,
+                    Some(d) => d.value,
+                    None if header.against_direction => -1.0,
+                    None => 1.0,
+                }) > 0.0,
+                operation,
+                symmetric,
+                all,
+                offset: None,
+                face: false,
+                more: Sides { second_all: more.second_all, ..Sides::default() },
+            });
         }
-        if operation == "new_body" {
-            makers.insert(f, out.features.len());
-        }
-        // a face it starts from or goes to: where its plane lies along the sketch's normal
-        let level = |plane: Option<([f64; 3], [f64; 3])>, code: &'static str, what: &str| match plane {
-            None => Ok(None),
-            Some((_, n)) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
-            Some((o, _)) => Ok(Some(dot([o[0] - sketch.origin[0], o[1] - sketch.origin[1], o[2] - sketch.origin[2]], sketch.normal))),
-        };
-        let from = level(from, "extrude-start", "from")?;
-        let to = level(to, "extrude-extent", "to")?;
-        // the offset from the face counts the way the extrude runs
-        let length = to.map(|to| to - from.unwrap_or(0.0));
-        if length.is_some_and(|l| l.abs() < 1e-7) {
-            return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
-        }
-        let length = length.map(|l| l + l.signum() * past);
-        if length.is_some_and(|l| l.abs() < 1e-7 || (l > 0.0) != (l - l.signum() * past > 0.0)) {
-            return Err(refusal("extrude-extent", "no length", me("ends at an offset from its face that leaves it no length")));
-        }
-        from_faces += usize::from(from.is_some());
-        to_faces += usize::from(to.is_some());
-        out.features.push(Feature::Extrude {
-            bodies: Vec::new(),
-            name: unique(named(d, "Extrude", place)),
-            sketch: sketch.place,
-            points,
-            distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
-            from: from.map(|t| [0, 1, 2].map(|k| num(sketch.origin[k] + t * sketch.normal[k]))),
-            // a distance's sign says the side, the header's byte that of an extent without
-            // one, the face's place that of an extent to a face; two sides keep their signs
-            positive: length.unwrap_or(along * match distance {
-                _ if more.two => 1.0,
-                Some(d) => d.value,
-                None if header.against_direction => -1.0,
-                None => 1.0,
-            }) > 0.0,
-            operation,
-            symmetric,
-            all,
-            offset: None,
-            face: false,
-            more: Sides { second_all: more.second_all, ..Sides::default() },
-        });
     }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
@@ -6915,6 +7009,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
+    lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
@@ -8689,18 +8784,82 @@ mod tests {
         let order = |list: &[u64]| [list.iter().enumerate().map(|(i, &f)| (f, i)).collect::<HashMap<u64, usize>>()];
         let all = order(&[80, 61, 81, 62, 63]);
         // the other component's sketch, before the extrude; once for two extrudes
-        assert_eq!(lent(&design, &homes, &all, 4, &[61]), (vec![80, 61], 1));
-        assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
-        assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], 1));
+        assert_eq!(lent(&design, &homes, &all, 4, &[61]), (vec![80, 61], (1, 0)));
+        assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
+        assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
         // the component's own sketch is not lent, nor one that does not stand before the
         // extrude in the feature list
-        assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], 0));
-        assert_eq!(lent(&design, &homes, &order(&[61, 80]), 4, &[61]), (vec![61], 0));
+        assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], (0, 0)));
+        assert_eq!(lent(&design, &homes, &order(&[61, 80]), 4, &[61]), (vec![61], (0, 0)));
         // what the list leaves out stands where the timeline has it
-        assert_eq!(lent(&design, &homes, &order(&[80]), 4, &[61]), (vec![61], 0));
+        assert_eq!(lent(&design, &homes, &order(&[80]), 4, &[61]), (vec![61], (0, 0)));
         let both = |list: &[u64], timeline: &[u64]| [order(list), order(timeline)].concat();
-        assert_eq!(lent(&design, &homes, &both(&[80], &[80, 61]), 4, &[61]), (vec![80, 61], 1));
-        assert_eq!(lent(&design, &homes, &both(&[80], &[61, 80]), 4, &[61]), (vec![61], 0));
+        assert_eq!(lent(&design, &homes, &both(&[80], &[80, 61]), 4, &[61]), (vec![80, 61], (1, 0)));
+        assert_eq!(lent(&design, &homes, &both(&[80], &[61, 80]), 4, &[61]), (vec![61], (0, 0)));
+    }
+
+    #[test]
+    fn a_sketch_drawn_inside_a_base_feature_stands_in_front_of_the_extrude_that_uses_it() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH, BASE_FEATURE, BASE_EDIT, SKETCH_FRAME].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let refs = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, &i| {
+            d.extend(plain(i, v));
+            d
+        });
+        // the sketch's plane is y = 0.5 cm, its normal the design's y
+        let turned = [-1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let frame = turned.iter().fold(vec![0; 22], |mut d, x: &f64| {
+            d.extend(x.to_le_bytes());
+            d
+        });
+        let (meta, bulk) = streams(
+            v,
+            &[
+                object(0, 61, refs(&[11])),
+                object(0, 62, refs(&[11])),
+                object(1, 11, refs(&[21])),
+                object(2, 21, [vec![0; 24], s16("1_70")].concat()),
+                object(3, 70, refs(&[50, 40])),
+                object(3, 71, refs(&[51])),
+                object(3, 72, refs(&[52, 41])),
+                object(4, 80, refs(&[50])),
+                object(4, 81, refs(&[52])),
+                object(4, 82, refs(&[52])),
+                object(5, 50, vec![0, 0]),
+                object(5, 51, vec![0, 0]),
+                object(5, 52, vec![0, 0]),
+                object(6, 40, frame),
+                object(6, 41, vec![0; 5]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // the one base feature that refers to the sketch's 493A89BA; not one of none or of two
+        let bases = [(1, 80), (1, 81), (1, 82)];
+        assert_eq!([70, 71, 72].map(|s| drawn_inside(&design, &bases, s)), [Some((1, 80)), None, None]);
+        assert_eq!([70, 71, 72].map(|s| sketch_frame(&design, s)), [Some(turned), None, Some(IDENTITY)]);
+        // the sketch itself, once, behind its base feature and in front of its first extrude, in
+        // the base feature's component as in another
+        let homes: HashMap<u64, (u64, u64)> = [(70, (1, 80))].into();
+        let order = |list: &[u64]| [list.iter().enumerate().map(|(i, &f)| (f, i)).collect::<HashMap<u64, usize>>()];
+        assert_eq!(lent(&design, &homes, &order(&[80, 61, 62]), 1, &[80, 61, 62]), (vec![80, 70, 61, 62], (0, 1)));
+        assert_eq!(lent(&design, &homes, &order(&[80, 61, 62]), 4, &[61, 62]), (vec![70, 61, 62], (0, 1)));
+        // a base feature behind the extrude
+        assert_eq!(lent(&design, &homes, &order(&[61, 80]), 1, &[61, 80]), (vec![61, 80], (0, 0)));
+    }
+
+    #[test]
+    fn sketches_of_one_plane_look_the_same_way() {
+        let z = [0.0, 0.0, 1.0];
+        let a = ([0.0, 0.0, 5.0], z);
+        assert!(one_plane(a, ([12.0, -3.0, 5.0], z)));
+        assert!(!one_plane(a, ([0.0, 0.0, 5.1], z)));
+        assert!(!one_plane(a, ([0.0, 0.0, 5.0], [0.0, 0.0, -1.0])));
+        assert!(!one_plane(a, ([0.0, 0.0, 5.0], [0.0, 0.1, 0.995])));
     }
 
     #[test]
@@ -9923,28 +10082,34 @@ mod tests {
         Record { primary, secondary: 0, along, piece, pieces }
     }
 
+    /// The outline of the records, the profile naming no other curve.
+    fn loop_of(records: &[Record], sketch: &Sketch) -> Result<Vec<Piece>, Refusal> {
+        let newest = records.iter().map(|r| r.primary).max().unwrap_or(0);
+        chained(records, true, newest, sketch, 1e-6)
+    }
+
     const SQUARE: [(u64, V2, V2); 4] = [(1, [0.0, 0.0], [10.0, 0.0]), (2, [10.0, 0.0], [10.0, 10.0]), (3, [10.0, 10.0], [0.0, 10.0]), (4, [0.0, 10.0], [0.0, 0.0])];
 
     #[test]
     fn a_loop_with_curves_the_sketch_no_longer_holds_is_the_loop_the_others_close() {
         let sketch = lines(&SQUARE);
         let what = |sketch: &Sketch, records: &[Record]| {
-            let refused = chained(records, sketch, 1e-6).unwrap_err();
+            let refused = loop_of(records, sketch).unwrap_err();
             assert_eq!(refused.code, "profile-curve");
             refused.what
         };
         // a record of a curve that is gone beside a loop that closes: the loop
         let records = [record(1, true, 1, 1), record(2, true, 1, 1), record(9, false, 2, 3), record(3, true, 1, 1), record(4, true, 1, 1)];
-        let pieces = chained(&records, &sketch, 1e-6).unwrap();
+        let pieces = loop_of(&records, &sketch).unwrap();
         assert_eq!(pieces.len(), 4);
         assert!(near(pieces[0].at(1.0), pieces[1].at(0.0), 1e-6) && near(pieces[3].at(1.0), pieces[0].at(0.0), 1e-6));
         // the curves that are gone were sides of the loop: the whole curves that close it
         let two = [record(1, true, 1, 1), record(7, true, 1, 1), record(3, true, 1, 1), record(9, true, 1, 1)];
-        let pieces = chained(&two, &sketch, 1e-6).unwrap();
+        let pieces = loop_of(&two, &sketch).unwrap();
         assert_eq!(pieces.len(), 4);
         assert!(pieces.iter().any(|p| near(p.at(0.5), [10.0, 5.0], 1e-6)) && pieces.iter().any(|p| near(p.at(0.5), [0.0, 5.0], 1e-6)));
         let three = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(9, true, 1, 1)];
-        assert_eq!(chained(&three, &sketch, 1e-6).unwrap().len(), 4);
+        assert_eq!(loop_of(&three, &sketch).unwrap().len(), 4);
         // none closes it; two do, each another loop; the one that does runs against its
         // record: the loop all the same
         assert_eq!(what(&lines(&SQUARE[..3]), &three), "loop not closed by whole curves");
@@ -9953,19 +10118,19 @@ mod tests {
         bowed.curves.push(Curve { object: 200, primary: Some(5), secondary: None, piece, ellipse: None, elliptic: false });
         assert_eq!(what(&bowed, &three), "loop closed in several ways");
         let against = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(9, false, 1, 1)];
-        assert_eq!(chained(&against, &sketch, 1e-6).unwrap().len(), 4);
+        assert_eq!(loop_of(&against, &sketch).unwrap().len(), 4);
         // a curve that is gone and was cut, or cut another: nothing stands in for it
         let crossed = lines(&[(1, [0.0, 0.0], [10.0, 0.0]), (2, [10.0, 0.0], [10.0, 15.0]), (3, [15.0, 10.0], [-5.0, 10.0]), (4, [0.0, 15.0], [0.0, 0.0])]);
         let was_cut = [record(1, true, 1, 1), record(2, true, 1, 2), record(8, true, 2, 3), record(4, true, 2, 2)];
         assert_eq!(what(&crossed, &was_cut), "loop not closed by whole curves");
         // the curves left close a loop, but are not cut as their records say: that loop
         let cut = [record(1, true, 1, 2), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1), record(9, true, 1, 1)];
-        assert_eq!(chained(&cut, &sketch, 1e-6).unwrap().len(), 4);
+        assert_eq!(loop_of(&cut, &sketch).unwrap().len(), 4);
         // no curve of the loop is left
         assert_eq!(what(&sketch, &[record(6, true, 1, 1), record(7, true, 1, 1)]), "no curve of a loop left");
         // every curve there: as before
-        assert_eq!(chained(&[record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)], &sketch, 1e-6).unwrap().len(), 4);
-        assert_eq!(chained(&three[..3], &lines(&SQUARE[..3]), 1e-6).unwrap_err().code, "profile-open");
+        assert_eq!(loop_of(&[record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)], &sketch).unwrap().len(), 4);
+        assert_eq!(loop_of(&three[..3], &lines(&SQUARE[..3])).unwrap_err().code, "profile-open");
     }
 
     #[test]
@@ -9984,12 +10149,12 @@ mod tests {
         ];
         let cut = lines(&CUT);
         let four = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)];
-        let pieces = chained(&four, &cut, 1e-6).unwrap();
+        let pieces = loop_of(&four, &cut).unwrap();
         assert!(pieces.len() == 6 && ends(&pieces));
         // without one of the new lines nothing closes it: refused as before
         let mut open = lines(&CUT);
         open.curves.remove(5);
-        assert_eq!(chained(&four, &open, 1e-6).unwrap_err().code, "profile-open");
+        assert_eq!(loop_of(&four, &open).unwrap_err().code, "profile-open");
         // a side that was one line is three now: the fewest curves that close the loop
         let stepped = lines(&[
             (1, [0.0, 0.0], [10.0, 0.0]),
@@ -10000,19 +10165,19 @@ mod tests {
             (7, [0.0, 4.0], [0.0, 0.0]),
         ]);
         let gone = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)];
-        let pieces = chained(&gone, &stepped, 1e-6).unwrap();
+        let pieces = loop_of(&gone, &stepped).unwrap();
         assert!(pieces.len() == 6 && ends(&pieces));
         // a record that says two pieces of a curve nothing cuts any more: the whole curve
         let said = [record(1, true, 1, 1), record(2, true, 2, 2), record(3, true, 1, 1), record(4, true, 1, 1)];
-        let pieces = chained(&said, &lines(&SQUARE), 1e-6).unwrap();
+        let pieces = loop_of(&said, &lines(&SQUARE)).unwrap();
         assert!(pieces.len() == 4 && ends(&pieces));
         // a record that says a whole curve which is cut in two now: the part that closes
         let longer = lines(&[(1, [0.0, 0.0], [10.0, 0.0]), (2, [10.0, -5.0], [10.0, 10.0]), (3, [10.0, 10.0], [0.0, 10.0]), (4, [0.0, 10.0], [0.0, 0.0])]);
-        let pieces = chained(&four, &longer, 1e-6).unwrap();
+        let pieces = loop_of(&four, &longer).unwrap();
         assert!(pieces.len() == 4 && ends(&pieces) && pieces.iter().any(|p| near(p.at(0.0), [10.0, 0.0], 1e-6) && near(p.at(1.0), [10.0, 10.0], 1e-6)));
         // two ways of as few curves: refused as before
         let mut two = lines(&CUT);
         two.curves.push(Curve { object: 300, primary: Some(8), secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: 1.0, from: 0.0, sweep: std::f64::consts::FRAC_PI_2 }, ellipse: None, elliptic: false });
-        assert_eq!(chained(&four, &two, 1e-6).unwrap_err().code, "profile-open");
+        assert_eq!(loop_of(&four, &two).unwrap_err().code, "profile-open");
     }
 }

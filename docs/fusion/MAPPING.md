@@ -623,8 +623,19 @@ component stays its solids):
   mattered. Refused, the component its exact solids: `base-feature-body` when a base
   feature's body records name bodies but its own bodies are not found (`own bodies not
   found`), or when a body is in no `.smb` list or its record is not read (`body not
-  read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
-  its body is a profile as every face is.
+  read`). A face of its body is a profile as every face is.
+- **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
+  `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
+  in each component that uses it, on its frame, named "NAME sketch" after the base feature.
+  Counted as `sketches-of-base-features` (degraded: in Fusion it belongs to the base feature).
+  The base feature has to stand before that feature. An extrude whose stored direction is not along such a
+  sketch's normal runs along the normal; the stored solid decides.
+- **An extrude whose profile is of several sketches** is one extrude for each sketch, with the
+  same parameters: what they cut or join one after the other is what they cut or join
+  together. Counted as `extrude-of-several-sketches` (degraded). Refused (`profile-sketch`):
+  `of several sketches, neither a join nor a cut` (a new body would become several), `of
+  several sketches, not in one plane` (no sample), and a revolve (`of several sketches`).
+  A pattern or a Mirror of that extrude takes all of its extrudes.
 - **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
   "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
   body in the component's `.smb`, which is the solid as pasted, in the component's own
@@ -818,17 +829,28 @@ component stays its solids):
   meet) is the one loop the sketch closes now: each record left gives the piece it says
   where its count holds and any one piece of its curve where not, and the fewest whole
   open curves the loop does not name, at most 12, close the rest; several such loops
-  are none. A hole with no curve left is left out. What stays refused keeps its
+  are none. A hole with no curve left is left out. A loop that is still open is looked for
+  on the sketch cut wherever its curves meet (`fusion_core::closed`; FORMAT.md rule 5),
+  an outline clockwise, a hole the other way. A curve is new when its id is above every id
+  the profile names, or is that of a gone record. The first of these that finds a loop
+  decides: (1) more records gone than left: as many whole new curves as the loop has
+  records, which every curve left meets; (2) stretches of every curve left, run as the
+  records say, and of the fewest new curves; (3) stretches of the curves left alone, of
+  the most of them that close one, at least half; (4) as 2 with any curve of the sketch.
+  At most 12 lent curves and one for each gone record; of several loops the one that the
+  most records fit (count and piece), if one does, else none. What stays refused keeps its
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
-  object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
+  object`, `sketch without a feature` (and no base feature found for it), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
   another component, not before it in the timeline`, `sketch of another component, by
-  two transforms`. `profile-faces` says which
+  two transforms`. A sketch text stays refused: its outlines are the
+  font's and not in the file, and with another font the solid differs. Single sketch curves
+  bound no region: they make a surface or a thin wall. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `one face, not from its plane to one side` (a start from an
   object or at an offset, an extent to an object), `face not read` (its

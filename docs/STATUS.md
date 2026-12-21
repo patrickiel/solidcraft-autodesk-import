@@ -99,8 +99,8 @@ today: components / files / files it alone holds back.
 | 2. PCBExtrude, PCBHole | small | 5 | 134 | 180 | 35 / 12 / 5 |
 | 3. Box and Cylinder with no placement (`primitive-place`) | small | 5 | 139 | 185 | 24 / 6 / 0 |
 | 4. Read since run 13 (on the 19 files it changed: 14 components gained, 5 designs whole; left: bodies of another component 12, mirrors of faces 10, a Mirror or pattern inside a Mirror 19): mirrors of features, mirrors about a face + | medium | 9 | 148 | 195 | 138 / 82 / 9 |
-| 5. Profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
-| 6. Profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
+| 5. Read since run 13 (sketches drawn inside a base feature, several sketches in one plane: of the 8 files held back by them alone 6 are now whole; left: sketch texts, whose outlines the file does not hold, and single curves, which free no file): profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
+| 6. Read since run 13 (of the 48 components with bodies that this step alone holds back 11 now have their history, 1 file whole: `Optical Path Casing.f3d`; most others are read and stopped by SolidCraft's fillets and offsets or differ; left: outlines with no curve left, loops the sketch closes in several ways): profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
 | 7. Profiles of faces | medium | 6 | 171 | 221 | 313 / 112 / 3 |
 | 8. Sketch line subclasses, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
 | 9. Split | medium | 10 | 186 | 238 | 202 / 99 / 2 |
