@@ -927,6 +927,22 @@
      "sha256": "80d3280be497a4f2a49bb28e34ebcdc1474110a205bd111b777562df145e3630"
     }
    ]
+  },
+  {
+   "name": "issue-18-plant-platform",
+   "url": "https://github.com/user-attachments/files/36617619/Plant.Platform.f3d.zip",
+   "sha256": "3085139372e0e92e8003c49157f9221a2d4fc9efd0277d8ecb528de452f3c1ac",
+   "archive": "Plant.Platform.f3d.zip",
+   "page": "https://github.com/patrickiel/solidcraft-autodesk-import/issues/18",
+   "licence": "MIT OR Apache-2.0 (chosen by its author on the issue)",
+   "terms": "Testing, and it may be published in tests/fixtures/ under MIT OR Apache-2.0 (the issue's terms, chosen by its author).",
+   "got": [
+    {
+     "path": "Plant Platform.f3d",
+     "sha256": "25ea0df385d09bf2fe99cab45d1b3cdb8703899b0f1656f706d4f6ed01c04f04"
+    }
+   ],
+   "status": "the zip also holds macOS metadata (__MACOSX/), not used"
   }
  ],
  "catalogs": [
