@@ -55,7 +55,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = os.path.join(ROOT, 'corpus', 'fusion', 'files')
-BIN = os.path.join(ROOT, 'target', 'release', 'autodesk2sc')
+sys.path.insert(0, ROOT)
+import autodesk2sc
+BIN = autodesk2sc.tool_path()
 EXTENSIONS = ('.f3d', '.f3z')
 FIRST = 'Reading only: a component freed here is a candidate that SolidCraft\'s check may still refuse (an upper bound).'
 

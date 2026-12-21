@@ -23,7 +23,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
-DEFAULT_AUTODESK2SC = HERE / "target" / "release" / "autodesk2sc"
+sys.path.insert(0, str(HERE))
+import autodesk2sc  # noqa: E402
+DEFAULT_AUTODESK2SC = Path(autodesk2sc.tool_path())
 
 
 def assemblies(top):
