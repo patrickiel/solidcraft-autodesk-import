@@ -1766,7 +1766,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   it makes, uses up and acts on ("The bodies an extrude or a revolve acts on"), an s16
   GUID, three bytes 0, the list of its parts, the name, states and times. An extrude that
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
-  Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
+  Extrusion1, records 251 and 327); which record is which lump is not read (a lead: "The
+  bodies an extrude or a revolve acts on", the join of an extrude's own bodies).
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
   (2211) stands in for or beside it when the profile is not sketch curves (faces): "A
   profile of faces" below. The extrude names the holders of its start
@@ -2189,6 +2190,32 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   last three, made by extrude 515. `Design 1 v1.f3d`: extrude 466 uses up 465. After a
   circular pattern: `Rudder.f3d` extrude 665 acts on 477 and uses up the five copies 557 to
   577.
+- **A join of an extrude's own bodies** (`issue-18-plant-platform/Plant Platform.f3d`, the
+  fixture `tests/fixtures/fusion/Plant Platform.f3d`).
+  Extrude 940 (new body, two regions of sketch 206 on either side of a third, 2.5 mm) makes
+  the records 978 and 1189. Extrude 979 (join, the region between them, 5 mm) has 1189 in
+  list 2, and its holder 1197 names 978 and 1189: 978 is the survivor and holds both lumps
+  from there on. Everything behind names 978 alone: the face selections of sketch 1627, the
+  cut 1902, Chamfer 1222, the holder 1371 of C-Pattern 1363, and Combine 1500, which takes
+  it as a tool. The stored bodies agree: 1189 (key 78) is one lump, 6 faces, every tag of
+  940's operation 301 (texts 1, 2, 3, 5, 6, 9), 174.04 mm³, x 0 to 5.69 mm; 978 (key 77,
+  as the Combine took it) spans both lumps, x −16.62 to 5.69 mm, 42 faces: 9 with 301, 6
+  with the join's 303, three of them with both (a face of the body grown into one of the
+  join: the bottom plane, texts 1 and 1, and the two walls, 5 and 6, 3 and 4), 2 with the
+  cut's 321, 28 with the chamfer's 305. So where a
+  join takes every other body of an extrude into one of them, which record was which lump
+  no longer matters for what follows.
+- **A lead for which record is which lump**, from the same file, one case and not counted:
+  list 1 of extrude 940 is 978, 1189, and its pieces 1174 have two entries, entry 0 between
+  the lines 270 (to (−11.27, 38.38)) and 1114 (to (−16.62, 36.39)), entry 1 between the
+  lines 918 (to (5.69, 39.59)) and 259 (to (0, 40)), both between the circles 229 and 243.
+  The body stored for 1189 is the lump of entry 1: list 1 stands in the order of the
+  pieces' entries. To be tried where the blob stores each body of such an extrude (a
+  record a join or a Combine used up is stored as it was then). A second lead: the texts of
+  the faces' tags of one operation (a number each); the faces on the two circles both
+  regions share have the same text in both lumps (3 and 5), those on the lines differ (6
+  and 9 in 1189's lump; 8 in the other for the one that is left). The rule from the text
+  to the sketch curve is not looked for.
 - **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
   123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
   listed, two solids).
@@ -2628,6 +2655,14 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   `Prusawire.2026.R1_Modele`). A copy of a face kept alone can have the opposite sense of the
   same face of a larger body (the holes, tag `4` 795, of `[a]_heat_set_practice` there).
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
+- **A face at a corner.** Chamfer 1222 of `issue-18-plant-platform/Plant Platform.f3d`:
+  one set of 20 edges, 0.4 mm, on a ring segment with a step at either end (8 arcs about
+  the axis, 4 half circles of two notches, 8 lines: the risers' 4, the steps' 2 feet and 2
+  top edges). The body stored for it (record 978, key 77) holds 28 faces with the chamfer's
+  operation 305: 12 cones, one for each round edge, and 16 planes, 8 for the lines and 8
+  more. Three picked edges meet in 8 corners (4 at the top of the steps, 4 at their feet,
+  where the foot's edge is concave and the other two are convex): inferred, one face stands
+  at each. What says a chamfer's kind of corner is not looked for.
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
@@ -3029,7 +3064,7 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
   extrudes with one record 432, base features of other components 412.
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
-  record; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
+  record (leads: "The bodies an extrude or a revolve acts on"); the second byte of a body record; the pairs' numbers and `2E3AC990`; the
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
 
