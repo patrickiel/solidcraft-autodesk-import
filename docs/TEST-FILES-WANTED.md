@@ -257,8 +257,8 @@ of a body record and how bodies of another component are named (`docs/fusion/FOR
 ### 16. Sketch splines and ellipses in a profile
 
 Settles a profile bounded by a spline, an ellipse or an elliptic arc (no corpus file
-builds one), the numbering of the pieces of a cut ellipse, and the line subclasses
-`16DEFC4D`, `F279874A`, `EA3B930A` (`docs/fusion/FORMAT.md` "Entities").
+builds one) and the numbering of the pieces of a cut ellipse (`docs/fusion/FORMAT.md`
+"Entities").
 
 1. A sketch on XY with one ellipse, centre (0, 0), major radius 12 mm along a line 30° to
    X, minor radius 7 mm; extruded 5 mm as a new body: `ellipse.f3d`.

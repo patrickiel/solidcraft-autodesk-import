@@ -570,9 +570,10 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | origin plane | `8D424E29` (s16 `XY`, `XZ`, `YZ`) | |
 | sketch point | `C2CEDAE7`; subclass `00D157C2` | |
 | what meets at a point | `362B7EC3` | |
-| sketch line | `DCA267ED`; subclasses `16DEFC4D`, `F279874A`, `EA3B930A`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis) | |
+| sketch line | `DCA267ED`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis), `F279874A` (a side of a spline's control polygon), `16DEFC4D`, `EA3B930A` (a side of a text's box) | |
 | sketch circle and arc | `F0130424` | |
-| sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105` | `EE518F9E` |
+| sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105`; `EE518F9E`; a conic `111A78C2` | |
+| sketch text | `E0618268`, its box held by the constraint `8B369926`; older `F0B1AFA3` | |
 | sketch ellipse and elliptic arc | `FF23079A` | |
 | sketch constraint | `60403D47`; subclass `40800FB9` | |
 | sketch dimension | `8C780195` (linear), `664AD49F` (diameter) | |
@@ -1587,20 +1588,77 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     - AirCyl v14 is built when its design is opened alone and fails to rebuild as a
       member of `FlangeCutter.f3z`: not explained.
     One more case of "a profile may be stale" below.
-  - `CC039B2C` (93 objects in 89 designs) **is no sketch entity** in 91: an object of
+  - `CC039B2C` (93 objects in 89 designs) **is no sketch entity**: an object of
     32 bytes (head, id, empty name, `00` × 7, `01`, `00` × 5; object 187 in most
-    designs), without attributes, owned by no sketch. Two are long and hold a
-    `crv_primary_id` (object 52772 of design 2 of `0594fe09b788b7a6a823`, object 23810
-    of design 3 of `c05788092c6ae8846bd8`): not looked at.
-  - Not read: `111A78C2` (22; owned by a sketch, named by `362B7EC3` and constraints),
-    `EE518F9E` (10, stream 8; owned by a sketch, named by `2243F105`, `4224E565` and
-    `F81C561A`: a spline by its company), the line subclasses `16DEFC4D` (named by
-    `8B369926`), `F279874A` (named by `73762C3B`) and `EA3B930A` (named by `F0B1AFA3`),
-    each owned by a sketch with a `crv_primary_id` (construction or projected geometry:
-    open; what names them is the lead), the subclass of point, and the extra attributes
-    `PCBCurve`, `PCBLayer`, `PCBLoop`.
-  - 172,741 of the 532,757 points of stream 8 have z ≠ 0: projected or 3D geometry, not
-    looked at. Which entity is construction geometry is not found.
+    designs), without attributes, owned by no sketch. Two seemed long (object 52772 of design
+    2 of `0594fe09b788b7a6a823`, 236,385 bytes; object 23810 of design 3 of
+    `c05788092c6ae8846bd8`, 38,136) and to hold a `crv_primary_id`: next.
+  - **The last object of a stream may have old bytes behind it.** An object's bytes run to the
+    next object's, those of the last one to the stream's end, and there the stream can hold
+    what an earlier state of the design left. In both cases above the object is the last by
+    id; behind its 32 bytes the rest starts in the middle of a word (`is` of
+    `EntityGenesis`) and goes on with whole objects: 163 heads in the second, each of an id
+    the table gives a place of its own, with other bytes and mostly another class index
+    there; of 1405 in the first, 852 ids are no longer in the table. So nothing found by
+    searching the last object's bytes (an attribute, the last reference) can be trusted. Circle
+    8019 of design 5 of `FlangeCutter.f3z` (187,072 bytes, 460 references to sketches) is such
+    an object too: its last reference is no sketch, so its component (`PowerSupplyEnclosureConnectorMountPlate v9`)
+    is refused as `curve without its sketch`. Its own end was not worked out: the component
+    holds a pattern of features as well.
+  - **Lines that shape a text or a spline.** Three line subclasses are drawn with another
+    entity. Over the 108 files that hold a curve kind not read or a curve off its sketch's
+    plane, no profile names one of them:
+    - `16DEFC4D` (1496): the box of a text. Always four for each constraint `8B369926` (base
+      `60403D47`), which references the text `E0618268` first, then the four lines. All 374
+      quartets are closed, square and in the plane. Behind the attributes (`EntityGenesis`
+      among them): two references to its points (`00D157C2`), the head of a second part
+      (`03 00 00 00`, a class index as three digits, its own id u64, u32 0), then the line's
+      numbers.
+    - `EA3B930A` (228): the box of the older text `F0B1AFA3` (57; class version 4, base
+      `8E9D588C`; attributes `EntityGenesis` and `txt_tag`, s16 the font, f64 the height,
+      s16 the text, references to its four lines). All 57 closed, square, in the plane. A
+      reference to the text stands in front of the numbers.
+    - `F279874A` (760): the control polygon of a spline. The constraint `73762C3B` (base
+      `60403D47`) references the spline `D82E012F` first, then its lines; in 185 of 185 the
+      lines join the consecutive control points of that spline. Laid out as `DCA267ED`.
+    Both text entities end with the reference to their sketch. The outlines of a text are not
+    in the file ("Extrude", "A sketch text"); 10 extrudes hold a text selection `92F9A5F4`
+    beside a selection of regions (`ba_pulley_align_Tool.f3d` 6592 and 7248).
+  - **Conics** (`111A78C2`, class version 1, 24 in those files): a spline of degree 2 with
+    weights. Behind the attributes: f64 rho; a reference to its parameter item `D91D429C`, or a
+    null one (absent in streams 4 and in some of 5); `01 00`, u32 2, f64 1e-9 and the three
+    lists as a spline's (knots, weights, control points); two f64 (the parameter range), three
+    references to its points `C2CEDAE7`. Knots (0, 0, 0, k, k, k) and weights
+    (1, rho / (1 - rho), 1): rho 0.75 gives 3, 0.5 gives 1. Two of
+    `...2006-3309-2 v9.f3d` (1538, 1591) have 4 control points. Smallest sample: object
+    1653 of `Geneva Wheel Mechanism v1.f3d`, named by the profile of Cam.
+  - **Splines `EE518F9E`** (class version 4): `D82E012F` without its first 8 bytes and without
+    its second part's head: the reference to `2243F105`, u32 0, f64, `00 00 00 00 01`, the
+    references to `F81C561A` and to its two end points, `01 00`, degree, 1e-9, the lists.
+    All seen leave the sketch's plane (object 464 of design 7 of `macro keyboard v2.f3z`)
+    and no profile names one.
+  - Not read: the subclass of point, and the extra attributes `PCBCurve`, `PCBLayer`,
+    `PCBLoop`.
+  - **Curves off the sketch's plane.** z ≠ 0 is a place above or below the plane, in the
+    sketch's coordinates. Of the 193 sketches with such a curve in those files, 128 have no
+    profile, in 26 no profile names one (they are 3D or projected geometry beside the
+    profile), and in 26 every profile names curves of one height only: the curves lie in a
+    plane parallel to the sketch's. **The extrude starts at the height of its curves, not in the
+    sketch's plane**, start "the profile's plane":
+    - `round_hydrogel_mould_smaller v5.f3d`, cast: sketch 1094, no placement, four lines at
+      z = -0.0234188 cm, extrude 1160 of 8 mm; the stored solid runs from z = -0.234188 to
+      7.765812 mm.
+    - Link 2 of `Robot Assemble.f3z` (design 6): sketch 819 on y = -30 mm with the normal -y,
+      the outline at z = -4.2 cm, so on y = 12 mm; extrude 1003 of 10 mm joins; the solid
+      has its faces at y = 12 and 2 mm and none below y = -30.
+    In the other 13, all of `MGB_3.f3z` (sketches 512, 551, 582, ...), one profile names
+    curves of several heights and curves that run across the plane: what region that is was
+    not looked at. A few sketches (370, 1814 and 7933 of `Splad v25.f3z`, 184433 of
+    `ROBOTIC ARM.f3z`, 3830 of `Air_Quality_Sensor_Assembly.f3z`) hold curves about 3e-9 cm
+    off the plane beside curves in it: a rounding of Fusion's, but more than what counts as in
+    the plane.
+  - 172,741 of the 532,757 points of stream 8 have z ≠ 0. Which entity is construction
+    geometry is not found.
 - **Constraint** `60403D47`: a list of references to its entities, a u64 attribute, a
   reference to the sketch, a kind code (`40`, `80`, `01` seen; not settled), the
   references again. **Dimension** (`8C780195`, `664AD49F`): f64 the value, a text (`Ø`,
@@ -2016,8 +2074,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   an object, design 37 of `be3fb4177f31d1bea2e2`, whose history SolidCraft builds as two
   bodies (the join of the flange that starts at an offset, face to face on the hub, does
   not unite them; the stored solid is one),
-  2 with a line of subclass `16DEFC4D` (designs 2 and 5 of `946b88961450785ccaed`; what the
-  subclass adds is not read), 1 with a line that leaves its sketch's plane (design 7 of
+  2 with a sketch text's lines `16DEFC4D` (designs 2 and 5 of `946b88961450785ccaed`, read
+  since; "Lines that shape a text or a spline"), 1 with a line that leaves its sketch's plane (design 7 of
   `cdd00e3067bc49fe6fc5`), and design 3
   of `33077559a6a90050cd05`, whose history builds the 20 mm square of its stale profile
   and not the stored 40 mm one. 3 more designs hold sketches and no extrude. 14 of the
@@ -4144,13 +4202,14 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
       the settings bytes, symmetric and two angles, the axis of a face. What says whether a
       sketch stands on its frame `F47A46FB` or on its placement, where the two differ.
-   6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
-      ("Entities"), construction geometry (the attribute `EntityGenesis` and the
-      subclass of point are the leads), entities with z ≠ 0, a sketch on a
+   6. Construction geometry (the attribute `EntityGenesis` and the
+      subclass of point are the leads), a profile of curves at several heights
+      (`MGB_3.f3z`), a sketch on a
       face (the 6146 sketch features with no plane selection found). Of a spline: its
       first 8 bytes, the f64 behind the `2243F105` reference, the 5 or 1 bytes before
-      the curve object, the two flag bytes, the tail, `EE518F9E`; an edge stored with a
-      sketch spline's own points. The two long `CC039B2C`.
+      the curve object, the two flag bytes, the tail; an edge stored with a
+      sketch spline's own points. Where the last object of a stream ends when old bytes stand
+      behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
       it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
       splines and ellipses, the 94-byte straight copy, selections of class version 1,
