@@ -10,7 +10,7 @@ issues searched on 2026-12-22.
 | `step-heal-slow` | the import's repair takes minutes | #33244, #23032 open, slow in the same repair; #36256 is about spline edges | #36322 (its STEP files go there as a zip, by the owner) |
 | `feature-input-folder-query` | an importer cannot ask for its approval | #20821 open, with our comment | the comment there |
 | `feature-tangent-round-faces` | tangent of two round faces | #6061 open, with our comments | comment on #6061 (7938835190) |
-| `not-approved/revolve-cut-axis-origin` | revolved cut fails by its axis origin | #24776, #21194 open, same stage | no: needs the owner's word |
+| `revolve-cut-axis-origin` | revolved cut fails by its axis origin | #24776, #21194 open, same stage | #36333 |
 | `not-approved/rounds-in-a-step` | two rounds in a low step | none needed | ours, no report |
 
 The five cases of `docs/fusion/REFUSALS.md` (designs in `docs/fusion/refusals/`):
