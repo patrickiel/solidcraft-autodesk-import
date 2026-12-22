@@ -2383,7 +2383,7 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
      DistanceX, DistanceY and DistanceZ; the placement `7B6C3C2D` of the plane it was drawn
      on; the items of OffsetDistanceX and OffsetDistanceY. Cylinder, four: `92112554`, the
      items of Diameter and Height, the placement. The placement is null only in Boxes of no
-     feature list.
+     feature list ("No placement" below).
   4. A byte: 1 = no matrix follows, the identity (16 Cylinders); 0 = 16 f64 by rows, **its
      own place M** (cm).
   5. The lists of bodies, three or four, the GUID and three bytes 0: the extrude's ("The
@@ -2399,6 +2399,12 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
   reaches from OffsetDistanceX by DistanceX along T's x, from OffsetDistanceY by DistanceY
   along y, and from 0 to DistanceZ along z: **T's origin is a corner, not the middle**. A
   negative Height or DistanceZ goes to −z.
+- **No placement** (proved): 24 Boxes of six electronics designs, all new bodies held by the
+  timeline alone, each the body of a part made for the board (`Basic_Arduino v1.f3d` 483 to
+  1657, `6516 GP8403 I2C DAC.f3d` 1051 to 3131, `tutorial3 v1.f3d` 587 to 939). M alone places
+  them, in the component's coordinates: T = M. All 24 components built so equal their stored
+  solid. Every M is stored and only moves (in the plane z = 0), every offset is 0. A
+  Cylinder without a placement is not seen.
 - **The placement `7B6C3C2D`** goes on behind its matrix like a holder: a reference to the
   selection it was drawn on (`5662F619` a face, `5A1BF548` a plane), two to `2E3AC990`, one to the
   `2DF7DA30`. Every placement of a listed Box or Cylinder has exactly one.

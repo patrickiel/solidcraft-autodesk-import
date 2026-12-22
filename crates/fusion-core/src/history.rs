@@ -2461,7 +2461,7 @@ struct PrimitiveRecord {
     /// A box's items: its three lengths, then its two offsets; a cylinder's: its diameter
     /// and its height.
     items: Vec<Option<u64>>,
-    /// The placement of the plane it was drawn on.
+    /// The placement of the plane it was drawn on; none: its own place is the component's.
     placement: Option<u64>,
     /// Its own place on that plane, by rows; none stored: the identity.
     matrix: Option<[f64; 16]>,
@@ -8014,10 +8014,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 2 => "cut",
                 _ => return Err(refusal("primitive-operation", word, me("has an operation whose meaning is not proved"))),
             };
-            let Some(on) = record.placement else {
-                return Err(refusal("primitive-place", "no placement", me("names no placement")));
-            };
-            let Some(plane) = placement(design, on) else {
+            // without a plane it was drawn on (Fusion Electronics makes such), its own place is
+            // in the component's coordinates
+            let Some(plane) = record.placement.map_or(Some(IDENTITY), |on| placement(design, on)) else {
                 return Err(refusal("primitive-place", "no transform", me("stands on a plane whose component is not told")));
             };
             let Some((at, axes)) = primitive_frame(&plane, &record.matrix.unwrap_or(IDENTITY)) else {
@@ -10244,6 +10243,8 @@ mod tests {
         assert_eq!(at, [10.0, 20.0, 30.0]);
         assert_eq!(axes, [[0.0, -1.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]]);
         assert_eq!(along_axes(&axes), Some([(1, true), (2, true), (0, false)]));
+        // drawn on no plane, its own place is the component's
+        assert_eq!(primitive_frame(&IDENTITY, &own).unwrap(), ([20.0, 30.0, 0.0], [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]));
         // turned by another angle it lies along no axes; a mirrored or a scaled place is none
         let (c, s) = (0.8, 0.6);
         let turned = [c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];

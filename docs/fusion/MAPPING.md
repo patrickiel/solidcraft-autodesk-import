@@ -751,10 +751,9 @@ component stays its solids):
   the profile is `profile-faces` with `a revolve's`.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
-  cut (`primitive-operation`), a placement and a right-handed frame of unit axes
-  (`primitive-place` with `no placement`, `no transform` where the placement does not tell one
-  that is read, `no right-handed frame`), all its size and offset
-  parameters, none of the sizes zero, and negative only the one along the plane's normal
+  cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
+  transform` where its placement does not tell one that is read, `no right-handed frame`;
+  without a placement its own matrix alone places it), all its size and offset parameters, none of the sizes zero, and negative only the one along the plane's normal
   (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
   turned against the component's axes has no offsets (`primitive-place` with `a turned box
   with offsets`: none seen).
