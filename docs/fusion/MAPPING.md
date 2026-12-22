@@ -972,64 +972,43 @@ component stays its solids):
     decides as for every history.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
-  is the one-face body the `.smb` keeps under the selection's tags, the face as it was
-  picked. The sketch lies on a `custom` plane through a point inside that face whose
+  is the one-face body its selection's copy leads to by its number (FORMAT.md "The roots"),
+  when it shares a tag with the selection's recipe; else the only one the `.smb` keeps under
+  the selection's tags: the face as it was picked. The sketch lies on a `custom` plane through a point inside that face whose
   normal (x × y) is the face's outward normal; it has no curves, only the link that
   projects the face at that point (`"links": [{"id": "j1", "kind": "project", "source":
   {"type": "face", "at", "body": ""}}]`), and the extrude's profile is that link
   (`{"type": "linked_faces", "links": ["j1"]}`): SolidCraft finds the face of the built
   body at the point and takes its outline, holes and all (docs/WORKING-NOTES.md "An
   extrude of a face"). The extent is the one-side distance or `through_all` as above,
-  `positive` along the face's outward normal. The point is one inside the face's outline
-  (lines and arcs of circles and ellipses; even-odd over the edges, found on a grid and
-  beside the edges' middles, as far from every edge as can be found; the shared reader
-  gives no edge its sense, so only points outside the whole ellipse of every arc are
-  taken, where the arc chosen does not matter). A point on another face of the built
+  `positive` along the face's outward normal: by a distance that is the distance's sign,
+  the header's direction is not asked (FORMAT.md "The direction and the side"); through all
+  the header's direction has to be the outward normal or its opposite. The point is one
+  inside the face's outline by even-odd, as far from every edge as can be found on a grid
+  and beside the edges' middles; the edges are sampled between their parameters
+  (`brep::borders`), arcs, ellipses and splines alike. Where an edge's parameters do not
+  give its ends, only lines and arcs are taken, and only points outside the whole ellipse of
+  every arc. A point on another face of the built
   body, or a face of another outline there, gives another solid: the check against the
   stored solids decides.
   **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
   same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
   SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's
-  point, the extrude's profile all of them. For each first entry of the selections'
-  recipes the design must keep as many different one-face bodies under those tags as
+  point, the extrude's profile all of them. Where not every selection's copy leads to its
+  face, for each first entry of the selections' recipes the design must keep as many different one-face bodies under those tags as
   selections have it (a face kept twice, the same plane and edges, counts once): fewer
   or more is refused, since the picked ones would be a guess. Every face is planar with
   a point found inside it, and all lie in one plane with one outward normal, which
   the extrude runs along as one face's does.
-- **Extrudes of faces, settled and not in the code yet** (FORMAT.md "A profile of faces";
-  until then each is refused or written as above):
-  - **Which face** ("The roots"): the selection's face is the record of the
-    component's `.smb` at the place its copy's counter has among the ids of the blob's
-    list `E55D0457`. It takes the place of the search by tags, and with it go `several
-    copies of the face`, `fewer copies than faces`, and `face not stored` and `no copy
-    of the face alone` where the face stands there with other ids or as a face of a
-    whole body. Refused: a counter that is not in the list; a record there that is not
-    a face; a profile selection with more than one copy (each is a face; whether all
-    are the profile was not looked at).
-  - **The outline and the point** ("The edges of the kept face"): the face's loops as
-    the bytes give them, each coedge's edge between its two parameters with its sense,
-    arcs and spline edges sampled; the point inside by even-odd over those polygons, as
-    far from them as can be found. The rule of the whole ellipses goes, and with it `no
-    point found inside the face` for a face inside its own arcs' circles, and `face
-    with a spline edge`. Before the code relies on it, tried in SolidCraft: the
-    `project` link at a point of a face with spline edges (`cover-arrow-vertical
-    v4.f3d`, `cover-preheat v2.f3d`) and at a point inside an arc's whole circle
-    (`7.000 HS Shaft.f3d`).
-  - **The side** ("The direction and the side"): by a distance, `positive` is the
-    distance's sign, the sketch's normal being the face's outward normal; the header's
-    direction is not asked. Today `positive` is the sign of (direction · outward
-    normal) × distance, which is the other way in 5 of 380 extrudes (a join into its
-    own body in the two pipette holders of `github/liangy10__APP2/`; in the dual one
-    the next extrude of a face then has no face at its point), and `not along the
-    face's normal` refuses 8 that run along it. Through all stays as written, and
-    refused unless the direction is the outward normal or its opposite (no sample
-    shows its side).
-  - **Stays refused**: `faces and sketch curves` (their side follows another rule, not
-    found); `one face, not from its plane to one side` and `several faces: not from
-    their plane to one side`, whose header fields and open questions are a sketch
-    profile's (a start at an object or at an offset, an extent to an object: the
-    face's plane and outward normal in the sketch's place); `face not planar`, `face
-    with an edge off its plane`, `face not read`, `in several planes`, `a revolve's`.
+- **Extrudes of faces that stay refused**: `faces and sketch curves` (their side follows
+  another rule, not found); `one face, not from its plane to one side` and `several faces:
+  not from their plane to one side`, whose header fields and open questions are a sketch
+  profile's (a start at an object or at an offset, an extent to an object: the face's plane
+  and outward normal in the sketch's place); `face not planar`, `face with an edge off its
+  plane`, `face not read`, `in several planes`, `a revolve's`. A copy that leads to a face
+  of a whole body is not used yet: the tags decide. SolidCraft finds no outline (`has no
+  closed profiles`) where the rebuilt design has no such face at the point: `Extrude1` of
+  `Closed_Exhaust_Plate_MM.f3d` and of `mockup.f3d`, `Extrude6` of `end effector.f3d`.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
   and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half

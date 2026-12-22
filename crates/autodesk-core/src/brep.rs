@@ -5035,13 +5035,14 @@ impl Reader<'_> {
 }
 
 /// What an edge is to the one face it bounds.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Border {
     /// No border: the face meets it on both sides (a seam), or it is a point without a curve
     /// (the tip of a cone).
     Inner,
-    /// A border, with the point in the middle of its range, mm.
-    At(V3),
+    /// A border, with the point in the middle of its range and the points along it from one
+    /// end to the other (of a straight edge the two ends), mm.
+    At(V3, Vec<V3>),
 }
 
 /// The edges `edges` (keys of [`Named::edges`]) of faces that stand alone, by the same keys;
@@ -5118,14 +5119,19 @@ impl Reader<'_> {
             }
         };
         if matches!(curve, Curve::Line { .. }) {
-            return Some(Border::At(mul(crate::geom::add(a, b), 0.5)));
+            return Some(Border::At(mul(crate::geom::add(a, b), 0.5), vec![a, b]));
         }
         // the ends say whether the parameters are read as they are meant
         let near = |p: Option<V3>, q: V3| p.is_some_and(|p| dot(sub(p, q), sub(p, q)) < 1e-4);
-        (near(at(from), a) && near(at(to), b))
-            .then(|| at((from + to) / 2.0))
-            .flatten()
-            .map(Border::At)
+        if !(near(at(from), a) && near(at(to), b)) {
+            return None;
+        }
+        let steps = match curve {
+            Curve::Spline { knots, .. } => (knots.len() * 4).clamp(32, 1024),
+            _ => (((to - from).abs() / std::f64::consts::TAU * 256.0).ceil() as usize).clamp(8, 256),
+        };
+        let path = (0..=steps).map(|k| at(from + (to - from) * k as f64 / steps as f64));
+        Some(Border::At(at((from + to) / 2.0)?, path.collect::<Option<_>>()?))
     }
 }
 
@@ -6621,7 +6627,7 @@ mod tests {
         };
         let (a, b) = ([1.0, 0.0, 5.0], [-1.0, 0.0, 5.0]);
         let at = |found: Option<Border>, p: V3| {
-            let Some(Border::At(q)) = found else {
+            let Some(Border::At(q, _)) = found else {
                 return false;
             };
             dot(sub(p, q), sub(p, q)) < 1e-12

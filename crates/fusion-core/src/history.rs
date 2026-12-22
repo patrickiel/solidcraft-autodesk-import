@@ -3104,8 +3104,20 @@ pub struct StoredFace {
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
     /// a cone). None where one of them does not read.
     pub borders: Option<Vec<[f64; 3]>>,
+    /// Of the same edges, the points along each from end to end, mm.
+    pub outline: Option<Vec<Vec<[f64; 3]>>>,
     /// Its blob, and the number of its record there.
     pub record: Option<(Rc<str>, usize)>,
+}
+
+/// The edges around a face, and the points along each where they are told.
+type Edges<'a> = (&'a [NamedEdge], Option<&'a [Vec<[f64; 3]>]>);
+
+impl StoredFace {
+    /// The edges of a face that stands alone.
+    fn edges(&self) -> Edges<'_> {
+        (self.alone.as_deref().unwrap_or_default(), self.outline.as_deref())
+    }
 }
 
 /// The tables of the sketch of an extrude of faces: nothing but a link for each face, `j1`,
@@ -3143,25 +3155,30 @@ fn face_plane(at: [f64; 3], normal: [f64; 3]) -> [[f64; 3]; 3] {
 /// A face picked as a profile: (a point inside it, its outward unit normal), mm.
 type Picked = ([f64; 3], [f64; 3]);
 
-/// The face the selection `selection` of a profile names, when the design keeps exactly one
-/// copy of it, a plane (docs/fusion/FORMAT.md "A profile of faces"); else (what, the
-/// sentence's end).
-fn picked_face(design: &Design, shared: &Shared, selection: u64) -> Result<Picked, (&'static str, &'static str)> {
+/// The face the selection `selection` of a profile names: the one its copy's number leads
+/// to, else the one planar copy the design keeps alone under its tags (docs/fusion/FORMAT.md
+/// "A profile of faces"); else (what, the sentence's end).
+fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64) -> Result<Picked, (&'static str, &'static str)> {
     let [recipe] = design.refs_of(selection, RECIPE)[..] else {
         return Err(("face not read", "is a face whose recipe is not found"));
     };
     let Some(tags) = recipe_face(design, recipe) else {
         return Err(("face not read", "is a face whose recipe is not read"));
     };
-    kept_face(shared.stored.get_or_init(|| (shared.faces)()), &tags)
+    let tags = [tags];
+    match copies_of(design, shared, component, &[selection], &tags).as_deref() {
+        Some([face]) => face_point(face),
+        _ => kept_face(shared.stored.get_or_init(|| (shared.faces)()), &tags[0]),
+    }
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
-/// outward normal they share, when the design keeps for each set of tags as many planar
-/// copies alone as selections name it (which is whose does not matter then) and all lie in
-/// one plane, facing one way (docs/fusion/FORMAT.md "A profile of faces", "Several faces"); else
-/// (what, the sentence's end).
-fn picked_faces(design: &Design, shared: &Shared, selections: &[u64]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
+/// outward normal they share, when all lie in one plane, facing one way. Each is the face its
+/// copy's number leads to; where that is not told for all, the design has to keep for each set
+/// of tags as many planar copies alone as selections name it (which is whose does not matter
+/// then) (docs/fusion/FORMAT.md "A profile of faces", "Several faces"); else (what, the
+/// sentence's end).
+fn picked_faces(design: &Design, shared: &Shared, component: u64, selections: &[u64]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
     let mut picks = Vec::with_capacity(selections.len());
     for s in selections {
         let [recipe] = design.refs_of(*s, RECIPE)[..] else {
@@ -3169,14 +3186,33 @@ fn picked_faces(design: &Design, shared: &Shared, selections: &[u64]) -> Result<
         };
         picks.push(recipe_face(design, recipe).ok_or(("several faces: face not read", "is several faces, one with a recipe that is not read"))?);
     }
-    kept_faces(shared.stored.get_or_init(|| (shared.faces)()), &picks)
+    match copies_of(design, shared, component, selections, &picks) {
+        Some(copies) if copies.len() == selections.len() => faces_plane(&each_once(copies)),
+        _ => kept_faces(shared.stored.get_or_init(|| (shared.faces)()), &picks),
+    }
+}
+
+/// The faces `faces` without those that are another of them kept twice: the same middles of
+/// the same edges.
+fn each_once<'a>(faces: impl IntoIterator<Item = &'a StoredFace>) -> Vec<&'a StoredFace> {
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let twice = |a: &StoredFace, b: &StoredFace| match (&a.borders, &b.borders) {
+        (Some(a), Some(b)) => !a.is_empty() && a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| near(p, q))),
+        _ => false,
+    };
+    let mut kept: Vec<&StoredFace> = Vec::new();
+    for face in faces {
+        if !kept.iter().any(|k| twice(k, face)) {
+            kept.push(face);
+        }
+    }
+    kept
 }
 
 /// As [`picked_faces`], of the stored faces `faces` by the tags `picks` of each selection.
 fn kept_faces(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
     let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
-    let mut points: Vec<[f64; 3]> = Vec::new();
-    let mut plane: Option<([f64; 3], [f64; 3])> = None;
+    let mut all: Vec<&StoredFace> = Vec::new();
     for (k, tags) in picks.iter().enumerate() {
         if picks[..k].iter().any(|p| same(p, tags)) {
             continue;
@@ -3185,47 +3221,41 @@ fn kept_faces(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
         if stored.is_empty() {
             return Err(("several faces: face not stored", "is several faces, one of which the design stores no copy of"));
         }
-        // the same face kept twice is one copy: the same middles of the same edges
-        let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
-        let twice = |a: &StoredFace, b: &StoredFace| match (&a.borders, &b.borders) {
-            (Some(a), Some(b)) => !a.is_empty() && a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| near(p, q))),
-            _ => false,
-        };
-        let mut kept: Vec<&StoredFace> = Vec::new();
-        for face in stored.into_iter().filter(|f| f.alone.is_some()) {
-            if !kept.iter().any(|k| twice(k, face)) {
-                kept.push(face);
-            }
-        }
+        let kept = each_once(stored.into_iter().filter(|f| f.alone.is_some()));
         match kept.len().cmp(&picks.iter().filter(|p| same(p, tags)).count()) {
             _ if kept.is_empty() => return Err(("several faces: no copy of a face alone", "is several faces, one of which the design keeps no copy of as it was picked")),
             std::cmp::Ordering::Less => return Err(("several faces: fewer copies than faces", "is several faces of one name the design keeps fewer copies of")),
             std::cmp::Ordering::Greater => return Err(("several faces: several copies of a face", "is several faces, one of which the design keeps several copies of")),
             std::cmp::Ordering::Equal => {}
         }
-        for face in kept {
-            let Some(Surface::Plane { origin, normal, u }) = &face.face.surface else {
-                return Err(("several faces: face not planar", "is several faces, one of them not planar"));
-            };
-            let outward = if face.forward { *normal } else { normal.map(|c| -c) };
-            let point = inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
-                "face without edges" => ("several faces: face without edges", "is several faces, one without edges"),
-                "face with an edge not read" => ("several faces: face with an edge not read", "is several faces, one with an edge that is not read"),
-                "face with an edge off its plane" => ("several faces: face with an edge off its plane", "is several faces, one with an edge off its plane"),
-                "face with a spline edge" => ("several faces: face with a spline edge", "is several faces, one with a spline edge"),
-                _ => ("several faces: no point found inside a face", "is several faces, one with an outline no point is found well inside of"),
-            })?;
-            match plane {
-                None => plane = Some((point, outward)),
-                Some((o, n)) => {
-                    let off = dot([point[0] - o[0], point[1] - o[1], point[2] - o[2]], n);
-                    if dot(n, outward) < 1.0 - 1e-9 || off.abs() > 1e-6 {
-                        return Err(("several faces: in several planes", "is several faces that do not lie in one plane and face one way"));
-                    }
+        all.extend(kept);
+    }
+    faces_plane(&all)
+}
+
+/// A point inside each of the faces `faces` of one profile and the outward normal they share.
+fn faces_plane(faces: &[&StoredFace]) -> Result<(Vec<[f64; 3]>, [f64; 3]), (&'static str, &'static str)> {
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    let mut plane: Option<Picked> = None;
+    for face in faces {
+        let (point, outward) = face_point(face).map_err(|(what, _)| match what {
+            "face not planar" => ("several faces: face not planar", "is several faces, one of them not planar"),
+            "face without edges" => ("several faces: face without edges", "is several faces, one without edges"),
+            "face with an edge not read" => ("several faces: face with an edge not read", "is several faces, one with an edge that is not read"),
+            "face with an edge off its plane" => ("several faces: face with an edge off its plane", "is several faces, one with an edge off its plane"),
+            "face with a spline edge" => ("several faces: face with a spline edge", "is several faces, one with a spline edge"),
+            _ => ("several faces: no point found inside a face", "is several faces, one with an outline no point is found well inside of"),
+        })?;
+        match plane {
+            None => plane = Some((point, outward)),
+            Some((o, n)) => {
+                let off = dot([point[0] - o[0], point[1] - o[1], point[2] - o[2]], n);
+                if dot(n, outward) < 1.0 - 1e-9 || off.abs() > 1e-6 {
+                    return Err(("several faces: in several planes", "is several faces that do not lie in one plane and face one way"));
                 }
             }
-            points.push(point);
         }
+        points.push(point);
     }
     let normal = plane.ok_or(("several faces: face not stored", "is several faces, none of which is stored"))?.1;
     Ok((points, normal))
@@ -3526,7 +3556,7 @@ fn kept_points(copies: &[&StoredFace]) -> Result<Vec<[f64; 3]>, (&'static str, &
 /// A point inside the face `face` that stands alone, mm: of a plane or a cylinder.
 fn point_on(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
     match &face.face.surface {
-        Some(Surface::Plane { origin, normal, u }) => inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
+        Some(Surface::Plane { origin, normal, u }) => inside_face(*origin, *normal, *u, face.edges()).map_err(|(what, _)| match what {
             "face without edges" => ("face without edges", "names a face without edges"),
             "face with an edge not read" => ("face with an edge not read", "names a face with an edge that is not read"),
             "face with an edge off its plane" => ("face with an edge off its plane", "names a face with an edge off its plane"),
@@ -3569,7 +3599,7 @@ fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Res
             std::cmp::Ordering::Less => return Err(("fewer copies than faces", "names faces of one name the design keeps fewer copies of")),
             // the face at several times, all in one plane: a point inside every copy is on it
             std::cmp::Ordering::Greater if coplanar(&kept) && picks.iter().filter(|p| same(p, tags)).count() == 1 => {
-                let outlines: Vec<&[NamedEdge]> = kept.iter().map(|f| f.alone.as_deref().unwrap_or_default()).collect();
+                let outlines: Vec<Edges> = kept.iter().map(|f| f.edges()).collect();
                 let Some(Surface::Plane { origin, normal, u }) = &kept[0].face.surface else { unreachable!("coplanar") };
                 let point = inside_every(*origin, *normal, *u, &outlines).map_err(|_| ("several copies of the face", "names a face the design keeps several copies of, without a point told in all of them"))?;
                 if !points.iter().any(|q| near(q, &point)) {
@@ -3674,23 +3704,29 @@ fn kept_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<Picked
             ("several copies of the face", "is a face the design keeps several copies of")
         });
     };
+    face_point(face)
+}
+
+/// A point inside the stored face `face`, a plane that stands alone, and its outward normal.
+fn face_point(face: &StoredFace) -> Result<Picked, (&'static str, &'static str)> {
     let Some(Surface::Plane { origin, normal, u }) = &face.face.surface else {
         return Err(("face not planar", "is a face that is not planar"));
     };
-    let point = inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default())?;
+    let point = inside_face(*origin, *normal, *u, face.edges())?;
     Ok((point, if face.forward { *normal } else { normal.map(|c| -c) }))
 }
 
 /// A point well inside the planar face the edges `edges` bound, or (what, the sentence's end) when
-/// none is told. Which of the two arcs between its ends an edge on a circle
-/// or an ellipse is, is not told: a point outside the whole curve is inside or outside the
-/// face whichever it is, so only such points are taken.
-fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: &[NamedEdge]) -> Result<[f64; 3], (&'static str, &'static str)> {
+/// none is told. Where the edges are given with the points along them, those are the outline.
+/// Else which of the two arcs between its ends an edge on a circle or an ellipse is, is not
+/// told: a point outside the whole curve is inside or outside the face whichever it is, so only
+/// such points are taken.
+fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: Edges) -> Result<[f64; 3], (&'static str, &'static str)> {
     inside_every(origin, normal, u, &[edges])
 }
 
 /// As [`inside_face`], a point inside every one of the outlines `outlines` in that plane.
-fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[&[NamedEdge]]) -> Result<[f64; 3], (&'static str, &'static str)> {
+fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[Edges]) -> Result<[f64; 3], (&'static str, &'static str)> {
     let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     // the plane's own direction is not a unit vector in every blob
     let v = cross(normal, u);
@@ -3709,7 +3745,14 @@ fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[&[N
     let mut rounds: Vec<(V2, V2, f64, f64)> = Vec::new();
     // the outline each piece belongs to
     let mut whose: Vec<usize> = Vec::new();
-    for (k, edge) in outlines.iter().enumerate().flat_map(|(k, o)| o.iter().map(move |e| (k, e))) {
+    for (k, path) in outlines.iter().enumerate().flat_map(|(k, o)| o.1.into_iter().flatten().map(move |p| (k, p))) {
+        if path.iter().any(|p| off(*p)) {
+            return Err(("face with an edge off its plane", "is a face with an edge off its plane"));
+        }
+        pieces.extend(path.windows(2).map(|p| [flat(p[0]), flat(p[1])]));
+        whose.resize(pieces.len(), k);
+    }
+    for (k, edge) in outlines.iter().enumerate().filter(|(_, o)| o.1.is_none()).flat_map(|(k, o)| o.0.iter().map(move |e| (k, e))) {
         let (Some(curve), Some((a, b))) = (&edge.curve, edge.ends) else {
             return Err(("face with an edge not read", "is a face with an edge that is not read"));
         };
@@ -3742,7 +3785,7 @@ fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[&[N
         }
         whose.resize(pieces.len(), k);
     }
-    if outlines.iter().any(|o| o.is_empty()) || pieces.is_empty() {
+    if outlines.iter().any(|o| o.0.is_empty()) || pieces.is_empty() {
         return Err(("face without edges", "is a face without edges"));
     }
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -8223,11 +8266,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 });
             }
             let (points, normal) = match picked[..] {
-                [selection] => picked_face(design, shared, selection).map(|(point, normal)| (vec![point], normal)),
-                _ => picked_faces(design, shared, &picked),
+                [selection] => picked_face(design, shared, component, selection).map(|(point, normal)| (vec![point], normal)),
+                _ => picked_faces(design, shared, component, &picked),
             }
             .map_err(|(what, why)| no(what, why))?;
-            let along = dot(direction, normal);
+            // by a distance along the outward normal, whatever the header's direction is
+            let along = if all { dot(direction, normal) } else { 1.0 };
             if (along.abs() - 1.0).abs() > 1e-9 {
                 return Err(no("not along the face's normal", "is a face and does not run along its normal"));
             }
@@ -8807,11 +8851,12 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
             let read = borders(&f.edges);
             let at = |e: &usize| match read.get(e)? {
                 Border::Inner => Some(None),
-                Border::At(p) => Some(Some(*p)),
+                Border::At(p, path) => Some(Some((*p, path.clone()))),
             };
-            f.edges.iter().map(at).collect::<Option<Vec<_>>>().map(|b| b.into_iter().flatten().collect())
+            f.edges.iter().map(at).collect::<Option<Vec<_>>>().map(|b| b.into_iter().flatten().unzip::<_, _, Vec<_>, Vec<_>>())
         });
-        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, record: None }
+        let (borders, outline) = borders.unzip();
+        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, outline, record: None }
     };
     tagged.into_iter().enumerate().map(stored).collect()
 }
@@ -9375,7 +9420,7 @@ mod tests {
             forward: true,
             alone: None,
             around,
-            borders: None,
+            borders: None, outline: None,
         };
         let cylinder = |t: &str, around: Option<Vec<NamedEdge>>| band(t, 10.0, 2.5, around);
         let moved = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [11.0, 20.0, 2.0], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.5, ratio: 1.0 }), ends: None };
@@ -9385,7 +9430,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None,
+            borders: None, outline: None,
         };
         let faces = vec![
             cylinder("a", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
@@ -9647,7 +9692,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None,
+            borders: None, outline: None,
         };
         // the edge along y through the origin between a top (z) and a side (x); the chamfer
         // goes from (-a, 0) on the top to (0, -b) on the side
@@ -10079,7 +10124,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None,
+            borders: None, outline: None,
             record: None,
         };
         let z = [0.0, 0.0, 1.0];
@@ -11142,7 +11187,7 @@ mod tests {
                 record: None,
                 face: TaggedFace { tags: tag.clone(), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
                 forward,
-                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()),
+                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()), outline: None,
                 alone: Some(edges),
                 around: None,
             }
@@ -11489,7 +11534,7 @@ mod tests {
             forward,
             alone: alone.then(Vec::new),
             around: None,
-            borders: None,
+            borders: None, outline: None,
             record: None,
         };
         let up = [0.0, 0.0, 1.0];
@@ -12159,7 +12204,7 @@ mod tests {
     fn the_plane_of_a_picked_face_is_its_copys_whatever_the_tags() {
         let face = |origin: [f64; 3], forward, record| StoredFace {
             face: TaggedFace { surface: Surface::Plane { origin, normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }.into(), tags: vec![("2".into(), vec![-452])] },
-            forward, alone: Some(vec![]), around: None, borders: None, record: Some(("a.smb".into(), record)),
+            forward, alone: Some(vec![]), around: None, borders: None, outline: None, record: Some(("a.smb".into(), record)),
         };
         let faces = [face([0.0, 0.0, 6.0], false, 1), face([1.0, 0.0, 6.0], false, 2), face([0.0, 0.0, 9.0], true, 3)];
         let kept: Kept = (1..=3).map(|n| ((5, 10 + n as u64), ("a.smb".to_string(), n))).collect();
@@ -12175,7 +12220,7 @@ mod tests {
     #[test]
     fn the_face_of_a_tag_set_is_one_plane_or_none() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
-        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None, record: None };
+        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None, outline: None, record: None };
         let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| stored(TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) });
         let faces = vec![
             plane(15.0, vec![tag("2", 305)]),
@@ -12222,7 +12267,7 @@ mod tests {
 
     #[test]
     fn a_point_inside_a_face_is_found_from_its_edges() {
-        let inside = |edges: &[NamedEdge]| inside_face([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], edges);
+        let inside = |edges: &[NamedEdge]| inside_face([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], (edges, None));
         let frame = [[0.0, 0.0, 10.0, 0.0], [10.0, 0.0, 10.0, 4.0], [10.0, 4.0, 0.0, 4.0], [0.0, 4.0, 0.0, 0.0]];
         // a rectangle with a round hole: in the rectangle, in its plane, not in the hole
         let p = inside(&outline(&frame, &[([5.0, 2.0], 1.5, [6.5, 2.0, 6.5, 2.0])])).unwrap();
@@ -12236,6 +12281,14 @@ mod tests {
         }
         // a circle cut by a chord: every point of it is inside the arc's circle
         assert_eq!(inside(&outline(&[[0.0, -3.0, 0.0, 3.0]], &[([0.0, 0.0], 3.0, [0.0, -3.0, 0.0, 3.0])])), Err(("no point found inside the face", "is a face no point is found well inside of")));
+        // with the points along its edges told: the half disc on the arc's side
+        let half = outline(&[[0.0, -3.0, 0.0, 3.0]], &[([0.0, 0.0], 3.0, [0.0, -3.0, 0.0, 3.0])]);
+        for side in [1.0, -1.0] {
+            let arc = (0..=64).map(|k| (f64::from(k) / 64.0 - 0.5) * std::f64::consts::PI).map(|t| [side * 3.0 * t.cos(), 3.0 * t.sin(), 5.0]).collect();
+            let paths = [vec![[0.0, -3.0, 5.0], [0.0, 3.0, 5.0]], arc];
+            let p = inside_face([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], (&half, Some(&paths))).unwrap();
+            assert!(p[0] * side > 0.5 && p[0].hypot(p[1]) < 2.5, "{p:?}");
+        }
         // an edge that is not read, and one off the plane
         let mut edges = outline(&frame, &[]);
         edges[0].curve = None;
@@ -12289,7 +12342,7 @@ mod tests {
             forward: true,
             alone: Some(Vec::new()),
             around: None,
-            borders,
+            borders, outline: None,
             record: Some((blob.into(), record)),
         };
         // the same tags three times, once in the blob of another component
@@ -12332,7 +12385,7 @@ mod tests {
             forward: true,
             alone: alone.then(Vec::new),
             around: None,
-            borders,
+            borders, outline: None,
         };
         let (p, q, r) = ([1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]);
         let faces = [
@@ -12371,9 +12424,9 @@ mod tests {
             forward,
             alone: alone.then(|| frame.clone()),
             around: None,
-            borders: None,
+            borders: None, outline: None,
         };
-        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None, record: None };
+        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None, outline: None, record: None };
         let faces = vec![plane("4", false, true), plane("4", true, false), plane("5", true, false), plane("6", true, true), plane("6", true, true), cone];
         // the copy alone, not the face of the later body: its outward normal
         let (point, normal) = kept_face(&faces, &[tag("4", 301)]).unwrap();
@@ -12400,7 +12453,7 @@ mod tests {
                 forward: true,
                 alone: alone.then_some(edges),
                 around: None,
-                borders: alone.then_some(middles),
+                borders: alone.then_some(middles), outline: None,
             }
         };
         // a cylinder of radius 3 about z through (x, 0), from z = 0 to 4
@@ -12413,7 +12466,7 @@ mod tests {
             forward: true,
             alone: Some(edges),
             around: None,
-            borders: Some(borders),
+            borders: Some(borders), outline: None,
         };
         // a whole band with its seam at +x, and a quarter between +x and +y
         let band = |t: &str, x: f64, sine: f64| cylinder(t, x, sine, vec![circle(x, 0.0, None), circle(x, 4.0, None), line([x + 3.0, 0.0, 0.0])], vec![[x - 3.0, 0.0, 0.0], [x - 3.0, 0.0, 4.0]]);
@@ -12485,7 +12538,7 @@ mod tests {
                 forward,
                 alone: alone.then_some(edges),
                 around: None,
-                borders: alone.then_some(middles),
+                borders: alone.then_some(middles), outline: None,
             }
         };
         let faces = vec![
