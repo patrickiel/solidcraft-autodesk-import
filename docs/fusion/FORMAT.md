@@ -588,6 +588,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | a selection's copy of an edge on an ellipse, on a spline | `98E8921B`, `2319971D` | |
 | other copies a selection holds | `C46D3EEB` (a face), `CD57BC48`, `E03784ED` (not read) | |
 | timeline group | `A917FE80` | `CB844AB6` |
+| Shell | `E8063467` ("Shell") | |
 | base feature | `D7015B81` | `2FCB0587` |
 
 #### The features in order
@@ -3517,8 +3518,10 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   different outlines; in 7 pairs every edge of one outline is an edge of the other, which has
   more (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); in 6 the
   surfaces differ. **Not told**: which copy is the face as this feature picked it; nothing
-  was found that ties a copy to the selection. A lead not followed: a point inside every
-  copy of one plane would be on the face whichever it is.
+  was found that ties a copy to the selection. A point inside every copy of one plane is on
+  the face whichever it is; copies without such a point exist: the case tops of
+  `ESP32_TouchDown_Case.f3z` and `..._with_Grid.f3z` keep under `2:[310]` the whole face before
+  the Shell and the rim it leaves.
 - **Outlines of the picked cylinders** in those files (the copies alone, 222): two full
   circles about the axis 135; two arcs about the axis and two lines along it 63; the other
   24 hold more arcs and lines (a band with notches), ellipses that are no circles about the
@@ -3529,6 +3532,41 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   (-1 mm, radius 10 to 9 mm).
 - Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
   bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
+
+#### Shell
+
+A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a feature list.
+
+- **The record**, all 133 read so: the header; `00 00` or `00 01` and a u32 0; **a u8, the
+  tangent chain by the look** (1 in all but five designs: Concept Car, Form Car Body, Bottle
+  Sample, Bottle Sample - Small, `DecorativeVase.f3d`); in version 3 one more u8, always 0;
+  two references or nulls to parameter items `D91D429C`, **the thickness inside** (role
+  `innerThickness`) and **outside** (role `outerThickness`); two or three empty lists (u32 0);
+  a u32 1 and a reference to its **holder `2CA5A1CD`**; an s16 GUID (zeros); `00 00 00`; the
+  list of its parts; the common end of a feature.
+- **The side** is which of the two items is there; no flag repeats it. Inside alone in most;
+  outside alone in 9 files (`Box.f3d`, `Spoon`, `VacuumCleanerNozzle`, `sEMG_sensorCasing.f3d`,
+  `BiomecanichalLegProsthesisPrototype.f3d`, `ArduinoUnoEnclosure.f3z`, `Monitor_5-Zoll.f3d` 4743,
+  the two `ESP32_TouchDown_Case` 872); both only in `Halo Controller v137.f3d`: 6344 (0.93 and
+  1 mm) and 6361 (1 and 1 mm). Values are in cm; the expression may name a user parameter.
+- **The holder names faces or bodies.** Faces: one selection `5662F619` for each removed face
+  (1 to 13), its recipe `bounded_face_recipe_data`, whose first entry is the face's tags, and
+  the body record of its body ("The face a selection names"). Bodies: selections `9716F783`,
+  and no face is opened, a closed hollow (17 Shells, `Device Stand` 1019, `Vase` 773).
+- **Several bodies in one Shell**: `Prusawire` 5641 (three faces of three bodies),
+  `Monitor_5-Zoll.f3d` 1322 (two bodies).
+- **Proved by the solids** ("Shell" in MAPPING.md): inside and outside, one and two faces, the
+  thickness. `Security+Camera+IND (1).f3d`, `Top Cover`: 2.5 mm inside; the stored solid has the
+  cylinders of 75 and 72.5 mm and the tori of 63.36 and 60.86 mm.
+- **A wall that is as thick as a later Shell stays.** `square_triple_2mm_ v2.f3d`: three posts,
+  each extruded on one plate and hollowed by a Shell of 1 mm; the stored solid keeps the 1 mm
+  walls of the earlier ones (rings of 84, 60 and 36 mm2 beside a post of 16).
+- **Not proved**: the chain's byte. In the six files whose Shells SolidCraft
+  builds, the other value gives the same bodies: no picked face there has a smooth neighbour. A lead: the
+  five designs with 0, once their other features are read.
+- **Open**: version 3's second u8; what the empty lists hold; both sides with other values.
+- Smallest: `glass bottle v1.f3d` 663 (2 mm, face `3:[302]`). The copy of that face has its
+  circle at z = 240.0000035762787 mm and its plane at 240.
 
 #### Split
 
