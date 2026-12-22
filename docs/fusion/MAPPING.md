@@ -744,8 +744,8 @@ component stays its solids):
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
   or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
-  sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`; `two
+  sides, to an object and through all`: none seen; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start`
   with `from an object: ` and why the face below is not had), an extent by a distance, through all or to a face (`extrude-extent`
@@ -778,14 +778,19 @@ component stays its solids):
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
-  object`), of a face (`a body`, `selection of another class`), whose recipe is a face's
-  and is read (`face not read`); the faces of the design's `.smb` blobs that carry
-  exactly the tags of the recipe's first entry exist (`face not stored`), are planes
-  (`face not planar`) and lie in one plane (`face stored in several places`); that plane
-  is parallel to the sketch (`face not parallel to the sketch`). A start at an offset
-  other than 0 from the face (`with an offset`), an extent to a face from a start offset
-  (`from an offset`) and an offset from the face that is not read (`offset not read`) are
-  refused too.
+  object`), of a face or a plane (`a body`; `selection without a plane`, a `5A1BF548` with no
+  frame; `selection of another class`). A face is the one the number of the selection's copy
+  leads to, whatever its tags; only when the number leads to none, the faces of the design's
+  `.smb` blobs that carry exactly the tags of the recipe's first entry. A recipe of
+  something else than a face (a vertex) and one that is not read where the number leads to
+  nothing is `face not read`. The face exists (`face not stored`), is a plane (`face not
+  planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
+  parallel to the sketch`). A plane is the selection's frame.
+- **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
+  an end) counts along the face's outward normal, which only the copy found by its number
+  tells: another offset than 0 from a face found by its tags or from a plane is refused
+  (`with an offset, face not kept as picked`), and so are an offset that is not read (`offset
+  not read`) and one that takes an end past the start (`no length`).
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`), or it is planar faces of a solid in one plane, each of which the
@@ -960,20 +965,22 @@ component stays its solids):
   in one case only ("Bodies of a join or cut" below, rule 2); else every body it meets, and the check decides. An extrude that makes a new body gives its
   bodies names (`body_names`: `Body` and the id of the body record) only when a later
   feature names one of them; else SolidCraft names them.
-  - from a face: `from`, a point in the face's plane 10 m along the sketch's x from its
-    origin. SolidCraft starts at the plane through it parallel to the sketch, but where a
+  - from a face: `from`, a point in the face's plane, moved by the offset from it, 10 m
+    along the sketch's x from its origin. SolidCraft starts at the plane through it parallel to the sketch, but where a
     face of any body of the design lies at the point, at that face's plane, whatever its
     direction. So not the sketch's origin, where many parts have a face (`Test Plate` of
     `EnderWire-Open-Initial.f3z`: a pulley's end face took its rims), nor a point of the
     profile (`Bottom_Battery` of `ESP32_TouchDown_Case_with_Grid.f3z`: the mirror of the cut
     left the face); the distance and its direction as from the profile's plane. The start no
     longer follows the face: loss `extrude-from-face` (degraded), counted by extrudes.
-  - to a face: a `distance` in mm, from the start (the profile's plane or the face it
-    starts from) to the face's plane and on by the Side1Offset the way the extrude runs;
-    the direction `positive` when that way is along the sketch's normal. SolidCraft's own
+  - to a face: a `distance` in mm, from the start (the profile's plane, its start offset or
+    the face it starts from) to the face's plane moved by the offset from it;
+    the direction `positive` when that way is along the sketch's normal. Of two sides each
+    end at a face is such a length with its sign, `distance` along the normal and `distance2`
+    against it; an end by a distance keeps its parameter, and so does a start offset. SolidCraft's own
     extent to a face (`to`, a point) is not written: the file's face is a plane, not a
     point on a face that the rebuilt body is known to have. The length no longer follows
-    the face: loss `extrude-to-face` (degraded). The check against the stored solids
+    the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
@@ -1500,8 +1507,7 @@ reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude to an object or from one whose face is not had as one plane
-parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
-against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
+parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
 not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
 operation 3, about the axis of a face or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and

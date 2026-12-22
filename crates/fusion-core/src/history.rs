@@ -2637,6 +2637,8 @@ struct ExtrudeHeader {
     measure: Option<u32>,
     /// The second side's extent, as the first's; `None`: not read.
     second_extent: Option<u32>,
+    /// The item of the second side's offset from its object.
+    second_offset: Option<u64>,
     /// The item of the second side's taper angle: the first's again when symmetric.
     second_taper: Option<u64>,
     /// The bodies it takes in and acts on; none when the lists are not read.
@@ -2723,13 +2725,18 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     if ![1, 2, 4].contains(&extent) {
         return None;
     }
-    let (mut to_offset, mut second_extent, mut second_taper) = (None, None, None);
+    let (mut to_offset, mut second_extent, mut second_offset, mut second_taper) = (None, None, None, None);
     let measure = (|| {
-        // the first side's offset from its object, 8 bytes, the second side's extent, 6 bytes
+        // the first side's offset from its object, 8 bytes, the second side's extent
         to_offset = Some(item(&mut c)?);
         c.take(8)?;
         second_extent = Some(c.u32()?);
-        c.take(6)?;
+        // whether the second side is turned, its offset from its object, 4 bytes
+        if c.u8()? > 1 {
+            return None;
+        }
+        second_offset = item(&mut c)?;
+        c.take(4)?;
         second_taper = item(&mut c)?;
         c.u8()?;
         c.u32()
@@ -2744,7 +2751,7 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         }
         acts(design, &mut c)
     });
-    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, second_extent, second_taper, start_object, to_object, second_object, to_offset, acts })
+    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, second_extent, second_offset, second_taper, start_object, to_object, second_object, to_offset, acts })
 }
 
 /// What an extrude has besides a first side's length: whether it has a second side, whether
@@ -2753,6 +2760,8 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
 struct MoreSides<'a> {
     two: bool,
     second_all: bool,
+    /// One of its angles is not 0.
+    tapered: bool,
     values: Vec<(&'static str, &'a Parameter)>,
 }
 
@@ -2784,7 +2793,7 @@ fn more_sides<'a>(h: &ExtrudeHeader, at: impl Fn(Option<u64>, &str) -> Result<Op
         out.values.extend(taper.filter(|_| !flat(&taper)).map(|t| ("taper", t)));
         return Ok(out);
     }
-    let Some(second_extent) = h.second_extent.filter(|e| [1, 4].contains(e) && h.measure.is_some()) else {
+    let Some(second_extent) = h.second_extent.filter(|e| [1, 2, 4].contains(e) && h.measure.is_some()) else {
         return no("extrude-sides", "two sides: second side not read", "is of two sides and its second side is not read");
     };
     out.second_all = second_extent == 4;
@@ -2793,15 +2802,20 @@ fn more_sides<'a>(h: &ExtrudeHeader, at: impl Fn(Option<u64>, &str) -> Result<Op
     let Some(second_taper) = at(h.second_taper, "Side2TaperAngle")? else {
         return no("extrude-extent", "parameters", "is of two sides and has no second taper angle");
     };
-    if second.is_some() == out.second_all {
+    if second.is_some() != (second_extent == 1) {
         return no("extrude-extent", "parameters", "has other parameters than its second side's extent asks for");
     }
     // an extent without a distance that runs the other way: which of the two sides is meant
-    // is not proved, and all the same when both go through all
-    if h.against_direction && !(h.extent == 4 && out.second_all) {
+    // is not proved, and all the same when both go through all. An end at an object is where
+    // the object is, whatever the byte says
+    if (h.extent == 2 && out.second_all) || (h.extent == 4 && second_extent == 2) {
+        return no("extrude-sides", "two sides, to an object and through all", "is of two sides, one to an object and one through all");
+    }
+    if h.against_direction && h.extent != 2 && !(h.extent == 4 && out.second_all) {
         return no("extrude-sides", "two sides, turned", "is of two sides and turned against its direction");
     }
     let tapered = !flat(&taper) || !flat(&Some(second_taper));
+    out.tapered = tapered;
     if let (Some(a), Some(b)) = (first, second) {
         if (a.value + b.value).abs() * MM < 1e-7 {
             return no("extrude-extent", "no length", "has two sides that end in one plane");
@@ -2849,6 +2863,13 @@ fn whole_face_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
 fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
     let (entries, name) = recipe_entries(d, p)?;
     entries.into_iter().next().filter(|f| name == "bounded_face_recipe_data" && !f.is_empty())
+}
+
+/// Whether the recipe `id` is not one that is read and names something else than a face, as a
+/// vertex's does.
+fn is_face_recipe(design: &Design, id: u64) -> bool {
+    let d = design.bytes(id);
+    structure::header(d, id).and_then(|(_, p)| recipe_entries(d, p)).is_none_or(|(_, name)| name == "bounded_face_recipe_data")
 }
 
 /// The tags of a face, each a text and its ids.
@@ -3109,6 +3130,16 @@ fn face_copies(design: &Design, id: u64) -> Option<Vec<u64>> {
     copies.into_iter().map(number).collect()
 }
 
+/// The faces the copies with the numbers `numbers` of a selection keep, whatever their tags:
+/// a later step may have given the face others. None when one leads to no face of `faces`.
+fn numbered_faces<'a>(faces: &'a [StoredFace], kept: &Kept, component: u64, numbers: &[u64]) -> Option<Vec<&'a StoredFace>> {
+    let face = |number: &u64| {
+        let (blob, record) = kept.get(&(component, *number))?;
+        faces.iter().find(|f| f.record.as_ref().is_some_and(|(b, r)| r == record && **b == **blob))
+    };
+    numbers.iter().map(face).collect()
+}
+
 /// The faces the copies of a holder's selections keep, each as it was when it was picked:
 /// `numbers` are each selection's, `picks` the tags its recipe names, `kept` as of
 /// [`kept_records`]. None when a copy leads to no face of `faces` that stands alone and has a
@@ -3116,9 +3147,7 @@ fn face_copies(design: &Design, id: u64) -> Option<Vec<u64>> {
 fn kept_copies<'a>(faces: &'a [StoredFace], kept: &Kept, component: u64, numbers: &[Vec<u64>], picks: &[Tags]) -> Option<Vec<&'a StoredFace>> {
     let mut out = Vec::with_capacity(numbers.len());
     for (numbers, tags) in numbers.iter().zip(picks) {
-        for number in numbers {
-            let (blob, record) = kept.get(&(component, *number))?;
-            let face = faces.iter().find(|f| f.record.as_ref().is_some_and(|(b, r)| r == record && **b == **blob))?;
+        for face in numbered_faces(faces, kept, component, numbers)? {
             if face.alone.is_none() || !face.face.tags.iter().any(|t| tags.contains(t)) {
                 return None;
             }
@@ -3615,36 +3644,108 @@ fn piece_distance(a: V2, b: V2, p: V2) -> f64 {
     (w[0] - t * d[0]).hypot(w[1] - t * d[1])
 }
 
-/// The plane of the one face the object `holder` of an extrude lists ([`tagged_plane`]).
-fn held_plane(design: &Design, shared: &Shared, holder: Option<u64>) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
-    selected_plane(design, shared, holder, holder.and_then(|h| held(design, h)), recipe_face)
+/// The plane of a face a feature names: a point in it (mm) and its unit normal, the face's
+/// outward one when `outward`.
+#[derive(Debug, Clone, Copy)]
+struct HeldPlane {
+    point: [f64; 3],
+    normal: [f64; 3],
+    outward: bool,
+}
+
+impl HeldPlane {
+    /// Where the plane lies along the unit normal `normal` of a sketch at `origin` it is
+    /// parallel to, and where the place at `past` from it along its own normal does, mm.
+    fn along(&self, origin: [f64; 3], normal: [f64; 3], past: f64) -> (f64, f64) {
+        let at = dot([0, 1, 2].map(|k| self.point[k] - origin[k]), normal);
+        (at, at + past * dot(self.normal, normal).signum())
+    }
+}
+
+/// How far an extrude that starts at `start` runs to its `end` at `face` (`face`, `end`:
+/// [`HeldPlane::along`]), with its sign, or why it has no length.
+fn reach(start: f64, (face, end): (f64, f64)) -> Result<f64, &'static str> {
+    if (face - start).abs() < 1e-7 {
+        return Err("goes to the face it starts in");
+    }
+    if (end - start).abs() < 1e-7 || (end > start) != (face > start) {
+        return Err("ends at an offset from its face that leaves it no length");
+    }
+    Ok(end - start)
+}
+
+/// The plane of the one face the object `holder` of an extrude of the component `component`
+/// lists (docs/fusion/MAPPING.md "History", "The face an extrude starts from or goes to").
+fn held_plane(design: &Design, shared: &Shared, component: u64, holder: Option<u64>) -> Result<HeldPlane, (&'static str, &'static str)> {
+    selected_plane(design, shared, Some(component), holder, holder.and_then(|h| held(design, h)), recipe_face)
+}
+
+/// The plane of the copies `copies` of one face, when they are planes and one; None for no copy.
+fn copied_plane(copies: &[&StoredFace]) -> Option<Result<HeldPlane, (&'static str, &'static str)>> {
+    let mut found: Option<HeldPlane> = None;
+    for face in copies {
+        let Some(Surface::Plane { origin, normal, .. }) = &face.face.surface else {
+            return Some(Err(("face not planar", "names a face that is not planar")));
+        };
+        let normal = if face.forward { *normal } else { normal.map(|c| -c) };
+        match found {
+            None => found = Some(HeldPlane { point: *origin, normal, outward: true }),
+            Some(HeldPlane { point: o, normal: n, .. }) => {
+                let off = dot([origin[0] - o[0], origin[1] - o[1], origin[2] - o[2]], n);
+                if dot(n, normal) < 1.0 - 1e-9 || off.abs() > 1e-6 {
+                    return Some(Err(("face stored in several places", "names a face the design stores in several places")));
+                }
+            }
+        }
+    }
+    found.map(Ok)
 }
 
 /// The plane of the one face among `selections`, those of the object `holder`, whose
-/// recipe `tags_of` reads.
-fn selected_plane(design: &Design, shared: &Shared, holder: Option<u64>, selections: Option<Vec<u64>>, tags_of: fn(&Design, u64) -> Option<Vec<(String, Vec<i32>)>>) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+/// recipe `tags_of` reads: of the copy kept when it was picked, for an extrude of
+/// the component `component`; else of the faces that carry its tags. An extrude may name a
+/// plane instead.
+fn selected_plane(design: &Design, shared: &Shared, component: Option<u64>, holder: Option<u64>, selections: Option<Vec<u64>>, tags_of: fn(&Design, u64) -> Option<Vec<(String, Vec<i32>)>>) -> Result<HeldPlane, (&'static str, &'static str)> {
     let Some(selections) = selections else {
         return Err(("object not read", "names an object that is not read"));
     };
     let [selection] = selections[..] else {
         return Err(("not one object", "names no object or several"));
     };
-    match design.group(selection) {
-        FACES_PROFILE => {}
+    let found = match design.group(selection) {
+        FACES_PROFILE => {
+            let [recipe] = design.refs_of(selection, RECIPE)[..] else {
+                return Err(("face not read", "names an object whose recipe is not found"));
+            };
+            // the face as it was picked says itself where it lies, its recipe only that it is one
+            let numbers = component.and_then(|c| Some((c, face_copies(design, selection)?)));
+            let copied = numbers.filter(|_| is_face_recipe(design, recipe)).and_then(|(c, numbers)| {
+                numbered_faces(shared.stored.get_or_init(|| (shared.faces)()), shared.kept.get_or_init(|| kept_records(design)), c, &numbers)
+            });
+            match copied.as_deref().and_then(copied_plane) {
+                Some(plane) => plane?,
+                None => {
+                    let Some(tags) = tags_of(design, recipe) else {
+                        return Err(("face not read", "names an object whose recipe is not read or is no face's"));
+                    };
+                    let (point, normal) = tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)?;
+                    HeldPlane { point, normal, outward: false }
+                }
+            }
+        }
         BODY_SELECTION => return Err(("a body", "names a body")),
+        // an origin plane or a construction plane, as a Mirror's
+        PLANE_SELECTION if component.is_some() => {
+            let ([point, u, v], _) = selection_plane(design, selection).ok_or(("selection without a plane", "names an object that is no face and no plane"))?;
+            HeldPlane { point, normal: cross(u, v), outward: false }
+        }
         _ => return Err(("selection of another class", "names an object by a selection that is not read")),
-    }
-    let [recipe] = design.refs_of(selection, RECIPE)[..] else {
-        return Err(("face not read", "names an object whose recipe is not found"));
     };
-    let Some(tags) = tags_of(design, recipe) else {
-        return Err(("face not read", "names an object whose recipe is not read or is no face's"));
-    };
-    let (point, normal) = tagged_plane(shared.stored.get_or_init(|| (shared.faces)()), &tags)?;
+    let HeldPlane { point, normal, outward } = found;
     // a face of another component: where that stood when the feature was made
     match holder.and_then(|h| transform(design, h)).filter(|t| !alike(t, &IDENTITY)) {
-        Some(t) => Ok((carried(&t, point.map(|c| c / MM)).map(|c| c * MM), turned(&t, normal))),
-        None => Ok((point, normal)),
+        Some(t) => Ok(HeldPlane { point: carried(&t, point.map(|c| c / MM)).map(|c| c * MM), normal: turned(&t, normal), outward }),
+        None => Ok(HeldPlane { point, normal, outward }),
     }
 }
 
@@ -4137,6 +4238,11 @@ fn held_features(design: &Design, holder: u64) -> Option<Vec<u64>> {
 /// directions in it, and the origin plane it is when the selection names one.
 fn mirror_plane(design: &Design, holder: u64) -> Option<([[f64; 3]; 3], Option<&'static str>)> {
     let [selection] = listed(design, holder)?[..] else { return None };
+    selection_plane(design, selection)
+}
+
+/// The plane the selection `selection` names, as [`mirror_plane`] gives it.
+fn selection_plane(design: &Design, selection: u64) -> Option<([[f64; 3]; 3], Option<&'static str>)> {
     if design.group(selection) != PLANE_SELECTION {
         return None;
     }
@@ -4174,7 +4280,7 @@ fn mirror_about(design: &Design, shared: &Shared, holder: u64) -> Result<([[f64;
     if selections.is_none() {
         return Err(("plane not read".into(), "has a plane that is not read".into()));
     }
-    let (point, n) = selected_plane(design, shared, Some(holder), selections, recipe_whole_face).map_err(|(what, why)| (format!("about a face: {what}"), format!("mirrors about a face and {why}")))?;
+    let HeldPlane { point, normal: n, .. } = selected_plane(design, shared, None, Some(holder), selections, recipe_whole_face).map_err(|(what, why)| (format!("about a face: {what}"), format!("mirrors about a face and {why}")))?;
     Ok((face_plane(point, n), None))
 }
 
@@ -5570,8 +5676,8 @@ fn stands_off(design: &Design, shared: &Shared, near: [f64; 3], normal: [f64; 3]
             }
             (start, cross(normal, v).map(|c| c / length))
         }
-        None => match selected_plane(design, shared, Some(holder), held(design, holder), recipe_whole_face) {
-            Ok((point, face)) => (point.map(|c| c / MM), face),
+        None => match selected_plane(design, shared, None, Some(holder), held(design, holder), recipe_whole_face) {
+            Ok(HeldPlane { point, normal, .. }) => (point.map(|c| c / MM), normal),
             Err(_) => return false,
         },
     };
@@ -7682,36 +7788,28 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             2 => "cut",
             _ => return Err(refusal("extrude-operation", "", me("has the operation 3, whose meaning is not proved"))),
         };
-        if header.sides == 2 && (header.start == 2 || header.extent == 2 || header.second_extent == Some(2)) {
-            return Err(refusal("extrude-sides", "two sides, from or to an object", me("is of two sides and starts from an object or goes to one")));
-        }
         // the planes of the faces it starts from and goes to
         let from = match header.start {
-            2 => Some(held_plane(design, shared, header.start_object).map_err(|(what, why)| refusal("extrude-start", &format!("from an object: {what}"), me(&format!("starts from an object and {why}"))))?),
+            2 => Some(held_plane(design, shared, component, header.start_object).map_err(|(what, why)| refusal("extrude-start", &format!("from an object: {what}"), me(&format!("starts from an object and {why}"))))?),
             _ => None,
         };
-        let to = match header.extent {
-            2 => Some(held_plane(design, shared, header.to_object).map_err(|(what, why)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}"))))?),
-            _ => None,
-        };
-        if header.sides != 1 && (from.is_some() || to.is_some()) {
+        let goes = |object: Option<u64>| held_plane(design, shared, component, object).map_err(|(what, why)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}"))));
+        let to = if header.extent == 2 { Some(goes(header.to_object)?) } else { None };
+        let second_to = if header.sides == 2 && header.second_extent == Some(2) { Some(goes(header.second_object)?) } else { None };
+        if header.sides == 3 && (from.is_some() || to.is_some()) {
             return Err(refusal("extrude-sides", "symmetric from or to an object", me("is symmetric and starts from an object or goes to one")));
         }
-        // how far past the face it goes to it ends, mm
-        let mut past = 0.0;
-        if to.is_some() {
-            if header.start == 1 {
-                return Err(refusal("extrude-extent", "to an object: from an offset", me("goes to an object from an offset")));
-            }
-            past = match header.to_offset {
-                Some(None) => 0.0,
-                Some(Some(item)) => match by_item.get(&item).filter(|p| p.role == "Side1Offset") {
-                    Some(p) => p.value * MM,
-                    None => return Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
-                },
-                None => return Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
-            };
-        }
+        // how far from the faces it goes to it ends, along their outward normals, mm
+        let beside = |plane: Option<HeldPlane>, item: Option<Option<u64>>, role: &str| match (plane, item) {
+            (None, _) | (_, Some(None)) => Ok(0.0),
+            (Some(plane), item) => match item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == role) {
+                Some(p) if plane.outward || p.value.abs() * MM < 1e-7 => Ok(p.value * MM),
+                Some(_) => Err(refusal("extrude-extent", "to an object: with an offset, face not kept as picked", me("ends at an offset from a face the design keeps no copy of as it was picked"))),
+                None => Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
+            },
+        };
+        let past = beside(to, header.to_offset, "Side1Offset")?;
+        let second_past = beside(second_to, header.measure.map(|_| header.second_offset), "Side2Offset")?;
         // a face in another of its holders than those of its start and its extents is its profile
         let ends = [header.start_object, header.to_object, header.second_object];
         let holders: Vec<u64> = design.refs_of(f, PROFILE).into_iter().filter(|h| !ends.contains(&Some(*h))).collect();
@@ -7737,11 +7835,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             return Err(refusal("extrude-extent", "parameters", me("has other parameters than its start and its extent ask for")));
         }
         let more = more_sides(&header, at, me)?;
-        // a start at an offset from a face: which way it counts is not proved
-        let offset = match (offset, from.is_some()) {
-            (Some(o), true) if o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset", me("starts at an offset from an object"))),
-            (_, true) => None,
-            (o, false) => o,
+        // a start at an offset from a face: along the face's outward normal
+        let (offset, from_past) = match (offset, from) {
+            (Some(o), Some(plane)) if !plane.outward && o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset, face not kept as picked", me("starts at an offset from a face the design keeps no copy of as it was picked"))),
+            (o, Some(_)) => (None, o.map_or(0.0, |o| o.value * MM)),
+            (o, None) => (o, 0.0),
         };
         if !more.two && distance.is_some_and(|d| d.value.abs() * MM < 1e-7) {
             return Err(refusal("extrude-extent", "no length", me("has no length")));
@@ -7759,7 +7857,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if holders.iter().any(|h| [SELECTION, TEXT_SELECTION, PLANE_SELECTION].iter().any(|g| !design.refs_of(*h, g).is_empty())) {
                 return Err(no("faces and sketch curves", "is faces and sketch curves"));
             }
-            if from.is_some() || to.is_some() || offset.is_some() || symmetric.is_some() {
+            if from.is_some() || to.is_some() || second_to.is_some() || offset.is_some() || symmetric.is_some() {
                 return Err(if picked.len() == 1 {
                     no("one face, not from its plane to one side", "is a face and does not start in its plane and run to one side by a distance or through all")
                 } else {
@@ -7884,25 +7982,36 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
-            // a face it starts from or goes to: where its plane lies along the sketch's normal
-            let level = |plane: Option<([f64; 3], [f64; 3])>, code: &'static str, what: &str| match plane {
+            // a face it starts from or goes to: where its plane lies along the sketch's normal,
+            // and the place at the offset `past` from it along its outward normal
+            let level = |plane: Option<HeldPlane>, past: f64, code: &'static str, what: &str| match plane {
                 None => Ok(None),
-                Some((_, n)) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
-                Some((o, _)) => Ok(Some(dot([o[0] - sketch.origin[0], o[1] - sketch.origin[1], o[2] - sketch.origin[2]], sketch.normal))),
+                Some(HeldPlane { normal: n, .. }) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
+                Some(plane) => Ok(Some(plane.along(sketch.origin, sketch.normal, past))),
             };
-            let from = level(from, "extrude-start", "from")?;
-            let to = level(to, "extrude-extent", "to")?;
-            // the offset from the face counts the way the extrude runs
-            let length = to.map(|to| to - from.unwrap_or(0.0));
-            if length.is_some_and(|l| l.abs() < 1e-7) {
-                return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
-            }
-            let length = length.map(|l| l + l.signum() * past);
-            if length.is_some_and(|l| l.abs() < 1e-7 || (l > 0.0) != (l - l.signum() * past > 0.0)) {
-                return Err(refusal("extrude-extent", "no length", me("ends at an offset from its face that leaves it no length")));
+            let from = level(from, from_past, "extrude-start", "from")?.map(|l| l.1);
+            let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
+            // the way along the normal from its start to its end at a face
+            let end_at = |plane: Option<HeldPlane>, past: f64| -> Result<Option<f64>, Refusal> {
+                let Some(end) = level(plane, past, "extrude-extent", "to")? else { return Ok(None) };
+                reach(start, end).map(Some).map_err(|why| refusal("extrude-extent", "no length", me(why)))
+            };
+            let length = end_at(to, past)?;
+            // the second side counts against the normal
+            let second_length = end_at(second_to, second_past)?.map(|l| -l);
+            if more.two && (length.is_some() || second_length.is_some()) {
+                let value = |key: &str| more.values.iter().find(|v| v.0 == key).map(|v| v.1.value * MM);
+                if let (Some(a), Some(b)) = (length.or(value("distance")), second_length.or(value("distance2"))) {
+                    if (a + b).abs() < 1e-7 {
+                        return Err(refusal("extrude-extent", "no length", me("has two sides that end in one plane")));
+                    }
+                    if more.tapered && a * b < 0.0 {
+                        return Err(refusal("extrude-taper", "two sides that end on one side of the start", me("has a taper angle and two sides that end on one side of its start")));
+                    }
+                }
             }
             from_faces += usize::from(from.is_some());
-            to_faces += usize::from(to.is_some());
+            to_faces += usize::from(length.is_some() || second_length.is_some());
             // of several sketches it is several joins here: which of them takes a body in is
             // not known, so none can name the bodies
             if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join" && !several) {
@@ -7916,16 +8025,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 name: unique(named(d, "Extrude", place)),
                 sketch: sketch.place,
                 points,
-                distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
+                // of two sides with its sign, else the side is the direction's
+                distance: length.map_or(String::new(), |l| format!("{} mm", num(if more.two { l } else { l.abs() }))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
                 // along the sketch's normal; the face's place says the side of an extent to one
-                positive: length.unwrap_or(side(&header, more.two, distance.map(|d| d.value))) > 0.0,
+                positive: length.filter(|_| !more.two).unwrap_or(side(&header, more.two, distance.map(|d| d.value))) > 0.0,
                 operation,
                 symmetric,
                 all,
                 offset: None,
                 face: false,
-                more: Sides { second_all: more.second_all, ..Sides::default() },
+                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, ..Sides::default() },
             });
         }
     }
@@ -8081,13 +8191,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
-    lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
+    lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
     lose("primitive-fixed", standing, "a box or a cylinder stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
-    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
+    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
@@ -9705,26 +9815,33 @@ mod tests {
         let null = || vec![0u8];
         let words = |x: &[u32]| x.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         let up: Vec<u8> = [0.0f64, 0.0, 1.0].iter().flat_map(|x| x.to_le_bytes()).collect();
-        // two sides: 41 against, 40 along, 42 and 43 the tapers; to 10 cm and through all
-        let extrude = [
-            vec![0; 5], words(&[4, 2, 1]), vec![0, 1], words(&[0]), up, null(), plain(41, v), plain(40, v), null(), null(), plain(42, v), null(),
-            words(&[1]), null(), vec![0; 8], words(&[4]), vec![0; 6], plain(43, v), vec![0], words(&[0]), vec![0; 11 + 4],
-        ].concat();
-        let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0, 0]);
-        let class = format!("{EXTRUDE}-0000-0000-0000-000000000000");
-        let (meta, bulk) = streams(v, &[(&class, 10, "", extrude), item(40), item(41), item(42), item(43)], &[]);
-        let mut meta = structure::meta(&meta).unwrap();
-        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
-        let h = extrude_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
+        // two sides: 41 against, 40 along, 42 and 43 the tapers; to 10 cm and through all or,
+        // with the offset 44, to an object
+        let header = |second: u32, offset: Vec<u8>| {
+            let extrude = [
+                vec![0; 5], words(&[4, 2, 1]), vec![0, 1], words(&[0]), up.clone(), null(), plain(41, v), plain(40, v), null(), null(), plain(42, v), null(),
+                words(&[1]), null(), vec![0; 8], words(&[second]), vec![0], offset, vec![0; 4], plain(43, v), vec![0], words(&[0]), vec![0; 11 + 4],
+            ].concat();
+            let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0, 0]);
+            let class = format!("{EXTRUDE}-0000-0000-0000-000000000000");
+            let (meta, bulk) = streams(v, &[(&class, 10, "", extrude), item(40), item(41), item(42), item(43), item(44)], &[]);
+            let mut meta = structure::meta(&meta).unwrap();
+            meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
+            extrude_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap()
+        };
+        let h = header(4, null());
         assert_eq!((h.sides, h.extent, h.along, h.against, h.taper), (2, 1, Some(40), Some(41), Some(42)));
         assert_eq!((h.second_extent, h.second_taper, h.measure), (Some(4), Some(43), Some(0)));
+        assert_eq!(h.second_offset, None);
+        let h = header(2, plain(44, v));
+        assert_eq!((h.second_extent, h.second_offset, h.second_taper), (Some(2), Some(44), Some(43)));
     }
 
     #[test]
     fn an_extrude_runs_along_its_sketchs_normal_whatever_its_header_says() {
         let header = |direction, against_direction| ExtrudeHeader {
             operation: 4, sides: 1, start: 0, direction, against_direction, offset: None, along: Some(1), against: None, taper: Some(3), extent: 1,
-            start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1), second_extent: None, second_taper: None, acts: None,
+            start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1), second_extent: None, second_offset: None, second_taper: None, acts: None,
         };
         for direction in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
             assert_eq!(side(&header(direction, false), false, Some(1.5)), 1.5);
@@ -9748,7 +9865,7 @@ mod tests {
                 operation: 4, sides, start: 0, direction: [0.0, 0.0, 1.0], against_direction: turned, offset: None,
                 along: (ends.0 == 1).then_some(1), against: (sides == 2 && ends.1 == 1).then_some(2), taper: Some(3), extent: ends.0,
                 start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1),
-                second_extent: Some(ends.1), second_taper: match sides { 2 => Some(4), 3 => Some(3), _ => None }, acts: None,
+                second_extent: Some(ends.1), second_offset: None, second_taper: match sides { 2 => Some(4), 3 => Some(3), _ => None }, acts: None,
             };
             let at = |item: Option<u64>, role: &str| Ok(item.map(|i| &all[i as usize - 1]).inspect(|p| assert_eq!(p.role, role)));
             more_sides(&h, at, |what| what.to_string())
@@ -9763,7 +9880,13 @@ mod tests {
         assert_eq!(ask(2, (1, 1), false, [-1.0, -0.5, 0.0, 0.1]), Ok((true, false, vec!["distance", "distance2", "taper", "taper2"])));
         assert_eq!(ask(2, (1, 4), false, [1.0, 0.0, 0.0, 0.0]), Ok((true, true, vec!["distance"])));
         assert_eq!(ask(2, (4, 4), true, [0.0; 4]), Ok((true, true, vec![])));
+        // an end at an object has no distance, and the byte P says nothing of it
+        assert_eq!(ask(2, (2, 2), true, [0.0; 4]), Ok((true, false, vec![])));
+        assert_eq!(ask(2, (2, 1), true, [0.0, 1.0, 0.0, 0.0]), Ok((true, false, vec!["distance2"])));
+        assert_eq!(ask(2, (1, 2), false, [1.0, 0.0, 0.0, 0.0]), Ok((true, false, vec!["distance"])));
         let refused = |code, what: &str| Err((code, what.to_string()));
+        assert_eq!(ask(2, (2, 4), false, [0.0; 4]), refused("extrude-sides", "two sides, to an object and through all"));
+        assert_eq!(ask(2, (4, 2), false, [0.0; 4]), refused("extrude-sides", "two sides, to an object and through all"));
         assert_eq!(ask(2, (1, 1), false, [1.0, -1.0, 0.0, 0.0]), refused("extrude-extent", "no length"));
         assert_eq!(ask(2, (1, 1), false, [1.0, -0.5, 0.1, 0.0]), refused("extrude-taper", "two sides that end on one side of the start"));
         assert_eq!(ask(2, (1, 4), false, [1.0, 0.0, 0.1, 0.0]), refused("extrude-taper", "second side through all"));
@@ -11236,6 +11359,39 @@ mod tests {
         assert_eq!(whole(&[&[("6", &[331])]], "bounded_face_recipe_data"), None);
         assert_eq!(whole(&[], "face_recipe_data"), None);
         assert_eq!(recipe_tags(&d[..d.len() - 20], 0), None);
+    }
+
+    #[test]
+    fn an_offset_from_a_face_counts_along_its_outward_normal() {
+        let plane = |z, up| HeldPlane { point: [7.0, 8.0, z], normal: [0.0, 0.0, up], outward: true };
+        let along = |z, up, past| plane(z, up).along([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], past);
+        // Extrude11 of `BF12 Riser`: from the face at -30 that faces down, offset -1
+        assert_eq!(along(-30.0, -1.0, -1.0), (-30.0, -29.0));
+        // `ba_pulley_align_Tool.f3d` 2493: up to a face that faces the extrude, offset 0.1
+        assert_eq!(reach(7.5, along(14.5, -1.0, 0.1)), Ok(14.5 - 0.1 - 7.5));
+        // `Soft Jaw.f3d` 494: up to a face that faces away
+        assert_eq!(reach(0.0, along(25.0, 1.0, -12.0)), Ok(13.0));
+        // against the normal
+        assert_eq!(reach(0.0, along(-7.0, 1.0, 1.5)), Ok(-5.5));
+        assert!(reach(2.0, along(2.0, 1.0, 1.0)).is_err());
+        assert!(reach(0.0, along(2.0, 1.0, -2.0)).is_err() && reach(0.0, along(2.0, 1.0, -3.0)).is_err());
+    }
+
+    #[test]
+    fn the_plane_of_a_picked_face_is_its_copys_whatever_the_tags() {
+        let face = |origin: [f64; 3], forward, record| StoredFace {
+            face: TaggedFace { surface: Surface::Plane { origin, normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }.into(), tags: vec![("2".into(), vec![-452])] },
+            forward, alone: Some(vec![]), around: None, borders: None, record: Some(("a.smb".into(), record)),
+        };
+        let faces = [face([0.0, 0.0, 6.0], false, 1), face([1.0, 0.0, 6.0], false, 2), face([0.0, 0.0, 9.0], true, 3)];
+        let kept: Kept = (1..=3).map(|n| ((5, 10 + n as u64), ("a.smb".to_string(), n))).collect();
+        let of = |numbers: &[u64]| copied_plane(&numbered_faces(&faces, &kept, 5, numbers).unwrap());
+        let plane = of(&[11]).unwrap().unwrap();
+        assert_eq!((plane.point, plane.normal, plane.outward), ([0.0, 0.0, 6.0], [0.0, 0.0, -1.0], true));
+        assert!(of(&[11, 12]).unwrap().is_ok());
+        assert_eq!(of(&[11, 13]).unwrap().unwrap_err().0, "face stored in several places");
+        assert!(numbered_faces(&faces, &kept, 5, &[14]).is_none() && numbered_faces(&faces, &kept, 6, &[11]).is_none());
+        assert!(of(&[]).is_none());
     }
 
     #[test]
