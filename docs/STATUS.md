@@ -25,6 +25,10 @@ undo. An item leaves when it is answered.
   would measure all of them at once. Say so if the move should come first. Meanwhile the
   branches are merged one at a time, each with its sample; with the last of them the item
   leaves and the move is due.
+- **May `CLAUDE.md` tell every session to build with the fast profile while developing?** The
+  branch `dev-loop` adds that to "Small tests on every change": `cargo build --profile fast`, a
+  rebuild in 10 to 46 s instead of 85 to 96 s, the same output. Recommended: yes. Meanwhile
+  `docs/TASK-BRIEF.md` and `docs/WORKING-NOTES.md` say it, `CLAUDE.md` does not.
 
 ## Where it stands
 
