@@ -1640,14 +1640,18 @@ fn matrix(design: &Design, id: u64) -> Option<[f64; 16]> {
     })
 }
 
-/// The 16 numbers of the placement a box or a cylinder names, by rows; none stored: the identity.
-fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
-    design.refs_of(feature, PLACEMENT).into_iter().find_map(|id| matrix(design, id))
+/// Where the plane of the placement `id` of a box or a cylinder lies in the feature's own
+/// component, by rows: the placement's matrix (none stored: the identity) is in the
+/// coordinates of the component whose face or plane it names, and the transform it refers to
+/// takes them to the feature's (docs/fusion/FORMAT.md "Box and Cylinder"). None without a
+/// transform that is read.
+fn placement(design: &Design, id: u64) -> Option<[f64; 16]> {
+    Some(product(&transform(design, id)?, &matrix(design, id).unwrap_or(IDENTITY)))
 }
 
 const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 
-/// The transform of the holder `holder`: from the coordinates of the component of the
+/// The transform of the holder (or the placement) `holder`: from the coordinates of the component of the
 /// object it names to those of its own component, as the two stood when its feature was
 /// made (docs/fusion/FORMAT.md "Which sketch", "The holder's transform"). None: the file
 /// holds none, or it is not read.
@@ -2473,8 +2477,8 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
     (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, placement, matrix, acts })
 }
 
-/// The frame a box or a cylinder stands in: the plane's placement `plane` by its own place
-/// `own` on it, both by rows. Its origin in mm and its three axes; none when they are no
+/// The frame a box or a cylinder stands in: the plane it stands on (`plane`, [`placement`])
+/// by its own place `own` on it, both by rows. Its origin in mm and its three axes; none when they are no
 /// right-handed unit axes.
 fn primitive_frame(plane: &[f64; 16], own: &[f64; 16]) -> Option<([f64; 3], [[f64; 3]; 3])> {
     let at = |row: usize, column: usize| (0..4).map(|k| plane[4 * row + k] * own[4 * k + column]).sum::<f64>();
@@ -7618,11 +7622,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 2 => "cut",
                 _ => return Err(refusal("primitive-operation", word, me("has an operation whose meaning is not proved"))),
             };
-            if record.placement.is_none() {
+            let Some(on) = record.placement else {
                 return Err(refusal("primitive-place", "no placement", me("names no placement")));
-            }
-            const IDENTITY: [f64; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-            let Some((at, axes)) = primitive_frame(&placement(design, f).unwrap_or(IDENTITY), &record.matrix.unwrap_or(IDENTITY)) else {
+            };
+            let Some(plane) = placement(design, on) else {
+                return Err(refusal("primitive-place", "no transform", me("stands on a plane whose component is not told")));
+            };
+            let Some((at, axes)) = primitive_frame(&plane, &record.matrix.unwrap_or(IDENTITY)) else {
                 return Err(refusal("primitive-place", "no right-handed frame", me("stands in a frame that is not read")));
             };
             let roles: &[&str] = if is_box { &["DistanceX", "DistanceY", "DistanceZ", "OffsetDistanceX", "OffsetDistanceY"] } else { &["Diameter", "Height"] };
@@ -9734,6 +9740,43 @@ mod tests {
             wrong[k] = value;
             assert!(primitive_frame(&plane, &wrong).is_none());
         }
+    }
+
+    #[test]
+    fn a_shape_on_another_components_plane_is_carried_by_its_placements_transform() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (placed, moved) = (id(PLACEMENT), id(HOLDER_TRANSFORM));
+        let held = |m: &[f64], refs: &[u64]| {
+            let mut d = vec![0; 22];
+            m.iter().for_each(|x| d.extend(x.to_le_bytes()));
+            refs.iter().for_each(|r| d.extend(plain(*r, v)));
+            d
+        };
+        // the plane lies 1 cm along x and faces it; its component stands a quarter turn
+        // about z and 5 cm along y from the shape's
+        let plane = [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let turn = [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let (meta, bulk) = streams(
+            v,
+            &[
+                (&placed, 60, "", held(&plane, &[80])),
+                (&placed, 61, "", held(&plane, &[81])),
+                (&placed, 62, "", held(&[], &[80])),
+                (&placed, 63, "", held(&plane, &[])),
+                (&moved, 80, "", held(&turn, &[])),
+                (&moved, 81, "", vec![0; 5]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // first the plane's place, then the turn: its origin at y = 6 cm, its normal along y
+        let (at, axes) = primitive_frame(&placement(&design, 60).unwrap(), &IDENTITY).unwrap();
+        assert_eq!((at, axes), ([0.0, 60.0, 0.0], [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]));
+        // the same component's plane, a plane at the origin, and a placement that names none
+        assert_eq!([61, 62, 63].map(|p| placement(&design, p)), [Some(plane), Some(turn), None]);
     }
 
     #[test]
@@ -11870,7 +11913,7 @@ mod tests {
             let (meta, bulk) = streams(version, &objects, &[]);
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
-            assert_eq!(placement(&design, 10), placed);
+            assert_eq!(matrix(&design, 30), placed);
             sketch_frame(&design, 20)
         };
         assert_eq!(frame(Some(turned), &[held(Some(turned))]), Some(turned));

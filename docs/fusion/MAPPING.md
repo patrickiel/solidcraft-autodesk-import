@@ -770,7 +770,8 @@ component stays its solids):
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a placement and a right-handed frame of unit axes
-  (`primitive-place` with `no placement`, `no right-handed frame`), all its size and offset
+  (`primitive-place` with `no placement`, `no transform` where the placement does not tell one
+  that is read, `no right-handed frame`), all its size and offset
   parameters, none of the sizes zero, and negative only the one along the plane's normal
   (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
   turned against the component's axes has no offsets (`primitive-place` with `a turned box
@@ -921,6 +922,9 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis or the edge it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
+  drawn on may be another component's, and X carries it as it stood then, never the
+  placements the file stores now.
 - **Cylinder** → SolidCraft's `cylinder`: `base` the origin of the file's frame, `axis` its z,
   `radius` `(NAME) / 2` with the Diameter parameter's name, `height` the Height parameter's
   name with the sign it has (a negative one runs against the axis in both).
