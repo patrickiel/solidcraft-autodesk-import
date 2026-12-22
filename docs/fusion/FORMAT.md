@@ -1736,8 +1736,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   4. **u32 a, u32 b, u32 c** (below).
   5. **A byte P**: 1 only when the first side's extent is to an object or all (1298 of
      those 1914), else 0. With an extent through all on one side **P = 1 means the extrude
-     runs against the direction of field 7**, 0 along it ("Through all" below). Its
-     meaning with an extent to an object is not looked at.
+     runs against the direction of field 7**, 0 along it ("Through all" below). With
+     an extent to an object it changes nothing seen ("To an object").
   6. A byte Q: 01; 00 in 19, all new bodies. Not explained.
   7. **u32 the start: 0 the profile's plane (13877), 1 an offset from it (391), 2 an
      object (882; 23 of them with no object in field 2)**; then **3 f64, a unit vector:
@@ -1930,22 +1930,59 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   design 13 of `c548c7cd1103f0e1a0e4`, walked byte by byte: the Side1Offset item
   `0.00 mm` is its only length).
   - **From an object** has a ProfileOffset item as a start offset has (0 in most): the
-    start is that far from the face; which way a value that is not 0 counts is not
-    proved. Its AlongDistance counts from the face along the direction, as from the
+    start is that far from the face, along the face's outward normal ("Offsets from a face"
+    below). Its AlongDistance counts from the face along the direction, as from the
     profile's plane. Proved by the solids: `Design 22 v1.f3d` (Ahmedshaikh77), sketch in
     the plane y = 0, direction +y: extrude 1334 from the face in y = −50 mm by 10 mm
     makes the stored body in y from −50 to −40 (20000 mm³); 1392 from the face in y = 50
     by −10 mm the one in y from 40 to 50; 1442 from the face in z = −15 by 12 mm is
     joined. The whole history gives the five stored solids exactly. `BFO9000-Case v4.f3d`
     object 4967 (cut from the face in z = 15 mm by `-Height + 2 mm`): exact too.
-  - **To an object** has a Side1Offset item: the extrude ends that far past the face,
-    counted the way it runs (a negative value ends before the face). One proof:
-    `Soft Jaw.f3d` object 494, sketch in y = 0, direction +y, face in y = 25.4 mm,
-    Side1Offset −0.475 in: a cut from 0 to 13.335 mm gives the stored centre of mass to
-    1e-7 mm and the volume to 0.09 of 182647 mm³ (the rest is its chamfer). The byte P
-    turns the direction as with through all: `Slider_bottom.f3d` object 536, P = 1,
-    direction −x, face in x = +28 mm (the history as a whole does not give the stored
-    solid there: not a proof).
+  - **To an object** has a Side1Offset item: the extrude ends that far from the face, along
+    the face's outward normal (below). `Soft Jaw.f3d` object 494, sketch in y = 0, face in
+    y = 25.4 mm facing +y, Side1Offset −0.475 in: a cut from 0 to 13.335 mm gives the stored
+    centre of mass to 1e-7 mm and the volume to 0.09 of 182647 mm³ (the rest is its
+    chamfer). The face's place says the side; the byte P adds nothing. The end is at the
+    face also with a start offset, which counts along the sketch's normal as always: in 25
+    of 25 with an offset other than 0 the stored planes are the offset one and the face's
+    (`BKHM12_BF12_Risers.f3d` 39285: offset −1, face at −20, planes −1 and −20).
+  - **Offsets from a face count along its outward normal**, whichever way the extrude runs
+    and the sketch faces: positive away from the material the face bounds. The outward
+    normal is the kept face's ("Which copy is the picked face": the surface's normal, turned
+    when the face record is reversed). Measured on the stored planes that carry the extrude's
+    operations, as places along the sketch's normal in mm, all extrudes with an offset other
+    than 0 from a planar face parallel to the sketch, files up to 20 MB:
+
+    | | outward | against it | along the sketch's normal | no stored plane |
+    |---|---|---|---|---|
+    | start, ProfileOffset (13 files) | 22 of 22 | 0 | 8 | 0 |
+    | first side's end, Side1Offset (28 files) | 88 of 88 | 1 | 55 | 0 |
+    | second side's end, Side2Offset (2 files) | 2 of 2 | 0 | 1 | 0 |
+
+    "The way it runs" is refuted by the 15 of 30 looked at one by one where that is not the
+    outward side. `BKHM12_BF12_Risers.f3d` 37694: start face at −30 facing down, offset −1,
+    distance 20: planes at −29 and −9. `ba_pulley_align_Tool.f3d` 2493: from the face at
+    7.50014 facing up with 0.1 to the face at 14.50014 facing down with 0.1: planes at
+    7.6001 and 14.4001. `vz200.f3d` 77743, two sides from the face at −3 facing down with
+    6.43, along −2.29, against 0: planes at −9.43 and −11.72.
+  - **Two sides, to an object**: each side has its own extent, object and offset: the first
+    `to_object` and Side1Offset, the second the holder and the item of its own (Side2Offset:
+    behind the second side's extent, one byte 0, then the item's reference, four bytes, the
+    second taper's item). An end by a distance lies where it does without an object: along at
+    start + AlongDistance, against at start − AgainstDistance along the sketch's normal.
+    `Parametric Cable Drag Chain.f3d` 24242: faces at 5.3 and −5.3, facing each other, 0.6
+    both: planes at 4.7 and −4.7. `Annelise.f3z` 51163: along −3, second side to the face at
+    6: planes at −3 and 6. `Four Button Module.f3d` 3540: P = 1, to the face at −5.115 facing
+    up with 0.4, against −1.5: planes at −4.715 and 1.5. Of 34 such extrudes 16 have both
+    ends on stored planes, 5 of them with P = 1, which so changes nothing. To an object with
+    the other side through all: none seen.
+  - **An object that is a plane**: the selection `5A1BF548` with a frame `CC54ECAD`, as a
+    Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
+    extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
+    152567 and 458, `prop_v2.f3d` 55307 and 55510). Which way an offset from it counts was not
+    seen (0 in all). A `5A1BF548` without a frame (`Annelise.f3z` 28453, `prop_v1.f3d` 27140,
+    `prop_v2.f3d` 582, 1301 and 3371, `3d-printable-radial-engine-final-f3d.f3d` 595) names
+    something else: not looked at, a point by the look.
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
@@ -2779,10 +2816,22 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
-The counts are by the tags alone; the copy's number (above) tells several kept faces apart, looked
-at for fillets and chamfers only.
+The counts are by the tags alone.
 
-**Open**: what a recipe's second list says; the class `5A1BF548`; the topology numbers
+**The number says the face, not the tags.** Over the extrudes from or to a face in the
+files up to 20 MB the copy's number leads to a kept plane parallel to the sketch in 871; an
+end of the extrude at that plane (with its offset) is a stored plane in 864, 37 of them where
+the kept face does not have exactly the recipe's tags and 3 where the recipe is not read
+(`Motor design v3.f3d` 2110, 2806, 3992). In 20 the kept face shares no tag with the
+recipe: the texts are the same, the ids others (`macro keyboard v2.f3z` 51756: recipe
+(`2`, 310 negative), kept (`2`, 452 negative)); there the tags find nothing or, worse,
+another face. The 7 left are cuts and joins whose end leaves no plane or lies inside a body
+(`Annelise.f3z` 51226: starts at −5.205 between its ends −7.355 and 5.9); `MOD_JOINT.f3z`
+81083 and 158729 are not explained. Of the 1101 faces so found for a
+start or an end, whatever they are, 1006 are planes, 58 cylinders, 26 splines, 9 spheres
+and 2 tori. A vertex's recipe (7) leads to no kept face, a body (9) has no number.
+
+**Open**: what a recipe's second list says; a selection `5A1BF548` without a frame; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
@@ -4484,8 +4533,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    4. Suppression and the marker (a design made on purpose settles them; without them a
       history is given only when it equals the stored solids, which the check ensures).
    5. An extrude to or from an object where "The face a selection names" does not give
-      one plane parallel to the sketch (its "Open"), the sign of a start offset from a
-      face, and the outline of a profile that is a face. Then P with an extent to an object, what `c`, Q, m0 and
+      one plane parallel to the sketch (its "Open"), the side an offset from a construction
+      plane counts to, and the outline of a profile that is a face. Then what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
       the settings bytes, symmetric and two angles, the axis of a face.

@@ -145,8 +145,8 @@ distance (`docs/fusion/FORMAT.md` "Chamfer").
 
 ### 11. An extrude's start and extents
 
-Settles a start offset on an extrude that runs against its sketch's normal, the byte P of
-an extent to an object, and which face such an extent names (`docs/fusion/FORMAT.md`
+Settles a start offset on an extrude that runs against its sketch's normal and an extent to
+a face the sketch does not lie parallel to (`docs/fusion/FORMAT.md`
 "Extrude": "Start offset", "Through all", "To an object").
 
 1. A box 40 × 40 × 10 mm from a sketch on XY, extruded upwards. Export as `ext-base.f3d`.
@@ -157,11 +157,6 @@ an extent to an object, and which face such an extent names (`docs/fusion/FORMAT
 3. From `ext-base.f3d`: the circle sketched on the box's top face, cut with Extent "To
    Object", the box's bottom face: `ext-to-bottom.f3d`. The same sketch, cut "To Object"
    to one of the box's side faces with the direction it needs: `ext-to-side.f3d`.
-   From `ext-base.f3d`: the circle on XY, extruded 5 mm with Start "Object", the box's top
-   face, and Offset 3 mm: `ext-from-top-offset.f3d`; the same with the direction flipped:
-   `ext-from-top-offset-flipped.f3d`. The circle on XY, cut "To Object" to the top face
-   with Offset 2 mm and with −2 mm: `ext-to-top-plus.f3d`, `ext-to-top-minus.f3d`. Say
-   between which heights each stands or cuts (the sign of an offset from a face).
 4. From `ext-base.f3d`: the circle on XY, cut with Extent "All" upwards: `ext-all-up.f3d`;
    a box made 10 mm downwards instead and the same cut "All" downwards: `ext-all-down.f3d`.
 5. Give the volume Fusion shows for each.
