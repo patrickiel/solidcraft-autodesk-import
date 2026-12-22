@@ -2521,6 +2521,138 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
 - Not seen, so not known: the operation 3, a negative DistanceX, DistanceY or Diameter, a
   zero size, named values. What the definitions `CAA90BED` and `92112554` hold is not read.
 
+#### Sweep
+
+`FCBB1707`, 98 objects in 40 designs of 33 files, 97 in a feature list (not `5906 Proto
+Doubler PiCowBell` 5785); class version 5 (63) and 6 (35).
+Samples walked: object 493 of `safety pin v2.f3d` (`github/MDMUZAMMIL-19__Fusion-360-CAD-ECAD/Starting
+Fusion360/safety pin/`), 28853 of design `93c1e042…` of `Teaching+Wall+IND (1).f3z`, 133789
+and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
+
+- **Header, a fixed sequence of fields** from offset 19 (all 98 parse so, to the end of
+  the lists of bodies):
+  1. `00`; a byte F; when F = 1 a u32, the number of named values ("The named values" of
+     an extrude).
+  2. **u32 the operation, as an extrude's: 4 a new body (55), 2 cut (29), 1 join (14)**; 3
+     not seen.
+  3. Three bytes a0 a1 a2; **class version 6 has a u32 K between a0 and a1**. `01 00 00`
+     in 92.
+     - a0 = 0 in 4: `the-circuit-graver-ii v42.f3z` 137193 and 137270 (the only two
+       whose vector, field 5, is not the normal of the profile's sketch: their dot is
+       0.715; the path is an edge of a body), design `523b08ae…` of
+       `CENTERSTAGE_Off_Season_Fusion360.f3z` 1937 (a twist of 58.2°) and `prop_v1.f3d`
+       49075. What it says is not known: how the profile is held to the path, by the look.
+     - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface.
+     - K is 0 (7), 1 (1), 2 (11) or 3 (16), one value in each file but `prop_v1.f3d`: a
+       mark of the release that wrote the object by the look; nothing of the body follows
+       it.
+     - `3-8 Sample File.f3d` 7805 has `00 00 61` here and `01 2c 22` in field 4, with every
+       optional reference null: bytes that were never set, by the look.
+  4. Three bytes b0 b1 b2: `01 01 01` in 94. **b0 = 0: a surface body** in the 3 whose
+     profile is single sketch curves (`WonderWomanTiara.f3d` 2466,
+     `BiomecanichalLegProsthesisPrototype_Version2.f3d` 950 and 1031).
+  5. 3 f64, a unit vector: **the normal of the plane of the profile's sketch** (the same
+     in 64 of the 67 compared; the opposite in `ba_drive_units.f3d` 253531 and 253688;
+     neither where a0 = 0 in `the-circuit-graver-ii v42.f3z`).
+  6. Ten references:
+     1. **the AgainstDistance item**, 2. the AgainstRailDistance item, 3. **the
+        AlongDistance item**, 4. the AlongRailDistance item ("The distances" below);
+     5. null but in `body.f3z` 5926: a holder `2CA5A1CD`, **the guide surface**;
+     6. **the holder `2CA5A1CD` of the path**;
+     7. null in 89, a holder `2CA5A1CD` in 9: **the guide rail** (`Adjust_screw.f3d` 714,
+        `screw_handle.f3d` 504, `prop_v1.f3d` 48963, six of `MGB_3.f3z`);
+     8. an object `B3E4AB56` (all);
+     9. **the TaperAngle item**, 10. **the TwistAngle item**: both null in 9 objects of
+        older files (six of `Micro Class Drone.f3d`, two of `Halo Controller v137.f3d`,
+        `3-8 Sample File.f3d` 7805), else 0 in all but 13 twists
+        (`CENTERSTAGE_Off_Season_Fusion360.f3z` 971, 1937, 3063; nine of design `03aa0e97…`
+        of `DECODE_Differential_Turret_Fusion360.f3z`, −4.6° to 6.5°; `Sideswipe_V3_Fusion360.f3z`
+        12705, 3.5°). No taper but 0 is in the corpus.
+  7. **u32 the kind: 2 (84) the profile square to the path; 3 (9) with a guide rail; 5 (1)
+     with a guide surface;** 1 (4). 3 and 5 stand exactly where the rail and the surface
+     are set; 2 is proved by the solids (below). 1: design `78e8bf9f…` and `cdacaee4…` of
+     `EnderWire-Open-Initial.f3z` 19344 (a cut) and the two surfaces of
+     `BiomecanichalLegProsthesisPrototype_Version2.f3d`. What 1 says is not proved: no
+     component with one has a history that is read to its end (the lead at the end of this
+     section calls it "parallel to itself").
+  8. u32 count (1 in all) and **the holders `2CA5A1CD` of the profile**: regions of a
+     sketch (`4BD53E5A`, as an extrude's) in 83, faces of a body (`5662F619`) in 12 (the six
+     of `ArmBot v1.f3d`, `5360 Mag Connector (3-pin, Right Angle, Pads).f3d`, five of
+     `Rover_Full.f3d`), single sketch curves (`5A1BF548`) in the 3 surfaces.
+- **The tail**: the lists of bodies ("The bodies an extrude or a revolve acts on"; 3 lists
+  in 48, 4 in 50), then s16 a GUID and the rest as an extrude's.
+- **The path**: the holder lists one selection for each curve, in the order the path runs.
+  - **Curves of a sketch** (77 sweeps): selections `5A1BF548` as the revolve's axis has
+    one ("Revolve", "The axis"): `00 00`; a reference to the pick `E2CEFD18`; u32 1; s16
+    `$`; s16 a GUID; u32 2; u32 0 or 1; u32 1; a reference to the copy of the curve
+    (`50AEE8B4` a line, `B0B3FA59` an arc). The pick's last two u64 are the sketch
+    object's id and the curve's `crv_primary_id` in it (a pick of 45 or of 49 bytes).
+    `safety pin v2.f3d`: holder 501, eight selections, all of the sketch object 178
+    (Sketch1), numbers 0x67, 0x77, 0x6b, 0x7b, 0x6f, 0x79, 0x73, 0x7d: four lines and four
+    arcs that chain in that order from the profile's point to the pin's other end.
+  - **Edges of a body** (21 sweeps): selections `5662F619`, the class that selects faces
+    for an extrude, each with a recipe `7ACC2A03` (327 to 506 bytes) and a copy `C46D3EEB`
+    of 200 bytes, and a reference to the body record `D26351F0`. One selection in 12
+    (`8-2 Sample File.f3d` 4722: holder 4737, selection 4740, recipe 4743, copy 4773, body
+    4074), 9 in `z_tensioner_bracket_a_x2.f3d` 3655, up to 28. The selection starts `00 00
+    01` where a face's has `00 00 00`, and its recipe is an `edge_recipe_data`. The copy
+    is a face's copy ("A face picked for a fillet or a chamfer") with 10 bytes more: after
+    the two GUIDs and `02 00 00 00 00 00 00 00` a reference to an object `4B31DA1B` (33
+    bytes: `00 00`, a reference to a second recipe `7ACC2A03` of the same size, `00`). **Its
+    number, the u64 at byte 21, stands in the list `E55D0457` of the component's `.smb` as
+    a face copy's does**: 115 of copy 4773 is the third of the 23 numbers of list 26, so
+    the edge as it was picked would be record #3 of that blob. That record is no face (the
+    tagged faces of the blob are its records 10, 11, 20 and from 116 on) and no edge around
+    a face; what it holds was not read, so **the edge's geometry is not read** and such a
+    path is refused. Eight copies of `8-2 Sample File.f3d` have the 200 bytes (numbers 26
+    to 29, 31, 56, 100, 115), one of them a sweep's.
+- **The distances**: AgainstDistance and AlongDistance are parameter items `D91D429C`
+  without a unit, **each the share of the path the profile is carried, against and along
+  the path's direction, from where it stands.** Along 1 with Against 0 in 57, both 1 in
+  12, Against 1 with Along 0 in 15; others: 0.75 and 0.75 (`8-2`, `8-3 Sample File.f3d`,
+  `6-12 Example File.f3d`, `6-12 END File.f3d`: one closed edge), 0 and 0.5 (the six of
+  `MGB_3.f3z`), 0 and 1.03 (2), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
+  are 1 in every object that has them. **Proved by the stored solids for one form**
+  ("Checked by the solids" below): with the profile at one end of an open path, 1 and 0
+  as well as 0 and 1 give the whole path (`safety pin v2.f3d` has Against 1,
+  `Teaching+Wall+IND (1).f3z` 28853 Along 1): the one that points off the path carries
+  nothing. Not proved: both 1 (12; by the name the whole path with the profile anywhere on
+  it), a closed path, a profile that stands at no end, a share between 0 and 1. Not
+  settled: which way along the path "along" is.
+- **Checked by the solids** (the history built by SolidCraft 0.68.0, `solid.sweep` with
+  the profile's region, the path's curves in the file's order and its defaults: the whole
+  path, the profile square to it; compared with the stored solids):
+  - `safety pin v2.f3d` (one sketch with the path of eight curves, a sketch with the
+    circle of the profile on a plane at the path's end, Sweep1 a new body, Against 1 and
+    Along 0, kind 2): exactly its stored solid, 729.5777 mm³ and 1949.0748 mm².
+  - Component Handle of `Teaching+Wall+IND (1).f3z` (28853: a new body, five curves,
+    Against 0 and Along 1): exact.
+  - Component pcb-plate-t of `the-circuit-graver-ii v42.f3z` (158934: a join, 18 curves,
+    Against 1 and Along 0): exact.
+  - Read and built, the sweep not judged: pcb-plate-test of the same file (133789, as
+    158934; the history differs in volume, area and centre of mass, and holds nine holes
+    and two extrudes to a face besides); Pins of design `6b1cb53b…` of
+    `EnderWire-Open-Initial.f3z` (19874, a join of three curves; the three bodies have
+    2.5151 mm³ and 20.0267 mm² for 2.5152 and 20.032 stored, and the same component
+    without the sweep in another design of the file differs as much); PKCell 1200mAh
+    Battery v1 of `Air_Quality_Sensor_Assembly.f3z` (1095 and 1459; SolidCraft does not
+    build its Fillet1).
+  - **No cut is checked**: the 29 are in components that other features hold back, or
+    have a path of edges (Tool_DCET0702V3L-SN v0 of `the-circuit-graver-ii v42.f3z`, held
+    back by that alone).
+- **Open**: what a0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
+  end of the path Along counts to; a share between 0 and 1 (no sample opens: all six
+  sweeps of `MGB_3.f3z` have a rail); the record of the `.smb` a path's edge is kept in
+  (`8-2`, `8-3 Sample File.f3d`, `6-12 Example File.f3d` and `6-12 END File.f3d` wait for
+  that alone: a join along one closed edge, 0.75 and 0.75); the vector when
+  it is not the sketch's normal; why `5906 Proto Doubler PiCowBell` 5785 is in no feature
+  list. A lead that was compared and not used as a source: issue 20 of this project's
+  repository describes the same header on a sample of its own (a u32 0 or 3 where K
+  stands, the kind 2 "square to the path" and 1 "parallel to itself", a path of eight
+  edges each a `5662F619` with a `C46D3EEB` copy and a recipe of four faces: the two the
+  edge lies between, then those at its ends). The recipes of our corpus were not read
+  against that.
+
 #### The bodies an extrude or a revolve acts on
 
 Directly behind the list of the profile's holders stand lists (u32 count and that many
