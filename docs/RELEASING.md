@@ -4,31 +4,60 @@ Every new SolidCraft version gets a release of the plugin, the batch scripts, th
 and the command-line importer, with notes that say which SolidCraft version they were verified
 for (owner's instruction, 2026-11-27). `publish` holds while the repository is private or the workflow `Plugin` is off.
 
-A session's start runs `python3 tools/release.py status --hook` (`.claude/settings.json`). It
-prints a line only when something is to be done: a new SolidCraft is installed, the installed
-one is not verified yet, or a verified version waits to be released. That line starts the round
-in that session, before other work.
+The project runs a SolidCraft of its own, not the app installed on the machine: `python3
+tools/release.py fetch [VERSION]` takes a release's Linux package from SolidCraft's GitHub
+releases (the newest that is no prerelease; its size and checksum are checked), unpacks it into
+`out/solidcraft/VERSION/` of the main checkout and points `out/solidcraft/current` at it.
+`tools/scdata.py` puts that copy first in `PATH` for every tool, a session's start does the
+same for the session's own commands, and `python3 tools/release.py status` says which
+SolidCraft is in use and from where. The copy in use before stays (`fetch VERSION` goes back to
+it, with no network), older ones are deleted. `fetch` refuses while a check or the tests run,
+and a new version is about 190 MB to download, 540 MB unpacked (half a minute here).
+
+`python3 tools/release.py status --hook` prints a line only when something is to be done: a
+newer SolidCraft is out and the weekly move to it is due (`CLAUDE.md` "Rules" names the
+evening), the SolidCraft in use is not the supported one or is not verified yet, or a verified
+version waits to be released. A session's start runs it (`.claude/settings.json`), the agent
+after each finished task. That line starts the round, before other work; a round under way is
+finished first. A move is held while an item of `docs/STATUS.md` "Waiting for the owner" names
+the newer version ("SolidCraft 0.69.1") and says held: the hook is silent on it, `status` says
+so and `fetch` refuses it, until the item leaves the list.
 
 ## The round
 
-1. **Move to the new version.** Read SolidCraft's release notes and `solidcraft-cli plugin check
-   out/autodesk-import.zip`; note what changed for this project in `docs/WORKING-NOTES.md`
-   ("SolidCraft X against Y", as for 0.49.1); move the design document format, the WIT and the
-   capabilities when they changed, with no code kept for the old version; update the line
-   "Only the newest SolidCraft release is supported (X since DATE: ...)" in `CLAUDE.md`
-   (`tools/release.py` reads the version and what follows the colon from it). Commit.
+1. **Move to the new version.** `python3 tools/release.py fetch`. Read SolidCraft's release
+   notes and `solidcraft-cli plugin check out/autodesk-import.zip`; note what changed for this
+   project in `docs/WORKING-NOTES.md` ("SolidCraft X against Y"); move the design document
+   format, the WIT and the capabilities when they changed, with no code kept for the old
+   version; update the line "Only the newest SolidCraft release is supported (X since DATE:
+   ...)" in `CLAUDE.md` (`tools/release.py` reads the version and what follows the colon from
+   it). Commit.
 2. **Fix what breaks.** `cargo test`, `python3 tools/run_tests.py`; then a quick look with
-   `python3 tools/corpus.py run --percent 5 --jobs 6`. One topic per commit, as in any round.
+   `python3 tools/corpus.py run --percent 5 --jobs 6 --out DIR` (without `--out` the sample's
+   report takes the place of the last full one, which the full run compares with to name its
+   new timeouts). One topic per commit, as in any round.
 3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background; one
-   run, no timeout pass), `python3 tools/record_run.py "SolidCraft X: ..."` (the row records
-   the SolidCraft version of the run), `docs/STATUS.md` replaced, all committed. When a count fell
-   against the last release or the run lists new timeouts, fix it and run again, or know why.
+   run, no timeout pass). On a new SolidCraft version every answer is asked again and files
+   run out of time that had a result before: when the run lists new timeouts, `python3
+   tools/corpus.py run --only-new-timeouts --jobs 2` starts those once more (in a capped scope
+   as every run; the files kept from the runs before stay kept). Then `python3
+   tools/record_run.py "SolidCraft X: ..."` (the row records the SolidCraft version of the run
+   and the new timeouts that are left), `docs/STATUS.md` replaced, all committed. When a count
+   fell against the last release for another reason, fix it and run again, or know why.
 4. **Verify**: `python3 tools/release.py verify` on main with a clean tree and no run in progress.
-   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the installed version, when code changed since
-   that run (docs and tools may change), or when parts exact, within tolerance, distinct exact or
-   assemblies exact fell against the last verified version (`--accept-drop "why"` puts the reason
-   in the notes). Then it sets the next version (the first release keeps 0.1.0; a new SolidCraft
-   version takes the next minor, another release on the same one the next patch) in
+   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the
+   SolidCraft in use, when code changed since that run (docs and tools may change), or when parts
+   exact, within tolerance, distinct exact or assemblies exact fell against the last verified
+   version (`--accept-drop "why"` puts the reason in the notes). In the round that moves to a new
+   SolidCraft version a count that fell by no more than its files among the run's new timeouts
+   is no fall, and the notes name those files (a file of an upload that is for testing only is
+   counted there, not named). Three cases are left to `--accept-drop`, which names them: a file
+   whose process a signal ended (it did not run out of time), an assembly whose time went to one
+   part's measure alone (its second start does not measure that part again and ends ASSEMBLY
+   INCOMPLETE), and a second full run in the same round (it keeps the first one's timeouts and
+   no longer lists them as new). Then it sets the next
+   version (the first release keeps 0.1.0; a new SolidCraft version takes the next minor,
+   another release on the same one the next patch) in
    `autodesk-import/plugin.json` and `Cargo.toml`, runs the fast tests, builds the zip and `autodesk2sc`,
    runs `plugin check`, installs the zip headless in a plugins folder of its own and imports
    `verbinder.ipt` and `seitenteil.ipt` through the plugin, through `batch/batch-import.sh` and

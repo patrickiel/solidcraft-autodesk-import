@@ -259,11 +259,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A fillet whose radius is larger than the face it rolls onto: Inventor ends the round at the
     far edge of the face. SolidCraft does so with `overflow: "keep_edges"` for a fillet of one
     edge (`tampa 2.ipt`, `platform.ipt`: the stored solid exactly) and carries the face on
-    for one of several (`Hinge-Kikplate.ipt` `Fillet3`, two edges). No error, no loss item
-    yet. Lead: the two edges of that `Fillet3` as two fillets of one edge give the file's
-    body exactly (4184.625 mm³, 30 faces); the same split leaves `Bed Slider.ipt` as it was
-    and is refused on `00_Aluminiumrail_nutslider_block.ipt` and `LS Pillow Bearing
-    Block.ipt` (the edges of a set meet), so it is no rule yet.
+    for one of several (`Hinge-Kikplate.ipt` `Fillet3`, two edges). No error. One
+    fillet for each edge gives the file's body there and is kept (MAPPING.md "A fillet that
+    builds another body"); it leaves `Bed Slider.ipt` as it was and is refused on
+    `00_Aluminiumrail_nutslider_block.ipt` and `LS Pillow Bearing Block.ipt` (the edges of a
+    set meet).
   - A fillet can fail on the body the file really had where it worked on a body with rounds
     missing (`Engine Sleve Rear.ipt` `Fillet3`, "failure to calculate intersection of fillet
     surface with side face").
@@ -840,6 +840,25 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
 - **Real parts, the stored solid as STEP: nothing changed.** `Tuned Pipe.ipt` no bodies,
   `REV-11-2158.ipt` surfaces, `Chip block.ipt` surfaces in its 2017 to 2019 copies,
   `472-2123.ipt` no bodies, each with the message it had; `3386-T.ipt` not read in 300 s.
+  The causes, each shown in a file of our own (`docs/solidcraft-reports/`), none a fault of our STEP:
+  - "seam edit": where the closed edges of a torus face start decides it (at the outside of the bend it
+    fails, a quarter turn on it reads).
+  - "flat arrays": the last digits of a rational surface's weights and points decide it. The 2016 and
+    2018 `Chip block.ipt` differ in nothing else. Control points rounded to 12 decimals read in every
+    file tried: a way out for our STEP writer, not done.
+  - `3386-T.ipt`: probably the import's repair (`import step.heal` in `eval --profile`). A slightly
+    loose edge anywhere starts it, and its time grows with the whole solid. Not read in 900 s; the
+    outer shell alone takes 18 s, the hollow 0.8 s.
+- **A STEP file read once is kept** in the data folder, so a second `eval` of it takes no time: to time a
+  read, change a byte (an empty line at the end) or give a fresh `XDG_DATA_HOME`.
+- **Fillets 0.68.0 builds as one that 0.62.0 refused can be another body** (`xl320_box.ipt`
+  `Fillet2`, `LE-2.2.ipt` `Fillet4`, `1_1-PlateGocator3.ipt` `Fillet3`; all EXACT before): two rounds in a
+  step lower than twice their radius, where the first one made keeps its place. As one fillet the
+  outer edge always wins. The way `EdgeByEdge` still gives the file's body for all three: it
+  is tried when such a fillet departs (`docs/inventor/MAPPING.md` "A fillet that builds another body").
+- **A revolved cut can fail by its axis origin** (`LOCK NUT - M12 x 1.75.ipt` `Chamfer3`, built on
+  0.62.0): the same cut builds with the axis given as origin 0 and direction, and fails with the
+  sketch line that starts at -100. A second try with the origin at the profile is a way out, not done.
 - **The samples** (5 %, against the same files of the recorded runs of 0.62.0). Inventor,
   869 parts: one verdict changed, `V5 GPS Sensor.ipt` IMPORT ONLY to EXACT (a refused
   feature builds); what the plugin gives is the same for every part; some DIFFERS parts lose
@@ -861,9 +880,7 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
 - Design document `solidcraft/89`. The plugin interface, the capabilities and what `plugin
   check` says of the zip are unchanged; a document without the derived fields still opens,
   and the dry run of `plugin.install` gives `approval` and `archive` as before. Whether an
-  importer still runs without the host's limits, and whether `solidcraft-cli` still runs
-  from an unpacked package (0.61.0: it starts the `solidcraft` binary beside it, so a new
-  version is tried with its `usr/bin` first in `PATH`), were not measured again.
+  importer still runs without the host's limits was not measured again.
 - **Fillets have `overflow`** ("SolidCraft behaviour found by testing", fillets): a new
   `solid.fillet` without it keeps the far edge of a face narrower than the round, a
   document's fillet without it rolls past as before. Inventor's writers say `keep_edges`
@@ -1470,12 +1487,10 @@ have at most 4 files, 90 % at most 18, a few more than 500 (largest 1485); none 
   → `joint.gear`, `joint.rack_pinion` (between joints that turn; Inventor relates faces);
   transitional → `joint.cam` perhaps (loss item); the five joints → `revolute`, `slider`,
   `cylindrical`, `planar`, `ball`; grounded → `grounded: true`.
-- **Tangent of two round faces: taken as `face`, but not a tangent**: `assembly.constraint.create
-  {type: tangent}` with two cylinder walls (or a cylinder and a cone) as `face` is made as
-  `line_on_plane` (one wall a plane through its face centre, the other its axis) and conflicts
-  where the parts touch; as two `circle`s refused; a sphere: "joint origin: no planar face
-  there". `distance` between two walls as `face` is a `planar` joint between face-centre frames.
-  Never write either for a round pair (feature request 24 stands).
+- **Tangent of two round faces: refused** (0.68.0, two cylinder walls as `face` or as `circle`:
+  "tangent needs a planar face and a round face"). `distance` between two walls as `face` was, on
+  0.49.1, a `planar` joint between face-centre frames. Never write either for a round pair (feature
+  request 24 stands).
 
 **Construction geometry in a component**:
 
@@ -1903,6 +1918,24 @@ loop".
 - Scratch check runs use `tools/check.py --out DIR`; without it they overwrite the full run's
   report and per-part folders. `check.py` holds `out/check.lock`, so a second run on the same
   output folder stops.
+- SolidCraft is the project's own copy (`python3 tools/release.py fetch`: `out/solidcraft/VERSION/`
+  of the main checkout, `out/solidcraft/current` the one in use, for every worktree too). An
+  unpacked package runs as it is: `solidcraft-cli` starts the `solidcraft` beside it, whatever
+  `PATH` says (0.68.0, as 0.61.0: the tests pass on a copy with the installed program hidden,
+  and nothing is written into the user's SolidCraft folders).
+  `tools/scdata.py` puts its `usr/bin` first in `PATH` for a tool that imports it, as every
+  tool that starts SolidCraft does (a new one too; `CALLS` of `tools/release.py` names it, so
+  that `fetch` waits for it); a session's
+  start writes the same line for the session's own commands (`$CLAUDE_ENV_FILE`), and
+  `python3 tools/release.py status` says which program is in use and when the shell's `PATH`
+  lacks the copy. Only `PATH` changes for a command typed by hand: it still writes into the
+  user's data folder ("SolidCraft's data folder"), now from a version that need not be the
+  app's.
+- The cache folder and the timeout marks in it are named by the version, size and time of the
+  `solidcraft-cli` in use, and the folders of other builds are deleted at a check's start:
+  the move to another copy starts every file again, the kept timeouts too. A fetched copy of
+  the installed version is the same build (0.68.0: the bytes and the files' times of the
+  Debian package), so the answers kept for it stay.
 - `tools/check.py` keeps what `solidcraft-cli` answers in `out/cache/` (by SolidCraft build; a
   new build starts a new folder and the folders of other builds are deleted at the start). A run
   asks SolidCraft only for scripts and STEP files the importer now writes differently; the

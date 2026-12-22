@@ -328,6 +328,10 @@ class NewTimeouts(unittest.TestCase):
         self.assertEqual(check.new_lines(found, 'parts'), ['New timeouts (parts that had a result in the run before and are TIMEOUT now): 2',
                                                            '- `a.ipt`: was EXACT', '- `d.ipt` (plugin): was plugin gave history'])
         self.assertIn('- `a.ipt`: was EXACT', check.markdown(now, *check.blockers(now), new=check.new_lines(found, 'parts')))
+        now[0]['differences'] = ["no result: SolidCraft's process was ended by signal 9"]      # no result, but not for the time limit
+        found = check.new_timeouts(now, self.base)
+        self.assertEqual(found[0], {'file': 'a.ipt', 'before': 'EXACT', 'ended': True})
+        self.assertEqual(check.new_lines(found, 'parts')[1], '- `a.ipt`: was EXACT (a process ended by a signal)')
 
     def test_none_is_said(self):
         self.before([row('a.ipt', 'EXACT', 'history')])
@@ -572,6 +576,35 @@ class OnlyTimeouts(unittest.TestCase):
         os.remove(self.calls)
         self.assertEqual(self.run_check('--only-timeouts'), again)
         self.assertFalse(os.path.exists(self.calls))
+
+    def test_the_new_timeouts_alone_are_started_once_more(self):
+        """--only-new-timeouts: the files that the last run's record lists as its new timeouts are
+        started again; a file kept from a run before stays kept."""
+        cache, marks = self.with_cache()
+        os.remove(self.slow)
+        self.run_check(cache=True)                           # every part has a result
+        open(self.slow, 'w').close()
+        self.run_check(cache=True)                           # heavy and plug run out of time
+        self.assertEqual(len(marks()), 3)
+        record = os.path.join(self.out, 'check-report.run.json')
+
+        def listed(found):                                   # the record's list says which timeouts are new
+            run = json.loads(self.read('check-report.run.json'))
+            with open(record, 'w') as f: json.dump(dict(run, new_timeouts=found), f)
+        listed([{'file': 'heavy.ipt', 'before': 'EXACT'}])   # as if plug.ipt were kept from a run before
+        os.remove(self.slow); os.remove(self.calls)
+        again = self.run_check('--only-new-timeouts', cache=True)
+        with open(self.calls) as f: self.assertEqual(sorted({l.split()[0] for l in f}), ['heavy'])
+        self.assertEqual((again['heavy.ipt']['result'], again['plug.ipt']['plugin']['gives'], len(marks())), ('EXACT', 'not known', 1))
+        self.assertTrue(self.read('check-run.log').startswith('# check: 1 parts, only the new timeouts of the last report (4 parts), '))
+        self.assertEqual(json.loads(self.read('check-report.run.json'))['new_timeouts'],
+                         [{'file': 'plug.ipt', 'route': 'plugin', 'before': 'plugin gave history'}])     # what still ran out of time
+        listed([]); os.remove(self.calls)
+        self.assertEqual(self.run_check('--only-new-timeouts', cache=True), again)       # none is new: nothing is started
+        self.assertFalse(os.path.exists(self.calls)); self.assertEqual(len(marks()), 1)
+        listed(None)                                         # that run had no report before it to compare with
+        with self.assertRaises(SystemExit) as stop: self.run_check('--only-new-timeouts', cache=True)
+        self.assertIn('new timeouts are not known', str(stop.exception))
 
     def test_each_part_and_the_run_carry_their_time(self):
         """Where a run's time went is read from its rows: each route's seconds, and the phase's in the record."""

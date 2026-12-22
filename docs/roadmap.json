@@ -292,7 +292,8 @@
         },
         {
           "text": "Remaining sketch lines, removed bodies, shell",
-          "state": "not started"
+          "state": "done",
+          "done": "2026-12-22T21:20:05+01:00"
         },
         {
           "text": "Mirrors of features, bodies moved from another component",
@@ -308,7 +309,7 @@
         },
         {
           "text": "Remaining pattern and revolve forms, sweep, modelled threads",
-          "state": "not started"
+          "state": "in progress"
         },
         {
           "text": "Count by whole files: what keeps each file from its full history after the listed steps, ranked",

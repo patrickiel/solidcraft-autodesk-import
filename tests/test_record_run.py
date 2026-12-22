@@ -94,6 +94,36 @@ class RecordRun(unittest.TestCase):
             json.dump({'solidcraft': '0.49.1-258289760-1795608472'}, open(os.path.join(tmp, 'check-report.run.json'), 'w'))
             self.assertEqual(record_run.solidcraft_of(report), '0.49.1')
 
+    def test_a_row_lists_the_files_that_ran_out_of_time_by_name_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parts = [{'part': 'src/a/x.ipt', 'result': 'TIMEOUT'}, {'part': 'src/b/x.ipt', 'result': 'EXACT'},
+                     {'part': 'src/y.ipt', 'result': 'TIMEOUT'}, {'part': 'other/y.ipt', 'result': 'DIFFERS'},
+                     {'part': 'upload-1/secret.ipt', 'result': 'TIMEOUT'}, {'part': 'src/z.ipt', 'result': 'TIMEOUT'},
+                     {'part': 'src/w.ipt', 'result': 'EXACT'}]
+            found = [{'file': 'src/a/x.ipt', 'before': 'EXACT'}, {'file': 'src/y.ipt', 'before': 'EXACT'},
+                     {'file': 'upload-1/secret.ipt', 'before': 'EXACT'}, {'file': 'src/z.ipt', 'before': 'IMPORT ONLY'},
+                     {'file': 'src/w.ipt', 'route': 'plugin', 'before': 'plugin gave history'}]
+            got = record_run.late(found, parts, private={'upload-1'})
+            self.assertEqual(got, [{'file': 'x.ipt', 'before': 'EXACT', 'distinct': True},      # x.ipt would be all exact again
+                                   {'file': 'y.ipt', 'before': 'EXACT'},                        # another y.ipt differs anyway
+                                   {'before': 'EXACT', 'distinct': True},                       # a private upload: counted, not named
+                                   {'file': 'z.ipt', 'before': 'IMPORT ONLY'}])                 # the plugin's route alone: left out
+            self.assertEqual(record_run.late(None, parts), [])
+            cut = record_run.late([dict(found[0], ended=True)], parts, private={'upload-1'})
+            self.assertEqual(cut, [{'file': 'x.ipt', 'before': 'EXACT', 'ended': True}])         # ended by a signal: no part to count back
+            report = os.path.join(tmp, 'report.json'); json.dump(parts, open(report, 'w'))
+            self.assertNotIn('new_timeouts', record_run.measure(report))                        # no record, or none: nothing in the row
+            json.dump({'seconds': 5, 'new_timeouts': found[:1]}, open(os.path.join(tmp, 'report.run.json'), 'w'))
+            self.assertEqual(record_run.measure(report)['new_timeouts'], [{'file': 'x.ipt', 'before': 'EXACT', 'distinct': True}])
+            rows = [{'assembly': 'src/m.iam', 'result': 'TIMEOUT'}]
+            block = record_run.measure_assemblies(rows, {'new_timeouts': [{'file': 'src/m.iam', 'before': 'ASSEMBLY EXACT'}]})
+            self.assertEqual(block['new_timeouts'], [{'file': 'm.iam', 'before': 'ASSEMBLY EXACT'}])
+            self.assertNotIn('new_timeouts', record_run.measure_assemblies(rows, {'new_timeouts': []}))
+
+    def test_the_private_uploads_are_the_sources_whose_files_are_not_named(self):
+        self.assertEqual(record_run.unnamed_sources('fusion'), {'issue-16-flangecutter', 'upload-1a251d540ef94d6e'})
+        self.assertEqual(record_run.unnamed_sources('no-such-system'), set())
+
     def test_no_solid_has_a_column_of_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
             parts = [{'part': 'a.ipt', 'result': 'EXACT'}, {'part': 'b.ipt', 'result': 'NO REFERENCE'},

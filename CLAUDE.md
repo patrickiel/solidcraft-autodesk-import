@@ -61,11 +61,23 @@ first the exact solids, then the history checked against them.
   `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
   SolidCraft updates, move to the new version; keep no compatibility code for older ones.
-- **One release per SolidCraft version.** A session's start runs `tools/release.py status --hook`
-  (`.claude/settings.json`); a line from it starts the release round of `docs/RELEASING.md`
-  before other work. The agent decides itself when the round is finished and publishes without
-  asking; `verify`'s checks are the bar. `publish` holds while the repository is private or the
-  workflow `Plugin` is off.
+- **One release per SolidCraft version.** The project runs a SolidCraft of its own: `python3
+  tools/release.py fetch` puts the newest release into `out/solidcraft/`, and every tool and
+  session takes that copy (`tools/scdata.py`), not the app installed on the machine, which the
+  owner updates when they like. The agent moves to the newest SolidCraft release itself, once
+  a week, from Friday 18:00 on (the owner names the evening; `tools/release.py` reads it from
+  this sentence), so that the cold full run takes the night; a round under way is finished
+  first, and a move is held while an item of `docs/STATUS.md` "Waiting for the owner" says
+  that SolidCraft version is held. `tools/release.py status --hook` says what is due: a
+  session's start runs it (`.claude/settings.json`), the agent after each finished task. A
+  line from it starts the release round of `docs/RELEASING.md` before other work. The agent
+  decides itself when the round is finished and publishes without asking; `verify`'s checks
+  are the bar. `publish` holds while the repository is private or the workflow `Plugin` is
+  off.
+- Between two SolidCraft versions a release follows a task whose result a user would notice (a
+  feature kind added, a blocker removed, a visible fix); small tasks are collected into the
+  next such release, and a change of docs or tools alone needs none (owner, 2026-11-29). Where
+  the line lies is the agent's call.
 - **Docs stay lean** (owner, 2026-11-28). A doc holds what is in force and what the next task
   needs, once, in the one doc it belongs to. No story of how it got there (task labels,
   branches, run-by-run gains, superseded states: git keeps them); delete what stopped being
@@ -207,9 +219,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   many rounds, and a new one starts from them. Progress is read from `python3
   tools/progress.py`, `git log` and `docs/results.json`, not asked of a running session.
 - **Small tests on every change:** `cargo test` and `python3 tools/run_tests.py` (the Python tests,
-  six at a time: under two minutes). While working build with `cargo build --profile fast -p
-  autodesk2sc-cli` and set `AUTODESK2SC=$PWD/target/fast/autodesk2sc` for the tools: half the
-  wait or less, the same output. Releases and recorded runs take `--release`.
+  six at a time: under two minutes).
 - **Stop when the task's goal is met** and report. Do not widen the scope or re-verify what the
   tests already cover.
 
@@ -249,9 +259,11 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   pass (owner, 2026-12-18), for parts, assemblies and every Fusion stage: a file that is
   TIMEOUT once is kept and not started by the runs and samples after it. The run's summary
   and report list the new timeouts (a result in the run before, TIMEOUT now), by name with
-  that result: look into those. `--only-timeouts --jobs 2` and, for Inventor,
-  `--retry-timeouts` start kept files again by hand, for a task about speed only; a file
-  that finishes there is started by the next run.
+  that result: look into those. The release round that moves to a new SolidCraft version
+  asks every answer again, so its full run gives its new timeouts one second start
+  (`--only-new-timeouts --jobs 2`, Inventor; `docs/RELEASING.md`). `--only-timeouts --jobs 2`
+  and, for Inventor, `--retry-timeouts` start kept files again by hand, for a task about
+  speed only; a file that finishes there is started by the next run.
 - SolidCraft's answers are kept in `out/cache/`, so a run after a small change is short; the
   results are the same either way (`--no-cache` asks everything again).
 - After every full run: `python3 tools/record_run.py "what changed"` (writes
