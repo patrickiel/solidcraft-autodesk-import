@@ -245,11 +245,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A fillet whose radius is larger than the face it rolls onto: Inventor ends the round at the
     far edge of the face. SolidCraft does so with `overflow: "keep_edges"` for a fillet of one
     edge (`tampa 2.ipt`, `platform.ipt`: the stored solid exactly) and carries the face on
-    for one of several (`Hinge-Kikplate.ipt` `Fillet3`, two edges). No error, no loss item
-    yet. Lead: the two edges of that `Fillet3` as two fillets of one edge give the file's
-    body exactly (4184.625 mm³, 30 faces); the same split leaves `Bed Slider.ipt` as it was
-    and is refused on `00_Aluminiumrail_nutslider_block.ipt` and `LS Pillow Bearing
-    Block.ipt` (the edges of a set meet), so it is no rule yet.
+    for one of several (`Hinge-Kikplate.ipt` `Fillet3`, two edges). No error. One
+    fillet for each edge gives the file's body there and is kept (MAPPING.md "A fillet that
+    builds another body"); it leaves `Bed Slider.ipt` as it was and is refused on
+    `00_Aluminiumrail_nutslider_block.ipt` and `LS Pillow Bearing Block.ipt` (the edges of a
+    set meet).
   - A fillet can fail on the body the file really had where it worked on a body with rounds
     missing (`Engine Sleve Rear.ipt` `Fillet3`, "failure to calculate intersection of fillet
     surface with side face").
