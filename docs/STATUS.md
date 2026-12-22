@@ -104,7 +104,7 @@ today: components / files / files it alone holds back.
 | 7. Profiles of faces | medium | 6 | 171 | 221 | 313 / 112 / 3 |
 | 8. Read since run 13 (on 12 of the 13 files with a component it lets through: 8 components gained, 2 files whole: `[a]_latch.f3d`, `Geneva Wheel Mechanism v1.f3d`; `2602e-worlds-robot.f3z` needs more than 5 GB and is not checked; left: 6 components, three of them with a profile whose curves lie about 3e-9 cm apart in height, the other three each for a reason of its own): sketch line subclasses, conics, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
 | 9. Split | medium | 10 | 186 | 238 | 202 / 99 / 2 |
-| 10. RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
+| 10. Read since run 13 (a removed body is no longer imported with the exact solids; of the 146 components it held back 108 still have a RemoveBody that is not carried over, 78 of them only behind a feature that is not read, most often Split; of the 71 files the 49 up to 16 MB and two larger ones are checked: 1 component and 1 file gained: `Design 7 v2.f3d`; left: bodies of another component 22, one of the several bodies of a pattern or an extrude 6): RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
 | 11. Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
 | 12. Other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
@@ -168,8 +168,7 @@ of them ended by a signal) are not looked into beyond EnderWire. Also open:
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
   extrude becomes which body);
-- bodies a RemoveBody removed are still imported; a suppressed Combine is not decoded
-  (`body-used-up` rests on one byte of the body record);
+- a suppressed Combine is not decoded (`body-used-up` rests on one byte of the body record);
 - position snapshots and timeline groups are skipped without a proof on a stored solid (the
   self-check decides each component);
 - a thread's hand is not read (written right-handed); a modelled thread is refused (`thread-modelled`).
