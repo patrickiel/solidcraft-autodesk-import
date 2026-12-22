@@ -46,6 +46,7 @@ const PLAIN_SPLINE: &str = "EE518F9E";
 const TEXTS: [&str; 2] = ["E0618268", "F0B1AFA3"];
 const EXTRUDE: &str = "DD405BC2";
 const REVOLVE: &str = "E3849A15";
+const SWEEP: &str = "FCBB1707";
 const BOX: &str = "F193B033";
 const CYLINDER: &str = "6AA4C36C";
 const PROFILE: &str = "2CA5A1CD";
@@ -417,6 +418,20 @@ pub enum Feature {
         /// The names of the bodies it makes, when a later feature names one of them.
         bodies: Vec<String>,
     },
+    /// A profile carried along the whole of a path of sketch curves.
+    Sweep {
+        name: String,
+        /// The sketch features of the profile and of the path, by their places among the
+        /// features.
+        sketches: [usize; 2],
+        /// One point inside each region of the profile, sketch coordinates in mm.
+        points: Vec<V2>,
+        /// The ids the path's curves have in its sketch, in the file's order.
+        path: Vec<String>,
+        operation: &'static str,
+        /// The names of the bodies it makes or acts on, when a later feature names one.
+        bodies: Vec<String>,
+    },
     /// A Combine: the tools joined to the target or cut from it.
     Combine {
         name: String,
@@ -600,7 +615,7 @@ impl Feature {
     /// Every name of a body it holds: those it gives and those it acts on.
     fn body_names(&mut self) -> Vec<&mut String> {
         match self {
-            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
@@ -688,6 +703,7 @@ impl History {
                 for f in &mut self.features {
                     let places = match f {
                         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } => std::slice::from_mut(sketch),
+                        Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
                         Feature::Circular { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
                         _ => continue,
                     };
@@ -844,7 +860,7 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
-                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
+                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -889,7 +905,7 @@ impl History {
         let mut makers = 0;
         for f in &mut self.features {
             match f {
-                Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
+                Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Sweep { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
                 Feature::Base { .. } => makers += 1,
                 Feature::Fillet { .. } | Feature::Chamfer { .. } => {}
                 f => {
@@ -904,8 +920,8 @@ impl History {
         }
         for f in &mut self.features {
             match f {
-                Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
-                Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } => return,
+                Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
+                Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } => return,
                 Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Base { named: body, .. } => *body = None,
                 _ => {}
             }
@@ -975,6 +991,19 @@ impl History {
                     }
                     if !bodies.is_empty() {
                         feature["body_names"] = json!(bodies);
+                    }
+                    feature
+                }
+                // the whole path, the profile square to it: SolidCraft's defaults
+                Feature::Sweep { name, sketches, points, path, operation, bodies } => {
+                    let mut feature = json!({
+                        "type": "sweep", "id": id, "name": name, "sketch": first + sketches[0] as u64,
+                        "profiles": { "type": "points", "points": points },
+                        "path_sketch": first + sketches[1] as u64, "path": path,
+                        "operation": operation, "component": component,
+                    });
+                    if !bodies.is_empty() {
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
                     feature
                 }
@@ -2555,6 +2584,127 @@ fn revolve_header(design: &Design, id: u64) -> Option<RevolveHeader> {
     let items = against.iter().chain(&along).all(|i| design.group(*i) == ITEM);
     let acts = acts(design, &mut c);
     (holders && items).then_some(RevolveHeader { operation, settings, against, along, axis, other: first.is_some() || second.is_some(), profiles, acts })
+}
+
+/// The record of a Sweep (docs/fusion/FORMAT.md "Sweep").
+struct SweepHeader {
+    /// 4 a new body, 1 join, 2 cut.
+    operation: u32,
+    /// The three bytes behind the operation: `01 00 00` in nearly all.
+    flags: [u8; 3],
+    /// The three bytes in front of the vector: `01 01 01` in all that make a solid.
+    solid: [u8; 3],
+    /// The items of the distances against and along the path, each a share of it.
+    against: Option<u64>,
+    along: Option<u64>,
+    /// The items of the two distances along a guide rail, of the taper and of the twist.
+    others: [Option<u64>; 4],
+    /// The holders of a guide surface, of the path and of a guide rail.
+    surface: Option<u64>,
+    path: Option<u64>,
+    rail: Option<u64>,
+    /// 2 the profile square to the path, 3 with a guide rail, 5 with a guide surface; 1
+    /// is not proved.
+    kind: u32,
+    /// The holders of the profile.
+    profiles: Vec<u64>,
+    /// The bodies it takes in and acts on; none when the lists are not read.
+    acts: Option<Acts>,
+}
+
+fn sweep_header(design: &Design, id: u64) -> Option<SweepHeader> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    let operation = c.u32()?;
+    let first = c.u8()?;
+    // class version 6 has a number here, 0 to 3, that says nothing about the body
+    match design.class_version(id) {
+        5 => {}
+        6 => {
+            c.u32()?;
+        }
+        _ => return None,
+    }
+    let flags = [first, c.u8()?, c.u8()?];
+    let solid: [u8; 3] = c.take(3)?.try_into().ok()?;
+    let _normal: [f64; 3] = f64s(&mut c)?;
+    let mut next = || Some(design.reference(&mut c)?.id());
+    let (against, against_rail, along, along_rail) = (next()?, next()?, next()?, next()?);
+    let (surface, path, rail) = (next()?, next()?, next()?);
+    next()?;
+    let (taper, twist) = (next()?, next()?);
+    let kind = c.u32()?;
+    let n = c.count(11)?;
+    let profiles: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
+    let holders = surface.iter().chain(&path).chain(&rail).chain(&profiles).all(|h| design.group(*h) == PROFILE);
+    let others = [against_rail, along_rail, taper, twist];
+    let items = against.iter().chain(&along).chain(others.iter().flatten()).all(|i| design.group(*i) == ITEM);
+    let acts = acts(design, &mut c);
+    (holders && items).then_some(SweepHeader { operation, flags, solid, against, along, others, surface, path, rail, kind, profiles, acts })
+}
+
+/// The ids the curves of a written sketch have in its tables, in their order.
+fn curve_ids(sketch: &Feature) -> Vec<String> {
+    let Feature::Sketch { sketch, .. } = sketch else { return Vec::new() };
+    let curves = sketch["curves"].as_array().map_or(&[][..], Vec::as_slice);
+    curves.iter().filter_map(|c| c["id"].as_str().map(String::from)).collect()
+}
+
+/// The points where a path of the curves `curves` ends: where one curve ends and no
+/// other. None: a closed path.
+fn open_ends(curves: &[&Curve]) -> Vec<V2> {
+    let ends: Vec<(usize, V2)> = curves.iter().enumerate().filter(|(_, c)| !full(&c.piece)).flat_map(|(k, c)| [(k, c.piece.at(0.0)), (k, c.piece.at(1.0))]).collect();
+    let alone = |&(k, p): &(usize, V2)| !ends.iter().any(|&(other, q)| other != k && near(p, q, 1e-6));
+    let closed = |k: usize| near(curves[k].piece.at(0.0), curves[k].piece.at(1.0), 1e-6);
+    ends.iter().filter(|e| alone(e) && !closed(e.0)).map(|e| e.1).collect()
+}
+
+/// The curves of sketches the holder `holder` lists as a sweep's path (FORMAT.md "Sweep",
+/// "The path"), in the file's order: of each its sketch object and its number there. The
+/// refusal is (what, the sentence's end).
+fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static str, &'static str)> {
+    let unread = ("path not read", "has a path that is not read");
+    let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(unread)?;
+    let mut out = Vec::with_capacity(list.len());
+    for selection in list {
+        match design.group(selection) {
+            PLANE_SELECTION => {}
+            FACES_PROFILE => return Err(("edges of a body", "runs along edges of a body")),
+            _ => return Err(unread),
+        }
+        let (picked, _) = line_selection(design, selection).ok_or(unread)?;
+        let d = design.bytes(picked);
+        if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
+            return Err(("no sketch curve", "has a path that is no curve of a sketch"));
+        }
+        // the sketch and the curve's number: the last two fields
+        let mut c = Cursor { d, p: d.len() - 16 };
+        out.push((c.u64().ok_or(unread)?, c.u64().ok_or(unread)?));
+    }
+    Ok(out)
+}
+
+/// How far a sweep runs, from the shares of its path it goes against and along it: the
+/// whole path when one is 1 and the other 0 on an open path that has an end in the
+/// profile's plane (`at_end`), the one form the stored solids prove (FORMAT.md "Sweep",
+/// "The distances"). The refusal's what.
+fn whole_path(against: f64, along: f64, closed: bool, at_end: bool) -> Result<(), &'static str> {
+    let is = |v: f64, to: f64| (v - to).abs() <= 1e-9;
+    match () {
+        _ if is(against, 1.0) && is(along, 1.0) => Err("both ways"),
+        _ if !(is(against, 1.0) && is(along, 0.0) || is(against, 0.0) && is(along, 1.0)) => Err("a part of the path"),
+        _ if closed => Err("a closed path"),
+        _ if at_end => Ok(()),
+        _ => Err("one way from a profile that is at no end of the path"),
+    }
 }
 
 /// The record of a Box or a Cylinder (docs/fusion/FORMAT.md "Box and Cylinder").
@@ -4971,7 +5121,7 @@ fn one_of_several(made: &[u64], taken: &[Taken], record: u64, held: &[u64]) -> b
 /// or cut").
 fn name_made(features: &mut [Feature], at: usize, made: &[u64], taken: &[Taken]) {
     let body = |record: &u64| format!("Body {record}");
-    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. }) = features.get_mut(at) {
+    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. }) = features.get_mut(at) {
         *bodies = made.iter().map(body).collect();
     }
     if let Some(t) = made_one(made, taken) {
@@ -6676,7 +6826,7 @@ fn change(design: &Design, f: u64) -> Change {
         _ => None,
     };
     let read = match group {
-        EXTRUDE | REVOLVE | BOX | CYLINDER => match sweep(design, f) {
+        EXTRUDE | REVOLVE | SWEEP | BOX | CYLINDER => match sweep(design, f) {
             Some((4, _)) => Some(Change::default()),
             Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
             _ => Some(Change { changed: bodies(&holders), ..Change::default() }),
@@ -7113,7 +7263,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a Shell, a RemoveBody, a base feature, a Form, or the drill holes of a board of
 /// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -7521,6 +7671,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut starts: Vec<(u64, usize)> = Vec::new();
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
+    let mut sweep_parameters = 0;
     for (place, &f) in list.iter().enumerate() {
         if let Some(p) = past {
             if p.skip.contains(&f) || !is_read(design.group(f)) {
@@ -8724,6 +8875,149 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             });
             continue;
         }
+        if design.group(f) == SWEEP {
+            let me = |what: &str| format!("the sweep {} (object {f}) {what}", named(d, "Sweep", place));
+            let Some(header) = sweep_header(&design, f) else {
+                return Err(refusal("sweep-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
+            };
+            let operation = match header.operation {
+                4 => "new_body",
+                1 => "join",
+                // a cut: no stored solid has shown one yet
+                2 => return Err(refusal("sweep-operation", "cut", me("cuts, which is not read yet"))),
+                _ => return Err(refusal("sweep-operation", "", me("has an operation that is not known"))),
+            };
+            match (header.surface, header.rail, header.kind) {
+                (Some(_), ..) | (.., 5) => return Err(refusal("sweep-guide", "guide surface", me("follows a guide surface"))),
+                (_, Some(_), _) | (.., 3) => return Err(refusal("sweep-guide", "guide rail", me("follows a guide rail"))),
+                (.., 2) => {}
+                (.., 1) => return Err(refusal("sweep-kind", "parallel to itself", me("holds its profile parallel to itself, which is not read yet"))),
+                (.., kind) => return Err(refusal("sweep-kind", &format!("kind {kind}"), me("is of a kind that is not read"))),
+            }
+            let bytes = |b: [u8; 3]| format!("{:02x} {:02x} {:02x}", b[0], b[1], b[2]);
+            match header.solid {
+                [1, 1, 1] => {}
+                [0, 1, 1] => return Err(refusal("sweep-surface", "", me("makes a surface"))),
+                b => return Err(refusal("sweep-flags", &bytes(b), me("has flags that are not read"))),
+            }
+            match header.flags {
+                [1, 0, 0] => {}
+                [0, 0, 0] => return Err(refusal("sweep-orientation", "", me("holds its profile in a way that is not read"))),
+                b => return Err(refusal("sweep-flags", &bytes(b), me("has flags that are not read"))),
+            }
+            // its numbers: none may turn or narrow the profile, and it runs the whole path
+            let value = |item: Option<u64>, role: &str| match item {
+                None => Ok(None),
+                Some(item) => by_item.get(&item).copied().filter(|p| p.role == role && p.value.is_finite()).map(|p| Some(p.value)).ok_or(()),
+            };
+            for (item, role, code, what) in [(header.others[2], "TaperAngle", "sweep-taper", "has a taper angle"), (header.others[3], "TwistAngle", "sweep-twist", "has a twist angle")] {
+                match value(item, role) {
+                    Ok(None) => {}
+                    Ok(Some(v)) if v.abs() <= 1e-9 => {}
+                    Ok(Some(_)) => return Err(refusal(code, "", me(what))),
+                    Err(()) => return Err(refusal(code, "not read", me(&format!("{what} that is not read")))),
+                }
+            }
+            let (Ok(Some(against)), Ok(Some(along))) = (value(header.against, "AgainstDistance"), value(header.along, "AlongDistance")) else {
+                return Err(refusal("sweep-extent", "distances not read", me("has distances along its path that are not read")));
+            };
+            sweep_parameters += header.against.iter().chain(&header.along).chain(header.others.iter().flatten()).filter(|i| by_item.contains_key(i)).count();
+            // its profile: holder -> selection -> pieces, of one sketch earlier in the list
+            let mut found: Vec<(u64, u64)> = Vec::new();
+            for s in header.profiles.iter().flat_map(|p| design.refs_of(*p, SELECTION)) {
+                let Some(sketch) = selection_sketch(design.bytes(s)) else {
+                    return Err(refusal("profile-sketch", "sketch not named", me("has a profile whose sketch is not named")));
+                };
+                found.extend(design.refs_of(s, PIECES).into_iter().map(|q| (sketch, q)));
+            }
+            let Some(&(object, _)) = found.first() else {
+                let held = |group: &str| header.profiles.iter().any(|h| !design.refs_of(*h, group).is_empty());
+                return Err(if held(FACES_PROFILE) {
+                    refusal("profile-faces", "a sweep's", me("has a face as its profile"))
+                } else if held(PLANE_SELECTION) {
+                    refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
+                } else {
+                    refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
+                });
+            };
+            if found.iter().any(|x| x.0 != object) {
+                return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
+            }
+            let Some(path) = header.path else {
+                return Err(refusal("sweep-path", "no path", me("has no path")));
+            };
+            // a sketch a holder takes from a component that stood elsewhere is not placed for a sweep
+            if header.profiles.iter().chain([&path]).any(|h| transform(design, *h).is_some_and(|t| !alike(&t, &IDENTITY))) {
+                return Err(refusal("profile-sketch", "a sweep's, of a component that stood elsewhere", me("has a profile or a path of a component that stood elsewhere")));
+            }
+            let Some(sketch) = sketches.get(&object) else {
+                let (what, why) = sketch_missing(design, shared, component, object);
+                return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
+            };
+            let pieces: Vec<u64> = found.iter().map(|x| x.1).collect();
+            let sketch = sketch.at_height_of(design, &pieces);
+            let mut points: Vec<V2> = Vec::new();
+            for q in &pieces {
+                let named = |mut r: Refusal| {
+                    r.message = me(&format!("has a profile that is not read: {}", r.message));
+                    r
+                };
+                for p in profile(&design, *q, sketch).map_err(named)? {
+                    if !points.iter().any(|o| near(*o, p, 1e-6)) {
+                        points.push(p);
+                    }
+                }
+            }
+            // its path: curves of one sketch, each named once
+            let picks = path_picks(design, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+            let along_sketch = picks[0].0;
+            if picks.iter().any(|x| x.0 != along_sketch) {
+                return Err(refusal("sweep-path", "of several sketches", me("has a path of several sketches")));
+            }
+            let Some(path_sketch) = sketches.get(&along_sketch) else {
+                let (what, why) = sketch_missing(design, shared, component, along_sketch);
+                return Err(refusal("sweep-path", what, me(&format!("has a path of the sketch {along_sketch}, which {why}"))));
+            };
+            let levels: Vec<&Sketch> = std::iter::once(path_sketch).chain(&path_sketch.others).collect();
+            let Some(path_sketch) = levels.iter().copied().find(|s| picks.iter().all(|x| s.holds(x.1))) else {
+                let what = if levels.iter().any(|s| picks.iter().any(|x| s.holds(x.1))) { "at several heights of its sketch" } else { "curve not in its sketch's plane" };
+                return Err(refusal("sweep-path", what, me("has a path that does not lie in one plane parallel to its sketch's")));
+            };
+            let ids = curve_ids(&out.features[path_sketch.place]);
+            if ids.len() != path_sketch.curves.len() {
+                return Err(refusal("sweep-path", "sketch not as written", me("has a path whose sketch is not the one written")));
+            }
+            let mut places: Vec<usize> = Vec::with_capacity(picks.len());
+            for (_, number) in &picks {
+                let mut named = path_sketch.curves.iter().enumerate().filter(|(_, c)| c.primary == Some(*number));
+                match (named.next(), named.next()) {
+                    (Some((k, _)), None) if !places.contains(&k) => places.push(k),
+                    _ => return Err(refusal("sweep-path", "curve named twice", me("has a path with a curve that is not told from another"))),
+                }
+            }
+            let run: Vec<&Curve> = places.iter().map(|k| &path_sketch.curves[*k]).collect();
+            let ends = open_ends(&run);
+            let spot = |p: V2| match &out.features[path_sketch.place] {
+                Feature::Sketch { plane: Some([o, x, y]), .. } => [0, 1, 2].map(|k| o[k] + x[k] * p[0] + y[k] * p[1]),
+                _ => [p[0], p[1], 0.0],
+            };
+            let at_end = ends.iter().any(|p| dot([0, 1, 2].map(|k| spot(*p)[k] - sketch.origin[k]), sketch.normal).abs() <= 1e-6);
+            whole_path(against, along, ends.is_empty(), at_end).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
+            if operation == "new_body" {
+                makers.insert(f, out.features.len());
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let bodies = known.acted(design, f, false, &mut out.features);
+            out.features.push(Feature::Sweep {
+                name: unique(named(d, "Sweep", place)),
+                sketches: [sketch.place, path_sketch.place],
+                points,
+                path: places.into_iter().map(|k| ids[k].clone()).collect(),
+                operation,
+                bodies,
+            });
+            continue;
+        }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
         let Some(header) = extrude_header(&design, f) else {
             return Err(refusal("extrude-header", "", me("has a header that is not read")));
@@ -8997,7 +9291,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -9030,7 +9324,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -9149,6 +9443,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let own = all.iter().filter(|p| p.item.is_some_and(|i| shared.item_components.get(&i) == Some(&component))).count();
     let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
     let revolves = out.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let sweeps = out.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
     let mut lose = |code: &'static str, count: usize, message: &str| {
         if count > 0 {
             out.losses.push(Loss { code, count, message: message.to_string() });
@@ -9161,6 +9456,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
+    lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("chamfer-face-assumed", assumed, "the first of a chamfer's two sizes is on the face to the left of its edge, as in every chamfer whose own face is stored; no stored face shows it for this one");
@@ -9177,7 +9473,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
-    lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
+    lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets + sweep_parameters), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
@@ -9258,11 +9554,12 @@ fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
     used.flatten().filter_map(|r| body_record(design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
 
-/// The operation of an extrude, a revolve, a box or a cylinder, and its bodies.
+/// The operation of an extrude, a revolve, a sweep, a box or a cylinder, and its bodies.
 fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
     match design.group(f) {
         EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
         REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
+        SWEEP => sweep_header(design, f).map(|h| (h.operation, h.acts)),
         BOX | CYLINDER => primitive_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
@@ -13904,5 +14201,181 @@ mod tests {
         let mut two = lines(&CUT);
         two.curves.push(Curve { object: 300, primary: Some(8), secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: 1.0, from: 0.0, sweep: std::f64::consts::FRAC_PI_2 }, ellipse: None, elliptic: false, height: 0.0 });
         assert_eq!(loop_of(&four, &two).unwrap_err().code, "profile-open");
+    }
+
+    /// A sweep 10 of the class version `class` (its items 40 to 45; the holder 12 of its
+    /// path, 13 of its profile, 14 of a guide rail when `rail`). The holder 12 lists the
+    /// selections 22 and 23, of the curves 109 and 107 of the sketch 80; the holder 15 a
+    /// selection 26 of an edge, 16 a selection 24 whose pick is none of a sketch.
+    fn sweep_streams(class: u32, operation: u32, flags: [u8; 3], kind: u32, rail: bool) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let null = || vec![0u8];
+        let mut sweep = vec![0, 1];
+        sweep.extend(0u32.to_le_bytes());
+        sweep.extend(operation.to_le_bytes());
+        sweep.push(flags[0]);
+        if class == 6 {
+            sweep.extend(3u32.to_le_bytes());
+        }
+        sweep.extend(&flags[1..]);
+        sweep.extend([1, 1, 1]);
+        [0.0f64, 0.0, 1.0].iter().for_each(|x| sweep.extend(x.to_le_bytes()));
+        (40..44).for_each(|item| sweep.extend(plain(item, version)));
+        sweep.extend(null());
+        sweep.extend(plain(12, version));
+        sweep.extend(if rail { plain(14, version) } else { null() });
+        sweep.extend(plain(60, version));
+        (44..46).for_each(|item| sweep.extend(plain(item, version)));
+        sweep.extend(kind.to_le_bytes());
+        sweep.extend(1u32.to_le_bytes());
+        sweep.extend(plain(13, version));
+        sweep.extend([0; 12]);
+        let holder = |selections: &[u64]| {
+            let mut out = vec![0, 0];
+            out.extend((selections.len() as u32).to_le_bytes());
+            selections.iter().for_each(|s| out.extend(plain(*s, version)));
+            out
+        };
+        let selection = |pick: u64| {
+            let mut out = vec![0, 0];
+            out.extend(plain(pick, version));
+            out.extend(1u32.to_le_bytes());
+            out.extend(s16("$"));
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            for v in [2u32, 0, 1] {
+                out.extend(v.to_le_bytes());
+            }
+            out.extend(plain(50, version));
+            out
+        };
+        // a pick of 45 bytes, 19 of them its header
+        let pick = |number: u64| [vec![0; 10], 80u64.to_le_bytes().to_vec(), number.to_le_bytes().to_vec()].concat();
+        let (meta, bulk) = streams(
+            version,
+            &[
+                ("FCBB1707-0000-0000-0000-000000000000", 10, "", sweep),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", holder(&[22, 23])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", holder(&[])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", holder(&[])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 15, "", holder(&[22, 26])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 16, "", holder(&[24])),
+                ("5A1BF548-0000-0000-0000-000000000000", 22, "", selection(38)),
+                ("5A1BF548-0000-0000-0000-000000000000", 23, "", selection(39)),
+                ("5A1BF548-0000-0000-0000-000000000000", 24, "", selection(37)),
+                ("5662F619-0000-0000-0000-000000000000", 26, "", vec![0, 0]),
+                ("E2CEFD18-0000-0000-0000-000000000000", 37, "", vec![0, 0]),
+                ("E2CEFD18-0000-0000-0000-000000000000", 38, "", pick(109)),
+                ("E2CEFD18-0000-0000-0000-000000000000", 39, "", pick(107)),
+                ("D91D429C-0000-0000-0000-000000000000", 40, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 41, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 42, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 43, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 44, "", vec![0, 0]),
+                ("D91D429C-0000-0000-0000-000000000000", 45, "", vec![0, 0]),
+                ("50AEE8B4-0000-0000-0000-000000000000", 50, "", vec![0, 0]),
+                ("B3E4AB56-0000-0000-0000-000000000000", 60, "", vec![0, 0]),
+            ],
+            &[],
+        );
+        // the class table's version of the sweep's class: behind its GUID and an empty name
+        let mut meta = meta;
+        let name = b"fcbb1707-0000-0000-0000-000000000000";
+        let at = meta.windows(name.len()).position(|w| w == name).unwrap() + name.len() + 4;
+        meta[at..at + 4].copy_from_slice(&class.to_le_bytes());
+        (meta, bulk)
+    }
+
+    #[test]
+    fn a_sweep_gives_its_operation_its_flags_its_items_its_path_and_its_profile() {
+        let read = |class, operation, flags, kind, rail| {
+            let (meta, bulk) = sweep_streams(class, operation, flags, kind, rail);
+            let meta = structure::meta(&meta).unwrap();
+            sweep_header(&Design::new(&meta, &bulk).unwrap(), 10).map(|h| (h.operation, h.flags, h.solid, [h.against, h.along], h.others, [h.surface, h.path, h.rail], h.kind, h.profiles))
+        };
+        let items = [Some(41), Some(43), Some(44), Some(45)];
+        assert_eq!(read(5, 4, [1, 0, 0], 2, false), Some((4, [1, 0, 0], [1, 1, 1], [Some(40), Some(42)], items, [None, Some(12), None], 2, vec![13])));
+        // class version 6 holds one number more, between the flags
+        assert_eq!(read(6, 2, [0, 0, 0], 1, false), Some((2, [0, 0, 0], [1, 1, 1], [Some(40), Some(42)], items, [None, Some(12), None], 1, vec![13])));
+        // a guide rail, and the kind that goes with it
+        assert_eq!(read(6, 1, [1, 0, 0], 3, true).map(|h| (h.5, h.6)), Some(([None, Some(12), Some(14)], 3)));
+        // another class version is not read, nor what is no sweep
+        assert_eq!(read(7, 4, [1, 0, 0], 2, false), None);
+        let (meta, bulk) = sweep_streams(5, 4, [1, 0, 0], 2, false);
+        let meta = structure::meta(&meta).unwrap();
+        assert!(sweep_header(&Design::new(&meta, &bulk).unwrap(), 12).is_none());
+    }
+
+    #[test]
+    fn a_path_is_the_curves_its_holder_lists_in_the_files_order() {
+        let (meta, bulk) = sweep_streams(5, 4, [1, 0, 0], 2, false);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(path_picks(&design, 12), Ok(vec![(80, 109), (80, 107)]));
+        // edges of a body, a pick that is no curve of a sketch, an empty list
+        assert_eq!(path_picks(&design, 15).map_err(|e| e.0), Err("edges of a body"));
+        assert_eq!(path_picks(&design, 16).map_err(|e| e.0), Err("no sketch curve"));
+        assert_eq!(path_picks(&design, 13).map_err(|e| e.0), Err("path not read"));
+    }
+
+    #[test]
+    fn a_sweep_runs_its_whole_path_or_is_refused() {
+        // one way, the whole of an open path the profile is at an end of
+        assert_eq!(whole_path(1.0, 0.0, false, true), Ok(()));
+        assert_eq!(whole_path(0.0, 1.0, false, true), Ok(()));
+        assert_eq!(whole_path(0.0, 1.0, false, false), Err("one way from a profile that is at no end of the path"));
+        // the forms no stored solid has shown yet
+        assert_eq!(whole_path(1.0, 1.0, false, true), Err("both ways"));
+        assert_eq!(whole_path(0.0, 1.0, true, false), Err("a closed path"));
+        // a part of the path, whatever the path
+        assert_eq!(whole_path(0.0, 0.5, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.75, 0.75, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.0, 1.03, false, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.0, 0.0, true, true), Err("a part of the path"));
+    }
+
+    #[test]
+    fn a_path_ends_where_one_curve_ends_and_no_other() {
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let line = |a, b| curve(Piece::Line(a, b));
+        let quarter = curve(Piece::Arc { c: [10.0, 5.0], r: 5.0, from: -std::f64::consts::FRAC_PI_2, sweep: std::f64::consts::FRAC_PI_2 });
+        let (a, b, c) = (line([0.0, 0.0], [10.0, 0.0]), quarter, line([15.0, 20.0], [15.0, 5.0]));
+        // a line, an arc and a line, in any order and whichever way each runs
+        let ends = open_ends(&[&c, &a, &b]);
+        assert_eq!(ends.len(), 2);
+        assert!(ends.iter().any(|p| near(*p, [0.0, 0.0], 1e-9)) && ends.iter().any(|p| near(*p, [15.0, 20.0], 1e-9)));
+        // a closed path has none: four lines, a circle
+        let square = [line([0.0, 0.0], [4.0, 0.0]), line([4.0, 0.0], [4.0, 4.0]), line([0.0, 4.0], [4.0, 4.0]), line([0.0, 4.0], [0.0, 0.0])];
+        assert!(open_ends(&square.iter().collect::<Vec<_>>()).is_empty());
+        let circle = curve(Piece::Arc { c: [0.0, 0.0], r: 3.0, from: 0.0, sweep: TAU });
+        assert!(open_ends(&[&circle]).is_empty());
+    }
+
+    #[test]
+    fn a_paths_curves_have_the_ids_of_the_written_sketch() {
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let arc = |sweep| curve(Piece::Arc { c: [0.0, 0.0], r: 2.0, from: 0.0, sweep });
+        let curves = [curve(Piece::Line([0.0, 0.0], [2.0, 0.0])), arc(1.0), arc(TAU), curve(Piece::Line([2.0, 0.0], [2.0, 5.0])), arc(-2.0)];
+        let sketch = Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: tables(&curves) };
+        assert_eq!(curve_ids(&sketch), ["l1", "a1", "c1", "l2", "a2"]);
+    }
+
+    #[test]
+    fn a_sweep_is_written_with_its_two_sketches_and_its_path() {
+        let sweep = |operation, bodies: Vec<String>| Feature::Sweep {
+            name: "Sweep1".into(), sketches: [1, 0], points: vec![[1.0, 2.0]], path: vec!["l2".into(), "a1".into()], operation, bodies,
+        };
+        let h = History { features: vec![sweep("new_body", vec!["Body 3".into()]), sweep("join", vec!["Body 3".into()]), sweep("join", vec![])], ..History::default() };
+        let written = h.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({
+                "type": "sweep", "id": 4, "name": "Sweep1", "sketch": 5, "profiles": { "type": "points", "points": [[1.0, 2.0]] },
+                "path_sketch": 4, "path": ["l2", "a1"], "operation": "new_body", "component": 2, "body_names": ["Body 3"],
+            })
+        );
+        // the bodies a join acts on
+        assert_eq!((&written[1]["participants"], written[1].get("body_names")), (&json!(["Body 3"]), None));
+        assert_eq!(written[2].get("participants"), None);
     }
 }

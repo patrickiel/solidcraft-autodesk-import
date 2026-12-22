@@ -745,9 +745,9 @@ component stays its solids):
       face not matched).
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
+- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell or a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -809,6 +809,40 @@ component stays its solids):
 
   Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
   the profile is `profile-faces` with `a revolve's`.
+- Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
+  class version), the operation new body or join (`sweep-operation`; with `cut` for a cut,
+  which no stored solid has shown yet) and carries a region of one sketch the whole way
+  along curves of one sketch. Only what a stored solid has proved is taken (FORMAT.md
+  "Sweep", "Checked by the solids"). Asked in this order:
+  - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
+    kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
+    `parallel to itself` for 1, not proved, else with the number).
+  - A solid with the flags every proved sweep has: b = `01 01 01` (`sweep-surface` for
+    `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00`
+    (`sweep-orientation` for `00 00 00`, which the bytes do not explain; `sweep-flags`
+    else). K is not asked.
+  - No taper and no twist: each item null or 0 (`sweep-taper`, `sweep-twist`; with `not
+    read` when the item is no such parameter).
+  - The profile, as an extrude's regions, of one sketch that is written
+    (`profile-sketch` with `sketch not named`, `single sketch curves`, `no profile`, `of
+    several sketches` or what the sketch lacks; `profile-faces` with `a sweep's`). Neither
+    the profile's holder nor the path's has a transform that moves it (`profile-sketch`
+    with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
+    place a sketch for a sweep.
+  - The path: every selection of its holder picks a curve of a sketch (`sweep-path` with
+    `no path`, `path not read`, `edges of a body`, `no sketch curve`), all of one sketch
+    that is written (`of several sketches`, or what the sketch lacks), at one height of it
+    (`at several heights of its sketch`, `curve not in its sketch's plane`), each the one
+    curve with that number (`curve named twice`, `sketch not as written`).
+  - It runs the whole path (`history::whole_path`): of AgainstDistance and
+    AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
+    of the profile's sketch. `sweep-extent` with `distances not read`, `both ways` (both
+    1), `a part of the path` (every other pair of values), `a closed path` or `one way
+    from a profile that is at no end of the path`: none of them proved.
+
+  A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
+  `circular-feature` with `Sweep`), and its sketches are not
+  lent to or brought from another component.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -965,6 +999,15 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
+  as an extrude's (the region's points), `path_sketch` the path's sketch and `path` the
+  ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
+  profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
+  whole path whatever the order of its curves and wherever on it the profile stands,
+  which is why only a sweep of its whole path is taken. Body names and the bodies a join
+  acts on as for an extrude. Its distances, taper and twist are not written: loss
+  `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
+  of `parameters-of-sketches`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
   drawn on may be another component's, and X carries it as it stood then, never the
   placements the file stores now.
