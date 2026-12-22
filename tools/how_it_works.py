@@ -32,7 +32,7 @@ CODE, RULE = 'code', 'rule'                  # who holds a guard: a program, or 
 
 # the loop: key -> (title, what happens, file, words)
 STEPS = {
-    'start': ('Start', 'Reads the rules, the status and the plan. A hook says when SolidCraft has a new version.',
+    'start': ('Start', 'Reads the rules, the status and the plan. A hook says when a release round is due.',
               '.claude/settings.json', 'tools/release.py\\" status --hook'),
     'pick': ('Pick one task', 'What blocks the most files, or the next step of the plan. One blocker, one fresh agent.',
              RULES, '**One task, one blocker, one fresh agent**'),
@@ -92,7 +92,7 @@ GUARDS = [
          RULE, RULES, 'Every run starts in a memory-capped scope of its own'),
         ('Your open designs', 'SolidCraft is used without its window. The running app is not touched.',
          RULE, RULES, 'Do not open or change designs in the running app'),
-        ('Your SolidCraft folder', 'The project\'s runs keep their files in a folder of their own.',
+        ('Your SolidCraft folder', 'The project\'s runs use a SolidCraft of their own and keep their files in a folder of their own.',
          CODE, 'tools/scdata.py', 'os.environ.setdefault("XDG_DATA_HOME"'),
         ('Files from strangers', 'Test files are treated as untrusted when Python runs on them.',
          RULE, RULES, 'Run Python on them with `-I`'),
@@ -109,6 +109,7 @@ ALONE = [
     ('Open and merge a pull request that fixes a GitHub issue', RULES, 'opens it and merges it itself'),
     ('Publish a release once the release check passes', RULES, 'publishes without asking'),
     ('Take a choice that can be undone, and list it for you', RULES, 'A choice that can be undone is taken and listed there, not asked'),
+    ('Move to the newest SolidCraft, once a week', RULES, 'The agent moves to the newest SolidCraft release itself'),
 ]
 ASKS = [
     ('Overwrite history on GitHub (force push)', RULES, 'A force push needs an explicit request each time'),

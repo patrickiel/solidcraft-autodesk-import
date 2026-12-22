@@ -4,19 +4,31 @@ Every new SolidCraft version gets a release of the plugin, the batch scripts, th
 and the command-line importer, with notes that say which SolidCraft version they were verified
 for (owner's instruction, 2026-11-27). `publish` holds while the repository is private or the workflow `Plugin` is off.
 
-A session's start runs `python3 tools/release.py status --hook` (`.claude/settings.json`). It
-prints a line only when something is to be done: a new SolidCraft is installed, the installed
-one is not verified yet, or a verified version waits to be released. That line starts the round
-in that session, before other work.
+The project runs a SolidCraft of its own, not the app installed on the machine: `python3
+tools/release.py fetch [VERSION]` takes a release's Linux package from SolidCraft's GitHub
+releases (the newest that is no prerelease; its size and checksum are checked), unpacks it into
+`out/solidcraft/VERSION/` of the main checkout and points `out/solidcraft/current` at it.
+`tools/scdata.py` puts that copy first in `PATH` for every tool, a session's start does the
+same for the session's own commands, and `python3 tools/release.py status` says which
+SolidCraft is in use and from where. The copy in use before stays (`fetch VERSION` goes back to
+it), older ones are deleted. `fetch` refuses while a check runs.
+
+`python3 tools/release.py status --hook` prints a line only when something is to be done: a
+newer SolidCraft is out and the weekly move to it is due (`CLAUDE.md` "Rules" names the
+evening), the SolidCraft in use is not the supported one or is not verified yet, or a verified
+version waits to be released. A session's start runs it (`.claude/settings.json`), the agent
+after each finished task. That line starts the round, before other work; a round under way is
+finished first.
 
 ## The round
 
-1. **Move to the new version.** Read SolidCraft's release notes and `solidcraft-cli plugin check
-   out/autodesk-import.zip`; note what changed for this project in `docs/WORKING-NOTES.md`
-   ("SolidCraft X against Y", as for 0.49.1); move the design document format, the WIT and the
-   capabilities when they changed, with no code kept for the old version; update the line
-   "Only the newest SolidCraft release is supported (X since DATE: ...)" in `CLAUDE.md`
-   (`tools/release.py` reads the version and what follows the colon from it). Commit.
+1. **Move to the new version.** `python3 tools/release.py fetch`. Read SolidCraft's release
+   notes and `solidcraft-cli plugin check out/autodesk-import.zip`; note what changed for this
+   project in `docs/WORKING-NOTES.md` ("SolidCraft X against Y"); move the design document
+   format, the WIT and the capabilities when they changed, with no code kept for the old
+   version; update the line "Only the newest SolidCraft release is supported (X since DATE:
+   ...)" in `CLAUDE.md` (`tools/release.py` reads the version and what follows the colon from
+   it). Commit.
 2. **Fix what breaks.** `cargo test`, `python3 tools/run_tests.py`; then a quick look with
    `python3 tools/corpus.py run --percent 5 --jobs 6`. One topic per commit, as in any round.
 3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background; one
@@ -24,7 +36,7 @@ in that session, before other work.
    the SolidCraft version of the run), `docs/STATUS.md` replaced, all committed. When a count fell
    against the last release or the run lists new timeouts, fix it and run again, or know why.
 4. **Verify**: `python3 tools/release.py verify` on main with a clean tree and no run in progress.
-   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the installed version, when code changed since
+   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the SolidCraft in use, when code changed since
    that run (docs and tools may change), or when parts exact, within tolerance, distinct exact or
    assemblies exact fell against the last verified version (`--accept-drop "why"` puts the reason
    in the notes). Then it sets the next version (the first release keeps 0.1.0; a new SolidCraft

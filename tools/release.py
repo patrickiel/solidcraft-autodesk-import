@@ -2,10 +2,16 @@
 """One release per SolidCraft version the importer is verified on (owner's instruction, 2026-11-27;
 the round is docs/RELEASING.md).
 
-    python3 tools/release.py status [--hook]   installed, supported, verified and released versions;
-                                               --hook prints only what is to be done (SessionStart hook)
+    python3 tools/release.py status [--hook]   the SolidCraft in use, the supported, verified and released
+                                               versions and SolidCraft's newest release; --hook prints only
+                                               what is to be done (SessionStart hook)
+    python3 tools/release.py fetch [VERSION]   SolidCraft's newest release (or VERSION) from its GitHub
+                                               releases into out/solidcraft/VERSION/ of the main checkout,
+                                               and out/solidcraft/current pointed at it: the copy every tool
+                                               of this project runs from then on (tools/scdata.py), not the
+                                               app installed on the machine. It starts a release round.
     python3 tools/release.py verify [--accept-drop WHY]
-                                               checks the round's evidence on the installed SolidCraft,
+                                               checks the round's evidence on the SolidCraft in use,
                                                sets the next version, runs the fast tests, builds the zip
                                                and autodesk2sc, installs the zip headless and imports parts
                                                through it, the batch script and autodesk2sc, writes the notes
@@ -17,12 +23,12 @@ the round is docs/RELEASING.md).
                                                Held, with the reason, while the repository is private or
                                                the workflow is off.
 
-A version is verified when the last recorded full run (docs/results.json) was made on the installed
-SolidCraft, the code is unchanged since that run, no count fell against the last verified version
-(or --accept-drop says why, in the notes), and the checks of `verify` pass.
+A version is verified when the last recorded full run (docs/results.json) was made on the SolidCraft
+in use, the code is unchanged since that run, no count fell against the last verified version (or
+--accept-drop says why, in the notes), and the checks of `verify` pass.
 """
-import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+import scdata  # SolidCraft is the project's copy in out/solidcraft/, its data folder out/sc-data
+import argparse, datetime, hashlib, json, os, platform, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEDGER = os.path.join(ROOT, "docs", "releases.json")
@@ -42,6 +48,11 @@ SMOKE = {"verbinder.ipt": 312000.0, "seitenteil.ipt": 257026.85}
 # the counts that must not fall against the last verified version: (label, path in a run row)
 GUARDED = [("parts exact", ("exact",)), ("parts within tolerance", ("within_tolerance",)),
            ("distinct parts exact", ("distinct_exact",)), ("assemblies exact", ("assemblies", "exact"))]
+# SolidCraft's own releases (GitHub); `fetch` takes the Linux package of one
+SOLIDCRAFT = "tangency-labs/solidcraft"
+COPIES = str(scdata.COPIES)
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+MOVE = (4, 18, 0)       # the weekly move when CLAUDE.md names no evening: Friday 18:00
 
 
 def sh(*cmd, cwd=ROOT, check=True, **kw):
@@ -49,11 +60,64 @@ def sh(*cmd, cwd=ROOT, check=True, **kw):
 
 
 def installed():
-    """The installed SolidCraft's version ("0.49.1"), or None."""
+    """The version of the SolidCraft in use ("0.49.1"), or None: the copy `fetch` put into
+    out/solidcraft/ (tools/scdata.py has it first in PATH), else the program installed."""
     try: out = sh("solidcraft-cli", "--version", check=False, timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired): return None
     m = re.search(r"(\d+\.\d+\.\d+)", out)
     return m.group(1) if m else None
+
+
+def where():
+    """Where the solidcraft-cli in use lies."""
+    path = shutil.which("solidcraft-cli")
+    return os.path.realpath(path) if path else "not found"
+
+
+def key(version):
+    return tuple(int(x) for x in version.split("."))
+
+
+def move_from(text=None):
+    """The evening the weekly move to a new SolidCraft starts, as CLAUDE.md names it: (weekday
+    with Monday 0, hour, minute), or None when the sentence is not there."""
+    text = text if text is not None else open(os.path.join(ROOT, "CLAUDE.md")).read()
+    m = re.search(r"once\s+a\s+week,\s+from\s+(\w+)\s+(\d{1,2}):(\d\d)", text)
+    if not m or m.group(1).lower() not in DAYS: return None
+    return DAYS.index(m.group(1).lower()), int(m.group(2)), int(m.group(3))
+
+
+def stable_releases():
+    """SolidCraft's releases that are no prereleases: [(version, when it came out, local time)],
+    or None when GitHub gave no answer."""
+    try:
+        r = sh("gh", "release", "list", "--repo", SOLIDCRAFT, "--exclude-pre-releases", "--exclude-drafts",
+               "--limit", "40", "--json", "tagName,publishedAt", check=False, timeout=15)
+        rows = json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if not isinstance(rows, list): return None
+    found = []
+    for row in rows:
+        m = re.fullmatch(r"v?(\d+\.\d+\.\d+)", row.get("tagName") or "")
+        if not m or not row.get("publishedAt"): continue
+        when = datetime.datetime.strptime(row["publishedAt"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        found.append((m.group(1), when.astimezone().replace(tzinfo=None)))
+    return found
+
+
+def move_due(sc_supported, releases, day):
+    """The weekly move to a new SolidCraft: (the newest release, from when the move is due), or
+    None when no release is newer than the supported one. It is due from the named evening on
+    or after the day the oldest of the newer releases came out: an agent that was held up does
+    not wait another week, and takes the newest."""
+    newer = sorted((key(v), v, when) for v, when in releases if key(v) > key(sc_supported))
+    if not newer: return None
+    first = min(when for _, _, when in newer)
+    start = (first.replace(hour=day[1], minute=day[2], second=0, microsecond=0)
+             + datetime.timedelta(days=(day[0] - first.weekday()) % 7))
+    if start < first: start += datetime.timedelta(days=7)
+    return newer[-1][1], start
 
 
 def supported(text=None):
@@ -95,7 +159,7 @@ def evidence(run, sc_installed, sc_supported, entries, changed, accept_drop=None
     if not sc_installed:
         return ["solidcraft-cli was not found or gave no version"]
     if sc_supported != sc_installed:
-        stop.append(f"SolidCraft {sc_installed} is installed but CLAUDE.md supports {sc_supported}: "
+        stop.append(f"SolidCraft {sc_installed} is in use but CLAUDE.md supports {sc_supported}: "
                     "move to the new version first (docs/RELEASING.md, step 1)")
     if not run:
         return stop + ["docs/results.json has no run"]
@@ -162,7 +226,7 @@ def fusion_run():
 
 
 def fusion_stop(fusion, sc_installed):
-    """Why the last Fusion run does not carry a release for the installed SolidCraft ([] = it does)."""
+    """Why the last Fusion run does not carry a release for the SolidCraft in use ([] = it does)."""
     if not fusion: return ["docs/results-fusion.json has no run"]
     on = str(fusion.get("solidcraft", "(not recorded)"))
     if on != sc_installed and not on.startswith(sc_installed + "-"):
@@ -231,18 +295,21 @@ def commit_of(version):
     return out or None
 
 
-def busy():
-    """A corpus run in progress writes out/ and uses target/: verify must not build beside it."""
+def busy(everywhere=False):
+    """A corpus run in progress writes out/ and uses target/: verify must not build beside it.
+    `everywhere`: in the main checkout and every worktree too; they all run the copy of
+    SolidCraft that `fetch` changes."""
     # only a python running check.py or corpus.py in this checkout: another session's worktree has
     # its own out/ and target/, and a shell that merely names the script (a wait loop) runs nothing
-    found = []
+    found, here, top = [], os.path.realpath(ROOT), os.path.realpath(str(scdata.MAIN))
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
             args = open(f"/proc/{pid}/cmdline", "rb").read().decode(errors="replace").split("\0")
-            cwd = os.readlink(f"/proc/{pid}/cwd")
+            cwd = os.path.realpath(os.readlink(f"/proc/{pid}/cwd"))
         except OSError:
             continue
-        if (args and "python" in os.path.basename(args[0]) and os.path.realpath(cwd) == os.path.realpath(ROOT)
+        if (args and "python" in os.path.basename(args[0])
+                and (cwd == here or everywhere and (cwd == top or cwd.startswith(top + os.sep)))
                 and any(re.search(r"(^|/)tools/(check|corpus)\.py$", x) for x in args[1:3])):
             found.append(pid)
     return found
@@ -305,9 +372,11 @@ def cmd_status(a):
     runs = json.load(open(RESULTS)) if os.path.exists(RESULTS) else []
     run = runs[-1] if runs else None
     verified = [e for e in entries if e["solidcraft"] == sc]
+    releases = stable_releases() if sup else None
+    move = move_due(sup, releases, move_from() or MOVE) if releases else None
     todo = []
     if sc and sup and sc != sup:
-        todo.append(f"SolidCraft {sc} is installed; the importer supports {sup}. Start the release round of "
+        todo.append(f"SolidCraft {sc} is in use; the importer supports {sup}. Start the release round of "
                     "docs/RELEASING.md (move to the new version, fix, full run, `tools/release.py verify`, "
                     "`tools/release.py publish`).")
     elif sc and not verified:
@@ -322,10 +391,19 @@ def cmd_status(a):
             held = held_reason()
             todo.append(f"{newest['version']} (SolidCraft {newest['solidcraft']}) is verified but not released"
                         + (f"; held: {held}." if held else ": `python3 tools/release.py publish`."))
+    if move and move[1] <= datetime.datetime.now() and key(move[0]) > key(sc or sup):
+        todo.append(f"SolidCraft {move[0]} is out and the weekly move to it is due (since {move[1]:%a %m-%d %H:%M}; "
+                    "a round under way is finished first): `python3 tools/release.py fetch` starts its round.")
     if a.hook:
         if todo: print("Release round (tools/release.py): " + " ".join(todo))
         return
-    print(f"installed SolidCraft: {sc}\nsupported (CLAUDE.md): {sup}\nplugin version: {plugin_version()}")
+    print(f"SolidCraft in use: {sc} ({where()})\nsupported (CLAUDE.md): {sup}\nplugin version: {plugin_version()}")
+    print("newest SolidCraft release: " + ("not known (GitHub gave no answer)" if releases is None
+          else f"none newer than {sup}" if not move
+          else f"{move[0]}; the weekly move is due from {move[1]:%a %Y-%m-%d %H:%M}"))
+    if os.path.exists(scdata.BIN) and not scdata.IN_SHELL:
+        print(f"this shell: {scdata.BIN} is not in its PATH, so a solidcraft-cli typed by hand is another program "
+              "(a session's start puts it there, .claude/settings.json)")
     print(f"last run: {run['run'] if run else None} on SolidCraft {run.get('solidcraft') if run else None}")
     for e in entries:
         print(f"verified {e['version']} for SolidCraft {e['solidcraft']} (run {e['run']}, {e['date']})"
@@ -347,6 +425,70 @@ def held_reason():
     r = sh("gh", "api", f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}", "-q", ".state", check=False, timeout=30)
     if r.stdout.strip() != "active": return f"the workflow {WORKFLOW} is {r.stdout.strip() or 'unknown'}, not active"
     return None
+
+
+def use(version):
+    """Points out/solidcraft/current at the copy VERSION: what tools/scdata.py puts first in PATH.
+    The copy in use before stays, to go back to (`fetch` with its version); older ones go."""
+    current = os.path.join(COPIES, "current")
+    before = os.path.basename(os.path.realpath(current)) if os.path.islink(current) else None
+    if before != version:
+        if os.path.lexists(current + ".new"): os.remove(current + ".new")
+        os.symlink(version, current + ".new")
+        os.replace(current + ".new", current)       # at once: no moment without a program
+    for other in os.listdir(COPIES):
+        if re.fullmatch(r"\d+\.\d+\.\d+", other) and other not in (version, before):
+            shutil.rmtree(os.path.join(COPIES, other), ignore_errors=True)
+
+
+def cmd_fetch(a):
+    if busy(everywhere=True):
+        sys.exit("a corpus run is in progress and must end on the SolidCraft it started with: fetch after it")
+    try:
+        r = sh("gh", "release", "view", *([f"v{a.version.lstrip('v')}"] if a.version else []), "--repo", SOLIDCRAFT,
+               "--json", "tagName,assets", check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        sys.exit(f"gh gave no answer: {e}")
+    if r.returncode: sys.exit(f"gh could not read SolidCraft's release: {r.stderr.strip()[:200]}")
+    rel = json.loads(r.stdout)
+    version = rel["tagName"].lstrip("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version): sys.exit(f"{rel['tagName']} is not a release's version")
+    target = os.path.join(COPIES, version)
+    if not os.path.exists(os.path.join(target, "usr", "bin", "solidcraft-cli")):
+        name = f"solidcraft-{version}-linux-{platform.machine()}.deb"
+        asset = next((x for x in rel.get("assets") or [] if x.get("name") == name), None)
+        if not asset: sys.exit(f"SolidCraft {version} has no file {name}")
+        if not shutil.which("dpkg-deb"): sys.exit("dpkg-deb is needed to unpack the package")
+        os.makedirs(COPIES, exist_ok=True)
+        # a new, empty folder on the disk (not /tmp: the package is large); the download is unpacked nowhere else
+        work = tempfile.mkdtemp(prefix=".fetch-", dir=COPIES)
+        try:
+            print(f"downloading {name} ...", flush=True)
+            subprocess.run(["gh", "release", "download", rel["tagName"], "--repo", SOLIDCRAFT, "--pattern", name,
+                            "--dir", work], cwd=ROOT, check=True, timeout=3600)
+            deb, digest = os.path.join(work, name), hashlib.sha256()
+            with open(deb, "rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""): digest.update(block)
+            size, want = asset.get("size"), (asset.get("digest") or "").partition("sha256:")[2]
+            if (size is not None and os.path.getsize(deb) != size) or (want and digest.hexdigest() != want):
+                sys.exit(f"{name} is not the file the release lists (size or sha256); nothing changed")
+            unpacked = os.path.join(work, "package")
+            sh("dpkg-deb", "-x", deb, unpacked)       # unpacks only (keeps the files' times): no script of the package runs
+            its = os.path.join(unpacked, "usr", "bin")       # solidcraft-cli starts the solidcraft found in PATH
+            said = sh(os.path.join(its, "solidcraft-cli"), "--version", check=False, timeout=60,
+                      env=dict(os.environ, PATH=its + os.pathsep + os.environ.get("PATH", ""))).stdout
+            if not re.search(rf"\b{re.escape(version)}\b", said):
+                sys.exit(f"the unpacked solidcraft-cli says {said.strip()[:80] or 'nothing'}, not {version}; nothing changed")
+            if os.path.exists(target): shutil.rmtree(target)      # a copy that was cut short
+            os.rename(unpacked, target)
+        except (OSError, subprocess.SubprocessError) as e:
+            sys.exit(f"fetching {name} failed ({e}); nothing changed")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    use(version)
+    sup = supported()[0]
+    print(f"SolidCraft {version} is in {target} and is what this project's tools run"
+          + ("." if sup == version else f"; the importer supports {sup}: the release round starts (docs/RELEASING.md, step 1)."))
 
 
 def cmd_verify(a):
@@ -425,10 +567,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("status"); s.add_argument("--hook", action="store_true")
+    f = sub.add_parser("fetch"); f.add_argument("version", nargs="?")
     v = sub.add_parser("verify"); v.add_argument("--accept-drop", metavar="WHY")
     sub.add_parser("publish")
     a = ap.parse_args()
-    {"status": cmd_status, "verify": cmd_verify, "publish": cmd_publish}[a.cmd](a)
+    {"status": cmd_status, "fetch": cmd_fetch, "verify": cmd_verify, "publish": cmd_publish}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -88,6 +88,52 @@ class Release(unittest.TestCase):
         self.assertIn('parts exact 45 → 40', text)
         self.assertIn('kernel change', text)
 
+    def test_claude_md_names_the_evening_of_the_weekly_move(self):
+        day = release.move_from()
+        self.assertIsNotNone(day)                                       # the sentence `status` reads the evening from
+        self.assertTrue(0 <= day[0] < 7 and 0 <= day[1] < 24 and 0 <= day[2] < 60)
+        self.assertEqual(release.move_from('itself, once\n  a week, from Sunday\n  7:30 on'), (6, 7, 30))    # however the line breaks
+        self.assertIsNone(release.move_from('once a week, from Someday 18:00 on'))
+
+    def test_the_weekly_move_is_due_from_the_named_evening(self):
+        import datetime
+        at, friday = (lambda *a: datetime.datetime(2026, 12, *a)), (4, 18, 0)
+        # out on a Tuesday: due from that week's Friday evening, and the move takes the newest by then
+        out = [('0.69.1', at(22, 2, 20)), ('0.69.2', at(24, 9, 0)), ('0.68.0', at(19, 4, 0))]
+        self.assertEqual(release.move_due('0.68.0', out, friday), ('0.69.2', at(25, 18, 0)))
+        self.assertEqual(release.move_due('0.68.0', [('0.69.1', at(25, 17, 59))], friday), ('0.69.1', at(25, 18, 0)))
+        self.assertEqual(release.move_due('0.68.0', [('0.69.1', at(25, 18, 1))], friday),
+                         ('0.69.1', datetime.datetime(2027, 1, 1, 18, 0)))                # that evening has begun: the next
+        self.assertIsNone(release.move_due('0.69.2', out, friday))
+        self.assertIsNone(release.move_due('0.68.0', [], friday))
+        self.assertGreater(release.key('0.10.0'), release.key('0.9.9'))
+
+    def test_the_copy_in_use_is_switched_and_only_the_one_before_is_kept(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            saved, release.COPIES = release.COPIES, d
+            try:
+                for name in ('0.67.0', '0.68.0', '0.69.1', 'notes', '.fetch-x'): os.mkdir(os.path.join(d, name))
+                release.use('0.68.0')
+                self.assertEqual(os.readlink(os.path.join(d, 'current')), '0.68.0')
+                self.assertEqual(sorted(os.listdir(d)), ['.fetch-x', '0.68.0', 'current', 'notes'])    # only folders named as versions go
+                os.mkdir(os.path.join(d, '0.69.1'))
+                release.use('0.69.1')
+                self.assertEqual(os.path.realpath(os.path.join(d, 'current')), os.path.realpath(os.path.join(d, '0.69.1')))
+                self.assertEqual(sorted(os.listdir(d)), ['.fetch-x', '0.68.0', '0.69.1', 'current', 'notes'])   # 0.68.0 to go back to
+            finally:
+                release.COPIES = saved
+
+    def test_a_session_gets_the_projects_solidcraft_first_in_its_path_once(self):
+        import subprocess
+        scdata = release.scdata
+        line = subprocess.run([sys.executable, os.path.join(release.ROOT, 'tools', 'scdata.py')], capture_output=True, text=True, check=True).stdout
+        got = subprocess.run(['bash', '-c', line + line + 'printf %s "$PATH"'], capture_output=True, text=True, check=True,
+                             env={'PATH': '/usr/bin:/bin'}).stdout
+        self.assertEqual(got, '%s:/usr/bin:/bin' % scdata.BIN)          # the hook says the line at every start of a session
+        self.assertEqual(os.environ['PATH'].split(os.pathsep).count(str(scdata.BIN)), 1)     # and every tool that imports scdata has it
+        self.assertNotIn(os.sep + '.claude' + os.sep, str(scdata.MAIN) + os.sep)        # a worktree runs the main checkout's copy
+
     def test_notes_name_the_version_first(self):
         text = release.notes('0.2.0', '0.49.1', 'design document `solidcraft/68`', RUN, None, ['feat(import): x'], None)
         self.assertTrue(text.startswith('# Autodesk Import 0.2.0 for SolidCraft 0.49.1\n'))

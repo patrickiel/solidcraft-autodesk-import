@@ -61,11 +61,17 @@ first the exact solids, then the history checked against them.
   `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
   SolidCraft updates, move to the new version; keep no compatibility code for older ones.
-- **One release per SolidCraft version.** A session's start runs `tools/release.py status --hook`
-  (`.claude/settings.json`); a line from it starts the release round of `docs/RELEASING.md`
-  before other work. The agent decides itself when the round is finished and publishes without
-  asking; `verify`'s checks are the bar. `publish` holds while the repository is private or the
-  workflow `Plugin` is off.
+- **One release per SolidCraft version.** The project runs a SolidCraft of its own: `python3
+  tools/release.py fetch` puts the newest release into `out/solidcraft/`, and every tool and
+  session takes that copy (`tools/scdata.py`), not the app installed on the machine, which the
+  owner updates when they like. The agent moves to the newest SolidCraft release itself, once
+  a week, from Friday 18:00 on (the owner names the evening; `tools/release.py` reads it from
+  this sentence), so that the cold full run takes the night; a round under way is finished
+  first. `tools/release.py status --hook` says what is due: a session's start runs it
+  (`.claude/settings.json`), the agent after each finished task. A line from it starts the
+  release round of `docs/RELEASING.md` before other work. The agent decides itself when the
+  round is finished and publishes without asking; `verify`'s checks are the bar. `publish`
+  holds while the repository is private or the workflow `Plugin` is off.
 - **Docs stay lean** (owner, 2026-11-28). A doc holds what is in force and what the next task
   needs, once, in the one doc it belongs to. No story of how it got there (task labels,
   branches, run-by-run gains, superseded states: git keeps them); delete what stopped being

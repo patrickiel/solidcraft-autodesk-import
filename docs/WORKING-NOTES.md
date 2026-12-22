@@ -1891,6 +1891,17 @@ loop".
 - Scratch check runs use `tools/check.py --out DIR`; without it they overwrite the full run's
   report and per-part folders. `check.py` holds `out/check.lock`, so a second run on the same
   output folder stops.
+- SolidCraft is the project's own copy (`python3 tools/release.py fetch`: `out/solidcraft/VERSION/`
+  of the main checkout, `out/solidcraft/current` the one in use, for every worktree too).
+  `tools/scdata.py` puts its `usr/bin` first in `PATH` for a tool that imports it; a session's
+  start writes the same line for the session's own commands (`$CLAUDE_ENV_FILE`), and
+  `python3 tools/release.py status` says which program is in use and when the shell's `PATH`
+  lacks the copy. Only `PATH` changes for a command typed by hand: it still writes into the
+  user's data folder ("SolidCraft's data folder"), now from a version that need not be the
+  app's.
+- The cache folder and the timeout marks in it are named by the version, size and time of the
+  `solidcraft-cli` in use, and the folders of other builds are deleted at a check's start:
+  the move to another copy starts every file again, the kept timeouts too.
 - `tools/check.py` keeps what `solidcraft-cli` answers in `out/cache/` (by SolidCraft build; a
   new build starts a new folder and the folders of other builds are deleted at the start). A run
   asks SolidCraft only for scripts and STEP files the importer now writes differently; the
