@@ -872,7 +872,7 @@ component stays its solids):
   sizes of its kind, each above 0 (`chamfer-kind` with `other parameters` or `no distance`),
   their parameters read under the roles of FORMAT.md "Chamfer" (`chamfer-set`), and where two
   sizes differ the face of the first told ("**Chamfer**" below; `chamfer-kind` with `face of the
-  first distance not found`, `faces of equal height` or `edges of both kinds`), with B
+  first distance not found` or `faces of equal height`), with B
   and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges, picked faces or both (`chamfer-selection` with `no
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
@@ -1084,20 +1084,31 @@ component stays its solids):
   the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
-- **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
+- **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
   `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
   when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another
-  size may come out on the other face). Otherwise every edge is straight between two planes, and
-  the first distance is on the face for which the chamfer's plane, computed from the edge and
-  its faces, is a plane of a stored solid of the design (neither or both: refused). SolidCraft
-  takes as first the face with the larger z of its outward normal
-  (`docs/WORKING-NOTES.md`): that one on every edge → no `flip`, the other on every edge → `flip:
-  true`, some of each → `edges of both kinds`, equal z → `faces of equal height`. The faces of
-  an edge are the stored planes and round cylinders that hold the edge, among those the
-  recipe's entries name, or among all when these are not two.
-  Of a picked face's edges, straight or circular, all stored faces are looked at.
+  size may come out on the other face). Otherwise the first distance is on the face to the left
+  of the edge (FORMAT.md "Chamfer").
+  - The faces of an edge are the stored planes, round cylinders and round cones that hold the
+    edge, first among those the recipe's entries name, then among all; for either the `.smb`'s
+    faces, then those of the bodies kept with a history (`.smbh`). Of a picked face's edges
+    all are looked at.
+  - The chamfer's own face, a plane or a cone among the stored ones, says whether the corner is an
+    outer or an inner one and has to agree with the rule. Where none is stored the corner is
+    taken as an outer one; an edge whose faces are not told, or where the stored face disagrees,
+    is taken as the others of its set when these are all alike. Both: loss `chamfer-face-assumed`
+    (degraded, counted by sets); the comparison with the stored solid decides. No edge told, or
+    others that are not alike: refused, `face of the first distance not found`.
+  - SolidCraft takes as first the face with the larger z of its outward normal
+    (`docs/WORKING-NOTES.md`): that one → no `flip`, the other → `flip: true`. With equal z its first
+    is the face whose boundary runs downwards along the edge; the other gets the sizes in each
+    other's place (`distance` and `distance2` swapped; an angle a, only between faces at right
+    angles, `distance` = d * tan(a), `distance2` = d). A level edge between such faces, or an angle
+    between others: refused, `faces of equal height`.
+  - A set whose edges need different ones is several chamfers, one for each way, with the same
+    parameters (`Chamfer1`, `Chamfer1_2`).
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
@@ -1608,11 +1619,14 @@ doc when its first rule is written.
 #### More forms of fillets and chamfers (not implemented)
 
 The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
-for a feature, so each set stays one feature, in the sets' order (with the two sets of
+for a feature, so each set stays a feature of its own, in the sets' order (with the two sets of
 `[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-without `Radius` (`no radius`, `fillet-set`), a fillet without sets (`fillet-header`), a
+without `Radius` (`no radius`: a full round or a rule fillet by the look, SolidCraft has
+neither; `fillet-set`), a fillet without sets (`fillet-header`), a
 chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
 no edge (`edge not stored`).
+SolidCraft has a counterpart for two of them, `type: chord` and `type: variable` (`radius2`, `mid`);
+no component has either as its only blocker, so no solid would check the reading.

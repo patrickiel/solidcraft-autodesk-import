@@ -1235,6 +1235,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "extrude-to-face" => ("Extrude to a face given as a length", "extrude", "degraded"),
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
+        "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),

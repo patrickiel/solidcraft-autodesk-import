@@ -325,9 +325,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     SolidCraft's own edge** (a tilted cylinder's end face is first up to 28°, the wall from 30°;
     the crossing computes to 29.9°). Where the edge is picked makes no difference.
   - No tolerance: a box turned by 1e-8° (z differs by 2e-10) is decided by that difference.
-  - Equal z (two upright faces): the same face is first with and without `flip`, so the other
-    cannot be asked for; on the four upright edges of `solid.box` it is the face whose boundary
-    runs downwards along the edge. Nothing outside the kernel tells it.
+  - Equal z (two upright faces): the same face is first with and without `flip`; the other is
+    asked for with the two sizes swapped. It is the face whose boundary runs downwards along the
+    edge: measured on the four upright edges of `solid.box` and of a rectangle extruded up and
+    down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
     from the seam. An extruded sketch circle starts on the sketch's x direction from its centre
     (XY and XZ have x = X, YZ has x = Y; free planes their `x_dir`). `solid.cylinder` and the
