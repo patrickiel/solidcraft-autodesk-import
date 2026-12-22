@@ -210,7 +210,6 @@ STEPS = [
     ('Tapped holes', 'small', ('hole-tapped',)),
     ('Box and Cylinder with no placement (`primitive-place`)', 'small', ('primitive-place',)),
     ('Modelled threads', 'medium', ('thread-modelled', 'thread-layout')),
-    ('Extrudes not along the sketch\'s normal', 'small', ('extrude-direction',)),
     ('ContourFlange (`7AFA0A65`)', 'large', ('feature-kind: 7AFA0A65',)),
     ('Moves and Combines with bodies of another component', 'large',
      ('move-body: bodies of another component', 'combine-component', 'pattern-body: bodies of another component',

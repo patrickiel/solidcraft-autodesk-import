@@ -1626,37 +1626,13 @@ fn matrix(design: &Design, id: u64) -> Option<[f64; 16]> {
     (19..(d.len() + 1).saturating_sub(128).min(90)).find_map(|p| {
         let m = f64s::<16>(&mut Cursor { d, p })?;
         let column = |a: usize, b: usize| (0..3).map(|k| m[4 * k + a] * m[4 * k + b]).sum::<f64>();
-        let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-9));
+        // some are written from numbers of single precision (4.4e-8 off)
+        let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-7));
         (m[12..] == [0.0, 0.0, 0.0, 1.0] && orthonormal).then_some(m)
     })
 }
 
-/// The matrix the sketch `sketch` holds in front of the reference to its sketch feature:
-/// where its component stood in the design (docs/fusion/FORMAT.md "The matrix a sketch
-/// holds"). None: it holds none (the identity), or it is not read.
-fn stood(design: &Design, sketch: u64) -> Option<[f64; 16]> {
-    let d = design.bytes(sketch);
-    let end = design
-        .refs_of(sketch, SKETCH_FEATURE)
-        .into_iter()
-        .filter_map(|f| {
-            let mut named = vec![1u8];
-            named.extend(f.to_le_bytes());
-            (19..d.len().saturating_sub(8)).find(|p| d[*p..].starts_with(&named))
-        })
-        .min()?;
-    (20..end.saturating_sub(132)).find_map(|p| {
-        if d[p - 1] != 0 || d[p + 120..p + 128] != 1f64.to_le_bytes() {
-            return None;
-        }
-        let m = f64s::<16>(&mut Cursor { d, p })?;
-        let column = |a: usize, b: usize| (0..3).map(|k| m[4 * k + a] * m[4 * k + b]).sum::<f64>();
-        let orthonormal = (0..3).all(|a| (0..3).all(|b| (column(a, b) - f64::from(a == b)).abs() < 1e-9));
-        (m[12..] == [0.0, 0.0, 0.0, 1.0] && orthonormal).then_some(m)
-    })
-}
-
-/// The 16 numbers of a sketch feature's placement, by rows; none stored: the identity.
+/// The 16 numbers of the placement a box or a cylinder names, by rows; none stored: the identity.
 fn placement(design: &Design, feature: u64) -> Option<[f64; 16]> {
     design.refs_of(feature, PLACEMENT).into_iter().find_map(|id| matrix(design, id))
 }
@@ -1713,7 +1689,8 @@ fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 
     Ok(seen)
 }
 
-/// The frame of the sketch `sketch`. None: not read.
+/// The frame of the sketch `sketch`: where it stands in its component, whatever placement
+/// its feature names (docs/fusion/FORMAT.md "A sketch stands on its frame"). None: not read.
 fn sketch_frame(design: &Design, sketch: u64) -> Option<[f64; 16]> {
     let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
     match matrix(design, id) {
@@ -1730,15 +1707,6 @@ fn drawn_inside(design: &Design, bases: &[(u64, u64)], sketch: u64) -> Option<(u
     let [edit] = design.refs_of(sketch, BASE_EDIT)[..] else { return None };
     let mut held = bases.iter().filter(|b| design.refs_of(b.1, BASE_EDIT).contains(&edit));
     held.next().copied().filter(|_| held.next().is_none())
-}
-
-/// The frame of the sketch `sketch` of the sketch feature `feature`, when it is another
-/// than the feature's placement (docs/fusion/FORMAT.md "A sketch whose frame is not its
-/// placement").
-fn other_frame(design: &Design, feature: u64, sketch: u64) -> Option<[f64; 16]> {
-    let frame = sketch_frame(design, sketch)?;
-    let placed = placement(design, feature).unwrap_or(IDENTITY);
-    frame.iter().zip(placed).any(|(a, b)| (a - b).abs() > 1e-7).then_some(frame)
 }
 
 /// A sketch as read: its feature, its sketch object, its plane and its curves.
@@ -2778,6 +2746,18 @@ struct MoreSides<'a> {
     two: bool,
     second_all: bool,
     values: Vec<(&'static str, &'a Parameter)>,
+}
+
+/// The side an extrude with no face at its end runs to, by its sign: a distance's own, without
+/// one the header's byte P; `two` sides keep their signs. The header's direction has no say
+/// (docs/fusion/FORMAT.md "An extrude runs along its sketch's normal").
+fn side(h: &ExtrudeHeader, two: bool, distance: Option<f64>) -> f64 {
+    match distance {
+        _ if two => 1.0,
+        Some(d) => d,
+        None if h.against_direction => -1.0,
+        None => 1.0,
+    }
 }
 
 /// The second side and the taper angles of the extrude with the header `h`
@@ -6061,8 +6041,6 @@ struct Shared<'a> {
     /// The component of each sketch a sketch feature of the timeline names, and that
     /// feature.
     homes: HashMap<u64, (u64, u64)>,
-    /// The frame of each sketch feature's sketch that is not the feature's placement.
-    frames: HashMap<u64, [f64; 16]>,
     /// Where each feature stands: in the feature list, and in the timeline, which holds
     /// those the list leaves out.
     order: [HashMap<u64, usize>; 2],
@@ -6096,7 +6074,7 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, None).map(|x| x.0)
+    read_past(meta_stream, bulk, faces, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
@@ -6121,16 +6099,12 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     let mut sketch_of: HashMap<u64, Option<u64>> = HashMap::new();
     let mut times: HashMap<u64, usize> = HashMap::new();
     let mut homes: HashMap<u64, (u64, u64)> = HashMap::new();
-    let mut frames: HashMap<u64, [f64; 16]> = HashMap::new();
     for (component, f) in parts.iter().flat_map(|p| p.1.iter().map(|f| (p.0, *f))).filter(|x| design.group(x.1) == SKETCH_FEATURE) {
         let sketch = match design.refs_of(f, SKETCH)[..] {
             [sketch] => Some(sketch),
             _ => None,
         };
         sketch_of.insert(f, sketch);
-        if let Some(frame) = sketch.and_then(|s| other_frame(&design, f, s)) {
-            frames.insert(f, frame);
-        }
         if let Some(sketch) = sketch {
             *times.entry(sketch).or_default() += 1;
             homes.insert(sketch, (component, f));
@@ -6160,7 +6134,6 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         sketch_of,
         times,
         homes,
-        frames,
         order,
         curves: HashMap::new(),
         unread_curves: HashMap::new(),
@@ -6206,11 +6179,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         *shared.texts.entry(sketch).or_default() += 1;
     }
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
-    let mut by_frame: Vec<(u64, History)> = Vec::new();
     let changes: std::cell::OnceCell<Result<Changes, Refusal>> = std::cell::OnceCell::new();
-    // `by_frame`: with the frames of the sketches in place of their placements, or a
-    // refusal when that changes no sketch
-    let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>, by_frame: bool| {
+    let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
         let borrowed = |mut history: History, (count, inside): (usize, usize)| {
             if inside > 0 {
@@ -6231,12 +6201,12 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         };
         let Some(&mover) = moved.get(component) else {
             let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
-            return component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None, None).map(|h| borrowed(h, count));
+            return component_history(&design, &shared, *component, &list, neutral, rest, None, None).map(|h| borrowed(h, count));
         };
         let all = changes.get_or_init(|| self::changes(&design)).as_ref().map_err(Refusal::clone)?;
         let from = brought(&design, all, &shared.homes, mover, features)?;
         let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &from.list);
-        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, by_frame, Some(&from), None)?;
+        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, Some(&from), None)?;
         history.losses.push(Loss {
             code: "features-of-parent",
             count: from.theirs.len(),
@@ -6245,10 +6215,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         Ok(borrowed(history, count))
     };
     for part in &parts {
-        out.push((part.0, one(part, None, false)));
-        if !shared.frames.is_empty() {
-            by_frame.extend(one(part, None, true).ok().map(|h| (part.0, h)));
-        }
+        out.push((part.0, one(part, None)));
         if let (Some(all), Some((_, Err(first)))) = (blockers.as_deref_mut(), out.last()) {
             let from = moved.get(&part.0).and_then(|mover| brought(&design, changes.get()?.as_ref().ok()?, &shared.homes, *mover, &part.1).ok());
             let list = match moved.contains_key(&part.0) {
@@ -6259,30 +6226,20 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, from.as_ref(), first)));
         }
     }
-    // what belongs to no component goes with the first history, by the frames too: the user parameters that
-    // no feature's parameter names, the parameters that are not read
+    // what belongs to no component goes with the first history: the user parameters that no
+    // feature's parameter names, the parameters that are not read
     let users = shared.all.iter().filter(|p| p.item.is_none());
-    let first = out.iter().position(|x| x.1.is_ok());
-    let read: Vec<&History> = match first {
-        Some(_) => out.iter().filter_map(|x| x.1.as_ref().ok()).collect(),
-        None => by_frame.iter().map(|x| &x.1).collect(),
-    };
-    let given: BTreeSet<&str> = read.iter().flat_map(|h| h.users.iter().map(String::as_str)).collect();
+    let given: BTreeSet<&str> = out.iter().filter_map(|x| x.1.as_ref().ok()).flat_map(|h| h.users.iter().map(String::as_str)).collect();
     let rest: BTreeSet<&str> = users.map(|p| p.name.as_str()).filter(|n| !given.contains(n)).collect();
     if !rest.is_empty() || shared.unread_parameters > 0 {
-        if let Some(first) = first.or_else(|| out.iter().position(|x| by_frame.first().is_some_and(|b| b.0 == x.0))) {
-            let again = one(&parts[first], Some(&rest), false);
+        if let Some(first) = out.iter().position(|x| x.1.is_ok()) {
+            let again = one(&parts[first], Some(&rest));
             if again.is_ok() {
                 out[first].1 = again;
             }
-            if let Some(b) = by_frame.iter_mut().find(|b| b.0 == parts[first].0) {
-                if let Ok(again) = one(&parts[first], Some(&rest), true) {
-                    b.1 = again;
-                }
-            }
         }
     }
-    Ok((out, by_frame))
+    Ok(out)
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
@@ -6404,7 +6361,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     let mut sketches = false;
     loop {
         past.at.set(None);
-        let Err(r) = component_history(design, shared, component, list, neutral, None, false, brought, Some(&past)) else { break };
+        let Err(r) = component_history(design, shared, component, list, neutral, None, brought, Some(&past)) else { break };
         match past.at.get() {
             // a check of the sketches' curves
             None if r.code != "no-extrude" => {
@@ -6433,16 +6390,10 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 /// The history of the component `component`, whose features in the timeline's order are
 /// `list` (the entries of [`NEUTRAL`] taken out: `neutral` counts them), or why it is not
 /// written. `rest`: the user parameters it holds although none of its parameters names
-/// them, and it says what of the design's parameters is not read. `by_frame`: each sketch
-/// stands on its own frame and not on its feature's placement; refused when every sketch has
-/// the two alike. `brought`: the features of other components among them.
+/// them, and it says what of the design's parameters is not read. `brought`: the features of other components among them.
 #[allow(clippy::too_many_arguments)]
-fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, by_frame: bool, brought: Option<&Brought>, past: Option<&Past>) -> Result<History, Refusal> {
+fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, brought: Option<&Brought>, past: Option<&Past>) -> Result<History, Refusal> {
     let carried_here = carried_sketches(design, list);
-    let is_carried = |f: &u64| carried_here.as_ref().is_ok_and(|c| shared.sketch_of.get(f).copied().flatten().is_some_and(|s| c.contains_key(&s)));
-    if by_frame && !list.iter().any(|f| shared.frames.contains_key(f) && !is_carried(f)) {
-        return Err(refusal("sketch-frame", "", "every sketch's frame is its placement".into()));
-    }
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
@@ -7081,19 +7032,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut own = shared.curves.get(&object).cloned().unwrap_or_default();
             own.sort_by_key(|c| c.object);
             let moved = carried_here.get(&object);
-            // one drawn inside a base feature has no placement, its plane is its frame
             let inside = (f == object).then(|| shared.homes.get(&object)).flatten();
-            let frame = match inside {
-                Some(_) => sketch_frame(design, object),
-                None => shared.frames.get(&f).copied().filter(|_| by_frame || moved.is_some()),
-            };
-            let m = match frame {
-                Some(frame) => (frame != IDENTITY).then_some(frame),
-                None => placement(&design, f),
+            let Some(frame) = sketch_frame(design, object) else {
+                return Err(refusal("sketch-frame", "", format!("the frame of the sketch {object} is not read")));
             };
             let m = match moved {
-                Some(t) => Some(product(t, &m.unwrap_or(IDENTITY))),
-                None => m,
+                Some(t) => Some(product(t, &frame)),
+                None => (frame != IDENTITY).then_some(frame),
             };
             let tilted = shared.tilted.get(&object).cloned().unwrap_or_default();
             let ids = |c: &Curve| (c.primary.unwrap_or(0), c.secondary.unwrap_or(0));
@@ -7753,12 +7698,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 points: Vec::new(),
                 distance: String::new(),
                 from: None,
-                positive: along * match distance {
-                    _ if more.two => 1.0,
-                    Some(d) => d.value,
-                    None if header.against_direction => -1.0,
-                    None => 1.0,
-                } > 0.0,
+                positive: along * side(&header, more.two, distance.map(|d| d.value)) > 0.0,
                 operation,
                 symmetric: None,
                 all,
@@ -7818,29 +7758,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if !one_plane(*first.get_or_insert(plane), plane) {
                 return Err(refusal("profile-sketch", "of several sketches, not in one plane", me("has a profile of several sketches that do not lie in one plane")));
             }
-            let mut along = dot(direction, sketch.normal);
-            if let Some(t) = carried_here.get(&object) {
-                // in the coordinates of the sketch's component; in its own where the extrude
-                // made the component itself (it stands in the timeline only)
-                let theirs = dot(turned(t, direction), sketch.normal);
-                let made = header.operation == 4 && !shared.order[0].contains_key(&f);
-                if (theirs.abs() - 1.0).abs() <= 1e-9 && !(made && (along.abs() - 1.0).abs() <= 1e-9) {
-                    along = theirs;
-                }
-            }
-            if (along.abs() - 1.0).abs() > 1e-9 {
-                // in the design's coordinates, where the sketch holds its component's place
-                // there: back through that (docs/fusion/FORMAT.md "The matrix a sketch holds")
-                let back = stood(design, object).map(|m| dot([0, 1, 2].map(|i| dot([m[i], m[4 + i], m[8 + i]], direction)), sketch.normal));
-                match back {
-                    Some(theirs) if (theirs.abs() - 1.0).abs() <= 1e-9 => along = theirs,
-                    // of a sketch drawn inside a base feature the header may hold another
-                    // direction; the extrude runs along the sketch's normal (docs/fusion/FORMAT.md
-                    // "A sketch drawn inside a base feature")
-                    _ if shared.sketch_of.contains_key(&object) => along = 1.0,
-                    _ => return Err(refusal("extrude-direction", "", me("does not run along its sketch's normal"))),
-                }
-            }
             let mut points: Vec<V2> = Vec::new();
             for (_, q) in found.iter().filter(|x| x.0 == object) {
                 let named = |mut r: Refusal| {
@@ -7863,10 +7780,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
             if let Some(offset) = offset {
-                // proved where the direction is the sketch's normal, as SolidCraft measures it
-                if along < 0.0 && offset.value.abs() * MM > 1e-7 {
-                    return Err(refusal("extrude-start", "offset against the normal", me("starts at an offset and runs against its sketch's normal")));
-                }
                 offsets.push((out.features.len(), offset));
             }
             if operation == "new_body" {
@@ -7906,14 +7819,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 points,
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
-                // a distance's sign says the side, the header's byte that of an extent without
-                // one, the face's place that of an extent to a face; two sides keep their signs
-                positive: length.unwrap_or(along * match distance {
-                    _ if more.two => 1.0,
-                    Some(d) => d.value,
-                    None if header.against_direction => -1.0,
-                    None => 1.0,
-                }) > 0.0,
+                // along the sketch's normal; the face's place says the side of an extent to one
+                positive: length.unwrap_or(side(&header, more.two, distance.map(|d| d.value))) > 0.0,
                 operation,
                 symmetric,
                 all,
@@ -8277,11 +8184,8 @@ pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     Ok(out)
 }
 
-/// Each component's history, or why it is not written; and the second candidates: the
-/// history of each component with a sketch whose frame is not its placement, with every
-/// sketch on its frame, where that reads. Which of the two holds is the check's to say
-/// (`selfcheck::history`).
-pub type Histories = (Vec<(u64, Result<History, Refusal>)>, Vec<(u64, History)>);
+/// Each component's history, or why it is not written.
+pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
@@ -9632,6 +9536,23 @@ mod tests {
     }
 
     #[test]
+    fn an_extrude_runs_along_its_sketchs_normal_whatever_its_header_says() {
+        let header = |direction, against_direction| ExtrudeHeader {
+            operation: 4, sides: 1, start: 0, direction, against_direction, offset: None, along: Some(1), against: None, taper: Some(3), extent: 1,
+            start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1), second_extent: None, second_taper: None, acts: None,
+        };
+        for direction in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
+            assert_eq!(side(&header(direction, false), false, Some(1.5)), 1.5);
+            assert_eq!(side(&header(direction, false), false, Some(-1.5)), -1.5);
+            // through all: the byte P
+            assert_eq!(side(&header(direction, false), false, None), 1.0);
+            assert_eq!(side(&header(direction, true), false, None), -1.0);
+            // two sides keep their signs
+            assert_eq!(side(&header(direction, false), true, Some(-1.5)), 1.0);
+        }
+    }
+
+    #[test]
     fn the_sides_of_an_extrude_are_taken_from_its_header_or_refused_by_name() {
         let parameter = |role: &str, value: f64| Parameter { name: role.into(), expression: String::new(), value, unit: "mm".into(), role: role.into(), item: None };
         // the items: 1 AlongDistance, 2 AgainstDistance, 3 TaperAngle, 4 Side2TaperAngle
@@ -10607,7 +10528,7 @@ mod tests {
     fn a_pattern_of_the_body_a_join_made_of_an_extrudes_two_is_read() {
         let path = format!("{}/../../tests/fixtures/fusion/Plant Platform.f3d", env!("CARGO_MANIFEST_DIR"));
         let data = std::fs::read(path).unwrap();
-        let (histories, _) = of_design(&data).unwrap();
+        let histories = of_design(&data).unwrap();
         let [(_, Ok(history))] = &histories[..] else { panic!("one component with a history: {histories:?}") };
         let written = history.written(10, 2);
         let said = |key: &str| written.iter().map(|f| f[key].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
@@ -11576,40 +11497,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sketch_gives_the_matrix_it_holds_in_front_of_its_feature() {
-        use crate::structure::tests::{plain, streams};
-        let version = 8;
-        // the component stood turned: its z is the design's -y
-        let place = [0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 9.2, 0.0, 0.0, 0.0, 1.0];
-        let sketch = |flag: &[u8], front: Option<[f64; 16]>, behind: Option<[f64; 16]>| {
-            let mut d = vec![0; 19];
-            d.extend([7, 0, 0, 0, 0]);
-            d.extend(flag);
-            front.iter().flatten().for_each(|v| d.extend(v.to_le_bytes()));
-            d.extend([0, 0, 0, 0, 0, 1]);
-            d.extend(plain(10, version));
-            behind.iter().flatten().for_each(|v| d.extend(v.to_le_bytes()));
-            let objects = [("8DA771B7-0000-0000-0000-000000000000", 10, "", plain(20, version)), ("44A64366-0000-0000-0000-000000000000", 20, "", d)];
-            let (meta, bulk) = streams(version, &objects, &[]);
-            let meta = structure::meta(&meta).unwrap();
-            stood(&Design::new(&meta, &bulk).unwrap(), 20)
-        };
-        assert_eq!(sketch(&[0], Some(place), None), Some(place));
-        // none held (the identity); one behind the reference, or not after a zero, is another thing
-        assert_eq!(sketch(&[1], None, None), None);
-        assert_eq!(sketch(&[1], None, Some(place)), None);
-        assert_eq!(sketch(&[1], Some(place), None), None);
-        // no frame
-        let mut bent = place;
-        bent[1] = -2.0;
-        assert_eq!(sketch(&[0], Some(bent), None), None);
-        // the design's -y is the component's z again
-        let back = [0, 1, 2].map(|i| dot([place[i], place[4 + i], place[8 + i]], [0.0, -1.0, 0.0]));
-        assert_eq!(back, [0.0, 0.0, 1.0]);
-    }
-
-    #[test]
-    fn a_sketchs_frame_counts_only_when_it_is_read_and_not_the_placement() {
+    fn a_sketch_stands_on_its_frame_whatever_its_feature_places() {
         use crate::structure::tests::{plain, streams};
         let version = 8;
         let turned = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
@@ -11632,14 +11520,16 @@ mod tests {
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
             assert_eq!(placement(&design, 10), placed);
-            other_frame(&design, 10, 20)
+            sketch_frame(&design, 20)
         };
-        // the two alike, stored or both the identity
-        assert_eq!(frame(Some(turned), &[held(Some(turned))]), None);
-        assert_eq!(frame(None, &[held(None)]), None);
-        // another: either of the two may be the identity, which is stored as no matrix
+        assert_eq!(frame(Some(turned), &[held(Some(turned))]), Some(turned));
+        // the placement another; the identity is stored as no matrix
         assert_eq!(frame(None, &[held(Some(turned))]), Some(turned));
         assert_eq!(frame(Some(turned), &[held(None)]), Some(IDENTITY));
+        // written from numbers of single precision
+        let mut single = turned;
+        single[0] = 1.0 + 4.4e-8;
+        assert_eq!(frame(None, &[held(Some(single))]), Some(single));
         // a matrix that is no frame is not read; no frame, or two
         let mut bent = turned;
         bent[0] = 2.0;

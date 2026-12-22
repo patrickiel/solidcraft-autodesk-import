@@ -440,12 +440,9 @@ component stays its solids):
   document's. The copies are counted as `sketches-of-other-components` (degraded: in Fusion
   the sketch is the other component's and one).
   - **Where the copy stands** (`history::carried_sketches`): on the holder's transform times
-    the sketch's frame, in both candidates ("Sketch", below), when the transform is not the
+    the sketch's frame, when the transform is not the
     identity: where the two components stood when the feature was made, not where they stand
     now. With the identity, or none stored, it stands as a sketch of its own component.
-  - The direction of the extrude is turned by the same transform. One that does not lie
-    along the plane's normal then, and that of an extrude that made its component itself
-    (operation 4, in the timeline only), is taken as it is stored.
   - A revolve's axis, and the plane of a face an extrude starts from or goes to, are moved
     by the transform of their own holder.
   - One sketch taken by two different transforms is refused (`profile-sketch`: `sketch of
@@ -591,8 +588,7 @@ component stays its solids):
   `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.
   Counted as `sketches-of-base-features` (degraded: in Fusion it belongs to the base feature).
-  The base feature has to stand before that feature. An extrude whose stored direction is not along such a
-  sketch's normal runs along the normal; the stored solid decides.
+  The base feature has to stand before that feature.
 - **An extrude whose profile is of several sketches** is one extrude for each sketch, with the
   same parameters: what they cut or join one after the other is what they cut or join
   together. Counted as `extrude-of-several-sketches` (degraded). Refused (`profile-sketch`):
@@ -742,20 +738,14 @@ component stays its solids):
   `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
   sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
-  start at its profile's plane, at an offset from it or from a face (`extrude-start` with
-  `offset against the normal`: an offset other than 0 where the direction is against the
-  sketch's normal, which no file proves; or with `from an object: ` and why the face
-  below is not had), an extent by a distance, through all or to a face (`extrude-extent`
+  start at its profile's plane, at an offset from it or from a face (`extrude-start`
+  with `from an object: ` and why the face below is not had), an extent by a distance, through all or to a face (`extrude-extent`
   with `to an object: ` and why; `no length`; `parameters` when the items the header
   names are not the ones its start and extent ask for; `no length` also for two sides that
   end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
-  end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
-  direction along the sketch's normal (`extrude-direction`). A direction that is not along
-  it is taken back through the matrix its sketch holds (FORMAT.md "The matrix a sketch
-  holds": the direction is in the design's coordinates there) and counts with the sense it
-  then has when it is along the normal; one along the normal as it stands is never turned
-  so. A direction along neither stays refused: SolidCraft's extrude runs along its
-  sketch's normal only. These are asked in this order, before the profile.
+  end on one side of the start`, `second side through all`, `symmetric, two angles`). For a profile
+  of sketch curves the header's direction is not asked: the extrude runs along its sketch's
+  normal (FORMAT.md, the same words). These are asked in this order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
   its class version), the operation new body, join or cut (`revolve-operation`), one
   angle (`revolve-extent` with `two angles` when the second side's angle is set, `to an
@@ -885,7 +875,8 @@ component stays its solids):
   digits and `_`, stands for a unit or function, or is taken (`parameter-name`), a parameter
   object of a layout not read (`parameters-unread`), and the parameters of sketch
   dimensions and the taper angles of 0 (`parameters-of-sketches`: nothing written follows them).
-- **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
+- **Sketch** → a sketch feature on the plane of its frame, never of its feature's placement
+  (FORMAT.md "A sketch stands on its frame"; `sketch-frame` when it is not read) (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
   A line that runs along a whole circle and ends 1e-7 to 1e-5 mm inside it (Fusion's tangents
@@ -906,14 +897,6 @@ component stays its solids):
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
   history yet; the check decides each one as for every history.
-  Where a sketch's frame is not its placement (FORMAT.md "A sketch whose frame is not its
-  placement"), the component has a second history, with every sketch on its frame (a copied
-  sketch that is moved stands on its frame in both and asks for no second one). It is
-  tried once, when the first is refused or does not pass the check: two tries at most for a
-  component, and the same check for both. The report's component then says `by_frame`. When
-  neither passes, the first one's reason stands, also where that is `extrude-direction`; the option `content` = `history` gives the
-  second only where the first is not read. A component that needs the placement for one
-  sketch and the frame for another is not covered.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the
@@ -945,17 +928,17 @@ component stays its solids):
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
   parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
   own extent for each kind (FORMAT.md "Extrude"):
-  - one side: `total_distance`, the direction `positive` when the header's direction times
-    the distance's sign is along the sketch's normal, else `negative`;
+  - one side: `total_distance`, the direction `positive` for a positive distance, else
+    `negative`: both programs run along the sketch's normal;
   - symmetric: the direction `symmetric`; measure 1 (the whole length) `total_distance`,
     measure 2 (each side's) `legacy_per_side`;
-  - through all: `through_all` with the distance `0`; one side: `positive` when the
-    header's direction, turned round when its byte P is 1, is along the sketch's normal;
+  - through all: `through_all` with the distance `0`; one side: `positive`,
+    or `negative` when the header's byte P is 1;
     symmetric: `symmetric`;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
     (without that length SolidCraft leaves the second side out and says nothing). Both are
-    the parameters' names without a sign of their own: `direction` is the header's, and a
+    the parameters' names without a sign of their own: `direction` is `positive`, and a
     parameter that is negative turns its own side only;
   - Taper angles: `taper`, and for two sides `taper2` (both or none: SolidCraft gives the
     second side the first one's angle when it is missing), the parameters' names. The sign
