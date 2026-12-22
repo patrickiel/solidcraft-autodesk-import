@@ -197,5 +197,20 @@
    "distinct parts exact": 4590,
    "assemblies exact": 5922
   }
+ },
+ {
+  "version": "0.5.0",
+  "solidcraft": "0.68.0",
+  "about": "design document `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and `evaluate@0.2`",
+  "run": 76,
+  "run_commit": "40d2477",
+  "date": "2026-12-22",
+  "counts": {
+   "parts exact": 7354,
+   "parts within tolerance": 86,
+   "distinct parts exact": 4602,
+   "assemblies exact": 5918
+  },
+  "accepted_drop": "Not a changed result: the check gives each assembly 300 seconds, and after the update to SolidCraft 0.68.0 none of the saved answers could be reused. Four assemblies whose one part was not measured in time and two that ran out of time themselves are no longer counted as exact; two others became exact. No assembly came out wrong because of it."
  }
 ]
