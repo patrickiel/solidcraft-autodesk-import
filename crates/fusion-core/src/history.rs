@@ -98,6 +98,13 @@ const PASTE_BODIES: &str = "BA3059E4";
 /// "Form").
 const FORM: &str = "6C90740C";
 const FORM_EDIT: &str = "E079B079";
+/// The PCBExtrude of a copper layer; the one of a soldermask, or of a board's drill holes;
+/// a PCBHole.
+const PCB_COPPER: &str = "2BB91A84";
+const PCB_EXTRUDE: &str = "94B9F77E";
+const PCB_HOLE: &str = "3E2187AA";
+/// The table of the operations of a component's features.
+const OPERATIONS: &str = "5D89B935";
 const TSPLINE_BODY: &str = "FA1F0081";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -164,10 +171,15 @@ pub const BASE_ONLY: &str = "base-features-only";
 /// and the stored solids are all there is to import.
 pub const FORMS_ONLY: &str = "forms-only";
 
+/// The refusal of a timeline that is a copper or soldermask layer of an electronics design:
+/// the file holds no outline of it, only its solids, so nothing of it would be rebuilt.
+pub const LAYERS_ONLY: &str = "pcb-layers-only";
+
 /// Whether the refusal `code` is of a timeline that holds nothing to rebuild ([`BASE_ONLY`],
-/// [`FORMS_ONLY`]): its component is counted apart, neither a history kept nor one lost.
+/// [`FORMS_ONLY`], [`LAYERS_ONLY`]): its component is counted apart, neither a history kept
+/// nor one lost.
 pub fn nothing_to_rebuild(code: &str) -> bool {
-    code == BASE_ONLY || code == FORMS_ONLY
+    [BASE_ONLY, FORMS_ONLY, LAYERS_ONLY].contains(&code)
 }
 
 /// The code of a design that stores no history: its class table names no feature list, no
@@ -2343,8 +2355,37 @@ fn chain_of(records: &[&Record], curves: &[usize], sketch: &Sketch, tol: f64) ->
     }
 }
 
-/// One point inside each region of the profile the pieces object `pieces` holds.
-fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
+/// The heights, mm, between which the tool `bars` cuts the drill holes of a board that lies
+/// between the heights `board`: upright bars of one length that reach past it on both sides
+/// (one that ends in the board's faces could be the finished holes' walls), apart from each
+/// other, one about each of `pads` (cm). Or why it is not understood.
+fn through(bars: &[Bar], pads: &[V2], board: [f64; 2]) -> Result<[f64; 2], &'static str> {
+    let Some(first) = bars.first() else { return Err("has pads and the file keeps no tool of it") };
+    let heights = |b: &Bar| [b.ends[0][2].min(b.ends[1][2]), b.ends[0][2].max(b.ends[1][2])];
+    let [low, high] = heights(first);
+    let upright = |b: &Bar| {
+        let ([p, q], [from, to]) = (b.ends, heights(b));
+        (0..2).all(|k| (p[k] - q[k]).abs() < 1e-6) && (from - low).abs() < 1e-6 && (to - high).abs() < 1e-6
+    };
+    if !bars.iter().all(upright) {
+        return Err("has holes that are not all along the board's normal and equally long");
+    }
+    let at = |b: &Bar| [b.ends[0][0], b.ends[0][1]];
+    let apart = |p: V2, q: V2| (p[0] - q[0]).hypot(p[1] - q[1]);
+    if !pads.iter().all(|p| bars.iter().any(|b| apart(at(b), p.map(|v| v * MM)) < 1e-4)) {
+        return Err("has a pad where its tool has no hole");
+    }
+    if bars.iter().enumerate().any(|(k, a)| bars[..k].iter().any(|b| apart(at(a), at(b)) < a.radius + b.radius + 1e-6)) {
+        return Err("has holes that touch each other");
+    }
+    if low > board[0] - 1.0 || high < board[1] + 1.0 {
+        return Err("has a tool that does not reach past the board");
+    }
+    Ok([low, high])
+}
+
+/// The loops of the profile the pieces object `pieces` holds.
+fn profile_loops(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Loop>, Refusal> {
     let entries = outlines(design, pieces)
         .ok_or_else(|| refusal("profile-pieces", "", format!("the profile's pieces (object {pieces}) are not read")))?;
     let size = sketch.curves.iter().flat_map(|c| [c.piece.at(0.0), c.piece.at(0.5)]).flatten().fold(1.0, |m: f64, v| m.max(v.abs()));
@@ -2377,6 +2418,12 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
     if loops.is_empty() {
         return Err(refusal("profile-open", "", "the profile holds no loop".into()));
     }
+    Ok(loops)
+}
+
+/// One point inside each region of the profile the pieces object `pieces` holds.
+fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
+    let loops = profile_loops(design, pieces, sketch)?;
     let shapes: Vec<Shape> = sketch.curves.iter().map(|c| shape(&c.piece)).collect();
     match regions::picks_and_slivers(&shapes, &loops) {
         Ok((points, 0)) if !points.is_empty() => Ok(points.into_iter().map(|p| [num(p[0]), num(p[1])]).collect()),
@@ -6052,6 +6099,15 @@ fn cone_depth(wide: f64, diameter: f64, angle: f64) -> f64 {
     (wide - diameter) / 2.0 / (angle / 2.0).tan()
 }
 
+/// The point (cm) in front of a hole's normal: where a PCBHole starts, on the board's face.
+fn hole_place(design: &Design, id: u64) -> Option<[f64; 3]> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p: p + 6 };
+    let at: [f64; 3] = f64s(&mut c)?;
+    at.iter().all(|v| v.is_finite()).then_some(at)
+}
+
 /// The normal of a hole's plane, a unit vector.
 fn hole_normal(design: &Design, id: u64) -> Option<[f64; 3]> {
     let d = design.bytes(id);
@@ -6063,6 +6119,130 @@ fn hole_normal(design: &Design, id: u64) -> Option<[f64; 3]> {
     let v: [f64; 6] = f64s(&mut c)?;
     let normal = [v[3], v[4], v[5]];
     ((dot(normal, normal) - 1.0).abs() < 1e-9).then_some(normal)
+}
+
+/// The pads' centres in the record of a board's PCBExtrude, cm in the component's xy plane;
+/// a via's hole is not among them. Before them: whether it makes the holes' plating
+/// (docs/fusion/FORMAT.md "PCBExtrude and PCBHole").
+fn pad_centres(design: &Design, f: u64) -> Option<(bool, Vec<V2>)> {
+    if design.class_version(f) != 4 {
+        return None;
+    }
+    let d = design.bytes(f);
+    let mut c = Cursor { d, p: structure::header(d, f)?.1 };
+    if c.take(2)? != [0, 1] {
+        return None;
+    }
+    properties(&mut c)?;
+    // the id of the body it makes, empty for the drill holes
+    c.s16()?;
+    if c.u8()? != 0 {
+        return None;
+    }
+    design.reference(&mut c)?;
+    let plating = match c.u32()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    // a pad: u32 0, its centre, 20 zero bytes
+    let pads: Option<Vec<V2>> = (0..c.count(40)?)
+        .map(|_| {
+            if c.u32()? != 0 {
+                return None;
+            }
+            let at: V2 = f64s(&mut c)?;
+            (c.take(20)? == [0; 20]).then_some(at)
+        })
+        .collect();
+    Some((plating, pads?))
+}
+
+/// The numbers of the operations of the feature `f`, as the faces it made or changed have
+/// them in their tags (docs/fusion/FORMAT.md "The operations of a face"). None when a table
+/// is not read as that says.
+fn operations(design: &Design, f: u64) -> Option<BTreeSet<u64>> {
+    let mut out = BTreeSet::new();
+    for table in design.of(OPERATIONS) {
+        let d = design.bytes(table);
+        let mut c = Cursor { d, p: structure::header(d, table)?.1 };
+        if c.take(2)? != [0, 0] {
+            return None;
+        }
+        if design.class_version(table) >= 1 {
+            for _ in 0..c.count(12)? {
+                let feature = c.u64()?;
+                for _ in 0..c.count(8)? {
+                    let number = c.u64()?;
+                    if feature == f {
+                        out.insert(number);
+                    }
+                }
+            }
+        }
+        for _ in 0..c.count(16)? {
+            let (number, feature) = (c.u64()?, c.u64()?);
+            if feature == f {
+                out.insert(number);
+            }
+        }
+    }
+    Some(out)
+}
+
+/// A round bar: the middles of its two ends, mm, and its radius.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Bar {
+    ends: [[f64; 3]; 2],
+    radius: f64,
+}
+
+/// The bar whose round side is the face `face`: a whole cylinder, its material inside.
+fn bar(face: &StoredFace) -> Option<Bar> {
+    let Some(Surface::Cone { radius, ratio, sine, cosine, .. }) = face.face.surface else { return None };
+    if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || radius <= 0.0 || face.forward != (cosine > 0.0) {
+        return None;
+    }
+    let [a, b] = &face.around.as_deref()?[..] else { return None };
+    let end = |e: &NamedEdge| match e.curve {
+        Some(EdgeCurve::Ellipse { centre, radius: r, ratio, .. }) => {
+            // an edge that ends where it began: the whole circle
+            let whole = e.ends.is_none_or(|(from, to)| (0..3).all(|k| (from[k] - to[k]).abs() < 1e-6));
+            (whole && (ratio - 1.0).abs() < 1e-12 && (r.abs() - radius).abs() < 1e-6).then_some(centre)
+        }
+        _ => None,
+    };
+    Some(Bar { ends: [end(a)?, end(b)?], radius })
+}
+
+/// The tool the PCBExtrude or PCBHole `f` of a board cut with: the model blob keeps it, apart
+/// from the finished board, as one bar for each hole. Empty: it keeps none. Every face of it
+/// is a bar's side or one of its two flat ends, or it is not understood.
+fn drill_tool(design: &Design, faces: &[StoredFace], component: u64, f: u64) -> Result<Vec<Bar>, &'static str> {
+    let Some(numbers) = operations(design, f) else { return Err("has operations that are not read") };
+    let mut blobs: BTreeSet<String> = BTreeSet::new();
+    for blob in design.of(BLOB_MODEL) {
+        let Some((name, _, container)) = structure::blob_object(design.bytes(blob), blob, true, design.version) else { continue };
+        if container.id().and_then(|c| design.owner(c)) == Some(component) {
+            blobs.insert(name);
+        }
+    }
+    let made = |s: &&StoredFace| {
+        s.record.as_ref().is_some_and(|(blob, _)| blobs.contains(&**blob))
+            && s.face.tags.iter().flat_map(|t| &t.1).any(|n| u64::try_from(*n).is_ok_and(|n| numbers.contains(&n)))
+    };
+    let (mut bars, mut flat) = (Vec::new(), 0);
+    for face in faces.iter().filter(made) {
+        match (&face.face.surface, bar(face)) {
+            (Some(Surface::Plane { .. }), _) => flat += 1,
+            (_, Some(bar)) => bars.push(bar),
+            _ => return Err("has a tool that is not round holes alone"),
+        }
+    }
+    if flat != 2 * bars.len() {
+        return Err("has a tool that is not round holes alone");
+    }
+    Ok(bars)
 }
 
 /// The straight edge the holder `holder` names alone: its start and its vector, cm.
@@ -6864,9 +7044,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces, a Shell, a RemoveBody, a base feature or a Form.
+/// OffsetFaces, a Shell, a RemoveBody, a base feature, a Form, or the drill holes of a board of
+/// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -6878,6 +7059,16 @@ fn is_base(group: &str) -> bool {
 /// bodies: a base feature or a Form.
 fn is_imported(group: &str) -> bool {
     is_base(group) || group == FORM
+}
+
+/// Whether `f` is the PCBExtrude of a copper or soldermask layer: one that names no extrude,
+/// as a board's does (docs/fusion/FORMAT.md "PCBExtrude and PCBHole").
+fn is_layer(design: &Design, f: u64) -> bool {
+    match design.group(f) {
+        PCB_COPPER => true,
+        PCB_EXTRUDE => design.refs_of(f, EXTRUDE).is_empty(),
+        _ => false,
+    }
 }
 
 /// What of a Form is read (docs/fusion/FORMAT.md "Form").
@@ -7023,7 +7214,7 @@ pub struct Blocker {
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
     let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
-    let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, FORMS_ONLY, NO_HISTORY].contains(&first.code)) else {
+    let Some(list) = list.filter(|_| !nothing_to_rebuild(first.code) && !["no-features", NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
     let kind_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or(design.group(f), |k| k.1);
@@ -7073,9 +7264,14 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 
 /// The refusal of the features `list` of a component when each brings its bodies in whole
 /// (a base feature, a Form) or takes a base feature's body away, so that no feature of it
-/// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them
+/// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them; and
+/// [`LAYERS_ONLY`] when they are a copper or soldermask layer's, with its PCBHoles
 /// (docs/fusion/MAPPING.md "History").
 fn nothing_rebuilt(design: &Design, list: &[u64]) -> Option<Refusal> {
+    let layer = |f: &u64| is_layer(design, *f);
+    if list.iter().any(layer) && list.iter().all(|f| layer(f) || design.group(*f) == PCB_HOLE) {
+        return Some(refusal(LAYERS_ONLY, "", "the timeline holds a copper or soldermask layer of a PCB layout only: the file stores the layer's solids and no outline, so the bodies are the stored solids and the layer cannot be edited".into()));
+    }
     if !list.iter().all(|&f| is_imported(design.group(f)) || removes_base_body(design, list, f)) {
         return None;
     }
@@ -7244,6 +7440,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // distance is written without its sign)
     let mut pattern_values: Vec<(usize, bool, &Parameter, &Parameter, bool)> = Vec::new();
     let mut circulars = 0;
+    // the drill holes of a board
+    let mut holes_in_openings = 0;
+    // the profiles of the extrudes that add material, each with its sketch's place: what a
+    // PCBHole can find
+    let mut outlines_made: Vec<(usize, Vec<Loop>)> = Vec::new();
+    let pcb_holes = list.iter().any(|f| design.group(*f) == PCB_HOLE);
+    let mut drills = 0;
     // (the feature, its count, its angle)
     let mut circular_values: Vec<(usize, &Parameter, &Parameter)> = Vec::new();
     // where each feature of the file starts in the history
@@ -8034,6 +8237,124 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if design.group(f) == PCB_EXTRUDE {
+            // the drill holes of a board (docs/fusion/MAPPING.md "The drill holes of a board")
+            let no = |what: &str, why: &str| refusal("pcb-drills", what, format!("the PCBExtrude {} (object {f}) {why}", named(d, "PCBExtrude", place)));
+            let [board] = design.refs_of(f, EXTRUDE)[..] else {
+                return Err(refusal("feature-kind", "PCBExtrude", "the timeline holds a copper or soldermask layer of a PCB layout beside other features".into()));
+            };
+            let Some((plating, pads)) = pad_centres(design, f) else { return Err(no("record not read", "has a record that is not read")) };
+            let bodies = !design.refs_of(f, BODY_RECORD).is_empty();
+            if bodies || plating && !pads.is_empty() {
+                return Err(no("plating", "makes the plating of holes, whose shape is not read"));
+            }
+            let faces = shared.stored.get_or_init(|| (shared.faces)()).as_slice();
+            let bars = drill_tool(design, faces, home, f).map_err(|why| no("tool", why))?;
+            if bars.is_empty() && pads.is_empty() {
+                // a board with no hole of the layout
+                continue;
+            }
+            let thick = makers.get(&board).and_then(|&k| match &out.features[k] {
+                Feature::Extrude { sketch, positive, symmetric: None, all: false, offset: None, from: None, .. } => {
+                    let (_, distance) = distances.iter().find(|d| d.0 == k)?;
+                    let Feature::Sketch { plane, .. } = &out.features[*sketch] else { return None };
+                    let (origin, normal) = plane.map_or(([0.0; 3], [0.0, 0.0, 1.0]), |p| (p[0], cross(p[1], p[2])));
+                    let end = origin[2] + distance.value * MM * if *positive { normal[2] } else { -normal[2] };
+                    ((normal[2].abs() - 1.0).abs() < 1e-9).then_some([origin[2].min(end), origin[2].max(end)])
+                }
+                _ => None,
+            });
+            let Some(thick) = thick else { return Err(no("board", "cuts a board whose extrude is not one from its sketch by a distance")) };
+            let [low, high] = through(&bars, &pads, thick).map_err(|why| no("tool", why))?;
+            let at = |b: &Bar| [b.ends[0][0], b.ends[0][1]];
+            let circle = |b: &Bar| Curve {
+                object: f,
+                primary: None,
+                secondary: None,
+                piece: Piece::Arc { c: at(b), r: b.radius, from: 0.0, sweep: TAU },
+                ellipse: None,
+                elliptic: false,
+                height: 0.0,
+            };
+            let circles: Vec<Curve> = bars.iter().map(circle).collect();
+            let middle = (low + high) / 2.0;
+            let name = unique(named(d, "PCBExtrude", place));
+            out.features.push(Feature::Sketch {
+                name: unique(format!("{name} (drill holes)")),
+                plane: (middle.abs() > 1e-9).then(|| [[0.0, 0.0, num(middle)], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+                sketch: tables(&circles),
+            });
+            drills += bars.len();
+            out.features.push(Feature::Extrude {
+                name,
+                sketch: out.features.len() - 1,
+                points: bars.iter().map(|b| at(b).map(num)).collect(),
+                distance: format!("{} mm", num(high - low)),
+                positive: true,
+                operation: "cut",
+                symmetric: Some(false),
+                all: false,
+                offset: None,
+                from: None,
+                bodies: Vec::new(),
+                face: false,
+                more: Sides::default(),
+            });
+            continue;
+        }
+        if design.group(f) == PCB_HOLE {
+            // its own record says where it is and how large, the tool it cut with that this is so
+            let no = |what: &str, why: &str| refusal("pcb-hole", what, format!("the PCBHole {} (object {f}) {why}", named(d, "PCBHole", place)));
+            let [plane] = design.refs_of(f, HOLE_PLANE)[..] else { return Err(no("record not read", "does not name one place")) };
+            let (Some(at), Some(normal)) = (hole_place(design, plane), hole_normal(design, plane)) else {
+                return Err(no("record not read", "has a place that is not read"));
+            };
+            let items = design.refs_of(f, ITEM);
+            let size = |role: &str| {
+                let mut own = items.iter().filter_map(|i| by_item.get(i).copied()).filter(|p| p.role == role && p.value.is_finite() && p.value > 1e-8);
+                own.next().filter(|_| own.next().is_none())
+            };
+            let (Some(diameter), Some(depth)) = (size("HoleDiameter"), size("HoleDepth")) else {
+                return Err(no("record not read", "has a diameter or a depth that is not read"));
+            };
+            let faces = shared.stored.get_or_init(|| (shared.faces)()).as_slice();
+            let bars = drill_tool(design, faces, home, f).map_err(|why| no("tool", why))?;
+            let [bar] = bars[..] else { return Err(no("tool", "has not one round hole as its tool")) };
+            let ends = [at.map(|v| v * MM), [0, 1, 2].map(|k| (at[k] - normal[k] * depth.value) * MM)];
+            let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-4);
+            let same = near(ends[0], bar.ends[0]) && near(ends[1], bar.ends[1]) || near(ends[0], bar.ends[1]) && near(ends[1], bar.ends[0]);
+            if !same || (bar.radius * 2.0 - diameter.value * MM).abs() > 1e-4 {
+                return Err(no("tool", "has a tool that is not the hole its sizes give"));
+            }
+            // the board's outline has the opening already: Fusion's hole removed nothing, and
+            // SolidCraft refuses such a hole
+            let opening = outlines_made.iter().all(|(k, loops)| {
+                let Feature::Sketch { plane, .. } = &out.features[*k] else { return false };
+                let (o, x, y) = plane.map_or(([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), |p| (p[0], p[1], p[2]));
+                let from = [0, 1, 2].map(|k| ends[0][k] - o[k]);
+                dot(cross(x, y), normal).abs() > 1.0 - 1e-9 && regions::clear_of(loops, [dot(from, x), dot(from, y)], bar.radius, 1e-5)
+            });
+            if opening && !outlines_made.is_empty() {
+                holes_in_openings += 1;
+                continue;
+            }
+            for p in [diameter, depth] {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+                hole_sizes.push((out.features.len(), if std::ptr::eq(p, depth) { "depth" } else { "diameter" }, p));
+            }
+            out.features.push(Feature::Hole {
+                name: unique(named(d, "PCBHole", place)),
+                position: ends[0].map(num),
+                direction: normal.map(|c| num(-c)),
+                diameter: String::new(),
+                depth: None,
+                form: "simple",
+                sizes: Vec::new(),
+            });
+            continue;
+        }
         if design.group(f) == HOLE {
             let me = |what: &str| format!("the hole {} (object {f}) {what}", named(d, "Hole", place));
             let Some(h) = hole_record(&design, f) else {
@@ -8522,6 +8843,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
+            if pcb_holes && operation != "cut" {
+                let loops: Result<Vec<_>, _> = picked.iter().map(|q| profile_loops(design, *q, sketch)).collect();
+                outlines_made.push((sketch.place, loops?.concat()));
+            }
             for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
                 if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                     wanted.push(p);
@@ -8758,6 +9083,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
+    lose("pcb-holes-empty", holes_in_openings, "a PCBHole stands in an opening the board's outline already has and is left out: it removed nothing");
+    lose("pcb-drills", drills, "the drill holes of a board come from its PCB layout, which is not in the file: they are one cut of circles, each with the place and the size of the hole the file keeps, as plain numbers");
     lose("primitive-fixed", standing, "a box or a cylinder stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
@@ -8799,9 +9126,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     Ok(out)
 }
 
-/// By component, the body objects its base features and Forms hold in the timeline of the
+/// By component, the body objects its base features, Forms and PCB layers hold in the timeline of the
 /// design in the archive `data` and no RemoveBody removed, by their body records
-/// (docs/fusion/FORMAT.md "Base features", "Form");
+/// (docs/fusion/FORMAT.md "Base features", "Form", "PCBExtrude and PCBHole");
 /// `None` when the design is not read.
 pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
@@ -8810,7 +9137,7 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let removed = removed(&meta, &bulk);
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
-        let bases = features.iter().filter(|&&f| is_imported(design.group(f)));
+        let bases = features.iter().filter(|&&f| is_imported(design.group(f)) || is_layer(&design, f));
         out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).filter(|b| !removed.contains(b)).collect());
     }
     Some(out)
@@ -9416,6 +9743,63 @@ mod tests {
         };
         assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
             "edges": [[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], "distance": "d4" })]);
+    }
+
+    /// The record of a PCBExtrude of class version 4: its values, the id of its body, the
+    /// object it starts from, what it makes and the pads.
+    fn pcb_extrude(id: &str, kind: u32, pads: &[[f64; 2]], gap: u8) -> Option<(bool, Vec<V2>)> {
+        use crate::structure::tests::{s16, s8, streams};
+        let mut d = vec![0, 1];
+        d.extend(1u32.to_le_bytes());
+        for text in ["UserDefinedBodyName", "IntrinsicMetaTypeIString"] {
+            d.extend(s8(text));
+        }
+        d.extend(s16("CopperHoles"));
+        d.extend(s16(id));
+        d.extend([0, 0]);
+        d.extend(kind.to_le_bytes());
+        d.extend((pads.len() as u32).to_le_bytes());
+        for p in pads {
+            d.extend([0; 4]);
+            d.extend(p.iter().flat_map(|v| v.to_le_bytes()));
+            d.extend([gap; 20]);
+        }
+        let class = format!("{PCB_EXTRUDE}-0000-0000-0000-000000000000");
+        let (meta, bulk) = streams(8, &[(class.as_str(), 30, "", d)], &[]);
+        let mut meta = structure::meta(&meta).unwrap();
+        for c in &mut meta.classes {
+            c.version = 4;
+        }
+        pad_centres(&Design::new(&meta, &bulk).unwrap(), 30)
+    }
+
+    #[test]
+    fn a_boards_pads_are_read_and_whether_the_extrude_is_the_plating() {
+        let pads = [[0.381, 0.762], [2.032, 0.635]];
+        assert_eq!(pcb_extrude("", 0, &pads, 0), Some((false, pads.to_vec())));
+        assert_eq!(pcb_extrude("85b82952-83c2", 1, &[], 0), Some((true, vec![])));
+        // another kind, bytes where none are known: not read
+        assert_eq!(pcb_extrude("", 2, &pads, 0), None);
+        assert_eq!(pcb_extrude("", 0, &pads, 1), None);
+    }
+
+    #[test]
+    fn the_drill_holes_of_a_board_are_bars_through_it_one_for_each_pad() {
+        let bar = |x: f64, z: [f64; 2]| Bar { ends: z.map(|z| [x, 0.0, z]), radius: 0.5 };
+        let (long, board, pad) = ([200.0, -200.0], [0.0, 1.57], [[0.5, 0.0]]);
+        // a via beside the pad's hole
+        assert_eq!(through(&[bar(5.0, long), bar(9.0, long)], &pad, board), Ok([-200.0, 200.0]));
+        for (bars, why) in [
+            (vec![], "no tool"),
+            (vec![bar(9.0, long)], "a pad where"),
+            (vec![bar(5.0, long), bar(5.9, long)], "touch"),
+            (vec![bar(5.0, long), bar(9.0, [100.0, -200.0])], "equally long"),
+            (vec![Bar { ends: [[5.0, 0.0, 200.0], [6.0, 0.0, -200.0]], radius: 0.5 }], "along the board's normal"),
+            // the walls of the finished holes
+            (vec![bar(5.0, board)], "reach past the board"),
+        ] {
+            assert!(through(&bars, &pad, board).unwrap_err().contains(why), "{why}");
+        }
     }
 
     #[test]
@@ -10199,6 +10583,21 @@ mod tests {
         }
         // base features without a Form keep their own reason
         assert_eq!(rebuilt_of(&[BASE_FEATURE]).unwrap().0, BASE_ONLY);
+    }
+
+    #[test]
+    fn a_layer_of_a_pcb_layout_is_no_history() {
+        // copper, copper with none, soldermask with its holes
+        for list in [&[PCB_COPPER][..], &[PCB_EXTRUDE], &[PCB_EXTRUDE, PCB_HOLE, PCB_HOLE]] {
+            let (code, message) = rebuilt_of(list).unwrap();
+            assert_eq!(code, LAYERS_ONLY, "{list:?}");
+            assert!(message.ends_with("the layer cannot be edited"), "{message}");
+            assert!(nothing_to_rebuild(code));
+        }
+        // anything beside it that makes or changes a body, or no layer at all
+        for list in [&[PCB_EXTRUDE, EXTRUDE][..], &[PCB_COPPER, BASE_FEATURE], &[PCB_COPPER, FORM], &[PCB_COPPER, "BF77AE1A"], &[PCB_HOLE]] {
+            assert_eq!(rebuilt_of(list), None, "{list:?}");
+        }
     }
 
     #[test]

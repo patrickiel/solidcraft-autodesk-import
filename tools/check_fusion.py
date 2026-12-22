@@ -890,12 +890,13 @@ def checked_history(h):
 
 
 # the reasons of a timeline that holds nothing to rebuild: base features only, or Forms only
-# (SolidCraft has no feature for a Form) with base features beside them
-BASE = ('base-features-only', 'forms-only')
+# (SolidCraft has no feature for a Form) with base features beside them, or a copper or
+# soldermask layer of a PCB layout (the file holds no outline of it)
+BASE = ('base-features-only', 'forms-only', 'pcb-layers-only')
 
 
 def is_base(h):
-    """A component, or a whole file, of base features only or of Forms only: Fusion keeps no
+    """A component, or a whole file, of base features, Forms or PCB layers only: Fusion keeps no
     history of its bodies, or SolidCraft has no feature for it, so it has none to import and
     is counted apart."""
     return bool(h) and (h.get('outcome') == 'base' or (h.get('outcome') == 'solids' and h.get('reason') in BASE))

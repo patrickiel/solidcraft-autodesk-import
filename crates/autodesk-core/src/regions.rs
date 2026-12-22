@@ -499,6 +499,13 @@ fn in_profile(loops: &[(f64, &Loop)], p: V2) -> bool {
         .is_some_and(|(_, l)| l.outer)
 }
 
+/// Whether the disc about `at` with the radius `radius` lies outside the profile: its centre
+/// does, and no loop comes nearer to it than the radius (less `tol`).
+pub fn clear_of(loops: &[Loop], at: V2, radius: f64, tol: f64) -> bool {
+    let sized: Vec<(f64, &Loop)> = loops.iter().map(|l| (loop_area(&l.pieces).abs(), l)).collect();
+    !in_profile(&sized, at) && loops.iter().flat_map(|l| &l.pieces).all(|p| p.distance(at) >= radius - tol)
+}
+
 struct Edge {
     piece: Piece,
     from: usize,
@@ -841,6 +848,16 @@ mod tests {
         let got = picks(&curves, &[ring(&hole, true)]).unwrap();
         assert_eq!(got.len(), 1);
         assert!(hypot(got[0][0] - 5.0, got[0][1] - 5.0) < 2.0);
+    }
+
+    #[test]
+    fn a_disc_is_clear_of_a_profile_in_its_hole_and_outside_it() {
+        let loops = [ring(&square(0.0, 0.0, 10.0, 10.0), true), ring(&square(4.0, 4.0, 6.0, 6.0), false)];
+        // in the hole, touching its sides; wider than it; in the material; outside
+        assert!(clear_of(&loops, [5.0, 5.0], 1.0, 1e-6));
+        assert!(!clear_of(&loops, [5.0, 5.0], 1.1, 1e-6));
+        assert!(!clear_of(&loops, [2.0, 2.0], 0.5, 1e-6));
+        assert!(clear_of(&loops, [12.0, 5.0], 1.0, 1e-6));
     }
 
     #[test]
