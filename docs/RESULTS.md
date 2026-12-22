@@ -4,9 +4,9 @@
 How the importer does on the test corpus, measured after every full run: Inventor's parts and
 assemblies first, Fusion's designs after them. Each system has its own files, runs and numbers.
 
-## Latest: run 75, 18 December 2026
+## Latest: run 76, 22 December 2026
 
-Five status colours, one scheme for Inventor and Fusion; no change to Inventor's reading.
+SolidCraft 0.68.0: the same importer; 5 parts and 6 assemblies no longer exact (4 parts built otherwise, the rest out of time), timeouts retried once.
 
 ### Parts (.ipt)
 
@@ -14,17 +14,17 @@ Five status colours, one scheme for Inventor and Fusion; no change to Inventor's
 
 | Result | Parts | Share |
 |---|---:|---:|
-| **Correct** | **13345** | **75.3 %** |
-| &emsp;Exact | 7338 | 41.4 % |
-| &emsp;Within tolerance | 85 | 0.5 % |
-| &emsp;Import only | 5154 | 29.1 % |
+| **Correct** | **13360** | **75.4 %** |
+| &emsp;Exact | 7354 | 41.5 % |
+| &emsp;Within tolerance | 86 | 0.5 % |
+| &emsp;Import only | 5152 | 29.1 % |
 | &emsp;No solid in the file | 768 | 4.3 % |
-| **Differs (exact solid, no history)** | **3834** | **21.6 %** |
-| **Unchecked or failed** | **537** | **3.0 %** |
-| &emsp;No reference | 446 | 2.5 % |
-| &emsp;Other | 91 | 0.5 % |
+| **Differs (exact solid, no history)** | **3826** | **21.6 %** |
+| **Unchecked or failed** | **530** | **3.0 %** |
+| &emsp;No reference | 449 | 2.5 % |
+| &emsp;Other | 81 | 0.5 % |
 
-Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4590 exact (38.3 %).
+Counted by file name instead (11978 distinct parts, each exact only when every copy is): 4602 exact (38.4 %).
 
 ### Assemblies (.iam)
 
@@ -32,19 +32,19 @@ Counted by file name instead (11978 distinct parts, each exact only when every c
 
 | Result | Assemblies | Share |
 |---|---:|---:|
-| **Exact** | **5922** | **71.3 %** |
-| **Incomplete (occurrences left out)** | **1249** | **15.0 %** |
+| **Exact** | **5918** | **71.3 %** |
+| **Incomplete (occurrences left out)** | **1246** | **15.0 %** |
 | **Differs** | **7** | **0.1 %** |
-| **Unchecked or failed** | **1126** | **13.6 %** |
-| &emsp;No reference | 1032 | 12.4 % |
-| &emsp;Timeout | 51 | 0.6 % |
+| **Unchecked or failed** | **1133** | **13.6 %** |
+| &emsp;No reference | 1033 | 12.4 % |
+| &emsp;Timeout | 57 | 0.7 % |
 | &emsp;Error | 43 | 0.5 % |
 
-Occurrences: 211570 read, 183789 placed, 146 suppressed (not placed, as Inventor shows them), 27207 left out; the most by reason: `part-no-solid` 14504, `part-not-found` 10228, `occurrence-no-document` 2346, `part-solid-refused` 69, `document-inside` 25, `occurrence-no-placement` 20, `weld-beads-not-placed` 15.
+Occurrences: 243579 read, 216232 placed, 146 suppressed (not placed, as Inventor shows them), 26773 left out; the most by reason: `part-no-solid` 14504, `part-not-found` 9800, `occurrence-no-document` 2346, `part-solid-refused` 63, `document-inside` 25, `occurrence-no-placement` 20, `weld-beads-not-placed` 15.
 
-Placed bodies: 252716; 201908 measured, 50372 placement only, 438 not compared.
+Placed bodies: 246976; 200425 measured, 45932 placement only, 621 not compared.
 
-Constraints: 236855 read, 64750 written, 12270 refused by SolidCraft, 159835 not imported.
+Constraints: 233860 read, 64233 written, 12772 refused by SolidCraft, 156855 not imported.
 
 ## All runs
 
@@ -54,6 +54,7 @@ Newest first. Shares of all parts in that run.
 
 | Run | Date | Parts | Correct | Exact | Import only | Differs | No reference | No solid | Other | Plugin gives history |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 76 | 2026-12-22 | 17716 | **75.4 %** | 41.5 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.9 % |
 | 75 | 2026-12-18 | 17716 | **75.3 %** | 41.4 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.8 % |
 | 74 | 2026-12-17 | 17716 | **75.3 %** | 41.4 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.8 % |
 | 73 | 2026-12-13 | 17716 | **75.3 %** | 41.4 % | 29.1 % | 21.6 % | 2.5 % | 4.3 % | 0.5 % | 41.8 % |
@@ -138,6 +139,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 | Run | Date | Assemblies | Exact | Incomplete | Differs | No reference | Timeout | Error | Occurrences placed | Bodies measured | Constraints written | Plugin exact |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 76 | 2026-12-22 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.7 % | 0.5 % | 216232 of 243579 | 200425 of 246976 | 64233 of 233860 | – |
 | 75 | 2026-12-18 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.6 % | 0.5 % | 183789 of 211570 | 201908 of 252716 | 64750 of 236855 | – |
 | 74 | 2026-12-17 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.6 % | 0.5 % | 217796 of 245625 | 201908 of 252716 | 64750 of 236935 | – |
 | 73 | 2026-12-13 | 8304 | **71.3 %** | 15.0 % | 0.1 % | 12.4 % | 0.7 % | 0.5 % | 217793 of 245622 | 201898 of 248716 | 64744 of 236929 | – |
@@ -175,6 +177,7 @@ Newest first. Shares of all assemblies in that run; runs without a row measured 
 
 ## What changed
 
+- **Run 76** (`40d2477`): SolidCraft 0.68.0: the same importer; 5 parts and 6 assemblies no longer exact (4 parts built otherwise, the rest out of time), timeouts retried once
 - **Run 75** (`c74f5e5`): five status colours, one scheme for Inventor and Fusion; no change to Inventor's reading
 - **Run 74** (`eff30e8`): Fusion's work since run 73; the number of files checked at once can be changed while a run goes
 - **Run 73** (`713ebb3`): SolidCraft 0.62.0 (design document solidcraft/89); a fillet of one edge keeps the far edge as Inventor does
