@@ -651,7 +651,10 @@ component stays its solids):
   record does not say it is gone), `one of an extrude's several bodies` or `one of a
   pattern's several bodies` (which of them is not told apart), `body made by KIND` (a feature
   that is not read, or a Combine that cut its target in more than two pieces), `body of a
-  base feature not found`, `bodies of another component`, `body used up`.
+  base feature not found`, `bodies of another component`, `body used up`. Samples of the first
+  open ones: `exhaust_filter_grill.f3d` (one of a pattern's bodies, the component's only reason
+  left), `Monitor_5-Zoll.f3d` (one of an extrude's), `SMBeeHive1.2.f3z` (`L2`: the body's
+  maker is not among the features listed for the component).
   - **The second piece of a Combine's target**: when a cutting Combine made one body, its
     target is in two pieces, and SolidCraft calls them `NAME` and `NAME (1)`. The removed one
     is written as `NAME (1)`; which piece SolidCraft gives that name is its own choice, and the
