@@ -642,14 +642,16 @@ component stays its solids):
   together. Counted as `extrude-of-several-sketches` (degraded). Refused (`profile-sketch`):
   `of several sketches, neither a join nor a cut` (a new body would become several), `of
   several sketches, not in one plane` (no sample), and a revolve (`of several sketches`).
-  A pattern or a Mirror of that extrude takes all of its extrudes.
+  A pattern or a Mirror of that extrude takes all of its extrudes. Such a join names no
+  bodies ("Bodies of a join or cut", rule 2).
 - **A RemoveBody is SolidCraft's `remove`** (`Feature::Remove`; FORMAT.md "RemoveBody"):
   `{"type": "remove", "bodies": [NAME]}`, the body by the name the feature that made it gives
   it, as for a Move or a pattern (`Known::named`). From then on the body counts as gone: a
   later feature that names it is refused. The history is compared with the stored solids
   without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
   record does not say it is gone), `one of an extrude's several bodies` or `one of a
-  pattern's several bodies` (which of them is not told apart), `body made by KIND` (a feature
+  pattern's several bodies` (which of them is not told apart; the one body a join made of all
+  of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
   that is not read, or a Combine that cut its target in more than two pieces), `body of a
   base feature not found`, `bodies of another component`, `body used up`. Samples of the first
   open ones: `exhaust_filter_grill.f3d` (one of a pattern's bodies, the component's only reason
@@ -998,10 +1000,10 @@ component stays its solids):
     ("not supported yet") and with a second side through all;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
-    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
-  ("Bodies of a join or cut" below): every body it meets, and the check decides. An extrude that makes a new body gives its
-  bodies names (`body_names`: `Body` and the id of the body record) only when a Combine
-  names one of them; else SolidCraft names them.
+    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is taken over
+  in one case only ("Bodies of a join or cut" below, rule 2); else every body it meets, and the check decides. An extrude that makes a new body gives its
+  bodies names (`body_names`: `Body` and the id of the body record) only when a later
+  feature names one of them; else SolidCraft names them.
   - from a face: `from`, the point of the sketch's origin moved along the sketch's normal
     into the face's plane (SolidCraft starts at the plane through it parallel to the
     sketch); the distance and its direction as from the profile's plane. The start no
@@ -1091,7 +1093,9 @@ component stays its solids):
   `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
   body made by anything but an extrude with the operation new body, and one of the several
   bodies of one extrude unless a join that keeps no tools takes them all
-  (`combine-body`, with what).
+  (`combine-body`, with what). The bodies of one feature that a joining extrude made one
+  count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
+  ("Bodies of a join or cut", rule 2).
 - **Move** of whole bodies → `move` (FORMAT.md "Move"), in its place: `bodies` the names
   of the bodies its selections' records name, and the stored motion (the matrix, whatever
   the kind) as a rotation about an axis through the component's origin (`origin` 0,
@@ -1432,8 +1436,9 @@ counts are upper bounds: SolidCraft's check may still refuse a component the rea
 
 **Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on").
 Rule 1 is in force (`history::used_up`, `taken_in`; read by `structure.rs`, so it holds for
-the exact solids and for the solids a history is compared with). Rules 2 and 3 are proposed:
-counted on the bytes, not tried in SolidCraft.
+the exact solids and for the solids a history is compared with). Rule 2 is in force for the
+one case named in it; the rest of it and rule 3 are proposed: counted on the bytes, not
+tried in SolidCraft.
 
 1. **A body a join took in whole is not in the design**, counted as `info`
    (`body-used-up`), as a Combine's tool is: a body whose record stands in list 2 of a
@@ -1454,8 +1459,22 @@ counted on the bytes, not tried in SolidCraft.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
    only where the component has other bodies at that step; their makers get `body_names`
    as for a Combine. A join of named bodies keeps the first one's name (a command's
-   `targets`, docs/WORKING-NOTES.md "Bodies by name"), so the survivor, the one not in
-   list 2, is written first; that a document does the same is to be tried.
+   `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
+   the survivor, the one not in list 2, is written first.
+   **In force** (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
+   profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
+   extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
+   pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
+   what would be refused as naming one of several is written. Which record is which lump
+   stays unread and does not matter there: the joined body is the same whichever lump had
+   the survivor's name, and `participants` gives it that name (tried both ways on
+   `issue-18-plant-platform/Plant Platform.f3d`: the pattern and the Combine behind build
+   the same body). Refused as before: a feature between the two that names one of the
+   bodies; one that names a body the join took in; a join of some of a feature's bodies
+   only (its `participants` would name bodies that are not told apart); the copies of a
+   pattern; a join whose profile is of several sketches (it is written as several joins, and
+   which of them takes a body in is not known). The join must be read without doubt: one survivor, every selection one
+   record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
 Refused by name, where rule 2 is needed (`participant-body`, with what): a feature with no
