@@ -2058,7 +2058,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
         in seven the plane's normal unturned, in a few neither. Whichever, the
         extrude runs along the plane's normal ("An extrude runs along its sketch's normal").
       - The holders of a revolve's axis, of faces and of bodies have the transform too
-        (`Fixing`: axis holder 12341 and profile holder 12328 the same one).
+        (`Fixing`: axis holder 12341 and profile holder 12328 the same one), and so has the
+        placement of a Box or Cylinder ("Box and Cylinder").
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
@@ -2318,11 +2319,11 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
 
 #### Box and Cylinder
 
-`F193B033` Box (109 objects, 85 in a feature list, in 35 files) and `6AA4C36C` Cylinder
-(76, all in a feature list, 32 files). Both class version 0; streams 3, 4, 5 and 8. They
+`F193B033` Box (111 objects, 87 in a feature list) and `6AA4C36C` Cylinder (76, all in a
+feature list). Both class version 0; streams 3, 4, 5 and 8. They
 name no sketch and no profile: a plane's placement, a place on it, and sizes.
 
-- **The record, a fixed sequence of fields** from offset 19 (all 185 parse so):
+- **The record, a fixed sequence of fields** from offset 19 (all 187 parse so):
   1. `00`; a byte F (0 or 1); when F = 1 a u32 number of named values, as an extrude's (0
      in all).
   2. Byte 01; **u32 operation**, the extrude's numbers; byte 01. In the feature lists: Box
@@ -2338,20 +2339,25 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
      bodies an extrude or a revolve acts on").
   6. u32 count and references of inputs, a u32, the name (`BoxPrimitive1`, localized), and at
      the end the list `3A6D1E62` of its items. Not looked at further.
-- **Where it stands** (proved): the frame is **T = P·M**, P the placement's matrix (the
-  identity when it stores none) and M in the plane's coordinates. M alone or P alone puts
-  shapes in the wrong place. A cylinder's axis is T's z through T's origin, its radius
-  Diameter / 2, and it reaches from 0 to Height. A box reaches from OffsetDistanceX by
-  DistanceX along T's x, from OffsetDistanceY by DistanceY along y, and from 0 to DistanceZ
-  along z: **T's origin is a corner, not the middle**. A negative Height or DistanceZ
-  goes to −z.
+- **Where it stands** (proved): the frame is **T = X·P·M**. M is in the plane's coordinates,
+  P is the placement's matrix (the identity when it stores none), in the coordinates of the
+  component whose face or plane the shape was drawn on, and X, the transform `2DF7DA30` the
+  placement refers to, takes those to the coordinates of the shape's own component ("The
+  holder's transform": as the two stood when the shape was made). A cylinder's axis is T's
+  z through T's origin, its radius Diameter / 2, and it reaches from 0 to Height. A box
+  reaches from OffsetDistanceX by DistanceX along T's x, from OffsetDistanceY by DistanceY
+  along y, and from 0 to DistanceZ along z: **T's origin is a corner, not the middle**. A
+  negative Height or DistanceZ goes to −z.
+- **The placement `7B6C3C2D`** goes on behind its matrix like a holder: a reference to the
+  selection it was drawn on (`5662F619` a face, `5A1BF548` a plane), two to `2E3AC990`, one to the
+  `2DF7DA30`. Every placement of a listed Box or Cylinder has exactly one.
 - Evidence: the faces of the stored solids whose tags name the feature's operation
-  (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. 59 of
-  the 85 Boxes have all six planes; the other 26 have the right sizes but the body
-  is stored elsewhere (`Case_Revision` 4375 and 4507 by exactly 5 cm, with a Move in the
-  timeline; `uniDelta` 13006, 31430, 67745 and 134393 moved or turned with no Move near them,
-  and the placement of their occurrences does not give the difference: open what moved them,
-  the joints and CutPastes that follow are the lead).
+  (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. All
+  87 Boxes have all six planes at X·P·M. At P·M only the 60 whose X is the identity have
+  them, and never all six (0, 2, 3 or 4) the 27 whose X moves: `uniDelta.f3z` 13006,
+  31430, 67745 and 134393; 4375 and 4507 of ten `Case_Revision 1` and of `SmartBike2k Assembly
+  v5.f3z` (4507: 5 cm along y); `Handregler_v132.f3d` 147716. X is the identity in all
+  76 Cylinders: a moved one is not seen.
 - **Offsets** are 0 in all Boxes but three: `Machine v68.f3z` (and its copy
   `bed-assembly`) 225, OffsetDistanceX 3.5 cm, and the `Optical Path` design of
   `AzelogluLab__Sensor` 605, OffsetDistanceY −1.16 cm: the first corner is the offset, with its sign.
@@ -2361,8 +2367,7 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
   4375, `Left Finger BioMech Prosthesis V2 beta` 18390 and 62095, `uniDelta` 67745 and
   134393.
 - Not seen, so not known: the operation 3, a negative DistanceX, DistanceY or Diameter, a
-  zero size, named values. What the definitions `CAA90BED` and `92112554` hold (what the
-  shape was placed on, presumably) is not read.
+  zero size, named values. What the definitions `CAA90BED` and `92112554` hold is not read.
 
 #### The bodies an extrude or a revolve acts on
 
