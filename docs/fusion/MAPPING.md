@@ -608,8 +608,8 @@ component stays its solids):
   bodies` (a Form of two or three bodies: which copy keeps which body is not read);
   `body not found` (its body record is not read or not made by it); `body not kept` (no
   record under the copy's number); `body not read` (the record is no body or the reader
-  refuses it). A Combine of the body and a ComponentFromBodies that takes it are refused
-  as for a base feature's (`combine-body: body made by Form`). Confirmed by SolidCraft
+  refuses it). A ComponentFromBodies that takes the body is refused as for a base
+  feature's. Confirmed by SolidCraft
   (exactly the stored solids): `5-3 Exercise File.f3d` (boxes, the Form, a Move),
   `7-4 Example File.f3d` (the Form a surface, left out; a sketch and an extrude).
 - **A timeline in which nothing but Forms makes bodies is no history to import**
@@ -1127,7 +1127,10 @@ component stays its solids):
   a GUID that is set or a list in front that holds entries, a body no earlier feature of
   the component made (`combine-component`); a holder that does not name one selection
   `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
-  body made by anything but an extrude with the operation new body, and one of the several
+  body whose maker gives it no name here (`body made by KIND`; an extrude, a revolve, a
+  primitive, a Mirror, a pattern and an import feature do: a base feature's or a Form's body
+  is named as for a Move, `history::name_imported`; confirmed: `Y 1610 Ballscrew` of `PrintNC V4
+  Woodcutter V4.0.38.f3d`), and one of the several
   bodies of one extrude unless a join that keeps no tools takes them all
   (`combine-body`, with what). The bodies of one feature that a joining extrude made one
   count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell

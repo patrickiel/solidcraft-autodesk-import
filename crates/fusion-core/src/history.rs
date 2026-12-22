@@ -2384,6 +2384,22 @@ fn through(bars: &[Bar], pads: &[V2], board: [f64; 2]) -> Result<[f64; 2], &'sta
     Ok([low, high])
 }
 
+/// Names the import feature whose body the body record of the object `object` stands for: the
+/// record names the timeline's body, the import feature is of the base feature's own body, and
+/// each of the two names the other (a Form's body is one object). Whether there is one.
+fn name_imported(features: &mut [Feature], design: &Design, object: u64, name: String) -> bool {
+    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
+    for feature in features {
+        if let Feature::Base { body, named, .. } = feature {
+            if own(*body) {
+                *named = Some(name);
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// The loops of the profile the pieces object `pieces` holds.
 fn profile_loops(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Loop>, Refusal> {
     let entries = outlines(design, pieces)
@@ -4832,11 +4848,9 @@ impl Known<'_> {
                 return Err(no("bodies of another component", "names a body no earlier feature of its component made"));
             }
             if is_imported(design.group(maker)) {
-                let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
-                let Some(Feature::Base { named, .. }) = features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                if !name_imported(features, design, object, body(record)) {
                     return Err(no("body of a base feature not found", "names a body of a base feature that is not one of its own bodies"));
-                };
-                *named = Some(body(record));
+                }
             } else if self.makers.contains_key(&maker) || self.patterned.contains(&record) {
                 let made = self.records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of a feature's several bodies is which is not read: right only when
@@ -7544,7 +7558,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let Some(record) = held_body(design, holder) else {
                     return Err(refusal("combine-body", "body not found", me("names a body that is not found (a body an earlier feature changed or moved)")));
                 };
-                let Some((_, maker, _)) = body_record(design, record) else {
+                let Some((object, maker, _)) = body_record(design, record) else {
                     return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
                 };
                 if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
@@ -7553,14 +7567,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if !makers.contains_key(&maker) && !mirrored.contains(&record) && !patterned.contains(&record) {
+                if is_imported(design.group(maker)) {
+                    if !name_imported(&mut out.features, design, object, format!("Body {record}")) {
+                        return Err(refusal("combine-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
+                    }
+                } else if !makers.contains_key(&maker) && !mirrored.contains(&record) && !patterned.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("combine-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
                 used.push((record, maker));
             }
             let body = |record: u64| format!("Body {record}");
-            for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0)) {
+            for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !is_imported(design.group(u.1))) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of an extrude's or a pattern's several bodies is which is not read:
                 // right only when a join takes them all
@@ -7616,14 +7634,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("move-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
                 if is_imported(design.group(maker)) {
-                    // the record names the timeline's body; the import feature is of the
-                    // base feature's own body, and each of the two names the other (a Form's
-                    // body is one object)
-                    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
-                    let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                    if !name_imported(&mut out.features, design, object, body(record)) {
                         return Err(refusal("move-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
-                    };
-                    *named = Some(body(record));
+                    }
                 } else if let Some(&at) = makers.get(&maker) {
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     // which of an extrude's several bodies is which is not read: right only
@@ -7745,11 +7758,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("mirror-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
                 if is_imported(design.group(maker)) {
-                    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
-                    let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
+                    if !name_imported(&mut out.features, design, object, body(record)) {
                         return Err(refusal("mirror-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
-                    };
-                    *named = Some(body(record));
+                    }
                 } else if let Some(&at) = makers.get(&maker) {
                     let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                     // which of an extrude's several bodies is which is not read: right only
@@ -12069,6 +12080,30 @@ mod tests {
         // what is no holder of a body, and what is no body record
         assert_eq!(held_body(&design, 22), None);
         assert_eq!(body_record(&design, 42), None);
+    }
+
+    #[test]
+    fn a_body_record_names_the_import_feature_of_the_same_body() {
+        use crate::structure::tests::{plain, streams};
+        // 41 and 51 are the timeline's bodies of the own bodies 40 and 50, each naming the
+        // other; 61 names 40, which does not name it
+        let class = format!("{BODY}-0000-0000-0000-000000000000");
+        let objects: Vec<_> = [(40, 41), (41, 40), (50, 51), (51, 50), (61, 40)].map(|(id, to)| (class.as_str(), id, "", [vec![0, 0], plain(to, 8)].concat())).into();
+        let (meta, bulk) = streams(8, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let base = |body| Feature::Base { name: "Base".into(), body, kept: None, step: String::new(), named: None };
+        let named = |object: u64| {
+            let mut features = vec![base(40), base(50)];
+            let found = name_imported(&mut features, &design, object, "Body 7".into());
+            let names = features.iter().map(|f| matches!(f, Feature::Base { named: Some(n), .. } if n == "Body 7")).collect::<Vec<_>>();
+            (found, names)
+        };
+        assert_eq!(named(41), (true, vec![true, false]));
+        assert_eq!(named(51), (true, vec![false, true]));
+        // a Form's body is one object
+        assert_eq!(named(50), (true, vec![false, true]));
+        assert_eq!(named(61), (false, vec![false, false]));
     }
 
     #[test]
