@@ -3,11 +3,15 @@ name: Plugin
 # Builds autodesk-import.zip, the file users install in SolidCraft, and checks the batch import
 # scripts that go with it; the mapping editor goes with them.
 
+# A push or pull request that changes only docs builds nothing: none of them is in a file that is
+# built or tested here. A tag always builds (path filters do not hold for tags).
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**.json", "docs/img/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**.json", "docs/img/**"]
   workflow_dispatch:
 
 permissions:

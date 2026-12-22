@@ -55,7 +55,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILES = os.path.join(ROOT, 'corpus', 'fusion', 'files')
-BIN = os.path.join(ROOT, 'target', 'release', 'autodesk2sc')
+sys.path.insert(0, ROOT)
+import autodesk2sc
+BIN = autodesk2sc.tool_path()
 EXTENSIONS = ('.f3d', '.f3z')
 FIRST = 'Reading only: a component freed here is a candidate that SolidCraft\'s check may still refuse (an upper bound).'
 
@@ -187,7 +189,7 @@ SIZES = {'small': 1, 'medium': 2, 'large': 4}
 # The steps of the plan (docs/STATUS.md "Order of the history work"): name, size, the starts of
 # the reasons it reads. The first step that matches a reason has it.
 STEPS = [
-    ('PCBExtrude, PCBHole', 'small', ('feature-kind: PCB',)),
+    ('PCBHole', 'small', ('feature-kind: PCBHole',)),
     ('Profile regions', 'medium', ('profile-curve', 'profile-pieces', 'profile-open', 'profile-regions')),
     ('Mirrors of features, mirrors about a face', 'medium', ('mirror-kind', 'mirror-plane', 'mirror-feature')),
     ('Profiles of faces', 'medium', ('profile-faces',)),
@@ -225,8 +227,10 @@ STEPS = [
 ]
 # Class 3: a body no feature of its component makes (moved in, a base feature's, one of
 # several a feature made, the copy or piece of a mirror, pattern or Split): no step reads these.
+# With them a PCBExtrude: its record holds no profile, so no reading gives its body
+# (docs/fusion/MAPPING.md "History": it stays refused for good).
 NO_CHAIN = ('move-body', 'combine-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
-            'base-feature-body', 'move-kind', 'no-features', 'combine-kind')
+            'base-feature-body', 'move-kind', 'no-features', 'combine-kind', 'feature-kind: PCBExtrude')
 # The sizes of the reasons no step names: estimates.
 ESTIMATES = (('streams', 'large'), ('feature-kind: ComponentFromBodies', 'large'), ('feature-kind: ', 'medium'), ('', 'small'))
 READ, CHECK, NONE = 'reading', 'check', 'no chain'
