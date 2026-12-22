@@ -423,7 +423,8 @@ pub enum Feature {
     /// A Shell of one body: walls of one thickness, on one side of its faces.
     Shell {
         name: String,
-        /// The body by the name its maker gives it, of a shell that opens no face.
+        /// The body by the name its maker gives it: of a shell that opens no face always, else
+        /// where it is told.
         body: Option<String>,
         /// A point on each face it opens, the component's coordinates in mm; empty: a
         /// closed hollow.
@@ -6592,13 +6593,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(list) = held(&design, shell.holder).filter(|l| !l.is_empty()) else {
                 return Err(refusal("shell", "face not read", me("has a list of faces that is not read")));
             };
+            let known = Known { before: &before[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
             // a shell of one body for each body it names
             let mut parts: Vec<(Option<String>, Vec<[f64; 3]>)> = Vec::new();
             if list.iter().all(|s| design.group(*s) == BODY_SELECTION) {
                 let Some(bodies) = held_bodies(&design, shell.holder) else {
                     return Err(refusal("shell", "body not found", me("names a body that is not found")));
                 };
-                let known = Known { before: &before[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
                 let names = known.named(&design, &bodies, &mut out.features).map_err(|(what, why)| refusal("shell", &what, me(&why)))?;
                 parts.extend(names.into_iter().map(|body| (Some(body), Vec::new())));
             } else {
@@ -6610,8 +6611,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         None => by_body.push((body, vec![s])),
                     }
                 }
-                for (_, faces) in by_body {
-                    parts.push((None, selected_faces(&design, shared, &faces).map_err(|(what, why)| refusal("shell", what, me(why)))?));
+                for (body, faces) in by_body {
+                    let points = selected_faces(&design, shared, &faces).map_err(|(what, why)| refusal("shell", what, me(why)))?;
+                    // the body is named where it can be: a point alone may lie on a body of
+                    // another component too
+                    let name = known.named(&design, &body, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
+                    parts.push((name, points));
                 }
             }
             if !wanted.iter().any(|p| std::ptr::eq(*p, thickness)) {

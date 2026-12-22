@@ -1275,7 +1275,10 @@ component stays its solids):
   for an outer thickness (inside is SolidCraft's default), `tangent_chain: true` when the
   record's byte is 1, `component`.
   - A Shell of bodies opens no face: one closed `shell` for each body, with `faces: []` and
-    `body`, the body's name as a RemoveBody finds it. Faces of several bodies: one `shell` for each body.
+    `body`, the body's name as a RemoveBody finds it. Faces of several bodies: one `shell` for
+    each body. A shell with faces has `body` too where that name is found: by its points alone
+    SolidCraft also finds a body of another component that lies there and refuses ("the picked
+    faces are on more than one body": `FlangeCutter.f3z` `X_CableChainTest v4`, `Cover`).
   - Refused, the component its exact solids (`shell`): `record not read` (or a thickness that
     is no positive length), `face not read`, `body not found`, the reasons of a named body
     (RemoveBody) and of a point on a face (OffsetFaces), and `walls on both sides`:

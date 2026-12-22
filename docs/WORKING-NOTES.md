@@ -295,6 +295,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
   both equal to their stored solids); patterns inside it are not tried. The importer
   refuses a mirror in a mirror all the same (MAPPING.md "History").
+  A mirror of holes can fail for a body of another component built before it: "Mirror1 ...
+  SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
+  `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
+  first, or `Front Rail` imported behind it, it builds).
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
@@ -323,7 +327,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   removed faces where they are. With several bodies a shell without faces needs the body named.
   `both` puts half the thickness on each side (a box and 1 mm: 0.5 mm out). `tangent_chain`
   is false by default here: true opens the smooth neighbours of a picked face too. A second
-  shell as thick as the wall an earlier one left takes that wall away.
+  shell as thick as the wall an earlier one left takes that wall away. The points of `faces`
+  are looked for on the bodies of every component, unless `body` names the one.
 - A shell can answer "rebuild ok" and leave a wrong body; only the comparison with the stored
   solid shows it. Other shells Inventor built are refused: "the offset is refused: ...
   step_gaps", "relating the operands' entities failed", "the walls would meet along a line",
