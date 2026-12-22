@@ -201,9 +201,9 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   recommendation, what goes on meanwhile) and leaves it when it is answered; the next step
   that needs no answer starts in the same turn. A choice that can be undone is taken and
   listed there, not asked; one that cannot waits there for the answer.
-- **A new session for every round of work** (tasks, merge, their samples);
-  this file and `docs/` carry the context. Progress is read from `git log` and
-  `docs/results.json`, not asked of a running session.
+- **This file and `docs/` carry the context**, not the conversation: a session may run for
+  many rounds, and a new one starts from them. Progress is read from `python3
+  tools/progress.py`, `git log` and `docs/results.json`, not asked of a running session.
 - **Small tests on every change:** `cargo test` and `python3 tools/run_tests.py` (the Python tests,
   six at a time: under two minutes).
 - **Stop when the task's goal is met** and report. Do not widen the scope or re-verify what the

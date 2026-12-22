@@ -52,7 +52,7 @@ STEPS = {
     'publish': ('Publish', 'GitHub builds the plugin from the tag and makes the release.',
                 RULES, 'a release is made only by `tools/release.py publish`'),
 }
-SESSION = ('a new session for every round of work', RULES, '**A new session for every round of work**')
+SESSION = ('the next round starts from the docs, not from the conversation', RULES, '**This file and `docs/` carry the context**')
 
 # the guards: (what it prevents, [(guard, how, who holds it, file, words)])
 GUARDS = [
