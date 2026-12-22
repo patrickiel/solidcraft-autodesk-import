@@ -4537,12 +4537,17 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   1): with no second object the vector is at right angles to the first object's (76);
   with one it is the second object's direction (about 96) or its opposite (12 to 30;
   the same two objects give either: objects 1474616 and 1475431 of `PrintNC` B1; not
-  tied to the sign of the second distance); in 72, all of the `PrintNC` family, it is
-  at right angles to both objects' vectors (the objects are the origin's X and Z axes
-  and the vector is −Y): there the objects' numbers are in other coordinates than the
-  bodies', likely those of the component of the entity named. So the vector is the
-  second direction, and the first direction is the first object's only where the second
-  object's agrees with the vector.
+  tied to the sign of the second distance), once the object's numbers are turned (next).
+- **The direction's transform**: behind the selection the object names one `2DF7DA30`
+  ("The holder's transform"). Its point and vector are in the coordinates of the
+  component of the edge or axis named; the transform takes them to those of the pattern's
+  component. Read as stored, the second object's direction is along the vector in 32 of 54
+  patterns with two directions (`PrintNC` V3.0, `Metalcutter V4.0.39-B1` and others);
+  turned, in 52: the 20 more are all of the `PrintNC` family, with the X and Z axes of the
+  origin of a component that stands a quarter turn aside, and the vector −Y. Not in 2,
+  whose transform is the identity (B1 object 1837077, along an edge). A circular
+  pattern's axis names one too: of 73 in 268 files the identity in 68, a shift in 4
+  (`Original Filter_Challenge Research_CAD`), a turn in 1 (`munchmobile` `Casing.f3z`).
 - **Checked by the stored bodies** (the patterns of bodies with option 2, nothing
   suppressed, whose bodies' boxes are stored without a matrix: 101; the centres of the
   boxes of the bodies made against those of the bodies copied moved by i × step along
@@ -4557,13 +4562,10 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     object 58032: 2 × 2 over 38 and 58 mm, the object the origin's X axis, the copies
     at −38 mm);
   - in 22, all of the `PrintNC` family, they stand along another axis than the first
-    object's: the bodies copied are a base feature's, the object an axis of the origin
-    (`Metalcutter V4.0.39-B1` object 103379: one row over −8.5 mm, the object the Y
-    axis, the copy at +8.5 mm along Z; 1507316: 3 × 2, the object the Z axis, the
-    copies 2.4 mm apart along −Y; 2373010: the X axis, the copy along Z). No Move of
-    those bodies was found. Of the patterns of a base feature's bodies along an origin
-    axis, 3 agree (one of them the case above) and 22 do not; along an edge 8 agree
-    and 1, whose bodies a later Move holds, does not;
+    object's numbers as stored. Three compared once turned stand along them, sign and
+    all (`Metalcutter V4.0.39-B1` object 1507316: 3 × 2, the object the Z axis, turned
+    −Y, the copies 2.4 mm apart along −Y; 103379: the Y axis, turned −Z, one row over
+    −8.5 mm, the copy at +8.5 mm along Z; 2373010: the X axis, turned Z, the copy along Z);
   - **symmetric with an extent**, the one case: `CNC-Router v34` object 19770, count
     3, 24 mm: the copies stand at −24 and +24 mm, so the extent is not the whole
     length there;
@@ -4573,8 +4575,7 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     by later features would.
   A box says where a body is at the end of the timeline, not after the pattern.
 - Open: the option; what says four or eight zero bytes; which body record is which
-  instance; the coordinates of a direction's object, and what turns the first
-  direction for a base feature's bodies (above); the definition in stream version 3;
+  instance; the definition in stream version 3;
   what "symmetric" gives with an even count and what an extent spans with it; the patterns of faces and of features beyond their
   kind (a circular pattern's selected features are read, "CircularPattern": the selections have
   the same classes here); 55 records whose first references a first survey misread.
@@ -4660,8 +4661,8 @@ object 641 (a cut), `PrintNC V4 Metalcutter V4.0.38.f3d` objects 1475764 and 150
   cut, count 6, about the origin's Z axis) built alone gives the stored 189.06 mm3 and
   261.78 mm2.
 - Open: the option (0, 1, 2); the byte 1 and the three zero bytes (spacing, symmetric); a part
-  of a turn with more than two instances; the patterns of faces; the axis' coordinates when it
-  is taken from another component; type 11.
+  of a turn with more than two instances; the patterns of faces; an axis its transform moves
+  ("The direction's transform": no such pattern confirmed by its bodies yet); type 11.
 
 
 ### Other designs (a `.f3z`)

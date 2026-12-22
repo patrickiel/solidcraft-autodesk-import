@@ -1234,7 +1234,8 @@ component stays its solids):
   `body_names` one for each body record the pattern lists, and `pattern`: `{"type":
   "rectangular", "dir1", "count1", "spacing1"}` with, when the second count is above 1,
   `dir2`, `count2`, `spacing2`. `dir1` is the unit vector of the first direction's
-  object, `dir2` the definition's vector. A count and a distance are the parameters'
+  object, turned by the transform the object names (FORMAT.md "The direction's transform"; a
+  circular pattern's axis is carried by it too), `dir2` the definition's vector. A count and a distance are the parameters'
   names (the number when a parameter is not written). The distances are spacings when
   the definition's byte says so; extents are `"distanceN": "count_extent"` with
   `extentN`, and `spacingN` (a field the document needs) as `(extent) / ((count) - 1)`. SolidCraft takes no extent below zero: a negative extent is written
@@ -1251,9 +1252,7 @@ component stays its solids):
   distance`, `of one instance`; `pattern-direction` with `direction not read`, `no
   second direction` (a second count above 1 and a zero vector), `second direction not
   along its object` (the vector is neither the second object's direction nor its
-  opposite: the objects are then in other coordinates, and the first cannot be
-  trusted), `second direction not across the first`, `an origin axis for a base
-  feature's bodies` (the stored copies stand along another axis in 22 of 25); `pattern-body` with `another
+  opposite: the first cannot be trusted then), `second direction not across the first`; `pattern-body` with `another
   number of bodies made than copies` and a body as a Move refuses it. Which body record
   is which copy is not read: a later Combine, Move or Mirror that names one copy of
   several is refused (`one of a pattern's several bodies`), one that takes them all is
