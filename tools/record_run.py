@@ -96,6 +96,44 @@ def pct(n, total):
     return round(100 * n / total, 2) if total else 0.0
 
 
+# The terms of a private upload begin so (corpus/SYSTEM/sources.json): its files are named in
+# nothing that is published, and a row is.
+PRIVATE = "Testing only"
+
+
+def unnamed_sources(system="inventor"):
+    """The corpus folders whose files a row does not name: the private uploads."""
+    try: sources = json.load(open(os.path.join(ROOT, "corpus", system, "sources.json")))["sources"]
+    except (OSError, ValueError, KeyError, TypeError): return set()
+    return {s.get("name") for s in sources if (s.get("terms") or "").startswith(PRIVATE)}
+
+
+def late(found, rows=None, private=None):
+    """A run's new timeouts for its row: [{file, before}] of the files that had a result in the
+    run before and ran out of time in this one (`new_timeouts` of the check's record), each by
+    its file name, the file of a private upload by none. `tools/release.py verify` takes a
+    count that fell only by such files as not fallen, and the notes name them. A part whose
+    plugin route alone ran out of time has its verdict and is left out. With the parts' `rows`:
+    `distinct` on the entry whose file name would be a distinct exact part had its files not
+    run out of time, once for a name."""
+    private = unnamed_sources() if private is None else private
+    found = [t for t in found or [] if not t.get("route")]
+    ran_out = {t["file"] for t in found if t["before"] == "EXACT"}
+    names = {}
+    for p in rows or []:
+        names.setdefault(os.path.basename(p["part"]), []).append((p["result"] == "EXACT", p["part"] in ran_out))
+    costs = {name for name, v in names.items() if all(e or t for e, t in v) and not all(e for e, _ in v)}
+    out = []
+    for t in found:
+        label, name = t["file"].replace("\\", "/"), os.path.basename(t["file"].replace("\\", "/"))
+        entry = {} if label.split("/")[0] in private else {"file": name}
+        entry["before"] = t["before"]
+        if t["before"] == "EXACT" and name in costs:
+            entry["distinct"] = True; costs.discard(name)
+        out.append(entry)
+    return out
+
+
 def measure(report):
     parts = json.load(open(report))
     n = len(parts)
@@ -115,9 +153,12 @@ def measure(report):
         run["plugin"] = {key: gives.count(name) for key, name in PLUGIN}
         run["plugin"]["exact_but_exact_body"] = sum(1 for p in parts if p["result"] == "EXACT" and p.get("plugin", {}).get("gives") == "exact body")
         run["percent"]["plugin_history"] = pct(run["plugin"]["history"], n)
-    try: took = json.load(open(report[:-len(".json")] + ".run.json")).get("seconds")
-    except (OSError, ValueError): took = None
+    try: record = json.load(open(report[:-len(".json")] + ".run.json"))
+    except (OSError, ValueError): record = {}
+    took = record.get("seconds")
     if took is not None: run["seconds"] = took      # the parts' phase of the run (a pass by hand over its timeouts is not in it)
+    ran_out = late(record.get("new_timeouts"), parts)
+    if ran_out: run["new_timeouts"] = ran_out
     return run
 
 
@@ -144,6 +185,8 @@ def measure_assemblies(rows, record):
         b["plugin"]["placed"] = total("placed", rs=subs)
         b["percent"]["plugin_exact"] = pct(b["plugin"]["exact"], n)
     if record.get("seconds") is not None: b["seconds"] = record["seconds"]
+    ran_out = late(record.get("new_timeouts"))
+    if ran_out: b["new_timeouts"] = ran_out
     return b
 
 

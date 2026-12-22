@@ -10,14 +10,15 @@ usage: tools/corpus.py fetch [--system S] [NAME...]
                                         the GitHub projects)
        tools/corpus.py fetch-github MANIFEST
                                         only the GitHub projects of MANIFEST (a draft of corpus/inventor/github.json)
-       tools/corpus.py run [DIR...] [--sample N | --percent P [--seed S]] [--jobs J] [--pictures] [--no-cache] [--retry-timeouts | --only-timeouts]
+       tools/corpus.py run [DIR...] [--sample N | --percent P [--seed S]] [--jobs J] [--pictures] [--no-cache] [--retry-timeouts | --only-timeouts | --only-new-timeouts]
                                         tools/check.py on every .ipt under corpus/inventor/files (and DIR...):
                                         the same verdicts and report (out/check-report.md and .html)
                                         (one run, no timeout pass: a file that runs out of time once is
                                         TIMEOUT and not started by the runs after it; the summary lists
                                         the new timeouts. --only-timeouts and --retry-timeouts start such
                                         files again by hand, for a task about speed, with few jobs, e.g.
-                                        --jobs 2; see tools/check.py)
+                                        --jobs 2; --only-new-timeouts starts the new timeouts of the last
+                                        run once more, in a release round; see tools/check.py)
                                         and every .iam after the parts, each kind counted and reported apart
                                         (--no-assemblies: parts only, --only-assemblies: only them,
                                         --assembly-sample N, --plugin, --plugin-history: see tools/check.py)

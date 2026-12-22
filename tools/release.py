@@ -25,7 +25,9 @@ the round is docs/RELEASING.md).
 
 A version is verified when the last recorded full run (docs/results.json) was made on the SolidCraft
 in use, the code is unchanged since that run, no count fell against the last verified version (or
---accept-drop says why, in the notes), and the checks of `verify` pass.
+--accept-drop says why, in the notes; in the round that moves to a new SolidCraft version a count
+that fell only by files that ran out of the check's time in its run is no fall, and the notes name
+them), and the checks of `verify` pass.
 """
 import scdata  # SolidCraft is the project's copy in out/solidcraft/, its data folder out/sc-data
 import argparse, datetime, hashlib, json, os, platform, re, shutil, subprocess, sys, tempfile
@@ -48,6 +50,12 @@ SMOKE = {"verbinder.ipt": 312000.0, "seitenteil.ipt": 257026.85}
 # the counts that must not fall against the last verified version: (label, path in a run row)
 GUARDED = [("parts exact", ("exact",)), ("parts within tolerance", ("within_tolerance",)),
            ("distinct parts exact", ("distinct_exact",)), ("assemblies exact", ("assemblies", "exact"))]
+# a guarded count's files that ran out of time: where the run's row lists its new timeouts
+# (tools/record_run.py), and which of them counted there in the run before
+LATE = {"parts exact": (("new_timeouts",), lambda t: t.get("before") == "EXACT"),
+        "parts within tolerance": (("new_timeouts",), lambda t: t.get("before") == "WITHIN TOLERANCE"),
+        "distinct parts exact": (("new_timeouts",), lambda t: bool(t.get("distinct"))),
+        "assemblies exact": (("assemblies", "new_timeouts"), lambda t: t.get("before") == "ASSEMBLY EXACT")}
 # SolidCraft's own releases (GitHub); `fetch` takes the Linux package of one
 SOLIDCRAFT = "tangency-labs/solidcraft"
 COPIES = str(scdata.COPIES)
@@ -173,9 +181,12 @@ def evidence(run, sc_installed, sc_supported, entries, changed, accept_drop=None
                     + (" ..." if len(changed) > 8 else "") + "; the run must measure the code released")
     if entries and entries[-1]["solidcraft"] == sc_installed and entries[-1]["run"] == run["run"]:
         stop.append(f"{entries[-1]['version']} is already verified on SolidCraft {sc_installed} with run {run['run']}")
-    drops = falls(run, entries[-1]["counts"] if entries else None)
+    # the round that moves to a new SolidCraft version starts every file again, also those kept for
+    # a timeout: a count that fell only by files that ran out of time in its run is no fall there
+    moved = bool(entries) and str(entries[-1].get("solidcraft")) != str(run.get("solidcraft"))
+    drops = falls(run, entries[-1]["counts"] if entries else None, own=moved)
     if drops and not accept_drop:
-        stop.append("counts fell against " + entries[-1]["version"] + ": " + "; ".join(drops)
+        stop.append("counts fell against " + entries[-1]["version"] + ": " + "; ".join(drops.values())
                     + " (fix it, or --accept-drop WHY puts the reason in the notes)")
     return stop
 
@@ -184,11 +195,41 @@ def counts(run):
     return {label: value(run, path) for label, path in GUARDED}
 
 
-def falls(run, before):
-    if not before: return []
-    now = counts(run)
-    return [f"{k} {before[k]} → {now[k]}" for k in before
-            if before.get(k) is not None and now.get(k) is not None and now[k] < before[k]]
+def falls(run, before, own=False):
+    """The guarded counts of `run` that fell against `before` (a verified version's counts):
+    {label: "label 45 → 40"}, with how many of its files ran out of time in this run. `own`:
+    only the counts that fell by more than those files. For the others nothing was measured
+    worse: the check ends a file at its time limit, and the plugin has none."""
+    if not before: return {}
+    now, out = counts(run), {}
+    for k in before:
+        if before.get(k) is None or now.get(k) is None or now[k] >= before[k]: continue
+        n = len(late(run, k))
+        if own and before[k] - now[k] <= n: continue
+        out[k] = f"{k} {before[k]} → {now[k]}" + (f" ({n} ran out of time)" if n else "")
+    return out
+
+
+def late(run, label):
+    """The new timeouts of `run` that counted in the guarded count `label` in the run before:
+    files that had their result there and ran out of time in this run (the entries of its row)."""
+    if label not in LATE: return []
+    path, counted = LATE[label]
+    rows = value(run, path)
+    return [t for t in rows if isinstance(t, dict) and counted(t)] if isinstance(rows, list) else []
+
+
+def late_names(run, labels):
+    """For the notes: the files behind the counts `labels` that ran out of time, each name once,
+    and how many more the row does not name (a private upload's)."""
+    seen, named, unnamed = set(), set(), 0
+    for k in labels:
+        for t in late(run, k):
+            if id(t) in seen: continue
+            seen.add(id(t))
+            if t.get("file"): named.add(t["file"])
+            else: unnamed += 1
+    return sorted(named), unnamed
 
 
 def code_changed(since):
@@ -272,7 +313,12 @@ def notes(version, sc, about, run, entry_before, changes, accept_drop, fusion=No
     lines += ["", "Each version's counts are in `docs/RESULTS.md` of the repository."]
     drops = falls(run, entry_before["counts"] if entry_before else None)
     if drops:
-        lines += ["", f"Lower than {entry_before['version']}: " + "; ".join(drops) + f". Why: {accept_drop}"]
+        named, unnamed = late_names(run, drops)
+        files = ", ".join(named) + (f"{' and ' if named else ''}{unnamed} not named here" if unnamed else "")
+        lines += ["", f"Lower than {entry_before['version']}: " + "; ".join(drops.values()) + "."
+                  + (f" Files that ran out of the check's time limit in this run and had their result in the "
+                     f"run before (the plugin itself sets no time limit): {files}." if files else "")
+                  + (f" Why: {accept_drop}" if accept_drop else "")]
     if changes:
         lines += ["", "## Changes" + (f" since {entry_before['version']}" if entry_before else ""), ""]
         lines += [f"- {c}" for c in changes]

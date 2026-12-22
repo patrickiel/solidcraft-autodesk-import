@@ -253,9 +253,11 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   pass (owner, 2026-12-18), for parts, assemblies and every Fusion stage: a file that is
   TIMEOUT once is kept and not started by the runs and samples after it. The run's summary
   and report list the new timeouts (a result in the run before, TIMEOUT now), by name with
-  that result: look into those. `--only-timeouts --jobs 2` and, for Inventor,
-  `--retry-timeouts` start kept files again by hand, for a task about speed only; a file
-  that finishes there is started by the next run.
+  that result: look into those. The release round that moves to a new SolidCraft version
+  asks every answer again, so its full run gives its new timeouts one second start
+  (`--only-new-timeouts --jobs 2`, Inventor; `docs/RELEASING.md`). `--only-timeouts --jobs 2`
+  and, for Inventor, `--retry-timeouts` start kept files again by hand, for a task about
+  speed only; a file that finishes there is started by the next run.
 - SolidCraft's answers are kept in `out/cache/`, so a run after a small change is short; the
   results are the same either way (`--no-cache` asks everything again).
 - After every full run: `python3 tools/record_run.py "what changed"` (writes

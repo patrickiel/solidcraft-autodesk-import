@@ -88,6 +88,30 @@ class Release(unittest.TestCase):
         self.assertIn('parts exact 45 → 40', text)
         self.assertIn('kernel change', text)
 
+    def test_a_fall_by_files_that_ran_out_of_time_is_none(self):
+        better = dict(RUN, exact=42, distinct_exact=31, assemblies={'assemblies': 10, 'exact': 7})
+        before = [{'version': '0.1.0', 'solidcraft': '0.48.1', 'run': 50, 'counts': release.counts(better)}]
+        # the row's new timeouts (tools/record_run.py): a result in the run before, TIMEOUT in this one
+        late = [{'file': 'a.ipt', 'before': 'EXACT', 'distinct': True}, {'before': 'EXACT'}, {'file': 'c.ipt', 'before': 'IMPORT ONLY'}]
+        run = dict(RUN, new_timeouts=late, assemblies=dict(RUN['assemblies'], new_timeouts=[{'file': 'd.iam', 'before': 'ASSEMBLY EXACT'}]))
+        self.assertEqual(release.evidence(run, '0.49.1', '0.49.1', before, []), [])      # 42 → 40 parts, 31 → 30 names, 7 → 6 assemblies
+        same = [dict(before[0], solidcraft='0.49.1')]        # only the round that moves to a new SolidCraft starts every file again
+        self.assertIn('parts exact 42 → 40 (2 ran out of time)', release.evidence(run, '0.49.1', '0.49.1', same, [])[0])
+        text = release.notes('0.2.0', '0.49.1', 'x', run, before[0], [], None)
+        self.assertIn('parts exact 42 → 40 (2 ran out of time)', text)
+        self.assertIn('time limit): a.ipt, d.iam and 1 not named here.', text)      # a private upload's file has no name in the row
+        self.assertNotIn('c.ipt', text)                                 # it counted in no count that fell
+        self.assertNotIn('Why:', text)
+        stop = release.evidence(dict(run, exact=39), '0.49.1', '0.49.1', before, [])       # one more than ran out of time
+        self.assertEqual(len(stop), 1)
+        self.assertIn('parts exact 42 → 39 (2 ran out of time)', stop[0])
+        self.assertNotIn('assemblies exact', stop[0])
+        self.assertEqual(release.evidence(dict(run, exact=39), '0.49.1', '0.49.1', before, [], accept_drop='why'), [])
+        # a file that was not exact before, and a name that was no distinct exact part, explain nothing
+        self.assertTrue(release.evidence(dict(RUN, new_timeouts=late[2:]), '0.49.1', '0.49.1', before, []))
+        once = dict(run, new_timeouts=[{'file': 'a.ipt', 'before': 'EXACT'}, {'file': 'b.ipt', 'before': 'EXACT'}])
+        self.assertIn('distinct parts exact 31 → 30', release.evidence(once, '0.49.1', '0.49.1', before, [])[0])
+
     def test_claude_md_names_the_evening_of_the_weekly_move(self):
         day = release.move_from()
         self.assertIsNotNone(day)                                       # the sentence `status` reads the evening from

@@ -78,7 +78,7 @@ GUARDS = [
          CODE, 'tests/test_starter.py', 'a part that was exact must stay exact'),
         ('Drops in the sample', 'A result that got worse is looked into before the next task.',
          RULE, RULES, 'a result that fell in it is looked into before the next task'),
-        ('No release after a drop', 'Refused when fewer Inventor parts or assemblies are exact than in the last release, unless the reason goes in the notes. Fusion\'s counts are not held.',
+        ('No release after a drop', 'Refused when fewer Inventor parts or assemblies are exact than in the last release, unless the reason goes in the notes or the missing ones only ran out of time on a new SolidCraft. Fusion\'s counts are not held.',
          CODE, RELEASE, 'GUARDED = [("parts exact", ("exact",)), ("parts within tolerance", ("within_tolerance",)), ("distinct parts exact", ("distinct_exact",)), ("assemblies exact", ("assemblies", "exact"))]'),
         ('No release of unmeasured code', 'Refused when code changed after the full run.',
          CODE, RELEASE, 'the run must measure the code released'),

@@ -30,17 +30,28 @@ finished first.
    ...)" in `CLAUDE.md` (`tools/release.py` reads the version and what follows the colon from
    it). Commit.
 2. **Fix what breaks.** `cargo test`, `python3 tools/run_tests.py`; then a quick look with
-   `python3 tools/corpus.py run --percent 5 --jobs 6`. One topic per commit, as in any round.
+   `python3 tools/corpus.py run --percent 5 --jobs 6 --out DIR` (without `--out` the sample's
+   report takes the place of the last full one, which the full run compares with to name its
+   new timeouts). One topic per commit, as in any round.
 3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background; one
-   run, no timeout pass), `python3 tools/record_run.py "SolidCraft X: ..."` (the row records
-   the SolidCraft version of the run), `docs/STATUS.md` replaced, all committed. When a count fell
-   against the last release or the run lists new timeouts, fix it and run again, or know why.
+   run, no timeout pass). On a new SolidCraft version every answer is asked again and files
+   run out of time that had a result before: when the run lists new timeouts, `python3
+   tools/corpus.py run --only-new-timeouts --jobs 2` starts those once more (in a capped scope
+   as every run; the files kept from the runs before stay kept). Then `python3
+   tools/record_run.py "SolidCraft X: ..."` (the row records the SolidCraft version of the run
+   and the new timeouts that are left), `docs/STATUS.md` replaced, all committed. When a count
+   fell against the last release for another reason, fix it and run again, or know why.
 4. **Verify**: `python3 tools/release.py verify` on main with a clean tree and no run in progress.
-   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the SolidCraft in use, when code changed since
-   that run (docs and tools may change), or when parts exact, within tolerance, distinct exact or
-   assemblies exact fell against the last verified version (`--accept-drop "why"` puts the reason
-   in the notes). Then it sets the next version (the first release keeps 0.1.0; a new SolidCraft
-   version takes the next minor, another release on the same one the next patch) in
+   It refuses when the last recorded run, or Fusion's (`docs/results-fusion.json`), is not on the
+   SolidCraft in use, when code changed since that run (docs and tools may change), or when parts
+   exact, within tolerance, distinct exact or assemblies exact fell against the last verified
+   version (`--accept-drop "why"` puts the reason in the notes). In the round that moves to a new
+   SolidCraft version a count that fell by no more than its files among the run's new timeouts
+   is no fall, and the notes name those files (a file of an upload that is for testing only is
+   counted there, not named). A second full run in the same round keeps the first one's timeouts
+   and no longer lists them as new: `--accept-drop` names them then. Then it sets the next
+   version (the first release keeps 0.1.0; a new SolidCraft version takes the next minor,
+   another release on the same one the next patch) in
    `autodesk-import/plugin.json` and `Cargo.toml`, runs the fast tests, builds the zip and `autodesk2sc`,
    runs `plugin check`, installs the zip headless in a plugins folder of its own and imports
    `verbinder.ipt` and `seitenteil.ipt` through the plugin, through `batch/batch-import.sh` and
