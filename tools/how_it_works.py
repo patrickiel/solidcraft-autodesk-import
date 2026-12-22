@@ -99,7 +99,7 @@ GUARDS = [
 # (what, file, words)
 ALONE = [
     ('Commit, and push to main', RULES, 'Commit at sensible points without asking'),
-    ('Open a pull request that fixes a GitHub issue', RULES, 'A fix for a GitHub issue gets its own branch and a pull request that closes it'),
+    ('Open and merge a pull request that fixes a GitHub issue', RULES, 'opens it and merges it itself'),
     ('Publish a release once the release check passes', RULES, 'publishes without asking'),
 ]
 ASKS = [

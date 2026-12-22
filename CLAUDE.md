@@ -52,9 +52,11 @@ first the exact solids, then the history checked against them.
   `test(inventor-core): ...`, `docs(...): ...`). Push `main` after a commit, also without
   asking (owner, 2026-11-30). A force push needs an explicit request each time; a release is
   made only by `tools/release.py publish`.
-- A fix for a GitHub issue gets its own branch and a pull request that closes it. A feature
-  a reporter or an outside pull request offers is built here from our own reading of the
-  bytes, never from their code. A comment on an issue needs the owner's word.
+- A fix for a GitHub issue gets its own branch and a pull request that closes it; the agent
+  opens it and merges it itself (owner, 2026-12-03), not between a round's full run and its
+  release (`verify` refuses a run the code changed after). A feature a reporter or an outside
+  pull request offers is built here from our own reading of the bytes, never from their code.
+  A comment on an issue needs the owner's word.
 - Only the newest SolidCraft release is supported (0.68.0 since 2026-12-19: design document
   `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
