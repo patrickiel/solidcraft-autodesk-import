@@ -2571,7 +2571,8 @@ the copies:
   390th (selection 37628 of `z_mount_rear.f3d`, the pick (`1`, [413, −416])) the kept
   face, record 6 of 9 edges, has that tag and more, so the tags alone found none. By the
   solids: `[a]_Railstops_x6.f3d`, where the tags find several, gives exactly its stored solid
-  with the edges of the faces so found.
+  with the edges of the faces so found. The faces an OffsetFaces moves and a Shell opens
+  follow the same rule ("OffsetFaces", "Which copy is the picked face").
 - A copy can be an earlier state of the face: in `deck_panel_front_m3_countersunk_screws.f3d` it
   lacks the arcs of the corners Fillet2 rounded before; the tangent chain brings them in.
 - `CD57BC48`, `E03784ED`: not read. In the 41 designs:
@@ -2629,7 +2630,8 @@ whose faces were all found this way the faces lie in one plane and face one way
   known.
 - More one-face bodies under the tags than selections, different faces: the picked ones
   are not told apart (22 components of 16 files; `Iteration 1.f3z` component `shoulder`).
-  The lead not followed: the recipe's entries after the first and its topology numbers.
+  Not looked at for profiles: the number of the pick's copy, which tells them apart for
+  fillets, chamfers, OffsetFaces and Shell ("A face picked for a fillet or a chamfer").
 - A ring sector (two concentric arcs and two lines) is a common outline of such faces:
   `robotic arm shoulder_BASE.f3d`. Since an edge's sense is not given out, which of the
   two arcs between its ends an edge is, is not known there.
@@ -2702,9 +2704,14 @@ The names:
 `face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
 entry of a face's recipe is the picked face's tags**; the entries after it are other
 faces (those around it by the look: `Design 22 v1.f3d` recipe 1348: `4` first, then `1`,
-`5`, `3`, `2`, all with the id 301). The rows "recipe of another layout" of the counts
-below (98 to, 23 from, 848 profile) were counted before the second list was read: they
-are the recipes that have one.
+`5`, `3`, `2`, all with the id 301). They are one for each edge of the picked face in
+most, not in all: of 1097 faces picked for an OffsetFaces or a Shell whose kept copy
+stands alone, 806 have as many edges as the recipe has entries behind the first, 205
+fewer, 86 more. So their number does not settle which of several copies was picked: of
+142 such picks it fits the picked copy alone in 16, others too in 66, the picked one not
+in 60 (`Handregler_v132.f3d`, 434903: 7 entries, 5 edges, and another copy has 7). The
+rows "recipe of another layout" of the counts below (98 to, 23 from, 848 profile) were
+counted before the second list was read: they are the recipes that have one.
 
 **The tags are on the faces of the stored solids.** A face record of a blob carries
 `ATTRIB_CUSTOM-attrib` records whose text is `generic_tag_attrib_def`: after the five
@@ -3681,17 +3688,32 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
   as both move.
 - **A face can have more copies alone than the feature has selections of it**: the `.smb`
-  keeps bodies of one face under the same tags for other features too, and at other times.
-  Looked at in the 47 files below 40 MB where an OffsetFaces is among a component's reasons:
-  27 picked faces, 2 copies for 1 selection in 21, 3 for 1 in 2, 4 for 1, 8 for 1, 4 for 3 in
-  2, 12 for 6 (`sr42-keyboard.f3d`, tags `1:[347]`). In 21 all copies lie on one surface with
-  different outlines; in 7 pairs every edge of one outline is an edge of the other, which has
-  more (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); in 6 the
-  surfaces differ. **Not told**: which copy is the face as this feature picked it; nothing
-  was found that ties a copy to the selection. A point inside every copy of one plane is on
-  the face whichever it is; copies without such a point exist: the case tops of
+  keeps bodies of one face under the same tags for other features too, and at other times: mostly
+  in one surface with different outlines, in some every edge of one an edge of the other
+  (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); the case tops of
   `ESP32_TouchDown_Case.f3z` and `..._with_Grid.f3z` keep under `2:[310]` the whole face before
   the Shell and the rim it leaves.
+- **Which copy is the picked face** the number at the head of the selection's copy
+  `C46D3EEB` tells, through the list `E55D0457` ("A face picked for a fillet or a chamfer"): the
+  same rule for OffsetFaces and Shell. Evidence, all files up to 20 MB with one of the two
+  (505 OffsetFaces with 993 selections in 81 files, 75 Shells with 108 in 47):
+  - 1099 of the 1101 selections have one copy and its number leads to a tagged face record. No
+    tag is used to get there, and 1067 of the faces have exactly the tags of the recipe's first
+    entry (all 108 of the Shells); 1065 stand alone, 2 on a larger body (`Orbiter Toolhead
+    Sensor Mount v3.f3d` 688, 10418). In 923 of them the tags find that one face too, in 142
+    (123 and 19) they find several.
+  - **Selections of one feature with the same tags lead to different faces, each once**: in all
+    31 groups of 18 files, 27 of them with as many copies as selections (`Device Stand.f3d` 16063:
+    three selections, records 6, 4, 2).
+  - `oat_guide_scope.f3z` 49487 has under one name three cylinders about y and one about z: its
+    three selections lead to the three about y.
+  - 21 faces share a tag with the entry and have others, so the tags alone found none
+    (`Case_Revision 1 v14.f3d` to `v52`, 2041 and 2057; `macro keyboard v2.f3z` 93992).
+  - 11 have tags of the same text and other ids, one more or fewer (`vz200.f3d` 115605:
+    `2:[1001, -1021]` picked, `2:[1001, -1021, -1025]` kept) or several others
+    (`ba_drive_units.f3d` 364010): by the look the same face under the name of another time; not
+    proved.
+  - 2 selections have no copy (`3-8 Sample File.f3d` 13243, 13257).
 - **Outlines of the picked cylinders** in those files (the copies alone, 222): two full
   circles about the axis 135; two arcs about the axis and two lines along it 63; the other
   24 hold more arcs and lines (a band with notches), ellipses that are no circles about the
@@ -3721,7 +3743,8 @@ A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a featu
   1 mm) and 6361 (1 and 1 mm). Values are in cm; the expression may name a user parameter.
 - **The holder names faces or bodies.** Faces: one selection `5662F619` for each removed face
   (1 to 13), its recipe `bounded_face_recipe_data`, whose first entry is the face's tags, and
-  the body record of its body ("The face a selection names"). Bodies: selections `9716F783`,
+  the body record of its body ("The face a selection names"); which copy of it is meant as for
+  an OffsetFaces ("Which copy is the picked face"). Bodies: selections `9716F783`,
   and no face is opened, a closed hollow (17 Shells, `Device Stand` 1019, `Vase` 773).
 - **Several bodies in one Shell**: `Prusawire` 5641 (three faces of three bodies),
   `Monitor_5-Zoll.f3d` 1322 (two bodies).
