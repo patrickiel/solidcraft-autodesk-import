@@ -1512,7 +1512,14 @@ tried in SolidCraft.
    as for a Combine. A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
-   **In force** (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
+   **In force** (`history::Known::acted`) for every joining or cutting extrude, revolve,
+   Box and Cylinder whose lists leave no doubt: every selection one record, each a body that
+   can have its name here (its maker's, a Split's, a Mirror's or a pattern's), of a join one
+   survivor. Otherwise it is written without names, on every body it meets, and SolidCraft's
+   check decides. A Split needs it nearly always, for both pieces are there from then on: the
+   next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
+   An intersect names none.
+   The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
    extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
    pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
@@ -1528,16 +1535,11 @@ tried in SolidCraft.
    record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
-Refused by name, where rule 2 is needed (`participant-body`, with what): a feature with no
-holder; a selection that names no record or several; a body no earlier feature of the
-component made; a body used up before; a body of list 2 that list 3 does not name or that
-is not gone; a join that leaves two or more of its bodies; one of the several bodies of one
-feature (which record is which lump is not known), unless the feature takes them all.
-Where every body of the component takes part nothing is written and nothing refused.
-Until then a cut with no holder is written like any other and cuts every body it meets, which
-SolidCraft's check refuses where the file's cut changed none (`6705-25x32x4` of `MOD_JOINT.f3z`:
-its exact solids). Leaving such a cut out is not in force: one case of the 76 is proved
-(FORMAT.md "No holder").
+Written without names, where rule 2 would ask for them: a feature with no holder; a
+selection that names no record or several; a body no earlier feature of the component made; a
+body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
+more of its bodies; one of the several bodies of one feature (which record is which lump is
+not known), unless the feature takes them all.
 
 Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
 32 lies wholly in one remaining body of its component (measured in SolidCraft), and no

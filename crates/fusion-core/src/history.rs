@@ -4728,6 +4728,37 @@ impl Known<'_> {
         Ok(bodies)
     }
 
+    /// The names of the bodies the join or cut `f` acts on, the one that stays first, where
+    /// its component has another body at that step (docs/fusion/MAPPING.md "Bodies of a join
+    /// or cut"); empty: it names none, for there is no other or its lists leave a doubt.
+    /// `several`: it is written as several features.
+    fn acted(&self, design: &Design, f: u64, several: bool, features: &mut [Feature]) -> Vec<String> {
+        let Some((operation @ (1 | 2), Some(acts))) = sweep(design, f) else { return Vec::new() };
+        let mut held: Vec<u64> = Vec::new();
+        for holder in &acts.holders {
+            for selection in selections(design, *holder).unwrap_or_default() {
+                let [record] = design.refs_of(selection, BODY_RECORD)[..] else { return Vec::new() };
+                if !held.contains(&record) {
+                    held.push(record);
+                }
+            }
+        }
+        if operation == 1 {
+            // which of several features takes a body in is not known
+            let stays = held.iter().filter(|r| !acts.used.contains(r)).count();
+            if stays != 1 || several && !acts.used.is_empty() || !acts.used.iter().all(|r| held.contains(r)) {
+                return Vec::new();
+            }
+            held.sort_by_key(|r| acts.used.contains(r));
+        }
+        let there = |r: &u64| !self.gone.contains(r) && !self.taken.iter().any(|t| t.used.contains(r));
+        let mut others = self.before.iter().filter_map(|m| self.records.get(m)).flatten().filter(|r| there(r) && !held.contains(r));
+        if held.is_empty() || others.next().is_none() {
+            return Vec::new();
+        }
+        self.named(design, &held, features).unwrap_or_default()
+    }
+
     /// The name of the one body the selections of `holders`, edges and faces a fillet or a
     /// chamfer names, are of; none when they do not all name the same one body record, when
     /// the body can have no name here, or when a join took bodies in whole and it is not
@@ -7013,7 +7044,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | FILLET | CHAMFER)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | FILLET | CHAMFER))
+        || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
+    {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -7986,13 +8019,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if operation == "new_body" {
                 makers.insert(f, standing);
             }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let bodies = known.acted(design, f, false, &mut out.features);
             primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes });
             out.features.push(match along {
                 None => Feature::Extrude {
                     name, sketch: standing - 1, points: Vec::new(), distance: String::new(), positive: true, operation,
-                    symmetric: None, all: false, offset: None, from: None, face: false, bodies: Vec::new(), more: Sides::default(),
+                    symmetric: None, all: false, offset: None, from: None, face: false, bodies, more: Sides::default(),
                 },
-                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), axis: (!is_box).then(|| axes[2].map(num)), sizes: Vec::new(), operation, bodies: Vec::new() },
+                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), axis: (!is_box).then(|| axes[2].map(num)), sizes: Vec::new(), operation, bodies },
             });
             continue;
         }
@@ -8084,6 +8119,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let bodies = known.acted(design, f, false, &mut out.features);
             out.features.push(Feature::Revolve {
                 name: unique(named(d, "Revolve", place)),
                 sketch: sketch.place,
@@ -8094,7 +8131,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 symmetric: turn == Turn::Symmetric,
                 angle2: None,
                 operation,
-                bodies: Vec::new(),
+                bodies,
             });
             continue;
         }
@@ -8208,8 +8245,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let bodies = known.acted(design, f, false, &mut out.features);
             out.features.push(Feature::Extrude {
-                bodies: Vec::new(),
+                bodies,
                 name,
                 sketch: out.features.len() - 1,
                 face: true,
@@ -8341,8 +8380,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // a face starts the extrude in the plane through a point; where any body's face lies
             // SolidCraft takes that face's plane, so the point stands where no body is
             let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let bodies = known.acted(design, f, several, &mut out.features);
             out.features.push(Feature::Extrude {
-                bodies: Vec::new(),
+                bodies,
                 name: unique(named(d, "Extrude", place)),
                 sketch: sketch.place,
                 points,
@@ -11158,6 +11199,16 @@ mod tests {
 
     /// The same, and what [`taken_whole`] gives.
     fn both(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> (BTreeSet<u64>, BTreeSet<u64>) {
+        let (meta, bulk) = sweeps(kind, join, later, gone);
+        let features: Vec<u64> = [10].into_iter().chain(later.iter().map(|l| l.1)).collect();
+        let (mine, others) = features.iter().partition(|f| **f == 10 || own.contains(f));
+        let none = [0; NEUTRAL.len()];
+        let design = Design::new(&meta, &bulk).unwrap();
+        (taken_in(&design, &features, &vec![(1, mine, none), (2, others, none)]), taken_whole(&design, &features))
+    }
+
+    /// The streams [`joined`] reads.
+    fn sweeps(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], gone: &[u64]) -> (structure::Meta, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let list = |ids: &[u64]| ids.iter().fold([vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec()].concat(), |mut d, &i| {
@@ -11177,11 +11228,7 @@ mod tests {
         let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
         let mut meta = structure::meta(&meta).unwrap();
         meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
-        let features: Vec<u64> = [10].into_iter().chain(later.iter().map(|l| l.1)).collect();
-        let (mine, others) = features.iter().partition(|f| **f == 10 || own.contains(f));
-        let none = [0; NEUTRAL.len()];
-        let design = Design::new(&meta, &bulk).unwrap();
-        (taken_in(&design, &features, &vec![(1, mine, none), (2, others, none)]), taken_whole(&design, &features))
+        (meta, bulk)
     }
 
     #[test]
@@ -11213,6 +11260,39 @@ mod tests {
             none(1, &[&[], &[], &[], &[32], &[14]], &[32], 0);
             none(1, &[&[33], &[], &[32], &[14]], &[32], 0);
         }
+    }
+
+    #[test]
+    fn a_cut_or_a_join_names_its_bodies_where_there_are_others() {
+        let acted = |operation, lists: &[&[u64]], gone: &[u64], several| {
+            let (meta, bulk) = sweeps(EXTRUDE, vec![0, 0], &[(EXTRUDE, 11, sweep(false, operation, lists, 0))], &[]);
+            let design = Design::new(&meta, &bulk).unwrap();
+            // three bodies of one feature that gives each its name
+            let records = HashMap::from([(10, vec![32, 33, 34])]);
+            let (makers, mirrored) = (HashMap::new(), BTreeSet::from([32, 33, 34]));
+            let gone: BTreeSet<u64> = gone.iter().copied().collect();
+            let known = Known { before: &[10], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &BTreeSet::new(), taken: &[] };
+            known.acted(&design, 11, several, &mut []).join(", ")
+        };
+        for several in [false, true] {
+            assert_eq!(acted(2, &[&[], &[], &[15]], &[], several), "Body 33");
+            assert_eq!(acted(2, &[&[], &[], &[14]], &[], several), "Body 32, Body 33");
+            assert_eq!(acted(1, &[&[], &[], &[16]], &[], several), "Body 34");
+        }
+        // a join: the body that stays first; of several sketches, which one takes the other
+        // in is not known
+        assert_eq!(acted(1, &[&[], &[32], &[14]], &[], false), "Body 33, Body 32");
+        assert_eq!(acted(1, &[&[], &[32], &[14]], &[], true), "");
+        // two that stay, one taken in that is not named, all taken in
+        assert_eq!(acted(1, &[&[], &[], &[14]], &[], false), "");
+        assert_eq!(acted(1, &[&[], &[34], &[15]], &[], false), "");
+        assert_eq!(acted(1, &[&[], &[32, 33], &[14]], &[], false), "");
+        // every body there is, a body that is gone, no holder, a new body, an intersect
+        assert_eq!(acted(2, &[&[], &[], &[14]], &[34], false), "");
+        assert_eq!(acted(2, &[&[], &[], &[15]], &[33], false), "");
+        assert_eq!(acted(2, &[&[], &[], &[]], &[], false), "");
+        assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
+        assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "");
     }
 
     #[test]
