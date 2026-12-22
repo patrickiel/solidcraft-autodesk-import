@@ -9,7 +9,9 @@ the round is docs/RELEASING.md).
                                                releases into out/solidcraft/VERSION/ of the main checkout,
                                                and out/solidcraft/current pointed at it: the copy every tool
                                                of this project runs from then on (tools/scdata.py), not the
-                                               app installed on the machine. It starts a release round.
+                                               app installed on the machine. It starts a release round,
+                                               and refuses a newer version than the supported one while
+                                               docs/STATUS.md "Waiting for the owner" holds the move to it.
     python3 tools/release.py verify [--accept-drop WHY]
                                                checks the round's evidence on the SolidCraft in use,
                                                sets the next version, runs the fast tests, builds the zip
@@ -37,6 +39,7 @@ LEDGER = os.path.join(ROOT, "docs", "releases.json")
 NOTES = os.path.join(ROOT, "docs", "releases")
 RESULTS = os.path.join(ROOT, "docs", "results.json")
 RESULTS_FUSION = os.path.join(ROOT, "docs", "results-fusion.json")
+STATUS = os.path.join(ROOT, "docs", "STATUS.md")
 MANIFEST = os.path.join(ROOT, "autodesk-import", "plugin.json")
 # the SolidCraft Workshop listing (https://workshop.solidcraft.io/docs/publishing.md): its version
 # must name the release's tag before it is pushed, so that the Workshop lists the release itself
@@ -129,6 +132,19 @@ def move_due(sc_supported, releases, day):
              + datetime.timedelta(days=(day[0] - first.weekday()) % 7))
     if start < first: start += datetime.timedelta(days=7)
     return newer[-1][1], start
+
+
+def move_held(sc_supported, text=None):
+    """Whether the move to a newer SolidCraft is held: an item of docs/STATUS.md "Waiting for the
+    owner" names a version newer than the supported one ("SolidCraft 0.69.1") and says hold or
+    held. The item leaves the list when what it waits for is there, and the move is due again."""
+    try: text = text if text is not None else open(STATUS, encoding="utf-8").read()
+    except OSError: return False
+    section = re.search(r"^##\s*Waiting for the owner\s*$(.*?)(?=^#|\Z)", text, re.M | re.S | re.I)
+    for item in re.split(r"^[-*] ", section.group(1), flags=re.M)[1:] if section else []:
+        named = re.findall(r"SolidCraft\s+v?(\d+\.\d+\.\d+)(?!\.?\d)", item)
+        if re.search(r"\bh[eo]ld\b", item, re.I) and any(key(v) > key(sc_supported) for v in named): return True
+    return False
 
 
 def supported(text=None):
@@ -449,16 +465,19 @@ def cmd_status(a):
     under_way = bool(sc) and (sc != sup or not verified)
     releases = stable_releases() if sup and not (a.hook and under_way) else None
     move = move_due(sup, releases, move_from() or MOVE) if releases else None
-    if move and move[1] <= datetime.datetime.now() and key(move[0]) > key(sc or sup):
+    stopped = bool(move) and move_held(sup)       # a held move is nothing to do: the hook says nothing of it
+    if move and not stopped and move[1] <= datetime.datetime.now() and key(move[0]) > key(sc or sup):
         todo.append(f"SolidCraft {move[0]} is out and the weekly move to it is due (since {move[1]:%a %m-%d %H:%M}; "
-                    "a round under way is finished first): `python3 tools/release.py fetch` starts its round.")
+                    "a round under way is finished first): `python3 tools/release.py fetch` starts its round. An item "
+                    f'of docs/STATUS.md "Waiting for the owner" that says SolidCraft {move[0]} is held holds it.')
     if a.hook:
         if todo: print("Release round (tools/release.py): " + " ".join(todo))
         return
     print(f"SolidCraft in use: {sc} ({where()})\nsupported (CLAUDE.md): {sup}\nplugin version: {plugin_version()}")
     print("newest SolidCraft release: " + ("not known (GitHub gave no answer)" if releases is None
           else f"none newer than {sup}" if not move
-          else f"{move[0]}; the weekly move is due from {move[1]:%a %Y-%m-%d %H:%M}"))
+          else f"{move[0]}; the weekly move is due from {move[1]:%a %Y-%m-%d %H:%M}"
+               + ('; held by docs/STATUS.md "Waiting for the owner"' if stopped else "")))
     if os.path.exists(scdata.BIN) and not scdata.IN_SHELL:
         print(f"this shell: {scdata.BIN} is not in its PATH, so a solidcraft-cli typed by hand is another program "
               "(a session's start puts it there, .claude/settings.json)")
@@ -508,6 +527,10 @@ def cmd_fetch(a):
         if not releases: sys.exit("GitHub gave no answer on SolidCraft's releases")
         version = max((v for v, _ in releases), key=key)
     if not re.fullmatch(r"\d+\.\d+\.\d+", version): sys.exit(f"{version} is not a release's version")
+    sup = supported()[0]
+    if sup and key(version) > key(sup) and move_held(sup):
+        sys.exit(f'the move to SolidCraft {version} is held: docs/STATUS.md "Waiting for the owner" '
+                 "(the item leaves that list when what it waits for is there)")
     target = os.path.join(COPIES, version)
     if not os.path.exists(os.path.join(target, "usr", "bin", "solidcraft-cli")):       # a copy on the disk needs no network
         try:
@@ -549,7 +572,6 @@ def cmd_fetch(a):
         finally:
             shutil.rmtree(work, ignore_errors=True)
     use(version)
-    sup = supported()[0]
     print(f"SolidCraft {version} is in {target} and is what this project's tools run"
           + ("." if sup == version else f"; the importer supports {sup}: the release round starts (docs/RELEASING.md, step 1)."))
 

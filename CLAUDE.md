@@ -67,11 +67,13 @@ first the exact solids, then the history checked against them.
   owner updates when they like. The agent moves to the newest SolidCraft release itself, once
   a week, from Friday 18:00 on (the owner names the evening; `tools/release.py` reads it from
   this sentence), so that the cold full run takes the night; a round under way is finished
-  first. `tools/release.py status --hook` says what is due: a session's start runs it
-  (`.claude/settings.json`), the agent after each finished task. A line from it starts the
-  release round of `docs/RELEASING.md` before other work. The agent decides itself when the
-  round is finished and publishes without asking; `verify`'s checks are the bar. `publish`
-  holds while the repository is private or the workflow `Plugin` is off.
+  first, and a move is held while an item of `docs/STATUS.md` "Waiting for the owner" says
+  that SolidCraft version is held. `tools/release.py status --hook` says what is due: a
+  session's start runs it (`.claude/settings.json`), the agent after each finished task. A
+  line from it starts the release round of `docs/RELEASING.md` before other work. The agent
+  decides itself when the round is finished and publishes without asking; `verify`'s checks
+  are the bar. `publish` holds while the repository is private or the workflow `Plugin` is
+  off.
 - Between two SolidCraft versions a release follows a task whose result a user would notice (a
   feature kind added, a blocker removed, a visible fix); small tasks are collected into the
   next such release, and a change of docs or tools alone needs none (owner, 2026-11-29). Where

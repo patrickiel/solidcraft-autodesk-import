@@ -19,7 +19,9 @@ newer SolidCraft is out and the weekly move to it is due (`CLAUDE.md` "Rules" na
 evening), the SolidCraft in use is not the supported one or is not verified yet, or a verified
 version waits to be released. A session's start runs it (`.claude/settings.json`), the agent
 after each finished task. That line starts the round, before other work; a round under way is
-finished first.
+finished first. A move is held while an item of `docs/STATUS.md` "Waiting for the owner" names
+the newer version ("SolidCraft 0.69.1") and says held: the hook is silent on it, `status` says
+so and `fetch` refuses it, until the item leaves the list.
 
 ## The round
 

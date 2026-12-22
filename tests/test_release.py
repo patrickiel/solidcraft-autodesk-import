@@ -164,7 +164,8 @@ class Release(unittest.TestCase):
 
         def asked(*cmd, **kw): raise AssertionError('asked beyond the disk: %s' % ' '.join(cmd))
         with tempfile.TemporaryDirectory() as d, mock.patch.object(release, 'COPIES', d), mock.patch.object(release, 'sh', asked), \
-                mock.patch.object(release, 'stable_releases', lambda: out), contextlib.redirect_stdout(io.StringIO()):
+                mock.patch.object(release, 'stable_releases', lambda: out), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(release, 'STATUS', os.path.join(d, 'STATUS.md')):          # no list: nothing is held
             for v in ('0.68.0', '0.69.1'):
                 os.makedirs(os.path.join(d, v, 'usr', 'bin'))
                 open(os.path.join(d, v, 'usr', 'bin', 'solidcraft-cli'), 'w').close()
@@ -180,6 +181,27 @@ class Release(unittest.TestCase):
                 with self.assertRaises(SystemExit): release.cmd_fetch(types.SimpleNamespace(version='0.68.0'))
             self.assertEqual(current(), '0.69.1')                           # a check runs somewhere: it ends on the SolidCraft it started with
             self.assertEqual(sorted(os.listdir(d)), ['0.68.0', '0.69.1', 'current'])
+
+    def test_a_move_the_owners_list_holds_is_not_fetched(self):
+        import tempfile, types
+        from unittest import mock
+        status = ('# Status\n\n## Waiting for the owner\n\n'
+                  '- **SolidCraft 0.69.1 is held until the waiting branches are measured.**\n'
+                  '  On SolidCraft 0.68.0 a sample is short.\n- Another question?\n\n'
+                  '## Now\n\n- SolidCraft 0.70.0 is held here, which is not that list\n')
+        self.assertTrue(release.move_held('0.68.0', status))
+        self.assertFalse(release.move_held('0.69.1', status))                # the move is made: the item holds nothing newer
+        self.assertFalse(release.move_held('0.68.0', status.replace('is held', 'is out')))
+        self.assertFalse(release.move_held('0.68.0', status.replace('## Waiting for the owner', '## Open')))
+        self.assertFalse(release.move_held('0.68.0', '# Status\n'))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(release, 'COPIES', os.path.join(d, 'copies')), \
+                mock.patch.object(release, 'STATUS', os.path.join(d, 'STATUS.md')), \
+                mock.patch.object(release, 'supported', lambda text=None: ('0.68.0', [])), \
+                mock.patch.object(release, 'busy', lambda everywhere=False: []):
+            with open(release.STATUS, 'w') as f: f.write(status)
+            with self.assertRaises(SystemExit) as stop: release.cmd_fetch(types.SimpleNamespace(version='0.69.1'))
+            self.assertIn('is held', str(stop.exception))
+            self.assertFalse(os.path.exists(release.COPIES))                 # nothing was fetched, nothing switched
 
     def test_a_session_gets_the_projects_solidcraft_first_in_its_path_once(self):
         import subprocess
