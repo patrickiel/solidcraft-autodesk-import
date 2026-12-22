@@ -145,6 +145,8 @@ class Release(unittest.TestCase):
                 release.use('0.69.1')
                 self.assertEqual(os.path.realpath(os.path.join(d, 'current')), os.path.realpath(os.path.join(d, '0.69.1')))
                 self.assertEqual(sorted(os.listdir(d)), ['.fetch-x', '0.68.0', '0.69.1', 'current', 'notes'])   # 0.68.0 to go back to
+                release.use('0.69.1')                                   # fetched once more: it stays there to go back to
+                self.assertEqual(sorted(os.listdir(d)), ['.fetch-x', '0.68.0', '0.69.1', 'current', 'notes'])
             finally:
                 release.COPIES = saved
 

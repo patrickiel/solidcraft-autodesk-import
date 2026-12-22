@@ -56,6 +56,8 @@ LATE = {"parts exact": (("new_timeouts",), lambda t: t.get("before") == "EXACT")
         "parts within tolerance": (("new_timeouts",), lambda t: t.get("before") == "WITHIN TOLERANCE"),
         "distinct parts exact": (("new_timeouts",), lambda t: bool(t.get("distinct"))),
         "assemblies exact": (("assemblies", "new_timeouts"), lambda t: t.get("before") == "ASSEMBLY EXACT")}
+RUNS = r"(^|/)tools/(check|corpus)\.py$"         # a corpus run
+CALLS = r"(^|/)tools/(check|check_assembly|check_fusion|corpus|depart|run_tests|starter)\.py$"    # all that call SolidCraft
 # SolidCraft's own releases (GitHub); `fetch` takes the Linux package of one
 SOLIDCRAFT = "tangency-labs/solidcraft"
 COPIES = str(scdata.COPIES)
@@ -343,8 +345,9 @@ def commit_of(version):
 
 def busy(everywhere=False):
     """A corpus run in progress writes out/ and uses target/: verify must not build beside it.
-    `everywhere`: in the main checkout and every worktree too; they all run the copy of
-    SolidCraft that `fetch` changes."""
+    `everywhere`: any tool that calls SolidCraft (CALLS), in the main checkout and every worktree
+    too; they all run the copy that `fetch` changes, and a check names its kept answers by the
+    program it started with."""
     # only a python running check.py or corpus.py in this checkout: another session's worktree has
     # its own out/ and target/, and a shell that merely names the script (a wait loop) runs nothing
     found, here, top = [], os.path.realpath(ROOT), os.path.realpath(str(scdata.MAIN))
@@ -356,7 +359,7 @@ def busy(everywhere=False):
             continue
         if (args and "python" in os.path.basename(args[0])
                 and (cwd == here or everywhere and (cwd == top or cwd.startswith(top + os.sep)))
-                and any(re.search(r"(^|/)tools/(check|corpus)\.py$", x) for x in args[1:3])):
+                and any(re.search(CALLS if everywhere else RUNS, x) for x in args[1:3])):
             found.append(pid)
     return found
 
@@ -418,8 +421,6 @@ def cmd_status(a):
     runs = json.load(open(RESULTS)) if os.path.exists(RESULTS) else []
     run = runs[-1] if runs else None
     verified = [e for e in entries if e["solidcraft"] == sc]
-    releases = stable_releases() if sup else None
-    move = move_due(sup, releases, move_from() or MOVE) if releases else None
     todo = []
     if sc and sup and sc != sup:
         todo.append(f"SolidCraft {sc} is in use; the importer supports {sup}. Start the release round of "
@@ -437,6 +438,10 @@ def cmd_status(a):
             held = held_reason()
             todo.append(f"{newest['version']} (SolidCraft {newest['solidcraft']}) is verified but not released"
                         + (f"; held: {held}." if held else ": `python3 tools/release.py publish`."))
+    # the weekly move, asked of GitHub: a session's start asks only when no round is under way (it is finished first)
+    under_way = bool(sc) and (sc != sup or not verified)
+    releases = stable_releases() if sup and not (a.hook and under_way) else None
+    move = move_due(sup, releases, move_from() or MOVE) if releases else None
     if move and move[1] <= datetime.datetime.now() and key(move[0]) > key(sc or sup):
         todo.append(f"SolidCraft {move[0]} is out and the weekly move to it is due (since {move[1]:%a %m-%d %H:%M}; "
                     "a round under way is finished first): `python3 tools/release.py fetch` starts its round.")
@@ -478,10 +483,10 @@ def use(version):
     The copy in use before stays, to go back to (`fetch` with its version); older ones go."""
     current = os.path.join(COPIES, "current")
     before = os.path.basename(os.path.realpath(current)) if os.path.islink(current) else None
-    if before != version:
-        if os.path.lexists(current + ".new"): os.remove(current + ".new")
-        os.symlink(version, current + ".new")
-        os.replace(current + ".new", current)       # at once: no moment without a program
+    if before == version: return        # nothing is switched: the copy to go back to stays as well
+    if os.path.lexists(current + ".new"): os.remove(current + ".new")
+    os.symlink(version, current + ".new")
+    os.replace(current + ".new", current)       # at once: no moment without a program
     for other in os.listdir(COPIES):
         if re.fullmatch(r"\d+\.\d+\.\d+", other) and other not in (version, before):
             shutil.rmtree(os.path.join(COPIES, other), ignore_errors=True)
@@ -489,23 +494,28 @@ def use(version):
 
 def cmd_fetch(a):
     if busy(everywhere=True):
-        sys.exit("a corpus run is in progress and must end on the SolidCraft it started with: fetch after it")
-    try:
-        r = sh("gh", "release", "view", *([f"v{a.version.lstrip('v')}"] if a.version else []), "--repo", SOLIDCRAFT,
-               "--json", "tagName,assets", check=False, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        sys.exit(f"gh gave no answer: {e}")
-    if r.returncode: sys.exit(f"gh could not read SolidCraft's release: {r.stderr.strip()[:200]}")
-    rel = json.loads(r.stdout)
-    version = rel["tagName"].lstrip("v")
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version): sys.exit(f"{rel['tagName']} is not a release's version")
+        sys.exit("a check or the tests are running and must end on the SolidCraft they started with: fetch after them")
+    version = (a.version or "").lstrip("v")
+    if not version:     # the newest that is no prerelease: the one `status` names for the weekly move
+        releases = stable_releases()
+        if not releases: sys.exit("GitHub gave no answer on SolidCraft's releases")
+        version = max((v for v, _ in releases), key=key)
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version): sys.exit(f"{version} is not a release's version")
     target = os.path.join(COPIES, version)
-    if not os.path.exists(os.path.join(target, "usr", "bin", "solidcraft-cli")):
+    if not os.path.exists(os.path.join(target, "usr", "bin", "solidcraft-cli")):       # a copy on the disk needs no network
+        try:
+            r = sh("gh", "release", "view", f"v{version}", "--repo", SOLIDCRAFT, "--json", "tagName,assets", check=False, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            sys.exit(f"gh gave no answer: {e}")
+        if r.returncode: sys.exit(f"gh could not read SolidCraft's release {version}: {r.stderr.strip()[:200]}")
+        rel = json.loads(r.stdout)
         name = f"solidcraft-{version}-linux-{platform.machine()}.deb"
         asset = next((x for x in rel.get("assets") or [] if x.get("name") == name), None)
         if not asset: sys.exit(f"SolidCraft {version} has no file {name}")
         if not shutil.which("dpkg-deb"): sys.exit("dpkg-deb is needed to unpack the package")
         os.makedirs(COPIES, exist_ok=True)
+        for left in os.listdir(COPIES):         # of a fetch that was ended before it could tidy up
+            if left.startswith(".fetch-"): shutil.rmtree(os.path.join(COPIES, left), ignore_errors=True)
         # a new, empty folder on the disk (not /tmp: the package is large); the download is unpacked nowhere else
         work = tempfile.mkdtemp(prefix=".fetch-", dir=COPIES)
         try:
