@@ -3432,6 +3432,23 @@ is in a feature list; they are found in the timeline, by the item list they end 
   0.15), a `3CDCCC70`, holders `2CA5A1CD` / `5662F619` that name the board's body record
   (358) and face copies. The same hole is one PCBHole in the board (listed) and one in
   each soldermask (unlisted). Not walked field by field.
+- **The drill holes' tool is stored, apart from the finished board** (each of the 10 boards
+  of the corpus that has points: `Basic_Arduino`, `tutorial2` to `tutorial5`, `Tut_1`, `Game
+  Controller PCB`, `PCB Module 3D PCB`, `6516 GP8403`, all but `Schematic practice`, whose
+  board has none). The table `5D89B935` gives the board's first `94B9F77E` several operation
+  ids; in the component's `.smb` one of them (306 in nine, 308 in `Game Controller PCB`) is
+  on whole cylinders along the board's normal whose outward normal points away from the
+  axis: the drills, not the walls of holes. They have every hole's place and radius, pads
+  and vias alike: 6 in tutorial4, 4 in tutorial2 and 5, 6 in tutorial3, 90 in
+  `Basic_Arduino`, 69 in `Tut_1`, 73, 29 and 42 in the others. The finished board stands in
+  the `.smbh`. In tutorial4 the tool runs from z −200 to 200 mm; its ends in the others were
+  not looked at. So the feature's input is in the file, as a base feature's bodies are.
+  - A PCBHole of a board has its own there in the same way: one such cylinder with one of its
+    operation ids (four each in `Basic_Arduino` radius 1.5 mm, `tutorial2`, `3`, `5` 0.5 mm).
+    Some of the pairs found by search name two PCBHoles for one id: the table is to be
+    walked by its layout, not searched.
+  - The second `94B9F77E` (`CopperHoles`; it names the body record it makes) has two
+    cylinders for each hole, the drill's radius and one 0.035 mm smaller: the plating.
 - **Open**: whether the cylinders in the `.smb` of the board of `Schematic practice`
   (four, radius 3 mm, z −0.105 to 1.5 mm) are the PCBExtrude's tool or the PCBHoles';
   the 8 bytes behind a copper layer's face copy; the roles of a PCBHole's parameters by
