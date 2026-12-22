@@ -3167,6 +3167,39 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
 
+#### RemoveBody
+
+Class `4A782808`, class version 0, in feature lists 595 times (each design of an archive
+counted); samples `Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d` (object 1140, the
+smallest file), `Prusawire.2026.R1_Modeled_Belts.f3z` design `19f3a655` (object 6834).
+
+- **The record**, after the header: u8 0; u8 0 (470) or 1 with a u32 0 behind it (125);
+  a reference to a **holder `2CA5A1CD`**; an s16 GUID (zeros, but where a
+  ComponentFromBodies or a paste made it); u32 2 and references to the same holder and its
+  selection; `ff ff ff ff`; the name (`RemoveBody`, u32 number, the user name
+  `RemoveBody-Body3`: the removed body's name); the common end, the last reference being the
+  item list of the component. Nothing else: no option, no second body.
+- **The body removed is the one the holder names**, as a Combine's holder does: one
+  selection `9716F783` of one body record `D26351F0` (595 of 595). The record's maker is
+  the feature that made the body, of the same component (595 of 595): an extrude 155 (25 of
+  them made several bodies), a Split `65CA3206` 200, a base feature 112, `B1E5B971` 25, a
+  circular or rectangular pattern 30, a Combine that cut its target in pieces 14, others less.
+  It stands in front of the RemoveBody in the feature list, or (104: base features,
+  derived ones `B1E5B971`, Split) in no feature list: then the timeline holds it in front of the
+  RemoveBody (`M6x12 (8)` of `PrintNC V4 Metalcutter V4.0.38.f3d`: a derived base feature of
+  four bodies, two of them removed, no other feature).
+- **The body's record says it is gone**: first byte 1 in 594 (`01 01` 501, `01 00` 93). The one
+  with `00 01` is object 6834: its body is still in the design, though the RemoveBody
+  is in the feature list; near its end the byte triple between two references is `01 01 01`,
+  not `00 00 00` or `01 00 00`. The triple is not the reason alone: `01 01 01` stands also in one
+  whose body is gone. Not read (a lead for suppression).
+- **The blob still lists and stores the body as it last was** (584 of 595 in the `.smbh`; 11
+  body objects are in no named blob's list).
+- Later features seldom name a removed body: four extrudes of `Left Finger BioMech Prosthesis V2
+  beta.f3d`, and a second RemoveBody of the same body in `Monitor_5-Zoll.f3d`. Not looked at.
+- RemoveBody objects outside the feature list belong to a ComponentFromBodies or a PasteBodies
+  (below), or are named by a Combine.
+
 #### ComponentFromBodies
 
 A feature `56225BC7` (class version 1; named `Body->Comp`, `Körper->Berechn`, or without
@@ -4052,8 +4085,7 @@ The chain is body object, blob object, container, component:
   used up, key 13 of `09a07846423dc09621de/11.f3d`), **and bodies that are gone and still
   stored as they last were**: the tools a Combine used up ("Combine"), the bodies a join
   took in whole ("The bodies an extrude or a revolve acts on"), a body RemoveBody
-  took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: not left
-  out yet).
+  took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: "RemoveBody").
 - **Name**: a body the user named has the name as s16 near the end, after two references
   and in front of four f32 (`Body1 (Context1)` in the 2026 file). Default names (`Body1`) are
   not stored: `Lego.f3d` holds no text `Body`. Where the number of a default name is, and a

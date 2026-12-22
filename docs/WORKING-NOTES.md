@@ -369,7 +369,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **Bodies by name.** `body_name` on `solid.extrude`, `solid.revolve`, `solid.sweep`,
   `solid.box` names the body a `new` operation makes (saved as `"body_names": [name]`); a new
   body in two pieces becomes `NAME` and `NAME (2)` (also a `new` extrude whose regions meet at
-  points only; the file keeps one). `targets: [names]` on a join, cut or hole (saved as
+  points only; the file keeps one). A `combine` cut that parts its target keeps `NAME` for one
+  piece (the larger one in the test) and calls the other `NAME (1)`; `solid.remove` finds both
+  by name. `targets: [names]` on a join, cut or hole (saved as
   `"participants"`) limits it to those bodies; a name that does not exist is refused. A join of
   two named bodies keeps the first one's name. A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
