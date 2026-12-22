@@ -89,6 +89,8 @@ const DERIVED: &str = "B1E5B971";
 const MIRROR_COMPONENT: &str = "71BBEDD5";
 const EXTERNAL_DERIVED: &str = "8ACBA2E5";
 const DERIVED_CONTEXT: &str = "428956BD";
+/// The feature that puts bodies made elsewhere into a component, as a base feature there.
+const PASTE_BODIES: &str = "BA3059E4";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
 const ITEM_LIST: &str = "3A6D1E62";
@@ -3151,8 +3153,9 @@ fn kept_borders(faces: &[StoredFace], kept: &Kept, component: u64, numbers: &[Ve
 
 /// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
 /// on each, as the copies of the faces have them.
-fn face_points(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+fn face_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of faces (object {holder}) that is not read")))?;
+    let list: Vec<u64> = list.into_iter().filter(|s| counts(design, only, *s)).collect();
     let mut picks = Vec::with_capacity(list.len());
     for &s in &list {
         let tags = match design.refs_of(s, RECIPE)[..] {
@@ -3212,14 +3215,15 @@ fn borders_of(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
 }
 
 /// The points of a fillet's or a chamfer's set: on the edges `edges` lists, then on those of the
-/// faces `faces` lists, each edge once. A refusal says whether it is the faces'.
-fn set_points(design: &Design, shared: &Shared, component: u64, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
+/// faces `faces` lists, each edge once; with `only` those of the bodies of these records alone. A
+/// refusal says whether it is the faces'.
+fn set_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
     let mut points = match edges {
-        Some(holder) => edge_points(design, holder).map_err(|(what, why)| (what == "edge not stored", what, why))?,
+        Some(holder) => edge_points(design, only, holder).map_err(|(what, why)| (what == "edge not stored", what, why))?,
         None => Vec::new(),
     };
     if let Some(holder) = faces {
-        for p in face_points(design, shared, component, holder).map_err(|(what, why)| (true, what, why))? {
+        for p in face_points(design, shared, component, only, holder).map_err(|(what, why)| (true, what, why))? {
             if !points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-5)) {
                 points.push(p);
             }
@@ -4299,10 +4303,10 @@ impl Known<'_> {
     /// chamfer names, are of; none when they do not all name the same one body record, when
     /// the body can have no name here, or when a join took bodies in whole and it is not
     /// told which name the joined one has.
-    fn edged(&self, design: &Design, holders: [Option<u64>; 2], features: &mut [Feature]) -> Option<String> {
+    fn edged(&self, design: &Design, only: Option<&BTreeSet<u64>>, holders: [Option<u64>; 2], features: &mut [Feature]) -> Option<String> {
         let mut one = None;
         for holder in holders.into_iter().flatten() {
-            for s in held(design, holder)? {
+            for s in held(design, holder)?.into_iter().filter(|s| counts(design, only, *s)) {
                 let [record] = design.refs_of(s, BODY_RECORD)[..] else { return None };
                 if *one.get_or_insert(record) != record {
                     return None;
@@ -4814,13 +4818,13 @@ fn held(design: &Design, holder: u64) -> Option<Vec<u64>> {
 
 /// The edges the object `holder` lists, a point on each (on each piece of one that lies in
 /// several).
-fn edge_points(design: &Design, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+fn edge_points(design: &Design, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
     if let Some(other) = list.iter().find(|s| design.group(**s) != FACES_PROFILE) {
         return Err(("not an edge", format!("names something that is no edge (object {other})")));
     }
     let mut points = Vec::with_capacity(list.len());
-    for s in list {
+    for s in list.into_iter().filter(|s| counts(design, only, *s)) {
         let copies = selection_copies(design, s, false).ok_or_else(|| ("selection of another layout", format!("names an edge (object {s}) that is not read: selection of another layout")))?;
         if copies.is_empty() {
             return Err(("edge not stored", format!("names an edge (object {s}) the design stores no copy of")));
@@ -5388,13 +5392,16 @@ fn thread_of(t: &ThreadRecord) -> Result<(String, &'static str), &'static str> {
 /// The faces of the cosmetic thread `t`: whole cylinders, each set to the thread's size
 /// over its whole length, also where the thread covers a part of it. Else what stands in
 /// the way.
-fn thread_faces(design: &Design, shared: &Shared, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
+fn thread_faces(design: &Design, shared: &Shared, only: Option<&BTreeSet<u64>>, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
     let radius = if t.external { t.major } else { t.minor } * MM / 2.0;
     let mut out = Vec::new();
     for holder in &t.faces {
         let Some([selection]) = listed(design, *holder).as_deref().map(|s| <[u64; 1]>::try_from(s).ok()).unwrap_or(None) else {
             return Err("face not read");
         };
+        if !counts(design, only, selection) {
+            continue;
+        }
         if design.group(selection) != FACES_PROFILE {
             return Err("face not read");
         }
@@ -5721,54 +5728,238 @@ fn moved_records(design: &Design, mover: u64) -> Vec<u64> {
     out
 }
 
-/// The features that give a component the body the ComponentFromBodies `mover` brought
-/// it, `own` being the component's own: the extrude that made the body in the mover's
-/// component, the sketch of its profile in front of it, and behind them the component's
-/// features without the base feature that holds the body (docs/fusion/MAPPING.md
-/// "History", "A body moved into a new component"); with how many of them are the other
-/// component's. Whether a feature between the extrude and the mover changed the body is
-/// not read: the check against the component's stored solids tells (leaving such
-/// components out by the kinds that stand between lost four of nine histories).
-fn brought(design: &Design, sketch_of: &HashMap<u64, Option<u64>>, parts: &Split, mover: u64, own: &[u64]) -> Result<(Vec<u64>, usize), Refusal> {
-    let kind = KINDS.iter().find(|k| k.0 == MOVER).map_or("", |k| k.1);
-    let no = |what: &str, why: &str| {
-        refusal(MOVED, &format!("{kind}: {what}"), format!("the component's bodies were made in another component and brought here by {kind}: {why}"))
-    };
-    let records = moved_records(design, mover);
-    let maker = match records[..] {
-        [record] => body_record(design, record).map(|r| r.1),
-        [] => None,
-        _ => return Err(no("several bodies", "it brought several bodies, which are not told apart")),
-    };
-    let Some(maker) = maker else {
-        return Err(no("body not found", "the record of the body it brought is not found"));
-    };
-    if design.group(maker) != EXTRUDE {
-        let made = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
-        return Err(no(&format!("body made by {made}"), &format!("the body was made by {made}, and only an extrude's body gets its history")));
-    }
-    let before = parts.iter().find_map(|p| Some(&p.1[..p.1.iter().position(|f| *f == mover)?]));
-    let Some((before, at)) = before.and_then(|b| Some((b, b.iter().position(|f| *f == maker)?))) else {
-        return Err(no("body made in a third component", "the body was not made in the component it was taken from"));
-    };
-    let makers: Vec<u64> = design.of(BODY_RECORD).into_iter().filter_map(|r| body_record(design, r).map(|b| b.1)).collect();
-    if makers.iter().filter(|m| **m == maker).count() != 1 {
-        return Err(no("one of an extrude's several bodies", "the body is one of the several an extrude made, which are not told apart"));
-    }
-    let before = &before[..at];
-    let mut list: Vec<u64> = Vec::new();
-    for profile in design.refs_of(maker, PROFILE) {
-        for selection in design.refs_of(profile, SELECTION) {
-            let sketch = selection_sketch(design.bytes(selection));
-            let feature = before.iter().copied().find(|f| sketch.is_some() && sketch_of.get(f).copied().flatten() == sketch);
-            list.extend(feature.filter(|f| !list.contains(f)));
+/// What a feature does with bodies, by the body records it names (docs/fusion/FORMAT.md "The
+/// features of a moved body").
+#[derive(Debug, Default, PartialEq)]
+struct Change {
+    /// The bodies it changes.
+    changed: Vec<u64>,
+    /// The bodies it needs beside them: a Combine's tools, those a join takes in whole, those
+    /// a Mirror or a pattern copies.
+    needs: Vec<u64>,
+    /// Those that are no bodies of their own behind it.
+    used: Vec<u64>,
+    /// The features a Mirror or a pattern repeats.
+    repeats: Vec<u64>,
+}
+
+/// What each feature of a design's feature list does with bodies.
+struct Changes {
+    /// The feature list.
+    list: Vec<u64>,
+    place: HashMap<u64, usize>,
+    components: Vec<Option<u64>>,
+    /// Beside `list`.
+    of: Vec<Change>,
+    /// The body records each feature made.
+    made: HashMap<u64, Vec<u64>>,
+    /// The base features ComponentFromBodies filled, with the feature.
+    filled: HashMap<u64, u64>,
+    /// The base features PasteBodies filled.
+    pasted: BTreeSet<u64>,
+}
+
+fn changes(design: &Design) -> Result<Changes, Refusal> {
+    let list = feature_list(design)?;
+    let mut made: HashMap<u64, Vec<u64>> = HashMap::new();
+    for r in design.of(BODY_RECORD) {
+        if let Some((_, maker, _)) = body_record(design, r) {
+            made.entry(maker).or_default().push(r);
         }
     }
-    list.push(maker);
-    let theirs = list.len();
+    let of_kind = |group: &'static str| list.iter().copied().filter(move |f| design.group(*f) == group);
+    Ok(Changes {
+        place: list.iter().enumerate().map(|(k, f)| (*f, k)).collect(),
+        components: components_of(design, &list),
+        of: list.iter().map(|f| change(design, *f)).collect(),
+        made,
+        filled: of_kind(MOVER).flat_map(|m| design.refs_of(m, BASE_FEATURE).into_iter().map(move |b| (b, m))).collect(),
+        pasted: of_kind(PASTE_BODIES).flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect(),
+        list,
+    })
+}
+
+/// What the feature `f` does with bodies. One whose record is not read, or of a kind that is
+/// not, changes every body it names, itself or by an edge or a face; the kinds that name a
+/// body and leave it as it is are left out.
+fn change(design: &Design, f: u64) -> Change {
+    let group = design.group(f);
+    if [SKETCH_FEATURE, MOVER, PASTE_BODIES].contains(&group) || is_base(group) || NEUTRAL.iter().any(|n| n.0 == group) {
+        return Change::default();
+    }
+    let sets = design.refs(f).into_iter().filter(|s| [EDGE_SET, CHAMFER_SET].contains(&design.group(*s)));
+    let holders: BTreeSet<u64> = std::iter::once(f).chain(sets).flat_map(|o| design.refs_of(o, PROFILE)).collect();
+    let named = |holders: &[u64], kinds: &[&str]| -> Vec<u64> {
+        let selections = holders.iter().flat_map(|h| design.refs(*h)).filter(|s| kinds.contains(&design.group(*s)));
+        selections.flat_map(|s| design.refs_of(s, BODY_RECORD)).collect::<BTreeSet<u64>>().into_iter().collect()
+    };
+    let holders: Vec<u64> = holders.into_iter().collect();
+    let bodies = |holders: &[u64]| named(holders, &[BODY_SELECTION]);
+    let copies = |kind: u32, objects: u64, join: bool| match kind {
+        1 => held_features(design, objects).map(|repeats| Change { repeats, ..Change::default() }),
+        2 if join => Some(Change { changed: bodies(&[objects]), ..Change::default() }),
+        2 => Some(Change { needs: bodies(&[objects]), ..Change::default() }),
+        _ => None,
+    };
+    let read = match group {
+        EXTRUDE | REVOLVE | BOX | CYLINDER => match sweep(design, f) {
+            Some((4, _)) => Some(Change::default()),
+            Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
+            _ => Some(Change { changed: bodies(&holders), ..Change::default() }),
+        },
+        COMBINE => combine_record(design, f).map(|c| {
+            let needs = bodies(&c.tools);
+            Change { changed: bodies(&[c.target]), used: if c.keep { Vec::new() } else { needs.clone() }, needs, repeats: Vec::new() }
+        }),
+        REMOVE_BODY => removed_body(design, f).map(|r| Change { changed: vec![r], used: vec![r], ..Change::default() }),
+        MIRROR => mirror_record(design, f).and_then(|m| copies(m.kind, m.objects, m.join)),
+        PATTERN => pattern_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
+        CIRCULAR => circular_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
+        _ => None,
+    };
+    read.unwrap_or_else(|| Change { changed: named(&holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() })
+}
+
+/// The features a component has in place of the base feature that holds a body brought from
+/// another component.
+#[derive(Debug, PartialEq)]
+struct Brought {
+    /// The features, the component's own behind them.
+    list: Vec<u64>,
+    /// Those of other components, each with its own.
+    theirs: HashMap<u64, u64>,
+    /// The body records those act on here: of a feature on several bodies the others count
+    /// for nothing.
+    records: BTreeSet<u64>,
+}
+
+/// The features that give a component the body the ComponentFromBodies `mover` brought it,
+/// `own` being the component's own: every feature in front of the mover that made the body,
+/// changed it or did so with a body that went into it, in the order of the feature list,
+/// each sketch in front of the first that needs it, and behind them the component's
+/// features without the base feature that holds the body (docs/fusion/MAPPING.md "History",
+/// "A body moved into a new component"). `homes`: the component of each sketch and its
+/// feature.
+fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>, mover: u64, own: &[u64]) -> Result<Brought, Refusal> {
+    let kind_of = |f: u64| match design.group(f) {
+        EXTRUDE => "Extrude",
+        REVOLVE => "Revolve",
+        HOLE => "Hole",
+        COMBINE => "Combine",
+        group => KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1),
+    };
+    let no = |what: &str, why: &str| {
+        let kind = kind_of(mover);
+        refusal(MOVED, &format!("{kind}: {what}"), format!("the component's bodies were made in another component and brought here by {kind}: {why}"))
+    };
+    let third = || no("body made in a third component", "the body, or one that went into it, was not made in the component it was taken from");
+    let made_by = |f: u64| no(&format!("body made by {}", kind_of(f)), &format!("the body, or one that went into it, was made by {}, which gives it no history here", kind_of(f)));
+    let taken_by = |mover: u64| match moved_records(design, mover)[..] {
+        [record] => Ok(record),
+        [] => Err(no("body not found", "the record of the body it brought is not found")),
+        _ => Err(no("several bodies", "it brought several bodies, which are not told apart")),
+    };
+    let component = |place: usize| changes.components[place];
+    let end = *changes.place.get(&mover).ok_or_else(third)?;
+    let body = taken_by(mover)?;
+    // the bodies, each with the place up to which it is one of the chain's, and the components
+    // they were made in
+    let mut records: BTreeMap<u64, usize> = BTreeMap::new();
+    let mut from: BTreeSet<Option<u64>> = [component(end)].into();
+    let mut gone: BTreeSet<u64> = BTreeSet::new();
+    let mut members: BTreeSet<usize> = BTreeSet::new();
+    let mut next = vec![(body, end)];
+    loop {
+        while let Some((record, until)) = next.pop() {
+            if records.get(&record).is_some_and(|u| *u >= until) {
+                continue;
+            }
+            records.insert(record, until);
+            let maker = body_record(design, record).map(|r| r.1).ok_or_else(|| no("body not found", "the record of a body is not read"))?;
+            if let Some(&earlier) = changes.filled.get(&maker) {
+                // an earlier ComponentFromBodies brought it: on in the component it was in
+                let place = changes.place.get(&earlier).copied().filter(|p| *p < until).ok_or_else(third)?;
+                from.insert(component(place));
+                let before = taken_by(earlier)?;
+                gone.insert(before);
+                if before == body {
+                    return Err(third());
+                }
+                next.push((before, place));
+                continue;
+            }
+            if changes.pasted.contains(&maker) {
+                return Err(no("body pasted from another place", "the body, or one that went into it, was pasted from another place"));
+            }
+            let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
+            if !copy && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
+                return Err(made_by(maker));
+            }
+            let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
+            if copy && changes.of[place].needs.is_empty() {
+                return Err(made_by(maker));
+            }
+            let of = &changes.of[place].changed;
+            if !of.is_empty() && !of.contains(&record) {
+                return Err(no("a piece of another body", &format!("the body, or one that went into it, was made by {}, which changed another body with it", kind_of(maker))));
+            }
+            members.insert(place);
+            next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+        }
+        // the next feature that changes one of the bodies, or repeats one that does
+        let acts = |place: usize, at: usize| changes.of[place].changed.iter().any(|r| records.get(r).is_some_and(|until| at < *until));
+        let found = (0..end).find(|&p| {
+            let repeated = |g: &u64| changes.place.get(g).is_some_and(|k| members.contains(k) && acts(*k, p));
+            !members.contains(&p) && (acts(p, p) || changes.of[p].repeats.iter().any(repeated))
+        });
+        let Some(place) = found else { break };
+        members.insert(place);
+        next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+    }
+    if members.iter().any(|p| !from.contains(&component(*p))) {
+        return Err(no("a feature of another component", "a feature of another component than the one it was taken from made or changed the body"));
+    }
+    // every other body the features make has to go into this one: the component has no other
+    gone.extend(members.iter().flat_map(|p| &changes.of[*p].used));
+    let made = members.iter().filter_map(|p| changes.made.get(&changes.list[*p])).flatten();
+    let beside = made.chain(records.keys()).find(|r| **r != body && !gone.contains(r));
+    if let Some(maker) = beside.and_then(|r| body_record(design, *r)).map(|r| r.1) {
+        let own = body_record(design, body).map_or(maker, |r| r.1);
+        return Err(match design.group(own) {
+            MIRROR | PATTERN | CIRCULAR => made_by(own),
+            _ if maker == own => no("one of an extrude's several bodies", "the body is one of the several an extrude made, which are not told apart"),
+            _ => no(&format!("another body beside it, by {}", kind_of(maker)), &format!("{} among the features that made it leaves another body beside it, which the component does not have", kind_of(maker))),
+        });
+    }
+    let mut theirs: HashMap<u64, u64> = HashMap::new();
+    let mut list: Vec<u64> = Vec::new();
+    for &place in &members {
+        let f = changes.list[place];
+        let (Some(home), true) = (component(place), theirs.get(&f).is_none()) else { return Err(third()) };
+        if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
+            for selection in design.refs_of(f, PROFILE).into_iter().flat_map(|p| design.refs_of(p, SELECTION)) {
+                let sketch = selection_sketch(design.bytes(selection)).and_then(|s| homes.get(&s));
+                let Some(&(at, feature)) = sketch.filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
+                if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
+                    list.push(feature);
+                }
+            }
+        }
+        theirs.insert(f, home);
+        list.push(f);
+    }
     let held = design.refs_of(mover, BASE_FEATURE);
     list.extend(own.iter().copied().filter(|f| !held.contains(f)));
-    Ok((list, theirs))
+    Ok(Brought { list, theirs, records: records.into_keys().collect() })
+}
+
+/// Whether the selection `s` counts where only the bodies `only` do: one that names no body
+/// record does.
+fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
+    only.is_none_or(|only| {
+        let records = design.refs_of(s, BODY_RECORD);
+        records.is_empty() || records.iter().any(|r| only.contains(r))
+    })
 }
 
 /// The features `list` of the component `component` with, in front of each extrude or
@@ -5982,6 +6173,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     }
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
     let mut by_frame: Vec<(u64, History)> = Vec::new();
+    let changes: std::cell::OnceCell<Result<Changes, Refusal>> = std::cell::OnceCell::new();
     // `by_frame`: with the frames of the sketches in place of their placements, or a
     // refusal when that changes no sketch
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>, by_frame: bool| {
@@ -6005,15 +6197,16 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         };
         let Some(&mover) = moved.get(component) else {
             let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
-            return component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None).map(|h| borrowed(h, count));
+            return component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None, None).map(|h| borrowed(h, count));
         };
-        let (list, theirs) = brought(&design, &shared.sketch_of, &parts, mover, features)?;
-        let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &list);
-        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, by_frame, None)?;
+        let all = changes.get_or_init(|| self::changes(&design)).as_ref().map_err(Refusal::clone)?;
+        let from = brought(&design, all, &shared.homes, mover, features)?;
+        let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &from.list);
+        let mut history = component_history(&design, &shared, *component, &list, neutral, rest, by_frame, Some(&from), None)?;
         history.losses.push(Loss {
             code: "features-of-parent",
-            count: theirs,
-            message: "the features that made a body before it was moved into this component stand here, the sketch with them: in Fusion they are features of the component the body was taken from".into(),
+            count: from.theirs.len(),
+            message: "the features that made and changed a body before it was moved into this component stand here, their sketches with them: in Fusion they are features of the component the body was taken from".into(),
         });
         Ok(borrowed(history, count))
     };
@@ -6023,12 +6216,13 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             by_frame.extend(one(part, None, true).ok().map(|h| (part.0, h)));
         }
         if let (Some(all), Some((_, Err(first)))) = (blockers.as_deref_mut(), out.last()) {
-            let list = match moved.get(&part.0) {
-                None => Some(part.1.clone()),
-                Some(&mover) => brought(&design, &shared.sketch_of, &parts, mover, &part.1).ok().map(|x| x.0),
+            let from = moved.get(&part.0).and_then(|mover| brought(&design, changes.get()?.as_ref().ok()?, &shared.homes, *mover, &part.1).ok());
+            let list = match moved.contains_key(&part.0) {
+                true => from.as_ref().map(|b| b.list.clone()),
+                false => Some(part.1.clone()),
             };
             let list = list.map(|l| lent(&design, &shared.homes, &shared.order, part.0, &l).0);
-            all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, first)));
+            all.push((part.0, every(&design, &shared, part.0, list.as_deref(), &part.2, from.as_ref(), first)));
         }
     }
     // what belongs to no component goes with the first history, by the frames too: the user parameters that
@@ -6152,7 +6346,7 @@ pub struct Blocker {
 /// by reading the component again with the features refused so far stepped over. A feature
 /// has only its first reason here, and what depends on a feature stepped over (the bodies a
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
-fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], first: &Refusal) -> Vec<Blocker> {
+fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
     let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
     let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
@@ -6176,7 +6370,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     let mut sketches = false;
     loop {
         past.at.set(None);
-        let Err(r) = component_history(design, shared, component, list, neutral, None, false, Some(&past)) else { break };
+        let Err(r) = component_history(design, shared, component, list, neutral, None, false, brought, Some(&past)) else { break };
         match past.at.get() {
             // a check of the sketches' curves
             None if r.code != "no-extrude" => {
@@ -6207,9 +6401,9 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 /// written. `rest`: the user parameters it holds although none of its parameters names
 /// them, and it says what of the design's parameters is not read. `by_frame`: each sketch
 /// stands on its own frame and not on its feature's placement; refused when every sketch has
-/// the two alike.
+/// the two alike. `brought`: the features of other components among them.
 #[allow(clippy::too_many_arguments)]
-fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, by_frame: bool, past: Option<&Past>) -> Result<History, Refusal> {
+fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u64], neutral: &[usize; NEUTRAL.len()], rest: Option<&BTreeSet<&str>>, by_frame: bool, brought: Option<&Brought>, past: Option<&Past>) -> Result<History, Refusal> {
     let carried_here = carried_sketches(design, list);
     let is_carried = |f: &u64| carried_here.as_ref().is_ok_and(|c| shared.sketch_of.get(f).copied().flatten().is_some_and(|s| c.contains_key(&s)));
     if by_frame && !list.iter().any(|f| shared.frames.contains_key(f) && !is_carried(f)) {
@@ -6373,6 +6567,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             p.at.set(Some(f));
         }
         starts.push((f, out.features.len()));
+        // the component the feature is of, and the bodies it counts for here
+        let (home, only) = match brought.and_then(|b| Some((*b.theirs.get(&f)?, &b.records))) {
+            Some((home, records)) => (home, Some(records)),
+            None => (component, None),
+        };
         let d = design.bytes(f);
         if is_base(design.group(f)) {
             // its own bodies, as it made them: the model blob keeps each. A derived base
@@ -6477,7 +6676,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let what = if m.matrix.is_some() { "not a rigid motion" } else { "no motion stored" };
                 return Err(refusal("move-kind", what, me(&format!("has {what}"))));
             };
-            let Some(held) = held_bodies(design, m.holder).filter(|h| !h.is_empty()) else {
+            let ours = |held: Vec<u64>| held.into_iter().filter(|r| only.is_none_or(|o| o.contains(r))).collect::<Vec<u64>>();
+            let Some(held) = held_bodies(design, m.holder).map(ours).filter(|h| !h.is_empty()) else {
                 return Err(refusal("move-kind", "of other than whole bodies", me("names something that is not a whole body (sketch objects, faces, or a body that is not found)")));
             };
             let body = |record: u64| format!("Body {record}");
@@ -6577,7 +6777,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 continue;
             }
             let whole = m.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
-            let Some(held) = held_bodies(design, m.objects).filter(|h| whole && !h.is_empty()) else {
+            let ours = |held: Vec<u64>| held.into_iter().filter(|r| !m.join || only.is_none_or(|o| o.contains(r))).collect::<Vec<u64>>();
+            let Some(held) = held_bodies(design, m.objects).map(ours).filter(|h| whole && !h.is_empty()) else {
                 let what = match classes.iter().next() {
                     Some(&FACES_PROFILE) if classes.len() == 1 => "of faces",
                     Some(&BODY_SELECTION) if whole => "of a body that is not found",
@@ -6915,7 +7116,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = set_points(&design, shared, component, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, home, only, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                // a set of other bodies' edges alone
+                if edges.is_empty() && only.is_some() {
+                    continue;
+                }
                 by_faces += usize::from(faces.is_some());
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
@@ -6923,7 +7128,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 chains += usize::from(no_chain);
                 distances.push((out.features.len(), radius));
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
-                let body = known.edged(&design, [picked, faces], &mut out.features);
+                let body = known.edged(&design, only, [picked, faces], &mut out.features);
                 out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new(), body });
             }
             continue;
@@ -6967,14 +7172,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("chamfer-chain", what, me(&format!("has neither a 0 nor a 1 where the tangent chain of a {what} is said"))));
                 }
                 chains += usize::from(chain == 0 || set.lead == Some(0));
-                let edges = set_points(&design, shared, component, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, home, only, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
+                // a set of other bodies' edges alone
+                if edges.is_empty() && only.is_some() {
+                    continue;
+                }
                 by_faces += usize::from(set.faces.is_some());
                 let mut flip = false;
                 if let Some((key, p)) = second {
                     let size = if key == "angle" { Second::Angle(p.value) } else { Second::Distance(p.value * MM) };
                     let found = set
                         .faces
-                        .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, component, faces))
+                        .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, home, only, faces))
                         .map_err(|(what, why)| refusal("chamfer-selection", what, me(&why)))
                         .and_then(|borders| chamfer_flip(&design, shared, set.edges, &borders, distance.value * MM, size).map_err(|(what, why)| refusal("chamfer-kind", what, me(why))))?;
                     flip = found == Some(true);
@@ -6988,7 +7197,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 distances.push((out.features.len(), distance));
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
-                let body = known.edged(&design, [set.edges, set.faces], &mut out.features);
+                let body = known.edged(&design, only, [set.edges, set.faces], &mut out.features);
                 out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new(), second: None, flip, body });
             }
             continue;
@@ -7072,7 +7281,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // a cosmetic thread sets its faces to its size and cuts nothing: a face offset,
             // and behind it SolidCraft's own thread where it reads; else that is left out
             let name = named(d, "Thread", place);
-            let (faces, own) = match thread_faces(&design, shared, &t) {
+            let (faces, own) = match thread_faces(&design, shared, only, &t) {
                 Ok(faces) => (faces, thread_of(&t)),
                 Err(why) => (Vec::new(), Err(why)),
             };
@@ -8929,7 +9138,7 @@ mod tests {
         let read = |copies: &[(&str, &[f64], usize)]| {
             let (meta, bulk) = edge_streams(copies);
             let meta = structure::meta(&meta).unwrap();
-            edge_points(&Design::new(&meta, &bulk).unwrap(), 10).map_err(|e| e.0)
+            edge_points(&Design::new(&meta, &bulk).unwrap(), None, 10).map_err(|e| e.0)
         };
         let line: &[f64] = &[1.0, 0.0, 0.0, 0.0, 2.0, 0.0];
         let half: &[f64] = &[0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.5, 0.0, std::f64::consts::PI];
@@ -9674,23 +9883,98 @@ mod tests {
         assert_eq!(gone(false), [0u64; 0]);
     }
 
+    /// What [`brought`] gives the component 4 (item list 34; its features 74, the base feature,
+    /// and 77) for the ComponentFromBodies 75. `list`: the feature list, each with its class,
+    /// the item list it is of and the objects it names; `records`: body record, maker; the
+    /// holder 1rr names the record rr by a selection of the body, 2rr by one of an edge, the
+    /// edge set 3rr has the holder 2rr. The sketch 70 is of the feature 60 of the component 1,
+    /// and the holder 90 names it as a profile.
+    fn chain(list: &[(&str, u64, u64, &[u64])], records: &[(u64, u64)]) -> Result<Brought, String> {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let refs = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, &i| {
+            d.extend(plain(i, v));
+            d
+        });
+        let mut objects: Vec<(&str, u64, Vec<u8>)> = Vec::new();
+        for (component, items) in [(1, 31), (3, 33), (4, 34)] {
+            objects.extend([(COMPONENT, component, vec![0, 0]), (ITEM_LIST, items, vec![0, 0]), (OWNER, items + 10, refs(&[items, component]))]);
+        }
+        for (group, f, items, named) in list {
+            objects.push((group, *f, refs(&[named, &[*items][..]].concat())));
+        }
+        for &(record, maker) in records {
+            let own = [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![1, 1], plain(49, v), plain(maker, v)].concat();
+            objects.extend([
+                (BODY_RECORD, record, own),
+                (BODY_SELECTION, 400 + record, refs(&[record])),
+                (FACES_PROFILE, 500 + record, refs(&[record])),
+                (PROFILE, 100 + record, refs(&[400 + record])),
+                (PROFILE, 200 + record, refs(&[500 + record])),
+                (EDGE_SET, 300 + record, refs(&[200 + record])),
+            ]);
+        }
+        let ids: Vec<u8> = list.iter().flat_map(|f| plain(f.1, v)).collect();
+        objects.extend([
+            (BODY, 49, vec![0, 0]),
+            (PROFILE, 90, refs(&[91])),
+            (SELECTION, 91, [vec![0; 24], s16("1_70")].concat()),
+            (BASE_FEATURE, 73, refs(&[33])),
+            (BASE_FEATURE, 74, refs(&[34])),
+            (EXTRUDE, 77, refs(&[34])),
+            (FEATURES, 99, [vec![0, 0, 0], (list.len() as u32).to_le_bytes().to_vec(), ids].concat()),
+        ]);
+        let classes: Vec<String> = objects.iter().map(|o| format!("{}-0000-0000-0000-000000000000", o.0)).collect();
+        let objects: Vec<_> = classes.iter().zip(objects).map(|(c, o)| (c.as_str(), o.1, "", o.2)).collect();
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let homes: HashMap<u64, (u64, u64)> = [(70, (1, 60))].into();
+        brought(&design, &changes(&design).unwrap(), &homes, 75, &[74, 77]).map_err(|r| r.what)
+    }
+
     #[test]
-    fn a_moved_body_takes_the_extrude_that_made_it_along() {
-        let parts: Split = vec![(1, vec![61, 62, 75], counted(&[])), (4, vec![74, 77], counted(&[]))];
-        let brought = |maker: u64, parts: &Split| {
-            let (meta, bulk) = mover_streams(true, maker);
-            let meta = structure::meta(&meta).unwrap();
-            let design = Design::new(&meta, &bulk).unwrap();
-            brought(&design, &HashMap::new(), parts, 75, &[74, 77]).map_err(|r| (r.code, r.what))
-        };
-        // the extrude of the other component in place of the base feature, one feature of
-        // that component
-        assert_eq!(brought(61, &parts), Ok((vec![61, 77], 1)));
-        // a body a base feature made, and one no feature of the component it left made
-        let no = |what: &str| Err(("bodies-of-another-component", format!("ComponentFromBodies: {what}")));
-        assert_eq!(brought(62, &parts), no("body made by BaseFeature"));
-        assert_eq!(brought(77, &parts), no("body made in a third component"));
-        assert_eq!(brought(61, &vec![(1, vec![75, 61], counted(&[]))]), no("body made in a third component"));
+    fn a_moved_body_takes_every_feature_that_acts_on_it_along() {
+        const MOVED_IT: (&str, u64, u64, &[u64]) = (MOVER, 75, 31, &[120, 74]);
+        let lists = |list: &[(&str, u64, u64, &[u64])], records: &[(u64, u64)]| chain(list, records).map(|b| b.list);
+        // the extrude alone, its sketch in front of it, in place of the base feature; what
+        // changes another body or stands behind the mover is not of it, a sketch on the body
+        // changes nothing
+        let sketch = (SKETCH_FEATURE, 60, 31, &[120][..]);
+        let one = chain(
+            &[sketch, (EXTRUDE, 61, 31, &[90]), (EXTRUDE, 62, 31, &[]), (EXTRUDE, 63, 31, &[121]), (SKETCH_FEATURE, 64, 31, &[220]), MOVED_IT, (EXTRUDE, 65, 31, &[120])],
+            &[(20, 61), (21, 62)],
+        )
+        .unwrap();
+        assert_eq!((one.list, one.records), (vec![60, 61, 77], [20].into()));
+        assert_eq!(one.theirs, [(60, 1), (61, 1)].into());
+        // a cut and a fillet behind it, in their order; the fillet's other body does not count
+        let several: [(&str, u64, u64, &[u64]); 6] = [sketch, (EXTRUDE, 61, 31, &[90]), (EXTRUDE, 62, 31, &[]), (FILLET, 63, 31, &[321, 320]), (EXTRUDE, 64, 31, &[90, 120]), MOVED_IT];
+        let all = chain(&several, &[(20, 61), (21, 62)]).unwrap();
+        assert_eq!((all.list, all.records), (vec![60, 61, 63, 64, 77], [20].into()));
+        // a kind that is not read comes along: the history is refused by its name
+        assert_eq!(lists(&[(EXTRUDE, 61, 31, &[]), ("29EF07D3", 62, 31, &[220]), MOVED_IT], &[(20, 61)]), Ok(vec![61, 62, 77]));
+        // through a third component, what each did to the body
+        let through: [(&str, u64, u64, &[u64]); 5] = [(EXTRUDE, 61, 33, &[]), (FILLET, 62, 33, &[320]), (MOVER, 71, 33, &[120, 73]), (FILLET, 63, 31, &[321]), (MOVER, 75, 31, &[121, 74])];
+        let third = chain(&through, &[(20, 61), (21, 73)]).unwrap();
+        assert_eq!((third.list, third.theirs), (vec![61, 62, 63, 77], [(61, 3), (62, 3), (63, 1)].into()));
+    }
+
+    #[test]
+    fn a_moved_body_whose_features_are_not_all_had_is_refused_by_name() {
+        const MOVED_IT: (&str, u64, u64, &[u64]) = (MOVER, 75, 31, &[120, 74]);
+        let refused = |list: &[(&str, u64, u64, &[u64])], records: &[(u64, u64)]| chain(list, records).unwrap_err();
+        let extrude = (EXTRUDE, 61, 31, &[][..]);
+        assert_eq!(refused(&[(BASE_FEATURE, 62, 31, &[]), MOVED_IT], &[(20, 62)]), "ComponentFromBodies: body made by BaseFeature");
+        assert_eq!(refused(&[(PASTE_BODIES, 62, 31, &[73]), MOVED_IT], &[(20, 73)]), "ComponentFromBodies: body pasted from another place");
+        assert_eq!(refused(&[MOVED_IT, extrude], &[(20, 61)]), "ComponentFromBodies: body made in a third component");
+        assert_eq!(refused(&[(EXTRUDE, 61, 33, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
+        assert_eq!(refused(&[extrude, (FILLET, 62, 33, &[320]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
+        assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
+        assert_eq!(refused(&[extrude, MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of an extrude's several bodies");
+        // of the two pieces of a cut the second goes, then the first
+        assert_eq!(refused(&[extrude, (EXTRUDE, 62, 31, &[120]), (MOVER, 75, 31, &[121, 74])], &[(20, 61), (21, 62)]), "ComponentFromBodies: a piece of another body");
+        assert_eq!(refused(&[extrude, (EXTRUDE, 62, 31, &[120]), MOVED_IT], &[(20, 61), (21, 62)]), "ComponentFromBodies: another body beside it, by Extrude");
     }
 
     #[test]
@@ -9935,7 +10219,7 @@ mod tests {
             let records = HashMap::from([(50, made.to_vec())]);
             let mut features = vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() }];
             let known = Known { before: &[50], gone: &gone, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken: &[] };
-            let body = known.edged(&design, holders, &mut features);
+            let body = known.edged(&design, None, holders, &mut features);
             (body, features[0].body_names().into_iter().map(|n| n.clone()).collect::<Vec<_>>())
         };
         let one = (Some("Body 32".to_string()), vec!["Body 32".to_string()]);
