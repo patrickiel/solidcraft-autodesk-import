@@ -3273,18 +3273,27 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
 - **The kind** agrees with the roles in every set: 1 equal distance (one distance: 2392
   sets), 2 two distances (101), 3 distance and angle (187).
   The angles are 45° in 132, 60° in 22, 65° in 9 sets.
-- **Which face takes the distance** (the first of two) is not found in the bytes, **but the
-  stored solid shows it**: the chamfer's own plane is there. For 122 straight edges between
-  two planes (40 chamfers of unequal sizes) the plane was computed for both ways; exactly
-  one of them is a plane of a stored solid (18 more have neither, their chamfer is cut away
-  later). The angle is the one between the chamfer and the face that takes the distance (21
-  of the 122). Ruled out as the sign: the order of the recipe's entries (first 48, second 74),
-  the sense of the edge's copy, the order of the tags, the larger z of the normal (24
-  chamfers higher, 4 lower, 3 mixed, 9 with equal z). Where edges follow each other
-  around one face, that face has the same one of the two sizes along all of them (7581 and 7886
-  of `Main.f3z` of `Glike__hackxpansion`, 9606 of `z_mount_rear.f3d`, 11078 and 14177 of
-  `Rover_Full.f3d`). X is the lead for the flip (98719 of design 17 of
-  `EnderWire-Open-Initial.f3z`): not proved.
+- **Which face takes the distance** (the first of two): **the one to the left of the edge's
+  copy**, seen from outside the body with the copy running from its start to its end (a line
+  along its vector, a circle the positive way about its normal; of a picked face the edges
+  around its kept copy, in their direction there). In numbers: with n a face's outward normal,
+  t the edge's direction and w the direction into the face away from the edge, the face with
+  w · (n × t) > 0. The angle is the one between the chamfer and that face. No byte beside the
+  copy's direction says it: X is 0 in all of these sets. Evidence, by the chamfer's own face
+  among the stored ones (a plane along a line, a cone along a circle), computed for both ways:
+  in the 60 designs up to 25 MB with two sizes that differ, 42 chamfers have one that fits one
+  way only. 40 agree with the rule on every edge: 27 straight edges and 11 circles at an outer
+  corner, 3 and 2 at an inner one (602514 of `Handregler_v132.f3d`; w is the way into the face
+  there too, not what the two normals of an outer corner would give), and 102 edges of picked faces. The other two,
+  223084 and 223184 of `ba_drive_units.f3d` (2.4 and 0.3 mm around a hexagonal pocket), seemed
+  to disagree because two bodies touch there and the wrong one's normals were taken; worked
+  out by hand both agree (the plane has 2.4, the wall 0.3). By the solids:
+  `24wp_16.4-14.4_diameter_test_cone_open.f3d`, `Design 6 v1.f3d` and
+  `Z_Alignment_Tool_Rear` of `z_mount_rear.f3d` give exactly their stored solids so. Ruled out
+  before: the order of the recipe's entries, the order of the tags, the larger z of the normal.
+  The faces a later chamfer runs between can be missing in the `.smb` and stand in the `.smbh`
+  only (Chamfer3, 2605, of `spool_holder_base.f3d`, between the planes of its Chamfer1).
+  X is 1 in 13 sets (98719 of design 17 of `EnderWire-Open-Initial.f3z`): what it is, not known.
 - **An edge's recipe** does not always begin with the edge's two faces: an entry `-1` stands in
   front of them in Chamfer1 of `Bearing Pin` (design 59 of `EnderWire-Open-Initial.f3z`),
   and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
@@ -3317,7 +3326,7 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
 - **Two distances and an angle, by the solids** (written by hand into the rest of the history):
   design 3 of `EnderWire-Open-Initial.f3z` (Chamfer1, 2.4 and 2 mm), designs 59 and 85 there
   (angle 45°) and `[a]_Railstops_x6.f3d` (45°, two sets) give exactly their stored solids.
-  An angle other than 45° has none yet.
+  An angle other than 45°: "Which face takes the distance" above.
 - By volume: design 145 of `fc149a5a7d76ad524c1d` (stream 8, chamfer and set version 2):
   a rod of 8 mm diameter and 320 mm, kind 1, `d4` = `0.4 mm` (role `Distance`), two
   circular copies (centre (0,0,0) and (0,0,32), normal z, radius 0.4, 0 to 2π). The
@@ -4938,8 +4947,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
       it), `TangencyWeight`, selections of class version 1, chord length, variable radius, the
       rule of a `DFE2F969` and the sets that lead to `A9D2884D`.
-   8. Chamfers ("Chamfer"): which face takes the distance of a set of two distances or of
-      a distance and an angle, what B = 0 and L = 0 are, the u32 2 and 3 of the header,
+   8. Chamfers ("Chamfer"): what X = 1, B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
