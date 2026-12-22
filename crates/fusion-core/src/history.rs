@@ -91,6 +91,11 @@ const EXTERNAL_DERIVED: &str = "8ACBA2E5";
 const DERIVED_CONTEXT: &str = "428956BD";
 /// The feature that puts bodies made elsewhere into a component, as a base feature there.
 const PASTE_BODIES: &str = "BA3059E4";
+/// A Form, the holder of the copies of its bodies and a T-spline body it holds (FORMAT.md
+/// "Form").
+const FORM: &str = "6C90740C";
+const FORM_EDIT: &str = "E079B079";
+const TSPLINE_BODY: &str = "FA1F0081";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
 const ITEM_LIST: &str = "3A6D1E62";
@@ -175,7 +180,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 65] = [
+const KINDS: [(&str, &str); 66] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -241,6 +246,7 @@ const KINDS: [(&str, &str); 65] = [
     ("04CA8901", "Lip"),
     ("E9290048", "SnapFit"),
     ("221EA5C3", "ReparentDecal"),
+    (FORM, "Form"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -471,12 +477,16 @@ pub enum Feature {
         /// SolidCraft's key of the designation's series (`iso_metric_coarse`, `unc`).
         series: &'static str,
     },
-    /// One body of a base feature, as the base feature made it: an import feature of
-    /// exactly that solid (docs/fusion/FORMAT.md "Base features").
+    /// One body of a base feature or of a Form, as the feature made it: an import feature
+    /// of exactly that solid (docs/fusion/FORMAT.md "Base features", "Form").
     Base {
         name: String,
-        /// The base feature's own body object: the model blob lists it.
+        /// The base feature's own body object: the model blob lists it. A Form's: the
+        /// body object its body record names.
         body: u64,
+        /// Of a Form's body: the model blob that keeps it as the Form left it, and its
+        /// record there.
+        kept: Option<(String, usize)>,
         /// The body as STEP; empty until the caller has read it from the blob
         /// ([`History::base_bodies`], [`History::set_base`]).
         step: String,
@@ -606,10 +616,22 @@ impl History {
         self.features.iter().filter_map(body).collect()
     }
 
-    /// Gives the base feature's body `body` its solid as STEP; `None`: the body is no
-    /// solid, and its import feature is left out (a loss, `base-feature-no-solid`).
+    /// The bodies of Forms among [`History::base_bodies`]: each with the model blob that
+    /// keeps it and its record there.
+    pub fn kept_bodies(&self) -> Vec<(u64, String, usize)> {
+        let body = |f: &Feature| match f {
+            Feature::Base { body, kept: Some((blob, record)), .. } => Some((*body, blob.clone(), *record)),
+            _ => None,
+        };
+        self.features.iter().filter_map(body).collect()
+    }
+
+    /// Gives the base feature's or the Form's body `body` its solid as STEP; `None`: the
+    /// body is no solid, and its import feature is left out (a loss,
+    /// `base-feature-no-solid`, of a Form `form-no-solid`).
     pub fn set_base(&mut self, body: u64, step: Option<String>) {
         let Some(at) = self.features.iter().position(|f| matches!(f, Feature::Base { body: b, .. } if *b == body)) else { return };
+        let form = matches!(&self.features[at], Feature::Base { kept: Some(_), .. });
         match step {
             Some(text) => {
                 if let Feature::Base { step, .. } = &mut self.features[at] {
@@ -630,13 +652,20 @@ impl History {
                         *place -= 1;
                     }
                 }
-                match self.losses.iter_mut().find(|l| l.code == "base-feature-no-solid") {
+                let (code, message) = match form {
+                    true => ("form-no-solid", "bodies of Forms that are no solid bodies (surfaces) are left out"),
+                    false => ("base-feature-no-solid", "bodies of base features that are no solid bodies (surfaces, wires, empty bodies) are left out"),
+                };
+                match self.losses.iter_mut().find(|l| l.code == code) {
                     Some(l) => l.count += 1,
-                    None => self.losses.push(Loss {
-                        code: "base-feature-no-solid",
-                        count: 1,
-                        message: "bodies of base features that are no solid bodies (surfaces, wires, empty bodies) are left out".into(),
-                    }),
+                    None => self.losses.push(Loss { code, count: 1, message: message.into() }),
+                }
+                // the Forms whose bodies stand in the history are one fewer
+                if form {
+                    if let Some(l) = self.losses.iter_mut().find(|l| l.code == "forms") {
+                        l.count -= 1;
+                    }
+                    self.losses.retain(|l| l.code != "forms" || l.count > 0);
                 }
             }
         }
@@ -4404,7 +4433,7 @@ impl Known<'_> {
             if !self.before.contains(&maker) {
                 return Err(no("bodies of another component", "names a body no earlier feature of its component made"));
             }
-            if is_base(design.group(maker)) {
+            if is_imported(design.group(maker)) {
                 let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
                 let Some(Feature::Base { named, .. }) = features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
                     return Err(no("body of a base feature not found", "names a body of a base feature that is not one of its own bodies"));
@@ -6453,14 +6482,78 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces, a Shell, a RemoveBody or a base feature.
+/// OffsetFaces, a Shell, a RemoveBody, a base feature or a Form.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
 fn is_base(group: &str) -> bool {
     group == BASE_FEATURE || group == DERIVED
+}
+
+/// Whether a feature of the class `group` stands in a history as import features of its
+/// bodies: a base feature or a Form.
+fn is_imported(group: &str) -> bool {
+    is_base(group) || group == FORM
+}
+
+/// What of a Form is read (docs/fusion/FORMAT.md "Form").
+#[derive(Debug, PartialEq)]
+struct FormRecord {
+    /// Its edit: the holder of the copies of its bodies.
+    edit: u64,
+    /// The T-spline bodies it holds.
+    bodies: Vec<u64>,
+    /// The body records of the bodies it made, as many.
+    records: Vec<u64>,
+}
+
+fn form_record(design: &Design, f: u64) -> Option<FormRecord> {
+    let d = design.bytes(f);
+    let start = structure::header(d, f)?.1;
+    let one = |c: &mut Cursor, group: &str| design.reference(c)?.id().filter(|o| design.group(*o) == group);
+    // the head's flags are not decoded: 3, 7 or 11 bytes of 0 and 1
+    let (edit, mut c) = [3, 7, 11].into_iter().find_map(|head| {
+        let mut c = Cursor { d, p: start };
+        c.take(head).filter(|flags| flags.iter().all(|b| *b <= 1))?;
+        Some((one(&mut c, FORM_EDIT)?, c))
+    })?;
+    let mut bodies = Vec::new();
+    for _ in 0..c.count(20)? {
+        bodies.push(one(&mut c, TSPLINE_BODY)?);
+        c.u64()?;
+        design.reference(&mut c)?;
+    }
+    if c.u8()? != 0 {
+        return None;
+    }
+    design.reference(&mut c)?;
+    // later releases write four zero bytes in front of the list: it is where the text of 36
+    // characters follows its end
+    let records = [0, 4].into_iter().find_map(|zeros| {
+        let mut c = Cursor { d, p: c.p };
+        c.take(zeros).filter(|z| z.iter().all(|b| *b == 0))?;
+        let records = (0..c.count(11)?).map(|_| one(&mut c, BODY_RECORD)).collect::<Option<Vec<u64>>>()?;
+        (c.take(8)? == [0; 8] && c.u32()? == 36).then_some(records)
+    })?;
+    (records.len() == bodies.len()).then_some(FormRecord { edit, bodies, records })
+}
+
+/// The numbers of the copies the edit `edit` of the Form `f` keeps of its bodies
+/// (docs/fusion/FORMAT.md "Form").
+fn form_copies(design: &Design, edit: u64, f: u64) -> Option<Vec<u64>> {
+    let d = design.bytes(edit);
+    let mut c = Cursor { d, p: structure::header(d, edit)?.1 };
+    if c.take(2)? != [0, 0] || design.reference(&mut c)?.id() != Some(f) {
+        return None;
+    }
+    let number = |copy: u64| {
+        let d = design.bytes(copy);
+        let mut c = Cursor { d, p: structure::header(d, copy)?.1 };
+        (design.group(copy) == FACE_COPY && c.take(2)? == [0, 0]).then(|| c.u64())?
+    };
+    (0..c.count(11)?).map(|_| number(design.reference(&mut c)?.id()?)).collect()
 }
 
 /// What of a derived base feature is read (docs/fusion/FORMAT.md "Derived base features").
@@ -6734,6 +6827,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut taken: Vec<Taken> = Vec::new();
     // the base features that hold no body
     let mut empty_bases = 0;
+    // the Forms whose bodies are import features, and those that hold no body
+    let (mut forms, mut empty_forms) = (0, 0);
     let mut derived = 0;
     // the bodies Mirrors made: each has its name from its Mirror
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
@@ -6790,8 +6885,37 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 empty_bases += 1;
             }
             for body in own {
-                out.features.push(Feature::Base { name: unique(name.clone()), body, step: String::new(), named: None });
+                out.features.push(Feature::Base { name: unique(name.clone()), body, kept: None, step: String::new(), named: None });
             }
+            continue;
+        }
+        if design.group(f) == FORM {
+            let name = named(d, "Form", place);
+            let no = |what: &str, why: &str| refusal("form", what, format!("the Form {name} (object {f}) {why}"));
+            let Some(form) = form_record(design, f) else {
+                return Err(no("record not read", "has a record that is not read"));
+            };
+            let Some(numbers) = form_copies(design, form.edit, f).filter(|n| n.len() == form.bodies.len()) else {
+                return Err(no("record not read", "has an edit whose record is not read"));
+            };
+            let ([record], [number]) = (&form.records[..], &numbers[..]) else {
+                if form.records.is_empty() {
+                    if design.of(BODY_RECORD).into_iter().any(|r| body_record(design, r).is_some_and(|b| b.1 == f)) {
+                        return Err(no("body not found", "made bodies and names none"));
+                    }
+                    empty_forms += 1;
+                    continue;
+                }
+                return Err(no("several bodies", "made several bodies: which of the bodies the file keeps is which is not read"));
+            };
+            let Some((body, _, _)) = body_record(design, *record).filter(|b| b.1 == f) else {
+                return Err(no("body not found", "made a body whose record is not read"));
+            };
+            let Some(kept) = shared.kept.get_or_init(|| kept_records(design)).get(&(home, *number)) else {
+                return Err(no("body not kept", "made a body the component's model blob keeps no record of"));
+            };
+            out.features.push(Feature::Base { name: unique(name.clone()), body, kept: Some(kept.clone()), step: String::new(), named: None });
+            forms += 1;
             continue;
         }
         if design.group(f) == COMBINE {
@@ -6886,9 +7010,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("move-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if is_base(design.group(maker)) {
+                if is_imported(design.group(maker)) {
                     // the record names the timeline's body; the import feature is of the
-                    // base feature's own body, and each of the two names the other
+                    // base feature's own body, and each of the two names the other (a Form's
+                    // body is one object)
                     let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
                     let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
                         return Err(refusal("move-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
@@ -6997,7 +7122,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !list[..place].contains(&maker) {
                     return Err(refusal("mirror-body", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
-                if is_base(design.group(maker)) {
+                if is_imported(design.group(maker)) {
                     let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
                     let Some(Feature::Base { named, .. }) = out.features.iter_mut().find(|b| matches!(b, Feature::Base { body, .. } if own(*body))) else {
                         return Err(refusal("mirror-body", "body of a base feature not found", me("names a body of a base feature that is not one of its own bodies")));
@@ -8195,6 +8320,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
+    lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
+    lose("form-empty", empty_forms, "Forms that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
@@ -9515,7 +9642,7 @@ mod tests {
 
     #[test]
     fn a_base_features_body_is_an_import_feature_at_its_place_and_no_solid_is_left_out() {
-        let base = |name: &str, body| Feature::Base { name: name.into(), body, step: String::new(), named: None };
+        let base = |name: &str, body| Feature::Base { name: name.into(), body, kept: None, step: String::new(), named: None };
         let mut h = History {
             features: vec![
                 base("Base: 1", 7),
@@ -9535,6 +9662,85 @@ mod tests {
         assert_eq!(written[0], json!({ "type": "import", "id": 10, "name": "Base: 1 (2)", "file": "Base_ 1 (2) 10.step", "step": "STEP", "component": 3 }));
         // the extrude still names its sketch
         assert_eq!((&written[1]["type"], &written[2]["sketch"]), (&json!("sketch"), &json!(11)));
+    }
+
+    #[test]
+    fn a_forms_body_is_an_import_feature_of_the_record_its_blob_keeps() {
+        let form = |name: &str, body, record| Feature::Base { name: name.into(), body, kept: Some(("a.smb".into(), record)), step: String::new(), named: None };
+        let lost = |count| Loss { code: "forms", count, message: String::new() };
+        let mut h = History { features: vec![form("Form1", 7, 2), form("Form2", 8, 1)], losses: vec![lost(2)], ..History::default() };
+        assert_eq!(h.kept_bodies(), [(7, "a.smb".to_string(), 2), (8, "a.smb".to_string(), 1)]);
+        // the first body is a surface: left out by its own name, and one Form fewer stands
+        h.set_base(7, None);
+        h.set_base(8, Some("STEP".into()));
+        assert_eq!(h.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("forms", 1), ("form-no-solid", 1)]);
+        assert_eq!(h.written(10, 3), [json!({ "type": "import", "id": 10, "name": "Form2", "file": "Form2 10.step", "step": "STEP", "component": 3 })]);
+        // the only one a surface: no Form stands in the history
+        let mut h = History { features: vec![form("Form1", 7, 2)], losses: vec![lost(1)], ..History::default() };
+        h.set_base(7, None);
+        assert_eq!(h.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("form-no-solid", 1)]);
+    }
+
+    #[test]
+    fn a_form_names_its_edit_its_bodies_and_their_records() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        // the Form 30 with its edit 40, the T-spline bodies 41 and 42, their records 51 and
+        // 52, and the copies 61 (number 7) and 62 (number 9) of the edit
+        let later = |zeros: usize, bodies: &[(u64, bool)], records: &[u64]| {
+            let mut d = [&[0, 0, 0][..], &plain(40, v), &(bodies.len() as u32).to_le_bytes()].concat();
+            for &(body, shown) in bodies {
+                d.extend([plain(body, v), 301u64.to_le_bytes().to_vec(), if shown { plain(45, v) } else { vec![0] }].concat());
+            }
+            d.extend([vec![0], plain(46, v), vec![0; zeros], (records.len() as u32).to_le_bytes().to_vec()].concat());
+            records.iter().for_each(|r| d.extend(plain(*r, v)));
+            d.extend([&[0; 8][..], &[36, 0, 0, 0]].concat());
+            d
+        };
+        let form = |head: &[u8], bodies: &[(u64, bool)], records: &[u64]| [head, &later(0, bodies, records)[3..]].concat();
+        let read = |form: Vec<u8>, of: u64, copies: &[u64]| {
+            let edit = [vec![0, 0], plain(of, v), (copies.len() as u32).to_le_bytes().to_vec(), copies.iter().flat_map(|c| plain(*c, v)).collect(), vec![0x5e, 0, 0, 0]].concat();
+            let copy = |number: u64| [&[0, 0][..], &number.to_le_bytes(), &[0; 8]].concat();
+            let objects = [
+                (FORM, 30, form),
+                (FORM_EDIT, 40, edit),
+                (TSPLINE_BODY, 41, vec![0]),
+                (TSPLINE_BODY, 42, vec![0]),
+                ("B7F34D7B", 45, vec![0]),
+                ("493A89BA", 46, vec![0]),
+                (BODY_RECORD, 51, vec![0]),
+                (BODY_RECORD, 52, vec![0]),
+                (FACE_COPY, 61, copy(7)),
+                (FACE_COPY, 62, copy(9)),
+            ];
+            let classes: Vec<String> = objects.iter().map(|o| format!("{}-0000-0000-0000-000000000000", o.0)).collect();
+            let objects: Vec<_> = classes.iter().zip(objects).map(|(c, o)| (c.as_str(), o.1, "", o.2)).collect();
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            form_record(&design, 30).map(|r| (r.bodies.clone(), r.records.clone(), form_copies(&design, r.edit, 30)))
+        };
+        // each head seen, one body
+        for head in [&[0, 0, 0][..], &[0, 1, 0, 0, 0, 0, 0], &[0; 7], &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], &[0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0]] {
+            assert_eq!(read(form(head, &[(41, true)], &[51]), 30, &[61]), Some((vec![41], vec![51], Some(vec![7]))), "{head:?}");
+        }
+        // several bodies, one without its second object; an empty Form
+        assert_eq!(read(form(&[0; 3], &[(41, false), (42, true)], &[51, 52]), 30, &[62, 61]), Some((vec![41, 42], vec![51, 52], Some(vec![9, 7]))));
+        assert_eq!(read(form(&[0; 3], &[], &[]), 30, &[]), Some((vec![], vec![], Some(vec![]))));
+        // the four zero bytes of later releases, also in an empty Form; two or eight are none
+        assert_eq!(read(later(4, &[(41, true)], &[51]), 30, &[61]), Some((vec![41], vec![51], Some(vec![7]))));
+        assert_eq!(read(later(4, &[], &[]), 30, &[]), Some((vec![], vec![], Some(vec![]))));
+        assert_eq!(read(later(2, &[(41, true)], &[51]), 30, &[61]), None);
+        assert_eq!(read(later(8, &[], &[]), 30, &[]), None);
+        // another head, bodies and records not as many, another object in a body's place:
+        // not read
+        assert_eq!(read(form(&[0, 2, 0], &[(41, true)], &[51]), 30, &[61]), None);
+        assert_eq!(read(form(&[0; 5], &[(41, true)], &[51]), 30, &[61]), None);
+        assert_eq!(read(form(&[0; 3], &[(41, true), (42, true)], &[51]), 30, &[61]), None);
+        assert_eq!(read(form(&[0; 3], &[(46, true)], &[51]), 30, &[61]), None);
+        // an edit of another Form, a copy that is none: its numbers are not read
+        assert_eq!(read(form(&[0; 3], &[(41, true)], &[51]), 31, &[61]), Some((vec![41], vec![51], None)));
+        assert_eq!(read(form(&[0; 3], &[(41, true)], &[51]), 30, &[51]), Some((vec![41], vec![51], None)));
     }
 
     #[test]
@@ -11314,7 +11520,7 @@ mod tests {
             angle: "360 deg".into(),
             skip: skip.to_vec(),
         };
-        let base = |body| Feature::Base { name: "BaseFeature1".into(), body, step: String::new(), named: None };
+        let base = |body| Feature::Base { name: "BaseFeature1".into(), body, kept: None, step: String::new(), named: None };
         let mut h = History { features: vec![base(7), base(8), pattern(&[1], &[], &[], &[]), pattern(&[], &["Body 34"], &["Body 35", "", "Body 36"], &[3])], ..History::default() };
         let written = h.written(4, 2);
         assert_eq!(

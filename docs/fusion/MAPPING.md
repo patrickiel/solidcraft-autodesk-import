@@ -593,6 +593,28 @@ component stays its solids):
   feature's body records name bodies but its own bodies are not found (`own bodies not
   found`), or when a body is in no `.smb` list or its record is not read (`body not
   read`). A face of its body is a profile as every face is.
+- **A Form is an import feature of the body it made, at its place in the history**
+  (`Feature::Base` with `kept`; FORMAT.md "Form"). SolidCraft has no feature for a
+  T-spline, so the Form's shape is not editable there: the loss `forms` (degraded) says
+  so for each. The solid is the body as the Form left it: the record of the component's
+  `.smb` that its kept list has for the number of the Form's edit's copy
+  (`history::form_record`, `form_copies`, `kept_records`), written as STEP beside the
+  design; the features after it change it as in Fusion, and a Move, a Mirror or a
+  pattern names it as a base feature's body. A Form that holds no body is left out
+  (`form-empty`: no body record names it, so it changes no body), and so is one whose
+  body is no closed solid (`form-no-solid`, a surface, as a base feature's); the check
+  against the stored solids says whether that mattered.
+  Refused, the component its exact solids, `form` with: `record not read`; `several
+  bodies` (a Form of two or three bodies: which copy keeps which body is not read);
+  `body not found` (its body record is not read or not made by it); `body not kept` (no
+  record under the copy's number); `body not read` (the record is no body or the reader
+  refuses it). A Combine of the body and a ComponentFromBodies that takes it are refused
+  as for a base feature's (`combine-body: body made by Form`). A component whose timeline
+  is Forms only gets them as its history: unlike a base feature a Form is a feature of
+  the timeline, and its name and place are kept. Confirmed by SolidCraft (exactly the
+  stored solids): `2-16 End Result Sample File.f3d` and `4-6 Sample File.f3d` (the Form
+  alone), `5-3 Exercise File.f3d` (boxes, the Form, a Move), `7-4 Example File.f3d` (the
+  Form a surface, left out).
 - **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
   `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.

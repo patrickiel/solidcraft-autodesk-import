@@ -1254,6 +1254,9 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-ellipse-pieces" => ("Piece of an ellipse drawn as a spline", "curve", "degraded"),
         "component-copies" => ("Pattern or mirror of components not imported", "feature", "degraded"),
         "decals" => ("Decal not imported", "decal", "dropped"),
+        "forms" => ("Form as the solid it made", "form", "degraded"),
+        "form-empty" => ("Form without a body left out", "form", "dropped"),
+        "form-no-solid" => ("Surface of a Form left out", "body", "dropped"),
         _ => ("Not carried over", "case", "dropped"),
     }
 }
