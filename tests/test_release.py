@@ -157,6 +157,30 @@ class Release(unittest.TestCase):
             finally:
                 release.COPIES = saved
 
+    def test_fetch_takes_the_newest_release_and_a_copy_on_the_disk_with_no_network(self):
+        import contextlib, io, tempfile, types
+        from unittest import mock
+        out = [('0.69.1', None), ('0.68.0', None), ('0.9.9', None)]         # SolidCraft's releases that are no prereleases
+
+        def asked(*cmd, **kw): raise AssertionError('asked beyond the disk: %s' % ' '.join(cmd))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(release, 'COPIES', d), mock.patch.object(release, 'sh', asked), \
+                mock.patch.object(release, 'stable_releases', lambda: out), contextlib.redirect_stdout(io.StringIO()):
+            for v in ('0.68.0', '0.69.1'):
+                os.makedirs(os.path.join(d, v, 'usr', 'bin'))
+                open(os.path.join(d, v, 'usr', 'bin', 'solidcraft-cli'), 'w').close()
+            os.symlink('0.69.1', os.path.join(d, 'current'))                # in use; 0.68.0 is the copy before it
+            current = lambda: os.readlink(os.path.join(d, 'current'))
+            with mock.patch.object(release, 'busy', lambda everywhere=False: []):
+                release.cmd_fetch(types.SimpleNamespace(version='v0.68.0'))
+                self.assertEqual(current(), '0.68.0')
+                release.cmd_fetch(types.SimpleNamespace(version=None))      # none named: the highest version, not the last one made
+                self.assertEqual(current(), '0.69.1')
+                with self.assertRaises(SystemExit): release.cmd_fetch(types.SimpleNamespace(version='newest'))
+            with mock.patch.object(release, 'busy', lambda everywhere=False: ['4711'] * everywhere):
+                with self.assertRaises(SystemExit): release.cmd_fetch(types.SimpleNamespace(version='0.68.0'))
+            self.assertEqual(current(), '0.69.1')                           # a check runs somewhere: it ends on the SolidCraft it started with
+            self.assertEqual(sorted(os.listdir(d)), ['0.68.0', '0.69.1', 'current'])
+
     def test_a_session_gets_the_projects_solidcraft_first_in_its_path_once(self):
         import subprocess
         scdata = release.scdata
