@@ -187,10 +187,13 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - **One task, one blocker, one fresh agent** (`docs/TASK-BRIEF.md`). A task is "add holes" or
   "decode cone faces", not "improve the importer". The agent writes its findings into the docs,
   so the next one starts from them and not from a long conversation.
-- **Model choice.** Decoding a new record family from bytes and rules that span sketch, feature
-  and stored solid go to the largest model, one such task at a time. Opus gets smaller tasks
-  with one question, the evidence named and one set to measure: one extent kind, one flag, one
-  refusal, tools, tests, docs. Tasks run in sequence unless the owner asks for speed.
+- **Model choice.** A session runs on Opus (`.claude/settings.json`) and starts every agent with
+  its model named; the hook `tools/agent_model.py` refuses a task agent without one. `fable`:
+  decoding a new record family from bytes and rules that span sketch, feature and stored solid,
+  one such task at a time. `opus`: everything else, the smaller tasks with one question, the
+  evidence named and one set to measure: one extent kind, one flag, one refusal, tools, tests,
+  docs. When Fable is at its limit the task starts again on `opus` in the same turn; nothing
+  waits for a reset. Tasks run in sequence unless the owner asks for speed.
 - **A new session for every round of work** (tasks, merge, their samples);
   this file and `docs/` carry the context. Progress is read from `git log` and
   `docs/results.json`, not asked of a running session.

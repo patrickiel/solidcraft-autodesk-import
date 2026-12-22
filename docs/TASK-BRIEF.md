@@ -5,6 +5,9 @@ Copy this, fill in the parts in `<…>`, and give it to one fresh agent. Everyth
 
 ---
 
+Model: `<fable | opus>`, because `<which kind of task this is, by CLAUDE.md "Model choice">`. The
+agent is started with it.
+
 Project: this repository (Rust workspace + Python tools; imports Autodesk Inventor and Fusion
 files into SolidCraft with their feature history, or as the exact solid). System of this task:
 `<Inventor | Fusion>`. Read CLAUDE.md first and follow it strictly, then the system's
