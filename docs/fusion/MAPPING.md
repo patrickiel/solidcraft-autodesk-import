@@ -1012,9 +1012,13 @@ component stays its solids):
   in one case only ("Bodies of a join or cut" below, rule 2); else every body it meets, and the check decides. An extrude that makes a new body gives its
   bodies names (`body_names`: `Body` and the id of the body record) only when a later
   feature names one of them; else SolidCraft names them.
-  - from a face: `from`, the point of the sketch's origin moved along the sketch's normal
-    into the face's plane (SolidCraft starts at the plane through it parallel to the
-    sketch); the distance and its direction as from the profile's plane. The start no
+  - from a face: `from`, a point in the face's plane 10 m along the sketch's x from its
+    origin. SolidCraft starts at the plane through it parallel to the sketch, but where a
+    face of any body of the design lies at the point, at that face's plane, whatever its
+    direction. So not the sketch's origin, where many parts have a face (`Test Plate` of
+    `EnderWire-Open-Initial.f3z`: a pulley's end face took its rims), nor a point of the
+    profile (`Bottom_Battery` of `ESP32_TouchDown_Case_with_Grid.f3z`: the mirror of the cut
+    left the face); the distance and its direction as from the profile's plane. The start no
     longer follows the face: loss `extrude-from-face` (degraded), counted by extrudes.
   - to a face: a `distance` in mm, from the start (the profile's plane or the face it
     starts from) to the face's plane and on by the Side1Offset the way the extrude runs;

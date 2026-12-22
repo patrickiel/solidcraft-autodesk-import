@@ -161,6 +161,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the To object", "the To object is where the extrude starts".
 - `from` with `distance`: starts in the plane through the point and runs `distance` along
   `direction`, `distance2` the other way; saved as `"from"` beside `"distance"` in `extent`.
+  Where a face lies at the point, of any component's body and at any angle to the sketch, it
+  starts in that face's plane instead and says nothing (0.68.0): the extrude comes out wrong
+  or empty; on a face of its own body a mirror of the extrude comes out otherwise. Take a point
+  far from every body.
 - **Where `solid.hole` starts** (0.52.0, the last three items 0.54.1; on blocks and bars
   of our own; `single`, `direction`, a list of points and `old_surface_start` change none
   of it). Inventor drills

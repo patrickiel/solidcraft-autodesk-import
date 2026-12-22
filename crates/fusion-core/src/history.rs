@@ -5549,6 +5549,13 @@ fn stands_off(design: &Design, shared: &Shared, near: [f64; 3], normal: [f64; 3]
     is_off(near, normal, from, across, distance)
 }
 
+/// A point in the plane of the sketch `sketch` far from every part, 10 m along its x.
+fn aside(sketch: &Feature) -> Option<[f64; 3]> {
+    let Feature::Sketch { plane, .. } = sketch else { return None };
+    let [o, x, _] = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0; 3]]);
+    Some([0, 1, 2].map(|k| o[k] + 1e4 * x[k]))
+}
+
 /// Whether `near` is `distance` along `across` from `from`, to either side; false when
 /// `across` is no unit vector in the plane across `normal`: an edge that does not run along
 /// the plane, a face that does not stand across it.
@@ -7646,13 +7653,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join" && !several) {
                 taken.push(Taken { into, used, at: out.features.len() });
             }
+            // a face starts the extrude in the plane through a point; where any body's face lies
+            // SolidCraft takes that face's plane, so the point stands where no body is
+            let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
             out.features.push(Feature::Extrude {
                 bodies: Vec::new(),
                 name: unique(named(d, "Extrude", place)),
                 sketch: sketch.place,
                 points,
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
-                from: from.map(|t| [0, 1, 2].map(|k| num(sketch.origin[k] + t * sketch.normal[k]))),
+                from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
                 // a distance's sign says the side, the header's byte that of an extent without
                 // one, the face's place that of an extent to a face; two sides keep their signs
                 positive: length.unwrap_or(along * match distance {
@@ -9940,6 +9950,13 @@ mod tests {
         assert_eq!(edged(&[32], [Some(12), None], &[32], &[32]), none);
         assert_eq!(edged(&[32], [Some(12), None], &[32, 33], &[]), none);
         assert_eq!(edged(&[32], [None, None], &[32], &[]), none);
+    }
+
+    #[test]
+    fn an_extrude_from_a_face_starts_at_a_point_where_no_body_is() {
+        let sketch = |plane| Feature::Sketch { name: "Sketch1".into(), plane, sketch: json!({}) };
+        assert_eq!(aside(&sketch(None)), Some([1e4, 0.0, 0.0]));
+        assert_eq!(aside(&sketch(Some([[0.0, 10.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]))), Some([-1e4, 10.0, 0.0]));
     }
 
     #[test]
