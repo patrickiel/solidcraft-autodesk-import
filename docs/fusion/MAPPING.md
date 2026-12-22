@@ -930,6 +930,12 @@ component stays its solids):
 - **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
+  A line that runs along a whole circle and ends 1e-7 to 1e-5 mm inside it (Fusion's tangents
+  miss by a few 1e-6) ends where it meets the circle instead, unless another curve ends there
+  too (`on_circle`): SolidCraft loses the circle's region otherwise ("unknown profile at ...").
+  What is cut off lies on the circle within that depth, so it is no loss. Samples:
+  `spool_holder.f3d` Sketch4 (two lines, 2.8e-6 mm inside), `Arm steering right v15` of
+  `Full Kit Rev2 Assembly.f3z` Sketch1 (3.3e-6 mm).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved

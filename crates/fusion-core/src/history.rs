@@ -1445,7 +1445,35 @@ fn shape(piece: &Piece) -> Shape {
     }
 }
 
-/// The sketch's tables for the curves: every point fixed where the file has it.
+/// The end `end` of the line from `start`, where the line meets a whole circle of the sketch it
+/// runs along when the file has the end a hair inside that circle: SolidCraft loses the circle's
+/// region then (docs/fusion/MAPPING.md "History", the sketch). What is cut off lies on the
+/// circle within that hair. An end another curve shares stays.
+fn on_circle(curves: &[Curve], line: usize, start: V2, end: V2) -> V2 {
+    const HAIR: f64 = 1e-5;
+    let length = (end[0] - start[0]).hypot(end[1] - start[1]);
+    let along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
+    let met = curves.iter().find_map(|curve| {
+        let Piece::Arc { c, r, .. } = curve.piece else { return None };
+        let from = [end[0] - c[0], end[1] - c[1]];
+        let depth = r - from[0].hypot(from[1]);
+        if !full(&curve.piece) || !(1e-7..=HAIR).contains(&depth) {
+            return None;
+        }
+        let b = from[0] * along[0] + from[1] * along[1];
+        let back = b + (b * b + depth * (r + from[0].hypot(from[1]))).sqrt();
+        // along the circle, not across it
+        (back > 10.0 * depth && back < length).then(|| [end[0] - along[0] * back, end[1] - along[1] * back])
+    });
+    let ends = |p: &Piece| !full(p) && [0.0, 1.0].iter().any(|&t| near(p.at(t), end, HAIR));
+    match met {
+        Some(p) if !curves.iter().enumerate().any(|(k, c)| k != line && ends(&c.piece)) => p,
+        _ => end,
+    }
+}
+
+/// The sketch's tables for the curves: every point fixed where the file has it, but for
+/// [`on_circle`].
 fn tables(curves: &[Curve]) -> Value {
     let mut points = vec![json!({ "id": "origin", "pos": [0.0, 0.0], "fixed": true })];
     let mut at: BTreeMap<(i64, i64), usize> = BTreeMap::new();
@@ -1459,11 +1487,12 @@ fn tables(curves: &[Curve]) -> Value {
     };
     let mut written = Vec::new();
     let (mut lines, mut circles, mut arcs, mut ellipses, mut splines) = (0, 0, 0, 0, 0);
-    for curve in curves {
+    for (k, curve) in curves.iter().enumerate() {
         let piece = &curve.piece;
         written.push(match *piece {
             Piece::Line(a, b) => {
                 lines += 1;
+                let (a, b) = (on_circle(curves, k, b, a), on_circle(curves, k, a, b));
                 json!({ "type": "line", "a": point(a), "b": point(b), "id": format!("l{lines}"), "construction": false })
             }
             Piece::Arc { c, r, .. } if full(piece) => {
@@ -10691,6 +10720,30 @@ mod tests {
         assert_eq!(frame(None, &[held(Some(bent))]), None);
         assert_eq!(frame(None, &[]), None);
         assert_eq!(frame(None, &[held(Some(turned)), held(Some(turned))]), None);
+    }
+
+    #[test]
+    fn a_line_along_a_circle_ends_where_it_meets_it_not_a_hair_inside() {
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let line = |a, b| curve(Piece::Line(a, b));
+        let circle = || curve(Piece::Arc { c: [0.0, 0.0], r: 3.5, from: 0.0, sweep: TAU });
+        let start = |curves: &[Curve]| {
+            let written = tables(curves);
+            let at = written["curves"][1]["a"].as_u64().unwrap() as usize;
+            [0, 1].map(|k| written["points"][at]["pos"][k].as_f64().unwrap())
+        };
+        // Arm steering right of `Full Kit Rev2 Assembly.f3z`: 3.3e-6 mm inside
+        let (a, b) = ([0.003119752, 3.499995285], [59.0, 3.5]);
+        let p = start(&[circle(), line(a, b)]);
+        assert!((p[0].hypot(p[1]) - 3.5).abs() < 2e-9 && (p[0] - a[0] - 0.002625).abs() < 1e-5, "{p:?}");
+        // the other way round it is the line's other end
+        let written = tables(&[circle(), line(b, a)]);
+        assert_eq!(written["points"][written["curves"][1]["b"].as_u64().unwrap() as usize]["pos"], json!(p));
+        // an end that another line shares, one deeper inside, one on the circle, a line across it
+        assert_eq!(start(&[circle(), line(a, b), line(a, [0.0, 0.0])]), a);
+        assert_eq!(start(&[circle(), line([0.0, 3.4999], b)]), [0.0, 3.4999]);
+        assert_eq!(start(&[circle(), line([0.0, 3.5], b)]), [0.0, 3.5]);
+        assert_eq!(start(&[circle(), line([0.0, 3.499997], [0.0, 20.0])]), [0.0, 3.499997]);
     }
 
     const WHOLE: [f64; 13] = [1.0, 2.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.6, 0.35, 0.0, TAU];
