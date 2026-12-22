@@ -668,9 +668,9 @@ pub struct Fillet {
     pub feature: Option<u32>,
 }
 
-/// Another way to ask SolidCraft for a fillet it refuses as the file has it (docs/inventor/MAPPING.md
-/// "A fillet SolidCraft refuses, asked for another way"). It is used only where the body
-/// after it was measured equal to the file's body after the fillet.
+/// Another way to ask SolidCraft for a fillet it refuses, or builds otherwise than the file
+/// has it (docs/inventor/MAPPING.md "A fillet SolidCraft refuses, asked for another way"). It is
+/// used only where the body after it was measured equal to the file's body after the fillet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilletWay {
     /// Exactly the edges the file names, without the edges that run on smoothly from them.
@@ -699,7 +699,7 @@ impl Fillet {
                     feature: self.feature,
                 });
                 let said = format!(
-                    "{name} is built as {} fillets, one for each edge in the file's order: SolidCraft could not build them as one; the body after them was measured equal to the file's body after the fillet",
+                    "{name} is built as {} fillets, one for each edge in the file's order: SolidCraft does not build the file's body from them as one; the body after them was measured equal to the file's body after the fillet",
                     self.edges.len()
                 );
                 Some((each.collect(), said))
