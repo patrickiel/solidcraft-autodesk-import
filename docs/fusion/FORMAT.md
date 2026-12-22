@@ -4576,9 +4576,10 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   A box says where a body is at the end of the timeline, not after the pattern.
 - Open: the option; what says four or eight zero bytes; which body record is which
   instance; the definition in stream version 3;
-  what "symmetric" gives with an even count and what an extent spans with it; the patterns of faces and of features beyond their
-  kind (a circular pattern's selected features are read, "CircularPattern": the selections have
-  the same classes here); 55 records whose first references a first survey misread.
+  what "symmetric" gives with an even count and what an extent spans with it, and which keys its
+  instances have; the patterns of faces (the features a pattern selects are read as a circular
+  one's, "CircularPattern": `Lego.f3d` and the `Side` and `Front` of `Storage Bin.f3d` rebuild
+  exactly so); 55 records whose first references a first survey misread.
 
 #### CircularPattern
 

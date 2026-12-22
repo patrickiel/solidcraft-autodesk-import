@@ -1228,13 +1228,15 @@ component stays its solids):
   MirrorComponent (class `71BBEDD5`) is its own task, refused by the kind's name as
   every unread kind. Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
-- **RectangularPattern** of whole bodies → `pattern` (FORMAT.md "RectangularPattern"),
-  in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` empty, `bodies`
+- **RectangularPattern** of whole bodies or of features → `pattern` (FORMAT.md "RectangularPattern"),
+  in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` those
+  written for the features it selects, their sketches left aside (as a circular pattern's), or `bodies`
   the names of the bodies its selections' records name (named as for a Move),
   `body_names` one for each body record the pattern lists, and `pattern`: `{"type":
   "rectangular", "dir1", "count1", "spacing1"}` with, when the second count is above 1,
   `dir2`, `count2`, `spacing2`. `dir1` is the unit vector of the first direction's
-  object, turned by the transform the object names (FORMAT.md "The direction's transform"; a
+  object, turned by the transform the object names (FORMAT.md "The direction's transform":
+  24 components of two `PrintNC` files rebuild exactly so; a
   circular pattern's axis is carried by it too), `dir2` the definition's vector. A count and a distance are the parameters'
   names (the number when a parameter is not written). The distances are spacings when
   the definition's byte says so; extents are `"distanceN": "count_extent"` with
@@ -1244,10 +1246,8 @@ component stays its solids):
   "center"` (the second), which sets the copies on alternating sides as Fusion does;
   only with an odd count and a spacing. The directions are numbers (loss `pattern-fixed`, degraded:
   they no longer follow the edge or axis). The copies stay bodies of their own; nothing
-  in the file joins them. Refused: `pattern-kind` with `record not read`, `of features`,
-  `of faces`, `of selections that are not read`, `of a body that is not found`,
-  `instances left out` (suppressed keys), `option N` (the definition's option when it is
-  not 2), `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
+  in the file joins them. Refused: `pattern-kind` with `record not read`, `of faces`, `of selections that are not read`, `of a body that is not found`,
+  `instances left out on both sides` (with a symmetric direction), `no copy left`, `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
   case stored spans twice the extent), `no
   distance`, `of one instance`; `pattern-direction` with `direction not read`, `no
   second direction` (a second count above 1 and a zero vector), `second direction not
@@ -1261,9 +1261,14 @@ component stays its solids):
   with a spacing, also a negative one; two directions; an extent, a negative one
   turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
   that way: counts and distances as parameters' names, and a pattern in a component
-  below the root. A pattern of features or of faces is not written (its own task: the result
-  depends depends on what SolidCraft replays). The sign of the first direction against its object is not proved; the check
-  decides.
+  below the root. A pattern of faces is not written (its own task). The option is not
+  understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
+  steps along the written directions, from its key (FORMAT.md), and an empty name in
+  `body_names`, where the second direction advances first; keys past the counts stand for
+  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); no part of
+  the corpus confirms the instances yet, each is held back by something else as well.
+  Refused for a pattern of features: `pattern-feature`, as `circular-feature`. SolidCraft
+  refuses a pattern or a mirror one of whose cut copies removes nothing, which Fusion takes.
 - **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
@@ -1619,7 +1624,7 @@ dimensions, splines, ellipses and points of class version 10, a fillet of a vari
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split of several bodies, into several pieces or by anything but one plane or planar
 face, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
-pattern of features or faces, with instances left out or directions that are not proved, a
+pattern of faces or with directions that are not proved, a
 circular pattern of faces, over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in

@@ -564,9 +564,12 @@ pub enum Feature {
         /// The origin plane it is, when the file names one.
         origin: Option<&'static str>,
     },
-    /// A rectangular pattern of whole bodies: each copy a body of its own.
+    /// A rectangular pattern of features or of whole bodies: each copy of a body one of its
+    /// own.
     Pattern {
         name: String,
+        /// The features it repeats, by their places among the features; empty: bodies.
+        features: Vec<usize>,
         /// The bodies by the names their makers give them.
         bodies: Vec<String>,
         /// The names of the copies.
@@ -574,6 +577,8 @@ pub enum Feature {
         first: Along,
         /// The second direction, when it has more than one instance.
         second: Option<Along>,
+        /// The instances left out: the steps along each direction from the original.
+        skip: Vec<[u32; 2]>,
     },
     /// A circular pattern over a full turn, of features or of whole bodies.
     Circular {
@@ -688,7 +693,7 @@ impl History {
                 for f in &mut self.features {
                     let places = match f {
                         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } => std::slice::from_mut(sketch),
-                        Feature::Circular { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
+                        Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
                         _ => continue,
                     };
                     for place in places.iter_mut().filter(|p| **p > at) {
@@ -1039,9 +1044,10 @@ impl History {
                     feature
                 }
                 // as SolidCraft saves a pattern of bodies: the copies named, body by body
-                Feature::Pattern { name, bodies, made, first, second } => {
+                Feature::Pattern { name, features, bodies, made, first: one, second, skip } => {
+                    let features: Vec<u64> = features.iter().map(|k| first + *k as u64).collect();
                     let mut pattern = json!({ "type": "rectangular" });
-                    for (k, along) in std::iter::once(first).chain(second).enumerate() {
+                    for (k, along) in std::iter::once(one).chain(second).enumerate() {
                         let key = |what: &str| format!("{what}{}", k + 1);
                         pattern[key("dir")] = json!(along.direction);
                         pattern[key("count")] = json!(along.count);
@@ -1057,10 +1063,17 @@ impl History {
                             pattern[if k == 0 { "alignment" } else { "alignment2" }] = json!("center");
                         }
                     }
-                    json!({
-                        "type": "pattern", "id": id, "name": name, "features": [], "bodies": bodies, "body_names": made,
+                    if !skip.is_empty() {
+                        pattern["skip"] = json!(skip.iter().map(|[i, j]| [[0, *i, *j]]).collect::<Vec<_>>());
+                    }
+                    let mut feature = json!({
+                        "type": "pattern", "id": id, "name": name, "features": features, "bodies": bodies,
                         "pattern": pattern, "component": component,
-                    })
+                    });
+                    if !made.is_empty() {
+                        feature["body_names"] = json!(made);
+                    }
+                    feature
                 }
                 // as SolidCraft saves a circular pattern; a left-out instance is the
                 // placement so many steps behind the original
@@ -4384,6 +4397,54 @@ fn pattern_definition(design: &Design, id: u64, definition: u64, late: bool, gap
         suppressed.push(c.u32()?);
     }
     (c.p == d.len()).then(|| PatternRecord { made: made.to_vec(), counts: [count1, count2], distances, vector, symmetric, directions, kind, option, extent, objects, suppressed })
+}
+
+/// The place (i, j) of a rectangular pattern's instance by its key, both counted from 0
+/// (docs/fusion/FORMAT.md "RectangularPattern"). None: 0, which no instance has.
+fn instance(key: u32) -> Option<[u32; 2]> {
+    let key = u64::from(key);
+    let mut s = 0u64;
+    while (s + 1) * (s + 2) / 2 < key {
+        s += 1;
+    }
+    let j = ((s + 1) * (s + 2) / 2).checked_sub(key).filter(|j| *j <= s)?;
+    Some([(s - j) as u32, j as u32])
+}
+
+/// What a pattern of features needs to find those it repeats.
+struct Repeated<'k> {
+    /// The component's features and the pattern's place among them.
+    list: &'k [u64],
+    place: usize,
+    /// Where the written features of each one begin, the pattern's own last.
+    starts: &'k [(u64, usize)],
+    /// Whether the reading goes on past a refusal.
+    past: bool,
+}
+
+impl Repeated<'_> {
+    /// The places among the written `features` of those that stand for the `held` ones, their
+    /// sketches left aside. Else (what, the sentence's end).
+    fn places(&self, design: &Design, held: &[u64], features: &[Feature]) -> Result<Vec<usize>, (&'static str, String)> {
+        let mut out = Vec::new();
+        for &g in held {
+            let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | FILLET | CHAMFER | HOLE) {
+                return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft's pattern does not take")));
+            }
+            let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
+                if self.past && self.list[..self.place].contains(&g) {
+                    // reading on past a refusal: the feature was stepped over
+                    continue;
+                }
+                return Err(("of another component", "repeats a feature that is not one before it in its component".into()));
+            };
+            let own = self.starts[k].1..self.starts[k + 1].1;
+            out.extend(own.filter(|at| !matches!(features[*at], Feature::Sketch { .. })));
+        }
+        out.sort_unstable();
+        Ok(out)
+    }
 }
 
 /// The transform a pattern's direction object names: its numbers are in the coordinates of
@@ -7790,24 +7851,28 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             let classes: BTreeSet<&str> = p.objects.and_then(|o| listed(design, o)).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
             let whole = p.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
-            let Some(held) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) else {
+            let mut features = Vec::new();
+            let mut held = Vec::new();
+            if p.kind == 1 {
+                let Some(repeats) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
+                    return Err(refusal("pattern-feature", "feature not found", me("names a feature that is not found")));
+                };
+                let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
+            } else if let Some(bodies) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) {
+                held = bodies;
+            } else {
                 let what = match classes.iter().next() {
-                    _ if p.kind == 1 => "of features",
                     Some(&FACES_PROFILE) if classes.len() == 1 => "of faces",
                     Some(&BODY_SELECTION) if whole => "of a body that is not found",
                     _ => "of selections that are not read",
                 };
-                return Err(refusal("pattern-kind", what, me(&format!("is a pattern {what}: only a pattern of whole bodies is written"))));
-            };
-            if !p.suppressed.is_empty() {
-                return Err(refusal("pattern-kind", "instances left out", me(&format!("leaves {} of its instances out, which SolidCraft's pattern cannot", p.suppressed.len()))));
-            }
-            if p.option != 2 {
-                return Err(refusal("pattern-kind", &format!("option {}", p.option), me(&format!("has the option {} where most have 2, whose meaning is not proved", p.option))));
+                return Err(refusal("pattern-kind", what, me(&format!("is a pattern {what}: only a pattern of features or of whole bodies is written"))));
             }
             // the count and the distance of each direction, by their parameters
             let mut along: Vec<(Along, &Parameter, &Parameter, bool)> = Vec::new();
             let mut instances = 1;
+            let mut counts = [1u32; 2];
             for k in 0..2 {
                 let (Some(&count), Some(&distance)) = (by_item.get(&p.counts[k]), by_item.get(&p.distances[k])) else {
                     return Err(refusal("pattern-kind", "parameters not read", me("has a count or a distance whose parameter is not read")));
@@ -7827,6 +7892,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     continue;
                 }
                 instances *= n as usize;
+                counts[k] = n as u32;
                 if p.symmetric[k] && n as usize % 2 == 0 {
                     return Err(refusal("pattern-kind", "symmetric with an even count", me("stands on both sides of its bodies with an even count: where the instance without a partner stands is not proved")));
                 }
@@ -7868,16 +7934,44 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if along.is_empty() {
                 return Err(refusal("pattern-kind", "of one instance", me("has one instance: it makes no copy")));
             }
-            if p.made.len() != held.len() * (instances - 1) {
-                let what = "another number of bodies made than copies";
-                return Err(refusal("pattern-body", what, me(&format!("made {} bodies from {} in {instances} instances", p.made.len(), held.len()))));
+            let Some(left) = p.suppressed.iter().map(|key| instance(*key)).collect::<Option<Vec<_>>>() else {
+                return Err(refusal("pattern-kind", "instances left out", me("leaves an instance out whose key is not read")));
+            };
+            // keys past the counts stay from a time when they were larger
+            let mut skip: Vec<[u32; 2]> = left.into_iter().filter(|at| at[0] < counts[0] && at[1] < counts[1]).collect();
+            if !skip.is_empty() && p.symmetric.iter().any(|s| *s) {
+                return Err(refusal("pattern-kind", "instances left out on both sides", me("leaves instances out and stands on both sides of what it repeats: which they are is not proved")));
             }
-            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
-            let bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
-            let body = |record: u64| format!("Body {record}");
-            patterned.extend(p.made.iter().copied());
+            if counts[0] == 1 {
+                // the second direction is written as the only one
+                skip.iter_mut().for_each(|at| at.swap(0, 1));
+                counts.swap(0, 1);
+            }
+            skip.sort_unstable();
+            skip.dedup();
+            if skip.contains(&[0, 0]) || skip.len() + 1 >= instances {
+                return Err(refusal("pattern-kind", "no copy left", me("leaves out every copy, or what it repeats")));
+            }
+            let copies = instances - 1 - skip.len();
+            if !held.is_empty() && p.made.len() != held.len() * copies {
+                let what = "another number of bodies made than copies";
+                return Err(refusal("pattern-body", what, me(&format!("made {} bodies from {} in {instances} instances, {} left out", p.made.len(), held.len(), skip.len()))));
+            }
+            let mut bodies = Vec::new();
+            let mut made = Vec::new();
+            if !held.is_empty() {
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
+                // the names as the records stand, body by body, a left-out copy's empty
+                let mut records = p.made.iter();
+                for _ in &bodies {
+                    for at in (0..counts[0]).flat_map(|i| (0..counts[1]).map(move |j| [i, j])).skip(1) {
+                        made.push(if skip.contains(&at) { String::new() } else { records.next().map_or(String::new(), |r| format!("Body {r}")) });
+                    }
+                }
+                patterned.extend(p.made.iter().copied());
+            }
             patterns += 1;
-            let made = p.made.iter().map(|r| body(*r)).collect();
             let mut along = along.into_iter();
             let mut next = |second: bool| {
                 along.next().map(|(a, count, distance, turned)| {
@@ -7886,7 +7980,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 })
             };
             let (Some(first), second) = (next(false), next(true)) else { continue };
-            out.features.push(Feature::Pattern { name: unique(named(d, "R-Pattern", place)), bodies, made, first, second });
+            out.features.push(Feature::Pattern { name: unique(named(d, "R-Pattern", place)), features, bodies, made, first, second, skip });
             continue;
         }
         if design.group(f) == CIRCULAR {
@@ -7921,22 +8015,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let Some(held) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
                         return no("circular-feature", "feature not found", "names a feature that is not found");
                     };
-                    for g in held {
-                        let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-                        if !matches!(design.group(g), EXTRUDE | REVOLVE | FILLET | CHAMFER | HOLE) {
-                            return no("circular-feature", kind, &format!("repeats the feature {g} ({kind}), which SolidCraft's pattern does not take"));
-                        }
-                        let Some(k) = starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < starts.len()) else {
-                            if past.is_some() && list[..place].contains(&g) {
-                                // reading on past a refusal: the feature was stepped over
-                                continue;
-                            }
-                            return no("circular-feature", "of another component", "repeats a feature that is not one before it in its component");
-                        };
-                        let own = starts[k].1..starts[k + 1].1;
-                        features.extend(own.filter(|at| !matches!(out.features[*at], Feature::Sketch { .. })));
-                    }
-                    features.sort_unstable();
+                    let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                    features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("circular-feature", what, me(&why)))?;
                 }
                 2 if classes.iter().all(|c| *c == BODY_SELECTION) => {
                     let Some(held) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| !h.is_empty()) else {
@@ -12647,10 +12727,12 @@ mod tests {
         let along = |direction, count: &str, distance: &str, extent, symmetric| Along { direction, count: count.into(), distance: distance.into(), extent, symmetric };
         let pattern = |second| Feature::Pattern {
             name: "R-Pattern1".into(),
+            features: Vec::new(),
             bodies: vec!["Body 34".into()],
             made: vec!["Body 35".into(), "Body 36".into()],
             first: along([1.0, 0.0, 0.0], "n", "pitch", false, true),
             second,
+            skip: Vec::new(),
         };
         let h = History { features: vec![pattern(None), pattern(Some(along([0.0, 0.0, -1.0], "2", "25 mm", true, false)))], ..History::default() };
         let written = h.written(4, 2);
@@ -12669,6 +12751,41 @@ mod tests {
                 "spacing2": "(25 mm) / ((2) - 1)"
             })
         );
+    }
+
+    #[test]
+    fn a_pattern_of_features_names_those_it_repeats_without_their_sketches() {
+        use crate::structure::tests::streams;
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (cut, bent) = (id(EXTRUDE), id(MIRROR));
+        let (meta, bulk) = streams(8, &[(&cut, 50, "", vec![0, 0]), (&cut, 51, "", vec![0, 0]), (&bent, 52, "", vec![0, 0])], &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let sketch = || Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({}) };
+        let along = Along { direction: [0.0, 1.0, 0.0], count: "3".into(), distance: "5 mm".into(), extent: false, symmetric: false };
+        let gone = || Feature::Remove { name: "Remove1".into(), body: "Body 1".into() };
+        // 50 is written as two features with a sketch between them, 51 as one; the pattern
+        // is the fifth
+        let mut features = vec![gone(), sketch(), gone(), gone()];
+        let (list, starts) = ([50, 51, 52, 60], [(50, 0), (51, 3), (52, 4), (60, 4)]);
+        let find = |past, held: &[u64], features: &[Feature]| Repeated { list: &list, place: 3, starts: &starts, past }.places(&design, held, features).map_err(|e| e.0);
+        assert_eq!(find(false, &[51, 50], &features), Ok(vec![0, 2, 3]));
+        assert_eq!(find(false, &[52], &features), Err("Mirror"));
+        // one not before it, and one stepped over
+        let early = |past| Repeated { list: &list, place: 3, starts: &starts[1..], past }.places(&design, &[50], &features).map_err(|e| e.0);
+        assert_eq!([early(false), early(true)], [Err("of another component"), Ok(vec![])]);
+
+        features.push(Feature::Pattern { name: "R-Pattern1".into(), features: vec![0, 2, 3], bodies: Vec::new(), made: Vec::new(), first: along, second: None, skip: vec![[1, 0]] });
+        let h = History { features, ..History::default() };
+        assert_eq!(
+            h.written(4, 2)[4],
+            json!({
+                "type": "pattern", "id": 8, "name": "R-Pattern1", "features": [4, 6, 7], "bodies": [],
+                "pattern": { "type": "rectangular", "dir1": [0.0, 1.0, 0.0], "count1": "3", "spacing1": "5 mm", "skip": [[[0, 1, 0]]] }, "component": 2
+            })
+        );
+        // the keys run along the diagonals: 1 the original, 3 and 2 one step on, 6, 5, 4 two
+        assert_eq!([1, 3, 2, 6, 5, 4, 7, 0].map(instance), [Some([0, 0]), Some([1, 0]), Some([0, 1]), Some([2, 0]), Some([1, 1]), Some([0, 2]), Some([0, 3]), None]);
     }
 
     #[test]

@@ -302,8 +302,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
-  or patterns. Only Fusion's circular pattern uses it yet: Inventor's patterns and Fusion's
-  rectangular one still refuse or lose such copies.
+  or patterns. `solid.pattern.rectangular {skip}` numbers the second direction first and saves
+  `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
