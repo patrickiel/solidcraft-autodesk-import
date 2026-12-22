@@ -52,18 +52,32 @@ first the exact solids, then the history checked against them.
   `test(inventor-core): ...`, `docs(...): ...`). Push `main` after a commit, also without
   asking (owner, 2026-11-30). A force push needs an explicit request each time; a release is
   made only by `tools/release.py publish`.
-- A fix for a GitHub issue gets its own branch and a pull request that closes it. A feature
-  a reporter or an outside pull request offers is built here from our own reading of the
-  bytes, never from their code. A comment on an issue needs the owner's word.
+- A fix for a GitHub issue gets its own branch and a pull request that closes it; the agent
+  opens it and merges it itself (owner, 2026-12-03), not between a round's full run and its
+  release (`verify` refuses a run the code changed after). A feature a reporter or an outside
+  pull request offers is built here from our own reading of the bytes, never from their code.
+  A comment on an issue needs the owner's word.
 - Only the newest SolidCraft release is supported (0.68.0 since 2026-12-19: design document
   `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
   SolidCraft updates, move to the new version; keep no compatibility code for older ones.
-- **One release per SolidCraft version.** A session's start runs `tools/release.py status --hook`
-  (`.claude/settings.json`); a line from it starts the release round of `docs/RELEASING.md`
-  before other work. The agent decides itself when the round is finished and publishes without
-  asking; `verify`'s checks are the bar. `publish` holds while the repository is private or the
-  workflow `Plugin` is off.
+- **One release per SolidCraft version.** The project runs a SolidCraft of its own: `python3
+  tools/release.py fetch` puts the newest release into `out/solidcraft/`, and every tool and
+  session takes that copy (`tools/scdata.py`), not the app installed on the machine, which the
+  owner updates when they like. The agent moves to the newest SolidCraft release itself, once
+  a week, from Friday 18:00 on (the owner names the evening; `tools/release.py` reads it from
+  this sentence), so that the cold full run takes the night; a round under way is finished
+  first, and a move is held while an item of `docs/STATUS.md` "Waiting for the owner" says
+  that SolidCraft version is held. `tools/release.py status --hook` says what is due: a
+  session's start runs it (`.claude/settings.json`), the agent after each finished task. A
+  line from it starts the release round of `docs/RELEASING.md` before other work. The agent
+  decides itself when the round is finished and publishes without asking; `verify`'s checks
+  are the bar. `publish` holds while the repository is private or the workflow `Plugin` is
+  off.
+- Between two SolidCraft versions a release follows a task whose result a user would notice (a
+  feature kind added, a blocker removed, a visible fix); small tasks are collected into the
+  next such release, and a change of docs or tools alone needs none (owner, 2026-11-29). Where
+  the line lies is the agent's call.
 - **Docs stay lean** (owner, 2026-11-28). A doc holds what is in force and what the next task
   needs, once, in the one doc it belongs to. No story of how it got there (task labels,
   branches, run-by-run gains, superseded states: git keeps them); delete what stopped being
@@ -176,7 +190,8 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 ## How work is organised
 
 - `docs/STATUS.md`: where the project stands, what blocks the most files, what is open. Replace
-  it after each full corpus run.
+  it after each full corpus run, except its first section "Waiting for the owner": the one list
+  of what is open to the owner, kept current at all times.
 - `docs/WORKING-NOTES.md`: SolidCraft behaviour found by testing, process traps, method. Add a
   line whenever an agent reports a new trap; delete one when it stops being true.
 - `docs/roadmap.json`: the plan, in milestones, each usable when done, delivered in order; a
@@ -187,13 +202,22 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - **One task, one blocker, one fresh agent** (`docs/TASK-BRIEF.md`). A task is "add holes" or
   "decode cone faces", not "improve the importer". The agent writes its findings into the docs,
   so the next one starts from them and not from a long conversation.
-- **Model choice.** Decoding a new record family from bytes and rules that span sketch, feature
-  and stored solid go to the largest model, one such task at a time. Opus gets smaller tasks
-  with one question, the evidence named and one set to measure: one extent kind, one flag, one
-  refusal, tools, tests, docs. Tasks run in sequence unless the owner asks for speed.
-- **A new session for every round of work** (tasks, merge, their samples);
-  this file and `docs/` carry the context. Progress is read from `git log` and
-  `docs/results.json`, not asked of a running session.
+- **Model choice.** A session runs on Opus (`.claude/settings.json`) and starts every agent with
+  its model named; the hook `tools/agent_model.py` refuses a task agent without one. `fable`:
+  decoding a new record family from bytes and rules that span sketch, feature and stored solid,
+  one such task at a time. `opus`: everything else, the smaller tasks with one question, the
+  evidence named and one set to measure: one extent kind, one flag, one refusal, tools, tests,
+  docs. When Fable is at its limit the task starts again on `opus` in the same turn; nothing
+  waits for a reset. Tasks run in sequence unless the owner asks for speed.
+- **A question or a hold stops only the work that needs it.** A stop the owner gives for one
+  thing (a run, a merge, a release) holds that thing. The question goes into `docs/STATUS.md`
+  "Waiting for the owner" as one list item (the question in one sentence, an example, the
+  recommendation, what goes on meanwhile) and leaves it when it is answered; the next step
+  that needs no answer starts in the same turn. A choice that can be undone is taken and
+  listed there, not asked; one that cannot waits there for the answer.
+- **This file and `docs/` carry the context**, not the conversation: a session may run for
+  many rounds, and a new one starts from them. Progress is read from `python3
+  tools/progress.py`, `git log` and `docs/results.json`, not asked of a running session.
 - **Small tests on every change:** `cargo test` and `python3 tools/run_tests.py` (the Python tests,
   six at a time: under two minutes).
 - **Stop when the task's goal is met** and report. Do not widen the scope or re-verify what the
@@ -235,9 +259,11 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   pass (owner, 2026-12-18), for parts, assemblies and every Fusion stage: a file that is
   TIMEOUT once is kept and not started by the runs and samples after it. The run's summary
   and report list the new timeouts (a result in the run before, TIMEOUT now), by name with
-  that result: look into those. `--only-timeouts --jobs 2` and, for Inventor,
-  `--retry-timeouts` start kept files again by hand, for a task about speed only; a file
-  that finishes there is started by the next run.
+  that result: look into those. The release round that moves to a new SolidCraft version
+  asks every answer again, so its full run gives its new timeouts one second start
+  (`--only-new-timeouts --jobs 2`, Inventor; `docs/RELEASING.md`). `--only-timeouts --jobs 2`
+  and, for Inventor, `--retry-timeouts` start kept files again by hand, for a task about
+  speed only; a file that finishes there is started by the next run.
 - SolidCraft's answers are kept in `out/cache/`, so a run after a small change is short; the
   results are the same either way (`--no-cache` asks everything again).
 - After every full run: `python3 tools/record_run.py "what changed"` (writes

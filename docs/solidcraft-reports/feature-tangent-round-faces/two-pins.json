@@ -1,0 +1,183 @@
+{
+ "format": "solidcraft/96",
+ "name": "two-pins",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "origin",
+    "name": "XY"
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       0,
+       0
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "circle",
+      "c": 1,
+      "r": 5.0
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 5,
+   "name": "Extrude5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      1,
+      1
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "30 mm",
+    "convention": "total_distance",
+    "direction": "positive"
+   },
+   "operation": "new_body",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 1,
+   "name": "two-pins",
+   "parent": 0
+  },
+  {
+   "id": 2,
+   "name": "pin",
+   "parent": 1
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 1,
+   "parent": 0,
+   "name": "two-pins:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "id": 6,
+   "component": 2,
+   "parent": 1,
+   "name": "pin:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  {
+   "id": 7,
+   "component": 2,
+   "parent": 1,
+   "name": "pin:2",
+   "grounded": false,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     10.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

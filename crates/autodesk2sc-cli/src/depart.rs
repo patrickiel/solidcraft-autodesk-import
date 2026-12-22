@@ -550,6 +550,11 @@ impl Walk {
         }
     }
 
+    /// The `index` in the file of the feature after which the bodies differ.
+    pub fn feature(&self, p: &Parting) -> Option<u32> {
+        self.rows[p.at?].index
+    }
+
     /// The features between the last equal one and the one that differs (or the end) that
     /// could not be compared: any of them may be the one that departs.
     fn between(&self, p: &Parting) -> Vec<&Row> {

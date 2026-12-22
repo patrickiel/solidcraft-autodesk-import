@@ -21,7 +21,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-AUTODESK2SC = ROOT / "target" / "release" / "autodesk2sc"
+sys.path.insert(0, str(ROOT))
+import autodesk2sc  # noqa: E402
+import scdata  # noqa: E402,F401  SolidCraft's data folder is out/sc-data, not the user's
+AUTODESK2SC = Path(autodesk2sc.tool_path())
 GROUPS = ("up to 2014", "2015 to 2021", "from 2022")
 MAIN = ("mate", "flush", "insert", "angle")
 

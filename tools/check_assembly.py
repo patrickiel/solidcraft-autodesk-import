@@ -702,10 +702,12 @@ def new_timeouts(now, before):
 
 
 def new_timeout_lines(found, noun='files'):
-    """The list of the new timeouts for a report and the terminal: one head line, then each by name."""
+    """The list of the new timeouts for a report and the terminal: one head line, then each by
+    name; `ended` on one says its process was ended by a signal, not by the time limit."""
     if not found: return ['New timeouts (%s that had a result in the run before and are TIMEOUT now): none' % noun]
     return ['New timeouts (%s that had a result in the run before and are TIMEOUT now): %d' % (noun, len(found))] + [
-        '- `%s`%s: was %s' % (x['file'], ' (%s)' % x['route'] if x.get('route') else '', x['before']) for x in found]
+        '- `%s`%s: was %s%s' % (x['file'], ' (%s)' % x['route'] if x.get('route') else '', x['before'],
+                                ' (a process ended by a signal)' if x.get('ended') else '') for x in found]
 
 
 def retried(checker, path, route, work):

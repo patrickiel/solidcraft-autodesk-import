@@ -2,7 +2,8 @@
 //! in SolidCraft and `autodesk2sc --as-plugin` models it (docs/inventor/MAPPING.md "Checking a rebuild",
 //! "The plugin's loop"): the document is opened and measured, a feature SolidCraft cannot
 //! build is left out and named, a fillet it refuses is asked another way and kept only when
-//! the body after it is proven equal to the file's, a feature that leaves a body SolidCraft
+//! the body after it is proven equal to the file's (so is one it builds, but not as the file
+//! has it), a feature that leaves a body SolidCraft
 //! cannot measure is found and left out; what is left undone (the user ended it, a design
 //! SolidCraft does not open) is said and never costs the user the design.
 //!
@@ -12,8 +13,8 @@
 use serde_json::{json, Value};
 
 use crate::document;
-use crate::model::{FilletWay, Loss, Part, Step};
-use crate::oracle::{self, Measure, Verdict};
+use crate::model::{Fillet, FilletWay, Loss, Part, Step};
+use crate::oracle::{self, Measure, Tolerance, Verdict};
 use crate::Reference;
 
 /// What opens and measures a design document.
@@ -432,17 +433,22 @@ impl Run<'_> {
         };
         let feature = asked.feature?;
         let fillet = asked.name.clone();
-        // a mirror or a pattern that repeats the fillet names it: it would repeat one edge only
-        let repeated = written.part.steps.iter().any(|s| {
-            matches!(s, Step::Mirror(_) | Step::Pattern(_)) && s.needs().contains(&fillet.as_str())
-        });
         let mut ways = vec![FilletWay::PickedOnly];
-        if asked.edges.len() > 1 && !repeated {
+        if splits(&written.part, &written.part.steps[at]).is_some() {
             ways.push(FilletWay::EdgeByEdge);
         }
-        // the body the file had after the fillet, as SolidCraft measures it
-        let undone = format!("fillet {fillet} was not asked of SolidCraft another way");
-        if !self.goes_on(&undone) {
+        let (want, tolerance) = self.files_body(&fillet, feature)?;
+        ways.into_iter().find_map(|way| {
+            let (other, end) = self.proven(written, &fillet, feature, way, &want, &tolerance)?;
+            Some((way, other, end))
+        })
+    }
+
+    /// The body the file had just after the step of the feature `feature`, which the fillet
+    /// `fillet` is of, as SolidCraft measures it. `None` when the file has no single readable
+    /// body of that moment or the user ended the import.
+    fn files_body(&mut self, fillet: &str, feature: u32) -> Option<(Measure, Tolerance)> {
+        if !self.goes_on(&not_asked(fillet)) {
             return None;
         }
         let body = (self.after)(feature).ok()?;
@@ -456,41 +462,157 @@ impl Run<'_> {
         let want = Measure::from_reply(&reply.ok()?)
             .filter(|m| oracle::unusable(m, body.solids, body.faces).is_empty())?
             .with_pieces(body.pieces);
-        for way in ways {
-            if !self.goes_on(&undone) {
-                return None;
+        Some((want, body.tolerance))
+    }
+
+    /// The part with the fillet `fillet` (of the feature `feature`) asked `way`, and the look
+    /// at its end, when SolidCraft builds it and the body after that feature equals `want`,
+    /// the file's body of that moment. The design stays open.
+    fn proven(
+        &mut self,
+        written: &Written,
+        fillet: &str,
+        feature: u32,
+        way: FilletWay,
+        want: &Measure,
+        tolerance: &Tolerance,
+    ) -> Option<(Written, Value)> {
+        if !self.goes_on(&not_asked(fillet)) {
+            return None;
+        }
+        let other = Written::new(written.part.with_fillet_asked(fillet, way)?, self.name);
+        // the design up to the last step of the fillet's feature
+        let end = Written::id(last_of(&other.part, feature)?);
+        let cut = self.open(&other, Some(end)).ok()?;
+        let built = failed_features(&cut).iter().all(|(id, _, _)| *id > end);
+        if !built || !unmeasured_bodies(&cut).is_empty() || !equal(want, &cut, tolerance) {
+            return None;
+        }
+        let reply = self.host.look(None).ok()?;
+        self.history_ms = open_ms(timeline_ms(&reply), other.bytes.len());
+        Some((other, reply))
+    }
+
+    /// The first fillet of several edges after which the bodies of the open design `written`
+    /// are not the file's (looked for by halving), asked as one fillet for each edge, when
+    /// the body after its feature is the file's then: its name, the part and the look at its
+    /// end.
+    fn departing_by_edges(&mut self, written: &Written) -> Option<(String, Written, Value)> {
+        let steps = &written.part.steps;
+        // each feature with such a fillet once, with the bodies after its last step; all are
+        // looked at now, because the file's bodies are opened in place of the design
+        let mut looks: Vec<(u32, String, Value)> = Vec::new();
+        for fillet in steps.iter().filter_map(|s| splits(&written.part, s)) {
+            let Some(feature) = fillet.feature else {
+                continue;
+            };
+            if looks.iter().any(|(f, _, _)| *f == feature) {
+                continue;
             }
-            let Some(part) = written.part.with_fillet_asked(&fillet, way) else {
-                continue;
-            };
-            let other = Written::new(part, self.name);
-            // the design up to the last step of the fillet's feature
-            let Some(end) = other
-                .part
-                .steps
-                .iter()
-                .rposition(|s| matches!(s, Step::Fillet(f) if f.feature == Some(feature)))
-            else {
-                continue;
-            };
-            let Ok(cut) = self.open(&other, Some(Written::id(end))) else {
-                continue;
-            };
-            let built = failed_features(&cut)
-                .iter()
-                .all(|(id, _, _)| *id > Written::id(end));
-            // equal, or as equal as a body with approximated faces can be shown to be
-            let equal = oracle::verdict(&want, Measure::from_reply(&cut).as_ref(), &body.tolerance)
-                .0
-                != Verdict::Differs;
-            if built && unmeasured_bodies(&cut).is_empty() && equal {
-                let reply = self.host.look(None).ok()?;
-                self.history_ms = open_ms(timeline_ms(&reply), other.bytes.len());
-                return Some((way, other, reply));
+            let end = Written::id(last_of(&written.part, feature)?);
+            if let Ok(reply) = self.host.look(Some(end)) {
+                looks.push((feature, fillet.name.clone(), reply));
             }
         }
-        None
+        let mut open: Vec<usize> = (0..looks.len()).collect();
+        let mut departs = None;
+        while let Some(&i) = open.get(open.len() / 2) {
+            let (feature, name, reply) = &looks[i];
+            match self.files_body(name, *feature) {
+                None => open.retain(|&j| j != i),
+                Some((want, tolerance)) if equal(&want, reply, &tolerance) => {
+                    open.retain(|&j| j > i)
+                }
+                Some(body) => {
+                    open.retain(|&j| j < i);
+                    departs = Some((*feature, body));
+                }
+            }
+        }
+        let (feature, (want, tolerance)) = departs?;
+        steps
+            .iter()
+            .filter_map(|s| splits(&written.part, s))
+            .filter(|f| f.feature == Some(feature))
+            .find_map(|f| {
+                let way = FilletWay::EdgeByEdge;
+                let (other, end) =
+                    self.proven(written, &f.name, feature, way, &want, &tolerance)?;
+                Some((f.name.clone(), other, end))
+            })
     }
+}
+
+/// What is not done when the user ends the import before a fillet is asked another way.
+fn not_asked(fillet: &str) -> String {
+    format!("fillet {fillet} was not asked of SolidCraft another way")
+}
+
+/// Whether the bodies of `reply` equal `want`, or as far as a body with approximated faces
+/// can be shown to be equal.
+fn equal(want: &Measure, reply: &Value, tolerance: &Tolerance) -> bool {
+    oracle::verdict(want, Measure::from_reply(reply).as_ref(), tolerance).0 != Verdict::Differs
+}
+
+/// The place of the last fillet step of the feature with the index `feature`.
+fn last_of(part: &Part, feature: u32) -> Option<usize> {
+    part.steps
+        .iter()
+        .rposition(|s| matches!(s, Step::Fillet(f) if f.feature == Some(feature)))
+}
+
+/// The fillet `step` is, when it can be asked as one fillet for each edge: it has several
+/// edges, and no mirror or pattern repeats it (that names it, and would repeat one edge only).
+pub fn splits<'a>(part: &Part, step: &'a Step) -> Option<&'a Fillet> {
+    let Step::Fillet(fillet) = step else {
+        return None;
+    };
+    let repeated = || {
+        part.steps.iter().any(|s| {
+            matches!(s, Step::Mirror(_) | Step::Pattern(_))
+                && s.needs().contains(&fillet.name.as_str())
+        })
+    };
+    (fillet.edges.len() > 1 && !repeated()).then_some(fillet)
+}
+
+/// A history SolidCraft builds whole whose bodies are not the stored solid (`want`), although
+/// no lost feature counts: its fillets of several edges are asked edge by edge where the
+/// bodies depart from the file's, and that is kept only when the bodies at the end equal
+/// the stored solid (docs/inventor/MAPPING.md "A fillet that builds another body"). `reply` is
+/// the look at `written`, which is the open design.
+fn by_edges(
+    run: &mut Run<'_>,
+    written: Written,
+    reply: Value,
+    want: &Measure,
+    tolerance: &Tolerance,
+    checked: &mut Checked,
+) -> (Written, Value) {
+    let losses = written.part.losses.iter().chain(&written.losses);
+    if equal(want, &reply, tolerance)
+        || !checked.left_out.is_empty()
+        || !failed_features(&reply).is_empty()
+        || !unmeasured_bodies(&reply).is_empty()
+        || !oracle::lost_that_count(&written.part.features, losses).is_empty()
+    {
+        return (written, reply);
+    }
+    let mut ways = Vec::new();
+    let mut other: Option<(Written, Value)> = None;
+    while checked.ways.len() + ways.len() < MAX_WAYS {
+        let now = other.as_ref().map_or(&written, |(w, _)| w);
+        let Some((name, next, end)) = run.departing_by_edges(now) else {
+            break;
+        };
+        ways.push((name, FilletWay::EdgeByEdge));
+        if equal(want, &end, tolerance) {
+            checked.ways.extend(ways);
+            return (next, end);
+        }
+        other = Some((next, end));
+    }
+    (written, reply)
 }
 
 /// The part without the steps at `out` and without every step built from one of them or
@@ -719,7 +841,14 @@ pub fn check(
     };
     run.history_ms = open_ms(timeline_ms(&reply), written.bytes.len());
     run.spent.ms += run.history_ms;
-    let (written, reply) = helped(&mut run, written, reply, &mut checked);
+    let (mut written, mut reply) = helped(&mut run, written, reply, &mut checked);
+    if let (Some(r), Some(Ok(want))) = (stored, &want) {
+        if oracle::unusable(want, r.solids, r.faces).is_empty() {
+            let want = want.clone().with_pieces(r.pieces);
+            (written, reply) =
+                by_edges(&mut run, written, reply, &want, &r.tolerance, &mut checked);
+        }
+    }
     checked.spent = run.spent;
     checked.stopped = run.stopped.take();
     checked.failed = failed_features(&reply)
@@ -1201,6 +1330,98 @@ mod tests {
             builds_the_picked(4.0),
             Ok(96));
         assert!(checked.ways.is_empty() && checked.left_out.len() == 1);
+    }
+
+    /// The plate with a fillet of two edges that SolidCraft builds: `one` mm³ is left when
+    /// both edges are in one fillet, 96 mm³ when each has its own.
+    fn builds_two_ways(one: f64) -> impl FnMut(&Value, Option<u64>) -> Result<Value, String> {
+        move |d, after| {
+            let timeline = timeline(d, after, |_| None);
+            let volume = match (built(&timeline, "Fillet1 edge 2"), built(&timeline, "Fillet1")) {
+                (true, _) => 96.0,
+                (_, true) => one,
+                _ => 100.0,
+            };
+            Ok(json!({ "bodies": [body(volume)], "timeline": timeline }))
+        }
+    }
+
+    /// The check of that plate: `solid` mm³ is the stored solid, `after` the file's body after
+    /// the fillet. With it, how many designs were opened and how often the file's body was asked.
+    fn check_two_ways(part: Part, one: f64, solid: usize, after: usize) -> (Checked, usize, usize) {
+        let mut host = Stub {
+            says: builds_two_ways(one),
+            open: Value::Null,
+            opened: 0,
+        };
+        let document = document::write(&part, "plate");
+        let mut asked = 0;
+        let mut body_after = |_: u32| {
+            asked += 1;
+            Ok(stored(after))
+        };
+        let checked = check(
+            part,
+            document,
+            "plate",
+            &Ok(stored(solid)),
+            &mut host,
+            &mut body_after,
+        );
+        (checked, host.opened, asked)
+    }
+
+    #[test]
+    fn a_fillet_that_builds_another_body_is_asked_edge_by_edge() {
+        let (checked, opened, asked) = check_two_ways(sample(Some(7), 2), 90.0, 96, 96);
+        assert_eq!((opened, asked), (2, 1));
+        assert_eq!(
+            checked.ways,
+            [("Fillet1".to_string(), FilletWay::EdgeByEdge)]
+        );
+        assert_eq!(checked.given(), oracle::Given::HistoryExact);
+        let names = |d: &Value| -> Vec<String> {
+            let features = d["features"].as_array().unwrap().iter();
+            features
+                .filter(|f| f["type"] == "fillet")
+                .map(|f| f["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&checked.document), ["Fillet1", "Fillet1 edge 2"]);
+        assert!(checked.part.losses.iter().any(|l| l.code == "fillet-way"));
+    }
+
+    #[test]
+    fn edge_by_edge_never_changes_a_history_it_does_not_make_right() {
+        let part = sample(Some(7), 2);
+        let as_written = document::write(&part, "plate").json;
+        // right already: nothing more is opened, the file's history is not asked
+        let (checked, opened, asked) = check_two_ways(part.clone(), 96.0, 96, 96);
+        assert_eq!((opened, asked), (1, 0));
+        assert_eq!(checked.given(), oracle::Given::HistoryExact);
+        assert_eq!(checked.document, as_written);
+        // as (stored solid, file's body after the fillet, designs opened): edge by edge is
+        // not the file's body after the fillet; it is, but the solid at the end is another;
+        // the fillet as one is the file's, the bodies part ways elsewhere
+        for (solid, after, opens) in [(80, 80, 2), (80, 96, 2), (80, 90, 1)] {
+            let (checked, opened, _) = check_two_ways(part.clone(), 90.0, solid, after);
+            assert_eq!(opened, opens, "{solid} {after}");
+            assert!(checked.ways.is_empty());
+            assert_eq!(checked.document, as_written);
+            assert_eq!(checked.history.as_ref().unwrap().volume, 90.0);
+            assert!(checked.part.losses.iter().all(|l| l.code != "fillet-way"));
+            assert_eq!(checked.given(), oracle::Given::ExactBodyDiffers);
+        }
+        // a fillet of one edge has no other way
+        let (checked, opened, asked) = check_two_ways(sample(Some(7), 1), 90.0, 96, 96);
+        assert_eq!((opened, asked), (1, 0));
+        assert!(checked.ways.is_empty());
+        // nor has a part with a lost feature that counts: it gets the exact body anyway
+        let mut lossy = part;
+        lossy.losses.push(refused_loss("Shell1", "no"));
+        let (checked, opened, asked) = check_two_ways(lossy, 90.0, 96, 96);
+        assert_eq!((opened, asked), (1, 0));
+        assert_eq!(checked.given(), oracle::Given::ExactBodyDiffers);
     }
 
     /// A host whose user has ended the import.

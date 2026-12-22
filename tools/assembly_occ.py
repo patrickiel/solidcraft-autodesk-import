@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from assembly_refs import DEFAULT_AUTODESK2SC, assemblies, group, pct, set_of  # noqa: E402
+import scdata  # noqa: E402,F401  SolidCraft's data folder is out/sc-data, not the user's
 
 GROUPS = ("up to 2014", "2015 to 2021", "2022 and later")
 TIMEOUT = 600

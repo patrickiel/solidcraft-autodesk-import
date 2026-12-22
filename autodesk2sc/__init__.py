@@ -16,9 +16,16 @@ class FormatError(Exception):
     """The file is not a part this importer can read."""
 
 
+def tool_path():
+    """Where the built `autodesk2sc` program is looked for: the file the environment variable
+    AUTODESK2SC names (a development build: `cargo build --profile fast` gives
+    target/fast/autodesk2sc), otherwise the release build."""
+    return os.environ.get('AUTODESK2SC') or os.path.join(ROOT, 'target', 'release', 'autodesk2sc.exe' if os.name == 'nt' else 'autodesk2sc')
+
+
 def tool():
     """Path of the built `autodesk2sc` program."""
-    path = os.environ.get('AUTODESK2SC') or os.path.join(ROOT, 'target', 'release', 'autodesk2sc.exe' if os.name == 'nt' else 'autodesk2sc')
+    path = tool_path()
     if not os.path.isfile(path):
         raise RuntimeError('the importer is not built: %s is missing. Run "cargo build --release" in %s' % (path, ROOT))
     return path

@@ -5,12 +5,16 @@ Copy this, fill in the parts in `<…>`, and give it to one fresh agent. Everyth
 
 ---
 
+Model: `<fable | opus>`, because `<which kind of task this is, by CLAUDE.md "Model choice">`. The
+agent is started with it.
+
 Project: this repository (Rust workspace + Python tools; imports Autodesk Inventor and Fusion
 files into SolidCraft with their feature history, or as the exact solid). System of this task:
-`<Inventor | Fusion>`. Read CLAUDE.md first and follow it strictly, then the system's
-docs/`<inventor | fusion>`/FORMAT.md and MAPPING.md, and docs/WORKING-NOTES.md. The brief below is
-worded for Inventor, which has a check and a corpus run; for a Fusion task replace its steps and
-its goal by what CLAUDE.md "Improving the importer" says for Fusion, and name the files to
+`<Inventor | Fusion>`. Read CLAUDE.md first and follow it strictly. The system's
+docs/`<inventor | fusion>`/FORMAT.md and MAPPING.md and docs/WORKING-NOTES.md are too large to
+read whole: search them for the task's terms and read the sections named below. The brief below
+is worded for Inventor, which has a check and a corpus run; for a Fusion task replace its steps
+and its goal by what CLAUDE.md "Improving the importer" says for Fusion, and name the files to
 measure on.
 
 State: `<one or two lines: what is carried over, last full run's numbers>`. The last full run is
@@ -19,7 +23,8 @@ Read it with a script; never rerun the full corpus.
 
 ## Your one task: `<blocker>`
 `<What is lost today: the loss code and message as they appear in the report, how many parts.
-What is already known (FORMAT.md section). What is out of scope.>`
+What is already known: the sections of FORMAT.md, MAPPING.md and WORKING-NOTES.md to read, by
+their headings. What is out of scope.>`
 
 1. Pick the smallest parts where this is the only feature-level loss; cover releases ≤2018, 2019,
    2022 and newer if present. The stored solid is the ground truth (`autodesk2sc part.ipt --emit step`,
@@ -55,6 +60,8 @@ stop and report instead).
 - Commit with explicit paths or hunks only (never `git add -A`, `commit -a` or `git stash`), in
   the existing style (`feat(import): …` with a body that explains why); FORMAT.md findings in
   their own commit. Never push.
+- Build with `cargo build --profile fast -p autodesk2sc-cli` and `export
+  AUTODESK2SC=$PWD/target/fast/autodesk2sc`: the tools and tests then use that build.
 - `cargo test --workspace` and `python3 tools/run_tests.py` must pass.
 - Stop when the goal is met. Do not widen the scope.
 

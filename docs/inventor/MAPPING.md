@@ -42,6 +42,15 @@ Nothing may be skipped silently. A feature or sketch that raises while being con
 back (its commands removed) and reported as one loss item (`feature-error`, `sketch-error`);
 the rest of the part is still converted.
 
+**A history that cannot be read** (a damaged file: the design segment is missing, does not
+unpack or does not split into its nodes) costs the history, not the part, when the solid the
+file stores can be carried over: the part is converted with no parameters, sketches or
+features and the first loss item says so (`features-unreadable`, dropped, counts as a lost
+feature), so the plugin gives the exact body (with the option `content` = `history` a design
+without features, said by `history-kept`). Without such a solid the file is refused as
+before ("cannot be read"). No part of the corpus is such a file; `tests/test_damaged.py`
+makes them from the fixtures.
+
 ## Parameters
 
 One `parameters.add {name, expression}` per parameter node with a name.
@@ -1703,6 +1712,31 @@ the fillet is left out (`feature-refused`). A document gets the same treatment i
 and when that is a fillet the same ways are tried with the document cut after it. The plugin
 does the same on the design it stages (*The plugin's loop*, below).
 
+**A fillet that builds another body.** SolidCraft can build a fillet of several edges as one
+and give another valid body than the file's: where two of its rounds meet, one of them has to
+move, and Inventor made them in the order in which the file names the edges (a step lower than
+twice the radius, both its edges rounded: `xl320_box.ipt` `Fillet2`, `LE-2.2.ipt` `Fillet4`,
+`1_1-PlateGocator3.ipt` `Fillet3`; SolidCraft 0.62.0 refused them as one, 0.68.0 builds them as
+if the outer edge came first). So one fillet for each edge, in the file's order, is also tried
+when the rebuild runs to its end and DIFFERS from the stored solid, nothing SolidCraft refused
+is left out and no lost feature counts (`oracle::lost_that_count`):
+
+1. The first feature after which the bodies are not the file's is looked for by halving. The
+   script route takes the walk of "Where a rebuild departs"; the plugin's loop compares after
+   the features with a fillet of several edges only.
+2. When that feature has a fillet of several edges that no mirror or pattern repeats, the way
+   is proven as above: the body after the feature equals the file's of that moment. A feature
+   with several such fillets (one for each radius) has them tried one at a time, never two
+   together.
+3. The bodies at the end are compared with the stored solid. Equal (exact or within
+   tolerance): kept, with the loss `fillet-way`. Else the search goes on behind that fillet
+   (at most 8 of a part); when it ends without the stored solid, **every fillet stays as it
+   was**, and so do the script or design, its losses and its verdict.
+
+A part that is right already is not looked at again. Only the ways of a refused fillet include
+`tangent_chain: false`. `autodesk2sc --emit document` does not do this: it is not walked through
+feature by feature.
+
 The script file written is the one that ran. A design document is not stopped: SolidCraft
 opens it and marks the features it cannot build.
 
@@ -1740,7 +1774,9 @@ STEP), so the check's plugin column runs the plugin's own code.
      sketch; "... it is built from OTHER, which SolidCraft could not build" for what goes
      with it), and the feature's entry is marked lost. The design is written again, staged
      and looked at, and the loop goes on with what it shows.
-3. The last look is compared with the stored solid and `oracle::given` decides. A
+3. A history that is whole and differs has its fillets of several edges asked edge by edge
+   ("A fillet that builds another body", above; `selfcheck::by_edges`).
+4. The last look is compared with the stored solid and `oracle::given` decides. A
    feature SolidCraft refused counts as lost (`lost_that_count`), so a design with a refused
    feature is not handed out as "equals the stored solid" (a design can measure equal with a
    failed feature in it, `Nacelle.ipt`): the user gets the exact body, and
@@ -2217,7 +2253,7 @@ cannot be rolled). The item says where, not why: the feature's inputs can be rig
 SolidCraft builds them differently (the table below). When SolidCraft says of the file's
 body at that feature that it needs repair, or that edges lie off their faces, the item says
 so: then the file's numbers may be the ones that are off. The plugin does not do this
-(`selfcheck` does not do it yet).
+(`selfcheck` looks only for a fillet to ask edge by edge).
 
 **The parts that differ although nothing is lost** (a survey of the corpus). The set:
 DIFFERS, and no dropped loss item of a feature, sketch, mirror source or edge (`feature-kind`,
@@ -2234,7 +2270,7 @@ DIFFERS, and no dropped loss item of a feature, sketch, mirror source or edge (`
 | Extent that is a stand-in | 21 / 9 | the feature has `extrude-extent` or `hole-extent` (to the next face, to a face, through all as a stand-in) and departs there (`Generator.ipt`, `DDR Connector.ipt`, `Structural Support.ipt`) | ours, known | named before (`extrude-extent`, `hole-extent`) |
 | Area only, 1e-5 to 1e-4 | 17 / 13 | volume equal, area off, and edges of the file's body lie up to 0.008 mm off their faces (SolidCraft's note on the STEP). `Piston Pin.ipt` by hand (a pin of radius 1.7399 cut by a cylinder of radius 6.9215 across it): area 168.08818 mm²; rebuilt 168.08815; the file's body as SolidCraft measures it 168.08265. The rebuild is right | the reference: `tolerance_mm` is 0 though the stored intersection curves are approximations | settled: the gap SolidCraft reports widens the area limit ("The gap SolidCraft finds"), these parts are WITHIN TOLERANCE |
 | A pattern leaves copies out | 16 / 4 | the pattern's change is a whole number of copies less in the file (`M178-1001.ipt`: 9 for 11 times 923.42 mm³); the list `8d6ef0be` names the copies | SolidCraft has no way to leave a copy out; the importer could write several patterns | named (`pattern-skipped`) |
-| A fillet of several edges whose radius is as wide as a face beside an edge, or wider | 11 / 6 | Inventor ends the round at the far edge of the narrow face; SolidCraft builds a round tangent to the wide face only, which takes the narrow face away and more: `overflow: "keep_edges"` ("Fillet") ends it as Inventor does for a fillet of one edge only (`tampa 2.ipt`, `platform.ipt`: exact since). `Hinge-Kikplate.ipt` (15 mm beside a face of 0.1 mm, two edges: exact when each edge is a fillet of its own), `00_Aluminiumrail_nutslider_block.ipt` (1 mm beside 0.5 mm), `Pool Noodle Part2 (26x28 robot).ipt`, `Bed Slider.ipt`, `LS Pillow Bearing Block.ipt`; `Frame_Z_Endstop_Mount_LM3048.ipt` presumed | SolidCraft's (WORKING-NOTES, fillets); a fillet for each edge is ours to try | located |
+| A fillet of several edges whose radius is as wide as a face beside an edge, or wider | 11 / 6 | Inventor ends the round at the far edge of the narrow face; SolidCraft builds a round tangent to the wide face only, which takes the narrow face away and more: `overflow: "keep_edges"` ("Fillet") ends it as Inventor does for a fillet of one edge only (`tampa 2.ipt`, `platform.ipt`: exact since). `Hinge-Kikplate.ipt` (15 mm beside a face of 0.1 mm, two edges: exact with a fillet for each edge, "A fillet that builds another body"), `00_Aluminiumrail_nutslider_block.ipt` (1 mm beside 0.5 mm), `Pool Noodle Part2 (26x28 robot).ipt`, `Bed Slider.ipt`, `LS Pillow Bearing Block.ipt`; `Frame_Z_Endstop_Mount_LM3048.ipt` presumed | SolidCraft's (WORKING-NOTES, fillets) | `Hinge-Kikplate.ipt` settled, the others located: a fillet for each edge does not give the file's body |
 | The second set of a fillet rounds further | 5 / 1 | `M178-4001-XX.ipt` `Fillet1`: sets of 1.905 and 3.81 mm, 8 edges each, 16 round faces. The file's one step takes 1222.90 mm³; the sets built one after the other with the chain 1214.81; with `tangent_chain: false` on the second set exactly the file's. The same switch on every second set whose edges end where the first set's do breaks `Engine Piston.ipt`, `10_Cube_1x1_IM.ipt` and `20_Cube_Insert_Laser_Decentered_Galvo_lid.ipt`, which are exact with the chain; what tells the two apart is not found (not the count of round faces) | ours | located |
 | A round whose centre lies on its edge | 2 / 2 | the step takes π/4 · r² along the edge, not (1 - π/4) · r²: `Base.ipt` `Fillet2` (10 mm: 15707.96 mm³ for 4292.04), `GT2 60T Pulley Powge.ipt` (0.6 mm on a rim of radius 12.5: 21.75 for 6.00). What in the feature says so is not read (FORMAT.md "Fillet", open) | ours | located |
 | A fillet on or between curved faces | 5 / 5 | `Arm.ipt`, `474-3507-1.ipt` (4 faces for the file's 3), `30_XYTabel_Aliexpress_cellSTORM_chiptray_clamp.ipt`, two more; not separated | not separated | located |
