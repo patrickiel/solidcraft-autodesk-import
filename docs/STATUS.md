@@ -12,7 +12,7 @@ before could be reused.
 71 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
 cut"); the import report names each one, and the check counts them apart. A body cut from one
 component and pasted into another comes in at both places: 158 bodies in 28 files up to 20 MB
-(cured on the branch `fusion-missing-steps`, not merged).
+(cured since, not in 0.5.0).
 
 ## Waiting for the owner
 
