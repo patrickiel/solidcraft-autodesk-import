@@ -3386,9 +3386,10 @@ is in a feature list; they are found in the timeline, by the item list they end 
   its drill holes, and its tool is a body the blob holds.
 - **`94B9F77E` of a board** (object 305 of tutorial4, 684 bytes; from offset 19): `00`;
   u8 1; u32 count of named values, each as an extrude's (`SpecifiedBodyColor`, the type
-  and layout of `SpecifiedColor`; `UserDefinedBodyName`); `00`; u32 0; a reference to a
-  face copy `C46D3EEB` (831: two GUID s16); u32 0; **u32 N; with N > 0 a u32 0 and N
-  entries of 40 bytes: f64 x, f64 y (cm), 24 bytes of zero**; a reference to the root's object
+  and layout of `SpecifiedColor`; `UserDefinedBodyName`); an s16 (empty, a GUID in
+  `CopperHoles`); u8 0; a reference to a face copy `C46D3EEB` (831: two GUID s16) or none
+  (`00`); **u32 kind: 0 the drill holes, 1 the plating `CopperHoles`; u32 N and N entries of
+  40 bytes: u32 0, f64 x, f64 y (cm), 20 bytes of zero**; a reference to the root's object
   `369DDC0A` (below); a reference to a part item `F22BC522` that names the feature;
   zeros; an s16 GUID; `00 00 00 01 00 00 00`; that item again; then the common feature
   tail (u32 position, s16 `PCBExtrude`, ..., the state `6CCF41D5`), **a reference to
@@ -3425,11 +3426,11 @@ is in a feature list; they are found in the timeline, by the item list they end 
   references to the board's PCBExtrudes, two equal s16 of a decimal number, a reference
   to the feature list's `54F9ACE8`. The design's link to its PCB, by the look.
 - **PCBHole `3E2187AA`** (741 of `Schematic practice`, 518 bytes; a hole added to the 3D
-  board): references to two `69EE2FA7` and one `F2A7590D` (f64 −9.5, −0.5, 0.15: the
-  hole's centre on the board's top face, cm; f64 0, 0, 1 by the look its direction; the
-  `69EE2FA7` repeat the point), parameter items `D91D429C` (769: 0.6, the diameter: the
-  stored hole has radius 0.3 at (−9.5, −0.5); 766: 0.1605, a depth past the board's
-  0.15), a `3CDCCC70`, holders `2CA5A1CD` / `5662F619` that name the board's body record
+  board): references to two `69EE2FA7` and one `F2A7590D` (u32 8, then f64 −9.5, −0.5, 0.15:
+  the hole's centre on the board's face, cm; f64 0, 0, 1 the normal there, against the
+  hole's direction; the `69EE2FA7` repeat the point), the parameter items `D91D429C` with the
+  roles `HoleDepth` (766: 0.1605, past the board's 0.15), `HoleDiameter` (769: 0.6) and
+  `TipAngle` (179.9993: a flat end), a `3CDCCC70`, holders `2CA5A1CD` / `5662F619` that name the board's body record
   (358) and face copies. The same hole is one PCBHole in the board (listed) and one in
   each soldermask (unlisted). Not walked field by field.
 - **The drill holes' tool is stored, apart from the finished board** (each of the 10 boards
@@ -3441,23 +3442,31 @@ is in a feature list; they are found in the timeline, by the item list they end 
   axis: the drills, not the walls of holes. They have every hole's place and radius, pads
   and vias alike: 6 in tutorial4, 4 in tutorial2 and 5, 6 in tutorial3, 90 in
   `Basic_Arduino`, 69 in `Tut_1`, 73, 29 and 42 in the others. The finished board stands in
-  the `.smbh`. In tutorial4 the tool runs from z −200 to 200 mm; its ends in the others were
-  not looked at. So the feature's input is in the file, as a base feature's bodies are.
+  the `.smbh`. The tool runs from z −200 to 200 mm in all ten. So the feature's input is in
+  the file, as a base feature's bodies are. `Tut_1` has 10 slots beside its round holes
+  (half cylinders and planes).
   - A PCBHole of a board has its own there in the same way: one such cylinder with one of its
-    operation ids (four each in `Basic_Arduino` radius 1.5 mm, `tutorial2`, `3`, `5` 0.5 mm).
+    operation ids, from its point along its depth (four each in `Schematic practice` radius
+    3 mm, `Basic_Arduino` 1.5 mm, `tutorial2`, `3`, `5` 0.5 mm). In the last three it removes
+    nothing: the board's outline has a round opening of radius 0.5008 mm there already, two
+    arcs with two flats 0.056 mm long that touch the hole. The finished board's own walls
+    carry no PCBHole's number, whether it removed something or not.
     Some of the pairs found by search name two PCBHoles for one id: the table is to be
     walked by its layout, not searched.
   - The second `94B9F77E` (`CopperHoles`; it names the body record it makes) has two
-    cylinders for each hole, the drill's radius and one 0.035 mm smaller: the plating.
-- **Open**: whether the cylinders in the `.smb` of the board of `Schematic practice`
-  (four, radius 3 mm, z −0.105 to 1.5 mm) are the PCBExtrude's tool or the PCBHoles';
-  the 8 bytes behind a copper layer's face copy; the roles of a PCBHole's parameters by
-  name; whether a board with only PCBHoles (no point in its PCBExtrude, no via) is its
-  extrude and those holes.
+    cylinders for each hole, the drill's radius and one 0.035 mm smaller: the plating, from
+    one face of the board to the other. In `Schematic practice` it names no body record, has
+    no point and makes nothing.
+- **A board is its extrude, less the tool's bars, less its PCBHoles** (proved: SolidCraft
+  builds the stored solid so in `tutorial2` to `tutorial5`, `Basic_Arduino`, and `Schematic
+  practice`, which has PCBHoles only).
+- **Open**: the 8 bytes behind a copper layer's face copy. Lead for the plating: its rings
+  should follow from the drills' radius, the copper's thickness in `369DDC0A` and the
+  board's faces.
 - **What follows for an importer**: a PCBExtrude names what it makes or cuts but holds
-  no profile: the layout it was made from is not in the file. A board with points is
-  its extrude minus holes whose sizes only the solids give; copper and soldermask have
-  no source but their stored bodies.
+  no profile: the layout it was made from is not in the file. The drill holes' places and
+  sizes come from the stored tool; copper and soldermask have no source but their stored
+  bodies.
 
 #### Hole
 

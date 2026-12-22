@@ -457,9 +457,8 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`BaseFeature`, `PCBExtrude`, ...). A layer's PCBExtrude holds no profile
-  (`pcb-layers-only` below); a board's is refused: its record has the centres of its pad
-  drills without their sizes (FORMAT.md "PCBExtrude and PCBHole"). A feature list without an
+  (`BaseFeature`, ...). A layer's PCBExtrude holds no profile (`pcb-layers-only` below);
+  a board's is its drill holes ("The drill holes of a board" below). A feature list without an
   entry ends nothing: every component of its design is read so. `no-features` is left
   for a component whose item list holds no feature at all (`of the component`) and for
   a design that names the classes of a history and has no feature list (none in the
@@ -640,6 +639,20 @@ component stays its solids):
   degraded) with the components' names: they cannot be edited. Any other feature beside
   them (an extrude, a base feature, a Form) leaves the component refused. All 24 such
   components of the corpus files up to 12 MB, in six files, are of this kind.
+- **The drill holes of a board** (FORMAT.md "PCBExtrude and PCBHole"; `history::drill_tool`,
+  `through`). The board's PCBExtrude is one sketch of circles, "NAME (drill holes)", and one
+  symmetric cut of the tool's length: a circle for each bar of the tool the model blob keeps
+  under the feature's number, never read from the finished board. Refused (`pcb-drills`):
+  `tool` (a slot or anything but round bars of one length along the board's normal; a pad
+  with no bar about its centre; bars that touch; a tool that does not end at least 1 mm
+  past the board on both sides, as the finished holes' walls would), `board` (the board is no
+  extrude from its sketch by a distance), `plating` (`CopperHoles` that makes a body),
+  `record not read`. Loss `pcb-drills` (degraded), counted by holes: the layout is not in the
+  file, places and sizes are plain numbers. A component built so is a rebuilt history.
+  - A PCBHole is a hole feature at its own point with its own diameter and depth (both stay
+    parameters), when its own tool is exactly that bar; otherwise `pcb-hole`. One whose disc
+    lies outside the profile of the board (`regions::clear_of`) removed nothing, and SolidCraft
+    refuses such a hole: left out, loss `pcb-holes-empty` (dropped).
 - **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
   `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.
