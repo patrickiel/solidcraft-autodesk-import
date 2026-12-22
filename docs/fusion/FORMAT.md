@@ -712,7 +712,11 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   a reference to the owner) holds 0 in 1259 designs and a large value in 579
   (154618822666 = u32 10 and u32 36 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` with 48
   features): not a plain position. No design known to be rolled back is in the corpus;
-  one made on purpose (a feature suppressed, the marker moved) would settle both.
+  one made on purpose (a feature suppressed, the marker moved) would settle both. A
+  case to start from: `PrintNC V4 Woodcutter V4.0.38.f3d`, component `YRollerBrace`: the
+  stored solid is the state after `Fillet1` (52407.876 mm³), and the pattern
+  `YBraceOvalHoles` and `Fillet2` behind it left no state and changed nothing, though their
+  records read like any other's.
 - **Base feature** `D7015B81`: what a body that no feature computes hangs on (imports,
   direct edits). "Base features" below.
 

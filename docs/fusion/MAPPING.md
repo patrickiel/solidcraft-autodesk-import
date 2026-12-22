@@ -1415,7 +1415,10 @@ component stays its solids):
   otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
   nothing, but the size of its faces is written: Fusion sets the whole face also for a
   thread over a part of it. Where the faces are not read the check decides, and a face the
-  thread had set to its size makes the history differ. Each thread written is the loss
+  thread had set to its size makes the history differ: so does `XFrame` of `PrintNC V4
+  Woodcutter V4.0.38.f3d`, whose hole (radius 3 mm) an `M6x1` set to 2.5175 mm before a
+  pattern repeated it, so that no copy has the first radius (a lead: the radius the cut's
+  own profile gives, and the size repeated with the cut). Each thread written is the loss
   `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
