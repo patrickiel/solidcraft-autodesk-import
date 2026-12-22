@@ -153,6 +153,12 @@ pub const NO_HISTORY: &str = "no-history";
 const MOVED: &str = "bodies-of-another-component";
 const CHAMFER_SET: &str = "0D383DB2";
 const RECIPE: &str = "7ACC2A03";
+/// The copy a selection keeps of a face: a number, no geometry.
+const FACE_COPY: &str = "C46D3EEB";
+/// Names a `.smb` (the GUID as the file writes it), and its list of what the copies of the
+/// component's selections keep there.
+const BLOB_MODEL: &str = "40DCC3F41D";
+const KEPT_LIST: &str = "E55D0457";
 const STRAIGHT_EDGE: &str = "50AEE8B4";
 const CIRCULAR_EDGE: &str = "B0B3FA59";
 const ELLIPSE_EDGE: &str = "98E8921B";
@@ -2856,6 +2862,8 @@ pub struct StoredFace {
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
     /// a cone). None where one of them does not read.
     pub borders: Option<Vec<[f64; 3]>>,
+    /// Its blob, and the number of its record there.
+    pub record: Option<(Rc<str>, usize)>,
 }
 
 /// The tables of the sketch of an extrude of faces: nothing but a link for each face, `j1`,
@@ -2981,19 +2989,103 @@ fn kept_faces(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
     Ok((points, normal))
 }
 
+/// What the model blobs keep for the copies of the design's selections: under (the
+/// component, a copy's number) the blob and the number of the record there.
+type Kept = HashMap<(u64, u64), (String, usize)>;
+
+/// What the lists of the design's model blobs say of its copies (docs/fusion/FORMAT.md "A
+/// face picked for a fillet or a chamfer").
+fn kept_records(design: &Design) -> Kept {
+    let mut out = HashMap::new();
+    for blob in design.of(BLOB_MODEL) {
+        let Some((name, _, container)) = structure::blob_object(design.bytes(blob), blob, true, design.version) else { continue };
+        let component = container.id().and_then(|c| design.owner(c));
+        let (Some(component), [list]) = (component, &design.refs_of(blob, KEPT_LIST)[..]) else { continue };
+        for (k, number) in kept_numbers(design, *list).into_iter().flatten().enumerate() {
+            out.insert((component, number), (name.clone(), k + 1));
+        }
+    }
+    out
+}
+
+/// The numbers the list `id` of a model blob holds, in the order of the blob's first records.
+fn kept_numbers(design: &Design, id: u64) -> Option<Vec<u64>> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    let n = c.count(16)?;
+    c.take(8 * (n + 1))?;
+    if c.take(2)? != [0, 0] || c.u32()? as usize != n {
+        return None;
+    }
+    let out = (0..n).map(|_| c.u64()).collect();
+    if c.p == d.len() { out } else { None }
+}
+
+/// The numbers of the copies the selection `id` keeps of the face it names; None when it
+/// keeps none or something else.
+fn face_copies(design: &Design, id: u64) -> Option<Vec<u64>> {
+    let number = |copy: u64| {
+        let d = design.bytes(copy);
+        let mut c = Cursor { d, p: structure::header(d, copy)?.1 };
+        (design.group(copy) == FACE_COPY && c.take(2)? == [0, 0]).then(|| c.u64())?
+    };
+    let copies = selection_copies(design, id, false).filter(|c| !c.is_empty())?;
+    copies.into_iter().map(number).collect()
+}
+
+/// The borders of the faces the copies of a holder's selections keep: `numbers` are each
+/// selection's, `picks` the tags its recipe names, `kept` as of [`kept_records`]. None when a
+/// copy leads to no face of `faces` that has a tag of its pick.
+fn kept_borders(faces: &[StoredFace], kept: &Kept, component: u64, numbers: &[Vec<u64>], picks: &[Tags]) -> Option<Result<Vec<[f64; 3]>, (&'static str, &'static str)>> {
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for (numbers, tags) in numbers.iter().zip(picks) {
+        for number in numbers {
+            let (blob, record) = kept.get(&(component, *number))?;
+            let face = faces.iter().find(|f| f.record.as_ref().is_some_and(|(b, r)| r == record && **b == **blob))?;
+            if !face.face.tags.iter().any(|t| tags.contains(t)) {
+                return None;
+            }
+            face.alone.as_ref()?;
+            let Some(borders) = &face.borders else {
+                return Some(Err(("face with an edge not read", "a face with an edge that is not read")));
+            };
+            if borders.is_empty() {
+                return Some(Err(("face without edges", "a face without edges")));
+            }
+            for p in borders {
+                if !points.iter().any(|q| near(p, q)) {
+                    points.push(p.map(num));
+                }
+            }
+        }
+    }
+    Some(Ok(points))
+}
+
 /// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
 /// on each, as the copies of the faces have them.
-fn face_points(design: &Design, shared: &Shared, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+fn face_points(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of faces (object {holder}) that is not read")))?;
     let mut picks = Vec::with_capacity(list.len());
-    for s in list {
+    for &s in &list {
         let tags = match design.refs_of(s, RECIPE)[..] {
             [recipe] if design.group(s) == FACES_PROFILE => recipe_face(design, recipe),
             _ => None,
         };
         picks.push(tags.ok_or_else(|| ("face not read", format!("names a face (object {s}) whose recipe is not read")))?);
     }
-    borders_of(shared.stored.get_or_init(|| (shared.faces)()), &picks).map_err(|(what, why)| (what, format!("names {why}")))
+    let faces = shared.stored.get_or_init(|| (shared.faces)());
+    // the face each copy keeps; only where one is not found, the faces the tags find
+    let numbers: Option<Vec<Vec<u64>>> = list.iter().map(|s| face_copies(design, *s)).collect();
+    let kept = numbers.and_then(|n| kept_borders(faces, shared.kept.get_or_init(|| kept_records(design)), component, &n, &picks));
+    if let Some(kept) = kept {
+        return kept.map_err(|(what, why)| (what, format!("names {why}")));
+    }
+    borders_of(faces, &picks).map_err(|(what, why)| (what, format!("names {why}")))
 }
 
 /// The borders of the faces picked by their tags, of the copies kept alone among `faces`. As
@@ -3038,13 +3130,13 @@ fn borders_of(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
 
 /// The points of a fillet's or a chamfer's set: on the edges `edges` lists, then on those of the
 /// faces `faces` lists, each edge once. A refusal says whether it is the faces'.
-fn set_points(design: &Design, shared: &Shared, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
+fn set_points(design: &Design, shared: &Shared, component: u64, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
     let mut points = match edges {
         Some(holder) => edge_points(design, holder).map_err(|(what, why)| (what == "edge not stored", what, why))?,
         None => Vec::new(),
     };
     if let Some(holder) = faces {
-        for p in face_points(design, shared, holder).map_err(|(what, why)| (true, what, why))? {
+        for p in face_points(design, shared, component, holder).map_err(|(what, why)| (true, what, why))? {
             if !points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-5)) {
                 points.push(p);
             }
@@ -4526,7 +4618,7 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
         SPLINE_EDGE => spline_edge_middle(&mut c).ok_or_else(|| unread("spline edge")),
         STRAIGHT_EDGE | CIRCULAR_EDGE => Err(unread("edge copy of another length")),
         ELLIPSE_EDGE => Err(unread("ellipse edge")),
-        "C46D3EEB" => Err(unread("face")),
+        FACE_COPY => Err(unread("face")),
         _ => Err(unread("neither a line nor a circle")),
     }
 }
@@ -4845,21 +4937,53 @@ fn first_face(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, secon
     }
 }
 
+/// The unit direction, either way, of the edge around a face kept alone among `faces` that has
+/// its middle at `at` (mm), and whether it is straight; None when none or several run there, or
+/// it is neither a line nor a circle.
+fn border_along(faces: &[StoredFace], at: [f64; 3]) -> Option<([f64; 3], bool)> {
+    let from = |o: &[f64; 3]| [at[0] - o[0], at[1] - o[1], at[2] - o[2]];
+    let zero = |v: [f64; 3]| dot(v, v).sqrt() < 1e-5;
+    let along = |e: &NamedEdge| match (&e.curve, e.ends) {
+        (Some(EdgeCurve::Line { direction, .. }), Some((a, b))) => zero(from(&[0, 1, 2].map(|k| (a[k] + b[k]) / 2.0))).then_some((*direction, true)),
+        (Some(EdgeCurve::Ellipse { centre, normal, radius, ratio, .. }), _) if (ratio - 1.0).abs() < 1e-12 => {
+            let d = from(centre);
+            (dot(d, *normal).abs() < 1e-5 && (dot(d, d).sqrt() - radius).abs() < 1e-5).then(|| (cross(*normal, d), false))
+        }
+        _ => None,
+    };
+    let kept = faces.iter().filter(|f| f.borders.as_ref().is_some_and(|b| b.iter().any(|p| zero(from(p)))));
+    let mut found: Option<([f64; 3], bool)> = None;
+    for (v, straight) in kept.flat_map(|f| f.alone.iter().flatten()).filter_map(along) {
+        let long = dot(v, v).sqrt();
+        let v = v.map(|c| c / long);
+        match found {
+            None => found = Some((v, straight)),
+            Some((w, s)) if s == straight && dot(v, w).abs() > 1.0 - 1e-9 => {}
+            _ => return None,
+        }
+    }
+    found.filter(|(v, _)| v.iter().all(|c| c.is_finite()))
+}
+
 /// Whether a chamfer with the distance `first` (mm) and `second` on the edges the object `holder`
-/// lists needs SolidCraft's `flip`; None when it is the same on either face. SolidCraft's own
+/// lists and on the edges with their middles at `borders`, those of its picked faces, needs
+/// SolidCraft's `flip`; None when it is the same on either face. SolidCraft's own
 /// first face is the one whose outward normal has the larger z (docs/WORKING-NOTES.md). The
 /// refusal is (what, the sentence's end).
-fn chamfer_flip(design: &Design, shared: &Shared, holder: Option<u64>, faces: bool, first: f64, second: Second) -> Result<Option<bool>, (&'static str, &'static str)> {
+fn chamfer_flip(design: &Design, shared: &Shared, holder: Option<u64>, borders: &[[f64; 3]], first: f64, second: Second) -> Result<Option<bool>, (&'static str, &'static str)> {
     if matches!(second, Second::Distance(d) if (d - first).abs() < 1e-9) {
         return Ok(None);
     }
     let not_found = ("face of the first distance not found", "has two sizes, and which face takes the first is not found");
-    let holder = holder.filter(|_| !faces).ok_or(not_found)?;
     let stored = shared.stored.get_or_init(|| (shared.faces)());
     let same = |a: &Tags, b: &Tags| a.len() == b.len() && a.iter().all(|t| b.contains(t));
     // each edge: where, along what, straight with the outward side told, the normals of its two faces
     let mut edges = Vec::new();
-    for s in held(design, holder).ok_or(not_found)? {
+    let listed = match holder {
+        Some(h) => held(design, h).ok_or(not_found)?,
+        None => Vec::new(),
+    };
+    for s in listed {
         let named = match design.refs_of(s, RECIPE)[..] {
             [recipe] => {
                 let d = design.bytes(recipe);
@@ -4880,6 +5004,11 @@ fn chamfer_flip(design: &Design, shared: &Shared, holder: Option<u64>, faces: bo
             let told = design.group(copy) == STRAIGHT_EDGE && a.1 && b.1;
             edges.push((at, along, told, [a.0, b.0]));
         }
+    }
+    for &at in borders {
+        let (along, straight) = border_along(stored, at).ok_or(not_found)?;
+        let [a, b] = edge_normals(stored.iter(), at, along)[..] else { return Err(not_found) };
+        edges.push((at, along, straight && a.1 && b.1, [a.0, b.0]));
     }
     let half = std::f64::consts::FRAC_PI_4;
     if matches!(second, Second::Angle(a) if (a - half).abs() < 1e-9) && edges.iter().all(|e| dot(e.3[0], e.3[1]).abs() < 1e-9) {
@@ -5572,6 +5701,8 @@ struct Shared<'a> {
     /// The tagged faces of the design's model blobs, read when a feature names a face.
     faces: &'a dyn Fn() -> Vec<StoredFace>,
     stored: std::cell::OnceCell<Vec<StoredFace>>,
+    /// What the model blobs keep for the copies, read when a feature names a face.
+    kept: std::cell::OnceCell<Kept>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -5676,6 +5807,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     let mut shared = Shared {
         faces,
         stored: std::cell::OnceCell::new(),
+        kept: std::cell::OnceCell::new(),
         all,
         unread_parameters,
         item_components,
@@ -6663,7 +6795,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = set_points(&design, shared, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, component, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
                 by_faces += usize::from(faces.is_some());
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
@@ -6713,12 +6845,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("chamfer-chain", what, me(&format!("has neither a 0 nor a 1 where the tangent chain of a {what} is said"))));
                 }
                 chains += usize::from(chain == 0 || set.lead == Some(0));
-                let edges = set_points(&design, shared, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, component, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
                 by_faces += usize::from(set.faces.is_some());
                 let mut flip = false;
                 if let Some((key, p)) = second {
                     let size = if key == "angle" { Second::Angle(p.value) } else { Second::Distance(p.value * MM) };
-                    let found = chamfer_flip(&design, shared, set.edges, set.faces.is_some(), distance.value * MM, size).map_err(|(what, why)| refusal("chamfer-kind", what, me(why)))?;
+                    let found = set
+                        .faces
+                        .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, component, faces))
+                        .map_err(|(what, why)| refusal("chamfer-selection", what, me(&why)))
+                        .and_then(|borders| chamfer_flip(&design, shared, set.edges, &borders, distance.value * MM, size).map_err(|(what, why)| refusal("chamfer-kind", what, me(why))))?;
                     flip = found == Some(true);
                     either_face += usize::from(found.is_none());
                     second_sizes.push((out.features.len(), key, p));
@@ -7786,8 +7922,10 @@ fn stored_faces(data: &[u8]) -> Vec<StoredFace> {
     for member in crate::blob_members(data).unwrap_or_default().iter().filter(|m| !m.history) {
         let Ok(blob) = member.read(data) else { continue };
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
-            let tagged = autodesk_core::brep::tagged_faces(&parsed, &stream);
-            out.extend(with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied())));
+            let (records, tagged): (Vec<usize>, Vec<TaggedFace>) = autodesk_core::brep::tagged_faces(&parsed, &stream).into_iter().unzip();
+            let faces = with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()));
+            let name: Rc<str> = member.name.as_str().into();
+            out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
     }
     out
@@ -7816,7 +7954,7 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
             };
             f.edges.iter().map(at).collect::<Option<Vec<_>>>().map(|b| b.into_iter().flatten().collect())
         });
-        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders }
+        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, record: None }
     };
     tagged.into_iter().enumerate().map(stored).collect()
 }
@@ -8275,6 +8413,7 @@ mod tests {
         };
         let arc = NamedEdge { ends: Some(([12.5, 20.0, 8.0], [7.5, 20.0, 8.0])), ..circle(8.0, 2.5) };
         let band = |t: &str, x: f64, radius: f64, around: Option<Vec<NamedEdge>>| StoredFace {
+            record: None,
             face: TaggedFace {
                 tags: tag(t),
                 surface: Some(Surface::Cone { centre: [x, 20.0, 0.0], axis: [0.0, 0.0, 1.0], major: [0.0, 1.0, 0.0], radius, ratio: 1.0, sine: 0.0, cosine: -1.0 }),
@@ -8287,6 +8426,7 @@ mod tests {
         let cylinder = |t: &str, around: Option<Vec<NamedEdge>>| band(t, 10.0, 2.5, around);
         let moved = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [11.0, 20.0, 2.0], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.5, ratio: 1.0 }), ends: None };
         let plane = StoredFace {
+            record: None,
             face: TaggedFace { tags: tag("p"), surface: Some(Surface::Plane { origin: [0.0; 3], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
             forward: true,
             alone: None,
@@ -8548,6 +8688,7 @@ mod tests {
     #[test]
     fn the_first_distance_is_on_the_face_that_makes_a_stored_plane_of_the_chamfer() {
         let plane = |origin: [f64; 3], normal: [f64; 3]| StoredFace {
+            record: None,
             face: TaggedFace { tags: vec![("9".into(), vec![301])], surface: Some(Surface::Plane { origin, normal, u: [0.0, 1.0, 0.0] }) },
             forward: true,
             alone: None,
@@ -8590,6 +8731,19 @@ mod tests {
         assert_eq!(edge_normals(faces.iter(), [0.0; 3], y), [(top, true), (side, true)]);
         assert_eq!(edge_normals(faces[..1].iter(), [0.0; 3], y), [(down, true)]);
         assert!(!edge_normals([faces[1].clone(), other].iter(), [0.0; 3], y)[0].1);
+        // the edges of a face kept alone: a line and a circle by their middles; not another
+        // point, a curve of another kind, nor a face whose edges are not told
+        let ends = |m: [f64; 3]| Some(([m[0], m[1] - 1.0, m[2]], [m[0], m[1] + 1.0, m[2]]));
+        let line = NamedEdge { curve: Some(EdgeCurve::Line { origin: [0.0; 3], direction: y }), ends: ends([0.0; 3]) };
+        let circle = |ratio: f64| NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [9.0, 0.0, 0.0], normal: top, major: side, radius: 3.0, ratio }), ends: None };
+        let kept = |e: NamedEdge, at: [f64; 3]| StoredFace { alone: Some(vec![e]), borders: Some(vec![at]), ..plane([0.0; 3], top) };
+        assert_eq!(border_along(&[kept(line.clone(), [0.0; 3])], [0.0; 3]), Some((y, true)));
+        assert_eq!(border_along(&[kept(line.clone(), [0.0; 3])], [0.0, 0.5, 0.0]), None);
+        assert_eq!(border_along(&[kept(circle(1.0), [12.0, 0.0, 0.0])], [12.0, 0.0, 0.0]), Some((y, false)));
+        assert_eq!(border_along(&[kept(circle(0.5), [12.0, 0.0, 0.0])], [12.0, 0.0, 0.0]), None);
+        assert_eq!(border_along(&[StoredFace { borders: None, ..kept(line.clone(), [0.0; 3]) }], [0.0; 3]), None);
+        let across = NamedEdge { curve: Some(EdgeCurve::Line { origin: [0.0; 3], direction: side }), ends: Some(([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0])) };
+        assert_eq!(border_along(&[kept(line, [0.0; 3]), kept(across, [0.0; 3])], [0.0; 3]), None);
     }
 
     /// A holder (10) of one selection (11) that keeps the copies `copies`, each (class, the
@@ -9684,6 +9838,7 @@ mod tests {
             let corners = [[x, 0.0, z], [x + w, 0.0, z], [x + w, 2.0, z], [x, 2.0, z]];
             let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
             StoredFace {
+                record: None,
                 face: TaggedFace { tags: tag.clone(), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
                 forward,
                 borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()),
@@ -10440,7 +10595,7 @@ mod tests {
     #[test]
     fn the_face_of_a_tag_set_is_one_plane_or_none() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
-        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None };
+        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None, record: None };
         let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| stored(TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) });
         let faces = vec![
             plane(15.0, vec![tag("2", 305)]),
@@ -10512,9 +10667,87 @@ mod tests {
     }
 
     #[test]
+    fn a_model_blobs_list_says_which_record_keeps_a_copy() {
+        use crate::structure::tests::{blob, container, plain, streams};
+        let version = 8;
+        let list = |ids: &[u64], again: u32| {
+            let n = (ids.len() as u32).to_le_bytes();
+            let mut out = [&[0, 0], &n[..]].concat();
+            (0..=ids.len() as u64).for_each(|k| out.extend((7 << 40 | k).to_le_bytes()));
+            out.extend([0, 0]);
+            out.extend(again.to_le_bytes());
+            ids.iter().for_each(|id| out.extend(id.to_le_bytes()));
+            out
+        };
+        let read = |list: Vec<u8>| {
+            let (meta, bulk) = streams(
+                version,
+                &[
+                    ("CD57BC48-50EC-47DC-975A-FB6DEA72F4DA", 31, "", container(41, 20, version)),
+                    ("40DCC3F41D-E94F-B3B1-3E95-9B6ABE572C", 41, "", blob("BREP.b.smb", &[(0, 52)], 31, version)),
+                    ("E55D0457-0000-0000-0000-000000000000", 900, "", list),
+                    ("C46D3EEB-0000-0000-0000-000000000000", 60, "", [&[0, 0], &80u64.to_le_bytes()[..], &plain(20, version)].concat()),
+                ],
+                &[],
+            );
+            let meta = structure::meta(&meta).unwrap();
+            kept_records(&Design::new(&meta, &bulk).unwrap())
+        };
+        let at = |k: usize| ("BREP.b.smb".to_string(), k);
+        assert_eq!(read(list(&[90, 80, 70], 3)), [((20, 90), at(1)), ((20, 80), at(2)), ((20, 70), at(3))].into());
+        // another count behind, bytes left over: nothing is taken from it
+        assert_eq!(read(list(&[90, 80, 70], 2)), Kept::new());
+        assert_eq!(read([list(&[90, 80], 2), vec![0]].concat()), Kept::new());
+    }
+
+    #[test]
+    fn a_picked_face_is_the_one_its_copy_keeps() {
+        let tag = |t: &str| vec![(t.to_string(), vec![7])];
+        let (p, q, r) = ([1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]);
+        let face = |t: &str, blob: &str, record: usize, borders: Option<Vec<[f64; 3]>>| StoredFace {
+            face: TaggedFace { tags: tag(t), surface: None },
+            forward: true,
+            alone: Some(Vec::new()),
+            around: None,
+            borders,
+            record: Some((blob.into(), record)),
+        };
+        // the same tags three times, once in the blob of another component
+        let faces = [
+            face("a", "x.smb", 1, Some(vec![p])),
+            face("a", "y.smb", 2, Some(vec![r])),
+            face("a", "x.smb", 2, Some(vec![p, q])),
+            face("b", "x.smb", 3, None),
+            face("b", "x.smb", 4, Some(vec![])),
+            StoredFace { alone: None, ..face("a", "x.smb", 5, Some(vec![r])) },
+        ];
+        let kept: Kept = [(3, 90, "x.smb", 1), (3, 80, "x.smb", 2), (3, 70, "x.smb", 3), (3, 60, "x.smb", 4), (3, 50, "x.smb", 5), (3, 40, "x.smb", 6), (4, 80, "y.smb", 2)]
+            .map(|(component, number, blob, record)| ((component, number), (blob.to_string(), record)))
+            .into();
+        let of = |component: u64, numbers: &[&[u64]], picks: &[&str]| {
+            let numbers: Vec<Vec<u64>> = numbers.iter().map(|n| n.to_vec()).collect();
+            kept_borders(&faces, &kept, component, &numbers, &picks.iter().map(|t| tag(t)).collect::<Vec<_>>()).map(|r| r.map_err(|e| e.0))
+        };
+        assert_eq!(of(3, &[&[80]], &["a"]), Some(Ok(vec![p, q])));
+        assert_eq!(of(4, &[&[80]], &["a"]), Some(Ok(vec![r])));
+        // two picks of the same tags, and one pick of a face in two pieces: each edge once
+        assert_eq!(of(3, &[&[90], &[80]], &["a", "a"]), Some(Ok(vec![p, q])));
+        assert_eq!(of(3, &[&[90, 80]], &["a"]), Some(Ok(vec![p, q])));
+        // a face with another name than the pick's, one of a larger body, a record that is no
+        // tagged face, a number no list has: not told this way
+        assert_eq!(of(3, &[&[80]], &["b"]), None);
+        assert_eq!(of(3, &[&[50]], &["a"]), None);
+        assert_eq!(of(3, &[&[40]], &["a"]), None);
+        assert_eq!(of(3, &[&[80], &[10]], &["a", "a"]), None);
+        assert_eq!(of(3, &[&[70]], &["b"]), Some(Err("face with an edge not read")));
+        assert_eq!(of(3, &[&[60]], &["b"]), Some(Err("face without edges")));
+    }
+
+    #[test]
     fn the_edges_of_picked_faces_are_those_of_as_many_copies() {
         let tag = |t: &str| vec![(t.to_string(), vec![7])];
         let face = |t: &str, alone: bool, borders: Option<Vec<[f64; 3]>>| StoredFace {
+            record: None,
             face: TaggedFace { tags: tag(t), surface: None },
             forward: true,
             alone: alone.then(Vec::new),
@@ -10538,7 +10771,7 @@ mod tests {
         assert_eq!(of(&["a"]), Ok(vec![p, q]));
         // an edge between two faces picked once
         assert_eq!(of(&["a", "b"]), Ok(vec![p, q, r]));
-        // two copies told apart by nothing: only both picked together
+        // two copies told apart by nothing here: only both picked together
         assert_eq!(of(&["c"]), Err("several copies of the face"));
         assert_eq!(of(&["c", "c"]), Ok(vec![p, r]));
         assert_eq!(of(&["b", "b"]), Err("fewer copies than picks"));
@@ -10553,13 +10786,14 @@ mod tests {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
         let frame = outline(&[[0.0, 0.0, 10.0, 0.0], [10.0, 0.0, 10.0, 4.0], [10.0, 4.0, 0.0, 4.0], [0.0, 4.0, 0.0, 0.0]], &[]);
         let plane = |t: &str, forward: bool, alone: bool| StoredFace {
+            record: None,
             face: TaggedFace { tags: vec![tag(t, 301)], surface: Some(Surface::Plane { origin: [0.0, 0.0, 5.0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
             forward,
             alone: alone.then(|| frame.clone()),
             around: None,
             borders: None,
         };
-        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None };
+        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None, record: None };
         let faces = vec![plane("4", false, true), plane("4", true, false), plane("5", true, false), plane("6", true, true), plane("6", true, true), cone];
         // the copy alone, not the face of the later body: its outward normal
         let (point, normal) = kept_face(&faces, &[tag("4", 301)]).unwrap();
@@ -10581,6 +10815,7 @@ mod tests {
             let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
             let middles = (0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect();
             StoredFace {
+                record: None,
                 face: TaggedFace { tags: tag(t), surface: Some(Surface::Plane { origin: [x, 0.0, 5.0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
                 forward: true,
                 alone: alone.then_some(edges),
@@ -10593,6 +10828,7 @@ mod tests {
         let circle = |x: f64, z: f64, ends: Option<([f64; 3], [f64; 3])>| NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [x, 0.0, z], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 3.0, ratio: 1.0 }), ends };
         let line = |at: [f64; 3]| NamedEdge { curve: Some(EdgeCurve::Line { origin: at, direction: [0.0, 0.0, 1.0] }), ends: Some((at, [at[0], at[1], 4.0])) };
         let cylinder = |t: &str, x: f64, sine: f64, edges: Vec<NamedEdge>, borders: Vec<[f64; 3]>| StoredFace {
+            record: None,
             face: TaggedFace { tags: tag(t), surface: surface(x, sine) },
             forward: true,
             alone: Some(edges),
@@ -10647,6 +10883,7 @@ mod tests {
             let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
             let middles = (0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect();
             StoredFace {
+                record: None,
                 face: TaggedFace { tags: tag(t, 301), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
                 forward,
                 alone: alone.then_some(edges),

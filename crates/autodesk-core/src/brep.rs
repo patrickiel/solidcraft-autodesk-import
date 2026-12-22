@@ -5241,8 +5241,9 @@ impl Reader<'_> {
 }
 
 /// Every face of the current model of `node` (split as `parsed`) that carries tags, whatever
-/// body it belongs to. A face whose tags are not laid out as read is left out.
-pub fn tagged_faces(parsed: &Parsed, node: &[u8]) -> Vec<TaggedFace> {
+/// body it belongs to, with the number of its record (0 is the stream's header record). A
+/// face whose tags are not laid out as read is left out.
+pub fn tagged_faces(parsed: &Parsed, node: &[u8]) -> Vec<(usize, TaggedFace)> {
     let mut reader = reader_of(parsed.stream(node), 0);
     let mut out = Vec::new();
     for number in 0..reader.stream.records.len() {
@@ -5266,7 +5267,7 @@ pub fn tagged_faces(parsed: &Parsed, node: &[u8]) -> Vec<TaggedFace> {
         let surface = surface
             .and_then(|s| reader.surface(s).ok())
             .map(|i| reader.out.surfaces[i].clone());
-        out.push(TaggedFace { tags, surface });
+        out.push((number, TaggedFace { tags, surface }));
     }
     out
 }

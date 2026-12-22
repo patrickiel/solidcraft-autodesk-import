@@ -1073,10 +1073,12 @@ component stays its solids):
   builds the same bodies, so what Fusion does there is not known). The copy is the edge as
   it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
-  **A picked face** gives the edges around its copy, the one face of the `.smb` that stands
-  alone under the tags of the recipe's first entry, of whatever surface: behind the edges
-  picked, a point on each, a straight edge its middle, another curve the point at the middle
-  parameter; a seam and a cone's tip are none, an edge met twice is written once. Where n
+  **A picked face** gives the edges around the face kept for it, of whatever surface: behind
+  the edges picked, a point on each, a straight edge its middle, another curve the point at the
+  middle parameter; a seam and a cone's tip are none, an edge met twice is written once. The
+  kept face is the record the `.smb`'s list has for the number of the pick's copy; it has to
+  stand alone and to have a tag of the recipe's first entry. Where that finds none for a pick of
+  the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
 - **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
@@ -1092,7 +1094,7 @@ component stays its solids):
   true`, some of each → `edges of both kinds`, equal z → `faces of equal height`. The faces of
   an edge are the stored planes and round cylinders that hold the edge, among those the
   recipe's entries name, or among all when these are not two.
-  A picked face's edges have no such faces: two sizes that differ are refused there.
+  Of a picked face's edges, straight or circular, all stored faces are looked at.
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
@@ -1558,4 +1560,6 @@ for a feature, so each set stays one feature, in the sets' order (with the two s
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-without `Radius` (`no radius`), a feature without sets.
+without `Radius` (`no radius`, `fillet-set`), a fillet without sets (`fillet-header`), a
+chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
+no edge (`edge not stored`).

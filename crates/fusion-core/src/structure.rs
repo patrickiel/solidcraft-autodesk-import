@@ -538,7 +538,7 @@ fn component_name(d: &[u8], version: u32) -> Option<String> {
 }
 
 /// A blob object: the member it names, its bodies and its container.
-fn blob_object(d: &[u8], id: u64, model: bool, version: u32) -> Option<(String, Vec<(u64, u64)>, Ref)> {
+pub(crate) fn blob_object(d: &[u8], id: u64, model: bool, version: u32) -> Option<(String, Vec<(u64, u64)>, Ref)> {
     let (_, at) = header(d, id)?;
     let mut c = Cursor { d, p: at };
     if c.take(2)? != [0, 0] {
