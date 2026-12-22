@@ -141,7 +141,6 @@ What the first rounds left, by components that name the reason (alone or beside 
   that is a profile kept several times, unread kinds (`BF77AE1A`, PasteBodies, Align). Where it
   is read SolidCraft may still refuse the offset ("no certified bound", "a blend on a moved
   face could not be taken off").
-- A Box that is turned is built by a sketch and an extrude; no stored solid confirms it yet.
 - ContourFlange is the first reason of 35 components of issue 16's file
   (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
 
@@ -164,7 +163,6 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
 
 - **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
-- **A Box placed wrong** (ours): 13 / 11 (`Spur Gear` of `Case_Revision 1`, whose join does not touch; `uniDelta.f3z` 3).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
   the edges and the size are the file's, whose fault is not settled.
 - Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
@@ -204,12 +202,17 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
 - Read since: a body moved from another component brings every feature that acts on it
   (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
   20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
-  Trial.f3d`, `4-2 Sample File.f3d`). One of them still differs (`extrusion` of `uniDelta.f3z`, a Box placed
-  wrong) and one does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
+  Trial.f3d`, `4-2 Sample File.f3d`). One does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
   file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
   and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
   body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
   Files over 20 MB are not checked, but for EnderWire: 54 components as before.
+- Read since: where a Box or Cylinder stands, whose placement carries the plane from the component it was
+  drawn on (`docs/fusion/FORMAT.md` "Box and Cylinder"). Of the files up to 20 MB 20 have one in a
+  component that is read; on these 57 components with history, before 43 (`Spur Gear (13 teeth)` of
+  ten `Case_Revision 1`, four of `uniDelta.f3z`, one by a turned Box), whole files 4 as before.
+  `uniDelta.f3z` now waits for one component only (`endstop`: Split); the rest of `Case_Revision 1` for
+  MoveFace, PasteBodies, ComponentFromBodies, Scale and Split. `SmartBike2k Assembly v5.f3z` (over 20 MB) is not checked.
 
 Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
