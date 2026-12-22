@@ -1876,17 +1876,23 @@ loop".
   of the same name in different folders (the course files' `Challenge/` and `Practice/`
   copies) share one row of the opened stage and one output folder (35 files, 29 opened).
   Give it a folder, of links if need be (`set/01/NAME.f3d`, ...): rows are then by path. A
-  tool that calls `target/release/autodesk2sc` (`tools/fusion_blockers.py`) takes whatever
-  build is there when each file starts: do not rebuild while it runs.
+  run takes whatever build is there when each file starts: do not rebuild the one it uses.
 
 - `tools/check.py` takes the importer from `AUTODESK2SC`: copy `target/release/autodesk2sc` to
   scratch and point `AUTODESK2SC` at the copy for a background run, then the next `cargo build`
   cannot change the program under a run. Do not rebuild `target/release` while a corpus run or
   another agent's measurement uses it.
-- The Python tests and `tools/check.py` use `target/release/autodesk2sc` as it is. After a merge
+- The Python tests and `tools/check.py` use `target/release/autodesk2sc` as it is, unless
+  `AUTODESK2SC` names another build (`target/fast/autodesk2sc` while developing). After a merge
   or a rebase run `cargo build --release` first: `cargo test` does not rebuild it, and with a
   stale binary the starter tests fail (or a corpus run measures the old code). A worktree has its
   own `target/`.
+- `tests/test_damaged.py` reads damaged copies of the fixtures (and of one Fusion file when
+  the corpus is there) and fails on a crash, a hang or a reader that takes 2 GiB. A wider
+  search: `DAMAGED_COPIES=300 python3 -m unittest tests.test_damaged` (four minutes, 12,800
+  reads; none failed on 2026-12-21); a failing copy is kept in `out/damaged/`. Damage has to
+  go inside a segment's unpacked stream, packed again in its place: the packed bytes carry a
+  checksum, so damage of the file as it lies never reaches a node reader.
 - `python3 tools/run_tests.py` runs the Python tests six at a time (under two minutes); one
   after another (`python3 -m unittest discover tests`) they take longer. The time is
   SolidCraft's, so a starter part must be quick to rebuild: one whose first body took
