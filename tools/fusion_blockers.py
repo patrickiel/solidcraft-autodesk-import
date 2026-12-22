@@ -208,7 +208,7 @@ STEPS = [
     ('Other revolve forms', 'small', ('revolve-',)),
     ('Profiles of a sketch text, of single curves, of several sketches', 'medium', ('profile-sketch',)),
     ('OffsetFaces of other faces', 'medium', ('offset-faces',)),
-    ('Sweep', 'large', ('feature-kind: Sweep',)),
+    ('Sweep', 'large', ('feature-kind: Sweep', 'sweep-')),
     ('Tapped holes', 'small', ('hole-tapped',)),
     ('Box and Cylinder with no placement (`primitive-place`)', 'small', ('primitive-place',)),
     ('Modelled threads', 'medium', ('thread-modelled', 'thread-layout')),
