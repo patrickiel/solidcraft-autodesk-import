@@ -110,7 +110,7 @@ today: components / files / files it alone holds back.
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
 | 14. Record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
 | 15. Extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
-| 16. Fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
+| 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
 | 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
 | 18. Patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
 | 19. Other revolve forms | small | 2 | 240 | 297 | 34 / 17 / 1 |
