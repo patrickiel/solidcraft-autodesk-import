@@ -52,9 +52,11 @@ first the exact solids, then the history checked against them.
   `test(inventor-core): ...`, `docs(...): ...`). Push `main` after a commit, also without
   asking (owner, 2026-11-30). A force push needs an explicit request each time; a release is
   made only by `tools/release.py publish`.
-- A fix for a GitHub issue gets its own branch and a pull request that closes it. A feature
-  a reporter or an outside pull request offers is built here from our own reading of the
-  bytes, never from their code. A comment on an issue needs the owner's word.
+- A fix for a GitHub issue gets its own branch and a pull request that closes it; the agent
+  opens it and merges it itself (owner, 2026-12-03), not between a round's full run and its
+  release (`verify` refuses a run the code changed after). A feature a reporter or an outside
+  pull request offers is built here from our own reading of the bytes, never from their code.
+  A comment on an issue needs the owner's word.
 - Only the newest SolidCraft release is supported (0.68.0 since 2026-12-19: design document
   `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
@@ -176,7 +178,8 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 ## How work is organised
 
 - `docs/STATUS.md`: where the project stands, what blocks the most files, what is open. Replace
-  it after each full corpus run.
+  it after each full corpus run, except its first section "Waiting for the owner": the one list
+  of what is open to the owner, kept current at all times.
 - `docs/WORKING-NOTES.md`: SolidCraft behaviour found by testing, process traps, method. Add a
   line whenever an agent reports a new trap; delete one when it stops being true.
 - `docs/roadmap.json`: the plan, in milestones, each usable when done, delivered in order; a
@@ -187,13 +190,22 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - **One task, one blocker, one fresh agent** (`docs/TASK-BRIEF.md`). A task is "add holes" or
   "decode cone faces", not "improve the importer". The agent writes its findings into the docs,
   so the next one starts from them and not from a long conversation.
-- **Model choice.** Decoding a new record family from bytes and rules that span sketch, feature
-  and stored solid go to the largest model, one such task at a time. Opus gets smaller tasks
-  with one question, the evidence named and one set to measure: one extent kind, one flag, one
-  refusal, tools, tests, docs. Tasks run in sequence unless the owner asks for speed.
-- **A new session for every round of work** (tasks, merge, their samples);
-  this file and `docs/` carry the context. Progress is read from `git log` and
-  `docs/results.json`, not asked of a running session.
+- **Model choice.** A session runs on Opus (`.claude/settings.json`) and starts every agent with
+  its model named; the hook `tools/agent_model.py` refuses a task agent without one. `fable`:
+  decoding a new record family from bytes and rules that span sketch, feature and stored solid,
+  one such task at a time. `opus`: everything else, the smaller tasks with one question, the
+  evidence named and one set to measure: one extent kind, one flag, one refusal, tools, tests,
+  docs. When Fable is at its limit the task starts again on `opus` in the same turn; nothing
+  waits for a reset. Tasks run in sequence unless the owner asks for speed.
+- **A question or a hold stops only the work that needs it.** A stop the owner gives for one
+  thing (a run, a merge, a release) holds that thing. The question goes into `docs/STATUS.md`
+  "Waiting for the owner" as one list item (the question in one sentence, an example, the
+  recommendation, what goes on meanwhile) and leaves it when it is answered; the next step
+  that needs no answer starts in the same turn. A choice that can be undone is taken and
+  listed there, not asked; one that cannot waits there for the answer.
+- **This file and `docs/` carry the context**, not the conversation: a session may run for
+  many rounds, and a new one starts from them. Progress is read from `python3
+  tools/progress.py`, `git log` and `docs/results.json`, not asked of a running session.
 - **Small tests on every change:** `cargo test` and `python3 tools/run_tests.py` (the Python tests,
   six at a time: under two minutes). While working build with `cargo build --profile fast -p
   autodesk2sc-cli` and set `AUTODESK2SC=$PWD/target/fast/autodesk2sc` for the tools: half the

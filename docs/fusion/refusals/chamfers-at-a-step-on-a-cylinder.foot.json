@@ -1,0 +1,306 @@
+{
+ "format": "solidcraft/96",
+ "name": "chamfers-at-a-step-on-a-cylinder.foot",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "origin",
+    "name": "XY"
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       30.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       25.980762114,
+       15.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       15.0,
+       25.980762114
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "circle",
+      "c": 0,
+      "r": 20.0
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "circle",
+      "c": 0,
+      "r": 30.0
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 2
+     },
+     {
+      "id": "k5",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 3
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 5,
+   "name": "Extrude5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      24.148145657,
+      6.470476128
+     ],
+     [
+      17.67766953,
+      17.67766953
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "10 mm",
+    "convention": "total_distance",
+    "direction": "positive"
+   },
+   "operation": "new_body",
+   "component": 2
+  },
+  {
+   "type": "sketch",
+   "id": 6,
+   "name": "Sketch6",
+   "plane": {
+    "type": "custom",
+    "plane": {
+     "origin": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "x_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "y_dir": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    }
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       30.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       25.980762114,
+       15.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       15.0,
+       25.980762114
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "circle",
+      "c": 0,
+      "r": 20.0
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "circle",
+      "c": 0,
+      "r": 30.0
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 2
+     },
+     {
+      "id": "k5",
+      "construction": false,
+      "type": "line",
+      "a": 0,
+      "b": 3
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 7,
+   "name": "Extrude7",
+   "sketch": 6,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      24.148145657,
+      6.470476128
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "5 mm",
+    "convention": "total_distance",
+    "direction": "positive"
+   },
+   "operation": "cut",
+   "component": 2
+  },
+  {
+   "type": "chamfer",
+   "id": 8,
+   "name": "Chamfer8",
+   "edges": [
+    [
+     19.318516526,
+     5.176380902,
+     5
+    ],
+    [
+     17.320508076,
+     10.0,
+     7.5
+    ],
+    [
+     21.650635095,
+     12.5,
+     5
+    ]
+   ],
+   "distance": "1 mm",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "chamfers-at-a-step-on-a-cylinder.foot",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "chamfers-at-a-step-on-a-cylinder.foot:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}

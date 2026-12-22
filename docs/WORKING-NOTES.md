@@ -35,6 +35,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   re-found on the nearest geometry") and keeps the curves as drawn; in a script an edge that
   projects to a point makes no line, and every later line id is one lower than the writer
   counted. `timeline[].warning` of the document's `eval` is the cheapest sign of a wrong pick.
+- **A line tangent to a circle that ends a hair inside it costs the circle its region**: the
+  extrude says "unknown profile at ..." for every point in it (0.68.0; circle of radius 3.5 mm,
+  line from the tangent point on: refused with the end 1e-6 and 3e-6 mm inside, built at 1e-7
+  and less, at 1e-5 and more, outside, and with a line across the circle at any depth).
 - `profiles: [{point}]` needs `exact_regions: true`, else the pick takes the whole outer curve
   (`solid.loft` takes exactly the region without it).
 - A profile pick given as a point stays a point in a document; a script pick is stored as curves
@@ -157,6 +161,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the To object", "the To object is where the extrude starts".
 - `from` with `distance`: starts in the plane through the point and runs `distance` along
   `direction`, `distance2` the other way; saved as `"from"` beside `"distance"` in `extent`.
+  Where a face lies at the point, of any component's body and at any angle to the sketch, it
+  starts in that face's plane instead and says nothing (0.68.0): the extrude comes out wrong
+  or empty; on a face of its own body a mirror of the extrude comes out otherwise. Take a point
+  far from every body.
 - **Where `solid.hole` starts** (0.52.0, the last three items 0.54.1; on blocks and bars
   of our own; `single`, `direction`, a list of points and `old_surface_start` change none
   of it). Inventor drills
@@ -270,9 +278,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   refuses instead ("[x, y, z] lies on edges of 2 bodies, Body36 and Body44: `Body36` is
   blended; name the one to blend with `body`"). A `body` key on the document's fillet
   with the body's name does it: `Advance Design 1 v1.f3d` with the histories of `Base` and
-  `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored
-  (tried by hand; the importer does not write it, and which name a body gets is not
-  known where a fillet is written).
+  `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored.
+  The importer writes it (MAPPING.md "Fillet"). A name must be the only one of its kind: of
+  two bodies made as `Body 3` the second is called `Body1`, and a feature that names it says
+  "none of the selected edges exist any more"; a name no body has: "unknown body".
   The histories are written in front of the import features, and the design as handed
   over is the one checked (MAPPING.md "History").
 - A fillet SolidCraft rebuilds can have the stored volume to 1e-9 and another area: 3.0e-6
@@ -295,6 +304,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
   both equal to their stored solids); patterns inside it are not tried. The importer
   refuses a mirror in a mirror all the same (MAPPING.md "History").
+  A mirror of holes can fail for a body of another component built before it: "Mirror1 ...
+  SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
+  `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
+  first, or `Front Rail` imported behind it, it builds).
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
@@ -321,6 +334,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solid.shell`: `faces` must be given, `[]` makes a closed hollow; a point off every face is
   refused ("no face at"). `outside` grows the body by the thickness and leaves the planes of the
   removed faces where they are. With several bodies a shell without faces needs the body named.
+  `both` puts half the thickness on each side (a box and 1 mm: 0.5 mm out). `tangent_chain`
+  is false by default here: true opens the smooth neighbours of a picked face too. A second
+  shell as thick as the wall an earlier one left takes that wall away. The points of `faces`
+  are looked for on the bodies of every component, unless `body` names the one.
 - A shell can answer "rebuild ok" and leave a wrong body; only the comparison with the stored
   solid shows it. Other shells Inventor built are refused: "the offset is refused: ...
   step_gaps", "relating the operands' entities failed", "the walls would meet along a line",
@@ -363,15 +380,26 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   size fits there" (the plane ends there in an arc of radius 1 tangent to the edge).
   `single chanel end bit (spring).f3d` (liangy10__APP2) Chamfer1, `2.00 mm`, on a circular
   edge our point names at its middle: built up to 1.113 mm only.
+- **A join leaves faces on one cylinder apart** (it merges faces on one plane): two ring
+  sectors joined keep two faces on each wall (`faces` 8, `kernel.faces` 10), with a
+  tangent edge between them. A chamfer of two edges that meet at such a step is refused
+  where the same solid from one extrude and a cut builds it, and a chamfer's tangent chain
+  runs down the seam; a concave edge between two convex ones at a step on a cylinder is
+  refused either way, between planes it builds (`docs/fusion/REFUSALS.md` case 5).
 
 ### Bodies
 
 - **Bodies by name.** `body_name` on `solid.extrude`, `solid.revolve`, `solid.sweep`,
   `solid.box` names the body a `new` operation makes (saved as `"body_names": [name]`); a new
   body in two pieces becomes `NAME` and `NAME (2)` (also a `new` extrude whose regions meet at
-  points only; the file keeps one). `targets: [names]` on a join, cut or hole (saved as
+  points only; the file keeps one). A `combine` cut that parts its target keeps `NAME` for one
+  piece (the larger one in the test) and calls the other `NAME (1)`; `solid.remove` finds both
+  by name. `targets: [names]` on a join, cut or hole (saved as
   `"participants"`) limits it to those bodies; a name that does not exist is refused. A join of
-  two named bodies keeps the first one's name. A join with `targets: [NAME]` whose piece does
+  two named bodies keeps the first one's name, in a document's `participants` too; a document's
+  join without `participants` keeps the name of the first body the earlier feature made (its
+  first `body_names`). The `body_names` of a `new` extrude of several regions go to the
+  bodies in the order of its profile's points, not by where the regions lie. A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
   ..."). `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
   of its own; with `targets: ["*"]` the copies join.
@@ -762,7 +790,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A failed step of `run --results --json-out FILE` writes `{results, error: {step, command,
   error}}` to FILE, not a list: a reader must check that it is one. A failed import: exit code
   1, one line `error: step 1 (file.import): ...` on stderr, nothing saved. Without the plugin
-  the line ends "no installed, enabled importer plugin reads this file".
+  the line ends "no installed, enabled importer plugin reads this file". When a feature of
+  the design given with `--in` fails, FILE is not written at all: one left by an earlier
+  run is still there and reads as this run's. Delete it first.
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
 
@@ -1836,7 +1866,7 @@ loop".
   `--only-timeouts` pass is TIMEOUT again at 300 s (`MountPlates.MASTER.ipt`: 1086 s, the same
   numbers): compare such a part only after that pass.
 
-- **`tools/check_fusion.py` given files one by one names each by its file name alone**: two
+- **`tools/check_fusion.py` and `tools/fusion_blockers.py` given files one by one name each by its file name alone**: two
   of the same name in different folders (the course files' `Challenge/` and `Practice/`
   copies) share one row of the opened stage and one output folder (35 files, 29 opened).
   Give it a folder, of links if need be (`set/01/NAME.f3d`, ...): rows are then by path. A
@@ -1874,7 +1904,10 @@ loop".
   always safe. The cache is 1.9 GB for the corpus (2026-12-02; the assemblies' answers are
   1.3 GB of it). There is no option for the cache folder: `--out` moves the reports only; to
   measure without touching it, run check.py from a small script that sets `check.cache_folder`
-  to a copy. A worktree keeps its own answers (`out/cache` below the checkout it runs from).
+  to a copy. A worktree keeps its own answers (`out/cache` below the checkout it runs from), and
+  the timeout marks with them: in a fresh worktree nothing is cached, so a large design that
+  takes seconds in the main report can run past `--timeout` there. Compare its TIMEOUTs with a
+  run of the code before the change in the same worktree, not with the main report.
 - The cache key leaves out the file properties (`KEY_IGNORES_PARAMS_OF`,
   `KEY_IGNORES_DOCUMENT_KEYS`, `KEY_IGNORES_COMPONENT_KEYS` in `autodesk2sc-cli`; the commands,
   the component's name and the structure stay in the key; `tests/test_check.py` `CacheKey`). An
@@ -2114,6 +2147,12 @@ loop".
 - A hand-built `Solid` for a test keeps its curves when points are moved afterwards: the
   outline of a surface is told by curves and run ends, so such a "moved" body compares as
   equal. Build the changed body from its points anew.
+- **Where a Fusion component departs.** `python3 tools/fusion_depart.py FILE [--component
+  NAME]` compares the body after each feature with the bodies the file keeps of each step
+  (`docs/fusion/FORMAT.md` "The history behind the model") and names the first that departs.
+  Components pair with the file's steps by name, so one whose name stands twice, or differs in
+  the structure, has none; the bodies of one import, written one by one, depart falsely between
+  them.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

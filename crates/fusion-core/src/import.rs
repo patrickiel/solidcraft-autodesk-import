@@ -37,6 +37,7 @@ pub struct Loss {
 const INFO: &[&str] = &[
     structure::USED_UP,
     "body-moved",
+    structure::REMOVED_BODY,
     "blob-unnamed",
     "component-unnamed",
     "component-without-body-not-placed",
@@ -403,9 +404,6 @@ pub struct Read {
     /// one component's; which component of a design of several a feature is in is not
     /// read. Whether a history gives the stored solids is `selfcheck::history`'s.
     pub history: BTreeMap<usize, Result<History, Refusal>>,
-    /// Of the components with a sketch whose frame is not its placement, the same history
-    /// with the sketches on their frames: the second candidate, where it reads.
-    pub by_frame: BTreeMap<usize, History>,
 }
 
 /// A component whose design's history was read or refused, for `selfcheck::history`.
@@ -417,9 +415,6 @@ pub struct Candidate {
     pub design: usize,
     pub name: String,
     pub history: Result<History, Refusal>,
-    /// The history to try when `history` is refused or does not pass the check
-    /// ([`Read::by_frame`]).
-    pub by_frame: Option<History>,
     /// The solid bodies written into it.
     pub bodies: usize,
     /// Solid bodies of it were not carried over, or which bodies are its own is not read.
@@ -462,6 +457,8 @@ struct Task {
     /// The blob among the design's ([`crate::blob_members`]).
     blob: usize,
     keys: Option<Vec<u64>>,
+    /// How many more bodies the list has, that are left out ([`structure::BlobList::left_out`]).
+    left_out: usize,
     /// Those of them that the timeline joined into another body.
     joined: Vec<u64>,
 }
@@ -506,10 +503,7 @@ fn read_designs(
         let mut bases: Option<Option<std::collections::HashMap<u64, std::collections::BTreeSet<u64>>>> = None;
         for &c in components {
             let refuse = |code: &'static str, what: &str, message: &str| Err(Refusal { code, what: what.into(), message: message.into() });
-            // the component the history is of, when its design is not read: the one it has
-            let of = out.plan.components[c].id.or(histories.as_ref().ok().filter(|h| h.0.len() == 1).map(|h| h.0[0].0));
-            let by_frame = histories.as_mut().ok().and_then(|h| h.1.iter().position(|x| Some(x.0) == of).map(|at| h.1.swap_remove(at).1));
-            let history = match (histories.as_mut().map(|h| &mut h.0), out.plan.components[c].id) {
+            let history = match (histories.as_mut(), out.plan.components[c].id) {
                 (Err(r), _) => Err(r.clone()),
                 (Ok(all), Some(id)) => match all.iter().position(|x| x.0 == id) {
                     Some(at) => all.swap_remove(at).1,
@@ -542,11 +536,6 @@ fn read_designs(
                 }
                 other => other,
             };
-            if let Some(mut h) = by_frame {
-                if h.base_bodies().is_empty() || base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h).is_ok() {
-                    out.by_frame.insert(c, h);
-                }
-            }
             out.history.insert(c, history);
         }
     }
@@ -575,7 +564,7 @@ fn read_designs(
                         match found {
                             Some((blob, _)) => {
                                 let joined = list.bodies.iter().filter(|b| s.joined.contains(&b.1)).map(|b| b.0).collect();
-                                tasks.push(Task { component: c, design: d, blob, keys: Some(keys), joined });
+                                tasks.push(Task { component: c, design: d, blob, keys: Some(keys), left_out: list.left_out.len(), joined });
                             }
                             None => {
                                 lose(&mut out.plan.losses, "blob-missing", keys.len(), "bodies listed in a blob that is not in the file are left out");
@@ -588,7 +577,7 @@ fn read_designs(
                     // which bodies are the design's is not read (`crate::design_blobs`)
                     let history = blobs.iter().any(|b| b.history);
                     for (blob, _) in blobs.iter().enumerate().filter(|(_, b)| b.history == history) {
-                        tasks.push(Task { component: c, design: d, blob, keys: None, joined: Vec::new() });
+                        tasks.push(Task { component: c, design: d, blob, keys: None, left_out: 0, joined: Vec::new() });
                     }
                 }
             }
@@ -601,7 +590,7 @@ fn read_designs(
         }
         let blob = members[&task.design][task.blob].read(&designs[task.design].1)?;
         let name = out.plan.components[task.component].name.clone();
-        out.take(task.component, &name, &blob, task.keys.as_deref(), &task.joined);
+        out.take(task.component, &name, &blob, task.keys.as_deref(), task.left_out, &task.joined);
         // a design's bytes are given up when its bodies are read
         if tasks[done + 1..].iter().all(|t| t.design != task.design) {
             designs[task.design].1 = Vec::new();
@@ -619,13 +608,16 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
     let members = crate::blob_members(data).map_err(|e| e.to_string())?;
     let mut wanted = h.base_bodies();
     for list in own.blobs.iter().filter(|l| !l.history) {
-        let here: Vec<(u64, u64)> = list.bodies.iter().copied().filter(|b| wanted.contains(&b.1)).collect();
+        // those the timeline took out later too: the history starts with them, and each body's
+        // place in the blob is counted over all
+        let listed = || list.bodies.iter().chain(&list.left_out).copied();
+        let here: Vec<(u64, u64)> = listed().filter(|b| wanted.contains(&b.1)).collect();
         if here.is_empty() {
             continue;
         }
         let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
         let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
-        let keys: Vec<u64> = list.bodies.iter().map(|b| b.0).collect();
+        let keys: Vec<u64> = listed().map(|b| b.0).collect();
         let open = crate::open_base_blob(&blob, &keys).map_err(|e| e.to_string())?;
         for (key, body) in here {
             let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or(crate::NOT_IN_BLOB)?.1;
@@ -650,9 +642,10 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
 
 impl Read {
     /// The bodies of `blob` with `keys` (or all) as bodies of the component `c`; `joined`:
-    /// the keys of those the timeline joined into another body.
-    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>, joined: &[u64]) {
-        let open = match crate::open_blob(blob, keys) {
+    /// the keys of those the timeline joined into another body; `left_out`: how many more the
+    /// blob's list has.
+    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>, left_out: usize, joined: &[u64]) {
+        let open = match crate::open_blob(blob, keys, left_out) {
             Ok(open) => open,
             Err(why) => {
                 // a blob that holds no body at all is no loss when none was listed
@@ -719,7 +712,7 @@ impl Read {
 
     /// The design document and the report. The STEP texts move into the document.
     pub fn write(self) -> Imported {
-        let Read { root, plan, bodies, refused, mut short, history, mut by_frame, .. } = self;
+        let Read { root, plan, bodies, refused, mut short, history, .. } = self;
         let mut stored: Vec<Option<Vec<Value>>> = vec![Some(Vec::new()); plan.components.len()];
         let mut kept = vec![0usize; plan.components.len()];
         // per component, its bodies joined into another: the place among its solids, and
@@ -914,7 +907,6 @@ impl Read {
                     design: plan.components[c].design,
                     name: plan.components[c].name.clone(),
                     history,
-                    by_frame: by_frame.remove(&c),
                     bodies: kept[c],
                     left_out: plan.components[c].id.is_none() || short.get(&c).copied().unwrap_or(0) > 0,
                     stored: stored[c].take(),
@@ -1069,6 +1061,7 @@ mod tests {
                 name: format!("{name}.smb"),
                 history: false,
                 bodies: (0..bodies as u64).map(|k| (k, 100 + k)).collect(),
+                left_out: Vec::new(),
             }],
         }
     }
