@@ -64,6 +64,7 @@ const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
 const REMOVE_BODY: &str = "4A782808";
+const SHELL: &str = "E8063467";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -194,7 +195,7 @@ const KINDS: [(&str, &str); 61] = [
     ("21E03EC1", "Ground"),
     ("71BBEDD5", "MirrorComponent"),
     ("F4163A07", "Draft"),
-    ("E8063467", "Shell"),
+    (SHELL, "Shell"),
     ("FCBB1707", "Sweep"),
     ("99F6967E", "base mesh feature"),
     ("02E8AA49", "JointOrigin"),
@@ -418,6 +419,21 @@ pub enum Feature {
         faces: Vec<[f64; 3]>,
         /// An expression, a length; negative: inwards.
         distance: String,
+    },
+    /// A Shell of one body: walls of one thickness, on one side of its faces.
+    Shell {
+        name: String,
+        /// The body by the name its maker gives it, of a shell that opens no face.
+        body: Option<String>,
+        /// A point on each face it opens, the component's coordinates in mm; empty: a
+        /// closed hollow.
+        faces: Vec<[f64; 3]>,
+        /// An expression, a length.
+        thickness: String,
+        /// The walls stand outside the body's faces; else inside.
+        outside: bool,
+        /// The faces that go on smoothly from the picked ones are opened too.
+        chain: bool,
     },
     /// A cosmetic thread on one cylindrical face, over the face's whole length: a thread
     /// of the file on several faces is one of these for each.
@@ -713,6 +729,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
+                Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
             }
         }
@@ -916,6 +933,19 @@ impl History {
                 Feature::Offset { name, faces, distance } => json!({
                     "type": "offset_face", "id": id, "name": name, "faces": faces, "distance": distance, "component": component,
                 }),
+                Feature::Shell { name, body, faces, thickness, outside, chain } => {
+                    let mut feature = json!({ "type": "shell", "id": id, "name": name, "faces": faces, "thickness": thickness, "component": component });
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
+                    }
+                    if *outside {
+                        feature["direction"] = json!("outside");
+                    }
+                    if *chain {
+                        feature["tangent_chain"] = json!(true);
+                    }
+                    feature
+                }
                 // as SolidCraft saves a cosmetic thread: without an extent it runs over the
                 // whole face
                 Feature::Thread { name, face, designation, class, series } => json!({
@@ -3012,12 +3042,73 @@ fn offset_record(design: &Design, id: u64) -> Option<(u64, u64)> {
     Some((item, holder))
 }
 
+/// What a Shell's record says (docs/fusion/FORMAT.md "Shell").
+#[derive(Debug, PartialEq)]
+struct ShellRecord {
+    /// Whether the faces that go on smoothly from the picked ones are opened too.
+    chain: bool,
+    /// The items of its thicknesses, inside and outside: at least one.
+    inside: Option<u64>,
+    outside: Option<u64>,
+    /// The holder of the selections of its faces or bodies.
+    holder: u64,
+}
+
+/// The record of the Shell `id`, of the class versions 2 and 3.
+fn shell_record(design: &Design, id: u64) -> Option<ShellRecord> {
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let chain = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    match design.class_version(id) {
+        2 => {}
+        // zero in every file: what else it can say is not known
+        3 if c.u8()? == 0 => {}
+        _ => return None,
+    }
+    let mut item = || match design.reference(&mut c)? {
+        Ref::Null => Some(None),
+        r => r.id().filter(|i| design.group(*i) == ITEM).map(Some),
+    };
+    let (inside, outside) = (item()?, item()?);
+    if inside.is_none() && outside.is_none() {
+        return None;
+    }
+    // two or three empty lists, then the one of the holder
+    for _ in 0..4 {
+        match c.u32()? {
+            0 => {}
+            1 => {
+                let holder = design.reference(&mut c)?.id().filter(|h| design.group(*h) == PROFILE)?;
+                return Some(ShellRecord { chain, inside, outside, holder });
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
 /// was picked ([`offset_points`]); else (what, the sentence's end).
 fn offset_faces(design: &Design, shared: &Shared, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
+    selected_faces(design, shared, &list)
+}
+
+/// As [`offset_faces`], of the selections `list`.
+fn selected_faces(design: &Design, shared: &Shared, list: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let mut picks = Vec::with_capacity(list.len());
-    for s in list {
+    for &s in list {
         let tags = match design.refs_of(s, RECIPE)[..] {
             [recipe] if design.group(s) == FACES_PROFILE => recipe_face(design, recipe),
             _ => None,
@@ -3056,6 +3147,16 @@ fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Res
         match kept.len().cmp(&picks.iter().filter(|p| same(p, tags)).count()) {
             _ if kept.is_empty() => return Err(("no copy of the face alone", "names a face the design keeps no copy of as it was picked")),
             std::cmp::Ordering::Less => return Err(("fewer copies than faces", "names faces of one name the design keeps fewer copies of")),
+            // the face at several times, all in one plane: a point inside every copy is on it
+            std::cmp::Ordering::Greater if coplanar(&kept) && picks.iter().filter(|p| same(p, tags)).count() == 1 => {
+                let outlines: Vec<&[NamedEdge]> = kept.iter().map(|f| f.alone.as_deref().unwrap_or_default()).collect();
+                let Some(Surface::Plane { origin, normal, u }) = &kept[0].face.surface else { unreachable!("coplanar") };
+                let point = inside_every(*origin, *normal, *u, &outlines).map_err(|_| ("several copies of the face", "names a face the design keeps several copies of, without a point told in all of them"))?;
+                if !points.iter().any(|q| near(q, &point)) {
+                    points.push(point.map(num));
+                }
+                continue;
+            }
             std::cmp::Ordering::Greater => return Err(("several copies of the face", "names a face the design keeps several copies of")),
             std::cmp::Ordering::Equal => {}
         }
@@ -3077,6 +3178,16 @@ fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Res
         }
     }
     Ok(points)
+}
+
+/// Whether the faces `faces` lie in one plane with their outward normals to one side.
+fn coplanar(faces: &[&StoredFace]) -> bool {
+    let plane = |f: &StoredFace| match &f.face.surface {
+        Some(Surface::Plane { origin, normal, .. }) => Some((*origin, if f.forward { *normal } else { normal.map(|c| -c) })),
+        _ => None,
+    };
+    let Some((at, up)) = faces.first().and_then(|f| plane(f)) else { return false };
+    faces.iter().all(|f| plane(f).is_some_and(|(o, n)| dot(n, up) > 1.0 - 1e-9 && dot([o[0] - at[0], o[1] - at[1], o[2] - at[2]], up).abs() < 1e-6))
 }
 
 /// A point inside the cylindrical face `face` that stands alone, mm: of a whole band between
@@ -3165,6 +3276,11 @@ fn kept_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<Picked
 /// or an ellipse is, is not told: a point outside the whole curve is inside or outside the
 /// face whichever it is, so only such points are taken.
 fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: &[NamedEdge]) -> Result<[f64; 3], (&'static str, &'static str)> {
+    inside_every(origin, normal, u, &[edges])
+}
+
+/// As [`inside_face`], a point inside every one of the outlines `outlines` in that plane.
+fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[&[NamedEdge]]) -> Result<[f64; 3], (&'static str, &'static str)> {
     let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     // the plane's own direction is not a unit vector in every blob
     let v = cross(normal, u);
@@ -3181,7 +3297,9 @@ fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: &[NamedEd
     // direction, half-axes)
     let mut pieces: Vec<[V2; 2]> = Vec::new();
     let mut rounds: Vec<(V2, V2, f64, f64)> = Vec::new();
-    for edge in edges {
+    // the outline each piece belongs to
+    let mut whose: Vec<usize> = Vec::new();
+    for (k, edge) in outlines.iter().enumerate().flat_map(|(k, o)| o.iter().map(move |e| (k, e))) {
         let (Some(curve), Some((a, b))) = (&edge.curve, edge.ends) else {
             return Err(("face with an edge not read", "is a face with an edge that is not read"));
         };
@@ -3212,8 +3330,9 @@ fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: &[NamedEd
             }
             EdgeCurve::Spline { .. } => return Err(("face with a spline edge", "is a face with a spline edge")),
         }
+        whose.resize(pieces.len(), k);
     }
-    if pieces.is_empty() {
+    if outlines.iter().any(|o| o.is_empty()) || pieces.is_empty() {
         return Err(("face without edges", "is a face without edges"));
     }
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -3232,7 +3351,8 @@ fn inside_face(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], edges: &[NamedEd
             (x / a).powi(2) + (y / b).powi(2) < 1.0 + 1e-3
         };
         let crossed = |[a, b]: &&[V2; 2]| (a[1] > p[1]) != (b[1] > p[1]) && a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > p[0];
-        !rounds.iter().any(within) && pieces.iter().filter(crossed).count() % 2 == 1
+        let odd = |k: usize| pieces.iter().zip(&whose).filter(|(piece, own)| **own == k && crossed(piece)).count() % 2 == 1;
+        !rounds.iter().any(within) && (0..outlines.len()).all(odd)
     };
     // a grid over its box, and points beside the middle of each piece
     const GRID: usize = 40;
@@ -5511,9 +5631,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces, a RemoveBody or a base feature.
+/// OffsetFaces, a Shell, a RemoveBody or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -5750,6 +5870,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
     // (the OffsetFaces, its distance)
     let mut face_moves: Vec<(usize, &Parameter)> = Vec::new();
+    // (the Shell, its thickness)
+    let mut walls: Vec<(usize, &Parameter)> = Vec::new();
     // (the revolve, its angle)
     let mut angles: Vec<(usize, &Parameter)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
@@ -5780,7 +5902,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a Combine, a Move, a Mirror or a pattern has
     // to find bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -6453,6 +6575,54 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             out.features.push(Feature::Offset { name: unique(named(d, "OffsetFaces", place)), faces, distance: String::new() });
             continue;
         }
+        if design.group(f) == SHELL {
+            let me = |what: &str| format!("the shell {} (object {f}) {what}", named(d, "Shell", place));
+            let Some(shell) = shell_record(&design, f) else {
+                return Err(refusal("shell", "record not read", me("has a record that is not read")));
+            };
+            let (item, role, outside) = match (shell.inside, shell.outside) {
+                (Some(item), None) => (item, "innerThickness", false),
+                (None, Some(item)) => (item, "outerThickness", true),
+                _ => return Err(refusal("shell", "walls on both sides", me("has walls on both sides of its faces"))),
+            };
+            let Some(thickness) = by_item.get(&item).copied().filter(|p| p.role == role && p.value.is_finite() && p.value > 0.0 && LENGTHS.contains(&p.unit.as_str())) else {
+                return Err(refusal("shell", "record not read", me("has a thickness whose parameter is not read")));
+            };
+            let before = list;
+            let Some(list) = held(&design, shell.holder).filter(|l| !l.is_empty()) else {
+                return Err(refusal("shell", "face not read", me("has a list of faces that is not read")));
+            };
+            // a shell of one body for each body it names
+            let mut parts: Vec<(Option<String>, Vec<[f64; 3]>)> = Vec::new();
+            if list.iter().all(|s| design.group(*s) == BODY_SELECTION) {
+                let Some(bodies) = held_bodies(&design, shell.holder) else {
+                    return Err(refusal("shell", "body not found", me("names a body that is not found")));
+                };
+                let known = Known { before: &before[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
+                let names = known.named(&design, &bodies, &mut out.features).map_err(|(what, why)| refusal("shell", &what, me(&why)))?;
+                parts.extend(names.into_iter().map(|body| (Some(body), Vec::new())));
+            } else {
+                let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
+                for &s in &list {
+                    let body = design.refs_of(s, BODY_RECORD);
+                    match by_body.iter_mut().find(|b| b.0 == body) {
+                        Some(b) => b.1.push(s),
+                        None => by_body.push((body, vec![s])),
+                    }
+                }
+                for (_, faces) in by_body {
+                    parts.push((None, selected_faces(&design, shared, &faces).map_err(|(what, why)| refusal("shell", what, me(why)))?));
+                }
+            }
+            if !wanted.iter().any(|p| std::ptr::eq(*p, thickness)) {
+                wanted.push(thickness);
+            }
+            for (body, faces) in parts {
+                walls.push((out.features.len(), thickness));
+                out.features.push(Feature::Shell { name: unique(named(d, "Shell", place)), body, faces, thickness: String::new(), outside, chain: shell.chain });
+            }
+            continue;
+        }
         if design.group(f) == THREAD {
             let me = |what: &str| format!("the thread {} (object {f}) {what}", named(d, "Thread", place));
             let Some(t) = thread_record(&design, f) else {
@@ -7078,13 +7248,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
     for (k, p) in face_moves {
         if let Feature::Offset { distance, .. } = &mut out.features[k] {
             *distance = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        }
+    }
+    for (k, p) in walls {
+        if let Feature::Shell { thickness, .. } = &mut out.features[k] {
+            *thickness = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
         }
     }
     for (k, key, p) in side_values {
@@ -9175,6 +9350,82 @@ mod tests {
         assert_eq!(named(&[32, 33], &none, &[50]).unwrap_err(), "one of an extrude's several bodies");
         assert_eq!(named(&[32], &BTreeSet::from([32]), &[50]).unwrap_err(), "body used up");
         assert_eq!(named(&[32], &none, &[]).unwrap_err(), "bodies of another component");
+    }
+
+    #[test]
+    fn a_shell_says_its_sides_its_chain_and_its_holder() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let null = || vec![0u8];
+        let read = |version: u32, lead: &[u8], inside: Vec<u8>, outside: Vec<u8>, lists: &[u32], holder: u64| {
+            let mut fields = [lead.to_vec(), inside, outside].concat();
+            lists.iter().for_each(|n| fields.extend(n.to_le_bytes()));
+            fields.extend(plain(holder, v));
+            let classes = [SHELL, ITEM, PROFILE].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let (meta, bulk) = streams(v, &[object(0, 10, fields), object(1, 20, vec![0, 0]), object(1, 21, vec![0, 0]), object(2, 30, vec![0, 0])], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&10).unwrap().1 = version;
+            shell_record(&design, 10)
+        };
+        let item = |id: u64| plain(id, v);
+        let shell = |chain, inside, outside| Some(ShellRecord { chain, inside, outside, holder: 30 });
+        assert_eq!(read(3, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 1], 30), shell(true, Some(20), None));
+        assert_eq!(read(2, &[0, 1, 0, 0, 0, 0, 0], null(), item(21), &[0, 0, 1], 30), shell(false, None, Some(21)));
+        assert_eq!(read(3, &[0, 0, 1, 0], item(20), item(21), &[0, 0, 0, 1], 30), shell(true, Some(20), Some(21)));
+        // no thickness, a thickness or a holder of another class, a byte or a count not seen, another version
+        assert_eq!(read(3, &[0, 0, 1, 0], null(), null(), &[0, 0, 0, 1], 30), None);
+        assert_eq!(read(3, &[0, 0, 1, 0], item(30), null(), &[0, 0, 0, 1], 30), None);
+        assert_eq!(read(3, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 1], 20), None);
+        assert_eq!(read(3, &[0, 0, 2, 0], item(20), null(), &[0, 0, 0, 1], 30), None);
+        assert_eq!(read(3, &[0, 0, 1, 1], item(20), null(), &[0, 0, 0, 1], 30), None);
+        assert_eq!(read(3, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 2], 30), None);
+        assert_eq!(read(4, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 1], 30), None);
+    }
+
+    #[test]
+    fn a_shell_is_written_with_its_faces_or_its_body() {
+        let shell = |body: Option<&str>, faces: Vec<[f64; 3]>, outside, chain| {
+            let h = History {
+                features: vec![Feature::Shell { name: "Shell1".into(), body: body.map(Into::into), faces, thickness: "d3".into(), outside, chain }],
+                ..History::default()
+            };
+            h.written(7, 2)[0].clone()
+        };
+        assert_eq!(
+            shell(None, vec![[1.0, 2.0, 3.0]], false, true),
+            json!({ "type": "shell", "id": 7, "name": "Shell1", "faces": [[1.0, 2.0, 3.0]], "thickness": "d3", "component": 2, "tangent_chain": true })
+        );
+        assert_eq!(
+            shell(Some("Body1"), vec![], true, false),
+            json!({ "type": "shell", "id": 7, "name": "Shell1", "faces": [], "thickness": "d3", "component": 2, "body": "Body1", "direction": "outside" })
+        );
+    }
+
+    #[test]
+    fn a_face_kept_at_several_times_is_a_point_inside_every_copy() {
+        let tag = vec![("1".to_string(), vec![301])];
+        // a rectangle from (x, 0) to (x + w, 2) in the plane z = `z`
+        let copy = |x: f64, w: f64, z: f64, forward: bool| {
+            let corners = [[x, 0.0, z], [x + w, 0.0, z], [x + w, 2.0, z], [x, 2.0, z]];
+            let edges: Vec<NamedEdge> = (0..4).map(|k| NamedEdge { curve: Some(EdgeCurve::Line { origin: corners[k], direction: [1.0, 0.0, 0.0] }), ends: Some((corners[k], corners[(k + 1) % 4])) }).collect();
+            StoredFace {
+                face: TaggedFace { tags: tag.clone(), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
+                forward,
+                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()),
+                alone: Some(edges),
+                around: None,
+            }
+        };
+        let of = |faces: &[StoredFace], picks: usize| offset_points(faces, &vec![tag.clone(); picks]);
+        let points = of(&[copy(0.0, 10.0, 5.0, true), copy(8.0, 10.0, 5.0, true)], 1).unwrap();
+        assert!(points.len() == 1 && points[0][0] > 8.0 && points[0][0] < 10.0 && points[0][2] == 5.0, "{points:?}");
+        // no point in both, another plane, the other side, two picks of three copies
+        for faces in [vec![copy(0.0, 10.0, 5.0, true), copy(12.0, 10.0, 5.0, true)], vec![copy(0.0, 10.0, 5.0, true), copy(8.0, 10.0, 6.0, true)], vec![copy(0.0, 10.0, 5.0, true), copy(8.0, 10.0, 5.0, false)]] {
+            assert_eq!(of(&faces, 1).unwrap_err().0, "several copies of the face");
+        }
+        assert_eq!(of(&[copy(0.0, 10.0, 5.0, true), copy(8.0, 10.0, 5.0, true), copy(9.0, 10.0, 5.0, true)], 2).unwrap_err().0, "several copies of the face");
     }
 
     /// An extrude (class version 8) or a revolve: the profile holder 13 and behind it

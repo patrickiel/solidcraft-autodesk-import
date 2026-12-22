@@ -321,6 +321,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solid.shell`: `faces` must be given, `[]` makes a closed hollow; a point off every face is
   refused ("no face at"). `outside` grows the body by the thickness and leaves the planes of the
   removed faces where they are. With several bodies a shell without faces needs the body named.
+  `both` puts half the thickness on each side (a box and 1 mm: 0.5 mm out). `tangent_chain`
+  is false by default here: true opens the smooth neighbours of a picked face too. A second
+  shell as thick as the wall an earlier one left takes that wall away.
 - A shell can answer "rebuild ok" and leave a wrong body; only the comparison with the stored
   solid shows it. Other shells Inventor built are refused: "the offset is refused: ...
   step_gaps", "relating the operands' entities failed", "the walls would meet along a line",

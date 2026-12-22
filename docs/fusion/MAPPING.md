@@ -757,8 +757,8 @@ component stays its solids):
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
-  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
-  a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a
+  Shell or a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -1232,7 +1232,9 @@ component stays its solids):
   - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
     or a distance that is no length parameter of role `distance`), `face not read` (a
     selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
-    copies than faces`, `several copies of the face` (which is the picked one is not told),
+    copies than faces`, `several copies of the face` (which is the picked one is not told;
+    but when one selection has several copies in one plane, facing one way, a point well
+    inside all of them is taken: it is on the face whichever it is),
     `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
     `cylinder of another outline` (where the face lies between such edges is not told), and
     of a plane `face without edges`, `face with an edge not read`, `face with an edge off
@@ -1267,6 +1269,25 @@ component stays its solids):
     What still refuses by this feature, in components (files): several copies of the face
     31 (24), neither plane nor cylinder 26 (18), cylinder of another outline 20 (18), face
     not stored 20 (20), a spline edge 11 (6), no point inside 7 (7), no copy alone 1.
+- **Shell** → `shell` (FORMAT.md "Shell"), in its place, under its name (made unique):
+  `faces` one point inside each removed face, found as an OffsetFaces' are, `thickness` the
+  parameter's name (its value in mm when the parameter is not written), `direction: outside`
+  for an outer thickness (inside is SolidCraft's default), `tangent_chain: true` when the
+  record's byte is 1, `component`.
+  - A Shell of bodies opens no face: one closed `shell` for each body, with `faces: []` and
+    `body`, the body's name as a RemoveBody finds it. Faces of several bodies: one `shell` for each body.
+  - Refused, the component its exact solids (`shell`): `record not read` (or a thickness that
+    is no positive length), `face not read`, `body not found`, the reasons of a named body
+    (RemoveBody) and of a point on a face (OffsetFaces), and `walls on both sides`:
+    SolidCraft's `direction: both` puts half the thickness on each side (measured on a box:
+    1 mm gives 0.5 mm out), so unequal walls have no form. Equal ones would be `both` with twice
+    the thickness; the one Shell that has them (`Halo Controller v137.f3d` 6361) stands behind
+    other features, so it is not written unchecked.
+  - What SolidCraft does not build as Fusion: a Shell takes away a wall of an earlier one that
+    is as thick as its own, where Fusion keeps it (`square_triple_2mm_ v2.f3d`,
+    `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
+    not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
+    `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
 - **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's
   cosmetic thread (`thread`: `face` a point on the cylinder, `designation`, `series`,
   `class`; no extent: the whole face), under the thread's name (made unique). Fusion sets
