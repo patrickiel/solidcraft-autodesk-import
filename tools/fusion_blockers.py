@@ -194,7 +194,7 @@ STEPS = [
     ('Split', 'medium', ('feature-kind: Split',)),
     ('RemoveBody', 'small', ('feature-kind: RemoveBody',)),
     ('Sketch line subclasses, curves off the plane', 'medium', ('sketch-curve', 'sketch-3d')),
-    ('Shell', 'medium', ('feature-kind: Shell',)),
+    ('Shell', 'medium', ('feature-kind: Shell', 'shell')),
     ('Chamfers of two distances or an angle, other fillet kinds', 'small', ('chamfer-kind', 'fillet-kind')),
     ('Other hole forms', 'medium', ('hole-position', 'hole-kind', 'hole-layout')),
     ('Patterns of features', 'medium', ('pattern-kind: of features', 'circular-feature')),
