@@ -1,0 +1,1 @@
+[{"command": "assembly.constraint.create", "params": {"type": "tangent", "a": {"occurrence": "pin:1", "face": [-5, 0, 15]}, "b": {"occurrence": "pin:2", "face": [15, 0, 15]}}}, {"command": "joint.list", "params": {}}]
