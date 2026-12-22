@@ -3465,6 +3465,22 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
     the placement it lies 10.387 mm off in z ("A sketch whose frame is not its
     placement"; `Connecting Rod` there, one extrude and nothing after it, differs for the
     same reason).
+- **Built by the importer** from the chains of 83 files up to 20 MB (`history::brought`): 14
+  components the extrude alone did not give now equal their stored solids, none was lost. Seven have an extrude as
+  maker, five a revolve (`Jaw 5` of `Six Axial Cobot.f3d`: 9 extrudes and 2 revolves), two a Box or a Cylinder
+  (`4-2 Sample File.f3d`).
+- **Chains that need more than their features**:
+  - The other piece of a Split stays beside the body, as a record the Split made: the Wallets
+    (`Wallet_mm.f3d` component 6; the body of component 7 is that piece) and `Annelise.f3z`
+    Split 28593 (record 28655).
+  - A Combine that keeps its tool leaves the tool's body beside it: `Case_Revision 1 v49.f3d`
+    mover 51898, Combine 2003 with the tool 1248.
+  - The features are not all of the component the body leaves: `Case_Revision 1 v49.f3d` mover 52009, body
+    12153 of component 3, whose Combine 12329 has as tool the record 3705, made and changed in
+    component 3585; `Annelise.f3z` Sweep 31795 of component 28703 changes the body 26128 of
+    component 15790. Whether the numbers of those are the body's component's is not looked at.
+  - An extrude that cuts can itself be the maker, of the piece it cut off: `Raspberry Pi 5
+    Case.f3z` mover 42665, body 30722 made by 30681, which changes 630.
 - **Not a sign of membership**: the inputs of a feature's state `6CCF41D5` ("State of an
   item"). The last one is the body-changing feature of the component in front of it, of
   whichever body.
