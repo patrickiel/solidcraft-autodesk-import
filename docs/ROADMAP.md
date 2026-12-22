@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 18 December 2026.
+Last changed 22 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -94,7 +94,7 @@ Components that open as their exact solids today get their history, each checked
 - 🔄 Offset faces, split; extrudes in other directions
 - ⬜ Remaining sketch lines, removed bodies, shell
 - 🔄 Mirrors of features, bodies moved from another component
-- ⬜ Extrudes to an object, profiles of sketch text
+- 🔄 Extrudes to an object, profiles of sketch text
 - 🔄 Tapped holes and other hole forms, circuit board bodies
 - ⬜ Remaining pattern and revolve forms, sweep, modelled threads
 - ✅ Count by whole files: what keeps each file from its full history after the listed steps, ranked

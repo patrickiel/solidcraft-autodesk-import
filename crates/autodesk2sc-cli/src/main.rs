@@ -38,6 +38,7 @@ const USAGE: &str =
        autodesk2sc designs.f3z --designs [-o OUTDIR]
        autodesk2sc design.f3d|.f3z --structure [-o OUTDIR]
        autodesk2sc design.f3d|.f3z --history-blockers
+       autodesk2sc design.f3d|.f3z --history-steps -o OUTDIR
 
   design.f3d, design.f3z  a Fusion file is written as a design of its exact solids: each
               component with its bodies, each occurrence where the file places it (a .f3z:
@@ -48,10 +49,12 @@ const USAGE: &str =
               as written is left out and named; --check-only stops before NAME.sc, --no-run
               asks SolidCraft nothing (docs/fusion/MAPPING.md \"Writing a design\"). A
               design of sketches, extrudes of one side, two sides or symmetric (by a distance or
-              through all, with taper angles, from the profile's plane or an offset), revolves by one angle about a line of the sketch's
-              plane, boxes and cylinders, fillets of one radius and chamfers of one distance on
+              through all, with taper angles, from the profile's plane or an offset), revolves
+              by one angle, two angles or symmetric about a line of the sketch's plane or a
+              cylinder's axis in it, boxes and cylinders, fillets of one radius and chamfers of one distance on
               straight and circular edges, holes (simple, counterbore, countersink; by a
-              depth or through all), and splits of one body in two by a plane or a planar face whose history gives exactly
+              depth or through all), and splits of one body in two by a
+              plane or a planar face whose history gives exactly
               those solids in SolidCraft gets NAME.sc with that history, written as
               NAME.history.json too; the report's history says which it is and why
               (docs/fusion/MAPPING.md \"History\").
@@ -76,6 +79,9 @@ const USAGE: &str =
               its solid bodies and whether the reading gives it a history, and for one it
               refuses everything that stands in the way, not the first refusal alone
               (tools/fusion_blockers.py counts them over a folder). Reading only
+              --history-steps writes the solid bodies the file keeps of each step of a
+              component's history, a design steps-N-ID.json for each component
+              (tools/fusion_depart.py compares them with the history that was read)
 
   --references for an assembly: print as JSON the files it refers to (sub-assemblies followed
               down) and where they were found. --reach project
@@ -215,6 +221,9 @@ struct Args {
     /// For a Fusion file: what stands in the way of each component's history
     /// (`--history-blockers`).
     history_blockers: bool,
+    /// The bodies the file keeps of each step of a Fusion component's history
+    /// (`--history-steps`).
+    history_steps: bool,
     /// Whether `-o` was given.
     outdir_given: bool,
     plugin_reach: bool,
@@ -259,6 +268,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         designs: false,
         structure: false,
         history_blockers: false,
+        history_steps: false,
         outdir_given: false,
         plugin_reach: false,
         root: None,
@@ -344,6 +354,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--designs" => out.designs = true,
             "--structure" => out.structure = true,
             "--history-blockers" => out.history_blockers = true,
+            "--history-steps" => out.history_steps = true,
             "--year" => {
                 out.year = Some(
                     value("a year")?
@@ -372,8 +383,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
     }
     let fusion = autodesk_core::System::of_file_name(&out.part.to_string_lossy())
         == Some(fusion_core::SYSTEM);
-    if (out.designs || out.structure || out.history_blockers) && !fusion {
-        return Err("--designs, --structure and --history-blockers go with a Fusion file".into());
+    if (out.designs || out.structure || out.history_blockers || out.history_steps) && !fusion {
+        return Err("--designs, --structure, --history-blockers and --history-steps go with a Fusion file".into());
     }
     if out.check && !out.occurrences && !out.constraints && !out.features && !fusion {
         return Err(
@@ -2415,6 +2426,9 @@ fn fusion(args: &Args) -> Result<u8, String> {
     if args.history_blockers {
         return fusion_design::history_blockers(args);
     }
+    if args.history_steps {
+        return fusion_design::history_steps(args);
+    }
     if args.emit != Emit::Step && !args.check && !args.designs && !args.structure {
         return fusion_design::design(args);
     }
@@ -2476,7 +2490,7 @@ fn fusion(args: &Args) -> Result<u8, String> {
         for one in &chosen {
             let blob = one.blob;
             let name = blob.name.as_str();
-            let read = match fusion_core::solid_of(blob, one.bodies.as_deref()) {
+            let read = match fusion_core::solid_of(blob, one.bodies.as_deref(), one.left_out) {
                 Err(blocked) => {
                     if !args.check {
                         println!("{label}{name}: no reference ({blocked})");
@@ -3598,6 +3612,8 @@ mod tests {
         assert!(args(&["d.f3z", "--as-plugin", "--keep-history"]).unwrap().keep_history);
         // and only a Fusion design has blockers of it to list
         assert!(args(&["d.f3d", "--history-blockers"]).unwrap().history_blockers);
+        assert!(args(&["d.f3d", "--history-steps", "-o", "out"]).unwrap().history_steps);
+        assert!(args(&["d.ipt", "--history-steps"]).is_err());
         assert!(args(&["p.ipt", "--history-blockers"]).is_err());
     }
 

@@ -525,7 +525,9 @@ HOLE_PLACEMENTS = {0: 'points', 1: 'one point and a second reference to a point'
 
 
 def hole(D, i, roles):
-    """A hole (1C037A07, class versions 5 to 7) as FORMAT.md "Hole" reads it."""
+    """A hole (1C037A07, class versions 3 to 7) as FORMAT.md "Hole" reads it; its tap kind is None when the
+    version does not hold it or holds a number that was never set."""
+    version = next((v for g, v in D.version.items() if g[:8] == HOLE), None)
     d = D.obj[i]
     if d[19] != 0 or d[20] > 1:
         raise ValueError('lead %s' % d[19:21].hex())
@@ -540,16 +542,21 @@ def hole(D, i, roles):
                 raise ValueError('attribute type %s' % kind)
             saved[name] = f64s(d, p, 1)[0]
             p += 8
-    tap, flags, one = u32(d, p), d[p + 4:p + 8].hex(), u32(d, p + 8)
-    p += 12
+    tap = None
+    if version >= 5:
+        tap = u32(d, p) if u32(d, p) in TAP_KINDS else None
+        p += 4
+    flags = d[p:p + (4 if version >= 4 else 3)].hex()
+    one = u32(d, p + len(flags) // 2)
+    p += len(flags) // 2 + 4
     texts = []
-    for _ in range(4):
+    for _ in range(4 if version >= 4 else 0):
         t, p = s16(d, p)
         texts.append(t)
     shape, byte, placement, n = u32(d, p), d[p + 4], u32(d, p + 5), u32(d, p + 9)
     p += 13
-    if tap not in TAP_KINDS or shape not in HOLE_SHAPES or placement not in HOLE_PLACEMENTS or n > 10000:
-        raise ValueError('tap %d shape %d placement %d count %d' % (tap, shape, placement, n))
+    if shape not in HOLE_SHAPES or placement not in HOLE_PLACEMENTS or n > 10000:
+        raise ValueError('shape %d placement %d count %d' % (shape, placement, n))
     picks = []
     for _ in range(n):
         pick, _, p = D.ref(d, p)
@@ -572,8 +579,9 @@ def hole(D, i, roles):
         t, _, p = D.ref(d, p)
         points.append(t)
     for what in ('plane', 'depth', 'diameter', 'bodies changed', 'second point', 'distance 1', 'distance 2',
-                 'edge 1', 'edge 2', 'thread', 'tip angle'):
+                 'edge 1', 'edge 2') + (('thread',) if version >= 4 else ()) + ('tip angle',):
         item(what)
+    named.setdefault('thread', None)
     for what, g in (('plane', HOLE_PLANE), ('diameter', ITEM), ('tip angle', ITEM)):
         if D.cls.get(named[what], '')[:8] != g:
             raise ValueError('%s is object %s' % (what, named[what]))
@@ -585,19 +593,20 @@ def hole(D, i, roles):
 
 
 def hole_point(D, t):
-    """A hole's point (69EE2FA7): (the point in cm, the u32 after it)."""
+    """A hole's point (69EE2FA7): (the point in cm, the u32 after it); where it starts goes by the class version."""
     d = D.obj[t]
-    return f64s(d, 42, 3), u32(d, 66)
+    at = {0: 37, 1: 38}.get(next((v for g, v in D.version.items() if g[:8] == HOLE_POINT), None), 42)
+    return f64s(d, at, 3), u32(d, at + 24)
 
 
 def hole_plane(D, t):
-    """A hole's plane (F2A7590D): (the u32 in front, a point, the normal, the offset along it, the u32 after
-    them), or the bytes when the normal is no unit vector."""
+    """A hole's plane (F2A7590D): (the u32 in front, a point, the normal, that point's two places in the plane, the
+    u32 after them), or the bytes when the normal is no unit vector."""
     d = D.obj[t]
     n = f64s(d, 49, 3)
     if abs(sum(c * c for c in n) - 1) > 1e-9:
         return 'unread: %s' % d[19:101].hex(' ')
-    return 'kind %d point %s normal %s offset %r number %d' % (u32(d, 21), f64s(d, 25, 3), n, f64s(d, 73, 1)[0], u32(d, 81))
+    return 'kind %d point %s normal %s at %s number %d' % (u32(d, 21), f64s(d, 25, 3), n, f64s(d, 73, 2), u32(d, 89))
 
 
 def holes(D, feats, roles, V):
@@ -609,7 +618,7 @@ def holes(D, feats, roles, V):
             print('%s unread: %r' % (head, e))
             continue
         n = h['named']
-        print('%s tap %s, %s, placement %d (%s)%s' % (head, TAP_KINDS[h['tap']], HOLE_SHAPES[h['shape']], h['placement'],
+        print('%s tap %s, %s, placement %d (%s)%s' % (head, TAP_KINDS.get(h['tap'], 'not said'), HOLE_SHAPES[h['shape']], h['placement'],
                                                     HOLE_PLACEMENTS[h['placement']], ' saved %s' % h['saved'] if h['saved'] else ''))
         print('    flags %s one %d byte %d texts %s' % (h['flags'], h['one'], h['byte'], [t for t in h['texts'] if t]))
         print('    ' + ', '.join('%s %s' % (k, roles.get(n[k], ('not read',))[:3]) for k in (

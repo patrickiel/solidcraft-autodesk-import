@@ -601,5 +601,62 @@
    "error": 0
   },
   "seconds": 8420
+ },
+ {
+  "run": 14,
+  "date": "2026-12-22",
+  "time": "19:48",
+  "commit": "5264f70",
+  "change": "SolidCraft 0.68.0 (design document solidcraft/96); designs saved in another workspace, a profile whose sketch was changed, blends on ellipse and spline edges, Mirrors of features and about a face; a design of many solids opened whole once",
+  "designs": 2433,
+  "files": 694,
+  "solids": 2207,
+  "incomplete": 24,
+  "no_reference": 88,
+  "no_solid": 98,
+  "timeout": 15,
+  "error": 1,
+  "bodies": 44053,
+  "not_solids": 2608,
+  "solidcraft": "0.68.0-349712-1797650619",
+  "opened": {
+   "files": 694,
+   "exact": 554,
+   "incomplete": 103,
+   "differs": 0,
+   "no_reference": 8,
+   "no_solid": 7,
+   "timeout": 21,
+   "error": 1,
+   "bodies": {
+    "distinct": 32657,
+    "places": 55616
+   },
+   "occurrences": {
+    "read": 32727,
+    "placed": 31218
+   }
+  },
+  "history": {
+   "whole": 105,
+   "partly": 118,
+   "components": 3863,
+   "kept": 1228,
+   "base_only": 3920,
+   "no_history": 3394
+  },
+  "plugin": {
+   "files": 694,
+   "exact": 554,
+   "incomplete": 106,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 12,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 14,
+   "error": 0
+  },
+  "seconds": 26061
  }
 ]

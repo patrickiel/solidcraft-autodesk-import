@@ -195,6 +195,15 @@ Each `.smb` and `.smbh` member is the tagged stream Inventor keeps in `PmBRepSeg
 - A `.smb` holds the current model alone: `End-of-ASM-data` follows its records, with no
   history marker (`brep::Parsed::of_model`). Every `.smbh` holds a `history_stream` record
   (15 of 15 in the two files, no `.smb`).
+- **The history behind the model.** Behind the history marker of a `.smbh` stand the states
+  of the model as in Inventor (`docs/inventor/FORMAT.md` "The history behind the model"):
+  undone and put back one by one they give the bodies after each step of the component's
+  history (`brep::read_steps`, `autodesk2sc FILE --history-steps`). The first state holds no
+  body; the second is the first feature that makes one. `Pen Cap` of `CAM Turning Pen Assembly.f3d`: step 2 is its revolve, step 3 its
+  thread; `Head` of `TinyEngineer.f3d`: step 9 equals the history built up to `Extrude6` in
+  volume, area and box. In a component whose body was moved in from another one
+  (ComponentFromBodies) step 2 is that body as it came. No record of a state that names its
+  feature was looked for: `tools/fusion_depart.py` pairs steps and features by their measures.
 - Nothing follows the end marker.
 - A `body` record's identifier (its second field; Inventor: the number its body descriptor
   names) is -1 in most `.smb` blobs, so bodies are told apart by their record numbers
@@ -570,9 +579,10 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | origin plane | `8D424E29` (s16 `XY`, `XZ`, `YZ`) | |
 | sketch point | `C2CEDAE7`; subclass `00D157C2` | |
 | what meets at a point | `362B7EC3` | |
-| sketch line | `DCA267ED`; subclasses `16DEFC4D`, `F279874A`, `EA3B930A`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis) | |
+| sketch line | `DCA267ED`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis), `F279874A` (a side of a spline's control polygon), `16DEFC4D`, `EA3B930A` (a side of a text's box) | |
 | sketch circle and arc | `F0130424` | |
-| sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105` | `EE518F9E` |
+| sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105`; `EE518F9E`; a conic `111A78C2` | |
+| sketch text | `E0618268`, its box held by the constraint `8B369926`; older `F0B1AFA3` | |
 | sketch ellipse and elliptic arc | `FF23079A` | |
 | sketch constraint | `60403D47`; subclass `40800FB9` | |
 | sketch dimension | `8C780195` (linear), `664AD49F` (diameter) | |
@@ -587,6 +597,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | a selection's copy of an edge on an ellipse, on a spline | `98E8921B`, `2319971D` | |
 | other copies a selection holds | `C46D3EEB` (a face), `CD57BC48`, `E03784ED` (not read) | |
 | timeline group | `A917FE80` | `CB844AB6` |
+| Shell | `E8063467` ("Shell") | |
 | base feature | `D7015B81` | `2FCB0587` |
 
 #### The features in order
@@ -763,7 +774,8 @@ sample):
   `Hole 1` is object 15326 in the item list of `Side`, listed, and 15435 in that of
   `Side (1)`, unlisted, with the same name, number and length (707 bytes) and the next
   place in the timeline; `Hole 2` 15710 and 15819, `Hole 3` 16180, `Hole 1` of `Front`
-  16797 and of `Back` 17158. The list holds the first of them.
+  16797 and of `Back` 17158. The list holds the first of them ("One command, one feature
+  in each component").
 - `78B9DEFC` (`CreateComponent`) is a timeline item of a feature class that no feature
   list holds (584 in the first 60 of the files); `8DBAF917` (no name) 89.
 - **Open**: whether Fusion shows the unlisted features in its timeline (the PCB design's
@@ -773,6 +785,41 @@ sample):
   SolidCraft: all 139 electronics parts of Sketch and Extrude only in the 20 smallest of
   the 34 files, and the board of each of the 31 files that hold one made of canvases,
   sketches, the extrude of its outline and the cut of its holes.
+
+**One command, one feature in each component.** A cut through the bodies of three
+components is three features: each in the item list of its own component, with its own
+object, profile holder and list of bodies. The feature list holds one of them; the others
+are in the timeline only, mostly in the next places. The **GUID in front of the list of a
+feature's parts** (s16 of 36 characters, `00 00 00`, u32 count and references) says which
+belong together: zeros when the command made one feature, else the same text in every
+object the command made. Read on the 673 files up to 20 MB (32 of them no ZIP):
+
+- 49796 of 57347 features have the GUID, none more than one that is not zero. Of the 247
+  groups of features of one class with one GUID that hold a listed and an unlisted
+  feature, every one has exactly one listed; no two listed features of a class share a GUID.
+- It ties features of different classes too (1542 GUIDs): a ComponentFromBodies or
+  a PasteBodies with the base feature and the RemoveBodies it makes.
+- **The place of a copy**: beside the features of its own component, the timeline puts it on
+  the same side as the list puts its original in 265 of 271; in the other 6 only a sketch, a work plane,
+  a component made, or a second Lip lies between.
+- The number in the name can differ from the original's (`Extrude` 2 beside `Extrude` 11).
+- Samples, each a step the body's own history blob shows and no listed feature makes:
+  `BKHM12_BF12_Risers.f3d`, component 10034 `Nema23 Plate`, extrude 10317 (body record
+  10146); `z_carriage_front.f3d`, 159316 `[a]_Z_Carriage_Right`, extrude 159957, the listed
+  original 159924 in `Z_Carriage_Right`; `macro keyboard v2.f3z`, 158364 `led cover`, extrude 159835;
+  `xy_joints.f3d`, 23582 `[a]_XY_Right`, the derived base feature 23637 and extrude 69993,
+  whose original 69899 has a third copy 69946.
+- **How many**: 658 components of 164 files have listed features that make or change bodies
+  and beside them unlisted ones with a body of theirs: RemoveBody 347 components, BaseFeature
+  227, Extrude 54, MoveBody 32 (one file), Fillet 29, Thread 28, DerivedBaseFeature 20, Chamfer 10,
+  Hole 9, Move 8, Mirror 7, DeleteFace, Scale, Revolve, OffsetFaces 5 each,
+  RectangularPattern, MoveFace, SnapFit 4 each, Split 3, Lip 2, Sweep 1, PCBExtrude 1. Without the
+  RemoveBodies and base features, which another feature made: 173 components of 86 files.
+- **A copy without effect**: the three bytes in front of the reference to the state object
+  `6CCF41D5` are `x 01 00` in 15 copies, and 12 of them name no body where their originals
+  do; `x 01 01` in 4, whose originals have the same. Read as: the second byte says that
+  the feature changes nothing here (inferred), the third that it is suppressed ("State of an item"). 22 originals
+  have the second byte while their copy does not.
 
 **The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
 lists the same features with their parts. Of 467 designs whose timeline holds items, the
@@ -1017,13 +1064,8 @@ extrudes, fillets and chamfers).
   `b697c35e3c816fd2ad83/21.f3d`, three work points).
 - **A sketch on a work plane**: the sketch feature's plane selection `5A1BF548` has a state
   object `6CCF41D5` that names the work plane (and the frame leads to it, "Sketches").
-  The placement matrix of such a sketch gives the stored solid in `PCB Mockup` (above:
-  one plane, one sketch on it, 6 features). Two did not with it: `rods` of
-  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336, sketch feature 364,
-  extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
-  `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
-  ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
-  cover` with neither.
+  The sketch stands on its frame `F47A46FB` as every other (`PCB Mockup`; `rods` of
+  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d`, work plane 336, sketch feature 364).
 
 #### Base features
 
@@ -1111,8 +1153,9 @@ which bodies one owns. Not read: the rest of the object.
     object ends there. `cover-empty v2.f3d`: n 2, ids 1, 0, counter 2; `0.500 Hex Screw
     (8-32, Steel).f3d`: n 3, ids 0x1c9d, 0x1c9c, 0x1c89, counter 0x1c9e;
     `Printed_Mount_Spacer.f3d` (an empty base feature, no key): n 3, ids 0x10, 0xf, 0xe;
-    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. An id
-    is the counter of the copy whose geometry the record holds ("A profile of faces").
+    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. **An id is the
+    number of a selection's copy**, and the record at its place, #1 to #n, keeps what was
+    picked ("A face picked for a fillet or a chamfer").
   - **Records at the top = 1 + n + the keys of the list, and the body with the key k is
     the record n + 1 + k**: the n records the later features keep come first, the base
     features' own bodies last, in the order of their keys. Measured on the `.smb` of every
@@ -1139,7 +1182,7 @@ which bodies one owns. Not read: the rest of the object.
     the `.smbh` body of the same file a `Timestamp_attrib_def` and a
     `generic_tag_attrib_def`.
   - Not looked at: whether the `.smbh` holds the same state among its earlier states
-    ("the first f64 of a `.smbh`" and its history are open in section 2).
+    ("The history behind the model", section 2, says how they are read).
   Files made on purpose would confirm it by known volumes: `docs/TEST-FILES-WANTED.md`.
 - **An empty base feature** (no body object, no body record; its component's `.smb` list
   has no key for it) makes no solid: `Printed_Mount_Spacer.f3d` and `Spacer.f3d` of
@@ -1319,31 +1362,16 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       the transform of an occurrence of the same design in 833 of 1072 (`CleanArm-01.f3d`:
       that of occurrence 1635 of the sketch's component 1584); the other 239 were not
       looked into (a chain of occurrences, or an older place, would be cases).
-    - **Proved: an extrude's direction that is not along its sketch's normal is in the
-      design's coordinates there**; turned back by the matrix (its transposed rotation)
-      it is the sketch's normal with its sense. Extrude 1730 of `CleanArm-01.f3d`: direction
-      (0, −1, 0), sketch in z = −34 mm with normal +Z, AlongDistance 6 mm; M · (0, 0, 1) =
-      (0, −1, 0), and the stored body lies in z −34 to −28 mm. All 33 such extrudes of
-      `CleanArm-01.f3d` and all 406 of `GreenArm-03.f3d` (new bodies, one side, by a
-      distance): a stored body lies from the sketch's plane to plane + distance along the
-      normal, measured on the vertices of the stored solids; and the 12 components of
-      `GreenArm-03.f3d` (436 extrudes) rebuild exactly so.
-    - Counted on the extrudes with one sketch that holds a matrix (files below 80 MB, the
-      matrix looked for at offsets 60 to 220): the direction is along M · normal and not
-      along the normal in 450; along both (M leaves the normal's axis) in 480, and there
-      **M turns the normal round in 66 of them while the direction is the normal as the
-      component has it**: proved by whole histories for the 15 of the Adafruit boards
-      (`3965 MPRLS Pressure Sensor.f3d` extrude 1553: M rows (−1, 0, 0) (0, 1, 0) (0, 0, −1),
-      direction +Z, and the component's history gives its stored solid with +Z). So the
-      direction is not in the design's coordinates wherever a matrix stands. **Open: what
-      tells the two cases apart** (when the direction was written against when the
-      component was moved would be one reading; no byte was found). Along the normal only,
-      M turning it elsewhere: 9 (four screws of the `8-32` family, `tangletron-3000.f3z`
-      39976, `entire assembly v5.f3z` 711). Along neither: 31 with a matrix (they fit M ·
-      normal as well as Mᵀ · normal, not looked into) and 128 without one (`front_idler.f3d`
-      31, `Halo Controller v137.f3d` 29, `FlangeCutter.f3z` 11, `Halo Assembly.f3z` 7,
-      `PrintNC-V3.0.f3d` 5, `ROBOTIC ARM.f3z` 5, `RCM_f360_archive.f3z` 5: not explained;
-      the 128 include sketches whose matrix lies behind offset 220).
+    - **An extrude's direction is often the sketch's normal turned by this matrix** (the
+      direction in the design's coordinates): extrude 1730 of `CleanArm-01.f3d` has the direction
+      (0, −1, 0), its sketch the normal +Z in z = −34 mm, AlongDistance 6 mm; M · (0, 0, 1) =
+      (0, −1, 0), and the stored body lies in z −34 to −28 mm. Not always: with M turning the
+      normal round, the direction is the normal as the component has it in 111 extrudes of the
+      files up to 20 MB (`3965 MPRLS Pressure Sensor.f3d` 1553) and the turned one in 87
+      (`base_link` 17409 of `quadruped-v2-may-2026.f3z`). No byte was found that tells the two
+      apart, and none is needed: the body runs along the sketch's own normal wherever the
+      stored faces tell (the first 111 of 111, the second 43 of 43)
+      ("An extrude runs along its sketch's normal").
 - **Placement** `7B6C3C2D`: 16 f64, a matrix by rows (world = M · (x, y, z, 1): the
   origin is M[3], M[7], M[11], the x axis M[0], M[4], M[8], the y axis M[1], M[5], M[9]).
   **Absent as bytes when it is the identity** (the object is 128 or 129 bytes shorter:
@@ -1351,14 +1379,40 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
   to 51 in streams 3 to 5 and at 55 in stream 8; the tool finds it by its last row and
   its orthonormal axes. Sample on XZ: design 3 of `43c180f4a9531a95f395`, object 214:
   x = (1, 0, 0), y = (0, 0, −1), so the normal is +Y.
+  **It does not say where the sketch stands**: the frame does (next).
+- **A sketch stands on its frame `F47A46FB`**, whatever placement its feature names. The
+  sketch lists the object: a matrix by rows as the placement's, at offset 22; without one it
+  is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Some are written from
+  numbers of single precision, their axes 4.4e-8 off unit length (`Splad v25.f3z`, sketches 370 and 2033 of
+  `Case Bottom`). The sketch's coordinates, with the frame, are the component's; for a component
+  that takes the sketch from another one the holder's transform goes in front ("Which
+  sketch"). The two differ in 924 of 9223 sketches, in 121 files (files under 120 MB), by a
+  turn, a shift or a shift within the plane. The placement of such a sketch names two joints
+  `549FBB80` in the samples looked at, and may be the frame moved by the component's
+  position (inferred).
+  - **Proved on the stored faces** (files up to 20 MB, 675): of an extrude of one side by a
+    distance from its profile's plane, the stored planes that carry its operation's tags
+    ("The operations of a face"), measured along the sketch's normal from its origin, hold
+    the distance. Of the component's own sketches with frame and placement different, 276
+    extrudes: with the frame the plane is there in all but 2 (182 of them with the placement
+    too: the shift lies in the plane), with the frame only in 85, with the placement only in none.
+    In the 2 neither has it (the face is gone by the look).
+  - By whole histories: `LampDiffuser` of `TinyEngineer.f3d` (frame 3759540 with the origin
+    (5.12, 0, 0) cm, placement 3759551 (5.12, 5.595, −3.7055); the axis line's copy and the
+    stored solid agree with the frame), `rods` of `single puller  with rubber band (v4).f3z`
+    (placement origin (87.5, 15.38, 4.88) mm, frame (87.5, 0, 0)), `Component` 5057 of `Engine _
+    Piston & Crank Shaft v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)).
+  - `Shifter_Cover v9.f3d` has both users on one sketch, 3043 (feature 3047): its own
+    component `Strap` 1842 uses it on the frame, `strap v1` 2934 with the transform (a quarter
+    turn, (11.014, −11.131, 0) cm), whose product with the frame is the placement.
 - **The plane it was made on**: the selection `5A1BF548` (s16 `$`, s8 GUIDs of the
   component, a reference to the frame). The frame `CC54ECAD` holds at offset 22 nine f64:
   origin, u, v of the selected plane (orthonormal in 4251 of 4251), and leads through
   `CB4F4CC2` to `90055C05`, whose u64 at 21 is the object id of the plane. Origin planes:
   XY u (1,0,0) v (0,1,0) 1938; XZ u (0,0,1) v (1,0,0) 581; YZ u (0,1,0) v (0,0,1) 393; 1292
   other planes (construction planes: the same class with an origin). **The frame's u and
-  v are not the sketch's axes** (on XZ the sketch's x is (1,0,0)): the placement matrix
-  is. Open: 487 sketch features have a selection without a frame and 6146 none that the
+  v are not the sketch's axes** (on XZ the sketch's x is (1,0,0)): those of `F47A46FB`
+  are. Open: 487 sketch features have a selection without a frame and 6146 none that the
   walk over references found (a sketch on a face would be one case; not looked at).
 - **Entities** carry attributes (s8 name, s8 `IntrinsicMetaTypeuint64`, u64); the fields
   start after the last attribute. Coordinates are cm in the sketch's system.
@@ -1587,20 +1641,77 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     - AirCyl v14 is built when its design is opened alone and fails to rebuild as a
       member of `FlangeCutter.f3z`: not explained.
     One more case of "a profile may be stale" below.
-  - `CC039B2C` (93 objects in 89 designs) **is no sketch entity** in 91: an object of
+  - `CC039B2C` (93 objects in 89 designs) **is no sketch entity**: an object of
     32 bytes (head, id, empty name, `00` × 7, `01`, `00` × 5; object 187 in most
-    designs), without attributes, owned by no sketch. Two are long and hold a
-    `crv_primary_id` (object 52772 of design 2 of `0594fe09b788b7a6a823`, object 23810
-    of design 3 of `c05788092c6ae8846bd8`): not looked at.
-  - Not read: `111A78C2` (22; owned by a sketch, named by `362B7EC3` and constraints),
-    `EE518F9E` (10, stream 8; owned by a sketch, named by `2243F105`, `4224E565` and
-    `F81C561A`: a spline by its company), the line subclasses `16DEFC4D` (named by
-    `8B369926`), `F279874A` (named by `73762C3B`) and `EA3B930A` (named by `F0B1AFA3`),
-    each owned by a sketch with a `crv_primary_id` (construction or projected geometry:
-    open; what names them is the lead), the subclass of point, and the extra attributes
-    `PCBCurve`, `PCBLayer`, `PCBLoop`.
-  - 172,741 of the 532,757 points of stream 8 have z ≠ 0: projected or 3D geometry, not
-    looked at. Which entity is construction geometry is not found.
+    designs), without attributes, owned by no sketch. Two seemed long (object 52772 of design
+    2 of `0594fe09b788b7a6a823`, 236,385 bytes; object 23810 of design 3 of
+    `c05788092c6ae8846bd8`, 38,136) and to hold a `crv_primary_id`: next.
+  - **The last object of a stream may have old bytes behind it.** An object's bytes run to the
+    next object's, those of the last one to the stream's end, and there the stream can hold
+    what an earlier state of the design left. In both cases above the object is the last by
+    id; behind its 32 bytes the rest starts in the middle of a word (`is` of
+    `EntityGenesis`) and goes on with whole objects: 163 heads in the second, each of an id
+    the table gives a place of its own, with other bytes and mostly another class index
+    there; of 1405 in the first, 852 ids are no longer in the table. So nothing found by
+    searching the last object's bytes (an attribute, the last reference) can be trusted. Circle
+    8019 of design 5 of `FlangeCutter.f3z` (187,072 bytes, 460 references to sketches) is such
+    an object too: its last reference is no sketch, so its component (`PowerSupplyEnclosureConnectorMountPlate v9`)
+    is refused as `curve without its sketch`. Its own end was not worked out: the component
+    holds a pattern of features as well.
+  - **Lines that shape a text or a spline.** Three line subclasses are drawn with another
+    entity. Over the 108 files that hold a curve kind not read or a curve off its sketch's
+    plane, no profile names one of them:
+    - `16DEFC4D` (1496): the box of a text. Always four for each constraint `8B369926` (base
+      `60403D47`), which references the text `E0618268` first, then the four lines. All 374
+      quartets are closed, square and in the plane. Behind the attributes (`EntityGenesis`
+      among them): two references to its points (`00D157C2`), the head of a second part
+      (`03 00 00 00`, a class index as three digits, its own id u64, u32 0), then the line's
+      numbers.
+    - `EA3B930A` (228): the box of the older text `F0B1AFA3` (57; class version 4, base
+      `8E9D588C`; attributes `EntityGenesis` and `txt_tag`, s16 the font, f64 the height,
+      s16 the text, references to its four lines). All 57 closed, square, in the plane. A
+      reference to the text stands in front of the numbers.
+    - `F279874A` (760): the control polygon of a spline. The constraint `73762C3B` (base
+      `60403D47`) references the spline `D82E012F` first, then its lines; in 185 of 185 the
+      lines join the consecutive control points of that spline. Laid out as `DCA267ED`.
+    Both text entities end with the reference to their sketch. The outlines of a text are not
+    in the file ("Extrude", "A sketch text"); 10 extrudes hold a text selection `92F9A5F4`
+    beside a selection of regions (`ba_pulley_align_Tool.f3d` 6592 and 7248).
+  - **Conics** (`111A78C2`, class version 1, 24 in those files): a spline of degree 2 with
+    weights. Behind the attributes: f64 rho; a reference to its parameter item `D91D429C`, or a
+    null one (absent in streams 4 and in some of 5); `01 00`, u32 2, f64 1e-9 and the three
+    lists as a spline's (knots, weights, control points); two f64 (the parameter range), three
+    references to its points `C2CEDAE7`. Knots (0, 0, 0, k, k, k) and weights
+    (1, rho / (1 - rho), 1): rho 0.75 gives 3, 0.5 gives 1. Two of
+    `...2006-3309-2 v9.f3d` (1538, 1591) have 4 control points. Smallest sample: object
+    1653 of `Geneva Wheel Mechanism v1.f3d`, named by the profile of Cam.
+  - **Splines `EE518F9E`** (class version 4): `D82E012F` without its first 8 bytes and without
+    its second part's head: the reference to `2243F105`, u32 0, f64, `00 00 00 00 01`, the
+    references to `F81C561A` and to its two end points, `01 00`, degree, 1e-9, the lists.
+    All seen leave the sketch's plane (object 464 of design 7 of `macro keyboard v2.f3z`)
+    and no profile names one.
+  - Not read: the subclass of point, and the extra attributes `PCBCurve`, `PCBLayer`,
+    `PCBLoop`.
+  - **Curves off the sketch's plane.** z ≠ 0 is a place above or below the plane, in the
+    sketch's coordinates. Of the 193 sketches with such a curve in those files, 128 have no
+    profile, in 26 no profile names one (they are 3D or projected geometry beside the
+    profile), and in 26 every profile names curves of one height only: the curves lie in a
+    plane parallel to the sketch's. **The extrude starts at the height of its curves, not in the
+    sketch's plane**, start "the profile's plane":
+    - `round_hydrogel_mould_smaller v5.f3d`, cast: sketch 1094, no placement, four lines at
+      z = -0.0234188 cm, extrude 1160 of 8 mm; the stored solid runs from z = -0.234188 to
+      7.765812 mm.
+    - Link 2 of `Robot Assemble.f3z` (design 6): sketch 819 on y = -30 mm with the normal -y,
+      the outline at z = -4.2 cm, so on y = 12 mm; extrude 1003 of 10 mm joins; the solid
+      has its faces at y = 12 and 2 mm and none below y = -30.
+    In the other 13, all of `MGB_3.f3z` (sketches 512, 551, 582, ...), one profile names
+    curves of several heights and curves that run across the plane: what region that is was
+    not looked at. A few sketches (370, 1814 and 7933 of `Splad v25.f3z`, 184433 of
+    `ROBOTIC ARM.f3z`, 3830 of `Air_Quality_Sensor_Assembly.f3z`) hold curves about 3e-9 cm
+    off the plane beside curves in it: a rounding of Fusion's, but more than what counts as in
+    the plane.
+  - 172,741 of the 532,757 points of stream 8 have z ≠ 0. Which entity is construction
+    geometry is not found.
 - **Constraint** `60403D47`: a list of references to its entities, a u64 attribute, a
   reference to the sketch, a kind code (`40`, `80`, `01` seen; not settled), the
   references again. **Dimension** (`8C780195`, `664AD49F`): f64 the value, a text (`Ø`,
@@ -1625,13 +1736,14 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   4. **u32 a, u32 b, u32 c** (below).
   5. **A byte P**: 1 only when the first side's extent is to an object or all (1298 of
      those 1914), else 0. With an extent through all on one side **P = 1 means the extrude
-     runs against the direction of field 7**, 0 along it ("Through all" below). Its
-     meaning with an extent to an object is not looked at.
+     runs against the direction of field 7**, 0 along it ("Through all" below). With
+     an extent to an object it changes nothing seen ("To an object").
   6. A byte Q: 01; 00 in 19, all new bodies. Not explained.
   7. **u32 the start: 0 the profile's plane (13877), 1 an offset from it (391), 2 an
      object (882; 23 of them with no object in field 2)**; then **3 f64, a unit vector:
-     the direction** in the coordinates of the component, or in those of the design where
-     the sketch holds a matrix ("Sketches", "The matrix a sketch holds").
+     the direction**: the sketch's normal in the coordinates of the component, or in those of
+     the design ("The matrix a sketch holds"), or neither ("An extrude runs along its
+     sketch's normal", below).
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
      symmetric extrude by a distance the AlongDistance item a second time); the **first
@@ -1706,12 +1818,36 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   `33077559a6a90050cd05`. In the validated designs: new body d > 0 in 37, < 0 in 2; join
   d > 0 in 17, < 0 in 2; cut d < 0 in 5 of 5 (a cut made from a face of the body goes
   against the normal).
+- **An extrude runs along its sketch's normal**, the third column of the sketch's frame
+  `F47A46FB` (for a sketch of another component, turned by the holder's transform); the sign of the
+  distance says the side. The direction of field 7 does not. Proved on the stored planes that
+  carry the operation's tags, files up to 20 MB, one side by a distance (plane at plus the
+  distance / at minus / at both, the other side being another body's or an earlier face's / at neither):
+
+  | sketch and start | extrudes | + | − | both | neither |
+  |---|---|---|---|---|---|
+  | own sketch, from the profile's plane | 5263 | 5172 | 0 | 43 | 48 |
+  | own sketch, from an offset (planes at offset and offset + distance) | 104 | 104 | 0 | 0 | 0 |
+  | another component's, a transform that is not the identity | 274 | 273 | 0 | 1 | 0 |
+
+  Of the first row the direction is not the normal in 542: the normal turned by the sketch's matrix
+  in 523 (against the normal in 43 of them, off its axis in 480; all +), against the
+  normal with no matrix in 2 (+), along neither in 17 (15 +: `Solar Panel` of
+  `Roof+Mounted+Solar+Panel+Array+IND.f3d`, 20° off). In the last row the direction, turned by the
+  transform, is the normal in all but 3 (extrudes that made their component, where it is so unturned; + too).
+  Files with directions along neither, what they are then is not found: `front_idler.f3d` 31,
+  `Halo Controller v137.f3d` 29, `FlangeCutter.f3z` 11, `Halo Assembly.f3z` 7, `PrintNC-V3.0.f3d`,
+  `ROBOTIC ARM.f3z` and `RCM_f360_archive.f3z` 5 each; with a transform, 251763, 460569, 460697 and 473247 of
+  `Halo Controller v137.f3d`, 2730416 of `PrintNC-V3.0.f3d`, 235665 of `MOD_JOINT.f3z`.
+  Not measured so: two sides with such a direction, extents to an object (they end where the object is) and through all on
+  one side with a direction that is not the normal (5 extrudes: whether P turns the normal or the
+  direction there).
 - **b, the sides**: 1 = one side, 2 = two sides (AgainstDistance or Side2Offset with
   Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470; "Two sides" below), 3 =
   symmetric (one AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 =
   4; one angle for both sides: field 10 names the TaperAngle item again).
 - **Two sides (b = 2): the first side ends at AlongDistance, the second at minus
-  AgainstDistance**, both measured from the start along the direction of field 7 and each
+  AgainstDistance**, both measured from the start along the sketch's normal and each
   with its own sign: a positive AgainstDistance goes against the direction, a negative one
   along it, so both ends may lie on one side of the start. Proved on the planes of the
   stored faces that carry the extrude's tags, in the files up to 30 MB: both ends found, by
@@ -1766,17 +1902,17 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   0 and 1 with the other extents and with two sides; what it says beside t1 is not
   found.
 - **Start offset (start = 1)**: the extrude starts at the profile's plane moved by the
-  ProfileOffset **along the direction of field 7, the offset with its sign**, and runs
+  ProfileOffset **along the sketch's normal, the offset with its sign**, and runs
   from there by its distance with its sign (a symmetric one lies about that moved plane).
   Read off the stored solid of design 37 of `be3fb4177f31d1bea2e2` (a pulley: sketch
   normal and direction +Y, offset 7.5 mm, distance 1 mm: its second flange is the stored
-  faces at y 7.5 and y 8.5). Checked by the solids of whole histories, the direction being
-  the sketch's normal in each: offset 2 mm with distance 3 mm, a join (design 3 of
+  faces at y 7.5 and y 8.5). Checked by the solids of whole histories: offset 2 mm with distance 3 mm, a join (design 3 of
   `21f736adf7a654743a23` = 3 of `789231a1d7ed7ab35a3f`); offset 25 mm with distance
   −2.2 mm, a cut (`wheel_aligment_arm_left_20mm_offset.f3d` object 610); offset −15 mm
   with distance 4 mm, a cut (`Pin_height_adjuster.f3d` object 2746); offset 0 with −40 mm
-  (design 1 of `cdd00e3067bc49fe6fc5`). **Not proved: an offset with a direction against
-  the sketch's normal** (no such extrude in the designs whose history is checked).
+  (design 1 of `cdd00e3067bc49fe6fc5`). On the
+  stored planes 104 of 104 so, 3 of them with a direction that is not the normal ("An
+  extrude runs along its sketch's normal").
 - **Through all (t1 = 4)**: no distance item; cuts in all but 1 of the 331. One side: **P
   = 1 → against the direction of field 7, P = 0 → along it**. Checked by where the
   design's stored solids lie from the sketch's plane along that direction, on 95 such
@@ -1795,22 +1931,59 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   design 13 of `c548c7cd1103f0e1a0e4`, walked byte by byte: the Side1Offset item
   `0.00 mm` is its only length).
   - **From an object** has a ProfileOffset item as a start offset has (0 in most): the
-    start is that far from the face; which way a value that is not 0 counts is not
-    proved. Its AlongDistance counts from the face along the direction, as from the
+    start is that far from the face, along the face's outward normal ("Offsets from a face"
+    below). Its AlongDistance counts from the face along the direction, as from the
     profile's plane. Proved by the solids: `Design 22 v1.f3d` (Ahmedshaikh77), sketch in
     the plane y = 0, direction +y: extrude 1334 from the face in y = −50 mm by 10 mm
     makes the stored body in y from −50 to −40 (20000 mm³); 1392 from the face in y = 50
     by −10 mm the one in y from 40 to 50; 1442 from the face in z = −15 by 12 mm is
     joined. The whole history gives the five stored solids exactly. `BFO9000-Case v4.f3d`
     object 4967 (cut from the face in z = 15 mm by `-Height + 2 mm`): exact too.
-  - **To an object** has a Side1Offset item: the extrude ends that far past the face,
-    counted the way it runs (a negative value ends before the face). One proof:
-    `Soft Jaw.f3d` object 494, sketch in y = 0, direction +y, face in y = 25.4 mm,
-    Side1Offset −0.475 in: a cut from 0 to 13.335 mm gives the stored centre of mass to
-    1e-7 mm and the volume to 0.09 of 182647 mm³ (the rest is its chamfer). The byte P
-    turns the direction as with through all: `Slider_bottom.f3d` object 536, P = 1,
-    direction −x, face in x = +28 mm (the history as a whole does not give the stored
-    solid there: not a proof).
+  - **To an object** has a Side1Offset item: the extrude ends that far from the face, along
+    the face's outward normal (below). `Soft Jaw.f3d` object 494, sketch in y = 0, face in
+    y = 25.4 mm facing +y, Side1Offset −0.475 in: a cut from 0 to 13.335 mm gives the stored
+    centre of mass to 1e-7 mm and the volume to 0.09 of 182647 mm³ (the rest is its
+    chamfer). The face's place says the side; the byte P adds nothing. The end is at the
+    face also with a start offset, which counts along the sketch's normal as always: in 25
+    of 25 with an offset other than 0 the stored planes are the offset one and the face's
+    (`BKHM12_BF12_Risers.f3d` 39285: offset −1, face at −20, planes −1 and −20).
+  - **Offsets from a face count along its outward normal**, whichever way the extrude runs
+    and the sketch faces: positive away from the material the face bounds. The outward
+    normal is the kept face's ("Which copy is the picked face": the surface's normal, turned
+    when the face record is reversed). Measured on the stored planes that carry the extrude's
+    operations, as places along the sketch's normal in mm, all extrudes with an offset other
+    than 0 from a planar face parallel to the sketch, files up to 20 MB:
+
+    | | outward | against it | along the sketch's normal | no stored plane |
+    |---|---|---|---|---|
+    | start, ProfileOffset (13 files) | 22 of 22 | 0 | 8 | 0 |
+    | first side's end, Side1Offset (28 files) | 88 of 88 | 1 | 55 | 0 |
+    | second side's end, Side2Offset (2 files) | 2 of 2 | 0 | 1 | 0 |
+
+    "The way it runs" is refuted by the 15 of 30 looked at one by one where that is not the
+    outward side. `BKHM12_BF12_Risers.f3d` 37694: start face at −30 facing down, offset −1,
+    distance 20: planes at −29 and −9. `ba_pulley_align_Tool.f3d` 2493: from the face at
+    7.50014 facing up with 0.1 to the face at 14.50014 facing down with 0.1: planes at
+    7.6001 and 14.4001. `vz200.f3d` 77743, two sides from the face at −3 facing down with
+    6.43, along −2.29, against 0: planes at −9.43 and −11.72.
+  - **Two sides, to an object**: each side has its own extent, object and offset: the first
+    `to_object` and Side1Offset, the second the holder and the item of its own (Side2Offset:
+    behind the second side's extent, one byte 0, then the item's reference, four bytes, the
+    second taper's item). An end by a distance lies where it does without an object: along at
+    start + AlongDistance, against at start − AgainstDistance along the sketch's normal.
+    `Parametric Cable Drag Chain.f3d` 24242: faces at 5.3 and −5.3, facing each other, 0.6
+    both: planes at 4.7 and −4.7. `Annelise.f3z` 51163: along −3, second side to the face at
+    6: planes at −3 and 6. `Four Button Module.f3d` 3540: P = 1, to the face at −5.115 facing
+    up with 0.4, against −1.5: planes at −4.715 and 1.5. Of 34 such extrudes 16 have both
+    ends on stored planes, 5 of them with P = 1, which so changes nothing. To an object with
+    the other side through all: none seen.
+  - **An object that is a plane**: the selection `5A1BF548` with a frame `CC54ECAD`, as a
+    Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
+    extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
+    152567 and 458, `prop_v2.f3d` 55307 and 55510). Which way an offset from it counts was not
+    seen (0 in all). A `5A1BF548` without a frame (`Annelise.f3z` 28453, `prop_v1.f3d` 27140,
+    `prop_v2.f3d` 582, 1301 and 3371, `3d-printable-radial-engine-final-f3d.f3d` 595) names
+    something else: not looked at, a point by the look.
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
@@ -1827,7 +2000,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   it makes, uses up and acts on ("The bodies an extrude or a revolve acts on"), an s16
   GUID, three bytes 0, the list of its parts, the name, states and times. An extrude that
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
-  Extrusion1, records 251 and 327); which record is which lump is not told by anything found.
+  Extrusion1, records 251 and 327); which record is which lump is not read (a lead: "The
+  bodies an extrude or a revolve acts on", the join of an extrude's own bodies).
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
   (2211) stands in for or beside it when the profile is not sketch curves (faces): "A
   profile of faces" below. The extrude names the holders of its start
@@ -1880,17 +2054,13 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
         Revolve 12004 of `Fixing` 11955 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` (transform
         (−2, −2.5, 0)): x and z of the stored cylinder and sphere fit, y after the Move
         12255 behind it.
-      - **The direction** in the extrude's header is in the coordinates of the sketch's
-        component: turned by the transform it is the normal of that plane. Of the
-        extrudes with a turned transform about 470 lie along the frame's normal and only
-        seven holders' extrudes along the plane's normal unturned: the extrudes that made their
-        component themselves (operation 4, in the timeline only: Drone 26236, `Halo
-        Assembly.f3z` 307 twice, `Halo Controller v137.f3d` 145868 and 595798, every such
-        extrude found), and 29080 of `PrintNC-V3.0.f3d` and 251730 of `Halo Controller v137.f3d`
-        (not explained). Along neither: 251763, 460569, 460697, 473247 there, 2730416 of
-        `PrintNC-V3.0.f3d`, 235665 of `MOD_JOINT.f3z` (not explained).
+      - **The direction** in the extrude's header is mostly in the coordinates of the sketch's
+        component (turned by the transform it is the normal of that plane in about 470 extrudes),
+        in seven the plane's normal unturned, in a few neither. Whichever, the
+        extrude runs along the plane's normal ("An extrude runs along its sketch's normal").
       - The holders of a revolve's axis, of faces and of bodies have the transform too
-        (`Fixing`: axis holder 12341 and profile holder 12328 the same one).
+        (`Fixing`: axis holder 12341 and profile holder 12328 the same one), and so has the
+        placement of a Box or Cylinder ("Box and Cylinder").
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
@@ -2009,7 +2179,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   `autodesk2sc FILE -o DIR` and through the plugin, the same on both): SolidCraft builds
   from the sketches and extrudes exactly the stored solids (body count; volume, area,
   bounding box and centre of mass of each body) in 29 of the 49. That holds the sketch's
-  placement, the direction rule (the header's direction times the distance's sign), the
+  frame, the direction rule (the normal times the distance's sign), the
   three operations and the profile's regions together, which the volume sum does not.
   The other 20, by the first thing that stops them: 9 whose solids are not carried over
   when the member design is opened alone (`root-occurrence`: nothing to check against;
@@ -2017,8 +2187,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   an object, design 37 of `be3fb4177f31d1bea2e2`, whose history SolidCraft builds as two
   bodies (the join of the flange that starts at an offset, face to face on the hub, does
   not unite them; the stored solid is one),
-  2 with a line of subclass `16DEFC4D` (designs 2 and 5 of `946b88961450785ccaed`; what the
-  subclass adds is not read), 1 with a line that leaves its sketch's plane (design 7 of
+  2 with a sketch text's lines `16DEFC4D` (designs 2 and 5 of `946b88961450785ccaed`, read
+  since; "Lines that shape a text or a spline"), 1 with a line that leaves its sketch's plane (design 7 of
   `cdd00e3067bc49fe6fc5`), and design 3
   of `33077559a6a90050cd05`, whose history builds the 20 mm square of its stale profile
   and not the stored 40 mm one. 3 more designs hold sketches and no extrude. 14 of the
@@ -2189,43 +2359,6 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     is Hole 377774: countersink 6 mm at 60°, diameter 1 mm, depth 2 mm. The depth is
     less than the countersink's own there, and Fusion stores the countersink alone with a
     flat end (one sample).
-  - **A sketch whose frame is not its placement.** `LampDiffuser` of `TinyEngineer.f3d`:
-    the sketch 3759539 lists a frame object `F47A46FB` (3759540; a matrix by rows at
-    offset 22: origin (5.12, 0, 0) cm) and its feature a placement `7B6C3C2D` (3759551,
-    384 bytes, the matrix at 59: the same axes, origin (5.12, 5.595, −3.7055)). The
-    sketch's coordinates fit the frame, not the placement: the axis line's copy (start
-    (5.12, 5.595, −4.24), and the 16 f64 it carries are the frame's) and the stored solid
-    (about x 51.2, y 55.95 mm) agree with the points only through the frame. `LampCap`
-    there is the same case. The placement of such a sketch names two joints `549FBB80`,
-    and may be the frame moved by the component's position. The frame object has no matrix
-    when it is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Counted over the
-    files under 120 MB: 924 of 9223 sketches differ, in 121 files. Built by hand with the
-    frame, two components have the stored box and centre, where the placement misses them:
-    `rods` of `single puller  with rubber band (v4).f3z` (placement origin (87.5, 15.38,
-    4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
-    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **What tells the two
-    apart is who uses the sketch**: the frame holds for the sketch's own component, and the
-    holder's transform times the frame for another one ("Which sketch", above), which is
-    where the placement is right. `Shifter_Cover v9.f3d` has both on one sketch, 3043
-    (feature 3047): its own component `Strap` 1842 uses it on the frame, `strap v1` 2934
-    with the transform (a quarter turn, (11.014, −11.131, 0) cm) that gives the placement;
-    `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (feature 50019, z 26 − 23 = 3 mm)
-    is another component's user too. Counted for own sketches where the two normals differ:
-    the extrude goes along the frame's in 130, along the placement's only in 5 (inferred:
-    the frame always; the 5 were not looked into). So the
-    importer tries both (MAPPING.md "History", Sketch). With
-    the frame 22 components of 16 files give exactly their stored solids (`45V Wires` of the
-    `DIY_Electronics_Cabinet_v68`, four of `PrintNC-V3.0.f3d`, `LampDiffuser` and `LampCap`), 8 of
-    them refused for `extrude-direction` with the placement. With neither: `led cover`
-    158364 of `macro keyboard v2.f3z`, `stump1` 6432 of
-    `BiomecanichalLegProsthesisPrototype_Version2.f3d`, `Master Rod` 2922 of the radial engine.
-    Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
-    `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
-    along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
-    (direction −Y, both normals Z: the direction is in the design's coordinates, "The
-    matrix a sketch holds"), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
-    of `Roof+Mounted+Solar+Panel+Array+IND.f3d` (20° off the normal). `1.000 Standoff (8-32,
-    Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
     in the body count (5 and 4 stored, 1 built) while the solids a later join took in
     whole count as bodies of the component: they are still stored. The join lists them as
@@ -2237,11 +2370,11 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
 
 #### Box and Cylinder
 
-`F193B033` Box (109 objects, 85 in a feature list, in 35 files) and `6AA4C36C` Cylinder
-(76, all in a feature list, 32 files). Both class version 0; streams 3, 4, 5 and 8. They
+`F193B033` Box (111 objects, 87 in a feature list) and `6AA4C36C` Cylinder (76, all in a
+feature list). Both class version 0; streams 3, 4, 5 and 8. They
 name no sketch and no profile: a plane's placement, a place on it, and sizes.
 
-- **The record, a fixed sequence of fields** from offset 19 (all 185 parse so):
+- **The record, a fixed sequence of fields** from offset 19 (all 187 parse so):
   1. `00`; a byte F (0 or 1); when F = 1 a u32 number of named values, as an extrude's (0
      in all).
   2. Byte 01; **u32 operation**, the extrude's numbers; byte 01. In the feature lists: Box
@@ -2257,20 +2390,25 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
      bodies an extrude or a revolve acts on").
   6. u32 count and references of inputs, a u32, the name (`BoxPrimitive1`, localized), and at
      the end the list `3A6D1E62` of its items. Not looked at further.
-- **Where it stands** (proved): the frame is **T = P·M**, P the placement's matrix (the
-  identity when it stores none) and M in the plane's coordinates. M alone or P alone puts
-  shapes in the wrong place. A cylinder's axis is T's z through T's origin, its radius
-  Diameter / 2, and it reaches from 0 to Height. A box reaches from OffsetDistanceX by
-  DistanceX along T's x, from OffsetDistanceY by DistanceY along y, and from 0 to DistanceZ
-  along z: **T's origin is a corner, not the middle**. A negative Height or DistanceZ
-  goes to −z.
+- **Where it stands** (proved): the frame is **T = X·P·M**. M is in the plane's coordinates,
+  P is the placement's matrix (the identity when it stores none), in the coordinates of the
+  component whose face or plane the shape was drawn on, and X, the transform `2DF7DA30` the
+  placement refers to, takes those to the coordinates of the shape's own component ("The
+  holder's transform": as the two stood when the shape was made). A cylinder's axis is T's
+  z through T's origin, its radius Diameter / 2, and it reaches from 0 to Height. A box
+  reaches from OffsetDistanceX by DistanceX along T's x, from OffsetDistanceY by DistanceY
+  along y, and from 0 to DistanceZ along z: **T's origin is a corner, not the middle**. A
+  negative Height or DistanceZ goes to −z.
+- **The placement `7B6C3C2D`** goes on behind its matrix like a holder: a reference to the
+  selection it was drawn on (`5662F619` a face, `5A1BF548` a plane), two to `2E3AC990`, one to the
+  `2DF7DA30`. Every placement of a listed Box or Cylinder has exactly one.
 - Evidence: the faces of the stored solids whose tags name the feature's operation
-  (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. 59 of
-  the 85 Boxes have all six planes; the other 26 have the right sizes but the body
-  is stored elsewhere (`Case_Revision` 4375 and 4507 by exactly 5 cm, with a Move in the
-  timeline; `uniDelta` 13006, 31430, 67745 and 134393 moved or turned with no Move near them,
-  and the placement of their occurrences does not give the difference: open what moved them,
-  the joints and CutPastes that follow are the lead).
+  (`5D89B935`). All 76 Cylinders have a face of the radius about the axis, and both ends. All
+  87 Boxes have all six planes at X·P·M. At P·M only the 60 whose X is the identity have
+  them, and never all six (0, 2, 3 or 4) the 27 whose X moves: `uniDelta.f3z` 13006,
+  31430, 67745 and 134393; 4375 and 4507 of ten `Case_Revision 1` and of `SmartBike2k Assembly
+  v5.f3z` (4507: 5 cm along y); `Handregler_v132.f3d` 147716. X is the identity in all
+  76 Cylinders: a moved one is not seen.
 - **Offsets** are 0 in all Boxes but three: `Machine v68.f3z` (and its copy
   `bed-assembly`) 225, OffsetDistanceX 3.5 cm, and the `Optical Path` design of
   `AzelogluLab__Sensor` 605, OffsetDistanceY −1.16 cm: the first corner is the offset, with its sign.
@@ -2280,8 +2418,7 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
   4375, `Left Finger BioMech Prosthesis V2 beta` 18390 and 62095, `uniDelta` 67745 and
   134393.
 - Not seen, so not known: the operation 3, a negative DistanceX, DistanceY or Diameter, a
-  zero size, named values. What the definitions `CAA90BED` and `92112554` hold (what the
-  shape was placed on, presumably) is not read.
+  zero size, named values. What the definitions `CAA90BED` and `92112554` hold is not read.
 
 #### The bodies an extrude or a revolve acts on
 
@@ -2316,6 +2453,32 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   last three, made by extrude 515. `Design 1 v1.f3d`: extrude 466 uses up 465. After a
   circular pattern: `Rudder.f3d` extrude 665 acts on 477 and uses up the five copies 557 to
   577.
+- **A join of an extrude's own bodies** (`issue-18-plant-platform/Plant Platform.f3d`, the
+  fixture `tests/fixtures/fusion/Plant Platform.f3d`).
+  Extrude 940 (new body, two regions of sketch 206 on either side of a third, 2.5 mm) makes
+  the records 978 and 1189. Extrude 979 (join, the region between them, 5 mm) has 1189 in
+  list 2, and its holder 1197 names 978 and 1189: 978 is the survivor and holds both lumps
+  from there on. Everything behind names 978 alone: the face selections of sketch 1627, the
+  cut 1902, Chamfer 1222, the holder 1371 of C-Pattern 1363, and Combine 1500, which takes
+  it as a tool. The stored bodies agree: 1189 (key 78) is one lump, 6 faces, every tag of
+  940's operation 301 (texts 1, 2, 3, 5, 6, 9), 174.04 mm³, x 0 to 5.69 mm; 978 (key 77,
+  as the Combine took it) spans both lumps, x −16.62 to 5.69 mm, 42 faces: 9 with 301, 6
+  with the join's 303, three of them with both (a face of the body grown into one of the
+  join: the bottom plane, texts 1 and 1, and the two walls, 5 and 6, 3 and 4), 2 with the
+  cut's 321, 28 with the chamfer's 305. So where a
+  join takes every other body of an extrude into one of them, which record was which lump
+  no longer matters for what follows.
+- **A lead for which record is which lump**, from the same file, one case and not counted:
+  list 1 of extrude 940 is 978, 1189, and its pieces 1174 have two entries, entry 0 between
+  the lines 270 (to (−11.27, 38.38)) and 1114 (to (−16.62, 36.39)), entry 1 between the
+  lines 918 (to (5.69, 39.59)) and 259 (to (0, 40)), both between the circles 229 and 243.
+  The body stored for 1189 is the lump of entry 1: list 1 stands in the order of the
+  pieces' entries. To be tried where the blob stores each body of such an extrude (a
+  record a join or a Combine used up is stored as it was then). A second lead: the texts of
+  the faces' tags of one operation (a number each); the faces on the two circles both
+  regions share have the same text in both lumps (3 and 5), those on the lines differ (6
+  and 9 in 1189's lump; 8 in the other for the one that is left). The rule from the text
+  to the sketch curve is not looked for.
 - **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
   123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
   listed, two solids).
@@ -2348,9 +2511,15 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
 - A Box and a Cylinder have the same lists ("Box and Cylinder").
 - **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
   `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing
-  says "all bodies"; what such a feature changes is not known.
-- Looked at and ruled out: the GUID behind the lists (zero but in 220 features of the
-  list) and the three bytes 0 tell no body.
+  says "all bodies"; what such a feature changes is not known. One case where it changes
+  nothing: `MOD_JOINT.f3z`, design `ChefWrist`, component 27381 `6705-25x32x4`, a base feature
+  of 48 bodies and the cut 52274 (Extrude3, its sketch 52219 also in the list of component
+  11086). 17 of the 48 lie wholly in the volume it cuts (SolidCraft, given the cut without
+  named bodies, removes them), and the file stores all 48. Three more cuts of that design have
+  no holder (81083, 86779, 53415); they do not tell: no history SolidCraft builds has them,
+  with them or without.
+- The GUID behind the lists (zero but in 220 features of the list) names the command
+  ("One command, one feature in each component"); it and the three bytes 0 tell no body.
 - A hole's last holder is the same one ("Hole": the zero bytes in front of it are empty
   lists); its bodies were not counted.
 - Open: the 117 and the 29 selections, the features without a holder; the
@@ -2407,9 +2576,8 @@ sets.
   5 zeros, u32 n, n items `MidParams`, 4 zeros, u32 n + 2, the items `StartRadius`,
   `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`. No parameter at
   all (45 sets): 32 zeros, the holder, 15 zeros in version 10 (28 in version 9); the
-  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`) or
-  `DFE2F969` (2, 7624 and 7626 of `side_skirt_a_300_x2.f3d`): not read, rule fillets or full
-  rounds by the look.
+  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`; not read, a
+  full round by the look) or to `DFE2F969`, a rule fillet by the look (below).
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
@@ -2420,8 +2588,25 @@ sets.
   417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
   object in front of the second holder, `90055C05` (5054 of `CUBIC TORCH v11.f3d`) and
   `60403D47` (5957 of `Filter_Challenge Exercise_CAD.f3d`): not read.
-- **No set at all** (13 fillets, e.g. 6956 of `door_hinge_x4.f3d`, 13185 of `3-8 Sample
-  File.f3d`, 539 of `Reciprocating Motion.f3d`): what it rounds is not found.
+- **A rule fillet, by the look: `DFE2F969`** (class version 0): a pick that keeps the edges a
+  rule gave, not picked ones. From byte 19: `00 00`, a reference to `5E1EC0D0`, u32 1, two
+  GUID texts, u32 2, u32 0, u32 count and that many copies of edges (the classes of a
+  selection's), u32 1, the body record. The radius is an item behind it, not a set's
+  `Radius` in its place:
+  - in a set of version 9 with no parameter where the others have it, the item with the
+    role `Radius` behind the holder: 7624 (`d50` 3 mm, item 7635, 49 straight edges) and
+    7896 (16 straight, 1 circular) of `side_skirt_a_300_x2.f3d`, 3250 (12 edges), 3304
+    (16) and 57612 (4) of `Micro Class Drone`;
+  - **without a set** (the header's count is 0, then u32 1, `01 01`, a reference to an item with
+    the role `radius`): 539 of `Reciprocating Motion.f3d` (`d10` 2 mm, item 552; 10 straight
+    edges, 2 on splines), 13185 of `3-8 Sample File.f3d` (`d62` 5 mm, item 13192; no copy).
+
+  Not proved and not read: no component with one has a stored solid the rest of its history
+  leads to, and what the rule is (`5E1EC0D0`) is not looked at.
+- **No set, no size**: 6956 of `door_hinge_x4.f3d` (258 bytes) and 262114, 306403 and 307183 of
+  `Halo Controller v137.f3d` (stream 3) name neither an item nor a holder; 63615, the same fillet
+  in the six files of PrintNC V4 (stream 8), names a holder of 8 selections and no item, and no
+  copy of an edge stands behind it. Nothing in them says a radius.
 
 **The holder `2CA5A1CD`** (class version 1) from byte 19: `00 00`, u32 count, that many
 references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, ...
@@ -2431,6 +2616,10 @@ references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, 
 GUID; u32 2; u32 (0 or 1); u32 count of copies (1); a reference to the copy; `01 00 00 00`;
 in stream 3 a reference to the body record `D26351F0`; ...; a reference to the fillet.
 Class version 1 (255 selections in the corpus) is not looked at.
+The body record is that of the body the edge was picked on: seen where an edge of another body
+lies in the same place, `CleanArm-01.f3d` (Fillet3), `Shifter_Cover v6.f3d` and `v9` (`Plug`,
+Fillet1; the other body is of another component) and `entire assembly v5.f3z` (`battery box v4`):
+rounded on the body so named, each component is its stored solids.
 
 **The copy is the edge's geometry**, in the component's coordinates, cm, as the edge was
 when the fillet was made. A copy has the 19-byte head, `00 00`, the numbers from byte 21,
@@ -2487,13 +2676,24 @@ edges of **the copy of the face kept alone in the `.smb`** under the first entry
 face a selection names"); design 58 of `Top_Assembly_112926.f3z` (Fillet1) with the former. Of
 the copies:
 
-- 168 picks in 34 designs: 104 have one such copy, 62 several, 2 none. In `bowen_retainer.f3d`
-  two picks have the same tags and two copies, one each; where one pick has several
-  copies, what tells them apart is open (the recipe's neighbours are the lead).
+- **Which kept face is a pick's.** The tags alone leave it open where the design keeps
+  several faces under them. The number at the head of the pick's copy `C46D3EEB` (the u64 at
+  byte 21) stands in the list `E55D0457` of the `.smb` of the pick's component ("A base feature's own
+  body", the ids), and the record of the `.smb` at that place, #1 for the first id, is the
+  face that was picked, as it was. The blob object `40DCC3F4` names the list, its container
+  the component. The number is unique within a component only. Evidence: all 390 picks of fillets and
+  chamfers in the 63 files up to 20 MB that have one (each pick with one copy) lead this way to
+  a face record that stands alone with its edges; in 389 the face has exactly the tags of
+  the recipe's first entry, though no tag was used to find it: 195 where the tags find one
+  face too (the same edges in all 73 sets the tags settle), 194 where they find several. In the
+  390th (selection 37628 of `z_mount_rear.f3d`, the pick (`1`, [413, −416])) the kept
+  face, record 6 of 9 edges, has that tag and more, so the tags alone found none. By the
+  solids: `[a]_Railstops_x6.f3d`, where the tags find several, gives exactly its stored solid
+  with the edges of the faces so found. The faces an OffsetFaces moves and a Shell opens
+  follow the same rule ("OffsetFaces", "Which copy is the picked face").
 - A copy can be an earlier state of the face: in `deck_panel_front_m3_countersunk_screws.f3d` it
   lacks the arcs of the corners Fillet2 rounded before; the tangent chain brings them in.
-- `2319971D` (length varies; a spline by the look), `98E8921B` (130 bytes; an ellipse by
-  the look), `C46D3EEB` (above), `CD57BC48`, `E03784ED`: not read. In the 41 designs:
+- `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
 **The recipe `7ACC2A03`** names the edge by the faces that meet in it ("The face a
@@ -2822,9 +3022,9 @@ A selection `5662F619` of a face (class version 2) holds a reference to its reci
 `7ACC2A03`, two GUID texts, a reference to its copy `C46D3EEB` and one to the body record
 `D26351F0` of the body the face was picked on.
 
-**The copy `C46D3EEB`** (190 bytes) holds no geometry: after the head a u64 that counts
-up through the design's copies, the same two GUID texts, u32 2, u32 0. Ruled out as the
-face's place.
+**The copy `C46D3EEB`** (190 bytes) holds no geometry: after the head and `00 00` a u64 that counts
+up through the design's copies, the same two GUID texts, u32 2, u32 0. The number leads to
+the kept face ("A face picked for a fillet or a chamfer").
 
 **The recipe `7ACC2A03`**, behind the 19-byte head (empty name): `00 00`, u32 1, u32 3,
 u32 count of entries; an entry is a u32 count of tags; a tag is a u32 length and that
@@ -2842,9 +3042,14 @@ The names:
 `face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
 entry of a face's recipe is the picked face's tags**; the entries after it are other
 faces (those around it by the look: `Design 22 v1.f3d` recipe 1348: `4` first, then `1`,
-`5`, `3`, `2`, all with the id 301). The rows "recipe of another layout" of the counts
-below (98 to, 23 from, 848 profile) were counted before the second list was read: they
-are the recipes that have one.
+`5`, `3`, `2`, all with the id 301). They are one for each edge of the picked face in
+most, not in all: of 1097 faces picked for an OffsetFaces or a Shell whose kept copy
+stands alone, 806 have as many edges as the recipe has entries behind the first, 205
+fewer, 86 more. So their number does not settle which of several copies was picked: of
+142 such picks it fits the picked copy alone in 16, others too in 66, the picked one not
+in 60 (`Handregler_v132.f3d`, 434903: 7 entries, 5 edges, and another copy has 7). The
+rows "recipe of another layout" of the counts below (98 to, 23 from, 848 profile) were
+counted before the second list was read: they are the recipes that have one.
 
 **The tags are on the faces of the stored solids.** A face record of a blob carries
 `ATTRIB_CUSTOM-attrib` records whose text is `generic_tag_attrib_def`: after the five
@@ -2887,8 +3092,22 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
-Which of the `.smb`'s extra bodies belongs to which selection is said by the copy's counter
-("A profile of faces", "The roots"). **Open**: what a recipe's second list says; the class `5A1BF548`; the topology numbers
+The counts are by the tags alone.
+
+**The number says the face, not the tags.** Over the extrudes from or to a face in the
+files up to 20 MB the copy's number leads to a kept plane parallel to the sketch in 871; an
+end of the extrude at that plane (with its offset) is a stored plane in 864, 37 of them where
+the kept face does not have exactly the recipe's tags and 3 where the recipe is not read
+(`Motor design v3.f3d` 2110, 2806, 3992). In 20 the kept face shares no tag with the
+recipe: the texts are the same, the ids others (`macro keyboard v2.f3z` 51756: recipe
+(`2`, 310 negative), kept (`2`, 452 negative)); there the tags find nothing or, worse,
+another face. The 7 left are cuts and joins whose end leaves no plane or lies inside a body
+(`Annelise.f3z` 51226: starts at −5.205 between its ends −7.355 and 5.9); `MOD_JOINT.f3z`
+81083 and 158729 are not explained. Of the 1101 faces so found for a
+start or an end, whatever they are, 1006 are planes, 58 cylinders, 26 splines, 9 spheres
+and 2 tori. A vertex's recipe (7) leads to no kept face, a body (9) has no number.
+
+**Open**: what a recipe's second list says; a selection `5A1BF548` without a frame; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
@@ -2933,7 +3152,9 @@ holders `2CA5A1CD`; s16 GUID (36 characters, all zero in most); a list of parts;
 `Chamfer`, the number (the name as for an extrude), ...
 
 **Class versions 2 and 3**, from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32
-(1; 2 in 4 and 3 in 3 chamfers, not understood: not read); only in version 3 one more
+(1; 2 in 4 and 3 in 3 chamfers, e.g. 3 in 67284 of `Direct Mount Mod v12.f3z` and 19678 of
+`Raspberry Pi 5 Case.f3z`; the rest is laid out as with 1. The kind of corner is a guess; no
+component has it as its only blocker, so no solid tells: not read); only in version 3 one more
 byte (0 in all 331); u8 B; u32 n and n picks of 10 bytes (u64 pick number, u16 the number
 of its set, from 1); u32 count and references to the sets `0D383DB2` (1 set in 2483
 chamfers, 2 in 78, 3 in 11, 4 in 2); u32 count and references to the holders (every
@@ -2975,6 +3196,14 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   `Prusawire.2026.R1_Modele`). A copy of a face kept alone can have the opposite sense of the
   same face of a larger body (the holes, tag `4` 795, of `[a]_heat_set_practice` there).
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
+- **A face at a corner.** Chamfer 1222 of `issue-18-plant-platform/Plant Platform.f3d`:
+  one set of 20 edges, 0.4 mm, on a ring segment with a step at either end (8 arcs about
+  the axis, 4 half circles of two notches, 8 lines: the risers' 4, the steps' 2 feet and 2
+  top edges). The body stored for it (record 978, key 77) holds 28 faces with the chamfer's
+  operation 305: 12 cones, one for each round edge, and 16 planes, 8 for the lines and 8
+  more. Three picked edges meet in 8 corners (4 at the top of the steps, 4 at their feet,
+  where the foot's edge is concave and the other two are convex): inferred, one face stands
+  at each. What says a chamfer's kind of corner is not found (lead: the header's u32 that is 1, 2 or 3).
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
@@ -3118,26 +3347,31 @@ is in a feature list; they are found in the timeline, by the item list they end 
 feature list, of 194 designs). The listed ones by stream and class version: (8, 7) 263,
 (5, 5) 220, (4, 5) 76, (5, 7) 46, (5, 6) 34, (3, 3) 17, (3, 4) 8, (7, 7) 2, (3, 5) 1.
 
-**Class versions 5 to 7**, from byte 19 (639 of the 667 are read so; not read: the 25 of
-versions 3 and 4, whose lead is another, two of `Concept Car` with a tap kind 275 and one
-of design 5 of `a47d...`):
+**Class versions 5 to 7**, from byte 19 (versions 3 and 4 below):
 
 - u8 0; u8 flag; with the flag 1 a u32 count and that many attributes (s8 name, s8 type
   `IntrinsicMetaTypedouble`, f64). The one name seen is
   `SavedHoleDepthInNonDistanceExtentsCase` (cm): it stands in the 66 holes that have no
   depth item and in no other.
-- u32 **tap kind**: 0 simple (508), 1 clearance (38), 2 tapped (93).
+- u32 **tap kind**: 0 simple (508), 1 clearance (38), 2 tapped (93). In three holes of
+  version 5 the number was **never set**: 275 in 4058 of `Concept Car CAD Project.f3d` and
+  of `Form Car Body Concept - Sample.f3d`, 0x3FA0CB59 (the end of an f64 by the look) in
+  26871 of `oat_guide_scope.f3z`; the rest has its usual layout and the thread is null.
 - four bytes b0 to b3: `01 01 00 00` in 448, `01 01 01 00` in 149, `01 01 00 01` in 20,
   `01 01 01 01` in 18, `00 01 00 00` in 2, `01 00 00 00` in 2 (`Arms_Body v1`). b3 is 1
   in exactly the clearance holes. b2 is 1 in 122 of the 276 holes with a depth in class
   version 5 and in 1 of 284 in version 7, and in 44 of the 66 without a depth (26 of 27
-  in version 7, 18 of 18 in version 5, 0 of 21 in version 6): **not understood**, and
-  neither are b0 and b1.
+  in version 7, 18 of 18 in version 5, 0 of 21 in version 6): **not understood**. b0 and b1
+  are not understood either (the side of the first and the second distance from its edge by
+  the look: they are 0 in holes of placement 2 only, 104430, 104501, 104572 and 104643 of
+  `Arms_Body v1`, but no sign of the distances follows them); the four holes stand at their
+  stored points and end at their depths in the stored solid.
 - u32 1; four s16 texts, empty unless the hole is a clearance hole: the standard (`ISO`,
   `Ansi Metric M Profile`), the fit (`Normal`), the size (`M2.5`), the fastener (`Socket
   Head Cap Screw ISO 4762`).
-- u32 **shape**: 0 simple (512), 1 counterbore (95), 2 countersink (32); u8 (0; 1 in a
-  few, **not understood**); u32 **placement**: 0 (429), 1 (158), 2 (52); u32 n and n
+- u32 **shape**: 0 simple (512), 1 counterbore (95), 2 countersink (32); u8
+  **side**: 0 the hole runs against its plane's normal, 1 **along** it ("The side" below);
+  u32 **placement**: 0 (429), 1 (158), 2 (52); u32 n and n
   picks of 19 bytes: a reference to an object `CB4F4CC2`, u32 a sketch entity's number,
   u32 0. The picks are the sketch points the hole was put on (252 holes of placement 0
   have them, no other placement has).
@@ -3167,36 +3401,80 @@ of design 5 of `a47d...`):
 - an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
   (the name as for an extrude).
 
-**The point `69EE2FA7`**: at byte 42 three f64, a point in the component's coordinates
-(cm); at 66 a u32: 17 in the points of 337 holes, 10 in 246 (exactly the holes with
-picks, followed by three f64 −1), 6 in 27 (25 of them placement 1), 1 in 26, 16777216 in
-3. Read as: 17 a point on a face, 10 a sketch point; the others **not understood**.
+**Class version 4** (`Alu_Mount_Adapter.f3d` 759, `Air_Quality_Sensor_Assembly.f3z` 806) is
+version 5 without the tap kind: behind the attributes come the four bytes at once. **Class
+version 3** (`Halo Assembly.f3z` 36266, 64764, 161816) has no tap kind either, three bytes b0
+to b2, no texts (the u32 1 is followed by the shape) and no thread reference: five references
+between the bodies changed and the tip angle. Whether a hole of version 3 is tapped is not
+said; one of version 4 has the thread. All five end at their depths in the stored solid.
 
-**The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, an f64 at
-73 (the plane's offset along the normal in the holes of placement 2 looked at; 0 in
-others), a u32 at 81 (0 in 350, other values in the rest, not understood). The hole runs
-**against the normal** from its point. With sketch points the point is on the body's
+**The point `69EE2FA7`** is laid out by its own class version: three f64, a point in the
+component's coordinates (cm), at byte 37 in version 0, 38 in version 1, 42 in versions 2 and
+3, and right behind them a u32, its **kind**. In version 1 two f64 stand before it, at 21 and
+29: the point's place in the plane, the same two the plane's object holds. Read at byte 42 in
+every version (as this section once did) a point of version 0 or 1 is garbage with the kinds
+1 and 16777216, which do not exist. Holes 9570 (version 1) and 42832 (version 3) of
+`MOD_JOINT.f3z`, one hole saved twice, give the same point so. The kinds:
+
+- 10: a sketch point (909 points; exactly the holes with picks; three f64 −1 follow).
+- 17: a point on a face (218).
+- 6: a point on a face too (25, 22 of them in holes of placement 1): the place is the
+  stored point, as the plane's (`pen_to_spring_adapter.f3d` 1607; `umi_pen_end_effector.f3z`
+  662, 1607, 2733, 4557, 4892; `Vase.f3d` 2352; `Arms_Body v1.f3d` 50759, 62467, 64373;
+  `FlangeCutter.f3z` 6069, 7171: each ends at its depth in the stored solid). What tells it
+  from 17 is not known.
+- 12: two holes of `oat_guide_scope.f3z`, 26871 and 30089, whose planes have the number 14:
+  the point lies on the normal through the plane's point, 2.65 and 2.825 cm off the plane.
+  26871 ends at its depth from the stored point; 30089 has its cylinder on that axis, but
+  with circles at 0.4, 0.425 and 0.725 cm where the depth is 1.1.
+
+**The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, two f64 at 73
+and 81 (the hole's point in the plane), a u32 at 89: 13 under sketch points, 19 under points
+on a face, 14 under a point of kind 12. With sketch points the point is on the body's
 face, not in the sketch's plane, when the two differ (hole 4960 of design 8 of
 `43c180f4a9531a95f395`: point z = 0.6, plane through the origin, the body's faces at
 z = ±0.6).
 
+**The side.** The hole runs against the plane's normal from its point, or along it when the
+byte behind the shape is 1. `ba_drive_units.f3d` has both on one normal: 317760 (byte 1) is
+stored from 0 to +0.14 cm, 317869 (byte 0) from −0.14 to 0. With the byte 1 also
+`FlangeCutter.f3z` 5324 (to +3.81), 97342 (+2.54) and 810643 (+5.334), `tangletron-3000.f3z`
+22363 (+0.3), `Arms_Body v1.f3d` 97430, `SMBeeHive1.2.f3z` 67131; no hole contradicts it.
+
 **The placements**
 
 - 0: at its points. Sketch points (picks, number 10) or points on a face (17).
-- 1: one point and the second point, which is the same place in every hole looked at. What
-  the second reference says (the centre of a round edge by the look: in `Design 9 v1.f3d`
-  both holes are concentric to an arc of the body) is **not proved**; 24 holes of
-  placement 1 have no second point.
+- 1: one point and mostly a second point. What the second reference says (the centre of a
+  round edge by the look: in `Design 9 v1.f3d` both holes are concentric to an arc of the
+  body) is **not proved**, but the hole stands at its first point: the second is the same
+  place, or lies elsewhere on the hole's axis (`Design 3 v1.f3d` 815, 1209;
+  `[a]_z_tensioner_x4_6mm.f3d` 693; `Arms_Body v1.f3d` 97755, by 21.5 cm;
+  `RCM_f360_archive.f3z` 2247, 2291: the depth counts from the first), or is not there (23
+  holes, among them `DecorativeVase.f3d` 3061, `Robotito v3.f3z` 29495 and 29546,
+  `Arms_Body v1.f3d` 140943, `umi_pen_end_effector.f3z` 3286 and 4094): each ends at its
+  depth from the first point in the stored solid. **Open**: a second point off the axis
+  (`sr42-keyboard.f3d` 26509, tapped, by 0, 0.0578, −0.0071 cm; `Prusawire.2026.R1` 5967 and
+  6022 by 0.02, 41802 by 0.75).
 - 2: one point on a face, and its distances `RefDim1` and `RefDim2` from two straight
   edges of that face. Each holder names one selection `5662F619` whose lead bytes are
   `00 00 01` (`00 00 00` under a fillet or chamfer) and whose copy is the edge `50AEE8B4`
-  (start, vector). **The stored point is not the hole's place**: it is where the hole was
-  first put, and the place is the point of the plane that has the two distances from the
+  (start, vector). **The stored point is not always the hole's place**: it can be where the
+  hole was first put, and then the place is the point of the plane that has the two distances from the
   two lines, of the four such points the one nearest to the stored point. Hole 607 of
   `Design 8 v1.f3d`: the point (25, 0, −68.301), edge 1 from (25, −20, −93.301) along z
   with 19.091, edge 2 from (25, −20, −43.301) along y with 25; the stored solid has the
   hole's cylinder (radius 10) on the axis y = −0.909, z = −68.301: −20 + 19.091 and
   −43.301 − 25.
+
+  **One edge and one distance** (11 holes of 9 files): the stored point already has the
+  distance from the edge, and is the place: `skr_1.3_1.4_bracket_x2.f3d` 453 (2.565 cm),
+  `Design 12 v1.f3d` 842 (20), `Design 13 v1.f3d` 1211 (2.4), `pcb_din_clip_x3.f3d` 1926 and
+  1945 (0.28), `Concept Car CAD Project.f3d` and `Form Car Body Concept - Sample.f3d` 544 (4),
+  `Arms_Body v1.f3d` 34715 and 34773 (3.5): all end at their depths in the stored solid. An
+  edge need not lie in the hole's plane, only along it: in 104430 to 104643 of
+  `Arms_Body v1.f3d` one of the two lies 0.3985 cm above it. The holder can name a **face**
+  instead (its copy is a `C46D3EEB`, its place that of the stored face its recipe `face_recipe_data` names, as for a Mirror's plane):
+  `Advance Design 2 v1.f3d` 2722 (10 cm) and `Cardan Joint v1.f3d` 1302 (2 cm).
 
 **The extent** is the depth item, or none: a hole without one goes through all in the
 one looked at (hole 4960 above: the cylinder runs from z = +0.6 to −0.6, and the saved
@@ -3221,6 +3499,8 @@ where, is **not known** (the optional holder and b2 are the leads).
   `Design 8 v1.f3d` and `Design 11 v1.f3d` (placement 2), the component `PCB` of design 2
   of `d1d000b9f9f6258756fb` (8 holes at sketch points, no depth: through all) and `Heat
   Bed` of its design 91 (7 countersunk holes at sketch points, no depth).
+  Also `pen_to_spring_adapter.f3d` (points of kind 6), `Alu_Mount_Adapter.f3d` (class version
+  4, points of version 0) and `Design 12 v1.f3d` (one edge and one distance).
 - **By hand**, `Design 9 v1.f3d`: each hole (diameter 75 mm, depth 225 mm, flat) runs
   inside a boss of radius 62.5 mm and length 225 mm, so it takes π · 37.5² · 225 =
   994 019.55 mm³. The history rolled to the feature before the holes measures
@@ -3229,6 +3509,20 @@ where, is **not known** (the optional holder and b2 are the leads).
 - **b2 = 1 beside a depth does not make the depth void**: the holes of the three designs
   above have it, and their depth is the one the stored solid has (each goes through its
   body, and the depth is that length).
+- **A hole shallower than its countersink** is the whole cone, down to the hole's diameter,
+  with a flat end there; its depth and its tip angle make nothing. Hole 377774 of
+  `OneRing_v2.f3d` (countersink 6 mm and 60°, diameter 1 mm, depth 2 mm, tip 118°, from z =
+  −30 mm up): the stored solid has the cone from the circle of radius 3 at z = −30 to one of
+  radius 0.5 at z = −25.670, (3 − 0.5) / tan 30° = 4.330 mm, and a plane there. One hole; no
+  other of the 30 countersunk ones looked at is so shallow.
+- **Open: from where a depth counts on a curved face.** Hole 2722 of `Advance Design 2 v1.f3d`
+  (component `Pin`; one distance from a face): diameter 50 mm, depth 237.37 mm, flat, from (120,
+  0, 1418.119) on a cylinder of radius 120 mm along its radius. From that point the hole ends at
+  x = −117.37, where the far wall is as wide as the hole (√(120² − 25²) = 117.367), and leaves a
+  lens of 3879 mm³ (15 368 836.9 mm³). The stored solid is cut right through (15 364 958.77 mm³;
+  by hand 15 364 958.2). A depth counted from x = 117.367, where the drill first cuts its full
+  width, would end at −120.003, outside: one hole, not proved. Until then such a hole differs in
+  the check and the component keeps its exact solid.
 - **Open**, design 57 of `d1d000b9f9f6258756fb` (counterbored holes with a depth of 20 mm
   through profiles 20 mm thick, tip angle 118°, b2 = 1): `2020 Top Cross Member` builds
   with the stored volume (51 551.48995 against 51 551.48995 mm³) but 0.034 mm² less area
@@ -3239,8 +3533,9 @@ where, is **not known** (the optional holder and b2 are the leads).
   not found. A drill point's cone and a counterbore with a depth are so far proved by no
   solid.
 
-**Ruled out**: the stored point as the place of a hole of placement 2; a kind of extent
-in the zero bytes behind the tip angle; the diameter parameter as the diameter of a
+**Ruled out**: the stored point as the place of every hole of placement 2; the plane's point
+in place of a point of version 0 or 1; a kind of extent in the zero bytes behind the tip
+angle; the diameter parameter as the diameter of a
 tapped hole.
 
 #### Thread
@@ -3307,7 +3602,11 @@ final solid has the second. `Caliper Bracket.f3d` thread 439 (`3/8-16 UNC`, `3B`
 history with the face moved by 0.00127 mm gives the stored volume 8374.527728 mm³, without
 it another volume. `New assembly.f3z` component `420mm t8 leadscrew` (`M8x1.25`, `6g`,
 major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved in by
-0.067 mm gives the stored solid. A modelled thread's helical faces were not followed.
+0.067 mm gives the stored solid. **A thread that is not over the whole length sets the
+whole face all the same**: `Pen Cap` of `CAM Turning Pen Assembly.f3d` (`Thread1`, length
+0.5 in from an offset of 0): in the state after the revolve the bore has radius 5.7531 mm,
+in the state after the thread 5.36829 mm, both from y -45.688 to -96.7 mm ("The history
+behind the model"). A modelled thread's helical faces were not followed.
 
 **Not found**: the hand (no field that differs was seen: the corpus may hold no
 left-handed thread), the u32 1 / 2, the 16-byte entries, the roles of the two items.
@@ -3376,9 +3675,42 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
   extrudes with one record 432, base features of other components 412.
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
-  record; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
+  record (leads: "The bodies an extrude or a revolve acts on"); the second byte of a body record; the pairs' numbers and `2E3AC990`; the
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
+
+#### RemoveBody
+
+Class `4A782808`, class version 0, in feature lists 595 times (each design of an archive
+counted); samples `Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d` (object 1140, the
+smallest file), `Prusawire.2026.R1_Modeled_Belts.f3z` design `19f3a655` (object 6834).
+
+- **The record**, after the header: u8 0; u8 0 (470) or 1 with a u32 0 behind it (125);
+  a reference to a **holder `2CA5A1CD`**; an s16 GUID (zeros, but where a
+  ComponentFromBodies or a paste made it); u32 2 and references to the same holder and its
+  selection; `ff ff ff ff`; the name (`RemoveBody`, u32 number, the user name
+  `RemoveBody-Body3`: the removed body's name); the common end, the last reference being the
+  item list of the component. Nothing else: no option, no second body.
+- **The body removed is the one the holder names**, as a Combine's holder does: one
+  selection `9716F783` of one body record `D26351F0` (595 of 595). The record's maker is
+  the feature that made the body, of the same component (595 of 595): an extrude 155 (25 of
+  them made several bodies), a Split `65CA3206` 200, a base feature 112, `B1E5B971` 25, a
+  circular or rectangular pattern 30, a Combine that cut its target in pieces 14, others less.
+  It stands in front of the RemoveBody in the feature list, or (104: base features,
+  derived ones `B1E5B971`, Split) in no feature list: then the timeline holds it in front of the
+  RemoveBody (`M6x12 (8)` of `PrintNC V4 Metalcutter V4.0.38.f3d`: a derived base feature of
+  four bodies, two of them removed, no other feature).
+- **The body's record says it is gone**: first byte 1 in 594 (`01 01` 501, `01 00` 93). The one
+  with `00 01` is object 6834: its body is still in the design, though the RemoveBody
+  is in the feature list; near its end the byte triple between two references is `01 01 01`,
+  not `00 00 00` or `01 00 00`. The triple is not the reason alone: `01 01 01` stands also in one
+  whose body is gone. Not read (a lead for suppression).
+- **The blob still lists and stores the body as it last was** (584 of 595 in the `.smbh`; 11
+  body objects are in no named blob's list).
+- Later features seldom name a removed body: four extrudes of `Left Finger BioMech Prosthesis V2
+  beta.f3d`, and a second RemoveBody of the same body in `Monitor_5-Zoll.f3d`. Not looked at.
+- RemoveBody objects outside the feature list have the same record and belong to a ComponentFromBodies or a PasteBodies
+  (below), or are named by a Combine.
 
 #### ComponentFromBodies
 
@@ -3487,9 +3819,24 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   - `Motor` of `Motor design v3.f3d` mover 1562: extrude 1390, fillet 1431: 75344.8907 mm³;
   - `Flywheel with crankshaft` of `3d-printable-radial-engine-final-f3d.f3d` mover 3718:
     extrude 3548, joins 3579 and 3620: 120452.3505 mm³. Only with the sketch's **frame**: with
-    the placement it lies 10.387 mm off in z ("A sketch whose frame is not its
-    placement"; `Connecting Rod` there, one extrude and nothing after it, differs for the
+    the placement it lies 10.387 mm off in z (`Connecting Rod` there, one extrude and nothing after it, differs for the
     same reason).
+- **Built by the importer** from the chains of 83 files up to 20 MB (`history::brought`): 14
+  components the extrude alone did not give now equal their stored solids, none was lost. Seven have an extrude as
+  maker, five a revolve (`Jaw 5` of `Six Axial Cobot.f3d`: 9 extrudes and 2 revolves), two a Box or a Cylinder
+  (`4-2 Sample File.f3d`).
+- **Chains that need more than their features**:
+  - The other piece of a Split stays beside the body, as a record the Split made: the Wallets
+    (`Wallet_mm.f3d` component 6; the body of component 7 is that piece) and `Annelise.f3z`
+    Split 28593 (record 28655).
+  - A Combine that keeps its tool leaves the tool's body beside it: `Case_Revision 1 v49.f3d`
+    mover 51898, Combine 2003 with the tool 1248.
+  - The features are not all of the component the body leaves: `Case_Revision 1 v49.f3d` mover 52009, body
+    12153 of component 3, whose Combine 12329 has as tool the record 3705, made and changed in
+    component 3585; `Annelise.f3z` Sweep 31795 of component 28703 changes the body 26128 of
+    component 15790. Whether the numbers of those are the body's component's is not looked at.
+  - An extrude that cuts can itself be the maker, of the piece it cut off: `Raspberry Pi 5
+    Case.f3z` mover 42665, body 30722 made by 30681, which changes 630.
 - **Not a sign of membership**: the inputs of a feature's state `6CCF41D5` ("State of an
   item"). The last one is the body-changing feature of the component in front of it, of
   whichever body.
@@ -3522,7 +3869,9 @@ design 98 of `out/fusion-extracted/9edd175c9209f8c6817a`, object 426.
   same design (4099 of 4124 holders; none 23, two 2, all in cuts). No paste names another
   design. The body is of another component in 3598, of the component itself in 501 (copies
   only); made by a base feature 3555, an extrude 262, a circular pattern 138, others 144. The
-  record of a cut body says it is gone (pair `01 01`, 413 of 415); its RemoveBody stands in the
+  record of a cut body says it is gone (pair `01 01`, 413 of 415), its blob still lists and
+  stores it, and the paste's base feature has one body for each (165 of 165 in the 29 files
+  up to 20 MB looked at): the cut body is no second solid of the design. Its RemoveBody stands in the
   component the body leaves (415 of 415) and not in the feature list.
 - **The pasted body is a base feature's body.** The base feature is of the component pasted
   into, is not in the feature list and is the next entry of the timeline behind the paste (731
@@ -3690,15 +4039,32 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   (`Case_Revision 1 v19.f3d`, 112834). Which copy belongs to which selection does not matter
   as both move.
 - **A face can have more copies alone than the feature has selections of it**: the `.smb`
-  keeps bodies of one face under the same tags for other features too, and at other times.
-  Looked at in the 47 files below 40 MB where an OffsetFaces is among a component's reasons:
-  27 picked faces, 2 copies for 1 selection in 21, 3 for 1 in 2, 4 for 1, 8 for 1, 4 for 3 in
-  2, 12 for 6 (`sr42-keyboard.f3d`, tags `1:[347]`). In 21 all copies lie on one surface with
-  different outlines; in 7 pairs every edge of one outline is an edge of the other, which has
-  more (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); in 6 the
-  surfaces differ. **Not told**: which copy is the face as this feature picked it; nothing
-  was found that ties a copy to the selection. A lead not followed: a point inside every
-  copy of one plane would be on the face whichever it is.
+  keeps bodies of one face under the same tags for other features too, and at other times: mostly
+  in one surface with different outlines, in some every edge of one an edge of the other
+  (a plane with 4 and with 6 edges, `Alu_Mount_Adapter.f3d`, tags `5:[1296]`); the case tops of
+  `ESP32_TouchDown_Case.f3z` and `..._with_Grid.f3z` keep under `2:[310]` the whole face before
+  the Shell and the rim it leaves.
+- **Which copy is the picked face** the number at the head of the selection's copy
+  `C46D3EEB` tells, through the list `E55D0457` ("A face picked for a fillet or a chamfer"): the
+  same rule for OffsetFaces and Shell. Evidence, all files up to 20 MB with one of the two
+  (505 OffsetFaces with 993 selections in 81 files, 75 Shells with 108 in 47):
+  - 1099 of the 1101 selections have one copy and its number leads to a tagged face record. No
+    tag is used to get there, and 1067 of the faces have exactly the tags of the recipe's first
+    entry (all 108 of the Shells); 1065 stand alone, 2 on a larger body (`Orbiter Toolhead
+    Sensor Mount v3.f3d` 688, 10418). In 923 of them the tags find that one face too, in 142
+    (123 and 19) they find several.
+  - **Selections of one feature with the same tags lead to different faces, each once**: in all
+    31 groups of 18 files, 27 of them with as many copies as selections (`Device Stand.f3d` 16063:
+    three selections, records 6, 4, 2).
+  - `oat_guide_scope.f3z` 49487 has under one name three cylinders about y and one about z: its
+    three selections lead to the three about y.
+  - 21 faces share a tag with the entry and have others, so the tags alone found none
+    (`Case_Revision 1 v14.f3d` to `v52`, 2041 and 2057; `macro keyboard v2.f3z` 93992).
+  - 11 have tags of the same text and other ids, one more or fewer (`vz200.f3d` 115605:
+    `2:[1001, -1021]` picked, `2:[1001, -1021, -1025]` kept) or several others
+    (`ba_drive_units.f3d` 364010): by the look the same face under the name of another time; not
+    proved.
+  - 2 selections have no copy (`3-8 Sample File.f3d` 13243, 13257).
 - **Outlines of the picked cylinders** in those files (the copies alone, 222): two full
   circles about the axis 135; two arcs about the axis and two lines along it 63; the other
   24 hold more arcs and lines (a band with notches), ellipses that are no circles about the
@@ -3709,6 +4075,42 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   (-1 mm, radius 10 to 9 mm).
 - Open: the u32 in front of the name; `00 01`; the GUID of 42 records; a byte 1 in the seven
   bytes behind the names of 4 (`946b88961450785ccaed`, design 6, 6313).
+
+#### Shell
+
+A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a feature list.
+
+- **The record**, all 133 read so: the header; `00 00` or `00 01` and a u32 0; **a u8, the
+  tangent chain by the look** (1 in all but five designs: Concept Car, Form Car Body, Bottle
+  Sample, Bottle Sample - Small, `DecorativeVase.f3d`); in version 3 one more u8, always 0;
+  two references or nulls to parameter items `D91D429C`, **the thickness inside** (role
+  `innerThickness`) and **outside** (role `outerThickness`); two or three empty lists (u32 0);
+  a u32 1 and a reference to its **holder `2CA5A1CD`**; an s16 GUID (zeros); `00 00 00`; the
+  list of its parts; the common end of a feature.
+- **The side** is which of the two items is there; no flag repeats it. Inside alone in most;
+  outside alone in 9 files (`Box.f3d`, `Spoon`, `VacuumCleanerNozzle`, `sEMG_sensorCasing.f3d`,
+  `BiomecanichalLegProsthesisPrototype.f3d`, `ArduinoUnoEnclosure.f3z`, `Monitor_5-Zoll.f3d` 4743,
+  the two `ESP32_TouchDown_Case` 872); both only in `Halo Controller v137.f3d`: 6344 (0.93 and
+  1 mm) and 6361 (1 and 1 mm). Values are in cm; the expression may name a user parameter.
+- **The holder names faces or bodies.** Faces: one selection `5662F619` for each removed face
+  (1 to 13), its recipe `bounded_face_recipe_data`, whose first entry is the face's tags, and
+  the body record of its body ("The face a selection names"); which copy of it is meant as for
+  an OffsetFaces ("Which copy is the picked face"). Bodies: selections `9716F783`,
+  and no face is opened, a closed hollow (17 Shells, `Device Stand` 1019, `Vase` 773).
+- **Several bodies in one Shell**: `Prusawire` 5641 (three faces of three bodies),
+  `Monitor_5-Zoll.f3d` 1322 (two bodies).
+- **Proved by the solids** ("Shell" in MAPPING.md): inside and outside, one and two faces, the
+  thickness. `Security+Camera+IND (1).f3d`, `Top Cover`: 2.5 mm inside; the stored solid has the
+  cylinders of 75 and 72.5 mm and the tori of 63.36 and 60.86 mm.
+- **A wall that is as thick as a later Shell stays.** `square_triple_2mm_ v2.f3d`: three posts,
+  each extruded on one plate and hollowed by a Shell of 1 mm; the stored solid keeps the 1 mm
+  walls of the earlier ones (rings of 84, 60 and 36 mm2 beside a post of 16).
+- **Not proved**: the chain's byte. In the six files whose Shells SolidCraft
+  builds, the other value gives the same bodies: no picked face there has a smooth neighbour. A lead: the
+  five designs with 0, once their other features are read.
+- **Open**: version 3's second u8; what the empty lists hold; both sides with other values.
+- Smallest: `glass bottle v1.f3d` 663 (2 mm, face `3:[302]`). The copy of that face has its
+  circle at z = 240.0000035762787 mm and its plane at 240.
 
 #### Split
 
@@ -4168,7 +4570,7 @@ The chain is body object, blob object, container, component:
 - A component has two or three **containers** (2 in 1223 designs, 3 in 1068). A container
   ends with a reference to its component (55884 of 55977) and refers to one blob object.
 - A **blob object** is: header; `00 00`; in the `.smb` class a reference to an object of
-  class `E55D0457-...` (a list of u64 0, 1, 2 ...: not decoded); **u32 count, then (u64 key,
+  class `E55D0457-...` (the numbers of the copies it keeps, laid out above: "A base feature's own body"); **u32 count, then (u64 key,
   u64 the id of a body object)**; a reference to its container; `00`; **s16 the member name**
   `BREP.<guid>.smbh` or `.smb` in `Breps.BlobParts` of the same asset folder (empty when the
   container has no blob: 24258 of 55787 in 2336 designs). 55884 of 55964 read to the last byte (80 not, in
@@ -4282,8 +4684,7 @@ The chain is body object, blob object, container, component:
   used up, key 13 of `09a07846423dc09621de/11.f3d`), **and bodies that are gone and still
   stored as they last were**: the tools a Combine used up ("Combine"), the bodies a join
   took in whole ("The bodies an extrude or a revolve acts on"), a body RemoveBody
-  took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: not left
-  out yet).
+  took away (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7 v2.f3d`, key 2: "RemoveBody").
 - **Name**: a body the user named has the name as s16 near the end, after two references
   and in front of four f32 (`Body1 (Context1)` in the 2026 file). Default names (`Body1`) are
   not stored: `Lego.f3d` holds no text `Body`. Where the number of a default name is, and a
@@ -4425,33 +4826,32 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    4. Suppression and the marker (a design made on purpose settles them; without them a
       history is given only when it equals the stored solids, which the check ensures).
    5. An extrude to or from an object where "The face a selection names" does not give
-      one plane parallel to the sketch (its "Open"), the sign of a start offset from a
-      face, and the outline of a profile that is a face. Then a start offset
-      against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
+      one plane parallel to the sketch (its "Open"), the side an offset from a construction
+      plane counts to, and the outline of a profile that is a face. Then what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
-      the settings bytes, symmetric and two angles, the axis of a face. What says whether a
-      sketch stands on its frame `F47A46FB` or on its placement, where the two differ.
-   6. The line subclasses `F279874A`, `EA3B930A` and `16DEFC4D` and what names them
-      ("Entities"), construction geometry (the attribute `EntityGenesis` and the
-      subclass of point are the leads), entities with z ≠ 0, a sketch on a
+      the settings bytes, symmetric and two angles, the axis of a face.
+   6. Construction geometry (the attribute `EntityGenesis` and the
+      subclass of point are the leads), a profile of curves at several heights
+      (`MGB_3.f3z`), a sketch on a
       face (the 6146 sketch features with no plane selection found). Of a spline: its
       first 8 bytes, the f64 behind the `2243F105` reference, the 5 or 1 bytes before
-      the curve object, the two flag bytes, the tail, `EE518F9E`; an edge stored with a
-      sketch spline's own points. The two long `CC039B2C`.
+      the curve object, the two flag bytes, the tail; an edge stored with a
+      sketch spline's own points. Where the last object of a stream ends when old bytes stand
+      behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
-      it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
-      splines and ellipses, the 94-byte straight copy, selections of class version 1,
-      chord length, variable radius and the sets without a parameter.
+      it), `TangencyWeight`, selections of class version 1, chord length, variable radius, the
+      rule of a `DFE2F969` and the sets that lead to `A9D2884D`.
    8. Chamfers ("Chamfer"): which face takes the distance of a set of two distances or of
       a distance and an angle, what B = 0 and L = 0 are, the u32 2 and 3 of the header,
-      the second and third holder (picks that are no edges), the 13 sets of kind 3
+      the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
-      optional holder are the leads), b0, b1 and the byte behind the shape, the diameter
-      of a tapped hole (its thread's minor diameter, seen on one hole), class versions 3 and 4, the point
-      numbers 6, 1 and 16777216, what the second reference of placement 1 names and the
-      24 holes without one, placement 2 with one edge, fewer points than picks, the two
+      optional holder are the leads), b0 and b1, the diameter
+      of a tapped hole (its thread's minor diameter, seen on one hole), a point of kind 12
+      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), from where a
+      depth counts on a curved face (2722 of `Advance Design 2 v1.f3d`), what the second
+      reference of placement 1 names and a second point off the hole's axis, fewer points than picks, the two
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its

@@ -16,7 +16,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.5.0"
 edition = "2021"
 publish = false
 license = "MIT OR Apache-2.0"
@@ -26,3 +26,12 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# For development only: `cargo build --profile fast` builds target/fast/autodesk2sc much sooner
+# and leaves target/release alone (the tools take it by AUTODESK2SC=target/fast/autodesk2sc).
+# What is released and every recorded run is built with `release`.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

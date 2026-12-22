@@ -1,4 +1,5 @@
 {
+  "model": "opus",
   "hooks": {
     "SessionStart": [
       {
@@ -7,6 +8,18 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/release.py\" status --hook 2>/dev/null || true",
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/tools/agent_model.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\"",
+            "timeout": 10
           }
         ]
       }

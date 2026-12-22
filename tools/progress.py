@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The project's progress: out/progress.html, and a few lines on the terminal.
 
-    python3 tools/progress.py                 # write the page, print how far a corpus run is
+    python3 tools/progress.py                 # write the page, print how far a corpus run is, who
+                                              # works, what is next and what waits for the owner
     python3 tools/progress.py --open          # the same, and show the page in the browser
     python3 tools/progress.py --watch         # write the page every 30 s until Ctrl+C
     python3 tools/progress.py --serve         # the page at http://127.0.0.1:8765/ with its slider on:
@@ -33,6 +34,11 @@ Nothing has to be kept up to date for the page: it is built from files that exis
 - GitHub (`gh issue list` in this checkout): the open issues, at the top of the overview. The
   answer is kept in out/issues.json and asked again when it is older than a minute; when GitHub
   cannot be asked the kept list is shown with its age.
+- What Claude Code keeps of this project's sessions (tools/process.py): the sessions that are
+  open and the agents that have not handed back, each with its model and when it last wrote, and
+  how long the last tasks took. With the roadmap's started steps and the list under
+  docs/STATUS.md "Waiting for the owner" they are the card at the top of the overview and the
+  terminal's last lines: who works, what is next, what waits for the owner.
 tools/check.py rewrites the page while it runs, and tools/record_run.py after recording a run, so
 an open tab (it reloads every 30 s) stays current without anyone calling this script. The page is
 one file with inline CSS and SVG and no network; its scripts copy paths, switch the runs
@@ -41,6 +47,7 @@ import argparse, collections, datetime, html, http.server, json, os, re, secrets
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_control
+import process                             # who works now, from Claude Code's own files
 import record_run                          # the verdict groups and the share format
 import svgpng                              # the PNG beside each chart of docs/img
 from check import VERDICTS, KIND, anchor, copy_button, COPY_JS, COPY_CSS, THEME, FAVICON
@@ -1153,6 +1160,9 @@ const go=async()=>{if(window.mayReload&&!await window.mayReload())return setTime
 setTimeout(()=>document.hidden?addEventListener('visibilitychange',go,{once:true}):go(),REFRESH*1000)})();"""
 
 
+OLD_JS = """(()=>{const s=document.querySelector('section.now');if(s&&Date.now()/1000-s.dataset.written>OLD)s.querySelector('.old').hidden=false})();"""
+
+
 JOBS_JS = """(()=>{const S=window.JOBS,rows=[...document.querySelectorAll('.jobs-row')],K='progress:slider';let gone=false;
 if(!S)return;
 document.querySelector('.jobs-off').hidden=true;
@@ -1328,6 +1338,187 @@ def issues_text(state):
         return 'open issues: could not be shown'
 
 
+# --- who works, what is next, what waits for the owner ----------------------------------------
+
+WAITING = 'waiting for the owner'           # the heading of STATUS.md whose list is shown
+WORDS = 200                                 # characters shown of a session's last words
+OLD = 180                                   # seconds after which an open page says that nothing writes it
+
+
+def status_file(roadmap):
+    """STATUS.md, beside the roadmap."""
+    return os.path.join(os.path.dirname(os.path.abspath(roadmap)), 'STATUS.md')
+
+
+def plain(text):
+    """Markdown as plain words: no bold or code marks, a link as its text."""
+    return re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', text).replace('**', '').replace('`', '').strip()
+
+
+def waiting(path):
+    """What waits for the owner: the list under STATUS.md's heading "Waiting for the owner" as
+    [(the question, the rest of its item)], [] when it holds no item, None when the file or the
+    heading is not there. The question is what an item sets in bold at its start, else its
+    first sentence."""
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError:
+        return None
+    items, inside, found, item = [], False, False, False
+    for line in lines:
+        text = line.strip()
+        if line.startswith('#'):
+            if inside: break
+            inside = found = text.strip('# \t').lower() == WAITING
+            item = False
+        elif inside and re.match(r'[-*] ', line):
+            items.append(text[2:].strip()); item = True
+        elif inside and items and text and (line[0].isspace() or item):      # the item goes on: indented, or on its next line
+            items[-1] += ' ' + text; item = True
+        else:
+            item = False
+    def asked(item):
+        m = re.match(r'\*\*(.+?)\*\*[\s:]*(.*)$', item) or re.match(r'(.+?[?.!])(?:\s+(.*))?$', item)
+        return (plain(m.group(1)), plain(m.group(2) or '')) if m else (plain(item), '')
+    return [asked(i) for i in items if i] if found else None
+
+
+def next_steps(rm):
+    """The roadmap's steps that are started, each as (its milestone, its text), and the first
+    that is not; none when the roadmap could not be read."""
+    if not isinstance(rm, dict):
+        return [], None
+    steps = [(m.get('short') or m['title'], s) for m in rm['milestones'] for s in m['steps']]
+    return ([(m, s['text']) for m, s in steps if s['state'] == STATES['started']],
+            next(((m, s['text']) for m, s in steps if s['state'] == STATES['todo']), None))
+
+
+def checks_going(run, fusion):
+    """The checks that run now, a line each: how far, and how long still when the log tells."""
+    said = []
+    count = lambda n: f'{n:,}' if n else '?'
+    left = lambda s, t, of='': ', paused' if s.get('paused') else f', about {clock(t)} left{of}' if t else ''
+    going = [s for s in (run or {}).values() if not s['finished'] and not s.get('waiting')]
+    if going:
+        s, whole = going[0], whole_left(run)
+        said.append(f'Inventor check: {count(s["done"])} of {count(s["total"])} {s["kind"]["noun"]}'
+                    + (left(s, whole) if whole is not None else left(s, s['left'], f' for the {s["kind"]["noun"]}')))
+    stage = next((s for s in (fusion, (fusion or {}).get('opened'), (fusion or {}).get('plugin')) if s and not s['finished']), None)
+    if stage:
+        said.append(f'Fusion check: {count(stage["done"])} of {count(stage["total"])} {stage["kind"]["noun"]}{left(stage, stage["left"])}')
+    return said
+
+
+def tasks_took(lately):
+    """How long a task takes, from the last agents that handed one back ('' when none did)."""
+    if len(lately) < 3:
+        return 'the last task%s took %s' % ('s' if len(lately) > 1 else '', ' and '.join(map(clock, lately))) if lately else ''
+    return 'the last %d tasks took %s to %s, half of them %s or less' % (len(lately), clock(min(lately)), clock(max(lately)), clock(sorted(lately)[(len(lately) - 1) // 2]))
+
+
+def moment(at, now):
+    """A moment as the card says it: the time, with the day when it is not today's."""
+    return f'{at:%H:%M}' if at.date() == now.date() else f'{at:%d %b %H:%M}'
+
+
+def model_name(model):
+    return model.replace('claude-', '') or 'model not known'
+
+
+def session_does(s, now):
+    """What an open session does: (the words, the class that colours them)."""
+    at = s.get('at') or s.get('since')
+    since = f' since {moment(at, now)}' if at else ''
+    if 'limit' in (s.get('notice') or '').lower():
+        return f'stopped at a model limit{since}', 'down'
+    if s['state'] != 'busy':
+        return (s['state'] or 'open') + (f' since {moment(s["since"], now)}' if s.get('since') else since), ''
+    return (f'waits for its background work{since}' if s.get('ended') else f'in a turn, last wrote {moment(at, now)}' if at else 'in a turn'), ''
+
+
+def agent_does(a, now):
+    """How long an agent works and when it last wrote: (the words, the class that colours them)."""
+    since = f'since {moment(a["began"], now)} ({clock((now - a["began"]).total_seconds())})'
+    if a['silent']:
+        return f'{since}, silent for {clock((now - a["at"]).total_seconds())}', 'late'
+    return f'{since}, last wrote {moment(a["at"], now)}', ''
+
+
+def by_state(work):
+    """The open sessions, those at work first."""
+    return sorted(work['sessions'] or [], key=lambda s: s['state'] != 'busy')
+
+
+def nothing_works(work, now):
+    """'Nothing is at work ...' when no agent works and no open session is in a turn or waits
+    for work of its own; '' when something works, or when the sessions could not be read."""
+    if work['agents'] or work['sessions'] is None or any(s['state'] == 'busy' and session_does(s, now)[1] != 'down' for s in work['sessions']):
+        return ''
+    return 'Nothing is at work' + (f', the last entry is of {moment(work["last"], now)}' if work.get('last') else '')
+
+
+def now_card(work, rm, run, fusion, waits, now):
+    """The card at the top of the overview, a column each: who works (`work`: what
+    process.at_work() gives, None: the column is left out), what is next (the roadmap's started
+    steps and the one after, the checks that run, how long a task takes), what waits for the
+    owner (`waits`: waiting())."""
+    try:
+        cols = []
+        if work is not None:
+            rows = []
+            if not work:
+                rows.append('<li class="dim">What Claude Code keeps of this project\'s sessions could not be read.</li>')
+            else:
+                if nothing_works(work, now): rows.append(f'<li class="down"><b>{e(nothing_works(work, now))}.</b></li>')
+                for s in by_state(work):
+                    does, colour = session_does(s, now)
+                    said = plain(s.get('said') or '')
+                    said = said[:WORDS].rstrip() + '…' if len(said) > WORDS else said
+                    rows.append(f'<li><span class="tag">session</span> <b>{e(s["name"] or s["id"][:8])}</b> <span class="dim">{e(model_name(s.get("model") or ""))}</span>'
+                                f'<p class="{colour}">{e(does)}</p>{f"<p class=dim>{e(said)}</p>" if said else ""}</li>')
+                for a in work['agents']:
+                    does, colour = agent_does(a, now)
+                    rows.append(f'<li><span class="tag">agent</span> <b>{e(a["task"])}</b> <span class="dim">{e(model_name(a["model"]))}</span>'
+                                f'{"" if a["named"] else " <span class=late>model not named</span>"}<p class="{colour}">{e(does)}</p></li>')
+                if work['sessions'] is None: rows.append('<li class="dim">Which sessions are open could not be read.</li>')
+            cols.append(('', 'At work', f'as of {now:%H:%M}', rows))
+        going, then = next_steps(rm)
+        rows = [f'<li><span class="dim">{e(m)}</span> {e(text)}</li>' for m, text in going]
+        if not isinstance(rm, dict): rows.append('<li class="dim">The roadmap could not be read.</li>')
+        elif not going: rows.append('<li class="dim">No step of the roadmap is started.</li>')
+        if then: rows.append(f'<li><span class="tag">then</span> <span class="dim">{e(then[0])}</span> {e(then[1])}</li>')
+        rows += [f'<li class="dim">{e(line)}</li>' for line in checks_going(run, fusion) + [tasks_took((work or {}).get('lately') or [])] if line]
+        cols.append(('', 'Next', '', rows))
+        rows = ([f'<li><b>{e(q)}</b>{f"<p class=dim>{e(rest)}</p>" if rest else ""}</li>' for q, rest in waits] or ['<li class="dim">Nothing waits for you.</li>']
+                ) if waits is not None else ['<li class="dim">STATUS.md has no list "Waiting for the owner".</li>']
+        cols.append(('asked' if waits else '', 'Waiting for you', str(len(waits)) if waits else '', rows))
+        return (f'<section class="now" data-written="{now.timestamp():.0f}">'
+                + ''.join(f'<div class="{cls}"><h3>{head}{f" <span class=dim>{e(aside)}</span>" if aside else ""}</h3><ul>{"".join(rows)}</ul></div>' for cls, head, aside, rows in cols)
+                + f'<p class="old" hidden>Written {now:%H:%M}, and nothing has written this page since: <code>python3 tools/progress.py --serve</code> keeps it current.</p></section>')
+    except Exception:                          # the card never costs the page
+        return '<p class="dim reports">Who works, what is next and what waits could not be shown.</p>'
+
+
+def now_text(work, rm, waits, now=None):
+    """The card's lines for the terminal (`work` None or {}: who works is not said)."""
+    try:
+        now = now or datetime.datetime.now()
+        lines = []
+        if work:
+            who = [f'{s["name"] or s["id"][:8]} ({model_name(s.get("model") or "")}): {session_does(s, now)[0]}' for s in by_state(work)]
+            who += [f'agent "{a["task"]}" ({model_name(a["model"])}{"" if a["named"] else ", model not named"}): {agent_does(a, now)[0]}' for a in work['agents']]
+            lines += ['at work:' + (' ' + nothing_works(work, now).lower() if nothing_works(work, now) else '')] + ['  ' + w for w in who]
+        going, then = next_steps(rm)
+        steps = [f'{m}: {text}' for m, text in going] + ([f'then: {then[0]}: {then[1]}'] if then else [])
+        took = tasks_took((work or {}).get('lately') or [])
+        none = '' if steps else ' no step of the roadmap is open' if isinstance(rm, dict) else ' the roadmap could not be read'
+        lines += ['next:' + none] + ['  ' + s for s in steps + [took] if s]
+        lines += ['waiting for you:' + (' STATUS.md has no list "Waiting for the owner"' if waits is None else '' if waits else ' nothing')] + ['  ' + q for q, _ in waits or []]
+        return '\n'.join(lines)
+    except Exception:
+        return 'who works, what is next and what waits could not be shown'
+
+
 COMMIT_TYPES = ('feat', 'fix', 'docs', 'test', 'refactor', 'chore', 'perf')
 
 
@@ -1423,6 +1614,12 @@ section.issues{border-color:var(--note);box-shadow:inset 3px 0 0 var(--note)}sec
 .issue-list li{display:grid;grid-template-columns:3.2em 1fr auto;gap:10px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}
 .issue-list li:first-child{border-top:0}.issue-list b{color:var(--note)}.issue-list a{color:var(--ink);font-weight:600}
 .issue-list .dim{font-size:.78rem;white-space:nowrap}.issues-line{margin-top:14px}
+/* who works, what is next, what waits for the owner */
+section.now{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 28px;margin-top:18px}
+section.now ul{list-style:none;margin:6px 0 0;padding:0;font-size:.88rem}
+section.now li{padding:6px 0;border-top:1px solid var(--raise);overflow-wrap:anywhere}section.now li:first-child{border-top:0}
+section.now li p{margin:2px 0 0;font-size:.8rem}section.now .late,section.now .asked h3{color:var(--note)}
+section.now .old{grid-column:1/-1;margin:0;font-size:.8rem;color:var(--note)}
 /* roadmap */
 .milestones{list-style:none;margin:0;padding:0}
 .milestone{padding:14px 0;border-top:1px solid var(--line)}.milestone:first-child{border-top:0;padding-top:0}
@@ -1561,12 +1758,13 @@ def system_block(name, state, link, tiles):
             f'<div class="kpis">{tiles}</div></div>')
 
 
-def page(runs, rm, run, commits, now, out=OUT, issues=None):
+def page(runs, rm, run, commits, now, out=OUT, issues=None, work=None, waits=None):
     """The page, one for every system: the overview has a block for each system with a tile for
     each kind of its files, then the checks that run; each system has a tab of its own (what to
     improve and where, its check, the files to look at); the roadmap and the runs are shared
     tabs. `run`: the state of each kind of Inventor's last check ({key: state}, states());
-    Fusion's check is a run of its own (fusion_state)."""
+    Fusion's check is a run of its own (fusion_state). `work` and `waits`: who works and what
+    waits for the owner (now_card)."""
     run = run or {}
     whole = whole_left(run) if len([s for s in run.values() if not s['finished']]) > 1 else None      # more than one kind to come
     fusion = fusion_state(out, now)
@@ -1601,6 +1799,7 @@ def page(runs, rm, run, commits, now, out=OUT, issues=None):
 <nav><a href="#overview">Overview</a><a href="#inventor" class="sys-inventor">Inventor</a><a href="#fusion" class="sys-fusion">Fusion</a><a href="#roadmap">Roadmap</a><a href="#runs">Runs</a></nav>
 {status(badge, now)}</header>
 <div class="tab" id="overview">
+{now_card(work, rm, run, fusion, waits, now)}
 {f'<div class="activity"><header><h2>Running now</h2></header>{live_cards}</div>' if live_cards else ''}
 {jobs_card(out)}
 {issues_card(issues, now)}
@@ -1619,13 +1818,15 @@ body and occurrence in it and in place, as exact solids or as history; with hist
 feature history that builds exactly their stored solids; plugin correct = the file imported through the installed plugin, every body
 the command line places and nothing left out, counted apart; solids read = designs with every solid body read, and read by SolidCraft as written.
 Written {now:%Y-%m-%d %H:%M:%S} by tools/progress.py; reloads every {REFRESH} s, keeping the open tab.</footer>
-</main><script>{WHEN_JS}{COPY_JS}{RUNS_JS}{FOLD_JS}{JOBS_JS}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
+</main><script>{WHEN_JS}{COPY_JS}{RUNS_JS}{FOLD_JS}{JOBS_JS}{OLD_JS.replace('OLD', str(OLD))}{RELOAD_JS.replace('REFRESH', str(REFRESH))}</script></body></html>
 """
 
 
-def write(out=OUT, data=DATA, roadmap=ROADMAP, git=True, now=None, issues=None):
+def write(out=OUT, data=DATA, roadmap=ROADMAP, git=True, now=None, issues=None, work=None):
     """Write the page; the state of the last check it shows (states()). `issues`: what gives the
-    open issues (gh_issues with `git`, else none are shown)."""
+    open issues (gh_issues with `git`, else none are shown). `work`: what says who works
+    (process.at_work with `git`, else nobody is shown). What waits for the owner is read from
+    STATUS.md beside the roadmap."""
     now = now or datetime.datetime.now()
     try:
         runs = json.load(open(data, encoding='utf-8'))
@@ -1637,12 +1838,13 @@ def write(out=OUT, data=DATA, roadmap=ROADMAP, git=True, now=None, issues=None):
         rm = x
     run = states(out, now)
     issues = issues or (gh_issues if git else None)
+    work = work or (process.at_work if git else None)
     path = os.path.join(out, 'progress.html')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f'{path}.{os.getpid()}.tmp'          # its own: check.py and record_run.py write the page too, at the same time
     with open(tmp, 'w', encoding='utf-8') as f:
         f.write(page(runs, rm, run, last_commits() if git else [], now, out,
-                     open_issues(out, now, issues) if issues else None))
+                     open_issues(out, now, issues) if issues else None, work(now) if work else None, waiting(status_file(roadmap))))
     os.replace(tmp, path)                      # a reloading tab never sees half a page
     return run
 
@@ -1762,6 +1964,9 @@ def main(argv=None):
     print(runs_text(write(out, a.data, a.roadmap)))      # the state read once: the report of the run before is large
     if fusion_text(fusion_state(out)): print(fusion_text(fusion_state(out)))
     print(issues_text(open_issues(out, fetch=None)))       # what the page shows: the kept answer
+    try: rm = load_roadmap(a.roadmap)
+    except RoadmapError as x: rm = x
+    print(now_text(process.at_work(), rm, waiting(status_file(a.roadmap))))
     print(os.path.join(out, 'progress.html'))
     if a.serve:
         try: s = server(out, a.port, a.data, a.roadmap)

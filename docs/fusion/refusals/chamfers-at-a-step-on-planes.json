@@ -1,0 +1,227 @@
+{
+ "format": "solidcraft/96",
+ "name": "chamfers-at-a-step-on-planes",
+ "units": "mm",
+ "params": [],
+ "features": [
+  {
+   "type": "sketch",
+   "id": 4,
+   "name": "Sketch4",
+   "plane": {
+    "type": "custom",
+    "plane": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "x_dir": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "y_dir": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "sketch": {
+    "points": [
+     {
+      "id": "origin",
+      "pos": [
+       0.0,
+       0.0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p1",
+      "pos": [
+       0,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p2",
+      "pos": [
+       30,
+       0
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p3",
+      "pos": [
+       30,
+       10
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p4",
+      "pos": [
+       20,
+       10
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p5",
+      "pos": [
+       20,
+       5
+      ],
+      "fixed": true
+     },
+     {
+      "id": "p6",
+      "pos": [
+       0,
+       5
+      ],
+      "fixed": true
+     }
+    ],
+    "curves": [
+     {
+      "id": "k1",
+      "construction": false,
+      "type": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "id": "k2",
+      "construction": false,
+      "type": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "id": "k3",
+      "construction": false,
+      "type": "line",
+      "a": 3,
+      "b": 4
+     },
+     {
+      "id": "k4",
+      "construction": false,
+      "type": "line",
+      "a": 4,
+      "b": 5
+     },
+     {
+      "id": "k5",
+      "construction": false,
+      "type": "line",
+      "a": 5,
+      "b": 6
+     },
+     {
+      "id": "k6",
+      "construction": false,
+      "type": "line",
+      "a": 6,
+      "b": 1
+     }
+    ],
+    "constraints": []
+   },
+   "component": 2
+  },
+  {
+   "type": "extrude",
+   "id": 5,
+   "name": "Extrude5",
+   "sketch": 4,
+   "profiles": {
+    "type": "points",
+    "points": [
+     [
+      10,
+      2
+     ]
+    ]
+   },
+   "extent": {
+    "distance": "10 mm",
+    "convention": "total_distance",
+    "direction": "negative"
+   },
+   "operation": "new_body",
+   "component": 2
+  },
+  {
+   "type": "chamfer",
+   "id": 6,
+   "name": "Chamfer6",
+   "edges": [
+    [
+     10,
+     0,
+     5
+    ],
+    [
+     20,
+     0,
+     7.5
+    ],
+    [
+     20,
+     5,
+     5
+    ]
+   ],
+   "distance": "1 mm",
+   "component": 2
+  }
+ ],
+ "components": [
+  {
+   "id": 2,
+   "name": "chamfers-at-a-step-on-planes",
+   "parent": 0
+  }
+ ],
+ "occurrences": [
+  {
+   "id": 3,
+   "component": 2,
+   "parent": 0,
+   "name": "chamfers-at-a-step-on-planes:1",
+   "grounded": true,
+   "transform": [
+    [
+     1.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ ]
+}
