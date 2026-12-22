@@ -176,7 +176,8 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 ## How work is organised
 
 - `docs/STATUS.md`: where the project stands, what blocks the most files, what is open. Replace
-  it after each full corpus run.
+  it after each full corpus run, except its first section "Waiting for the owner": the one list
+  of what is open to the owner, kept current at all times.
 - `docs/WORKING-NOTES.md`: SolidCraft behaviour found by testing, process traps, method. Add a
   line whenever an agent reports a new trap; delete one when it stops being true.
 - `docs/roadmap.json`: the plan, in milestones, each usable when done, delivered in order; a
@@ -194,6 +195,12 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   evidence named and one set to measure: one extent kind, one flag, one refusal, tools, tests,
   docs. When Fable is at its limit the task starts again on `opus` in the same turn; nothing
   waits for a reset. Tasks run in sequence unless the owner asks for speed.
+- **A question or a hold stops only the work that needs it.** A stop the owner gives for one
+  thing (a run, a merge, a release) holds that thing. The question goes into `docs/STATUS.md`
+  "Waiting for the owner" as one list item (the question in one sentence, an example, the
+  recommendation, what goes on meanwhile) and leaves it when it is answered; the next step
+  that needs no answer starts in the same turn. A choice that can be undone is taken and
+  listed there, not asked; one that cannot waits there for the answer.
 - **A new session for every round of work** (tasks, merge, their samples);
   this file and `docs/` carry the context. Progress is read from `git log` and
   `docs/results.json`, not asked of a running session.
