@@ -897,19 +897,21 @@ component stays its solids):
   and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges, picked faces or both (`chamfer-selection` with `no
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
-- Every hole (FORMAT.md "Hole") is of class version 5 to 7 with the layout read
+- Every hole (FORMAT.md "Hole") is of class version 3 to 7 with the layout read
   (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
-  diameter is not the parameter's), with b0 = b1 = 1 and the byte behind the shape 0
+  diameter is not the parameter's; a tap kind that was never set counts as not tapped when
+  the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
   (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
   one, and the sizes of its counterbore or countersink read under their roles and above 0
   (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
   `hole-extent` with `depth not read`), and stands where the bytes say it for certain
-  (`hole-position`): its plane is read (`plane not read`), each point is one on a face or
-  a sketch point (`point not read`, `point of another kind`); with placement 1 it is one
-  point and the second point is the same place (`second reference`); with placement 2 it
-  is one point, two straight edges in the hole's plane that do not run alike and a
-  distance from each, and one of the four places they give is nearest to the stored
-  point (`distances from edges`).
+  (`hole-position`): its plane is read (`plane not read`), each point is of the kind 6, 10
+  or 17 (`point not read`, `point of another kind`); with placement 1 it is one
+  point, and a second point lies nowhere but on the hole's axis (`second reference`); with
+  placement 2 it is one point that already has each distance it names from its straight
+  edge or its planar face, or else two straight edges in the hole's plane that do not run
+  alike and a distance from each, and one of the four places they give is nearest to the
+  stored point (`distances from edges`).
 - Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
   (`thread-layout` with the class version) and cosmetic (`thread-modelled`: SolidCraft's
   modelled thread cuts its own groove, which is not the file's).
@@ -1213,14 +1215,19 @@ component stays its solids):
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
-  to the stored one),
-  `direction` against the normal of the hole's plane, `diameter` and, where the hole has
+  to the stored one, which it is itself when it has them),
+  `direction` against the normal of the hole's plane, or along it where the hole says so,
+  `diameter` and, where the hole has
   one, `depth` as the parameters' names (a length in mm when a parameter is not written);
   without a depth item no `depth`: through all. Whether such a hole ends at an object
   instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
-  `cs_angle` (both with `tip_angle` under the same condition). SolidCraft's hole has
+  `cs_angle` (both with `tip_angle` under the same condition). A hole shallower than its
+  countersink is written with the cone's own depth, (`cs_diameter` − diameter) / 2 /
+  tan(`cs_angle` / 2), as a length and with a flat end: SolidCraft ends the cone at the depth
+  (6 mm at 60° on 1 mm, 2 mm deep: 37.576 mm³ where the whole cone has 48.746; with the
+  cone's depth 48.746). SolidCraft's hole has
   these meanings (the depth is the full diameter's, the angles are full angles:
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
   fit, size and fastener are texts nothing follows and are not written. Which bodies it
