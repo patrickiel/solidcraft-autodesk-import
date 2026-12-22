@@ -422,6 +422,11 @@ class History(unittest.TestCase):
         self.assertIn('(2 of their 3 components with solid bodies hold their history); 3 more components are of base features only '
                       'and have no history to import (1 files are nothing else)', check_fusion.history_summary(rows))
 
+    def test_a_layer_of_a_pcb_layout_is_no_history_kept_and_none_lost(self):
+        layer = {'name': '1-copper', 'outcome': 'base', 'checked': False, 'reason': 'pcb-layers-only', 'message': 'm'}
+        only = {'outcome': 'solids', 'checked': False, 'reason': 'pcb-layers-only', 'message': 'm', 'components': [layer]}
+        self.assertEqual((check_fusion.is_base(only), check_fusion.is_history(only), check_fusion.history_components(only), check_fusion.base_components(only)), (True, False, (0, 0), 1))
+
     def test_components_of_forms_only_are_counted_as_those_of_base_features_only(self):
         part = {'name': 'a', 'outcome': 'history', 'checked': True}
         forms = {'name': 'f', 'outcome': 'base', 'checked': False, 'reason': 'forms-only', 'message': 'm'}

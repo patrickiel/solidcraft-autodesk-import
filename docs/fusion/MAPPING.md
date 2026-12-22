@@ -254,7 +254,8 @@ and why the timeline's features are not: the reason of "History"), or in its pla
 no loss) for the components of base features only, with `derived-bodies` (info) for
 those of them whose bodies are derived, by what from, `forms-only` (degraded: the shape
 cannot be edited) for the components of Forms only, and `no-history` (info, once) for
-the components of designs that store no history; one item for each loss code
+the components of designs that store no history, `pcb-layers-only` (degraded) for the
+components that are a copper or soldermask layer of a PCB layout; one item for each loss code
 with its count and reasons; and one item, no loss, for what the timeline removed (`removed-by-timeline`).
 `details` holds the totals, every loss, `history` (the outcome and its reason, as in the
 command line's report), `check` (designs staged, bytes, the outcome),
@@ -456,10 +457,9 @@ component stays its solids):
   read and refused as any other: the parts of a PCB design, whose sketches and extrudes
   the list leaves out, get their history; an unlisted base feature alone is
   `base-features-only` below; the other kinds are `feature-kind` with their names
-  (`BaseFeature`, `PCBExtrude`, ...). A PCBExtrude stays refused for good: its record
-  holds no profile (a board's has the centres of its pad drills without their sizes,
-  copper and soldermask nothing; FORMAT.md "PCBExtrude and PCBHole"), so such a
-  component is its stored solids. A feature list without an
+  (`BaseFeature`, `PCBExtrude`, ...). A layer's PCBExtrude holds no profile
+  (`pcb-layers-only` below); a board's is refused: its record has the centres of its pad
+  drills without their sizes (FORMAT.md "PCBExtrude and PCBHole"). A feature list without an
   entry ends nothing: every component of its design is read so. `no-features` is left
   for a component whose item list holds no feature at all (`of the component`) and for
   a design that names the classes of a history and has no feature list (none in the
@@ -629,6 +629,17 @@ component stays its solids):
   SolidCraft builds (a sketch, an extrude, a Box, a Move) makes it a history, the Form
   its import feature as above. Samples: `2-16 End Result Sample File.f3d` and `4-6
   Sample File.f3d` (the Form alone), their solids confirmed by SolidCraft.
+- **A copper or soldermask layer of a PCB layout is no history to import**
+  (`pcb-layers-only`; `history::is_layer`, `nothing_rebuilt`). When every feature of the
+  component is the PCBExtrude of a layer (class `2BB91A84`, or `94B9F77E` that names no
+  extrude) or a PCBHole beside one, the file holds the layer's solids and no outline of
+  it, so nothing would be rebuilt. As for Forms: outcome `base`, counted in
+  `components_base` and never as a rebuilt history, and said only when the stored bodies
+  are exactly those the PCBExtrudes' body records name (otherwise `feature-kind:
+  PCBExtrude`). The report says "PCB layers as stored solids" (`pcb-layers-only`,
+  degraded) with the components' names: they cannot be edited. Any other feature beside
+  them (an extrude, a base feature, a Form) leaves the component refused. All 24 such
+  components of the corpus files up to 12 MB, in six files, are of this kind.
 - **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
   `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.

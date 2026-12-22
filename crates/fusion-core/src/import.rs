@@ -517,7 +517,7 @@ fn read_designs(
                 Some(id) => s.components.iter().find(|x| x.id == id).map(|x| (s, x)),
                 None => s.components.first().filter(|_| s.components.len() == 1).map(|x| (s, x)),
             });
-            // base features or Forms only: said so only when the stored bodies are exactly theirs
+            // base features, Forms or a PCB layer only: said so only when the stored bodies are exactly theirs
             let history = match history {
                 // a base feature beside other features, a Form: its bodies as it made them
                 Ok(mut h) if !h.base_bodies().is_empty() => match base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h) {
@@ -530,10 +530,11 @@ fn read_designs(
                     let stored: Option<std::collections::BTreeSet<u64>> = own.map(|x| x.body_blobs().flat_map(|l| l.bodies.iter().map(|b| b.1)).collect());
                     let theirs = bases.get_or_insert_with(|| crate::history::base_bodies(&designs[d].1));
                     let theirs = own.and_then(|x| theirs.as_ref()?.get(&x.id));
-                    match (stored.is_some() && stored.as_ref() == theirs, r.code == crate::history::FORMS_ONLY) {
+                    match (stored.is_some() && stored.as_ref() == theirs, r.code) {
                         (true, _) => Err(r),
-                        (false, false) => refuse("feature-kind", "BaseFeature", "the timeline holds features that are not read yet: BaseFeature"),
-                        (false, true) => refuse("form", "bodies not the stored ones", "the timeline holds Forms only, and the stored bodies are not exactly those the Forms name"),
+                        (false, crate::history::LAYERS_ONLY) => refuse("feature-kind", "PCBExtrude", "the timeline holds features that are not read yet: PCBExtrude (a layer whose stored bodies are not exactly those it names)"),
+                        (false, crate::history::BASE_ONLY) => refuse("feature-kind", "BaseFeature", "the timeline holds features that are not read yet: BaseFeature"),
+                        (false, _) => refuse("form", "bodies not the stored ones", "the timeline holds Forms only, and the stored bodies are not exactly those the Forms name"),
                     }
                 }
                 other => other,

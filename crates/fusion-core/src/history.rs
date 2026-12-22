@@ -98,6 +98,11 @@ const PASTE_BODIES: &str = "BA3059E4";
 /// "Form").
 const FORM: &str = "6C90740C";
 const FORM_EDIT: &str = "E079B079";
+/// The PCBExtrude of a copper layer; the one of a soldermask, or of a board's drill holes;
+/// a PCBHole.
+const PCB_COPPER: &str = "2BB91A84";
+const PCB_EXTRUDE: &str = "94B9F77E";
+const PCB_HOLE: &str = "3E2187AA";
 const TSPLINE_BODY: &str = "FA1F0081";
 const BODY_RECORD: &str = "D26351F0";
 const BODY: &str = "D3937028";
@@ -164,10 +169,15 @@ pub const BASE_ONLY: &str = "base-features-only";
 /// and the stored solids are all there is to import.
 pub const FORMS_ONLY: &str = "forms-only";
 
+/// The refusal of a timeline that is a copper or soldermask layer of an electronics design:
+/// the file holds no outline of it, only its solids, so nothing of it would be rebuilt.
+pub const LAYERS_ONLY: &str = "pcb-layers-only";
+
 /// Whether the refusal `code` is of a timeline that holds nothing to rebuild ([`BASE_ONLY`],
-/// [`FORMS_ONLY`]): its component is counted apart, neither a history kept nor one lost.
+/// [`FORMS_ONLY`], [`LAYERS_ONLY`]): its component is counted apart, neither a history kept
+/// nor one lost.
 pub fn nothing_to_rebuild(code: &str) -> bool {
-    code == BASE_ONLY || code == FORMS_ONLY
+    [BASE_ONLY, FORMS_ONLY, LAYERS_ONLY].contains(&code)
 }
 
 /// The code of a design that stores no history: its class table names no feature list, no
@@ -6880,6 +6890,16 @@ fn is_imported(group: &str) -> bool {
     is_base(group) || group == FORM
 }
 
+/// Whether `f` is the PCBExtrude of a copper or soldermask layer: one that names no extrude,
+/// as a board's does (docs/fusion/FORMAT.md "PCBExtrude and PCBHole").
+fn is_layer(design: &Design, f: u64) -> bool {
+    match design.group(f) {
+        PCB_COPPER => true,
+        PCB_EXTRUDE => design.refs_of(f, EXTRUDE).is_empty(),
+        _ => false,
+    }
+}
+
 /// What of a Form is read (docs/fusion/FORMAT.md "Form").
 #[derive(Debug, PartialEq)]
 struct FormRecord {
@@ -7023,7 +7043,7 @@ pub struct Blocker {
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
     let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
-    let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, FORMS_ONLY, NO_HISTORY].contains(&first.code)) else {
+    let Some(list) = list.filter(|_| !nothing_to_rebuild(first.code) && !["no-features", NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
     let kind_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or(design.group(f), |k| k.1);
@@ -7073,9 +7093,14 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 
 /// The refusal of the features `list` of a component when each brings its bodies in whole
 /// (a base feature, a Form) or takes a base feature's body away, so that no feature of it
-/// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them
+/// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them; and
+/// [`LAYERS_ONLY`] when they are a copper or soldermask layer's, with its PCBHoles
 /// (docs/fusion/MAPPING.md "History").
 fn nothing_rebuilt(design: &Design, list: &[u64]) -> Option<Refusal> {
+    let layer = |f: &u64| is_layer(design, *f);
+    if list.iter().any(layer) && list.iter().all(|f| layer(f) || design.group(*f) == PCB_HOLE) {
+        return Some(refusal(LAYERS_ONLY, "", "the timeline holds a copper or soldermask layer of a PCB layout only: the file stores the layer's solids and no outline, so the bodies are the stored solids and the layer cannot be edited".into()));
+    }
     if !list.iter().all(|&f| is_imported(design.group(f)) || removes_base_body(design, list, f)) {
         return None;
     }
@@ -8799,9 +8824,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     Ok(out)
 }
 
-/// By component, the body objects its base features and Forms hold in the timeline of the
+/// By component, the body objects its base features, Forms and PCB layers hold in the timeline of the
 /// design in the archive `data` and no RemoveBody removed, by their body records
-/// (docs/fusion/FORMAT.md "Base features", "Form");
+/// (docs/fusion/FORMAT.md "Base features", "Form", "PCBExtrude and PCBHole");
 /// `None` when the design is not read.
 pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
@@ -8810,7 +8835,7 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let removed = removed(&meta, &bulk);
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
-        let bases = features.iter().filter(|&&f| is_imported(design.group(f)));
+        let bases = features.iter().filter(|&&f| is_imported(design.group(f)) || is_layer(&design, f));
         out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).filter(|b| !removed.contains(b)).collect());
     }
     Some(out)
@@ -10199,6 +10224,21 @@ mod tests {
         }
         // base features without a Form keep their own reason
         assert_eq!(rebuilt_of(&[BASE_FEATURE]).unwrap().0, BASE_ONLY);
+    }
+
+    #[test]
+    fn a_layer_of_a_pcb_layout_is_no_history() {
+        // copper, copper with none, soldermask with its holes
+        for list in [&[PCB_COPPER][..], &[PCB_EXTRUDE], &[PCB_EXTRUDE, PCB_HOLE, PCB_HOLE]] {
+            let (code, message) = rebuilt_of(list).unwrap();
+            assert_eq!(code, LAYERS_ONLY, "{list:?}");
+            assert!(message.ends_with("the layer cannot be edited"), "{message}");
+            assert!(nothing_to_rebuild(code));
+        }
+        // anything beside it that makes or changes a body, or no layer at all
+        for list in [&[PCB_EXTRUDE, EXTRUDE][..], &[PCB_COPPER, BASE_FEATURE], &[PCB_COPPER, FORM], &[PCB_COPPER, "BF77AE1A"], &[PCB_HOLE]] {
+            assert_eq!(rebuilt_of(list), None, "{list:?}");
+        }
     }
 
     #[test]
