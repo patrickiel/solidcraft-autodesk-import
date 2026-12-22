@@ -1840,14 +1840,14 @@ loop".
   of the same name in different folders (the course files' `Challenge/` and `Practice/`
   copies) share one row of the opened stage and one output folder (35 files, 29 opened).
   Give it a folder, of links if need be (`set/01/NAME.f3d`, ...): rows are then by path. A
-  tool that calls `target/release/autodesk2sc` (`tools/fusion_blockers.py`) takes whatever
-  build is there when each file starts: do not rebuild while it runs.
+  run takes whatever build is there when each file starts: do not rebuild the one it uses.
 
 - `tools/check.py` takes the importer from `AUTODESK2SC`: copy `target/release/autodesk2sc` to
   scratch and point `AUTODESK2SC` at the copy for a background run, then the next `cargo build`
   cannot change the program under a run. Do not rebuild `target/release` while a corpus run or
   another agent's measurement uses it.
-- The Python tests and `tools/check.py` use `target/release/autodesk2sc` as it is. After a merge
+- The Python tests and `tools/check.py` use `target/release/autodesk2sc` as it is, unless
+  `AUTODESK2SC` names another build (`target/fast/autodesk2sc` while developing). After a merge
   or a rebase run `cargo build --release` first: `cargo test` does not rebuild it, and with a
   stale binary the starter tests fail (or a corpus run measures the old code). A worktree has its
   own `target/`.

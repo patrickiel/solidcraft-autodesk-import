@@ -55,6 +55,8 @@ stop and report instead).
 - Commit with explicit paths or hunks only (never `git add -A`, `commit -a` or `git stash`), in
   the existing style (`feat(import): …` with a body that explains why); FORMAT.md findings in
   their own commit. Never push.
+- Build with `cargo build --profile fast -p autodesk2sc-cli` and `export
+  AUTODESK2SC=$PWD/target/fast/autodesk2sc`: the tools and tests then use that build.
 - `cargo test --workspace` and `python3 tools/run_tests.py` must pass.
 - Stop when the goal is met. Do not widen the scope.
 
