@@ -160,12 +160,6 @@ Where those that differ, or stop in a feature, depart: 78 files up to 20 MB, 20 
 the check alone, feature by feature against the steps the file keeps (`tools/fusion_depart.py`,
 2026-12-22, on 0.68.0; components / files, by the first feature that departs):
 
-- **A body moved from another component brings only its extrude** (ours; the largest): 28 / 20
-  sure (the six Wallets' `Top`, `Six Axial Cobot.f3d` 5, the calipers, `Motor design v3.f3d`), and 44 / 16 more that
-  look the same (`Case_Revision 1` 30 in 8 versions, among them its "unknown profile";
-  `New assembly.f3z`, `MOD_JOINT.f3z` with its "no body to cut"): the file's first step is the finished body. Whole files with it: `z_joint_lower_x4.f3d` if it is
-  one, the Wallets once their other component reads. `docs/fusion/MAPPING.md` "a moved body
-  brings all the features that act on it". **Next.**
 - **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A Box placed wrong** (ours): 13 / 11 (`Spur Gear` of `Case_Revision 1`, whose join does not touch; `uniDelta.f3z` 3).
@@ -185,6 +179,15 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   fillet's or chamfer's edge where an edge of another body lies (4 / 4, `CleanArm-01.f3d` whole).
   With the start of an extrude from a face set where no body is, `EnderWire-Open-Initial.f3z`
   has 54 of its 164 components, before 46.
+- Read since: a body moved from another component brings every feature that acts on it
+  (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
+  20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
+  Trial.f3d`, `4-2 Sample File.f3d`). One of them still differs (`extrusion` of `uniDelta.f3z`, a Box placed
+  wrong) and one does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
+  file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
+  and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
+  body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
+  Files over 20 MB are not checked, but for EnderWire: 54 components as before.
 
 Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
