@@ -1113,8 +1113,9 @@ which bodies one owns. Not read: the rest of the object.
     object ends there. `cover-empty v2.f3d`: n 2, ids 1, 0, counter 2; `0.500 Hex Screw
     (8-32, Steel).f3d`: n 3, ids 0x1c9d, 0x1c9c, 0x1c89, counter 0x1c9e;
     `Printed_Mount_Spacer.f3d` (an empty base feature, no key): n 3, ids 0x10, 0xf, 0xe;
-    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. What an id
-    names is not read.
+    `arm.f3d` of `itsebuka__3-DOF-Robotic-Arm`: n 20, ids 0x4c down to 0x39. **An id is the
+    number of a selection's copy**, and the record at its place, #1 to #n, keeps what was
+    picked ("A face picked for a fillet or a chamfer").
   - **Records at the top = 1 + n + the keys of the list, and the body with the key k is
     the record n + 1 + k**: the n records the later features keep come first, the base
     features' own bodies last, in the order of their keys. Measured on the `.smb` of every
@@ -2448,9 +2449,8 @@ sets.
   5 zeros, u32 n, n items `MidParams`, 4 zeros, u32 n + 2, the items `StartRadius`,
   `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`. No parameter at
   all (45 sets): 32 zeros, the holder, 15 zeros in version 10 (28 in version 9); the
-  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`) or
-  `DFE2F969` (2, 7624 and 7626 of `side_skirt_a_300_x2.f3d`): not read, rule fillets or full
-  rounds by the look.
+  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`; not read, a
+  full round by the look) or to `DFE2F969`, a rule fillet by the look (below).
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
@@ -2461,8 +2461,25 @@ sets.
   417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
   object in front of the second holder, `90055C05` (5054 of `CUBIC TORCH v11.f3d`) and
   `60403D47` (5957 of `Filter_Challenge Exercise_CAD.f3d`): not read.
-- **No set at all** (13 fillets, e.g. 6956 of `door_hinge_x4.f3d`, 13185 of `3-8 Sample
-  File.f3d`, 539 of `Reciprocating Motion.f3d`): what it rounds is not found.
+- **A rule fillet, by the look: `DFE2F969`** (class version 0): a pick that keeps the edges a
+  rule gave, not picked ones. From byte 19: `00 00`, a reference to `5E1EC0D0`, u32 1, two
+  GUID texts, u32 2, u32 0, u32 count and that many copies of edges (the classes of a
+  selection's), u32 1, the body record. The radius is an item behind it, not a set's
+  `Radius` in its place:
+  - in a set of version 9 with no parameter where the others have it, the item with the
+    role `Radius` behind the holder: 7624 (`d50` 3 mm, item 7635, 49 straight edges) and
+    7896 (16 straight, 1 circular) of `side_skirt_a_300_x2.f3d`, 3250 (12 edges), 3304
+    (16) and 57612 (4) of `Micro Class Drone`;
+  - **without a set** (the header's count is 0, then u32 1, `01 01`, a reference to an item with
+    the role `radius`): 539 of `Reciprocating Motion.f3d` (`d10` 2 mm, item 552; 10 straight
+    edges, 2 on splines), 13185 of `3-8 Sample File.f3d` (`d62` 5 mm, item 13192; no copy).
+
+  Not proved and not read: no component with one has a stored solid the rest of its history
+  leads to, and what the rule is (`5E1EC0D0`) is not looked at.
+- **No set, no size**: 6956 of `door_hinge_x4.f3d` (258 bytes) and 262114, 306403 and 307183 of
+  `Halo Controller v137.f3d` (stream 3) name neither an item nor a holder; 63615, the same fillet
+  in the six files of PrintNC V4 (stream 8), names a holder of 8 selections and no item, and no
+  copy of an edge stands behind it. Nothing in them says a radius.
 
 **The holder `2CA5A1CD`** (class version 1) from byte 19: `00 00`, u32 count, that many
 references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, ...
@@ -2528,13 +2545,23 @@ edges of **the copy of the face kept alone in the `.smb`** under the first entry
 face a selection names"); design 58 of `Top_Assembly_112926.f3z` (Fillet1) with the former. Of
 the copies:
 
-- 168 picks in 34 designs: 104 have one such copy, 62 several, 2 none. In `bowen_retainer.f3d`
-  two picks have the same tags and two copies, one each; where one pick has several
-  copies, what tells them apart is open (the recipe's neighbours are the lead).
+- **Which kept face is a pick's.** The tags alone leave it open where the design keeps
+  several faces under them. The number at the head of the pick's copy `C46D3EEB` (the u64 at
+  byte 21) stands in the list `E55D0457` of the `.smb` of the pick's component ("A base feature's own
+  body", the ids), and the record of the `.smb` at that place, #1 for the first id, is the
+  face that was picked, as it was. The blob object `40DCC3F4` names the list, its container
+  the component. The number is unique within a component only. Evidence: all 390 picks of fillets and
+  chamfers in the 63 files up to 20 MB that have one (each pick with one copy) lead this way to
+  a face record that stands alone with its edges; in 389 the face has exactly the tags of
+  the recipe's first entry, though no tag was used to find it: 195 where the tags find one
+  face too (the same edges in all 73 sets the tags settle), 194 where they find several. In the
+  390th (selection 37628 of `z_mount_rear.f3d`, the pick (`1`, [413, −416])) the kept
+  face, record 6 of 9 edges, has that tag and more, so the tags alone found none. By the
+  solids: `[a]_Railstops_x6.f3d`, where the tags find several, gives exactly its stored solid
+  with the edges of the faces so found.
 - A copy can be an earlier state of the face: in `deck_panel_front_m3_countersunk_screws.f3d` it
   lacks the arcs of the corners Fillet2 rounded before; the tangent chain brings them in.
-- `2319971D` (length varies; a spline by the look), `98E8921B` (130 bytes; an ellipse by
-  the look), `C46D3EEB` (above), `CD57BC48`, `E03784ED`: not read. In the 41 designs:
+- `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
 **The recipe `7ACC2A03`** names the edge by the faces that meet in it ("The face a
@@ -2642,9 +2669,9 @@ A selection `5662F619` of a face (class version 2) holds a reference to its reci
 `7ACC2A03`, two GUID texts, a reference to its copy `C46D3EEB` and one to the body record
 `D26351F0` of the body the face was picked on.
 
-**The copy `C46D3EEB`** (190 bytes) holds no geometry: after the head a u64 that counts
-up through the design's copies, the same two GUID texts, u32 2, u32 0. Ruled out as the
-face's place.
+**The copy `C46D3EEB`** (190 bytes) holds no geometry: after the head and `00 00` a u64 that counts
+up through the design's copies, the same two GUID texts, u32 2, u32 0. The number leads to
+the kept face ("A face picked for a fillet or a chamfer").
 
 **The recipe `7ACC2A03`**, behind the 19-byte head (empty name): `00 00`, u32 1, u32 3,
 u32 count of entries; an entry is a u32 count of tags; a tag is a u32 length and that
@@ -2707,9 +2734,10 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
-**Open**: which of the `.smb`'s extra bodies belongs to which selection (the copy's
-number does not say; the tags do, and where they find faces in several surfaces nothing
-decides); what a recipe's second list says; the class `5A1BF548`; the topology numbers
+The counts are by the tags alone; the copy's number (above) tells several kept faces apart, looked
+at for fillets and chamfers only.
+
+**Open**: what a recipe's second list says; the class `5A1BF548`; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
 construction plane's or of another component: not looked at); an object that is a
 vertex (the extent goes to the plane through it by the look).
@@ -2754,7 +2782,9 @@ holders `2CA5A1CD`; s16 GUID (36 characters, all zero in most); a list of parts;
 `Chamfer`, the number (the name as for an extrude), ...
 
 **Class versions 2 and 3**, from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32
-(1; 2 in 4 and 3 in 3 chamfers, not understood: not read); only in version 3 one more
+(1; 2 in 4 and 3 in 3 chamfers, e.g. 3 in 67284 of `Direct Mount Mod v12.f3z` and 19678 of
+`Raspberry Pi 5 Case.f3z`; the rest is laid out as with 1. The kind of corner is a guess; no
+component has it as its only blocker, so no solid tells: not read); only in version 3 one more
 byte (0 in all 331); u8 B; u32 n and n picks of 10 bytes (u64 pick number, u16 the number
 of its set, from 1); u32 count and references to the sets `0D383DB2` (1 set in 2483
 chamfers, 2 in 78, 3 in 11, 4 in 2); u32 count and references to the holders (every
@@ -2803,7 +2833,7 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   operation 305: 12 cones, one for each round edge, and 16 planes, 8 for the lines and 8
   more. Three picked edges meet in 8 corners (4 at the top of the steps, 4 at their feet,
   where the foot's edge is concave and the other two are convex): inferred, one face stands
-  at each. What says a chamfer's kind of corner is not looked for.
+  at each. What says a chamfer's kind of corner is not found (lead: the header's u32 that is 1, 2 or 3).
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
@@ -4116,7 +4146,7 @@ The chain is body object, blob object, container, component:
 - A component has two or three **containers** (2 in 1223 designs, 3 in 1068). A container
   ends with a reference to its component (55884 of 55977) and refers to one blob object.
 - A **blob object** is: header; `00 00`; in the `.smb` class a reference to an object of
-  class `E55D0457-...` (a list of u64 0, 1, 2 ...: not decoded); **u32 count, then (u64 key,
+  class `E55D0457-...` (the numbers of the copies it keeps, laid out above: "A base feature's own body"); **u32 count, then (u64 key,
   u64 the id of a body object)**; a reference to its container; `00`; **s16 the member name**
   `BREP.<guid>.smbh` or `.smb` in `Breps.BlobParts` of the same asset folder (empty when the
   container has no blob: 24258 of 55787 in 2336 designs). 55884 of 55964 read to the last byte (80 not, in
@@ -4388,12 +4418,11 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       sketch spline's own points. Where the last object of a stream ends when old bytes stand
       behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
-      it), `TangencyWeight`, the set without edges (copy `C46D3EEB`), the copies of
-      splines and ellipses, the 94-byte straight copy, selections of class version 1,
-      chord length, variable radius and the sets without a parameter.
+      it), `TangencyWeight`, selections of class version 1, chord length, variable radius, the
+      rule of a `DFE2F969` and the sets that lead to `A9D2884D`.
    8. Chamfers ("Chamfer"): which face takes the distance of a set of two distances or of
       a distance and an angle, what B = 0 and L = 0 are, the u32 2 and 3 of the header,
-      the second and third holder (picks that are no edges), the 13 sets of kind 3
+      the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
       optional holder are the leads), b0 and b1, the diameter
