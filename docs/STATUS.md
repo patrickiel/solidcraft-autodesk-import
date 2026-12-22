@@ -109,7 +109,7 @@ today: components / files / files it alone holds back.
 | 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
 | 14. Record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
-| 15. Extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
+| 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
 | 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
 | 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
 | 18. Patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
@@ -191,6 +191,16 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   bodies in 38 components of 28 files; 3 components with history held that one body only
   (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. **Next** of these: MoveBody `74479086` (32 components of
   `Reciprocating Motion.f3d`), a RemoveBody of one of an extrude's several bodies.
+- Read since: extrudes from or to a face with an offset from it, to a face from a start offset, two
+  sides with an end at a face, a construction plane as the object, and the face by its copy's
+  number, not its tags (`docs/fusion/FORMAT.md` "Extrude"). 8 components gained (`BKHM15 Riser`, `Button`,
+  `Printer`, `Neck` twice, `limit-switch v0`, `[a]_XY_Left`, `push button swich`), none lost. Read and stopped by
+  SolidCraft: `BF15 Riser` and `[a]_D2F_Cover` (a chamfer), `End Outer` (a fillet's corner); `BF12 Riser` and
+  `End Outer` also miss part of their first extrude's profile (in `BF12 Riser`'s sketch two lines
+  lie on each other). Of the kinds left only 6 components wait for nothing else: an end at a curved or slanted
+  face or a body needs SolidCraft's `to` at a point of the rebuilt body (`docs/WORKING-NOTES.md`). Most others wait
+  for a **profile of faces** that is not extruded from its plane to one side (15 components; **next**
+  of these), DeleteFace 8, MoveFace 5.
 - Read since: a body moved from another component brings every feature that acts on it
   (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
   20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
