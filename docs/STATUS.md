@@ -115,7 +115,7 @@ today: components / files / files it alone holds back.
 | 18. Patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
 | 19. Other revolve forms | small | 2 | 240 | 297 | 34 / 17 / 1 |
 | 20. Draft | medium | 6 | 246 | 304 | 39 / 21 / 1 |
-| 21. Extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
+| 21. Read since run 13 (files up to 20 MB: every extrude of a sketch runs along its normal, no component left): extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
 | 22. Modelled threads | medium | 3 | 251 | 312 | 70 / 29 / 1 |
 | 23. Moves and Combines with bodies of another component | large | 9 | 260 | 324 | 413 / 101 / 1 |
 | 24. OffsetFaces of other faces | medium | 4 | 264 | 329 | 99 / 60 / 0 |
@@ -141,8 +141,6 @@ What the first rounds left, by components that name the reason (alone or beside 
   that is a profile kept several times, unread kinds (`BF77AE1A`, PasteBodies, Align). Where it
   is read SolidCraft may still refuse the offset ("no certified bound", "a blend on a moved
   face could not be taken off").
-- `extrude-direction` 77 in 41 files, the only reason of 11: oblique directions, directions
-  with no matrix; an offset start against the normal 7.
 - A Box that is turned is built by a sketch and an extrude; no stored solid confirms it yet.
 - ContourFlange is the first reason of 35 components of issue 16's file
   (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
@@ -167,12 +165,6 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
 - **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A Box placed wrong** (ours): 13 / 11 (`Spur Gear` of `Case_Revision 1`, whose join does not touch; `uniDelta.f3z` 3).
-- **The right body in the wrong place** (ours, a sketch's frame): `Nema23 Plate` of
-  `BKHM12_BF12_Risers.f3d`, `led cover` of `macro keyboard v2.f3z`, `SkeletonCenter` of `MOD_JOINT.f3z`, `shoulder v2` of
-  `Iteration 1.f3z`, `[a]_Z_Carriage_Right` of `z_carriage_front.f3d` (384.29, 15.85, 0 mm off).
-- **A join that runs to the wrong side of its sketch** (ours): `base_link` of
-  `quadruped-v2-may-2026.f3z` (Extrude6, 15 mm up instead of down; the file reads whole up to
-  it) and `Head` of `TinyEngineer.f3d` (Extrude7).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
   the edges and the size are the file's, whose fault is not settled.
 - Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
@@ -183,6 +175,16 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   fillet's or chamfer's edge where an edge of another body lies (4 / 4, `CleanArm-01.f3d` whole).
   With the start of an extrude from a face set where no body is, `EnderWire-Open-Initial.f3z`
   has 54 of its 164 components, before 46.
+- Read since: where a sketch stands (its frame, always) and which way an extrude runs (the
+  frame's normal, always). On the 53 files up to 20 MB whose written history that changes: 152
+  components with history, before 148 (`Solar Panel`, `UpperArm`, `Suporte_D435I`, `PropellerKeepout`), whole files 2 as
+  before. The bodies that stood wrong or ran to the wrong side are right now up to a later step:
+  `Nema23 Plate` of `BKHM12_BF12_Risers.f3d`, `led cover` of `macro keyboard v2.f3z`,
+  `[a]_Z_Carriage_Right` of `z_carriage_front.f3d` and `[a]_XY_Right` of `xy_joints.f3d` lack a step the
+  file's own history has, found in no report of ours (**next**); `base_link` of
+  `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
+  departs at Fillet3, `shoulder v2` of `Iteration 1.f3z` at Extrude11;
+  `SkeletonCenter` of `MOD_JOINT.f3z` is right up to a pattern whose copies cut nothing in SolidCraft.
 - Read since: a body moved from another component brings every feature that acts on it
   (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
   20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
