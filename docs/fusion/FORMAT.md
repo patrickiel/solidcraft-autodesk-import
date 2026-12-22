@@ -1028,13 +1028,8 @@ extrudes, fillets and chamfers).
   `b697c35e3c816fd2ad83/21.f3d`, three work points).
 - **A sketch on a work plane**: the sketch feature's plane selection `5A1BF548` has a state
   object `6CCF41D5` that names the work plane (and the frame leads to it, "Sketches").
-  The placement matrix of such a sketch gives the stored solid in `PCB Mockup` (above:
-  one plane, one sketch on it, 6 features). Two did not with it: `rods` of
-  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d` (work plane 336, sketch feature 364,
-  extrude 796 of −176 mm; the same design in three more archives) and `led cover` of
-  `946b88961450785ccaed/7.f3d`. In both the sketch's frame differs from its placement
-  ("A sketch whose frame is not its placement"); `rods` is right with the frame, `led
-  cover` with neither.
+  The sketch stands on its frame `F47A46FB` as every other (`PCB Mockup`; `rods` of
+  `out/fusion-extracted/a22626ee7939214cd23e/2.f3d`, work plane 336, sketch feature 364).
 
 #### Base features
 
@@ -1331,31 +1326,16 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       the transform of an occurrence of the same design in 833 of 1072 (`CleanArm-01.f3d`:
       that of occurrence 1635 of the sketch's component 1584); the other 239 were not
       looked into (a chain of occurrences, or an older place, would be cases).
-    - **Proved: an extrude's direction that is not along its sketch's normal is in the
-      design's coordinates there**; turned back by the matrix (its transposed rotation)
-      it is the sketch's normal with its sense. Extrude 1730 of `CleanArm-01.f3d`: direction
-      (0, −1, 0), sketch in z = −34 mm with normal +Z, AlongDistance 6 mm; M · (0, 0, 1) =
-      (0, −1, 0), and the stored body lies in z −34 to −28 mm. All 33 such extrudes of
-      `CleanArm-01.f3d` and all 406 of `GreenArm-03.f3d` (new bodies, one side, by a
-      distance): a stored body lies from the sketch's plane to plane + distance along the
-      normal, measured on the vertices of the stored solids; and the 12 components of
-      `GreenArm-03.f3d` (436 extrudes) rebuild exactly so.
-    - Counted on the extrudes with one sketch that holds a matrix (files below 80 MB, the
-      matrix looked for at offsets 60 to 220): the direction is along M · normal and not
-      along the normal in 450; along both (M leaves the normal's axis) in 480, and there
-      **M turns the normal round in 66 of them while the direction is the normal as the
-      component has it**: proved by whole histories for the 15 of the Adafruit boards
-      (`3965 MPRLS Pressure Sensor.f3d` extrude 1553: M rows (−1, 0, 0) (0, 1, 0) (0, 0, −1),
-      direction +Z, and the component's history gives its stored solid with +Z). So the
-      direction is not in the design's coordinates wherever a matrix stands. **Open: what
-      tells the two cases apart** (when the direction was written against when the
-      component was moved would be one reading; no byte was found). Along the normal only,
-      M turning it elsewhere: 9 (four screws of the `8-32` family, `tangletron-3000.f3z`
-      39976, `entire assembly v5.f3z` 711). Along neither: 31 with a matrix (they fit M ·
-      normal as well as Mᵀ · normal, not looked into) and 128 without one (`front_idler.f3d`
-      31, `Halo Controller v137.f3d` 29, `FlangeCutter.f3z` 11, `Halo Assembly.f3z` 7,
-      `PrintNC-V3.0.f3d` 5, `ROBOTIC ARM.f3z` 5, `RCM_f360_archive.f3z` 5: not explained;
-      the 128 include sketches whose matrix lies behind offset 220).
+    - **An extrude's direction is often the sketch's normal turned by this matrix** (the
+      direction in the design's coordinates): extrude 1730 of `CleanArm-01.f3d` has the direction
+      (0, −1, 0), its sketch the normal +Z in z = −34 mm, AlongDistance 6 mm; M · (0, 0, 1) =
+      (0, −1, 0), and the stored body lies in z −34 to −28 mm. Not always: with M turning the
+      normal round, the direction is the normal as the component has it in 111 extrudes of the
+      files up to 20 MB (`3965 MPRLS Pressure Sensor.f3d` 1553) and the turned one in 87
+      (`base_link` 17409 of `quadruped-v2-may-2026.f3z`). No byte was found that tells the two
+      apart, and none is needed: the body runs along the sketch's own normal wherever the
+      stored faces tell (the first 111 of 111, the second 43 of 43)
+      ("An extrude runs along its sketch's normal").
 - **Placement** `7B6C3C2D`: 16 f64, a matrix by rows (world = M · (x, y, z, 1): the
   origin is M[3], M[7], M[11], the x axis M[0], M[4], M[8], the y axis M[1], M[5], M[9]).
   **Absent as bytes when it is the identity** (the object is 128 or 129 bytes shorter:
@@ -1363,14 +1343,40 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
   to 51 in streams 3 to 5 and at 55 in stream 8; the tool finds it by its last row and
   its orthonormal axes. Sample on XZ: design 3 of `43c180f4a9531a95f395`, object 214:
   x = (1, 0, 0), y = (0, 0, −1), so the normal is +Y.
+  **It does not say where the sketch stands**: the frame does (next).
+- **A sketch stands on its frame `F47A46FB`**, whatever placement its feature names. The
+  sketch lists the object: a matrix by rows as the placement's, at offset 22; without one it
+  is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Some are written from
+  numbers of single precision, their axes 4.4e-8 off unit length (`Splad v25.f3z`, sketches 370 and 2033 of
+  `Case Bottom`). The sketch's coordinates, with the frame, are the component's; for a component
+  that takes the sketch from another one the holder's transform goes in front ("Which
+  sketch"). The two differ in 924 of 9223 sketches, in 121 files (files under 120 MB), by a
+  turn, a shift or a shift within the plane. The placement of such a sketch names two joints
+  `549FBB80` in the samples looked at, and may be the frame moved by the component's
+  position (inferred).
+  - **Proved on the stored faces** (files up to 20 MB, 675): of an extrude of one side by a
+    distance from its profile's plane, the stored planes that carry its operation's tags
+    ("The operations of a face"), measured along the sketch's normal from its origin, hold
+    the distance. Of the component's own sketches with frame and placement different, 276
+    extrudes: with the frame the plane is there in all but 2 (182 of them with the placement
+    too: the shift lies in the plane), with the frame only in 85, with the placement only in none.
+    In the 2 neither has it (the face is gone by the look).
+  - By whole histories: `LampDiffuser` of `TinyEngineer.f3d` (frame 3759540 with the origin
+    (5.12, 0, 0) cm, placement 3759551 (5.12, 5.595, −3.7055); the axis line's copy and the
+    stored solid agree with the frame), `rods` of `single puller  with rubber band (v4).f3z`
+    (placement origin (87.5, 15.38, 4.88) mm, frame (87.5, 0, 0)), `Component` 5057 of `Engine _
+    Piston & Crank Shaft v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)).
+  - `Shifter_Cover v9.f3d` has both users on one sketch, 3043 (feature 3047): its own
+    component `Strap` 1842 uses it on the frame, `strap v1` 2934 with the transform (a quarter
+    turn, (11.014, −11.131, 0) cm), whose product with the frame is the placement.
 - **The plane it was made on**: the selection `5A1BF548` (s16 `$`, s8 GUIDs of the
   component, a reference to the frame). The frame `CC54ECAD` holds at offset 22 nine f64:
   origin, u, v of the selected plane (orthonormal in 4251 of 4251), and leads through
   `CB4F4CC2` to `90055C05`, whose u64 at 21 is the object id of the plane. Origin planes:
   XY u (1,0,0) v (0,1,0) 1938; XZ u (0,0,1) v (1,0,0) 581; YZ u (0,1,0) v (0,0,1) 393; 1292
   other planes (construction planes: the same class with an origin). **The frame's u and
-  v are not the sketch's axes** (on XZ the sketch's x is (1,0,0)): the placement matrix
-  is. Open: 487 sketch features have a selection without a frame and 6146 none that the
+  v are not the sketch's axes** (on XZ the sketch's x is (1,0,0)): those of `F47A46FB`
+  are. Open: 487 sketch features have a selection without a frame and 6146 none that the
   walk over references found (a sketch on a face would be one case; not looked at).
 - **Entities** carry attributes (s8 name, s8 `IntrinsicMetaTypeuint64`, u64); the fields
   start after the last attribute. Coordinates are cm in the sketch's system.
@@ -1699,8 +1705,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   6. A byte Q: 01; 00 in 19, all new bodies. Not explained.
   7. **u32 the start: 0 the profile's plane (13877), 1 an offset from it (391), 2 an
      object (882; 23 of them with no object in field 2)**; then **3 f64, a unit vector:
-     the direction** in the coordinates of the component, or in those of the design where
-     the sketch holds a matrix ("Sketches", "The matrix a sketch holds").
+     the direction**: the sketch's normal in the coordinates of the component, or in those of
+     the design ("The matrix a sketch holds"), or neither ("An extrude runs along its
+     sketch's normal", below).
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
      symmetric extrude by a distance the AlongDistance item a second time); the **first
@@ -1774,12 +1781,36 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   `33077559a6a90050cd05`. In the validated designs: new body d > 0 in 37, < 0 in 2; join
   d > 0 in 17, < 0 in 2; cut d < 0 in 5 of 5 (a cut made from a face of the body goes
   against the normal).
+- **An extrude runs along its sketch's normal**, the third column of the sketch's frame
+  `F47A46FB` (for a sketch of another component, turned by the holder's transform); the sign of the
+  distance says the side. The direction of field 7 does not. Proved on the stored planes that
+  carry the operation's tags, files up to 20 MB, one side by a distance (plane at plus the
+  distance / at minus / at both, the other side being another body's or an earlier face's / at neither):
+
+  | sketch and start | extrudes | + | − | both | neither |
+  |---|---|---|---|---|---|
+  | own sketch, from the profile's plane | 5263 | 5172 | 0 | 43 | 48 |
+  | own sketch, from an offset (planes at offset and offset + distance) | 104 | 104 | 0 | 0 | 0 |
+  | another component's, a transform that is not the identity | 274 | 273 | 0 | 1 | 0 |
+
+  Of the first row the direction is not the normal in 542: the normal turned by the sketch's matrix
+  in 523 (against the normal in 43 of them, off its axis in 480; all +), against the
+  normal with no matrix in 2 (+), along neither in 17 (15 +: `Solar Panel` of
+  `Roof+Mounted+Solar+Panel+Array+IND.f3d`, 20° off). In the last row the direction, turned by the
+  transform, is the normal in all but 3 (extrudes that made their component, where it is so unturned; + too).
+  Files with directions along neither, what they are then is not found: `front_idler.f3d` 31,
+  `Halo Controller v137.f3d` 29, `FlangeCutter.f3z` 11, `Halo Assembly.f3z` 7, `PrintNC-V3.0.f3d`,
+  `ROBOTIC ARM.f3z` and `RCM_f360_archive.f3z` 5 each; with a transform, 251763, 460569, 460697 and 473247 of
+  `Halo Controller v137.f3d`, 2730416 of `PrintNC-V3.0.f3d`, 235665 of `MOD_JOINT.f3z`.
+  Not measured so: two sides with such a direction, extents to an object (they end where the object is) and through all on
+  one side with a direction that is not the normal (5 extrudes: whether P turns the normal or the
+  direction there).
 - **b, the sides**: 1 = one side, 2 = two sides (AgainstDistance or Side2Offset with
   Side2TaperAngle; design 7 of `a1509ac8f21d558b353d`, object 5470; "Two sides" below), 3 =
   symmetric (one AlongDistance, or the TaperAngle alone: symmetric through all, t1 = t2 =
   4; one angle for both sides: field 10 names the TaperAngle item again).
 - **Two sides (b = 2): the first side ends at AlongDistance, the second at minus
-  AgainstDistance**, both measured from the start along the direction of field 7 and each
+  AgainstDistance**, both measured from the start along the sketch's normal and each
   with its own sign: a positive AgainstDistance goes against the direction, a negative one
   along it, so both ends may lie on one side of the start. Proved on the planes of the
   stored faces that carry the extrude's tags, in the files up to 30 MB: both ends found, by
@@ -1834,17 +1865,17 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   0 and 1 with the other extents and with two sides; what it says beside t1 is not
   found.
 - **Start offset (start = 1)**: the extrude starts at the profile's plane moved by the
-  ProfileOffset **along the direction of field 7, the offset with its sign**, and runs
+  ProfileOffset **along the sketch's normal, the offset with its sign**, and runs
   from there by its distance with its sign (a symmetric one lies about that moved plane).
   Read off the stored solid of design 37 of `be3fb4177f31d1bea2e2` (a pulley: sketch
   normal and direction +Y, offset 7.5 mm, distance 1 mm: its second flange is the stored
-  faces at y 7.5 and y 8.5). Checked by the solids of whole histories, the direction being
-  the sketch's normal in each: offset 2 mm with distance 3 mm, a join (design 3 of
+  faces at y 7.5 and y 8.5). Checked by the solids of whole histories: offset 2 mm with distance 3 mm, a join (design 3 of
   `21f736adf7a654743a23` = 3 of `789231a1d7ed7ab35a3f`); offset 25 mm with distance
   −2.2 mm, a cut (`wheel_aligment_arm_left_20mm_offset.f3d` object 610); offset −15 mm
   with distance 4 mm, a cut (`Pin_height_adjuster.f3d` object 2746); offset 0 with −40 mm
-  (design 1 of `cdd00e3067bc49fe6fc5`). **Not proved: an offset with a direction against
-  the sketch's normal** (no such extrude in the designs whose history is checked).
+  (design 1 of `cdd00e3067bc49fe6fc5`). On the
+  stored planes 104 of 104 so, 3 of them with a direction that is not the normal ("An
+  extrude runs along its sketch's normal").
 - **Through all (t1 = 4)**: no distance item; cuts in all but 1 of the 331. One side: **P
   = 1 → against the direction of field 7, P = 0 → along it**. Checked by where the
   design's stored solids lie from the sketch's plane along that direction, on 95 such
@@ -1949,15 +1980,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
         Revolve 12004 of `Fixing` 11955 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` (transform
         (−2, −2.5, 0)): x and z of the stored cylinder and sphere fit, y after the Move
         12255 behind it.
-      - **The direction** in the extrude's header is in the coordinates of the sketch's
-        component: turned by the transform it is the normal of that plane. Of the
-        extrudes with a turned transform about 470 lie along the frame's normal and only
-        seven holders' extrudes along the plane's normal unturned: the extrudes that made their
-        component themselves (operation 4, in the timeline only: Drone 26236, `Halo
-        Assembly.f3z` 307 twice, `Halo Controller v137.f3d` 145868 and 595798, every such
-        extrude found), and 29080 of `PrintNC-V3.0.f3d` and 251730 of `Halo Controller v137.f3d`
-        (not explained). Along neither: 251763, 460569, 460697, 473247 there, 2730416 of
-        `PrintNC-V3.0.f3d`, 235665 of `MOD_JOINT.f3z` (not explained).
+      - **The direction** in the extrude's header is mostly in the coordinates of the sketch's
+        component (turned by the transform it is the normal of that plane in about 470 extrudes),
+        in seven the plane's normal unturned, in a few neither. Whichever, the
+        extrude runs along the plane's normal ("An extrude runs along its sketch's normal").
       - The holders of a revolve's axis, of faces and of bodies have the transform too
         (`Fixing`: axis holder 12341 and profile holder 12328 the same one).
       - No component takes one sketch by two different transforms.
@@ -2078,7 +2104,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   `autodesk2sc FILE -o DIR` and through the plugin, the same on both): SolidCraft builds
   from the sketches and extrudes exactly the stored solids (body count; volume, area,
   bounding box and centre of mass of each body) in 29 of the 49. That holds the sketch's
-  placement, the direction rule (the header's direction times the distance's sign), the
+  frame, the direction rule (the normal times the distance's sign), the
   three operations and the profile's regions together, which the volume sum does not.
   The other 20, by the first thing that stops them: 9 whose solids are not carried over
   when the member design is opened alone (`root-occurrence`: nothing to check against;
@@ -2208,43 +2234,6 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
   - `00 00 01 00 00`: `Inner_fixture_3Dprint` of `OneRing_v2.f3d` (a full turn, then a
     hole) built with that setting taken as the common one gives 16617.81 mm³ against the
     stored 16606.72: not decided whether the revolve or the hole differs.
-  - **A sketch whose frame is not its placement.** `LampDiffuser` of `TinyEngineer.f3d`:
-    the sketch 3759539 lists a frame object `F47A46FB` (3759540; a matrix by rows at
-    offset 22: origin (5.12, 0, 0) cm) and its feature a placement `7B6C3C2D` (3759551,
-    384 bytes, the matrix at 59: the same axes, origin (5.12, 5.595, −3.7055)). The
-    sketch's coordinates fit the frame, not the placement: the axis line's copy (start
-    (5.12, 5.595, −4.24), and the 16 f64 it carries are the frame's) and the stored solid
-    (about x 51.2, y 55.95 mm) agree with the points only through the frame. `LampCap`
-    there is the same case. The placement of such a sketch names two joints `549FBB80`,
-    and may be the frame moved by the component's position. The frame object has no matrix
-    when it is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Counted over the
-    files under 120 MB: 924 of 9223 sketches differ, in 121 files. Built by hand with the
-    frame, two components have the stored box and centre, where the placement misses them:
-    `rods` of `single puller  with rubber band (v4).f3z` (placement origin (87.5, 15.38,
-    4.88) mm, frame (87.5, 0, 0)) and `Component` 5057 of `Engine _ Piston & Crank Shaft
-    v1.f3d` (sketch 4809: (0, −122.5, 55) and (0, 0, 190)). **What tells the two
-    apart is who uses the sketch**: the frame holds for the sketch's own component, and the
-    holder's transform times the frame for another one ("Which sketch", above), which is
-    where the placement is right. `Shifter_Cover v9.f3d` has both on one sketch, 3043
-    (feature 3047): its own component `Strap` 1842 uses it on the frame, `strap v1` 2934
-    with the transform (a quarter turn, (11.014, −11.131, 0) cm) that gives the placement;
-    `Mounting Plate` of `DIY_Electronics_Cabinet_v68.f3d` (feature 50019, z 26 − 23 = 3 mm)
-    is another component's user too. Counted for own sketches where the two normals differ:
-    the extrude goes along the frame's in 130, along the placement's only in 5 (inferred:
-    the frame always; the 5 were not looked into). So the
-    importer tries both (MAPPING.md "History", Sketch). With
-    the frame 22 components of 16 files give exactly their stored solids (`45V Wires` of the
-    `DIY_Electronics_Cabinet_v68`, four of `PrintNC-V3.0.f3d`, `LampDiffuser` and `LampCap`), 8 of
-    them refused for `extrude-direction` with the placement. With neither: `led cover`
-    158364 of `macro keyboard v2.f3z`, `stump1` 6432 of
-    `BiomecanichalLegProsthesisPrototype_Version2.f3d`, `Master Rod` 2922 of the radial engine.
-    Of the components SolidCraft's check refuses, 24 use such a sketch. Of the 200 refused for
-    `extrude-direction`, every such extrude goes along the frame's normal in 57, at least one
-    along neither normal in 71, and 72 were not settled by the count. Neither normal: `CleanArm-01.f3d` and `GreenArm-03.f3d`
-    (direction −Y, both normals Z: the direction is in the design's coordinates, "The
-    matrix a sketch holds"), `TinyEngineerLcdCabinet.f3d` DisplayCase, `Solar Panel`
-    of `Roof+Mounted+Solar+Panel+Array+IND.f3d` (20° off the normal). `1.000 Standoff (8-32,
-    Aluminum).f3d` sketch 422 differs too (frame origin 0, placement origin x 1.27).
   - `Design 10 v1.f3d` and `Design 18 v1.f3d` build every solid right and still differ
     in the body count (5 and 4 stored, 1 built) while the solids a later join took in
     whole count as bodies of the component: they are still stored. The join lists them as
@@ -3469,8 +3458,7 @@ Sample File.f3d` (823 objects; four of them: 623, 733, 1164, 1274).
   - `Motor` of `Motor design v3.f3d` mover 1562: extrude 1390, fillet 1431: 75344.8907 mm³;
   - `Flywheel with crankshaft` of `3d-printable-radial-engine-final-f3d.f3d` mover 3718:
     extrude 3548, joins 3579 and 3620: 120452.3505 mm³. Only with the sketch's **frame**: with
-    the placement it lies 10.387 mm off in z ("A sketch whose frame is not its
-    placement"; `Connecting Rod` there, one extrude and nothing after it, differs for the
+    the placement it lies 10.387 mm off in z (`Connecting Rod` there, one extrude and nothing after it, differs for the
     same reason).
 - **Built by the importer** from the chains of 83 files up to 20 MB (`history::brought`): 14
   components the extrude alone did not give now equal their stored solids, none was lost. Seven have an extrude as
@@ -4459,12 +4447,10 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       history is given only when it equals the stored solids, which the check ensures).
    5. An extrude to or from an object where "The face a selection names" does not give
       one plane parallel to the sketch (its "Open"), the sign of a start offset from a
-      face, and the outline of a profile that is a face. Then a start offset
-      against the sketch's normal, P with an extent to an object, what `c`, Q, m0 and
+      face, and the outline of a profile that is a face. Then P with an extent to an object, what `c`, Q, m0 and
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
-      the settings bytes, symmetric and two angles, the axis of a face. What says whether a
-      sketch stands on its frame `F47A46FB` or on its placement, where the two differ.
+      the settings bytes, symmetric and two angles, the axis of a face.
    6. Construction geometry (the attribute `EntityGenesis` and the
       subclass of point are the leads), a profile of curves at several heights
       (`MGB_3.f3z`), a sketch on a
