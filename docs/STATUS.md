@@ -132,7 +132,7 @@ today: components / files / files it alone holds back.
 | 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often a face with a spline edge 6; several copies of the face, 9 then, is answered since): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
 | 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
-| 14. Read since run 13 (the Form, an import feature of the body its model blob keeps of it: all 38 Forms of the 28 files up to 20 MB are read, the 4 files it alone held back are whole and checked; left: a Form of several bodies 2 components, a Combine of a Form's body 3): record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
+| 14. Read since run 13 (the Form, an import feature of the body its model blob keeps of it: all 38 Forms of the 28 files up to 20 MB are read; of the 4 files it alone held back 2 are whole by a rebuilt history, checked, and 2 hold nothing but the Form: counted with base features only, no history; left: a Form of several bodies 2 components, a Combine of a Form's body 3): record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
 | 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
 | 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
 | 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
@@ -239,9 +239,13 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   MoveFace, PasteBodies, ComponentFromBodies, Scale and Split. `SmartBike2k Assembly v5.f3z` (over 20 MB) is not checked.
 - Read since: the Form (record class `6C90740C`; `docs/fusion/FORMAT.md` "Form"), as an import feature
   of the body the component's model blob keeps as the Form left it: SolidCraft has no feature for a
-  T-spline (loss `forms`). Of the files up to 20 MB 28 have one, in 30 components: 4 components now
-  have their history, their files whole (`2-16 End Result Sample File.f3d` and `4-6 Sample File.f3d`:
-  the Form alone; `5-3 Exercise File.f3d`, `7-4 Example File.f3d`), each exactly the stored solids.
+  T-spline (loss `forms`). Of the files up to 20 MB 28 have one, in 30 components, and 4 of them wait
+  for nothing more. 2 have their history, rebuilt and exactly the stored solids, their files whole
+  (`5-3 Exercise File.f3d`: boxes, the Form, a Move; `7-4 Example File.f3d`: a sketch and an extrude,
+  the Form a surface). 2 hold nothing but the Form (`2-16 End Result Sample File.f3d`, `4-6 Sample
+  File.f3d`): nothing would be rebuilt, so they are their exact solids, counted with the components
+  of base features only (`forms-only`, outcome `base`) and never as history; the report says that
+  the shape cannot be edited.
   Left by the Form: 2 components with a Form of two or three bodies (which copy keeps which body is
   not in the bytes found: `Form Car Body Concept - Sample.f3d`,
   `BiomechanicalLegProsthesisWithSocket.f3d`), 3 with a Combine of a Form's body. The other 21 wait
