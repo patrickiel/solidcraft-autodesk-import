@@ -216,7 +216,10 @@ blobs that hold it end exactly at their end marker. All 143 values stand in a
 with `#TS0200` and go on as lines of text (`degree 3`, `cap-type G1CAPS`, `star-smooth`), 4
 start with numbers (`0 73`, `0 115`). The longest seen are over 100 KB. First file:
 `Reciprocating Motion.f3d` (all 46 of its `.smbh` read with it). The reader takes it as a
-text and skips it; whether a `t_spl_sur` face is carried over is not measured.
+text and skips it. A body of `t_spl_sur` faces is carried over in the three measured:
+the bodies the Forms of `2-16 End Result Sample File.f3d` (32 faces), `4-6 Sample
+File.f3d` (6) and `5-3 Exercise File.f3d` (15) keep ("Form"), written as STEP, are in
+SolidCraft 0.68.0 the solids their `.smbh` stores (volume, area, box, centre of mass).
 
 The records have Inventor's names and fields: `autodesk2sc FILE.f3d --emit step -o DIR` reads
 every body of every `.smb` with Inventor's record readers. Of the 16 `.smb` of the two files,
@@ -1115,7 +1118,7 @@ which bodies one owns. Not read: the rest of the object.
   Counts over the corpus (bodies by tag and the blob that lists them):
   `BASEFEAT_PM_BODY_REF` in a `.smb` 33084; `BASEFEAT_DM_BODY_REF` in a `.smbh` 31928, in
   a `.smb` 5370, in no list 28; `null` in a `.smb` 23760, in a `.smbh` 15123;
-  `FORMFEAT_DM_SUBD_REF` 57 (a form feature's body: not looked at). Base features by what
+  `FORMFEAT_DM_SUBD_REF` 57 (a Form's body: "Form"). Base features by what
   they hold: one body (one `.smbh` body, one `.smb` body, one record) 5960; several 850;
   two 299; none (an empty base feature: it may hold sketches or surfaces only) 244.
 - **Designs by their timeline** (designs of one component with one non-empty feature
@@ -1286,6 +1289,98 @@ its maker. Not read: the entries of what it copies, the rest.
   with joints, PasteInstance, Split, sketches and other kinds. 1307 components hold one
   derived base feature, 10 two, 7 four; one root holds 810 (`ESP32 Time Server
   enclosure.f3z`).
+
+#### Form
+
+`6C90740C` is the Form feature (its name text is `Form`): the feature that holds a body
+modelled as a T-spline. 38 Forms in the 28 files up to 20 MB that hold one (class version
+4 in stream version 4: 20; version 5 in streams 5 and 8: 18); the larger files were not
+looked at. `SAMPLES` below is `github/tertiarycourses__TGS-2021005540-Product-Design-with-Fusion-360/labs`.
+
+- **The object** (`SAMPLES/Lab-05-build-a-bottom-up-component-assembly/4-6 Sample File.f3d`,
+  object 170, 329 bytes, class version 4): header and an empty name; a head of flags, not
+  decoded: `00 00 00` (11 Forms) or `00 01 00 00 00 00 00` (9) in version 4,
+  `00 00 00 00 00 00 00` (3), `00 01 00 00 00 00 00 00 00 00 00` (13) or
+  `00 01 00 00 00 00 01 00 00 00 00` (2, the two of `entire assembly v5.f3z`) in version 5;
+  a reference to **its edit `E079B079`**; **a list of its T-spline bodies**: u32 n, then
+  for each a reference to an object `FA1F0081`, a u64 (301, 312 seen; not decoded) and a
+  reference to an object `B7F34D7B` (null in `Lab-04.../3-8 Sample File.f3d`, object
+  2635); `00`; a reference to an object `493A89BA` (a base feature has one too); **a list
+  (u32 n, references) of body records `D26351F0`**, as many as T-spline bodies; 8 bytes of
+  zeros; an s16 GUID text of zeros; `00 00 00`; u32 2 and references to the `493A89BA` and
+  the edit; the name (`Form`) and the common end of a feature.
+- **Four zero bytes more in later releases**, between the reference to the `493A89BA`
+  and the list of body records (`DecorativeVase.f3d`, object 337: offsets 87 to 90, the
+  count 1 at 91): in all 10 Forms of stream 8 and in 2 of the 8 of stream 5, whose
+  class version is 5 too (`CUBIC TORCH v11.f3d` 642, `Toy Car with Animatiion.f3d` 2708; both empty,
+  where the list is a zero count too: 16 zero bytes up to the GUID text instead of 12).
+  Not decoded, and the Form's class version does not say it (5 with and without). The
+  designs that have them are of later releases by many other classes (in all 8 designs
+  with, against all 21 without: `1E5F6CE7` 4 against 3, `2EDC2536` 2 against 1, `5275CBA4`
+  4 against 3, `5D89B935` 1 against 0, `834C9DEF` 1 against 0, `8D424E29` 1 against 0,
+  `A0A15D26` 2 against 1, `0FAF9824` 9 against 5 to 8): which of them the Form's fields
+  follow is not found. A reader tells the two by where the GUID text follows the list.
+- **By what it holds:** one T-spline body and one body record 26; two and two 1
+  (`BiomechanicalLegProsthesisWithSocket`, object 1970); three and three 1 (`Form Car Body
+  Concept - Sample.f3d`, object 8591); **none of either 10** (an empty Form: `Monitor_5-Zoll.f3d`
+  11912, the five `Shifter Cover` files 5479, `RightLeg.f3d` 213 and 1913, `CUBIC TORCH
+  v11.f3d` 642, `Toy Car with Animatiion.f3d` 2708). An empty Form refers to its edit,
+  its `493A89BA` and the common end only, and no body record of the design names it as
+  its maker: it made no body.
+- **A T-spline body `FA1F0081`** (class versions 10 and 11; 4-6: object 2036, 731 bytes):
+  header; `01`, u32 1, s8 `BASEFEAT_PM_BODIES_REF` (version 11 has s8 `AGD_FRAGMENT_INFO`
+  with its fields in front), s8 `Vector`, s8 `PassiveRefMetaType`, u32 1 and a reference to
+  **the body object `D3937028` of the body it gave** (below); texts of its material and
+  appearance; references to the Form, to the container `CD57BC48` of its component, to an
+  object `22709494` and to an object `702B9CD2` (holds six f64: a box). The T-spline
+  itself is a member `TSplines.BlobParts/TSpline.<guid>.tsm` of the archive: not read.
+- **The body a Form gives** is one body object `D3937028` with the tag
+  `FORMFEAT_DM_SUBD_REF` (a base feature's body has two objects, "Base features"); it
+  refers back to its `FA1F0081`. The Form's body record names it and the Form as its
+  maker. It is the timeline's body: 30 of the 31 are listed by their component's `.smbh`
+  (4-6: key 18, object 2181), none by a `.smb`; one by no blob (`4-4 Sample File.f3d`,
+  object 1997: a surface of one face a Split used as its tool).
+- **The edit `E079B079`** (4-6: object 176, 129 bytes): header, empty name, `00 00`; a
+  reference to the Form; u32 n and n references to **copies `C46D3EEB`**; `5e 00 00 00`
+  and an f64; references `5FBE538E`, the state `6CCF41D5`, the Form again; the end of a
+  timeline entry with the reference to the item list. Every Form has one, an empty Form's
+  with no copy. It has as many copies as the Form has T-spline bodies.
+- **A copy of the edit** (4-6: object 2177, 200 bytes, class version 1): header, empty
+  name, `00 00`, **its number** (u64), as the copy of a face has ("The face a selection
+  names"); two s16 GUID texts (they name the design and the component, not the body); u32
+  2, u32 0; a reference to an object `CB4F4CC2`, which refers to a `90055C05` whose u64 is
+  the id of a T-spline body of the Form.
+- **The copy's number stands in the list `E55D0457` of the component's `.smb`, and the
+  record of that place is a `body` record of `t_spl_sur` faces: the T-spline body as
+  faces, as the Form left it** (the rule of "A face picked for a fillet or a chamfer":
+  the k-th number of the list is the k-th record after the header record). So for all 31
+  bodies. That body against the Form's body in the `.smbh` (faces, vertices, box of the
+  vertices), for the 26 Forms of one body: the same in 19, e.g. 4-6: number
+  0, record 1 of a `.smb` whose head counts 2 records at the top (the header and this
+  one; its list has no key), 6 faces, box (-55.7574, -42.1608, 10.0738) to (55.7574,
+  42.1608, 70.5168) mm in both; `Lab-03.../2-16 End Result Sample File.f3d`: 32 faces and
+  41 vertices in both; `Lab-06.../5-3 Exercise File.f3d`: record 7, 15 faces and 19
+  vertices in both. Different in 6, where features behind the Form changed or moved its
+  body: `Bottle Sample.f3d` 31 faces kept, 123 stored, and `Bottle Sample - Small.f3d` 31
+  and 70; `SocketForLegProsthesis.f3d` 26 and 56; the two designs of `entire assembly
+  v5.f3z` 33 and 46; `RightLeg.f3d` Form 1957 (4 faces in both, at another place). The
+  last is 4-4, whose body no blob lists. In the car (`Form Car Body Concept -
+  Sample.f3d`) the body 13390 has 18 faces kept and 41 stored. SolidCraft builds the
+  stored solids from the kept body as an import feature at the Form's place in 2-16 and
+  4-6 (the Form alone), 5-3 (two boxes, the Form, a Move of a box's body) and 7-4 (the
+  Form's body a surface, left out; a sketch and an extrude).
+- **Which copy is which body of a Form with several is not read.** All copies of such an
+  edit name the same T-spline body through their `90055C05` (the Form's last one: the
+  three copies 66, 67, 68 of the car name 12863; the two of the prosthesis 9306). By their
+  boxes the k-th copy is the k-th T-spline body in the three of the five where the body
+  was not changed later; no byte that says so was found.
+- **A Form's body may be an open surface**: one `t_spl_sur` face in `Lab-08.../7-4 Example
+  File.f3d` (body 5023; the same in 7-5, 7-6, 7-7), `Lab-03.../2-17 Surface Modeling
+  Example File.f3d` (Form 1267), `DecorativeVase.f3d` and 4-4. Its kept record is a
+  `body` record all the same.
+- Not decoded: the head's flags, the u64 beside each T-spline body, `493A89BA`,
+  `B7F34D7B`, `22709494`, the `.tsm` member, and what in the file pairs the copies of an
+  edit with the bodies.
 
 #### Parameters
 
@@ -4788,7 +4883,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    bodies the scene has twice. Open beside it: blobs outside `FusionAssetName[Active]`,
    hidden bodies (`VisibilityAttribute` of the display scene is a lead), what the first f64
    of a `.smbh` counts (section 2).
-1a. Whether a `t_spl_sur` face is carried over (the tag `09` is read).
+1a. Whether every `t_spl_sur` face is carried over (the tag `09` is read; three bodies
+   are, section 2 at the tag `09`).
 2. A reference to compare with: a design whose volume is known (a hand-calculated one, as
    Inventor's `seitenteil`).
 3. The design streams, what is left of the structure (section 3 has each with its

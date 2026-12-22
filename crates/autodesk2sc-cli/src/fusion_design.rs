@@ -253,7 +253,7 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
         let left_out = read.short.get(&c).copied().unwrap_or(0);
         let (outcome, refusal) = match read.history.get(&c) {
             Some(Ok(_)) => ("read", None),
-            Some(Err(r)) if r.code == history::BASE_ONLY => ("base", None),
+            Some(Err(r)) if history::nothing_to_rebuild(r.code) => ("base", None),
             Some(Err(r)) if r.code == history::NO_HISTORY => ("no-history", None),
             Some(Err(r)) => ("refused", Some(key(r.code, &r.what))),
             None => ("refused", Some("no-features: of the design".to_string())),
@@ -265,8 +265,8 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
                 Some(id) => t.iter().find(|x| x.0 == id),
                 None => t.first().filter(|_| t.len() == 1),
             });
-            // base features only, and the import found other bodies stored: its refusal stands
-            for b in found.map(|x| x.1.as_slice()).unwrap_or_default().iter().filter(|b| b.code != history::BASE_ONLY) {
+            // base features or Forms only, and the import found other bodies stored: its refusal stands
+            for b in found.map(|x| x.1.as_slice()).unwrap_or_default().iter().filter(|b| !history::nothing_to_rebuild(b.code)) {
                 reasons.push(json!({ "reason": key(b.code, &b.what), "features": b.features, "follows": b.follows }));
             }
             // a refusal of the import beside the reading's (a base feature's body, a
@@ -402,6 +402,7 @@ pub fn design(args: &Args) -> Result<u8, String> {
             about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()
         ),
         _ if about["reason"] == fusion_core::history::BASE_ONLY => println!("exact solids of base features only: Fusion keeps no history of these bodies"),
+        _ if about["reason"] == fusion_core::history::FORMS_ONLY => println!("exact solids of Forms only: SolidCraft has no feature for a Form, its shape cannot be edited"),
         _ if about["reason"] == fusion_core::history::NO_HISTORY => println!("exact solids: the Fusion design stores no feature history"),
         _ => println!("exact solids, no feature history ({}): {}", about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()),
     }
