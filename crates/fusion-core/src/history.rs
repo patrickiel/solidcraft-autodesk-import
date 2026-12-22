@@ -156,6 +156,17 @@ const JOINTS: [&str; 5] = ["8DFDD543", "AA8B3D40", "21E03EC1", "29098FE8", "D0F6
 /// file, so the stored solids are all there is to import.
 pub const BASE_ONLY: &str = "base-features-only";
 
+/// The refusal of a timeline in which nothing but Forms, and base features beside them,
+/// makes bodies: SolidCraft has no feature for a Form, so nothing of it would be rebuilt
+/// and the stored solids are all there is to import.
+pub const FORMS_ONLY: &str = "forms-only";
+
+/// Whether the refusal `code` is of a timeline that holds nothing to rebuild ([`BASE_ONLY`],
+/// [`FORMS_ONLY`]): its component is counted apart, neither a history kept nor one lost.
+pub fn nothing_to_rebuild(code: &str) -> bool {
+    code == BASE_ONLY || code == FORMS_ONLY
+}
+
 /// The code of a design that stores no history: its class table names no feature list, no
 /// timeline and no feature class (docs/fusion/FORMAT.md "Designs without a history"). No
 /// refusal either: the stored solids are all the file has of its bodies.
@@ -6641,7 +6652,7 @@ pub struct Blocker {
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
     let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
-    let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, NO_HISTORY].contains(&first.code)) else {
+    let Some(list) = list.filter(|_| !["no-features", BASE_ONLY, FORMS_ONLY, NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
     let kind_of = |f: u64| KINDS.iter().find(|k| k.0 == design.group(f)).map_or(design.group(f), |k| k.1);
@@ -6689,6 +6700,33 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     out
 }
 
+/// The refusal of the features `list` of a component when each brings its bodies in whole
+/// (a base feature, a Form) or takes a base feature's body away, so that no feature of it
+/// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them
+/// (docs/fusion/MAPPING.md "History").
+fn nothing_rebuilt(design: &Design, list: &[u64]) -> Option<Refusal> {
+    if !list.iter().all(|&f| is_imported(design.group(f)) || removes_base_body(design, list, f)) {
+        return None;
+    }
+    // of derived ones: what their bodies are copies of
+    let mut from: Vec<&str> = Vec::new();
+    for &f in list.iter().filter(|f| design.group(**f) == DERIVED) {
+        let source = derived_record(design, f).map_or("copies whose record is not read", |d| d.source(design));
+        if !from.contains(&source) {
+            from.push(source);
+        }
+    }
+    let derived = if from.is_empty() { String::new() } else { format!("derived: {}", from.join(", ")) };
+    let form = "SolidCraft has no feature for a Form (a T-spline), so the bodies are the stored solids and a Form's shape cannot be edited";
+    let (forms, bases) = (list.iter().any(|f| design.group(*f) == FORM), list.iter().any(|f| is_base(design.group(*f))));
+    Some(match (forms, bases, from.is_empty()) {
+        (true, false, _) => refusal(FORMS_ONLY, "", format!("the timeline holds Forms only: {form}")),
+        (true, true, _) => refusal(FORMS_ONLY, &derived, format!("the timeline holds Forms and base features only: {form}")),
+        (false, _, true) => refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()),
+        (false, _, false) => refusal(BASE_ONLY, &derived, "the timeline holds derived base features only: Fusion keeps their bodies as copies without history, and the stored solids are those bodies".into()),
+    })
+}
+
 /// The history of the component `component`, whose features in the timeline's order are
 /// `list` (the entries of [`NEUTRAL`] taken out: `neutral` counts them), or why it is not
 /// written. `rest`: the user parameters it holds although none of its parameters names
@@ -6699,19 +6737,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
-    if list.iter().all(|&f| is_base(design.group(f)) || removes_base_body(design, list, f)) {
-        // of derived ones: what their bodies are copies of
-        let mut from: Vec<&str> = Vec::new();
-        for &f in list.iter().filter(|f| design.group(**f) == DERIVED) {
-            let source = derived_record(design, f).map_or("copies whose record is not read", |d| d.source(design));
-            if !from.contains(&source) {
-                from.push(source);
-            }
-        }
-        return Err(match from.is_empty() {
-            true => refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()),
-            false => refusal(BASE_ONLY, &format!("derived: {}", from.join(", ")), "the timeline holds derived base features only: Fusion keeps their bodies as copies without history, and the stored solids are those bodies".into()),
-        });
+    if let Some(r) = nothing_rebuilt(design, list) {
+        return Err(r);
     }
     // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine, a Move or
     // a Mirror
@@ -8369,9 +8396,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     Ok(out)
 }
 
-/// By component, the body objects its base features hold in the timeline of the design in
-/// the archive `data` and no RemoveBody removed, by their body records (docs/fusion/FORMAT.md
-/// "Base features");
+/// By component, the body objects its base features and Forms hold in the timeline of the
+/// design in the archive `data` and no RemoveBody removed, by their body records
+/// (docs/fusion/FORMAT.md "Base features", "Form");
 /// `None` when the design is not read.
 pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
@@ -8380,7 +8407,7 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let removed = removed(&meta, &bulk);
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
-        let bases = features.iter().filter(|&&f| is_base(design.group(f)));
+        let bases = features.iter().filter(|&&f| is_imported(design.group(f)));
         out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).filter(|b| !removed.contains(b)).collect());
     }
     Some(out)
@@ -9741,6 +9768,43 @@ mod tests {
         // an edit of another Form, a copy that is none: its numbers are not read
         assert_eq!(read(form(&[0; 3], &[(41, true)], &[51]), 31, &[61]), Some((vec![41], vec![51], None)));
         assert_eq!(read(form(&[0; 3], &[(41, true)], &[51]), 30, &[51]), Some((vec![41], vec![51], None)));
+    }
+
+    /// What [`nothing_rebuilt`] says of the features `list` of one component, by their
+    /// classes: the refusal's code and message.
+    fn rebuilt_of(list: &[&str]) -> Option<(&'static str, String)> {
+        use crate::structure::tests::streams;
+        let classes: Vec<String> = list.iter().map(|g| format!("{g}-0000-0000-0000-000000000000")).collect();
+        let objects: Vec<_> = classes.iter().enumerate().map(|(i, c)| (c.as_str(), 30 + i as u64, "", vec![0, 0])).collect();
+        let (meta, bulk) = streams(8, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let ids: Vec<u64> = (0..list.len() as u64).map(|i| 30 + i).collect();
+        nothing_rebuilt(&design, &ids).map(|r| (r.code, r.message))
+    }
+
+    #[test]
+    fn a_timeline_in_which_only_forms_make_bodies_is_no_history() {
+        // Forms alone, and beside base features: nothing would be rebuilt, and the refusal
+        // says that a Form's shape cannot be edited
+        for (list, said) in [(&[FORM][..], "the timeline holds Forms only: "), (&[FORM, FORM], "the timeline holds Forms only: "), (&[BASE_FEATURE, FORM], "the timeline holds Forms and base features only: "), (&[FORM, DERIVED], "the timeline holds Forms and base features only: ")] {
+            let (code, message) = rebuilt_of(list).unwrap();
+            assert_eq!(code, FORMS_ONLY, "{list:?}");
+            assert!(message.starts_with(said) && message.ends_with("a Form's shape cannot be edited"), "{message}");
+            assert!(nothing_to_rebuild(code));
+        }
+        // base features without a Form keep their own reason
+        assert_eq!(rebuilt_of(&[BASE_FEATURE]).unwrap().0, BASE_ONLY);
+    }
+
+    #[test]
+    fn a_form_beside_a_feature_that_is_rebuilt_stays_in_the_history() {
+        // one feature that SolidCraft builds, or one that is not read: the timeline is read
+        // on, the Form its import feature or the other feature its refusal
+        for other in [EXTRUDE, BOX, MOVE, SKETCH_FEATURE, COMBINE, REMOVE_BODY, "BF77AE1A"] {
+            assert_eq!(rebuilt_of(&[FORM, other]), None, "{other}");
+            assert_eq!(rebuilt_of(&[other, BASE_FEATURE, FORM]), None, "{other}");
+        }
     }
 
     #[test]
