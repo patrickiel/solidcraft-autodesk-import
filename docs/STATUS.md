@@ -1,7 +1,8 @@
 # Status
 
-Replaced after every full corpus run. The numbers of every run are in `docs/results.json` and,
-for Fusion, `docs/results-fusion.json` (tables: [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
+Replaced after every full corpus run, except its first section. The numbers of every run are in
+`docs/results.json` and, for Fusion, `docs/results-fusion.json` (tables:
+[RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
 Last update: 2026-12-22: Inventor's run 76 and Fusion's run 14 on SolidCraft 0.68.0 (design
@@ -12,6 +13,18 @@ before could be reused.
 cut"); the import report names each one, and the check counts them apart. A body cut from one
 component and pasted into another comes in at both places: 158 bodies in 28 files up to 20 MB
 (cured on the branch `fusion-missing-steps`, not merged).
+
+## Waiting for the owner
+
+Kept current at all times: what is open to the owner, and the choices taken that the owner may
+undo. An item leaves when it is answered.
+
+- **SolidCraft 0.69.1 is held until the branches that wait for a merge are merged and
+  measured** (owner, 2026-12-22). Example: on 0.68.0 SolidCraft's answers are kept, so a
+  branch's sample is short; after the move every sample starts cold, and the first full run
+  would measure all of them at once. Say so if the move should come first. Meanwhile the
+  branches are merged one at a time, each with its sample; with the last of them the item
+  leaves and the move is due.
 
 ## Where it stands
 
