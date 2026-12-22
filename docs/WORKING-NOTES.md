@@ -804,6 +804,25 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
 - **Real parts, the stored solid as STEP: nothing changed.** `Tuned Pipe.ipt` no bodies,
   `REV-11-2158.ipt` surfaces, `Chip block.ipt` surfaces in its 2017 to 2019 copies,
   `472-2123.ipt` no bodies, each with the message it had; `3386-T.ipt` not read in 300 s.
+  The causes, each shown in a file of our own (`docs/solidcraft-reports/`), none a fault of our STEP:
+  - "seam edit": where the closed edges of a torus face start decides it (at the outside of the bend it
+    fails, a quarter turn on it reads).
+  - "flat arrays": the last digits of a rational surface's weights and points decide it. The 2016 and
+    2018 `Chip block.ipt` differ in nothing else. Control points rounded to 12 decimals read in every
+    file tried: a way out for our STEP writer, not done.
+  - `3386-T.ipt`: probably the import's repair (`import step.heal` in `eval --profile`). A slightly
+    loose edge anywhere starts it, and its time grows with the whole solid. Not read in 900 s; the
+    outer shell alone takes 18 s, the hollow 0.8 s.
+- **A STEP file read once is kept** in the data folder, so a second `eval` of it takes no time: to time a
+  read, change a byte (an empty line at the end) or give a fresh `XDG_DATA_HOME`.
+- **Fillets 0.68.0 builds as one that 0.62.0 refused can be another body** (`xl320_box.ipt`
+  `Fillet2`, `LE-2.2.ipt` `Fillet4`, `1_1-PlateGocator3.ipt` `Fillet3`; all EXACT before): two rounds in a
+  step lower than twice their radius, where the first one made keeps its place. As one fillet the
+  outer edge always wins. The way `EdgeByEdge` still gives the file's body for all three, but it
+  is tried only after a refusal: it should also be tried when a fillet of several edges departs.
+- **A revolved cut can fail by its axis origin** (`LOCK NUT - M12 x 1.75.ipt` `Chamfer3`, built on
+  0.62.0): the same cut builds with the axis given as origin 0 and direction, and fails with the
+  sketch line that starts at -100. A second try with the origin at the profile is a way out, not done.
 - **The samples** (5 %, against the same files of the recorded runs of 0.62.0). Inventor,
   869 parts: one verdict changed, `V5 GPS Sensor.ipt` IMPORT ONLY to EXACT (a refused
   feature builds); what the plugin gives is the same for every part; some DIFFERS parts lose
@@ -1434,12 +1453,10 @@ have at most 4 files, 90 % at most 18, a few more than 500 (largest 1485); none 
   → `joint.gear`, `joint.rack_pinion` (between joints that turn; Inventor relates faces);
   transitional → `joint.cam` perhaps (loss item); the five joints → `revolute`, `slider`,
   `cylindrical`, `planar`, `ball`; grounded → `grounded: true`.
-- **Tangent of two round faces: taken as `face`, but not a tangent**: `assembly.constraint.create
-  {type: tangent}` with two cylinder walls (or a cylinder and a cone) as `face` is made as
-  `line_on_plane` (one wall a plane through its face centre, the other its axis) and conflicts
-  where the parts touch; as two `circle`s refused; a sphere: "joint origin: no planar face
-  there". `distance` between two walls as `face` is a `planar` joint between face-centre frames.
-  Never write either for a round pair (feature request 24 stands).
+- **Tangent of two round faces: refused** (0.68.0, two cylinder walls as `face` or as `circle`:
+  "tangent needs a planar face and a round face"). `distance` between two walls as `face` was, on
+  0.49.1, a `planar` joint between face-centre frames. Never write either for a round pair (feature
+  request 24 stands).
 
 **Construction geometry in a component**:
 
