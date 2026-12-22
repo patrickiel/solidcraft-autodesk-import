@@ -560,7 +560,7 @@ def cmd_fetch(a):
                 sys.exit(f"{name} is not the file the release lists (size or sha256); nothing changed")
             unpacked = os.path.join(work, "package")
             sh("dpkg-deb", "-x", deb, unpacked)       # unpacks only (keeps the files' times): no script of the package runs
-            its = os.path.join(unpacked, "usr", "bin")       # solidcraft-cli starts the solidcraft found in PATH
+            its = os.path.join(unpacked, "usr", "bin")       # solidcraft-cli starts the solidcraft beside it; PATH for one that would not
             said = sh(os.path.join(its, "solidcraft-cli"), "--version", check=False, timeout=60,
                       env=dict(os.environ, PATH=its + os.pathsep + os.environ.get("PATH", ""))).stdout
             if not re.search(rf"\b{re.escape(version)}\b", said):

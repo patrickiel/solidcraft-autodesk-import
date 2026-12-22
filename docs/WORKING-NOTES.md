@@ -855,9 +855,7 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
 - Design document `solidcraft/89`. The plugin interface, the capabilities and what `plugin
   check` says of the zip are unchanged; a document without the derived fields still opens,
   and the dry run of `plugin.install` gives `approval` and `archive` as before. Whether an
-  importer still runs without the host's limits, and whether `solidcraft-cli` still runs
-  from an unpacked package (0.61.0: it starts the `solidcraft` binary beside it, so a new
-  version is tried with its `usr/bin` first in `PATH`), were not measured again.
+  importer still runs without the host's limits was not measured again.
 - **Fillets have `overflow`** ("SolidCraft behaviour found by testing", fillets): a new
   `solid.fillet` without it keeps the far edge of a face narrower than the round, a
   document's fillet without it rolls past as before. Inventor's writers say `keep_edges`
@@ -1892,7 +1890,10 @@ loop".
   report and per-part folders. `check.py` holds `out/check.lock`, so a second run on the same
   output folder stops.
 - SolidCraft is the project's own copy (`python3 tools/release.py fetch`: `out/solidcraft/VERSION/`
-  of the main checkout, `out/solidcraft/current` the one in use, for every worktree too).
+  of the main checkout, `out/solidcraft/current` the one in use, for every worktree too). An
+  unpacked package runs as it is: `solidcraft-cli` starts the `solidcraft` beside it, whatever
+  `PATH` says (0.68.0, as 0.61.0: the tests pass on a copy with the installed program hidden,
+  and nothing is written into the user's SolidCraft folders).
   `tools/scdata.py` puts its `usr/bin` first in `PATH` for a tool that imports it; a session's
   start writes the same line for the session's own commands (`$CLAUDE_ENV_FILE`), and
   `python3 tools/release.py status` says which program is in use and when the shell's `PATH`
@@ -1901,7 +1902,9 @@ loop".
   app's.
 - The cache folder and the timeout marks in it are named by the version, size and time of the
   `solidcraft-cli` in use, and the folders of other builds are deleted at a check's start:
-  the move to another copy starts every file again, the kept timeouts too.
+  the move to another copy starts every file again, the kept timeouts too. A fetched copy of
+  the installed version is the same build (0.68.0: the bytes and the files' times of the
+  Debian package), so the answers kept for it stay.
 - `tools/check.py` keeps what `solidcraft-cli` answers in `out/cache/` (by SolidCraft build; a
   new build starts a new folder and the folders of other builds are deleted at the start). A run
   asks SolidCraft only for scripts and STEP files the importer now writes differently; the

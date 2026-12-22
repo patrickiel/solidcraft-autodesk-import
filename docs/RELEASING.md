@@ -12,7 +12,7 @@ releases (the newest that is no prerelease; its size and checksum are checked), 
 same for the session's own commands, and `python3 tools/release.py status` says which
 SolidCraft is in use and from where. The copy in use before stays (`fetch VERSION` goes back to
 it, with no network), older ones are deleted. `fetch` refuses while a check or the tests run,
-and a new version is about 190 MB to download: start it with a long timeout or in the background.
+and a new version is about 190 MB to download, 540 MB unpacked (half a minute here).
 
 `python3 tools/release.py status --hook` prints a line only when something is to be done: a
 newer SolidCraft is out and the weekly move to it is due (`CLAUDE.md` "Rules" names the
