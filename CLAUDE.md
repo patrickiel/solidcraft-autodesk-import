@@ -72,6 +72,10 @@ first the exact solids, then the history checked against them.
   release round of `docs/RELEASING.md` before other work. The agent decides itself when the
   round is finished and publishes without asking; `verify`'s checks are the bar. `publish`
   holds while the repository is private or the workflow `Plugin` is off.
+- Between two SolidCraft versions a release follows a task whose result a user would notice (a
+  feature kind added, a blocker removed, a visible fix); small tasks are collected into the
+  next such release, and a change of docs or tools alone needs none (owner, 2026-11-29). Where
+  the line lies is the agent's call.
 - **Docs stay lean** (owner, 2026-11-28). A doc holds what is in force and what the next task
   needs, once, in the one doc it belongs to. No story of how it got there (task labels,
   branches, run-by-run gains, superseded states: git keeps them); delete what stopped being
