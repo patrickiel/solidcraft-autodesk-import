@@ -10,8 +10,7 @@ STATUS = """# Status
 twice (`docs/x.md` "Y"); the report names them.
 
 ## Where it stands
-Of 20 files 15 hold a history. **4 files are whole
-today**, more later.
+Of 20 files 15 hold a history.
 **At most 9 files are whole once the reading is complete**, 12 were SolidCraft to keep every history read.
 
 | Step | Size | Whole files gained | Whole so far | Holds |
@@ -50,17 +49,30 @@ class HowItWorks(unittest.TestCase):
 
     def test_the_numbers_of_the_status(self):
         s = how.status_facts(STATUS)
-        self.assertEqual([n for _, n in s['ladder']], [4, 7, 9, 12, 15])
+        self.assertEqual([n for _, n in s['ladder']], [7, 9, 12, 15])
         self.assertEqual(s['next'], [('Split of X', 1)])
         self.assertEqual(s['blockers'], [('Sketch placed on a face', 30), ('new-code', 20)])
         self.assertEqual(s['wrong'], '3 solids come in twice; the report names them')
 
     def test_a_status_without_them_leaves_the_parts_out_and_says_so(self):
-        d = dict(self.data(), status=how.status_facts('# Status\n'))
-        self.assertEqual(len(how.missing(d)), 3)
+        d = dict(self.data(), status=how.status_facts('# Status\n'), waits=None)
+        self.assertEqual(len(how.missing(d)), 4)
         page = how.page(d, how.Sources(), NOW)
         self.assertNotIn('How far Fusion can get', page)
+        self.assertNotIn('Waits for you', page)
         self.assertIn('The plan', page)
+
+    def test_what_fusion_reached_is_the_last_run_not_the_status(self):
+        run = {'run': 99, 'date': '2026-12-22', 'files': 20, 'history': {'whole': 5, 'partly': 1}}
+        d = dict(self.data(), fusion=[run], status=how.status_facts(STATUS))
+        page = how.page(d, how.Sources(), NOW)
+        self.assertIn('<th scope="row">In run 99</th><td title="In run 99: 5 files">', page)
+
+    def test_what_waits_for_the_owner_is_shown(self):
+        page = how.page(dict(self.data(), waits=[('Which <one>?', 'A or B')]), how.Sources(), NOW)
+        self.assertIn('Waits for you.', page)
+        self.assertIn('Which &lt;one&gt;? <span class=dim>A or B</span>', page)
+        self.assertNotIn('Waits for you', how.page(dict(self.data(), waits=[]), how.Sources(), NOW))
 
 
 if __name__ == '__main__':

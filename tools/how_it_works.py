@@ -8,12 +8,13 @@ Four parts: the agent's loop, what keeps it safe, what happens to a file, how fa
 
 The numbers are read at each call: docs/results.json and docs/results-fusion.json (the last
 recorded runs), docs/roadmap.json, docs/releases.json, docs/STATUS.md (what blocks the most, how
-far Fusion can get) and what `tools/release.py status --hook` says is due.
+far Fusion can get, what waits for the owner) and what `tools/release.py status --hook` says is due.
 
 The sentences are written here, each with its source: a file and words that stand in it. When the
 words are gone the rule or the code has changed: the page marks that sentence, the command names it
 and ends with exit status 1, and tests/test_how_it_works.py fails. Then read the source again and
-put the sentence here right."""
+put the sentence here right. A rule that is new changes no words here: after a change to "How work
+is organised" of CLAUDE.md, look whether the page still says all of it."""
 import argparse, datetime, html, json, os, re, subprocess, sys, webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +34,7 @@ CODE, RULE = 'code', 'rule'                  # who holds a guard: a program, or 
 STEPS = {
     'start': ('Start', 'Reads the rules, the status and the plan. A hook says when SolidCraft has a new version.',
               '.claude/settings.json', 'tools/release.py\\" status --hook'),
-    'pick': ('Pick one task', 'What blocks the most files, or the next step of the plan. One blocker at a time.',
+    'pick': ('Pick one task', 'What blocks the most files, or the next step of the plan. One blocker, one fresh agent.',
              RULES, '**One task, one blocker, one fresh agent**'),
     'decode': ('Work out the bytes', 'Studies the smallest file that shows the blocker and writes down what it finds.',
                RULES, 'Format knowledge goes into the system\'s `FORMAT.md` first'),
@@ -43,7 +44,7 @@ STEPS = {
               RULES, '**Small tests on every change:**'),
     'sample': ('A tenth of the files', 'The same real files every time, compared with the run before.',
                RULES, 'the fixed sample (`--percent 10`) of the system whose crate changed'),
-    'commit': ('Commit and push', 'One topic per commit, straight to main.',
+    'commit': ('Commit and push', 'One topic per commit, to main. A fix for a GitHub issue goes through a pull request.',
                RULES, 'Push `main` after a commit, also without asking'),
     'full': ('Every file', 'The full run, once per release. Its result is recorded.',
              RULES, '**One full run per release, samples in between**'),
@@ -53,6 +54,12 @@ STEPS = {
                 RULES, 'a release is made only by `tools/release.py publish`'),
 }
 SESSION = ('the next round starts from the docs, not from the conversation', RULES, '**This file and `docs/` carry the context**')
+# what holds for every task, under the picture: (what, file, words)
+NOTES = [
+    ('Fable decodes new kinds of records, Opus does everything else.', RULES, 'its model named; the hook `tools/agent_model.py` refuses a task agent without one. `fable`:'),
+    ('An agent started without naming its model is refused.', '.claude/settings.json', 'tools/agent_model.py'),
+    ('A question or a hold stops only the work that needs it. The next step that needs no answer starts at once.', RULES, '**A question or a hold stops only the work that needs it.**'),
+]
 
 # the guards: (what it prevents, [(guard, how, who holds it, file, words)])
 GUARDS = [
@@ -71,8 +78,8 @@ GUARDS = [
          CODE, 'tests/test_starter.py', 'a part that was exact must stay exact'),
         ('Drops in the sample', 'A result that got worse is looked into before the next task.',
          RULE, RULES, 'a result that fell in it is looked into before the next task'),
-        ('No release after a drop', 'Refused when fewer files are exact than in the last release, unless the reason goes in the notes.',
-         CODE, RELEASE, 'if drops and not accept_drop:'),
+        ('No release after a drop', 'Refused when fewer Inventor parts or assemblies are exact than in the last release, unless the reason goes in the notes. Fusion\'s counts are not held.',
+         CODE, RELEASE, 'GUARDED = [("parts exact", ("exact",)), ("parts within tolerance", ("within_tolerance",)), ("distinct parts exact", ("distinct_exact",)), ("assemblies exact", ("assemblies", "exact"))]'),
         ('No release of unmeasured code', 'Refused when code changed after the full run.',
          CODE, RELEASE, 'the run must measure the code released'),
         ('Known volumes', 'Two parts calculated by hand go through every route before a release.',
@@ -101,11 +108,13 @@ ALONE = [
     ('Commit, and push to main', RULES, 'Commit at sensible points without asking'),
     ('Open and merge a pull request that fixes a GitHub issue', RULES, 'opens it and merges it itself'),
     ('Publish a release once the release check passes', RULES, 'publishes without asking'),
+    ('Take a choice that can be undone, and list it for you', RULES, 'A choice that can be undone is taken and listed there, not asked'),
 ]
 ASKS = [
     ('Overwrite history on GitHub (force push)', RULES, 'A force push needs an explicit request each time'),
     ('Write a comment on an issue', RULES, 'A comment on an issue needs the owner\'s word'),
     ('Add an approval step for users', RULES, 'approval step for the user is decided with the owner first'),
+    ('Take a choice that cannot be undone', RULES, 'one that cannot waits there for the answer'),
 ]
 
 # what happens to a file: key -> (title, text, file, words)
@@ -131,7 +140,7 @@ CODES = {
     'sketch-face': 'Sketch placed on a face', 'projection': 'Edges projected into a sketch', 'constraint-kind': 'Kind of sketch constraint',
     'param-formula': 'Parameter formula', 'feature-error': 'Feature not converted', 'feature-kind': 'Kind of feature not supported yet',
     'feature-refused': 'Feature SolidCraft refuses', 'feature-aside': 'Item set aside', 'constraint-mismatch': 'Constraint that does not hold',
-    'extrude-extent': 'Where an extrude ends',
+    'extrude-extent': 'Where an extrude ends', 'sketch-entity': 'Curve in a sketch',
 }
 
 
@@ -169,8 +178,8 @@ def rows(path):
 
 
 def status_facts(text):
-    """What docs/STATUS.md says in numbers: `ladder` (how many Fusion files open with their whole
-    history: today, at most later), `next` (the plan's steps with the files each adds) and
+    """What docs/STATUS.md says in numbers: `ladder` (how many Fusion files can open with their
+    whole history at most; how many do is the last run's to say), `next` (the plan's steps with the files each adds) and
     `blockers` (Inventor's loss codes by parts) and `wrong` (what is known to come in wrong). A part that is not found is left out."""
     t, out = flat(text), {}
     find = lambda rx: (lambda m: int(m.group(1)) if m else None)(re.search(rx, t))
@@ -181,8 +190,7 @@ def status_facts(text):
         m = re.match(r'\d+\. (.*)', cells[0])
         if m and len(cells) > 3 and cells[2].isdigit() and cells[3].isdigit():
             steps.append((m.group(1).replace('`', '').strip(' ~'), int(cells[2]), int(cells[3])))
-    ladder = [('Today', find(r'\*\*(\d+) files are whole today\*\*')),
-              ('After the steps already listed', steps[-1][2] if steps else None),
+    ladder = [('After the steps already listed', steps[-1][2] if steps else None),
               ('Once every kind of record is read', find(r'\*\*At most (\d+) files are whole once the reading is complete')),
               ('And SolidCraft accepts all of it', find(r'(\d+) were SolidCraft to keep every history read')),
               ('Every file that has a history', find(r'files (\d+) hold a history'))]
@@ -216,7 +224,7 @@ def read(root=ROOT):
     return {'inventor': rows(at('docs', 'results.json')), 'fusion': rows(at('docs', 'results-fusion.json')),
             'releases': rows(at('docs', 'releases.json')), 'roadmap': progress.load_roadmap(at('docs', 'roadmap.json')),
             'starter': len((rows(at('tests', 'starter.json')) or {}).get('parts', [])),
-            'status': status_facts(status), 'due': due(), 'running': bool(release.busy())}
+            'status': status_facts(status), 'waits': progress.waiting(at('docs', 'STATUS.md')), 'due': due(), 'running': bool(release.busy())}
 
 
 # --- the pictures -----------------------------------------------------------------------------
@@ -253,7 +261,8 @@ def loop(d, src):
     now = {}
     active = next((name for name, at in progress.summary(d['roadmap']) if ' of ' in at), '')
     if active: now['pick'] = 'Now: ' + active
-    if d['inventor']: now['full'] = f'Last: run {d["inventor"][-1]["run"]}, {day(d["inventor"][-1]["date"])}'
+    runs = [f'{name} {d[key][-1]["run"]}, {day(d[key][-1]["date"])}' for name, key in (('Inventor', 'inventor'), ('Fusion', 'fusion')) if d[key]]
+    if runs: now['full'] = 'Last: ' + '; '.join(runs)
     if d['releases']: now['publish'] = f'Last: {d["releases"][-1]["version"]}, {day(d["releases"][-1]["date"])}'
     parts, tag = [], 0
     for key, (c, r) in where.items():
@@ -336,9 +345,12 @@ def goal(d):
         out.append(f'<section><div class="two">{"".join(tiles)}</div><p class="dim">By run. Each scale fits its own numbers. A dashed line marks files added to the test set: the shares on its two sides are of different sets.</p></section>')
     cards = []
     if 'ladder' in s:
-        cards.append('<div><h3>How far Fusion can get</h3><p class="dim">Files with their whole history. Today includes work since the last run. The others are upper limits.</p>' + bars(s['ladder'], 'files', True) + '</div>')
+        reached = [(f'In run {fus[-1]["run"]}', fus[-1]['history']['whole'])] if fus else []
+        cards.append('<div><h3>How far Fusion can get</h3><p class="dim">Files with their whole history'
+                     + (': the last run, then upper limits.' if reached else '. All are upper limits.') + '</p>' + bars(reached + s['ladder'], 'files', bool(reached)) + '</div>')
     if 'next' in s:
-        cards.append('<div><h3>What gives Fusion the most, in planned order</h3><p class="dim">Files each step can add at most.</p>' + bars(s['next'][:8], 'files') + '</div>')
+        n, most = len(s['next']), 8
+        cards.append(f'<div><h3>Fusion\'s next steps, in planned order</h3><p class="dim">Files each step can add at most.{f" The first {most} of {n} steps." if n > most else ""}</p>' + bars(s['next'][:most], 'files') + '</div>')
     if 'blockers' in s:
         cards.append('<div><h3>What holds Inventor parts back</h3><p class="dim">Parts that name this loss' + (f', counted in run {s["blockers_run"]}' if 'blockers_run' in s else '') + '. One part can name several.</p>' + bars(s['blockers'][:7], 'parts') + '</div>')
     plan = ''.join(f'<li class="{"done" if at == "done" else "on" if " of " in at else ""}"><span>{e(name)}</span><em>{e(at)}</em></li>' for name, at in progress.summary(d['roadmap']))
@@ -368,7 +380,8 @@ main{max-width:1130px}h1{font-size:1.5rem}main>h2{font-size:1.1rem;margin:38px 0
 section{padding:20px;margin-top:12px}h3{margin-bottom:2px}section>h3{margin-top:0;gap:.6em}section>.names+h3{margin-top:22px}
 .intro{color:var(--dim);max-width:75ch;margin-top:6px}.intro b{color:var(--ink);font-weight:600}
 .state-now{list-style:none;display:flex;flex-wrap:wrap;gap:6px 28px;margin:14px 0 0;padding:0;font-size:.85rem;color:var(--dim)}.state-now b{color:var(--ink);font-weight:600}
-.alert{border-left:3px solid var(--note);padding:10px 16px;font-size:.85rem}.alert.bad{border-color:var(--down)}.alert code{color:var(--ink)}
+.alert{border-left:3px solid var(--note);padding:10px 16px;font-size:.85rem}.alert.bad{border-color:var(--down)}.alert code{color:var(--ink)}.alert ul{margin:4px 0 0;padding-left:1.2em}.alert li{padding:2px 0}
+.notes{margin:12px 0 0;padding-left:1.2em;font-size:.84rem;color:var(--dim)}.notes li{padding:2px 0}
 .wide{overflow-x:auto}.flow{display:block;width:100%;min-width:900px}
 .box{box-sizing:border-box;height:100%;background:var(--raise);border:1px solid var(--line);border-radius:6px;padding:9px 12px;font-size:12.5px;line-height:1.35;color:var(--dim);display:flex;flex-direction:column}
 .box b{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:3px}.box p{margin:0}.box .now{color:var(--ink);margin-top:3px}.box .src,.box .gone{margin-top:auto;font-size:10.5px}
@@ -396,11 +409,14 @@ section{padding:20px;margin-top:12px}h3{margin-bottom:2px}section>h3{margin-top:
 
 def page(d, src, now):
     pictures = loop(d, src), guards(d, src), file_flow(src)       # they find the sources that are gone
+    notes = ''.join(f'<li>{e(what)} {src.ref(path, words)}</li>' for what, path, words in NOTES)
     alerts = ''
     if src.gone:
         alerts += (f'<section class="alert bad"><b>{len(src.gone)} sentence{"s" if len(src.gone) > 1 else ""} on this page may be out of date.</b> The words they rest on are gone from '
                    + ', '.join(sorted({f'<code>{e(p)}</code>' for p, _ in src.gone})) + '. They are marked below.</section>')
     if d['due']: alerts += f'<section class="alert"><b>Due now.</b> {e(d["due"])}</section>'
+    if d['waits']:
+        alerts += ('<section class="alert"><b>Waits for you.</b><ul>' + ''.join(f'<li>{e(q)}{"" if q[-1:] in ".?!" else "."}{f" <span class=dim>{e(rest)}</span>" if rest else ""}</li>' for q, rest in d['waits']) + '</ul></section>')
     state = [('Test run', 'one is going now' if d['running'] else 'none is going')]
     if d['releases']: state.append(('Last release', f'{d["releases"][-1]["version"]} for SolidCraft {d["releases"][-1]["solidcraft"]}, {day(d["releases"][-1]["date"])}'))
     wrong = f'<section class="alert"><b>Known wrong today.</b> {e(d["status"]["wrong"])}.</section>' if 'wrong' in d['status'] else ''
@@ -408,7 +424,7 @@ def page(d, src, now):
             f'{progress.FAVICON}<title>How the import agent works</title><style>{CSS}</style><main><h1>How the import agent works</h1>'
             '<p class="intro">A coding agent works on this project for days at a time. <b>Its goal: Inventor and Fusion files open in SolidCraft with as much of their editable history as possible, and never as a wrong model.</b></p>'
             f'<ul class="state-now">{"".join(f"<li>{e(k)}: <b>{e(v)}</b></li>" for k, v in state)}<li><a href="progress.html">Progress page</a></li></ul>{alerts}'
-            f'<h2>The loop</h2><p>One small task after another. When enough has changed for users to notice, a release.</p><section>{pictures[0]}<p class="key-line"><i></i>A check: the work goes on only when it passes.</p></section>'
+            f'<h2>The loop</h2><p>One small task after another. When enough has changed for users to notice, a release.</p><section>{pictures[0]}<p class="key-line"><i></i>A check: the work goes on only when it passes.</p><ul class="notes">{notes}</ul></section>'
             f'<h2>What keeps it safe</h2><p>What stops a mistake, and who stops it.</p>{pictures[1]}'
             f'<h2>What happens to a file</h2><p>The file brings its own answer, so every rebuilt history can be checked without Inventor or Fusion.</p><section>{pictures[2]}</section>{wrong}<section>{outcome_bars(d)}</section>'
             f'<h2>How far the goal is</h2><p>Inventor and Fusion are counted apart.</p>{goal(d)}'
@@ -418,7 +434,7 @@ def page(d, src, now):
 def missing(d):
     """The parts of docs/STATUS.md the page could not read, by name."""
     names = {'ladder': 'how far Fusion can get', 'next': "Fusion's next steps", 'blockers': 'what holds Inventor parts back'}
-    return [name for key, name in names.items() if key not in d['status']]
+    return [name for key, name in names.items() if key not in d['status']] + (['what waits for the owner'] if d['waits'] is None else [])
 
 
 def main(argv=None):
