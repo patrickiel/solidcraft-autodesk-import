@@ -1894,7 +1894,9 @@ loop".
   unpacked package runs as it is: `solidcraft-cli` starts the `solidcraft` beside it, whatever
   `PATH` says (0.68.0, as 0.61.0: the tests pass on a copy with the installed program hidden,
   and nothing is written into the user's SolidCraft folders).
-  `tools/scdata.py` puts its `usr/bin` first in `PATH` for a tool that imports it; a session's
+  `tools/scdata.py` puts its `usr/bin` first in `PATH` for a tool that imports it, as every
+  tool that starts SolidCraft does (a new one too; `CALLS` of `tools/release.py` names it, so
+  that `fetch` waits for it); a session's
   start writes the same line for the session's own commands (`$CLAUDE_ENV_FILE`), and
   `python3 tools/release.py status` says which program is in use and when the shell's `PATH`
   lacks the copy. Only `PATH` changes for a command typed by hand: it still writes into the
