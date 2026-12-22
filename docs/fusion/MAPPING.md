@@ -1489,6 +1489,10 @@ component made; a body used up before; a body of list 2 that list 3 does not nam
 is not gone; a join that leaves two or more of its bodies; one of the several bodies of one
 feature (which record is which lump is not known), unless the feature takes them all.
 Where every body of the component takes part nothing is written and nothing refused.
+Until then a cut with no holder is written like any other and cuts every body it meets, which
+SolidCraft's check refuses where the file's cut changed none (`6705-25x32x4` of `MOD_JOINT.f3z`:
+its exact solids). Leaving such a cut out is not in force: one case of the 76 is proved
+(FORMAT.md "No holder").
 
 Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
 32 lies wholly in one remaining body of its component (measured in SolidCraft), and no
