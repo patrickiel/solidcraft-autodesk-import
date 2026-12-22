@@ -196,7 +196,7 @@ STEPS = [
     ('Split', 'medium', ('feature-kind: Split',)),
     ('RemoveBody', 'small', ('feature-kind: RemoveBody',)),
     ('Sketch line subclasses, curves off the plane', 'medium', ('sketch-curve', 'sketch-3d')),
-    ('Shell', 'medium', ('feature-kind: Shell',)),
+    ('Shell', 'medium', ('feature-kind: Shell', 'shell')),
     ('Chamfers of two distances or an angle, other fillet kinds', 'small', ('chamfer-kind', 'fillet-kind')),
     ('Other hole forms', 'medium', ('hole-position', 'hole-kind', 'hole-layout')),
     ('Patterns of features', 'medium', ('pattern-kind: of features', 'circular-feature')),
@@ -212,7 +212,6 @@ STEPS = [
     ('Tapped holes', 'small', ('hole-tapped',)),
     ('Box and Cylinder with no placement (`primitive-place`)', 'small', ('primitive-place',)),
     ('Modelled threads', 'medium', ('thread-modelled', 'thread-layout')),
-    ('Extrudes not along the sketch\'s normal', 'small', ('extrude-direction',)),
     ('ContourFlange (`7AFA0A65`)', 'large', ('feature-kind: 7AFA0A65',)),
     ('Moves and Combines with bodies of another component', 'large',
      ('move-body: bodies of another component', 'combine-component', 'pattern-body: bodies of another component',
@@ -229,7 +228,7 @@ STEPS = [
 # several a feature made, the copy or piece of a mirror, pattern or Split): no step reads these.
 # With them a PCBExtrude: its record holds no profile, so no reading gives its body
 # (docs/fusion/MAPPING.md "History": it stays refused for good).
-NO_CHAIN = ('move-body', 'combine-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
+NO_CHAIN = ('move-body', 'combine-body', 'remove-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
             'base-feature-body', 'move-kind', 'no-features', 'combine-kind', 'feature-kind: PCBExtrude')
 # The sizes of the reasons no step names: estimates.
 ESTIMATES = (('streams', 'large'), ('feature-kind: ComponentFromBodies', 'large'), ('feature-kind: ', 'medium'), ('', 'small'))

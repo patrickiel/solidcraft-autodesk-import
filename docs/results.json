@@ -4065,5 +4065,88 @@
    },
    "seconds": 503
   }
+ },
+ {
+  "run": 76,
+  "date": "2026-12-22",
+  "time": "09:58",
+  "commit": "40d2477",
+  "change": "SolidCraft 0.68.0: the same importer; 5 parts and 6 assemblies no longer exact (4 parts built otherwise, the rest out of time), timeouts retried once",
+  "parts": 17716,
+  "exact": 7354,
+  "within_tolerance": 86,
+  "import_only": 5152,
+  "differs": 3826,
+  "no_reference": 449,
+  "no_solid": 768,
+  "other": 81,
+  "distinct_parts": 11978,
+  "distinct_exact": 4602,
+  "percent": {
+   "exact": 41.51,
+   "within_tolerance": 0.49,
+   "import_only": 29.08,
+   "differs": 21.6,
+   "no_reference": 2.53,
+   "no_solid": 4.34,
+   "other": 0.46,
+   "distinct_exact": 38.42,
+   "plugin_history": 41.92
+  },
+  "plugin": {
+   "history": 7426,
+   "import_only": 5149,
+   "exact_body": 3876,
+   "history_unchecked": 1204,
+   "not_known": 61,
+   "exact_but_exact_body": 35
+  },
+  "seconds": 18552,
+  "solidcraft": "0.68.0",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5918,
+   "incomplete": 1246,
+   "differs": 7,
+   "no_reference": 1033,
+   "timeout": 57,
+   "error": 43,
+   "percent": {
+    "exact": 71.27,
+    "incomplete": 15.0,
+    "differs": 0.08,
+    "no_reference": 12.44,
+    "timeout": 0.69,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 243579,
+    "placed": 216232,
+    "suppressed": 146,
+    "left_out": 26773,
+    "left_out_by_reason": {
+     "part-no-solid": 14504,
+     "part-not-found": 9800,
+     "occurrence-no-document": 2346,
+     "part-solid-refused": 63,
+     "document-inside": 25,
+     "occurrence-no-placement": 20,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 246976,
+    "measured": 200425,
+    "placement_only": 45932,
+    "not_compared": 621
+   },
+   "constraints": {
+    "read": 233860,
+    "written": 64233,
+    "refused": 12772,
+    "not_imported": 156855
+   },
+   "seconds": 13539
+  }
  }
 ]

@@ -112,6 +112,14 @@ SolidCraft opens the design.
   whose body record says it is gone is left out of the component it was taken from,
   though that component's blob lists and stores it, counted as `info` (`body-moved`).
   The new component stores its own copy, which is placed by its occurrence.
+- **A body a RemoveBody removed is not in the design** (FORMAT.md "RemoveBody"): a body that
+  a RemoveBody of the feature list or of the timeline alone (a cut and paste makes one there:
+  the pasted body is the design's) names and whose body record says it is gone is left out
+  though its blob lists and stores it, counted as `info` (`body-removed-by-feature`). Where
+  the record does not say so the body stays. Every body the timeline took out of a list
+  (used up, moved, removed) still counts in it (`BlobList::left_out`): the keys of a blob
+  without a history count its listed bodies, so without them the others would get each
+  other's solids.
 - **What the timeline removed is not in the design and is no loss** (owner's rule: nothing
   lost in silence, so it is counted, as `info`, and the report's `totals.removed` has it by
   code): an occurrence the reader marks `removed`; and what only such occurrences would
@@ -433,12 +441,9 @@ component stays its solids):
   document's. The copies are counted as `sketches-of-other-components` (degraded: in Fusion
   the sketch is the other component's and one).
   - **Where the copy stands** (`history::carried_sketches`): on the holder's transform times
-    the sketch's frame, in both candidates ("Sketch", below), when the transform is not the
+    the sketch's frame, when the transform is not the
     identity: where the two components stood when the feature was made, not where they stand
     now. With the identity, or none stored, it stands as a sketch of its own component.
-  - The direction of the extrude is turned by the same transform. One that does not lie
-    along the plane's normal then, and that of an extrude that made its component itself
-    (operation 4, in the timeline only), is taken as it is stored.
   - A revolve's axis, and the plane of a face an extrude starts from or goes to, are moved
     by the transform of their own holder.
   - One sketch taken by two different transforms is refused (`profile-sketch`: `sketch of
@@ -453,14 +458,22 @@ component stays its solids):
   (`BaseFeature`, `PCBExtrude`, ...). A PCBExtrude stays refused for good: its record
   holds no profile (a board's has the centres of its pad drills without their sizes,
   copper and soldermask nothing; FORMAT.md "PCBExtrude and PCBHole"), so such a
-  component is its stored solids. A
-  component with listed features
-  keeps exactly those: what the timeline holds beside them is not added, and the
-  self-check refuses the history when it needed one of them. A feature list without an
+  component is its stored solids. A feature list without an
   entry ends nothing: every component of its design is read so. `no-features` is left
   for a component whose item list holds no feature at all (`of the component`) and for
   a design that names the classes of a history and has no feature list (none in the
   corpus).
+- **A component with listed features has the unlisted ones of its item list among them**
+  (FORMAT.md "One command, one feature in each component"; `history::put_beside`), and each
+  is read, or refuses the component by its name, as a listed one.
+  - **Where**: a copy of a listed feature (same class, same GUID) stands where that one stands
+    in the feature list; any other behind the last feature of the component that the
+    timeline has in front of it; a RemoveBody never in front of what made its body.
+  - Passed over: the entries that change no body (`NEUTRAL`, with ReparentDecal), and those whose flags
+    say that they are suppressed or change nothing here (`structure::suppressed`). The
+    self-check would refuse the history if one of these did change a body.
+  - A body moved out of the component takes the unlisted features that act on it along
+    (`history::whole_list`), but no RemoveBody and no base feature: those are the mover's own.
 - **A design that stores no history has none to import** (`no-history`; FORMAT.md
   "Designs without a history"): the class table of its `MetaStream.dat` names no feature
   list, no timeline and no feature class. Its components are their exact solids, and
@@ -470,94 +483,50 @@ component stays its solids):
   the file ("Design without history", `no-history`, info: how many components, of how
   many designs of an archive), never "Exact solids, no feature history" of them. A
   component of such a design without a solid body is no timeline left out.
-- **A body moved into a new component takes the features that made it along**
-  (FORMAT.md "ComponentFromBodies"; `history::brought`). SolidCraft's features belong to
-  one component and build its bodies there, and the component the body left no longer
-  holds it ("Writing a design"), so the history can only stand in the new one. A
-  component without listed features whose base feature a listed ComponentFromBodies
-  names has, in place of that base feature: the sketch feature of the profile of the
-  extrude that made the body and that extrude, both of the component the body was taken
-  from, then its own features. The two features are counted as `features-of-parent`
-  (degraded: in Fusion they are the other component's; a sketch two bodies share stands
-  in each of their components). What the old component did to the body before it left
-  is not read: the self-check against the new component's stored solids decides, and a
-  body a later fillet or cut of the old component changed stays the exact solid
-  (`history-differs`: 62 components of 35 files, `nut` of `nut+bolt v1.f3d`, whose cut and
-  thread stand in the old component's list; the next point is the rule for them). Refusing by the kinds that stand between the extrude and the move
-  was tried and lost four of nine histories: an extrude there mostly cuts another body.
-  The component is `bodies-of-another-component`, with the case, when the feature took
-  several bodies (`ComponentFromBodies: several bodies`), the body's record is not found
-  (`body not found`), the body was made by another kind (`body made by BaseFeature`,
-  `... Split`, ...), not in the component it was taken from (`body made in a third
-  component`), or by an extrude of several bodies (`one of an extrude's several
-  bodies`). The component the bodies left has the ComponentFromBodies in its list and
-  stays `feature-kind`: taking a body away is no feature SolidCraft's document has.
-- **Not implemented, proposed: a moved body brings all the features that act on it**
-  (FORMAT.md "ComponentFromBodies", "The features of a moved body"). It replaces the one
-  extrude of the rule above; a component with one mover and one record is taken, as today.
-  - **Which**: the record's maker and every feature in front of the mover, in the old
-    component's feature list, that changes the record, and the same for the bodies joined
-    into it; through a third component where an earlier mover brought the body. They stand
-    in the order of the feature list in place of the base feature, then the new component's
-    own features. A feature that only names the body (a sketch, work geometry, a Mirror that
-    makes another body of it, an extrude's start or end face, the Combine that uses it up)
-    does not come along. By the records, not by the tags: a feature whose faces are gone
-    again still shaped the body. The tags are a guard: a listed feature in front of the mover
-    that has a face on the body and is not in the chain refuses it (`a face of a feature
-    outside its history`).
-  - **A feature on several bodies** comes along for this body only: records outside the chain
-    are dropped from its targets, and the edges of a fillet or chamfer that name them.
+- **A body moved into a new component takes the features that made and changed it along**
+  (FORMAT.md "ComponentFromBodies", "The features of a moved body"; `history::changes`,
+  `brought`). SolidCraft's features belong to one component and build its bodies there, and the
+  component the body left no longer holds it ("Writing a design"), so the history can only
+  stand in the new one. It holds for a component without listed features whose base feature
+  a listed ComponentFromBodies names; its features stand in place of that base feature.
+  - **Which**: the record's maker and every feature in front of the mover, in the feature
+    list, that changes the record, and the same for the bodies that went into it (joined,
+    a Combine's tools, up to that feature); through a third component where an earlier mover
+    brought the body. The order is the feature list's, the component's own features behind
+    them. A feature that only names the body (a sketch, work geometry, a Mirror that makes
+    another body of it, an extrude's start or end face, the Combine that uses it up) does not
+    come along. A feature of a kind or form that is not read counts as a changer of every body it
+    names, by itself, an edge or a face: it comes along and refuses the component by its own
+    reason (`feature-kind: OffsetFaces`, `thread-modelled`, ...). A pattern or Mirror of
+    features comes along when a feature it repeats changes the body.
+  - **A feature on several bodies** counts for this body only: the edges and faces of a
+    fillet, chamfer or thread and the bodies of a Move that name another record are left
+    out, a set of a fillet left without edges with them. The edges and faces are looked up in
+    the component the feature is of.
   - **Sketches**: the sketch feature of each profile goes in front of the first feature that
-    needs it, once, with its numbers unchanged (no matrix). Where the sketch's frame and its
-    placement differ, the frame is the second candidate, as for any sketch. A sketch two
-    components use stands in both.
-  - **Parameters** are the document's: each once, under its one name, whichever components
-    use it.
-  - **The old component** keeps its own list and, as today, its exact solids
-    (`feature-kind: ComponentFromBodies`); it loses nothing by the copy. Every feature that
-    is copied counts in `features-of-parent` (degraded).
+    needs it, once, its numbers unchanged (no matrix). A sketch two components use stands in
+    both. **Parameters** are the document's, each once.
+  - **The component the body left** keeps its own list and its exact solids: it has the
+    ComponentFromBodies in its list (`feature-kind`; taking a body away is no feature
+    SolidCraft's document has). It loses nothing by the copy. Every feature brought counts in
+    `features-of-parent` (degraded).
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
-    bodies`, `body not found`, `one of an extrude's several bodies` (as today, for every
-    maker in the chain); `body made by BaseFeature` (an imported body), `body pasted from
-    another place`; `body made by Mirror`, `... RectangularPattern`, `... CircularPattern` and
-    `... Split` when the body is the copy or the piece: the source would stay beside it as a
-    body the component does not have; `a face of a feature outside its history`. A feature in
-    the chain of a kind that is not read, or not in that form, refuses the component by its own reason
-    (`feature-kind: OffsetFaces`, `thread-modelled`, ...): leaving it out would only make
-    `history-differs`.
-  - The self-check decides, as for every history: a feature too many or too few costs the
+    bodies`, `body not found`, `body made by BaseFeature` (an imported body; `... Split` and
+    every maker that is no extrude, revolve, Box, Cylinder, Mirror or pattern), `body pasted from
+    another place`, `body made in a third component`, `a feature of another component` (its
+    coordinates may be that component's). The features must leave the moved body and no other: `body made by Mirror` (or a pattern)
+    when the source stays beside the copy, `one of an extrude's several bodies`, `another body
+    beside it, by Split` (or another kind). `a piece of another body`: the feature that made it
+    cut it off a body that was there.
+  - **Not guarded by the tags** (22 of 666 bodies have a face of a feature outside the chain):
+    the self-check decides, as for every history. A feature too many or too few costs the
     history, never gives a wrong model.
   - **PasteBodies is not covered**: the source lives on and may change after the paste.
-  - In the code (`history.rs`): `brought` gives the chain (today: sketch feature, maker, own
-    features) and `moved_records` the record it starts from; a new reader gives, for a
-    component list, record → features that change it, from the three selections; `lent` and
-    `parts_of` put the sketches in; the extrude, revolve, Combine, hole, fillet and chamfer
-    readers get the set of records of the chain and drop the others; `blockers` and `every`
-    follow the same list, so that the named reason is the chain's; `moved_out` and
-    `base_bodies` stay. A reader of `5D89B935` gives the guard.
-  - **Steps**, cheapest first, with **upper bounds** on run 12 (no other reason to refuse the
-    new component's own features, the chain's kinds read; whether each feature's *form* is
-    read was not settled, and in only 3 of the 33 is it certain that none of the old
-    component's refusals touches the chain):
-
-    | Step | Components | Parts | Files |
-    |---|---|---|---|
-    | a. one extrude as maker, then extrudes, fillets, chamfers, holes, threads on it | 19 | 19 | 12 |
-    | b. a revolve as maker, or bodies joined in (Combine, an extrude joining two) | 10 | 8 | 4 |
-    | c. patterns and mirrors of features in the chain | 3 | 3 | 2 |
-    | d. through a third component | 1 | 1 | 1 |
-    | a to d | 33 | 31 | 16 |
-
-    6 of the 19 of step a, and the radial engine's in c, need the sketch's frame as second
-    candidate first; 8 of the 19 are of `CNC-Router v34.f3z`. `nut` goes from `history-differs` to
-    `thread-modelled`. In a and b 4 features of 3 components act on another body too. The 15
-    components that have their history today by the rule above all have the extrude alone
-    as their chain and keep it.
-  - **What is left**: 129 components of 44 files (81 parts) wait for a kind in the chain, not for
-    this rule alone: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13
-    (10), DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7
-    files), extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), a
-    face not explained 10 (6), pasted bodies 3 (3).
+  - **What is left** (of run 12): 129 components of 44 files (81 parts) wait for a kind in the
+    chain: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13 (10),
+    DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7 files),
+    extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), pasted bodies
+    3 (3).
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"; the table is `NEUTRAL`): what makes, places or removes an occurrence (component
   made or placed, CreateComponent, PasteInstance, a component or fastener inserted from
@@ -576,7 +545,7 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies, PasteBodies, RemoveBody; and Arrange and PCB, which are not
+  Align, ComponentFromBodies, PasteBodies; and Arrange and PCB, which are not
   decided. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
@@ -623,8 +592,41 @@ component stays its solids):
   mattered. Refused, the component its exact solids: `base-feature-body` when a base
   feature's body records name bodies but its own bodies are not found (`own bodies not
   found`), or when a body is in no `.smb` list or its record is not read (`body not
-  read`). A sketch drawn inside a base feature is not read (`profile-sketch`); a face of
-  its body is a profile as every face is.
+  read`). A face of its body is a profile as every face is.
+- **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
+  `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
+  in each component that uses it, on its frame, named "NAME sketch" after the base feature.
+  Counted as `sketches-of-base-features` (degraded: in Fusion it belongs to the base feature).
+  The base feature has to stand before that feature.
+- **An extrude whose profile is of several sketches** is one extrude for each sketch, with the
+  same parameters: what they cut or join one after the other is what they cut or join
+  together. Counted as `extrude-of-several-sketches` (degraded). Refused (`profile-sketch`):
+  `of several sketches, neither a join nor a cut` (a new body would become several), `of
+  several sketches, not in one plane` (no sample), and a revolve (`of several sketches`).
+  A pattern or a Mirror of that extrude takes all of its extrudes. Such a join names no
+  bodies ("Bodies of a join or cut", rule 2).
+- **A RemoveBody is SolidCraft's `remove`** (`Feature::Remove`; FORMAT.md "RemoveBody"):
+  `{"type": "remove", "bodies": [NAME]}`, the body by the name the feature that made it gives
+  it, as for a Move or a pattern (`Known::named`). From then on the body counts as gone: a
+  later feature that names it is refused. The history is compared with the stored solids
+  without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
+  record does not say it is gone), `one of an extrude's several bodies` or `one of a
+  pattern's several bodies` (which of them is not told apart; the one body a join made of all
+  of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
+  that is not read, or a Combine that cut its target in more than two pieces), `body of a
+  base feature not found`, `bodies of another component`, `body used up`. Samples of the first
+  open ones: `exhaust_filter_grill.f3d` (one of a pattern's bodies, the component's only reason
+  left), `Monitor_5-Zoll.f3d` (one of an extrude's), `SMBeeHive1.2.f3z` (`L2`: the body's
+  maker is not among the features listed for the component).
+  - **The second piece of a Combine's target**: when a cutting Combine made one body, its
+    target is in two pieces, and SolidCraft calls them `NAME` and `NAME (1)`. The removed one
+    is written as `NAME (1)`; which piece SolidCraft gives that name is its own choice, and the
+    comparison with the stored solids decides (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7
+    v2.f3d`: exact).
+  - **A component whose listed features are RemoveBodies only** has the features the timeline
+    alone holds too, in the timeline's order (`history::unlisted`): the base feature that made
+    its bodies is left out of the list. Base features and RemoveBodies of their bodies alone are
+    `base-features-only`: the bodies that are left are as they are stored.
 - **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
   "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
   body in the component's `.smb`, which is the solid as pasted, in the component's own
@@ -634,8 +636,8 @@ component stays its solids):
   solids: `paste-bodies` with `record not read`, `no base feature`, or `another number of
   bodies` (own bodies, body records and holders not equal in number: six pastes), and `base-feature-body` as for every base feature;
   a body that is no closed solid is refused too, not left out. A component of pastes and base
-  features only is `base-features-only`. The component a cut body left is not helped: its
-  RemoveBody is in no feature list, and the self-check decides there. In the code
+  features only is `base-features-only`. The component a cut body left has
+  its RemoveBody ("A component with listed features has the unlisted ones"). In the code
   (`crates/fusion-core/src/history.rs`): `parts_of` puts the base feature in the paste's
   place in the component's list, `is_read` and `KINDS` follow, `component_history` takes the
   loss and the refusals; `open_base_blob` stays as it is.
@@ -718,43 +720,41 @@ component stays its solids):
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
-  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
-  a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a
+  Shell or a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
-- Every sketch is found by its feature and holds only lines, circles, arcs, splines,
-  ellipses and elliptic arcs that lie in its plane (`sketch-not-found`, `sketch-3d`,
-  `sketch-curve` with what stops it: `line` for a line of a subclass not read (`16DEFC4D`,
-  `F279874A`, `EA3B930A`), `curve` for another class or a curve without its sketch, `curve
-  not read` for a spline or ellipse whose record does not read, `spline SolidCraft's sketch
-  does not take` with the reason: degree above 9, weights with a degree other than 2, knots
-  that do not fit or are not clamped). A curve without a length is left out (loss
-  `sketch-curves-without-length`). The handles of splines and the axis lines of ellipses
-  (`AE42BAB6`, `58751243`) are left out (loss `sketch-helper-lines`); a `CC039B2C` object
-  without a curve id is no sketch entity.
+- Every sketch is found by its feature and holds only lines, circles, arcs, splines, conics,
+  ellipses and elliptic arcs (`sketch-not-found`, `sketch-curve` with what stops it: `curve`
+  for another class or a curve without its sketch, `curve not read` for one whose record does
+  not read, `spline SolidCraft's sketch does not take` with the reason: degree above 9,
+  weights with a degree other than 2, knots that do not fit or are not clamped). What is left
+  out of a sketch is named: a curve without a length (loss `sketch-curves-without-length`);
+  the lines that shape a spline, an ellipse or a text (`AE42BAB6`, `58751243`, `F279874A`,
+  `16DEFC4D`, `EA3B930A`; loss `sketch-helper-lines`); a text (loss `sketch-texts`); a curve in
+  no plane parallel to the sketch's (loss `sketch-curves-off-plane`). A `CC039B2C` object
+  is no sketch entity.
+- No profile names a curve left out as off the plane, and all curves a profile names lie at
+  one height above its sketch's plane (`sketch-3d`; FORMAT.md "Curves off the sketch's
+  plane"). In the plane means within 1e-9 cm, one height within the same. A named curve
+  that is off the plane is never taken for one the sketch no longer holds.
 - Every extrude has the header that is read (`extrude-header`; the named values a
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
   or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`, `two
-  sides, from or to an object`; `two sides: second side not read`; `two sides, turned`: P =
+  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`; `two
+  sides, to an object and through all`: none seen; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
-  start at its profile's plane, at an offset from it or from a face (`extrude-start` with
-  `offset against the normal`: an offset other than 0 where the direction is against the
-  sketch's normal, which no file proves; or with `from an object: ` and why the face
-  below is not had), an extent by a distance, through all or to a face (`extrude-extent`
+  start at its profile's plane, at an offset from it or from a face (`extrude-start`
+  with `from an object: ` and why the face below is not had), an extent by a distance, through all or to a face (`extrude-extent`
   with `to an object: ` and why; `no length`; `parameters` when the items the header
   names are not the ones its start and extent ask for; `no length` also for two sides that
   end in one plane), taper angles SolidCraft can build (`extrude-taper` with `two sides that
-  end on one side of the start`, `second side through all`, `symmetric, two angles`) and its
-  direction along the sketch's normal (`extrude-direction`). A direction that is not along
-  it is taken back through the matrix its sketch holds (FORMAT.md "The matrix a sketch
-  holds": the direction is in the design's coordinates there) and counts with the sense it
-  then has when it is along the normal; one along the normal as it stands is never turned
-  so. A direction along neither stays refused: SolidCraft's extrude runs along its
-  sketch's normal only. These are asked in this order, before the profile.
+  end on one side of the start`, `second side through all`, `symmetric, two angles`). For a profile
+  of sketch curves the header's direction is not asked: the extrude runs along its sketch's
+  normal (FORMAT.md, the same words). These are asked in this order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
   its class version) and the operation new body, join, cut or intersect
   (`revolve-operation`). Its settings say how it turns (`turn`):
@@ -786,7 +786,8 @@ component stays its solids):
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a placement and a right-handed frame of unit axes
-  (`primitive-place` with `no placement`, `no right-handed frame`), all its size and offset
+  (`primitive-place` with `no placement`, `no transform` where the placement does not tell one
+  that is read, `no right-handed frame`), all its size and offset
   parameters, none of the sizes zero, and negative only the one along the plane's normal
   (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
   turned against the component's axes has no offsets (`primitive-place` with `a turned box
@@ -794,14 +795,19 @@ component stays its solids):
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
-  object`), of a face (`a body`, `selection of another class`), whose recipe is a face's
-  and is read (`face not read`); the faces of the design's `.smb` blobs that carry
-  exactly the tags of the recipe's first entry exist (`face not stored`), are planes
-  (`face not planar`) and lie in one plane (`face stored in several places`); that plane
-  is parallel to the sketch (`face not parallel to the sketch`). A start at an offset
-  other than 0 from the face (`with an offset`), an extent to a face from a start offset
-  (`from an offset`) and an offset from the face that is not read (`offset not read`) are
-  refused too.
+  object`), of a face or a plane (`a body`; `selection without a plane`, a `5A1BF548` with no
+  frame; `selection of another class`). A face is the one the number of the selection's copy
+  leads to, whatever its tags; only when the number leads to none, the faces of the design's
+  `.smb` blobs that carry exactly the tags of the recipe's first entry. A recipe of
+  something else than a face (a vertex) and one that is not read where the number leads to
+  nothing is `face not read`. The face exists (`face not stored`), is a plane (`face not
+  planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
+  parallel to the sketch`). A plane is the selection's frame.
+- **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
+  an end) counts along the face's outward normal, which only the copy found by its number
+  tells: another offset than 0 from a face found by its tags or from a plane is refused
+  (`with an offset, face not kept as picked`), and so are an offset that is not read (`offset
+  not read`) and one that takes an end past the start (`no length`).
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`), or it is planar faces of a solid in one plane, each of which the
@@ -815,17 +821,28 @@ component stays its solids):
   meet) is the one loop the sketch closes now: each record left gives the piece it says
   where its count holds and any one piece of its curve where not, and the fewest whole
   open curves the loop does not name, at most 12, close the rest; several such loops
-  are none. A hole with no curve left is left out. What stays refused keeps its
+  are none. A hole with no curve left is left out. A loop that is still open is looked for
+  on the sketch cut wherever its curves meet (`fusion_core::closed`; FORMAT.md rule 5),
+  an outline clockwise, a hole the other way. A curve is new when its id is above every id
+  the profile names, or is that of a gone record. The first of these that finds a loop
+  decides: (1) more records gone than left: as many whole new curves as the loop has
+  records, which every curve left meets; (2) stretches of every curve left, run as the
+  records say, and of the fewest new curves; (3) stretches of the curves left alone, of
+  the most of them that close one, at least half; (4) as 2 with any curve of the sketch.
+  At most 12 lent curves and one for each gone record; of several loops the one that the
+  most records fit (count and piece), if one does, else none. What stays refused keeps its
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
-  object`, `sketch without a feature` (drawn inside a base feature), `sketch whose
+  object`, `sketch without a feature` (and no base feature found for it), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
   another component, not before it in the timeline`, `sketch of another component, by
-  two transforms`. `profile-faces` says which
+  two transforms`. A sketch text stays refused, also beside regions: its outlines are the
+  font's and not in the file, and with another font the solid differs. Single sketch curves
+  bound no region: they make a surface or a thin wall. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
   curves`, `one face, not from its plane to one side` (a start from an
   object or at an offset, an extent to an object), `face not read` (its
@@ -857,19 +874,21 @@ component stays its solids):
   and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges, picked faces or both (`chamfer-selection` with `no
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
-- Every hole (FORMAT.md "Hole") is of class version 5 to 7 with the layout read
+- Every hole (FORMAT.md "Hole") is of class version 3 to 7 with the layout read
   (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
-  diameter is not the parameter's), with b0 = b1 = 1 and the byte behind the shape 0
+  diameter is not the parameter's; a tap kind that was never set counts as not tapped when
+  the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
   (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
   one, and the sizes of its counterbore or countersink read under their roles and above 0
   (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
   `hole-extent` with `depth not read`), and stands where the bytes say it for certain
-  (`hole-position`): its plane is read (`plane not read`), each point is one on a face or
-  a sketch point (`point not read`, `point of another kind`); with placement 1 it is one
-  point and the second point is the same place (`second reference`); with placement 2 it
-  is one point, two straight edges in the hole's plane that do not run alike and a
-  distance from each, and one of the four places they give is nearest to the stored
-  point (`distances from edges`).
+  (`hole-position`): its plane is read (`plane not read`), each point is of the kind 6, 10
+  or 17 (`point not read`, `point of another kind`); with placement 1 it is one
+  point, and a second point lies nowhere but on the hole's axis (`second reference`); with
+  placement 2 it is one point that already has each distance it names from its straight
+  edge or its planar face, or else two straight edges in the hole's plane that do not run
+  alike and a distance from each, and one of the four places they give is nearest to the
+  stored point (`distances from edges`).
 - Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
   (`thread-layout` with the class version) and cosmetic (`thread-modelled`: SolidCraft's
   modelled thread cuts its own groove, which is not the file's).
@@ -887,25 +906,28 @@ component stays its solids):
   digits and `_`, stands for a unit or function, or is taken (`parameter-name`), a parameter
   object of a layout not read (`parameters-unread`), and the parameters of sketch
   dimensions and the taper angles of 0 (`parameters-of-sketches`: nothing written follows them).
-- **Sketch** → a sketch feature on the plane of its placement matrix (`origin`, `x_dir`,
+- **Sketch** → a sketch feature on the plane of its frame, never of its feature's placement
+  (FORMAT.md "A sketch stands on its frame"; `sketch-frame` when it is not read) (`origin`, `x_dir`,
   `y_dir`, lengths × 10; the identity: the origin's XY), with its lines, circles and arcs
   between points that are all fixed, no constraints or dimensions (loss `sketch-fixed`).
+  A line that runs along a whole circle and ends 1e-7 to 1e-5 mm inside it (Fusion's tangents
+  miss by a few 1e-6) ends where it meets the circle instead, unless another curve ends there
+  too (`on_circle`): SolidCraft loses the circle's region otherwise ("unknown profile at ...").
+  What is cut off lies on the circle within that depth, so it is no loss. Samples:
+  `spool_holder.f3d` Sketch4 (two lines, 2.8e-6 mm inside), `Arm steering right v15` of
+  `Full Kit Rev2 Assembly.f3z` Sketch1 (3.3e-6 mm).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
-  points. A whole ellipse is an `ellipse` (centre, the end of its longer half-axis, the
+  points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
+  another height than the sketch's plane stand in a sketch of their own, on the plane moved
+  by the height along its normal, one for each height (loss `sketch-heights`, degraded): an
+  extrude takes the one that holds its profile's curves and so starts there; a revolve takes
+  the sketch in the plane, or the lowest when no curve lies in it. A whole ellipse is an `ellipse` (centre, the end of its longer half-axis, the
   shorter radius). An elliptic arc is the same curve as a rational spline of degree 2,
   because SolidCraft's sketch has no ellipse with ends (loss `sketch-ellipse-pieces`,
   degraded: it is no longer an ellipse to the user). A profile names the pieces of a cut
   ellipse along its angle from its start angle (FORMAT.md "A cut ellipse in a profile").
   No profile bounded by a spline or an ellipse of a corpus file is confirmed by a built
   history yet; the check decides each one as for every history.
-  Where a sketch's frame is not its placement (FORMAT.md "A sketch whose frame is not its
-  placement"), the component has a second history, with every sketch on its frame (a copied
-  sketch that is moved stands on its frame in both and asks for no second one). It is
-  tried once, when the first is refused or does not pass the check: two tries at most for a
-  component, and the same check for both. The report's component then says `by_frame`. When
-  neither passes, the first one's reason stands, also where that is `extrude-direction`; the option `content` = `history` gives the
-  second only where the first is not read. A component that needs the placement for one
-  sketch and the frame for another is not covered.
 - **Revolve** → a revolve of its sketch: the profile as an extrude's, the axis as a line
   (`axis` of type `line`: the start of the line the file keeps for the axis, mm, and its
   unit direction, in the component's coordinates, whatever the axis was picked as), the
@@ -918,6 +940,9 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
+  drawn on may be another component's, and X carries it as it stood then, never the
+  placements the file stores now.
 - **Cylinder** → SolidCraft's `cylinder`: `base` the origin of the file's frame, `axis` its z,
   `radius` `(NAME) / 2` with the Diameter parameter's name, `height` the Height parameter's
   name with the sign it has (a negative one runs against the axis in both).
@@ -939,17 +964,17 @@ component stays its solids):
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
   parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
   own extent for each kind (FORMAT.md "Extrude"):
-  - one side: `total_distance`, the direction `positive` when the header's direction times
-    the distance's sign is along the sketch's normal, else `negative`;
+  - one side: `total_distance`, the direction `positive` for a positive distance, else
+    `negative`: both programs run along the sketch's normal;
   - symmetric: the direction `symmetric`; measure 1 (the whole length) `total_distance`,
     measure 2 (each side's) `legacy_per_side`;
-  - through all: `through_all` with the distance `0`; one side: `positive` when the
-    header's direction, turned round when its byte P is 1, is along the sketch's normal;
+  - through all: `through_all` with the distance `0`; one side: `positive`,
+    or `negative` when the header's byte P is 1;
     symmetric: `symmetric`;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
     (without that length SolidCraft leaves the second side out and says nothing). Both are
-    the parameters' names without a sign of their own: `direction` is the header's, and a
+    the parameters' names without a sign of their own: `direction` is `positive`, and a
     parameter that is negative turns its own side only;
   - Taper angles: `taper`, and for two sides `taper2` (both or none: SolidCraft gives the
     second side the first one's angle when it is missing), the parameters' names. The sign
@@ -958,20 +983,26 @@ component stays its solids):
     ("not supported yet") and with a second side through all;
   - a start offset: `start_offset`, the ProfileOffset parameter's name (a length in mm
     when it is not written). SolidCraft measures it along the sketch's normal whatever the
-    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is not taken over
-  ("Bodies of a join or cut" below): every body it meets, and the check decides. An extrude that makes a new body gives its
-  bodies names (`body_names`: `Body` and the id of the body record) only when a Combine
-  names one of them; else SolidCraft names them.
-  - from a face: `from`, the point of the sketch's origin moved along the sketch's normal
-    into the face's plane (SolidCraft starts at the plane through it parallel to the
-    sketch); the distance and its direction as from the profile's plane. The start no
+    direction, and lays a symmetric extrude about the moved plane, as Fusion does. Which bodies a join or cut acts on is taken over
+  in one case only ("Bodies of a join or cut" below, rule 2); else every body it meets, and the check decides. An extrude that makes a new body gives its
+  bodies names (`body_names`: `Body` and the id of the body record) only when a later
+  feature names one of them; else SolidCraft names them.
+  - from a face: `from`, a point in the face's plane, moved by the offset from it, 10 m
+    along the sketch's x from its origin. SolidCraft starts at the plane through it parallel to the sketch, but where a
+    face of any body of the design lies at the point, at that face's plane, whatever its
+    direction. So not the sketch's origin, where many parts have a face (`Test Plate` of
+    `EnderWire-Open-Initial.f3z`: a pulley's end face took its rims), nor a point of the
+    profile (`Bottom_Battery` of `ESP32_TouchDown_Case_with_Grid.f3z`: the mirror of the cut
+    left the face); the distance and its direction as from the profile's plane. The start no
     longer follows the face: loss `extrude-from-face` (degraded), counted by extrudes.
-  - to a face: a `distance` in mm, from the start (the profile's plane or the face it
-    starts from) to the face's plane and on by the Side1Offset the way the extrude runs;
-    the direction `positive` when that way is along the sketch's normal. SolidCraft's own
+  - to a face: a `distance` in mm, from the start (the profile's plane, its start offset or
+    the face it starts from) to the face's plane moved by the offset from it;
+    the direction `positive` when that way is along the sketch's normal. Of two sides each
+    end at a face is such a length with its sign, `distance` along the normal and `distance2`
+    against it; an end by a distance keeps its parameter, and so does a start offset. SolidCraft's own
     extent to a face (`to`, a point) is not written: the file's face is a plane, not a
     point on a face that the rebuilt body is known to have. The length no longer follows
-    the face: loss `extrude-to-face` (degraded). The check against the stored solids
+    the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
@@ -1023,14 +1054,23 @@ component stays its solids):
   builds the same bodies, so what Fusion does there is not known). The copy is the edge as
   it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
-  **A picked face** gives the edges around its copy, the one face of the `.smb` that stands
-  alone under the tags of the recipe's first entry, of whatever surface: behind the edges
-  picked, a point on each, a straight edge its middle, another curve the point at the middle
-  parameter; a seam and a cone's tip are none, an edge met twice is written once. Where n
+  `body` names the body the edges are of, since SolidCraft looks a point up among the bodies of
+  every component: the one body record all the selections name (FORMAT.md "Fillet"), by the name its maker then
+  gives it ("Bodies of a join or cut"). Not written where the body can have no name, where an
+  earlier join took bodies in whole and it is not told which name is left, and in a file
+  of one history with one body that nothing else names: the body keeps SolidCraft's name there. A name another
+  history of the file has (each design of a `.f3z` numbers its bodies for itself) gets a
+  number, `Body 3_2`, wherever it stands (`History::distinct_bodies`).
+  **A picked face** gives the edges around the face kept for it, of whatever surface: behind
+  the edges picked, a point on each, a straight edge its middle, another curve the point at the
+  middle parameter; a seam and a cone's tip are none, an edge met twice is written once. The
+  kept face is the record the `.smb`'s list has for the number of the pick's copy; it has to
+  stand alone and to have a tag of the recipe's first entry. Where that finds none for a pick of
+  the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
 - **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
-  fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
+  fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
   `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
   when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another
@@ -1042,7 +1082,7 @@ component stays its solids):
   true`, some of each → `edges of both kinds`, equal z → `faces of equal height`. The faces of
   an edge are the stored planes and round cylinders that hold the edge, among those the
   recipe's entries name, or among all when these are not two.
-  A picked face's edges have no such faces: two sizes that differ are refused there.
+  Of a picked face's edges, straight or circular, all stored faces are looked at.
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
@@ -1051,7 +1091,9 @@ component stays its solids):
   `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
   body made by anything but an extrude with the operation new body, and one of the several
   bodies of one extrude unless a join that keeps no tools takes them all
-  (`combine-body`, with what).
+  (`combine-body`, with what). The bodies of one feature that a joining extrude made one
+  count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
+  ("Bodies of a join or cut", rule 2).
 - **Move** of whole bodies → `move` (FORMAT.md "Move"), in its place: `bodies` the names
   of the bodies its selections' records name, and the stored motion (the matrix, whatever
   the kind) as a rotation about an axis through the component's origin (`origin` 0,
@@ -1163,14 +1205,19 @@ component stays its solids):
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
   with placement 2 the point that has the two distances from the two edges and is nearest
-  to the stored one),
-  `direction` against the normal of the hole's plane, `diameter` and, where the hole has
+  to the stored one, which it is itself when it has them),
+  `direction` against the normal of the hole's plane, or along it where the hole says so,
+  `diameter` and, where the hole has
   one, `depth` as the parameters' names (a length in mm when a parameter is not written);
   without a depth item no `depth`: through all. Whether such a hole ends at an object
   instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
-  `cs_angle` (both with `tip_angle` under the same condition). SolidCraft's hole has
+  `cs_angle` (both with `tip_angle` under the same condition). A hole shallower than its
+  countersink is written with the cone's own depth, (`cs_diameter` − diameter) / 2 /
+  tan(`cs_angle` / 2), as a length and with a flat end: SolidCraft ends the cone at the depth
+  (6 mm at 60° on 1 mm, 2 mm deep: 37.576 mm³ where the whole cone has 48.746; with the
+  cone's depth 48.746). SolidCraft's hole has
   these meanings (the depth is the full diameter's, the angles are full angles:
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
   fit, size and fastener are texts nothing follows and are not written. Which bodies it
@@ -1181,10 +1228,12 @@ component stays its solids):
   written), `component`. Both programs count along the face's outward normal; a distance
   of zero is written and moves nothing. A tangent neighbour that is not picked (a fillet)
   moves along in both.
-  - A face is the copy the `.smb` keeps alone under exactly the tags of its selection's
-    recipe (as a profile's face, `kept_face`). The feature needs as many different copies
-    of those tags as it has selections of them (copies with the same edge middles are
-    one), and takes each.
+  - A face is the one its selection's copy leads to by its number (`copies_of`, as a fillet's:
+    FORMAT.md "Which copy is the picked face"). It must stand alone and share a tag with the
+    recipe's first entry. When one selection of the feature has no such face, the tags
+    decide for all of them: the copies the `.smb` keeps alone under exactly those tags (as a
+    profile's face, `kept_face`), as many different ones as the feature has selections of
+    them (copies with the same edge middles are one).
   - The point: of a plane a point well inside its outline (`inside_face`); of a cylinder
     that is a whole band between two circles about its axis, half way along and away from
     the seam; of a cylinder between two arcs about its axis and two lines along it, the
@@ -1192,7 +1241,9 @@ component stays its solids):
   - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
     or a distance that is no length parameter of role `distance`), `face not read` (a
     selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
-    copies than faces`, `several copies of the face` (which is the picked one is not told),
+    copies than faces`, `several copies of the face` (by the tags alone which is the picked one is not told;
+    but when one selection has several copies in one plane, facing one way, a point well
+    inside all of them is taken: it is on the face whichever it is),
     `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
     `cylinder of another outline` (where the face lies between such edges is not told), and
     of a plane `face without edges`, `face with an edge not read`, `face with an edge off
@@ -1224,29 +1275,57 @@ component stays its solids):
     plane beside a fillet, `4mm x 2mm Neodymium Magnet v2` of the OpenHornet design); 5
     are offsets SolidCraft refuses, 6 stop at another feature. Not checked: `rulment_cum_folosim
     v0` of `Sideswipe_V3_Fusion360.f3z`.
-    What still refuses by this feature, in components (files): several copies of the face
-    31 (24), neither plane nor cylinder 26 (18), cylinder of another outline 20 (18), face
-    not stored 20 (20), a spline edge 11 (6), no point inside 7 (7), no copy alone 1.
-- **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's
-  cosmetic thread (`thread`: `face` a point on the cylinder, `designation`, `series`,
-  `class`; no extent: the whole face), under the thread's name (made unique). Fusion sets
-  the face to the thread's size and SolidCraft's cosmetic thread leaves it: where the file
-  keeps the face with another radius too, an `offset_face` named `NAME (size)` stands in
-  front of the thread, on the face as it was, by the difference of the radii (a bore's
-  outward normal points to its axis). The point is on the axis' side away from a seam,
-  half way along what the copies of the face share. The designation as the file has it,
-  a numbered Unified size with `#` in front (`#10-32 UNF`); the series `unc`, `unf`,
-  `unef` by its text, `iso_metric_coarse` for a metric size with its coarse pitch (ISO
-  261) and `iso_metric_fine` for any other pitch. Written only when the thread runs over
-  the whole length, its list of 16-byte entries is empty, its designation is `M<d>x<p>`
-  or `<size>-<turns> UNC|UNF|UNEF`, and every face is read as a cylinder whose copies
-  (the stored faces with its recipe's tags) are whole bands on one axis, circles at both
-  ends and at most a seam, of the thread's radius (half the minor diameter in a bore,
-  half the major on a shaft, within 0.001 mm) or of one other radius. Otherwise the
-  thread is left out (loss `threads-left-out`, with the first and why) and refuses
-  nothing: the check decides, and where the thread had set its face to its size the
-  history differs. Each thread written is the loss `thread-fixed`: the hand is not read
-  (right-handed), and the offset is a number.
+  - By the number of the pick's copy, in the files up to 20 MB: `several copies of the face` no
+    longer refuses one of the 15 components (11 files) it did for an OffsetFaces (10) or a Shell
+    (5), and `face not stored` 5 where it was 16. SolidCraft builds exactly the stored solids
+    from the three with nothing else unread, each a Shell whose copies no point told apart
+    (`lowerJoint` of `BiomecanichalLegProsthesisPrototype.f3d`, `Case Top` of
+    `ESP32_TouchDown_Case.f3z`, `Case Grid Top` of `..._with_Grid.f3z`). What still refuses by an
+    OffsetFaces there, in components: neither plane nor cylinder 23, cylinder of another outline
+    12, face not stored 5, a spline edge 3, no point inside 2, two others 1 each.
+- **Shell** → `shell` (FORMAT.md "Shell"), in its place, under its name (made unique):
+  `faces` one point inside each removed face, found as an OffsetFaces' are, `thickness` the
+  parameter's name (its value in mm when the parameter is not written), `direction: outside`
+  for an outer thickness (inside is SolidCraft's default), `tangent_chain: true` when the
+  record's byte is 1, `component`.
+  - A Shell of bodies opens no face: one closed `shell` for each body, with `faces: []` and
+    `body`, the body's name as a RemoveBody finds it. Faces of several bodies: one `shell` for
+    each body. A shell with faces has `body` too where that name is found: by its points alone
+    SolidCraft also finds a body of another component that lies there and refuses ("the picked
+    faces are on more than one body": `FlangeCutter.f3z` `X_CableChainTest v4`, `Cover`).
+  - Refused, the component its exact solids (`shell`): `record not read` (or a thickness that
+    is no positive length), `face not read`, `body not found`, the reasons of a named body
+    (RemoveBody) and of a point on a face (OffsetFaces), and `walls on both sides`:
+    SolidCraft's `direction: both` puts half the thickness on each side (measured on a box:
+    1 mm gives 0.5 mm out), so unequal walls have no form. Equal ones would be `both` with twice
+    the thickness; the one Shell that has them (`Halo Controller v137.f3d` 6361) stands behind
+    other features, so it is not written unchecked.
+  - What SolidCraft does not build as Fusion: a Shell takes away a wall of an earlier one that
+    is as thick as its own, where Fusion keeps it (`square_triple_2mm_ v2.f3d`,
+    `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
+    not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
+    `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
+- **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's cosmetic
+  thread (`thread`: `face` a point on the cylinder, `designation`, `series`, `class`; no
+  extent: the whole face), under the thread's name (made unique). Fusion sets the face to
+  the thread's size and SolidCraft's cosmetic thread leaves it: where the file keeps the
+  face with another radius too, an `offset_face` named `NAME (size)` stands in front of the
+  thread, on the face as it was, by the difference of the radii (a bore's outward normal
+  points to its axis). The point is on the axis' side away from a seam, half way along what
+  the copies of the face share. The designation as the file has it, a numbered Unified size
+  with `#` in front (`#10-32 UNF`); the series `unc`, `unf`, `unef` by its text,
+  `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
+  `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder
+  whose copies (the stored faces with its recipe's tags) are whole bands on one axis,
+  circles at both ends and at most a seam, of the thread's radius (half the minor diameter
+  in a bore, half the major on a shaft, within 0.001 mm) or of one other radius. The thread
+  itself is written only when it also runs over the whole length, its list of 16-byte
+  entries is empty and its designation is `M<d>x<p>` or `<size>-<turns> UNC|UNF|UNEF`;
+  otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
+  nothing, but the size of its faces is written: Fusion sets the whole face also for a
+  thread over a part of it. Where the faces are not read the check decides, and a face the
+  thread had set to its size makes the history differ. Each thread written is the loss
+  `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed. The histories are written in front of the import features of the other
@@ -1368,8 +1447,9 @@ counts are upper bounds: SolidCraft's check may still refuse a component the rea
 
 **Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on").
 Rule 1 is in force (`history::used_up`, `taken_in`; read by `structure.rs`, so it holds for
-the exact solids and for the solids a history is compared with). Rules 2 and 3 are proposed:
-counted on the bytes, not tried in SolidCraft.
+the exact solids and for the solids a history is compared with). Rule 2 is in force for the
+one case named in it; the rest of it and rule 3 are proposed: counted on the bytes, not
+tried in SolidCraft.
 
 1. **A body a join took in whole is not in the design**, counted as `info`
    (`body-used-up`), as a Combine's tool is: a body whose record stands in list 2 of a
@@ -1378,7 +1458,8 @@ counted on the bytes, not tried in SolidCraft.
    - list 3 names exactly one body beside those of list 2; that body is not gone, or a
      later join took it in whole under this same rule; the bodies and the join are of one
      component;
-   - every later feature of the component is a sketch, an entry that makes no geometry, an
+   - every later feature of the component is a sketch, an entry that makes no geometry, a
+     RemoveBody of another body, an
      extrude, a revolve, a Box or a Cylinder that joins or makes a new body, or one that cuts and names other
      bodies only; a fillet or a chamfer names edges and not its body, so any one counts as
      a change;
@@ -1389,8 +1470,22 @@ counted on the bytes, not tried in SolidCraft.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
    only where the component has other bodies at that step; their makers get `body_names`
    as for a Combine. A join of named bodies keeps the first one's name (a command's
-   `targets`, docs/WORKING-NOTES.md "Bodies by name"), so the survivor, the one not in
-   list 2, is written first; that a document does the same is to be tried.
+   `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
+   the survivor, the one not in list 2, is written first.
+   **In force** (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
+   profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
+   extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
+   pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
+   what would be refused as naming one of several is written. Which record is which lump
+   stays unread and does not matter there: the joined body is the same whichever lump had
+   the survivor's name, and `participants` gives it that name (tried both ways on
+   `issue-18-plant-platform/Plant Platform.f3d`: the pattern and the Combine behind build
+   the same body). Refused as before: a feature between the two that names one of the
+   bodies; one that names a body the join took in; a join of some of a feature's bodies
+   only (its `participants` would name bodies that are not told apart); the copies of a
+   pattern; a join whose profile is of several sketches (it is written as several joins, and
+   which of them takes a body in is not known). The join must be read without doubt: one survivor, every selection one
+   record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
 Refused by name, where rule 2 is needed (`participant-body`, with what): a feature with no
@@ -1399,6 +1494,10 @@ component made; a body used up before; a body of list 2 that list 3 does not nam
 is not gone; a join that leaves two or more of its bodies; one of the several bodies of one
 feature (which record is which lump is not known), unless the feature takes them all.
 Where every body of the component takes part nothing is written and nothing refused.
+Until then a cut with no holder is written like any other and cuts every body it meets, which
+SolidCraft's check refuses where the file's cut changed none (`6705-25x32x4` of `MOD_JOINT.f3z`:
+its exact solids). Leaving such a cut out is not in force: one case of the 76 is proved
+(FORMAT.md "No holder").
 
 Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
 32 lies wholly in one remaining body of its component (measured in SolidCraft), and no
@@ -1430,8 +1529,7 @@ reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude to an object or from one whose face is not had as one plane
-parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
-against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
+parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
 not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
 to an object or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
@@ -1457,4 +1555,6 @@ for a feature, so each set stays one feature, in the sets' order (with the two s
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-without `Radius` (`no radius`), a feature without sets.
+without `Radius` (`no radius`, `fillet-set`), a fillet without sets (`fillet-header`), a
+chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
+no edge (`edge not stored`).
