@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18",
+  "updated": "2026-12-22",
   "intro": "Each milestone is usable when it is done, and they come in this order.",
   "readme_link": "Every milestone with its steps: [detailed roadmap]{link}.",
   "milestones": [
@@ -300,7 +300,7 @@
         },
         {
           "text": "Extrudes to an object, profiles of sketch text",
-          "state": "not started"
+          "state": "in progress"
         },
         {
           "text": "Tapped holes and other hole forms, circuit board bodies",

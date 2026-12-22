@@ -111,23 +111,23 @@ today: components / files / files it alone holds back.
 | 2. PCBExtrude, PCBHole | small | 5 | 134 | 180 | 35 / 12 / 5 |
 | 3. Box and Cylinder with no placement (`primitive-place`) | small | 5 | 139 | 185 | 24 / 6 / 0 |
 | 4. Read since run 13 (on the 19 files it changed: 14 components gained, 5 designs whole; left: bodies of another component 12, mirrors of faces 10, a Mirror or pattern inside a Mirror 19): mirrors of features, mirrors about a face + | medium | 9 | 148 | 195 | 138 / 82 / 9 |
-| 5. Profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
-| 6. Profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
+| 5. Read since run 13 (sketches drawn inside a base feature, several sketches in one plane: of the 8 files held back by them alone 6 are now whole; left: sketch texts, whose outlines the file does not hold, and single curves, which free no file): profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
+| 6. Read since run 13 (of the 48 components with bodies that this step alone holds back 11 now have their history, 1 file whole: `Optical Path Casing.f3d`; most others are read and stopped by SolidCraft's fillets and offsets or differ; left: outlines with no curve left, loops the sketch closes in several ways): profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
 | 7. Profiles of faces | medium | 6 | 171 | 221 | 313 / 112 / 3 |
-| 8. Sketch line subclasses, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
+| 8. Read since run 13 (on 12 of the 13 files with a component it lets through: 8 components gained, 2 files whole: `[a]_latch.f3d`, `Geneva Wheel Mechanism v1.f3d`; `2602e-worlds-robot.f3z` needs more than 5 GB and is not checked; left: 6 components, three of them with a profile whose curves lie about 3e-9 cm apart in height, the other three each for a reason of its own): sketch line subclasses, conics, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
 | 9. Split | medium | 10 | 186 | 238 | 202 / 99 / 2 |
-| 10. RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
-| 11. Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
-| 12. Other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
+| 10. Read since run 13 (a removed body is no longer imported with the exact solids; of the 146 components it held back 108 still have a RemoveBody that is not carried over, 78 of them only behind a feature that is not read, most often Split; of the 71 files the 49 up to 16 MB and two larger ones are checked: 1 component and 1 file gained: `Design 7 v2.f3d`; left: bodies of another component 22, one of the several bodies of a pattern or an extrude 6): RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
+| 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often a face with a spline edge 6; several copies of the face, 9 then, is answered since): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
+| 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
 | 14. Record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
-| 15. Extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
-| 16. Fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
+| 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
+| 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
 | 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
 | 18. Patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
 | 19. Other revolve forms | small | 2 | 240 | 297 | 34 / 17 / 1 |
 | 20. Draft | medium | 6 | 246 | 304 | 39 / 21 / 1 |
-| 21. Extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
+| 21. Read since run 13 (files up to 20 MB: every extrude of a sketch runs along its normal, no component left): extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
 | 22. Modelled threads | medium | 3 | 251 | 312 | 70 / 29 / 1 |
 | 23. Moves and Combines with bodies of another component | large | 9 | 260 | 324 | 413 / 101 / 1 |
 | 24. OffsetFaces of other faces | medium | 4 | 264 | 329 | 99 / 60 / 0 |
@@ -147,11 +147,12 @@ What the first rounds left, by components that name the reason (alone or beside 
   (`docs/fusion/FORMAT.md`).
 - OffsetFaces 105 in 61 files: several copies of the face 35, face neither plane nor cylinder
   26, cylinder of another outline 20, face not stored 20, face with a spline edge 15, no point
-  inside the face 8, three others 1 each. Where it is read SolidCraft may still refuse the
-  offset ("no certified bound", "a blend on a moved face could not be taken off").
-- `extrude-direction` 77 in 41 files, the only reason of 11: oblique directions, directions
-  with no matrix; an offset start against the normal 7.
-- A Box that is turned is built by a sketch and an extrude; no stored solid confirms it yet.
+  inside the face 8, three others 1 each. The first is answered since, for a Shell too (the
+  number of the pick's copy; files up to 20 MB: none of 15 components left, 3 of them now
+  their history, `face not stored` 5 where it was 16); the 12 others wait for Split, a face
+  that is a profile kept several times, unread kinds (`BF77AE1A`, PasteBodies, Align). Where it
+  is read SolidCraft may still refuse the offset ("no certified bound", "a blend on a moved
+  face could not be taken off").
 - ContourFlange is the first reason of 35 components of issue 16's file
   (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
 
@@ -162,15 +163,70 @@ the 111 files with a history SolidCraft did not build, one not checked or one re
 check run again with that binary). Its three lists name every blocker with the smallest file.
 
 The check holds 420 components that are read (one of several refused features is under each
-of them here): 165 differ from their stored solids (74 files;
-causes not sorted), 83 have a blend or an offset SolidCraft refuses (51 files), 32 a
+of them here): 165 differ from their stored solids (74 files), 83 have a blend or an offset
+SolidCraft refuses (51 files), 32 a
 base-feature solid it does not take (24 files: seam edges added, edges off their faces,
 "needs repair"), 89 sit in 7 designs not opened in time, 11 in one whose `bodies.check.json`
-is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`). Probably ours,
-not looked into: "there is no body to cut or intersect" 15 components, "the joined piece
-doesn't touch" 14 (10 a Box), "none of the selected edges exist any more" 12, "unknown
-profile" 8, "no closed profiles" 7, "no face at" 6, "the cut removes no material" 6, one
-point on edges of two bodies 5; and a fillet whose edge the body no longer has, which
+is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`).
+
+Where those that differ, or stop in a feature, depart: 78 files up to 20 MB, 20 of them held by
+the check alone, feature by feature against the steps the file keeps (`tools/fusion_depart.py`,
+2026-12-22, on 0.68.0; components / files, by the first feature that departs):
+
+- **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
+  (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
+- **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
+  the edges and the size are the file's, whose fault is not settled.
+- Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
+  import that builds fewer bodies: 4 / 2. An extrude of another form: `DeskPad`, `bearing-cap`, `Battery`. Single ones: `Hole1` of
+  `Advance Design 2 v1.f3d` (2 components), joins that build another number of bodies
+  (`GT2 Idle pulley`, `spline`), Move1 of the water pump (2 files: the file did not move the body).
+- Read since: a thread over a part of its length (5 / 5, the pen's files, each whole now), and a
+  fillet's or chamfer's edge where an edge of another body lies (4 / 4, `CleanArm-01.f3d` whole).
+  With the start of an extrude from a face set where no body is, `EnderWire-Open-Initial.f3z`
+  has 54 of its 164 components, before 46.
+- Read since: where a sketch stands (its frame, always) and which way an extrude runs (the
+  frame's normal, always). On the 53 files up to 20 MB whose written history that changes: 152
+  components with history, before 148 (`Solar Panel`, `UpperArm`, `Suporte_D435I`, `PropellerKeepout`), whole files 2 as
+  before. The bodies that stood wrong or ran to the wrong side are right now up to a later step:
+  `base_link` of `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
+  departs at Fillet3, `shoulder v2` of `Iteration 1.f3z` at Extrude11;
+  `SkeletonCenter` of `MOD_JOINT.f3z` is right up to a pattern whose copies cut nothing in SolidCraft.
+- Read since: the features the feature list leaves out beside listed ones (a cut through the bodies of
+  several components has an object in each, the list holds one; `docs/fusion/FORMAT.md` "One command,
+  one feature in each component"). They are read at their place or refuse the component by name: 658 components
+  of 164 files up to 20 MB have such features. On the 86 files this changes: 191 components with
+  history, before 161 (`Nema23 Plate`, `led cover`, `[a]_Z_Carriage_Right`, `[a]_XY_Right`), whole files 0 as
+  before. A body cut and pasted elsewhere is no longer imported a second time where it was: 158
+  bodies in 38 components of 28 files; 3 components with history held that one body only
+  (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. **Next** of these: MoveBody `74479086` (32 components of
+  `Reciprocating Motion.f3d`), a RemoveBody of one of an extrude's several bodies.
+- Read since: extrudes from or to a face with an offset from it, to a face from a start offset, two
+  sides with an end at a face, a construction plane as the object, and the face by its copy's
+  number, not its tags (`docs/fusion/FORMAT.md` "Extrude"). 8 components gained (`BKHM15 Riser`, `Button`,
+  `Printer`, `Neck` twice, `limit-switch v0`, `[a]_XY_Left`, `push button swich`), none lost. Read and stopped by
+  SolidCraft: `BF15 Riser` and `[a]_D2F_Cover` (a chamfer), `End Outer` (a fillet's corner); `BF12 Riser` and
+  `End Outer` also miss part of their first extrude's profile (in `BF12 Riser`'s sketch two lines
+  lie on each other). Of the kinds left only 6 components wait for nothing else: an end at a curved or slanted
+  face or a body needs SolidCraft's `to` at a point of the rebuilt body (`docs/WORKING-NOTES.md`). Most others wait
+  for a **profile of faces** that is not extruded from its plane to one side (15 components; **next**
+  of these), DeleteFace 8, MoveFace 5.
+- Read since: a body moved from another component brings every feature that acts on it
+  (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
+  20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
+  Trial.f3d`, `4-2 Sample File.f3d`). One does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
+  file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
+  and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
+  body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
+  Files over 20 MB are not checked, but for EnderWire: 54 components as before.
+- Read since: where a Box or Cylinder stands, whose placement carries the plane from the component it was
+  drawn on (`docs/fusion/FORMAT.md` "Box and Cylinder"). Of the files up to 20 MB 20 have one in a
+  component that is read; on these 57 components with history, before 43 (`Spur Gear (13 teeth)` of
+  ten `Case_Revision 1`, four of `uniDelta.f3z`, one by a turned Box), whole files 4 as before.
+  `uniDelta.f3z` now waits for one component only (`endstop`: Split); the rest of `Case_Revision 1` for
+  MoveFace, PasteBodies, ComponentFromBodies, Scale and Split. `SmartBike2k Assembly v5.f3z` (over 20 MB) is not checked.
+
+Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
 and ours").
 
@@ -180,8 +236,7 @@ of them ended by a signal) are not looked into beyond EnderWire. Also open:
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
   extrude becomes which body);
-- bodies a RemoveBody removed are still imported; a suppressed Combine is not decoded
-  (`body-used-up` rests on one byte of the body record);
+- a suppressed Combine is not decoded (`body-used-up` rests on one byte of the body record);
 - position snapshots and timeline groups are skipped without a proof on a stored solid (the
   self-check decides each component);
 - a thread's hand is not read (written right-handed); a modelled thread is refused (`thread-modelled`).
