@@ -1073,6 +1073,13 @@ component stays its solids):
   builds the same bodies, so what Fusion does there is not known). The copy is the edge as
   it was when the fillet was made:
   SolidCraft takes the edge nearest to the point, and the check decides.
+  `body` names the body the edges are of, since SolidCraft looks a point up among the bodies of
+  every component: the one body record all the selections name (FORMAT.md "Fillet"), by the name its maker then
+  gives it ("Bodies of a join or cut"). Not written where the body can have no name, where an
+  earlier join took bodies in whole and it is not told which name is left, and in a file
+  of one history with one body that nothing else names: the body keeps SolidCraft's name there. A name another
+  history of the file has (each design of a `.f3z` numbers its bodies for itself) gets a
+  number, `Body 3_2`, wherever it stands (`History::distinct_bodies`).
   **A picked face** gives the edges around the face kept for it, of whatever surface: behind
   the edges picked, a point on each, a straight edge its middle, another curve the point at the
   middle parameter; a seam and a cone's tip are none, an edge met twice is written once. The
@@ -1082,7 +1089,7 @@ component stays its solids):
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
 - **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
-  fillet's sets are: `edges` as for a fillet, `distance` as the parameter's name (a length
+  fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
   `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
   when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another

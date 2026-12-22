@@ -274,9 +274,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   refuses instead ("[x, y, z] lies on edges of 2 bodies, Body36 and Body44: `Body36` is
   blended; name the one to blend with `body`"). A `body` key on the document's fillet
   with the body's name does it: `Advance Design 1 v1.f3d` with the histories of `Base` and
-  `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored
-  (tried by hand; the importer does not write it, and which name a body gets is not
-  known where a fillet is written).
+  `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored.
+  The importer writes it (MAPPING.md "Fillet"). A name must be the only one of its kind: of
+  two bodies made as `Body 3` the second is called `Body1`, and a feature that names it says
+  "none of the selected edges exist any more"; a name no body has: "unknown body".
   The histories are written in front of the import features, and the design as handed
   over is the one checked (MAPPING.md "History").
 - A fillet SolidCraft rebuilds can have the stored volume to 1e-9 and another area: 3.0e-6

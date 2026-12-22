@@ -954,7 +954,13 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     // components without a solid body hold no history; their timelines are named
     let mut idle: Vec<String> = Vec::new();
     let mut all: Vec<Decided> = Vec::new();
-    for candidate in histories {
+    let alone = histories.len() == 1;
+    for mut candidate in histories {
+        if alone {
+            for h in candidate.history.iter_mut().chain(&mut candidate.by_frame) {
+                h.alone();
+            }
+        }
         if candidate.bodies == 0 && !candidate.left_out {
             if !matches!(&candidate.history, Err(r) if r.code == "no-features" || r.code == crate::history::NO_HISTORY) {
                 idle.push(candidate.name);
@@ -971,11 +977,12 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         };
     }
     // one list of parameters for the design: a name a component before has is told apart
-    let mut taken = BTreeSet::new();
+    let (mut taken, mut bodies) = (BTreeSet::new(), BTreeSet::new());
     for d in &mut all {
         if let Some(h) = &mut d.history {
             let before = h.losses.len();
             h.distinct(&mut taken);
+            h.distinct_bodies(&mut bodies);
             for l in &h.losses[before..] {
                 if let Some(loss) = d.about["loss"].as_array_mut() {
                     loss.push(json!({ "code": l.code, "count": l.count, "message": l.message }));
@@ -2320,7 +2327,7 @@ mod tests {
         let refused = Refusal { code: "feature-kind", what: "Sweep".into(), message: "m".into() };
         let large = json!({ "volume": 27.0, "area": 24.0, "center": [5.0, 5.0, 5.0], "bbox": [[0.0, 0.0, 0.0], [2.0, 2.0, 2.0]] });
         let mut chamfered = a_history();
-        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false });
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
         let all = |c: &History| vec![import::Candidate { stored: Some(vec![large.clone()]), ..candidate(4, "top", Err(refused.clone())) }, candidate(5, "b", Ok(a_history())), candidate(6, "c", Ok(c.clone()))];
         let ask = |c: &History, beside: Value, keep: bool| {
             let mut host = Meets { beside, asked: 0, solids: Vec::new() };

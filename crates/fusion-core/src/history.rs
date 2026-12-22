@@ -388,6 +388,8 @@ pub enum Feature {
         edges: Vec<[f64; 3]>,
         /// The radius as an expression (a parameter's name or a length).
         radius: String,
+        /// The one body its edges are of, by the name its maker gives it, where it is told.
+        body: Option<String>,
     },
     /// A chamfer: of one distance on both faces of each edge, of two, or of a distance and
     /// an angle.
@@ -401,6 +403,8 @@ pub enum Feature {
         second: Option<(&'static str, String)>,
         /// The distance is on the face SolidCraft would not take by itself.
         flip: bool,
+        /// As a fillet's.
+        body: Option<String>,
     },
     /// One hole: a feature of the file with several points is one of these for each.
     Hole {
@@ -528,6 +532,20 @@ pub enum Feature {
         /// The instances left out, counted from 1, the original.
         skip: Vec<u32>,
     },
+}
+
+impl Feature {
+    /// Every name of a body it holds: those it gives and those it acts on.
+    fn body_names(&mut self) -> Vec<&mut String> {
+        match self {
+            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
+            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
+            Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
+            Feature::Remove { body, .. } => vec![body],
+            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
+        }
+    }
 }
 
 /// One direction of a rectangular pattern.
@@ -751,6 +769,62 @@ impl History {
         });
     }
 
+    /// Gives each body whose name is in `taken` (another component's: the designs of one
+    /// file number their bodies each for itself) a name of its own, `NAME_2`, in every
+    /// feature that names it, and adds this history's names to `taken`: SolidCraft finds a
+    /// body by its name among those of every component.
+    pub fn distinct_bodies(&mut self, taken: &mut BTreeSet<String>) {
+        // the second piece of a cut body is `NAME (1)`, after the body
+        let stem = |name: &str| name.split(" (").next().unwrap_or_default().to_string();
+        let own: BTreeSet<String> = self.features.iter_mut().flat_map(Feature::body_names).map(|n| stem(n)).filter(|n| !n.is_empty()).collect();
+        let mut new: HashMap<String, String> = HashMap::new();
+        for name in own {
+            let mut given = name.clone();
+            let mut n = 1;
+            while !taken.insert(given.clone()) {
+                n += 1;
+                given = format!("{name}_{n}");
+            }
+            new.insert(name, given);
+        }
+        for name in self.features.iter_mut().flat_map(Feature::body_names) {
+            let old = stem(name);
+            if let Some(given) = new.get(&old) {
+                *name = format!("{given}{}", &name[old.len()..]);
+            }
+        }
+    }
+
+    /// Of the one history of a file: its fillets and chamfers name no body, nor does the
+    /// feature that makes it, when it makes one body only and nothing else names it. No
+    /// other body can take their edges, and the body keeps the name SolidCraft gives it.
+    pub fn alone(&mut self) {
+        let mut makers = 0;
+        for f in &mut self.features {
+            match f {
+                Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
+                Feature::Base { .. } => makers += 1,
+                Feature::Fillet { .. } | Feature::Chamfer { .. } => {}
+                f => {
+                    if !f.body_names().is_empty() {
+                        return;
+                    }
+                }
+            }
+        }
+        if makers != 1 {
+            return;
+        }
+        for f in &mut self.features {
+            match f {
+                Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
+                Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } => return,
+                Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Base { named: body, .. } => *body = None,
+                _ => {}
+            }
+        }
+    }
+
     /// The features as the design document holds them, with the ids `first`, `first` + 1,
     /// ... and in the component `component`.
     pub fn written(&self, first: u64, component: u64) -> Vec<Value> {
@@ -909,10 +983,16 @@ impl History {
                     feature
                 }
                 // the edges that go on smoothly from the named ones are rounded too (the default)
-                Feature::Fillet { name, edges, radius } => json!({
-                    "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
-                }),
-                Feature::Chamfer { name, edges, distance, second, flip } => {
+                Feature::Fillet { name, edges, radius, body } => {
+                    let mut feature = json!({
+                        "type": "fillet", "id": id, "name": name, "edges": edges, "radius": radius, "component": component,
+                    });
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
+                    }
+                    feature
+                }
+                Feature::Chamfer { name, edges, distance, second, flip, body } => {
                     let mut feature = json!({
                         "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
                     });
@@ -921,6 +1001,9 @@ impl History {
                     }
                     if *flip {
                         feature["flip"] = json!(true);
+                    }
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
                     }
                     feature
                 }
@@ -4211,6 +4294,30 @@ impl Known<'_> {
         }
         Ok(bodies)
     }
+
+    /// The name of the one body the selections of `holders`, edges and faces a fillet or a
+    /// chamfer names, are of; none when they do not all name the same one body record, when
+    /// the body can have no name here, or when a join took bodies in whole and it is not
+    /// told which name the joined one has.
+    fn edged(&self, design: &Design, holders: [Option<u64>; 2], features: &mut [Feature]) -> Option<String> {
+        let mut one = None;
+        for holder in holders.into_iter().flatten() {
+            for s in held(design, holder)? {
+                let [record] = design.refs_of(s, BODY_RECORD)[..] else { return None };
+                if *one.get_or_insert(record) != record {
+                    return None;
+                }
+            }
+        }
+        let record = one?;
+        let made = self.records.get(&body_record(design, record)?.1).map(Vec::as_slice).unwrap_or_default();
+        let settled = made_one(made, self.taken).is_some_and(|t| t.into == record);
+        let merged = self.before.iter().any(|f| matches!(sweep(design, *f), Some((1, Some(acts))) if !acts.used.is_empty()));
+        if merged && !settled {
+            return None;
+        }
+        self.named(design, &[record], features).ok()?.pop()
+    }
 }
 
 /// A join that took bodies in whole (docs/fusion/FORMAT.md "The bodies an extrude or a
@@ -6213,10 +6320,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
-    // the body records each feature made, when a Combine, a Move, a Mirror or a pattern has
-    // to find bodies
+    // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | FILLET | CHAMFER)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -6809,7 +6915,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 chains += usize::from(no_chain);
                 distances.push((out.features.len(), radius));
-                out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new() });
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                let body = known.edged(&design, [picked, faces], &mut out.features);
+                out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new(), body });
             }
             continue;
         }
@@ -6872,7 +6980,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
                 distances.push((out.features.len(), distance));
-                out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new(), second: None, flip });
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                let body = known.edged(&design, [set.edges, set.faces], &mut out.features);
+                out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new(), second: None, flip, body });
             }
             continue;
         }
@@ -8273,7 +8383,7 @@ mod tests {
         let mut h = History {
             params: vec![json!({ "name": "d6", "expr": "14 mm", "unit": "mm" })],
             values: vec![("d6".into(), 14.0)],
-            features: vec![Feature::Fillet { name: "Fillet1".into(), edges: vec![[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], radius: "d6".into() }],
+            features: vec![Feature::Fillet { name: "Fillet1".into(), edges: vec![[230.0, 115.0, 90.0], [0.0, 115.0, 0.0]], radius: "d6".into(), body: None }],
             losses: Vec::new(),
             ..History::default()
         };
@@ -8285,7 +8395,7 @@ mod tests {
     #[test]
     fn a_chamfer_is_written_with_a_point_on_each_edge_and_its_distance() {
         let h = History {
-            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into(), second: None, flip: false }],
+            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into(), second: None, flip: false, body: None }],
             ..History::default()
         };
         assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
@@ -9803,6 +9913,65 @@ mod tests {
         assert_eq!(written[1]["participants"], json!(["Body 32", "Body 33"]));
         assert_eq!(written[2]["bodies"], json!(["Body 32"]));
         assert_eq!(named_with(&[32, 33], &none, &[50], &[Taken { into: 33, used: vec![32], at: 1 }]).unwrap_err(), "one of an extrude's several bodies");
+    }
+
+    #[test]
+    fn a_fillet_names_the_one_body_its_edges_are_of() {
+        let edged = |records: &[u64], holders: [Option<u64>; 2], made: &[u64], gone: &[u64]| {
+            let (meta, bulk) = remove_streams(records, false);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            let (makers, none, gone) = (HashMap::from([(50, 0)]), BTreeSet::new(), gone.iter().copied().collect());
+            let records = HashMap::from([(50, made.to_vec())]);
+            let mut features = vec![Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() }];
+            let known = Known { before: &[50], gone: &gone, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken: &[] };
+            let body = known.edged(&design, holders, &mut features);
+            (body, features[0].body_names().into_iter().map(|n| n.clone()).collect::<Vec<_>>())
+        };
+        let one = (Some("Body 32".to_string()), vec!["Body 32".to_string()]);
+        assert_eq!(edged(&[32], [Some(12), None], &[32], &[]), one);
+        assert_eq!(edged(&[32], [None, Some(12)], &[32], &[]), one);
+        // edges of two bodies, a selection of two records or of none, a body that is gone, one
+        // of the two bodies of one extrude, no selection: no name, and none for the maker
+        let none = (None, Vec::new());
+        assert_eq!(edged(&[32], [Some(12), Some(13)], &[32], &[]), none);
+        assert_eq!(edged(&[32, 33], [Some(12), None], &[32], &[]), none);
+        assert_eq!(edged(&[], [Some(12), None], &[32], &[]), none);
+        assert_eq!(edged(&[32], [Some(12), None], &[32], &[32]), none);
+        assert_eq!(edged(&[32], [Some(12), None], &[32, 33], &[]), none);
+        assert_eq!(edged(&[32], [None, None], &[32], &[]), none);
+    }
+
+    #[test]
+    fn bodies_of_two_histories_have_names_of_their_own_and_one_alone_has_none() {
+        let extrude = |bodies: &[&str]| Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: bodies.iter().map(|b| b.to_string()).collect(), face: false, more: Sides::default() };
+        let fillet = |body: &str| Feature::Fillet { name: "Fillet1".into(), edges: vec![[0.0; 3]], radius: "1 mm".into(), body: Some(body.into()) };
+        let chamfer = |body: &str| Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: Some(body.into()) };
+        let history = |features| History { features, ..History::default() };
+        let one = history(vec![extrude(&["Body 3"]), fillet("Body 3"), chamfer("Body 3")]);
+        let written = one.written(1, 2);
+        assert_eq!((&written[0]["body_names"], &written[1]["body"], &written[2]["body"]), (&json!(["Body 3"]), &json!("Body 3"), &json!("Body 3")));
+
+        let mut taken = BTreeSet::new();
+        let mut first = one.clone();
+        first.distinct_bodies(&mut taken);
+        assert_eq!(first, one);
+        // another design's bodies of the same numbers, the second piece of a cut one with it
+        let mut second = history(vec![extrude(&["Body 3"]), extrude(&["Body 4"]), fillet("Body 3"), Feature::Remove { name: "RemoveBody1".into(), body: "Body 3 (1)".into() }]);
+        second.distinct_bodies(&mut taken);
+        assert_eq!(second, history(vec![extrude(&["Body 3_2"]), extrude(&["Body 4"]), fillet("Body 3_2"), Feature::Remove { name: "RemoveBody1".into(), body: "Body 3_2 (1)".into() }]));
+
+        // one body in the whole file: SolidCraft's own name
+        let mut alone = one.clone();
+        alone.alone();
+        let written = alone.written(1, 2);
+        assert_eq!((written[0].get("body_names"), written[1].get("body"), written[2].get("body")), (None, None, None));
+        // two bodies, or a body another feature names: as they are
+        for kept in [history(vec![extrude(&["Body 3"]), extrude(&[]), fillet("Body 3")]), history(vec![extrude(&["Body 3"]), fillet("Body 3"), Feature::Remove { name: "RemoveBody1".into(), body: "Body 3".into() }])] {
+            let mut alone = kept.clone();
+            alone.alone();
+            assert_eq!(alone, kept);
+        }
     }
 
     #[test]
