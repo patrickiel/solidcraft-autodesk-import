@@ -4571,19 +4571,22 @@ fn left_out(keys: &[u32], suppressed: &[u32], n: u32) -> Option<Vec<u32>> {
 fn held_features(design: &Design, holder: u64) -> Option<Vec<u64>> {
     let mut out = Vec::new();
     for selection in listed(design, holder)? {
-        let [name] = design.refs_of(selection, PLANE_NAME)[..] else { return None };
-        if design.group(selection) != PLANE_SELECTION {
-            return None;
-        }
-        // the name object holds the feature's object id
-        let d = design.bytes(name);
-        let feature = Cursor { d, p: structure::header(d, name)?.1 + 2 }.u64()?;
-        if !design.is_feature(feature) || out.contains(&feature) {
-            return None;
-        }
+        let feature = held_feature(design, selection).filter(|f| !out.contains(f))?;
         out.push(feature);
     }
     Some(out)
+}
+
+/// The feature a selection of a pattern's holder names.
+fn held_feature(design: &Design, selection: u64) -> Option<u64> {
+    let [name] = design.refs_of(selection, PLANE_NAME)[..] else { return None };
+    if design.group(selection) != PLANE_SELECTION {
+        return None;
+    }
+    // the name object holds the feature's object id
+    let d = design.bytes(name);
+    let feature = Cursor { d, p: structure::header(d, name)?.1 + 2 }.u64()?;
+    design.is_feature(feature).then_some(feature)
 }
 
 /// The plane the one selection of a Mirror's plane holder names: a point (mm) and two
@@ -6234,6 +6237,11 @@ fn pad_centres(design: &Design, f: u64) -> Option<(bool, Vec<V2>)> {
 /// them in their tags (docs/fusion/FORMAT.md "The operations of a face"). None when a table
 /// is not read as that says.
 fn operations(design: &Design, f: u64) -> Option<BTreeSet<u64>> {
+    Some(operation_pairs(design)?.into_iter().filter(|(_, feature)| *feature == f).map(|(number, _)| number).collect())
+}
+
+/// Each operation's number with a feature it belongs to, over the design's tables.
+fn operation_pairs(design: &Design) -> Option<BTreeSet<(u64, u64)>> {
     let mut out = BTreeSet::new();
     for table in design.of(OPERATIONS) {
         let d = design.bytes(table);
@@ -6245,21 +6253,42 @@ fn operations(design: &Design, f: u64) -> Option<BTreeSet<u64>> {
             for _ in 0..c.count(12)? {
                 let feature = c.u64()?;
                 for _ in 0..c.count(8)? {
-                    let number = c.u64()?;
-                    if feature == f {
-                        out.insert(number);
-                    }
+                    out.insert((c.u64()?, feature));
                 }
             }
         }
         for _ in 0..c.count(16)? {
-            let (number, feature) = (c.u64()?, c.u64()?);
-            if feature == f {
-                out.insert(number);
-            }
+            out.insert((c.u64()?, c.u64()?));
         }
     }
     Some(out)
+}
+
+/// The features that made the faces the holder of a pattern or a Mirror lists, a feature it
+/// names itself among them: for each face the last of `list` that an operation in its tags
+/// belongs to, a negative one (a face only trimmed) aside. Else what stands in the way.
+fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &'static str> {
+    let pairs = operation_pairs(design).ok_or("a table of operations that is not read")?;
+    let mut out = Vec::new();
+    for selection in listed(design, holder).filter(|l| !l.is_empty()).ok_or("a list of faces that is not read")? {
+        let maker = if design.group(selection) == PLANE_SELECTION {
+            held_feature(design, selection)
+        } else {
+            let tags = match design.refs_of(selection, RECIPE)[..] {
+                [recipe] if design.group(selection) == FACES_PROFILE => recipe_face(design, recipe).or_else(|| recipe_whole_face(design, recipe)),
+                _ => None,
+            };
+            let tags = tags.ok_or("a face whose recipe is not read")?;
+            let numbers = tags.iter().flat_map(|t| &t.1).filter_map(|n| u64::try_from(*n).ok());
+            let place = numbers.flat_map(|n| pairs.range((n, 0)..=(n, u64::MAX))).filter_map(|(_, f)| list.iter().position(|g| g == f)).max();
+            place.map(|at| list[at])
+        };
+        let maker = maker.ok_or("a face no feature before it made")?;
+        if !out.contains(&maker) {
+            out.push(maker);
+        }
+    }
+    Ok(out)
 }
 
 /// A round bar: the middles of its two ends, mm, and its radius.
@@ -7504,6 +7533,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut base_pieces: BTreeSet<u64> = BTreeSet::new();
     // the Mirrors about a plane that is no origin plane
     let mut mirrors_fixed = 0;
+    let mut faces_repeated = 0;
     // the bodies patterns made: each has its name from its pattern, and which copy is
     // which is not read
     let mut patterned: BTreeSet<u64> = BTreeSet::new();
@@ -7759,10 +7789,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("mirror-kind", "record not read", me("has a record that is not read")));
             };
             let classes: BTreeSet<&str> = listed(design, m.objects).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
-            if m.kind == 1 {
+            let of_faces = m.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
+            if m.kind == 1 || of_faces {
                 let no = |code: &'static str, what: &str, why: &str| Err(refusal(code, what, me(why)));
-                let Some(held) = held_features(design, m.objects).filter(|h| !h.is_empty()) else {
-                    return no("mirror-feature", "feature not found", "names a feature that is not found");
+                let held = if of_faces {
+                    faces_repeated += 1;
+                    match face_makers(design, &list[..place], m.objects) {
+                        Ok(makers) => makers,
+                        Err(why) => return no("mirror-kind", "of faces", &format!("is a Mirror of faces and has {why}")),
+                    }
+                } else {
+                    let Some(held) = held_features(design, m.objects).filter(|h| !h.is_empty()) else {
+                        return no("mirror-feature", "feature not found", "names a feature that is not found");
+                    };
+                    held
                 };
                 let mut features = Vec::new();
                 for g in held {
@@ -7853,9 +7893,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let whole = p.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
             let mut features = Vec::new();
             let mut held = Vec::new();
-            if p.kind == 1 {
-                let Some(repeats) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
-                    return Err(refusal("pattern-feature", "feature not found", me("names a feature that is not found")));
+            let of_faces = p.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
+            if p.kind == 1 || of_faces {
+                let repeats = if of_faces {
+                    faces_repeated += 1;
+                    p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)).map_err(|why| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and has {why}"))))?
+                } else {
+                    let Some(repeats) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
+                        return Err(refusal("pattern-feature", "feature not found", me("names a feature that is not found")));
+                    };
+                    repeats
                 };
                 let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
                 features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
@@ -8011,9 +8058,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut features = Vec::new();
             let mut bodies = Vec::new();
             match p.kind {
-                1 => {
-                    let Some(held) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
-                        return no("circular-feature", "feature not found", "names a feature that is not found");
+                0 | 1 => {
+                    let held = if p.kind == 0 {
+                        faces_repeated += 1;
+                        match p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)) {
+                            Ok(makers) => makers,
+                            Err(why) => return no("circular-kind", "of faces", &format!("is a pattern of faces and has {why}")),
+                        }
+                    } else {
+                        let Some(held) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
+                            return no("circular-feature", "feature not found", "names a feature that is not found");
+                        };
+                        held
                     };
                     let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
                     features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("circular-feature", what, me(&why)))?;
@@ -8028,7 +8084,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
                     bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("circular-body", &what, me(&why)))?;
                 }
-                0 => return no("circular-kind", "of faces", "is a pattern of faces"),
                 _ => return no("circular-kind", "of selections that are not read", "names something that is not read"),
             }
             for p in [count, angle] {
@@ -9171,6 +9226,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("split-fixed", splits, "a Split by a plane or a face cuts along that plane as the file has it: it no longer follows the plane or the face");
+    lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
@@ -12786,6 +12842,63 @@ mod tests {
         );
         // the keys run along the diagonals: 1 the original, 3 and 2 one step on, 6, 5, 4 two
         assert_eq!([1, 3, 2, 6, 5, 4, 7, 0].map(instance), [Some([0, 0]), Some([1, 0]), Some([0, 1]), Some([2, 0]), Some([1, 1]), Some([0, 2]), Some([0, 3]), None]);
+    }
+
+    #[test]
+    fn a_pattern_of_faces_repeats_the_features_that_made_them() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (holder, face, by_name, tags, name) = (id(PROFILE), id(FACES_PROFILE), id(PLANE_SELECTION), id(RECIPE), id(PLANE_NAME));
+        let (cut, bent, table) = (id(EXTRUDE), id(FILLET), id(OPERATIONS));
+        let refs = |ids: &[u64]| ids.iter().fold(vec![0, 0], |out, i| [out, plain(*i, v)].concat());
+        let list = |ids: &[u64]| [vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec(), refs(ids)[2..].to_vec()].concat();
+        let pairs = |of: &[(u64, u64)]| {
+            let mut d = vec![0, 0];
+            d.extend((of.len() as u32).to_le_bytes());
+            of.iter().for_each(|(n, f)| d.extend([n.to_le_bytes(), f.to_le_bytes()].concat()));
+            d.extend([0; 15]);
+            d
+        };
+        let (meta, bulk) = streams(
+            v,
+            &[
+                (&holder, 10, "", list(&[20, 21, 22])),
+                (&holder, 11, "", list(&[20, 23])),
+                (&holder, 12, "", list(&[24])),
+                (&holder, 13, "", list(&[25])),
+                (&face, 20, "", refs(&[30])),
+                (&face, 21, "", refs(&[31])),
+                (&face, 22, "", refs(&[32])),
+                (&by_name, 23, "", refs(&[40])),
+                (&face, 24, "", refs(&[33])),
+                (&face, 25, "", refs(&[])),
+                (&tags, 30, "", recipe(&[&[("5", &[301])]], "bounded_face_recipe_data")),
+                // made by one cut and carried on by the next, named as a whole face
+                (&tags, 31, "", recipe(&[&[("18", &[301]), ("9", &[302])]], "face_recipe_data")),
+                (&tags, 32, "", recipe(&[&[("2", &[302, -303])]], "bounded_face_recipe_data")),
+                // only trimmed by the fillet, made by nothing the table has
+                (&tags, 33, "", recipe(&[&[("1", &[299, -303])]], "bounded_face_recipe_data")),
+                (&name, 40, "", [vec![0, 0], 52u64.to_le_bytes().to_vec()].concat()),
+                (&cut, 50, "", vec![0, 0]),
+                (&cut, 51, "", vec![0, 0]),
+                (&bent, 52, "", vec![0, 0]),
+                (&table, 60, "", pairs(&[(301, 50), (302, 51), (303, 52)])),
+            ],
+            &[],
+        );
+        let mut meta = structure::meta(&meta).unwrap();
+        meta.classes.iter_mut().filter(|c| c.guid.starts_with(OPERATIONS)).for_each(|c| c.version = 0);
+        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE) || c.guid.starts_with(FILLET)).for_each(|c| c.base = format!("{FEATURE}-0000-0000-0000-000000000000"));
+        let design = Design::new(&meta, &bulk).unwrap();
+        let list = [50, 51, 52];
+        assert_eq!(face_makers(&design, &list, 10), Ok(vec![50, 51]));
+        assert_eq!(face_makers(&design, &list, 11), Ok(vec![50, 52]));
+        assert_eq!(face_makers(&design, &list, 12), Err("a face no feature before it made"));
+        assert_eq!(face_makers(&design, &list, 13), Err("a face whose recipe is not read"));
+        // only what stands before the pattern
+        assert_eq!(face_makers(&design, &[51], 11), Err("a face no feature before it made"));
+        assert_eq!(operations(&design, 51), Some(BTreeSet::from([302])));
     }
 
     #[test]

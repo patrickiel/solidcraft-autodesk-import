@@ -1261,7 +1261,13 @@ component stays its solids):
   with a spacing, also a negative one; two directions; an extent, a negative one
   turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
   that way: counts and distances as parameters' names, and a pattern in a component
-  below the root. A pattern of faces is not written (its own task). The option is not
+  below the root. **A pattern or a Mirror of faces** is written as one of the features that
+  made the faces, for each face the last one before the pattern that an operation in its
+  tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
+  it no longer names the faces); a feature named among the faces stands for itself. Refused
+  as `of faces` when a face's recipe is not read or no feature before the pattern made it
+  (an imported body's face), and as a pattern of features when SolidCraft's does not take
+  the maker. When only some of a feature's faces were picked the check decides. The option is not
   understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
   steps along the written directions, from its key (FORMAT.md), and an empty name in
   `body_names`, where the second direction advances first; keys past the counts stand for
@@ -1623,9 +1629,9 @@ face the design keeps no copy of alone or more copies of than faces picked (`pro
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split of several bodies, into several pieces or by anything but one plane or planar
-face, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
-pattern of faces or with directions that are not proved, a
-circular pattern of faces, over a part of a turn or of a feature kind not named above,
+face, a Mirror of patterns or of a feature kind not named above, a rectangular
+pattern of an imported body's faces or with directions that are not proved, a
+circular pattern over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
