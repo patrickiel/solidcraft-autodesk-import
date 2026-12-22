@@ -124,6 +124,7 @@ impl Loss {
             "pattern-count" => "Pattern count no longer follows its parameter",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",
+            "features-unreadable" => "History that cannot be read",
             "feature-departs" => "Feature builds another body than in the file",
             "feature-bodies" => "Feature works on every body it reaches",
             "pattern-skipped" => "Pattern makes copies the part leaves out",

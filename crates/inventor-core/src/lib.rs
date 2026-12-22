@@ -276,9 +276,17 @@ impl Source {
         prefix: &str,
     ) -> Result<model::Part, Error> {
         let file = &self.file;
-        let raw = file
-            .segment(DESIGN_SEGMENT)?
-            .ok_or_else(|| Error::Format(format!("no {DESIGN_SEGMENT} in the file")))?;
+        // A history that cannot be read (a damaged file) costs the history, not the part,
+        // when the solid the file stores can be carried over: the part is then that solid,
+        // and a loss says so (MAPPING.md "A history that cannot be read").
+        let design = file.segment(DESIGN_SEGMENT).and_then(|raw| {
+            raw.ok_or_else(|| Error::Format(format!("no {DESIGN_SEGMENT} in the file")))
+        });
+        let (raw, unread) = match design {
+            Ok(raw) => (raw, None),
+            Err(e) if self.stored_solid().is_ok() => (Vec::new(), Some(e)),
+            Err(e) => return Err(e),
+        };
         let nodes = nodes::Model::new(&raw, &file.layout);
         // the final body, when it can be read: its edges tell where projected sketch curves come from
         let solid = self.stored_solid().ok();
@@ -359,6 +367,20 @@ impl Source {
             self.solid_effects(&mut out.features, &out.unlisted, &mut out.losses);
         }
         let (features, mut losses) = (out.features, out.losses);
+        if let Some(why) = unread {
+            losses.insert(
+                0,
+                model::Loss {
+                    severity: "dropped",
+                    subject: "Features".into(),
+                    message: format!(
+                        "the part's parameters, sketches and features cannot be read ({why}): \
+                         the part is the solid stored in the file"
+                    ),
+                    code: "features-unreadable",
+                },
+            );
+        }
         // the file properties, after everything the conversion says (MAPPING.md "File properties")
         let (metadata, component, said) =
             iprops::metadata(&self.properties, &self.properties_options);
