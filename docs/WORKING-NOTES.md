@@ -2136,6 +2136,12 @@ loop".
 - A hand-built `Solid` for a test keeps its curves when points are moved afterwards: the
   outline of a surface is told by curves and run ends, so such a "moved" body compares as
   equal. Build the changed body from its points anew.
+- **Where a Fusion component departs.** `python3 tools/fusion_depart.py FILE [--component
+  NAME]` compares the body after each feature with the bodies the file keeps of each step
+  (`docs/fusion/FORMAT.md` "The history behind the model") and names the first that departs.
+  Components pair with the file's steps by name, so one whose name stands twice, or differs in
+  the structure, has none; the bodies of one import, written one by one, depart falsely between
+  them.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

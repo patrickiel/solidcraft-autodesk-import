@@ -189,6 +189,49 @@ pub fn as_plugin(args: &Args) -> Result<u8, String> {
     Ok(0)
 }
 
+/// `--history-steps`: the solid bodies each component's blob keeps of the moments after each
+/// step of its history (`fusion_core::steps_of`), one design for each component,
+/// `steps-DESIGN-ID.json` (the design's number and the component's identifier): an import
+/// feature `STEP.BODY` for each body, `steps` how many steps the blob holds and `unread` the
+/// steps with a body that is not carried over. For `tools/fusion_depart.py`.
+pub fn history_steps(args: &Args) -> Result<u8, String> {
+    let shown = args.part.display();
+    let data = std::fs::read(&args.part).map_err(|e| format!("{shown}: cannot be read ({e})"))?;
+    std::fs::create_dir_all(&args.outdir).map_err(|e| format!("{}: {e}", args.outdir.display()))?;
+    for (number, (_, design)) in fusion_core::designs(&data).map_err(|e| format!("{shown}: {e}"))?.iter().enumerate() {
+        let Ok(structure) = fusion_core::structure::of_design(design) else { continue };
+        let blobs = fusion_core::solid_blobs(design).map_err(|e| format!("{shown}: {e}"))?;
+        for component in &structure.components {
+            let lists = |b: &&fusion_core::Blob| b.history && component.blobs.iter().any(|l| l.name == b.name);
+            for blob in blobs.iter().filter(lists) {
+                let (mut features, mut steps, mut unread) = (Vec::new(), 0, Vec::new());
+                let read = fusion_core::steps_of(blob, |step, bodies| {
+                    steps = step;
+                    for (body, solid) in bodies.into_iter().enumerate() {
+                        match solid {
+                            Ok(solid) => {
+                                let name = format!("{step}.{body}");
+                                let text = autodesk_core::step::write(&solid, &name);
+                                features.push(autodesk_core::design::import_feature(features.len() + 1, &name, &format!("{name}.step"), text, 0));
+                            }
+                            Err(why) => unread.push(json!([step, why.to_string()])),
+                        }
+                    }
+                });
+                if let Err(why) = read {
+                    unread.push(json!([0, why.to_string()]));
+                }
+                let mut document = autodesk_core::design::body_only("", component.name.as_deref().unwrap_or_default());
+                document["features"] = Value::Array(features);
+                let of = json!({ "component": component.name, "steps": steps, "unread": unread, "document": document });
+                let file = args.outdir.join(format!("steps-{}-{}.json", number + 1, component.id));
+                std::fs::write(&file, of.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
+            }
+        }
+    }
+    Ok(0)
+}
+
 /// `--history-blockers`: one line of JSON for the Fusion file. Each placed component with
 /// its solid bodies (`bodies` carried over, `left_out` not), what the reading says of its
 /// history (`history`: `read`, `base` for base features only, `refused`), the refusal the

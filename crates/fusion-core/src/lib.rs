@@ -347,6 +347,13 @@ pub fn solid_of(blob: &Blob, bodies: Option<&[u64]>, left_out: usize) -> Result<
     })
 }
 
+/// The solid bodies a blob with a history (`.smbh`) held after each step of it, the oldest
+/// first ([`brep::read_steps`]): for finding the first feature of a history that departs.
+pub fn steps_of(blob: &Blob, each: impl FnMut(usize, Vec<Result<Solid, Blocked>>)) -> Result<(), Blocked> {
+    let (parsed, stream) = parsed(blob)?;
+    brep::read_steps(&parsed, &stream, each)
+}
+
 /// One body of a blob, read on its own.
 pub struct BodyRead {
     /// The key the design lists it by; `None` when every body of the blob was asked for.
@@ -548,6 +555,26 @@ mod tests {
         let bodies = [(4, Some(-1)), (9, Some(-1))];
         assert_eq!(listed(&bodies, &[1, 0, 2], 0, false), (vec![9, 4], vec![2]));
         assert_eq!(listed(&[], &[0], 0, true), (vec![], vec![0]));
+    }
+
+    /// `tests/fixtures/fusion/Plant Platform.f3d`: the blob with a history starts empty, holds
+    /// four bodies in a step before the one that has two, and ends with the bodies it stores.
+    #[test]
+    fn a_blob_with_a_history_gives_the_bodies_after_each_step() {
+        let data = std::fs::read(format!("{}/../../tests/fixtures/fusion/Plant Platform.f3d", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let members = blob_members(&data).unwrap();
+        let member = members.iter().find(|m| m.history).unwrap();
+        let mut steps = Vec::new();
+        let blob = member.read(&data).unwrap();
+        steps_of(&blob, |step, bodies| {
+            assert!(bodies.iter().all(Result::is_ok), "step {step}");
+            steps.push((step, bodies.len()));
+        })
+        .unwrap();
+        assert_eq!(steps.iter().map(|s| s.0).collect::<Vec<_>>(), (1..=steps.len()).collect::<Vec<_>>());
+        let counts: Vec<usize> = steps.iter().map(|s| s.1).collect();
+        assert_eq!(counts, [0, 2, 4, 2, 2, 2, 12, 12, 12]);
+        assert_eq!(bodies_of(&blob, None, 0).unwrap().0.len(), 12);
     }
 
     #[test]

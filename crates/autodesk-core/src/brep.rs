@@ -3464,6 +3464,49 @@ pub fn read_as_made_in(parsed: &Parsed, node: &[u8], id: i32) -> Result<Solid, B
     model(stream, &[body], 0)
 }
 
+/// The solid bodies after each step of the history kept with the model
+/// (docs/fusion/FORMAT.md "The history behind the model"), the oldest step first: `each` is
+/// given the step's number from 1 and its bodies, each read on its own, or why it is no
+/// solid that is carried over.
+pub fn read_steps(parsed: &Parsed, node: &[u8], mut each: impl FnMut(usize, Vec<Result<Solid, Blocked>>)) -> Result<(), Blocked> {
+    let (mut stream, history) = parsed.with_history(node)?;
+    let own = stream.records.clone();
+    let is_body = |n: &usize| own.get(*n).is_some_and(|r| r.name == "body");
+    // the body records after each step, the oldest first
+    let mut bodies = BTreeSet::new();
+    let mut after = Vec::new();
+    for state in history.iter().rev() {
+        for change in &state.changes {
+            match change {
+                (None, Some(n)) if is_body(n) => drop(bodies.insert(*n)),
+                (Some(n), None) if is_body(n) => drop(bodies.remove(n)),
+                _ => {}
+            }
+        }
+        after.push(bodies.clone());
+    }
+    // put back step by step from the current model
+    let mut holds: Vec<usize> = (0..own.len()).collect();
+    let mut undone = Vec::new();
+    for state in history {
+        undone.push(undo(&mut stream, &own, &mut holds, state).ok_or_else(|| Blocked::one("malformed history (record outside the stream)"))?);
+    }
+    for (step, held) in undone.into_iter().rev().enumerate() {
+        redo(&mut stream, &own, &mut holds, held);
+        let read = after[step].iter().map(|&body| {
+            let one = Stream {
+                data: stream.data,
+                version: stream.version,
+                records: stream.records.clone(),
+                definitions: stream.definitions.clone(),
+            };
+            model(one, &[body], 0)
+        });
+        each(step + 1, read.collect());
+    }
+    Ok(())
+}
+
 /// The shell feature (its `index`) that made the owner of the attribute `record`, when the
 /// attribute is the name a shell gives to the faces it makes.
 fn shelled_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
