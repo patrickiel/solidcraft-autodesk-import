@@ -288,6 +288,9 @@ def read_all(home=None, main=None):
                         wish = b.get('input') if isinstance(b.get('input'), dict) else {}
                         if b.get('name') in ('Agent', 'Task') and wish.get('subagent_type') not in READERS:
                             agents[b.get('id')] = (at, bool(wish.get('model')))
+                elif kind == 'result' and entry.get('toolDenialKind'):          # a hook or the owner refused the call: no agent started
+                    for b in blocks(entry, 'tool_result'):
+                        agents.pop(b.get('tool_use_id'), None)
                 elif kind == 'notice' and not agent and 'limit' in words(entry).lower():
                     limits.append(at)
                 elif kind == 'owner' and not agent:
