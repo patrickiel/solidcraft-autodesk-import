@@ -889,13 +889,16 @@ def checked_history(h):
     return bool(h) and h.get('outcome') == 'history' and h.get('checked') is True and not h.get('reason')
 
 
-BASE = 'base-features-only'
+# the reasons of a timeline that holds nothing to rebuild: base features only, or Forms only
+# (SolidCraft has no feature for a Form) with base features beside them
+BASE = ('base-features-only', 'forms-only')
 
 
 def is_base(h):
-    """A component, or a whole file, of base features only: Fusion keeps no history of its
-    bodies, so it has none to import and is counted apart."""
-    return bool(h) and (h.get('outcome') == 'base' or (h.get('outcome') == 'solids' and h.get('reason') == BASE))
+    """A component, or a whole file, of base features only or of Forms only: Fusion keeps no
+    history of its bodies, or SolidCraft has no feature for it, so it has none to import and
+    is counted apart."""
+    return bool(h) and (h.get('outcome') == 'base' or (h.get('outcome') == 'solids' and h.get('reason') in BASE))
 
 
 NONE = 'no-history'

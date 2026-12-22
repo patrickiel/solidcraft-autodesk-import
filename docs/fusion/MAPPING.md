@@ -252,7 +252,8 @@ then the items: `solids-unchecked` first when it holds; `exact-solids` (what was
 and why the timeline's features are not: the reason of "History"), or in its place
 `history-checked` with one item for each loss of the history, and `base-features` (info,
 no loss) for the components of base features only, with `derived-bodies` (info) for
-those of them whose bodies are derived, by what from, and `no-history` (info, once) for
+those of them whose bodies are derived, by what from, `forms-only` (degraded: the shape
+cannot be edited) for the components of Forms only, and `no-history` (info, once) for
 the components of designs that store no history; one item for each loss code
 with its count and reasons; and one item, no loss, for what the timeline removed (`removed-by-timeline`).
 `details` holds the totals, every loss, `history` (the outcome and its reason, as in the
@@ -282,7 +283,7 @@ from the report's `history.components` and the bodies of `Imported::components`:
 | status | a component |
 |---|---|
 | `History` (green) | holds its history, checked (`outcome` `history`, no `reason`) |
-| `NoHistory` (blue) | of a design without a timeline or of direct modelling (`no-history`), or of base features only (`base`): its exact solids, confirmed |
+| `NoHistory` (blue) | of a design without a timeline or of direct modelling (`no-history`), or of base features or Forms only (`base`): its exact solids, confirmed |
 | `NotTaken` (orange) | its exact solids, confirmed, while its design's timeline was refused, not read or did not give them (`outcome` `solids`) |
 | `Unchecked` (yellow) | SolidCraft did not confirm the bodies written (`solids-unchecked`), or its history is kept by `content` = `history` unchecked |
 | `Lost` (red) | one or more of its solid bodies left out by the reader or the check (`Read::short` and the bodies left out), or its history kept by `content` = `history` although it differs |
@@ -593,6 +594,41 @@ component stays its solids):
   feature's body records name bodies but its own bodies are not found (`own bodies not
   found`), or when a body is in no `.smb` list or its record is not read (`body not
   read`). A face of its body is a profile as every face is.
+- **A Form is an import feature of the body it made, at its place in the history**
+  (`Feature::Base` with `kept`; FORMAT.md "Form"). SolidCraft has no feature for a
+  T-spline, so the Form's shape is not editable there: the loss `forms` (degraded) says
+  so for each. The solid is the body as the Form left it: the record of the component's
+  `.smb` that its kept list has for the number of the Form's edit's copy
+  (`history::form_record`, `form_copies`, `kept_records`), written as STEP beside the
+  design; the features after it change it as in Fusion, and a Move, a Mirror or a
+  pattern names it as a base feature's body. A Form that holds no body is left out
+  (`form-empty`: no body record names it, so it changes no body), and so is one whose
+  body is no closed solid (`form-no-solid`, a surface, as a base feature's); the check
+  against the stored solids says whether that mattered.
+  Refused, the component its exact solids, `form` with: `record not read`; `several
+  bodies` (a Form of two or three bodies: which copy keeps which body is not read);
+  `body not found` (its body record is not read or not made by it); `body not kept` (no
+  record under the copy's number); `body not read` (the record is no body or the reader
+  refuses it). A Combine of the body and a ComponentFromBodies that takes it are refused
+  as for a base feature's (`combine-body: body made by Form`). Confirmed by SolidCraft
+  (exactly the stored solids): `5-3 Exercise File.f3d` (boxes, the Form, a Move),
+  `7-4 Example File.f3d` (the Form a surface, left out; a sketch and an extrude).
+- **A timeline in which nothing but Forms makes bodies is no history to import**
+  (`forms-only`; `history::nothing_rebuilt`). When every feature of the component is a
+  Form, or a base feature or the RemoveBody of a base feature's body beside one, nothing
+  would be rebuilt: each body would be brought in whole and equal the stored solid by
+  construction. Such a component is its exact solids, as one of base features only: its
+  outcome is `base`, it is counted with those (`components_base`; the check and
+  `tools/fusion_blockers.py` count it as `base-features-only`), it does not make a
+  design `partly` and waits for nothing. Its reason is its own because the words differ:
+  Fusion has a history of these bodies, SolidCraft has no feature for it, so the report
+  says "Forms as the solids they made" (`forms-only`, degraded: the shape cannot be
+  edited) and not "Bodies without history". As for base features it is said only when
+  the stored bodies are exactly those the Forms' and base features' body records name;
+  otherwise `form` with `bodies not the stored ones`. One feature beside them that
+  SolidCraft builds (a sketch, an extrude, a Box, a Move) makes it a history, the Form
+  its import feature as above. Samples: `2-16 End Result Sample File.f3d` and `4-6
+  Sample File.f3d` (the Form alone), their solids confirmed by SolidCraft.
 - **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
   `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.
@@ -1434,13 +1470,13 @@ design with fewer solids of other components is opened whole each time.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
 (`history`: every component with solid bodies and a history to import holds its own;
-`partly`: some do; `solids`: none, with the reason `base-features-only` or `no-history`
-when no component has one),
+`partly`: some do; `solids`: none, with the reason `base-features-only`, `forms-only` or
+`no-history` when no component has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
 solids, the sums of features, sketches, extrudes, fillets, chamfers, holes and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts, and `left_out`: the entries without geometry that were not built, by
-kind; `base` for one of base features only, `no-history` with its `design` for one of a
+kind; `base` for one of base features only or of Forms only, `no-history` with its `design` for one of a
 design that stores none), `components_history`,
 `components_base`, `components_no_history`, `components_solids` and
 `timelines_without_solid` (components without a solid body whose design holds features:

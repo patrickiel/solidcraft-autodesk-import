@@ -422,6 +422,23 @@ class History(unittest.TestCase):
         self.assertIn('(2 of their 3 components with solid bodies hold their history); 3 more components are of base features only '
                       'and have no history to import (1 files are nothing else)', check_fusion.history_summary(rows))
 
+    def test_components_of_forms_only_are_counted_as_those_of_base_features_only(self):
+        part = {'name': 'a', 'outcome': 'history', 'checked': True}
+        forms = {'name': 'f', 'outcome': 'base', 'checked': False, 'reason': 'forms-only', 'message': 'm'}
+        solid = {'name': 'c', 'outcome': 'solids', 'checked': False, 'reason': 'feature-kind', 'what': 'Hole', 'message': 'm'}
+        whole = {'outcome': 'history', 'checked': True, 'components': [part, forms]}
+        some = {'outcome': 'partly', 'checked': True, 'reason': 'feature-kind', 'what': 'Hole', 'message': 'm', 'components': [part, forms, solid]}
+        only = {'outcome': 'solids', 'checked': False, 'reason': 'forms-only', 'message': 'm', 'components': [forms]}
+        # no history kept and none lost: not a file with its history, not a reason
+        self.assertEqual([(check_fusion.is_base(h), check_fusion.is_history(h), check_fusion.is_partly(h), check_fusion.history_components(h), check_fusion.base_components(h)) for h in (whole, some, only)],
+                         [(False, True, False, (1, 1), 1), (False, False, True, (2, 1), 1), (True, False, False, (0, 0), 1)])
+        self.assertEqual([check_fusion.history_reasons(h) for h in (some, only)], [['feature kind: Hole'], []])
+        rows = [row(f, 'SOLIDS') for f in ('a.f3z', 'b.f3z', 'c.f3d')]
+        for r, h in zip(rows, (whole, some, only)):
+            check_fusion.attach(rows, r['file'], opened('DESIGN EXACT', history=check_fusion.history_of(h)), 1000)
+        self.assertEqual(check_fusion.history_counts(rows), (3, 1, 1, 3, 2, 1, 3, 0, 0))
+        self.assertEqual([why for why, _, _ in check_fusion.history_blockers(rows)], ['feature kind: Hole'])
+
     def test_components_of_designs_without_history_are_counted_apart(self):
         part = {'name': 'a', 'outcome': 'history', 'checked': True}
         none = {'name': 'n', 'outcome': 'no-history', 'checked': False, 'reason': 'no-history', 'message': 'm'}
