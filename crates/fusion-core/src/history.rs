@@ -63,6 +63,7 @@ const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
+const REMOVE_BODY: &str = "4A782808";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -454,6 +455,8 @@ pub enum Feature {
         angle: f64,
         translate: [f64; 3],
     },
+    /// A RemoveBody: one body, by the name its maker gives it, goes.
+    Remove { name: String, body: String },
     /// A Mirror about a plane, of whole bodies or of features.
     Mirror {
         name: String,
@@ -710,7 +713,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
-                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Thread { .. } => {}
+                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -817,6 +820,7 @@ impl History {
                     "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
                 }),
+                Feature::Remove { name, body } => json!({ "type": "remove", "id": id, "name": name, "bodies": [body], "component": component }),
                 // as SolidCraft saves a mirror of bodies: the copies named, or joined
                 Feature::Mirror { name, features, bodies, made, plane, origin } => {
                     let plane = match origin {
@@ -3871,6 +3875,22 @@ fn held_body(design: &Design, holder: u64) -> Option<u64> {
     (records.len() == 1).then(|| records[0])
 }
 
+/// The one body record a RemoveBody names (docs/fusion/FORMAT.md "RemoveBody").
+fn removed_body(design: &Design, f: u64) -> Option<u64> {
+    let [holder] = design.refs_of(f, PROFILE)[..] else { return None };
+    held_body(design, holder)
+}
+
+/// Whether `f` is a RemoveBody that took away a body of a base feature among `list`: the
+/// other bodies of the base feature are as they are stored.
+fn removes_base_body(design: &Design, list: &[u64], f: u64) -> bool {
+    if design.group(f) != REMOVE_BODY || design.class_version(f) != 0 {
+        return false;
+    }
+    let body = removed_body(design, f).and_then(|r| body_record(design, r));
+    body.is_some_and(|(_, maker, gone)| gone && list.contains(&maker) && is_base(design.group(maker)))
+}
+
 /// The body records the selections of a Move's holder name, each selection one and
 /// nothing but it; `None` when the holder is not read or a selection names anything else.
 fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
@@ -3891,7 +3911,7 @@ fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
 struct Known<'k> {
     /// The features of the component before it.
     before: &'k [u64],
-    /// The bodies Combines used up.
+    /// The bodies Combines used up and RemoveBodies removed.
     gone: &'k BTreeSet<u64>,
     /// Where the features that make bodies stand in the history.
     makers: &'k HashMap<u64, usize>,
@@ -3914,7 +3934,7 @@ impl Known<'_> {
                 return Err(no("body not found", "names a body whose record is not read"));
             };
             if self.gone.contains(&record) {
-                return Err(no("body used up", "names a body an earlier Combine used up"));
+                return Err(no("body used up", "names a body an earlier Combine used up or a RemoveBody removed"));
             }
             if !self.before.contains(&maker) {
                 return Err(no("bodies of another component", "names a body no earlier feature of its component made"));
@@ -5091,15 +5111,23 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
 
 /// Gives each component that holds no feature of the feature list `list` that makes or
 /// changes a body the features of its item list that only the timeline holds, in the
-/// timeline's order (FORMAT.md "Features the feature list leaves out"). Returns the
+/// timeline's order (FORMAT.md "Features the feature list leaves out"). One that holds
+/// RemoveBodies there and nothing else has both, as the timeline orders them: what made the
+/// removed bodies is left out of the list. Returns the
 /// components whose bodies such a base feature holds because a feature of the list
 /// brought them from another component, with that feature.
 fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u64> {
-    let listed: BTreeSet<u64> = list.iter().copied().collect();
+    let mut listed: BTreeSet<u64> = list.iter().copied().collect();
     let mut seen = BTreeSet::new();
     let mut items: Vec<u64> = Vec::new();
-    for timeline in design.of(TIMELINE) {
-        let all = structure::timeline_items(design.bytes(timeline), timeline, design.version).unwrap_or_default();
+    let timelines: Vec<Vec<u64>> = design.of(TIMELINE).iter().map(|&t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default()).collect();
+    let in_a_timeline: BTreeSet<u64> = timelines.iter().flatten().copied().collect();
+    for part in parts.iter_mut().filter(|p| p.1.iter().all(|f| design.group(*f) == REMOVE_BODY && in_a_timeline.contains(f))) {
+        for f in std::mem::take(&mut part.1) {
+            listed.remove(&f);
+        }
+    }
+    for all in timelines {
         items.extend(all.into_iter().filter(|i| !listed.contains(i) && design.is_feature(*i) && seen.insert(*i)));
     }
     let full: BTreeSet<u64> = parts.iter().filter(|p| !p.1.is_empty()).map(|p| p.0).collect();
@@ -5483,9 +5511,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces or a base feature.
+/// OffsetFaces, a RemoveBody or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -5642,7 +5670,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     if list.is_empty() {
         return Err(refusal("no-features", "of the component", "the timeline holds no feature of the component that makes or changes a body".into()));
     }
-    if list.iter().all(|&f| is_base(design.group(f))) {
+    if list.iter().all(|&f| is_base(design.group(f)) || removes_base_body(design, list, f)) {
         // of derived ones: what their bodies are copies of
         let mut from: Vec<&str> = Vec::new();
         for &f in list.iter().filter(|f| design.group(**f) == DERIVED) {
@@ -5752,7 +5780,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a Combine, a Move, a Mirror or a pattern has
     // to find bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -5761,8 +5789,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     // the extrudes that made a new body: where they stand in the history
     let mut makers: HashMap<u64, usize> = HashMap::new();
-    // the bodies a Combine used up
+    // the bodies a Combine used up or a RemoveBody removed
     let mut gone: BTreeSet<u64> = BTreeSet::new();
+    // the second piece of each body a Combine cut in two, by the name SolidCraft gives it
+    let mut pieces: HashMap<u64, String> = HashMap::new();
     // the base features that hold no body
     let mut empty_bases = 0;
     let mut derived = 0;
@@ -5845,7 +5875,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
                 };
                 if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
-                    return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up")));
+                    return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
                 }
                 if !list[..place].contains(&maker) {
                     return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
@@ -5872,6 +5902,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             if !c.keep {
                 gone.extend(used[1..].iter().map(|u| u.0));
+            }
+            // the target cut in two: one piece stays the target, the other is the Combine's
+            if let (Some([piece]), "cut") = (records.get(&f).map(Vec::as_slice), operation) {
+                pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
             }
             out.features.push(Feature::Combine {
                 name: unique(named(d, "Combine", place)),
@@ -5901,7 +5935,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("move-body", "body not found", me("names a body whose record is not read")));
                 };
                 if gone.contains(&record) {
-                    return Err(refusal("move-body", "body used up", me("names a body an earlier Combine used up")));
+                    return Err(refusal("move-body", "body used up", me("names a body an earlier Combine used up or a RemoveBody removed")));
                 }
                 if !list[..place].contains(&maker) {
                     return Err(refusal("move-body", "bodies of another component", me("names a body no earlier feature of its component made")));
@@ -5938,6 +5972,23 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             moves_by_parameters += usize::from(m.parameters > 0);
             move_parameters += m.parameters;
             out.features.push(Feature::Move { name: unique(named(d, "Move", place)), bodies, axis, angle, translate });
+            continue;
+        }
+        if design.group(f) == REMOVE_BODY {
+            let me = |what: &str| format!("the RemoveBody {} (object {f}) {what}", named(d, "RemoveBody", place));
+            let Some(record) = removed_body(design, f).filter(|_| design.class_version(f) == 0) else {
+                return Err(refusal("remove-body", "body not found", me("names a body that is not found")));
+            };
+            if !body_record(design, record).is_some_and(|b| b.2) {
+                return Err(refusal("remove-body", "body still there", me("names a body the file says is still there")));
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
+            let bodies = match pieces.get(&record) {
+                Some(piece) if !gone.contains(&record) => vec![piece.clone()],
+                _ => known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("remove-body", &what, me(&why)))?,
+            };
+            gone.insert(record);
+            out.features.extend(bodies.into_iter().map(|body| Feature::Remove { name: unique(named(d, "RemoveBody", place)), body }));
             continue;
         }
         if design.group(f) == MIRROR {
@@ -5996,7 +6047,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("mirror-body", "body not found", me("names a body whose record is not read")));
                 };
                 if gone.contains(&record) {
-                    return Err(refusal("mirror-body", "body used up", me("names a body an earlier Combine used up")));
+                    return Err(refusal("mirror-body", "body used up", me("names a body an earlier Combine used up or a RemoveBody removed")));
                 }
                 if !list[..place].contains(&maker) {
                     return Err(refusal("mirror-body", "bodies of another component", me("names a body no earlier feature of its component made")));
@@ -7027,7 +7078,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } | Feature::Remove { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -7185,16 +7236,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
 }
 
 /// By component, the body objects its base features hold in the timeline of the design in
-/// the archive `data`, by their body records (docs/fusion/FORMAT.md "Base features");
+/// the archive `data` and no RemoveBody removed, by their body records (docs/fusion/FORMAT.md
+/// "Base features");
 /// `None` when the design is not read.
 pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let (_, meta, bulk) = structure::streams(data).ok()?;
     let meta = structure::meta(&meta).ok()?;
     let design = Design::new(&meta, &bulk).ok()?;
+    let removed = removed(&meta, &bulk);
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
         let bases = features.iter().filter(|&&f| is_base(design.group(f)));
-        out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).collect());
+        out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).filter(|b| !removed.contains(b)).collect());
     }
     Some(out)
 }
@@ -7274,6 +7327,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
             let adds = |g: u64| matches!(sweep(g), Some((1 | 4, _)));
             let whole = features[k + 1..].iter().all(|&g| match design.group(g) {
                 SKETCH_FEATURE => true,
+                REMOVE_BODY => removed_body(design, g).is_some_and(|r| r != left),
                 // a cut of other bodies, when it names the bodies it cuts
                 EXTRUDE | REVOLVE | BOX | CYLINDER => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
                     let cut = named(g);
@@ -7314,6 +7368,16 @@ pub(crate) fn moved_out(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
         out.extend(records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0));
     }
     out
+}
+
+/// The body objects the RemoveBody features of the design's feature list removed, when the
+/// body's record says it is gone (docs/fusion/FORMAT.md "RemoveBody"). The blob still
+/// stores such a body as it last was.
+pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
+    let Ok(design) = Design::new(meta, bulk) else { return BTreeSet::new() };
+    let list = feature_list(&design).unwrap_or_default();
+    let records = list.iter().filter(|f| design.group(**f) == REMOVE_BODY).filter_map(|&f| removed_body(&design, f));
+    records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
 
 /// For each component of the design in the archive `data` whose history [`of_design`]
@@ -7540,17 +7604,22 @@ mod tests {
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
         let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
         let owner = |list: u64, component: u64| [vec![0, 0], plain(list, v), plain(component, v)].concat();
-        let mut timeline = [vec![0, 0], plain(41, v), vec![1], 7u32.to_le_bytes().to_vec()].concat();
-        [71, 99, 80, 72, 74, 76, 61].iter().for_each(|&i| timeline.extend(plain(i, v)));
-        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E", TIMELINE, "D91D429C"].map(class);
+        let mut timeline = [vec![0, 0], plain(41, v), vec![1], 9u32.to_le_bytes().to_vec()].concat();
+        [71, 99, 80, 72, 74, 76, 78, 77, 61].iter().for_each(|&i| timeline.extend(plain(i, v)));
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E", TIMELINE, "D91D429C", REMOVE_BODY].map(class);
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         let objects = [
             object(0, 1, vec![0, 0]),
             object(0, 3, vec![0, 0]),
             object(0, 4, vec![0, 0]),
+            object(0, 5, vec![0, 0]),
             object(1, 31, vec![0, 0]),
             object(1, 33, vec![0, 0]),
             object(1, 34, vec![0, 0]),
+            object(1, 35, vec![0, 0]),
+            object(2, 45, owner(35, 5)),
+            object(5, 78, ends(35)),
+            object(10, 77, ends(35)),
             object(2, 41, owner(31, 1)),
             object(2, 43, owner(33, 3)),
             object(2, 44, owner(34, 4)),
@@ -7567,19 +7636,20 @@ mod tests {
         let (meta, bulk) = streams(v, &objects, &[]);
         let meta = structure::meta(&meta).unwrap();
         let mut design = Design::new(&meta, &bulk).unwrap();
-        for group in [EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E"] {
+        for group in [EXTRUDE, SKETCH_FEATURE, BASE_FEATURE, MOVER, "0EE4A83E", REMOVE_BODY] {
             design.base.insert(group, FEATURE);
         }
         // the list holds an extrude of the first component and the feature that made the
         // third of a body; the timeline alone a sketch, a canvas and an extrude of the
         // second, a parameter item (no feature), the third's base feature and an extrude
-        // of the first, which has a listed feature and stays as the list has it
-        let list = [61, 75];
+        // of the first, which has a listed feature and stays as the list has it; the fourth
+        // has a RemoveBody in the list, and the base feature in front of it in the timeline alone
+        let list = [61, 75, 77];
         let mut parts = split(&design, &list).unwrap();
         let moved = unlisted(&design, &list, &mut parts);
         assert_eq!(
             parts,
-            vec![(1, vec![61, 75], counted(&[])), (3, vec![71, 72], counted(&[("0EE4A83E", 1)])), (4, vec![74], counted(&[]))]
+            vec![(1, vec![61, 75], counted(&[])), (5, vec![78, 77], counted(&[])), (3, vec![71, 72], counted(&[("0EE4A83E", 1)])), (4, vec![74], counted(&[]))]
         );
         assert_eq!(moved, HashMap::from([(4, 75)]));
     }
@@ -9008,6 +9078,105 @@ mod tests {
         assert_eq!(gone(false, false), [0u64; 0]);
     }
 
+    /// The feature list 60 of the extrude 50 and the RemoveBody 10, whose holder 12 names,
+    /// through the selection 22, the body records `records` (32: body 42, 33: body 43, both
+    /// made by 50); a second RemoveBody 11 of the record 33 is in no feature list.
+    fn remove_streams(records: &[u64], gone: bool) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, v)));
+            out
+        };
+        // the holder twice and its selection, as the file has them
+        let remove = |holder: u64, selection: u64| [vec![0, 0], plain(holder, v), list(&[holder, selection])].concat();
+        let holder = |selection: u64| [vec![0, 0], list(&[selection])].concat();
+        let selection = |records: &[u64]| [vec![0, 0], records.iter().flat_map(|r| plain(*r, v)).collect()].concat();
+        let record = |body: u64, gone: bool| [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![gone as u8, 1], plain(body, v), plain(50, v)].concat();
+        let classes = [REMOVE_BODY, PROFILE, BODY_SELECTION, BODY_RECORD, BODY, EXTRUDE, "2F4C1849"].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        streams(
+            v,
+            &[
+                object(0, 10, remove(12, 22)),
+                object(0, 11, remove(13, 23)),
+                object(1, 12, holder(22)),
+                object(1, 13, holder(23)),
+                object(2, 22, selection(records)),
+                object(2, 23, selection(&[33])),
+                object(3, 32, record(42, gone)),
+                object(3, 33, record(43, true)),
+                object(4, 42, vec![0, 0]),
+                object(4, 43, vec![0, 0]),
+                object(5, 50, vec![0, 0]),
+                object(6, 60, [vec![0, 0, 0], list(&[50, 10])].concat()),
+            ],
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_remove_body_names_one_body_and_its_record_says_it_is_gone() {
+        let read = |records: &[u64], gone| {
+            let (meta, bulk) = remove_streams(records, gone);
+            let meta = structure::meta(&meta).unwrap();
+            let bodies = removed(&meta, &bulk).into_iter().collect::<Vec<u64>>();
+            (removed_body(&Design::new(&meta, &bulk).unwrap(), 10), bodies)
+        };
+        // the one of the feature list, not the other
+        assert_eq!(read(&[32], true), (Some(32), vec![42]));
+        // a body whose record does not say that it is gone stays
+        assert_eq!(read(&[32], false), (Some(32), vec![]));
+        // no record, or two: not guessed at
+        assert_eq!(read(&[], true), (None, vec![]));
+        assert_eq!(read(&[32, 33], true), (None, vec![]));
+    }
+
+    #[test]
+    fn a_remove_body_of_a_base_features_body_is_told_from_one_of_another_features() {
+        let read_as = |version, maker: &'static str, list: &[u64], gone| {
+            let (meta, bulk) = remove_streams(&[32], gone);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&50).unwrap().0 = maker;
+            design.class.get_mut(&10).unwrap().1 = version;
+            removes_base_body(&design, list, 10)
+        };
+        let read = |maker, list: &[u64], gone| read_as(0, maker, list, gone);
+        assert!(!read_as(1, BASE_FEATURE, &[50, 10], true));
+        assert!(read(BASE_FEATURE, &[50, 10], true));
+        assert!(read(DERIVED, &[50, 10], true));
+        assert!(!read(EXTRUDE, &[50, 10], true));
+        assert!(!read(BASE_FEATURE, &[10], true));
+        assert!(!read(BASE_FEATURE, &[50, 10], false));
+    }
+
+    #[test]
+    fn a_body_that_is_removed_has_its_name_from_the_feature_that_made_it() {
+        let (meta, bulk) = remove_streams(&[32], true);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let extrude = || Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() };
+        let (makers, none) = (HashMap::from([(50, 0)]), BTreeSet::new());
+        let named = |made: &[u64], gone: &BTreeSet<u64>, before: &[u64]| {
+            let records = HashMap::from([(50, made.to_vec())]);
+            let mut h = History { features: vec![extrude()], ..History::default() };
+            let known = Known { before, gone, makers: &makers, records: &records, mirrored: &none, patterned: &none };
+            let bodies = known.named(&design, &[32], &mut h.features).map_err(|e| e.0)?;
+            h.features.extend(bodies.into_iter().map(|body| Feature::Remove { name: "RemoveBody1".into(), body }));
+            Ok::<_, String>(h.written(4, 2))
+        };
+        let written = named(&[32], &none, &[50]).unwrap();
+        assert_eq!(written[0]["body_names"], json!(["Body 32"]));
+        assert_eq!(written[1], json!({ "type": "remove", "id": 5, "name": "RemoveBody1", "bodies": ["Body 32"], "component": 2 }));
+        // one of two bodies of one extrude, a body already gone, one of another component
+        assert_eq!(named(&[32, 33], &none, &[50]).unwrap_err(), "one of an extrude's several bodies");
+        assert_eq!(named(&[32], &BTreeSet::from([32]), &[50]).unwrap_err(), "body used up");
+        assert_eq!(named(&[32], &none, &[]).unwrap_err(), "bodies of another component");
+    }
+
     /// An extrude (class version 8) or a revolve: the profile holder 13 and behind it
     /// `lists`, the GUID and three bytes; `cut` bytes are missing at its end.
     fn sweep(revolve: bool, operation: u32, lists: &[&[u64]], cut: usize) -> Vec<u8> {
@@ -9130,6 +9299,10 @@ mod tests {
         // a feature that names edges or faces, not bodies: in its component, not in another
         assert!(after(&[(FILLET, 11, vec![0, 0])], &[11]).is_empty());
         assert_eq!(after(&[(FILLET, 11, vec![0, 0])], &[]), out);
+        // a RemoveBody of another body, and one of it
+        let remove = |holder: u64| (REMOVE_BODY, 11, [vec![0, 0], crate::structure::tests::plain(holder, 8)].concat());
+        assert_eq!(after(&[remove(16)], &[11]), out);
+        assert!(after(&[remove(15)], &[11]).is_empty());
         // the body it went into, taken in whole by a later join into 44, and that one cut
         let later = (EXTRUDE, 11, sweep(false, 1, &[&[], &[33], &[15, 16]], 0));
         assert_eq!(joined(EXTRUDE, join(), std::slice::from_ref(&later), &[11], &[32, 33]), [42, 43].into());

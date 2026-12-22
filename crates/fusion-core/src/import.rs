@@ -37,6 +37,7 @@ pub struct Loss {
 const INFO: &[&str] = &[
     structure::USED_UP,
     "body-moved",
+    structure::REMOVED_BODY,
     "blob-unnamed",
     "component-unnamed",
     "component-without-body-not-placed",
@@ -462,6 +463,8 @@ struct Task {
     /// The blob among the design's ([`crate::blob_members`]).
     blob: usize,
     keys: Option<Vec<u64>>,
+    /// How many more bodies the list has, that are left out ([`structure::BlobList::left_out`]).
+    left_out: usize,
     /// Those of them that the timeline joined into another body.
     joined: Vec<u64>,
 }
@@ -575,7 +578,7 @@ fn read_designs(
                         match found {
                             Some((blob, _)) => {
                                 let joined = list.bodies.iter().filter(|b| s.joined.contains(&b.1)).map(|b| b.0).collect();
-                                tasks.push(Task { component: c, design: d, blob, keys: Some(keys), joined });
+                                tasks.push(Task { component: c, design: d, blob, keys: Some(keys), left_out: list.left_out.len(), joined });
                             }
                             None => {
                                 lose(&mut out.plan.losses, "blob-missing", keys.len(), "bodies listed in a blob that is not in the file are left out");
@@ -588,7 +591,7 @@ fn read_designs(
                     // which bodies are the design's is not read (`crate::design_blobs`)
                     let history = blobs.iter().any(|b| b.history);
                     for (blob, _) in blobs.iter().enumerate().filter(|(_, b)| b.history == history) {
-                        tasks.push(Task { component: c, design: d, blob, keys: None, joined: Vec::new() });
+                        tasks.push(Task { component: c, design: d, blob, keys: None, left_out: 0, joined: Vec::new() });
                     }
                 }
             }
@@ -601,7 +604,7 @@ fn read_designs(
         }
         let blob = members[&task.design][task.blob].read(&designs[task.design].1)?;
         let name = out.plan.components[task.component].name.clone();
-        out.take(task.component, &name, &blob, task.keys.as_deref(), &task.joined);
+        out.take(task.component, &name, &blob, task.keys.as_deref(), task.left_out, &task.joined);
         // a design's bytes are given up when its bodies are read
         if tasks[done + 1..].iter().all(|t| t.design != task.design) {
             designs[task.design].1 = Vec::new();
@@ -619,13 +622,16 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
     let members = crate::blob_members(data).map_err(|e| e.to_string())?;
     let mut wanted = h.base_bodies();
     for list in own.blobs.iter().filter(|l| !l.history) {
-        let here: Vec<(u64, u64)> = list.bodies.iter().copied().filter(|b| wanted.contains(&b.1)).collect();
+        // those the timeline took out later too: the history starts with them, and each body's
+        // place in the blob is counted over all
+        let listed = || list.bodies.iter().chain(&list.left_out).copied();
+        let here: Vec<(u64, u64)> = listed().filter(|b| wanted.contains(&b.1)).collect();
         if here.is_empty() {
             continue;
         }
         let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
         let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
-        let keys: Vec<u64> = list.bodies.iter().map(|b| b.0).collect();
+        let keys: Vec<u64> = listed().map(|b| b.0).collect();
         let open = crate::open_base_blob(&blob, &keys).map_err(|e| e.to_string())?;
         for (key, body) in here {
             let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or(crate::NOT_IN_BLOB)?.1;
@@ -650,9 +656,10 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
 
 impl Read {
     /// The bodies of `blob` with `keys` (or all) as bodies of the component `c`; `joined`:
-    /// the keys of those the timeline joined into another body.
-    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>, joined: &[u64]) {
-        let open = match crate::open_blob(blob, keys) {
+    /// the keys of those the timeline joined into another body; `left_out`: how many more the
+    /// blob's list has.
+    fn take(&mut self, c: usize, name: &str, blob: &crate::Blob, keys: Option<&[u64]>, left_out: usize, joined: &[u64]) {
+        let open = match crate::open_blob(blob, keys, left_out) {
             Ok(open) => open,
             Err(why) => {
                 // a blob that holds no body at all is no loss when none was listed
@@ -1069,6 +1076,7 @@ mod tests {
                 name: format!("{name}.smb"),
                 history: false,
                 bodies: (0..bodies as u64).map(|k| (k, 100 + k)).collect(),
+                left_out: Vec::new(),
             }],
         }
     }

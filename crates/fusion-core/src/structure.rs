@@ -73,6 +73,8 @@ pub struct BlobList {
     pub history: bool,
     /// The bodies: (the body's key in the blob, the id of its body object).
     pub bodies: Vec<(u64, u64)>,
+    /// The bodies it lists and stores too, but the timeline took out of the design.
+    pub left_out: Vec<(u64, u64)>,
 }
 
 /// What a body object keeps for the display (docs/fusion/FORMAT.md "Bodies", the box
@@ -666,6 +668,8 @@ fn left_by_timeline<'a>(
     Some(left)
 }
 
+/// The code of the bodies a RemoveBody of the timeline removed.
+pub(crate) const REMOVED_BODY: &str = "body-removed-by-feature";
 /// The code of the bodies the timeline used up and the design leaves out, and what it says.
 pub(crate) const USED_UP: &str = "body-used-up";
 pub(crate) const USED_UP_MESSAGE: &str = "a body a Combine used up as a tool, or a join took in whole, is not in the design";
@@ -702,6 +706,8 @@ impl Structure {
         let used_up = crate::history::used_up(&meta, bulk);
         // and so is a body that was moved into a new component, which stores its own
         let moved_out = crate::history::moved_out(&meta, bulk);
+        // and so is one a RemoveBody removed
+        let removed = crate::history::removed(&meta, bulk);
         for _ in 0..crate::history::joints(&meta, bulk) {
             lose(losses, "joints", "the timeline's joints, as-built joints, grounds, motion links and geometric relationships are not imported: every occurrence stands where the file places it, and all are held there together");
         }
@@ -715,7 +721,8 @@ impl Structure {
                 if name.is_empty() {
                     continue;
                 }
-                bodies.retain(|(_, body)| {
+                let mut left_out = Vec::new();
+                bodies.retain(|&(key, ref body)| {
                     let gone = used_up.contains(body);
                     if gone {
                         lose(losses, USED_UP, USED_UP_MESSAGE);
@@ -724,7 +731,15 @@ impl Structure {
                     if moved {
                         lose(losses, "body-moved", "a body moved into a new component is in that component only, not in the one it was taken from");
                     }
-                    !gone && !moved
+                    let taken = !gone && !moved && removed.contains(body);
+                    if taken {
+                        lose(losses, REMOVED_BODY, "a body the timeline's RemoveBody removed is not in the design");
+                    }
+                    let out = gone || moved || taken;
+                    if out {
+                        left_out.push((key, *body));
+                    }
+                    !out
                 });
                 let component = container
                     .id()
@@ -733,6 +748,7 @@ impl Structure {
                     name,
                     history,
                     bodies,
+                    left_out,
                 });
             }
         }

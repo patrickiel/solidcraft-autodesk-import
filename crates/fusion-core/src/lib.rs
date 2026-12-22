@@ -119,6 +119,9 @@ pub struct Chosen<'a> {
     /// The keys of the design's bodies in it ([`solid_of`]); `None`: every body, when the
     /// design's structure does not say which.
     pub bodies: Option<Vec<u64>>,
+    /// How many more bodies the design lists in it, that are left out
+    /// ([`structure::BlobList::left_out`]).
+    pub left_out: usize,
 }
 
 /// The blobs of `blobs` that hold the design's bodies, with what is lost in choosing them
@@ -145,7 +148,7 @@ pub fn design_blobs<'a>(
             why.unwrap_or_default()
         );
         structure::lose(&mut losses, "bodies-not-chosen", &message);
-        let all = all.map(|blob| Chosen { blob, bodies: None });
+        let all = all.map(|blob| Chosen { blob, bodies: None, left_out: 0 });
         return (all.collect(), losses);
     };
     let own = |b: &&Blob| structure.folder.is_empty() || b.folder == structure.folder;
@@ -164,10 +167,14 @@ pub fn design_blobs<'a>(
             };
             let keys = list.bodies.iter().map(|&(key, _)| key);
             match chosen.iter_mut().find(|c| std::ptr::eq(c.blob, blob)) {
-                Some(Chosen { bodies: Some(bodies), .. }) => bodies.extend(keys),
+                Some(Chosen { bodies: Some(bodies), left_out, .. }) => {
+                    bodies.extend(keys);
+                    *left_out += list.left_out.len();
+                }
                 _ => chosen.push(Chosen {
                     blob,
                     bodies: Some(keys.collect()),
+                    left_out: list.left_out.len(),
                 }),
             }
         }
@@ -253,13 +260,15 @@ pub struct Solids {
 /// identifier), each key once with its record number, and the keys it has no body for
 /// (docs/fusion/FORMAT.md "Bodies"): in a blob with a history (`history`) the key is the
 /// body's identifier; in one without, the keys count the blob's last bodies (the bodies it
-/// holds beyond the listed ones come first).
+/// holds beyond the listed ones come first), the `left_out` listed ones that `keys` leaves
+/// out counted too.
 fn listed_keys(
     bodies: &[(usize, Option<i32>)],
     keys: &[u64],
+    left_out: usize,
     history: bool,
 ) -> (Vec<(u64, usize)>, Vec<u64>) {
-    let first = bodies.len().saturating_sub(keys.len());
+    let first = bodies.len().saturating_sub(keys.len() + left_out);
     let (mut records, mut missing): (Vec<(u64, usize)>, Vec<u64>) = (Vec::new(), Vec::new());
     for &key in keys {
         let found = match history {
@@ -282,8 +291,8 @@ fn listed_keys(
 }
 
 /// The record numbers of [`listed_keys`] alone.
-fn listed(bodies: &[(usize, Option<i32>)], keys: &[u64], history: bool) -> (Vec<usize>, Vec<u64>) {
-    let (records, missing) = listed_keys(bodies, keys, history);
+fn listed(bodies: &[(usize, Option<i32>)], keys: &[u64], left_out: usize, history: bool) -> (Vec<usize>, Vec<u64>) {
+    let (records, missing) = listed_keys(bodies, keys, left_out, history);
     (records.into_iter().map(|(_, record)| record).collect(), missing)
 }
 
@@ -309,13 +318,13 @@ fn parsed(blob: &Blob) -> Result<(brep::Parsed, std::borrow::Cow<'_, [u8]>), Blo
 }
 
 /// The bodies of the current model of the solid blob `blob` that are solids: of those with
-/// the keys `bodies` ([`Chosen::bodies`]), or of all. `Err` when the blob cannot be read at
+/// the keys `bodies` ([`Chosen::bodies`], beside `left_out` more), or of all. `Err` when the blob cannot be read at
 /// all or none of the bodies asked for is a solid.
-pub fn solid_of(blob: &Blob, bodies: Option<&[u64]>) -> Result<Solids, Blocked> {
+pub fn solid_of(blob: &Blob, bodies: Option<&[u64]>, left_out: usize) -> Result<Solids, Blocked> {
     let (parsed, stream) = parsed(blob)?;
     let (asked, missing) = match bodies {
         None => (brep::body_records(&parsed), Vec::new()),
-        Some(keys) => listed(&brep::body_identifiers(&parsed, &stream), keys, blob.history),
+        Some(keys) => listed(&brep::body_identifiers(&parsed, &stream), keys, left_out, blob.history),
     };
     let mut solids = Vec::new();
     let mut others = Vec::new();
@@ -370,8 +379,8 @@ impl OpenBlob<'_> {
 }
 
 /// The current model of `blob` opened for the bodies with the keys `keys`
-/// ([`Chosen::bodies`]), or for all of them. `Err` when the blob cannot be read at all.
-pub fn open_blob<'a>(blob: &'a Blob, keys: Option<&[u64]>) -> Result<OpenBlob<'a>, Blocked> {
+/// ([`Chosen::bodies`], beside `left_out` more), or for all of them. `Err` when the blob cannot be read at all.
+pub fn open_blob<'a>(blob: &'a Blob, keys: Option<&[u64]>, left_out: usize) -> Result<OpenBlob<'a>, Blocked> {
     let (parsed, stream) = parsed(blob)?;
     let (asked, missing): (Vec<(Option<u64>, usize)>, Vec<u64>) = match keys {
         None => {
@@ -380,7 +389,7 @@ pub fn open_blob<'a>(blob: &'a Blob, keys: Option<&[u64]>) -> Result<OpenBlob<'a
         }
         Some(keys) => {
             let (found, missing) =
-                listed_keys(&brep::body_identifiers(&parsed, &stream), keys, blob.history);
+                listed_keys(&brep::body_identifiers(&parsed, &stream), keys, left_out, blob.history);
             let found = found.into_iter().map(|(key, r)| (Some(key), r));
             (found.collect(), missing)
         }
@@ -426,11 +435,12 @@ pub fn open_base_blob<'a>(blob: &'a Blob, keys: &[u64]) -> Result<OpenBlob<'a>, 
     })
 }
 
-/// The bodies of the current model of `blob` with the keys `keys` ([`Chosen::bodies`]), or
+/// The bodies of the current model of `blob` with the keys `keys` ([`Chosen::bodies`], beside
+/// `left_out` more), or
 /// all of them, each read on its own, and the keys the blob has no body for. `Err` when the
 /// blob cannot be read at all.
-pub fn bodies_of(blob: &Blob, keys: Option<&[u64]>) -> Result<(Vec<BodyRead>, Vec<u64>), Blocked> {
-    let open = open_blob(blob, keys)?;
+pub fn bodies_of(blob: &Blob, keys: Option<&[u64]>, left_out: usize) -> Result<(Vec<BodyRead>, Vec<u64>), Blocked> {
+    let open = open_blob(blob, keys, left_out)?;
     let bodies = open.asked.iter().map(|&(key, record)| BodyRead {
         key,
         record,
@@ -482,6 +492,8 @@ mod tests {
             name: name.to_string(),
             history: name.ends_with(".smbh"),
             bodies: keys.iter().map(|&k| (k, 100 + k)).collect(),
+            // the timeline took one more body of the second out
+            left_out: Vec::from_iter((name == "b.smb").then_some((9, 109))),
         };
         let component = |id, blobs: Vec<BlobList>| Component {
             id,
@@ -512,6 +524,7 @@ mod tests {
                 ("b.smb".to_string(), Some(vec![0, 1]))
             ]
         );
+        assert_eq!(chosen.iter().map(|c| c.left_out).collect::<Vec<_>>(), [0, 1]);
         let codes: Vec<_> = losses.iter().map(|l| (l.code, l.count)).collect();
         assert_eq!(codes, [("blob-missing", 1), ("blob-unnamed", 1)]);
         // a blob object that was not read: the choice by design, named
@@ -525,14 +538,16 @@ mod tests {
     fn a_key_is_the_bodys_identifier_or_counts_the_bodies() {
         // a blob with a history: the identifiers
         let bodies = [(4, Some(7)), (9, Some(8)), (12, Some(6)), (20, Some(-1))];
-        assert_eq!(listed(&bodies, &[6, 7, 8], true), (vec![12, 4, 9], vec![]));
-        assert_eq!(listed(&bodies, &[8, 5, 8], true), (vec![9], vec![5]));
+        assert_eq!(listed(&bodies, &[6, 7, 8], 0, true), (vec![12, 4, 9], vec![]));
+        assert_eq!(listed(&bodies, &[8, 5, 8], 0, true), (vec![9], vec![5]));
         // one without: the keys count its last bodies, whatever the identifiers are
-        assert_eq!(listed(&bodies, &[1, 0, 3, 2], false), (vec![9, 4, 20, 12], vec![]));
-        assert_eq!(listed(&bodies, &[0, 1], false), (vec![12, 20], vec![]));
+        assert_eq!(listed(&bodies, &[1, 0, 3, 2], 0, false), (vec![9, 4, 20, 12], vec![]));
+        assert_eq!(listed(&bodies, &[0, 1], 0, false), (vec![12, 20], vec![]));
+        // the second and the last of four are left out: the others keep their places
+        assert_eq!(listed(&bodies, &[0, 2], 2, false), (vec![4, 12], vec![]));
         let bodies = [(4, Some(-1)), (9, Some(-1))];
-        assert_eq!(listed(&bodies, &[1, 0, 2], false), (vec![9, 4], vec![2]));
-        assert_eq!(listed(&[], &[0], true), (vec![], vec![0]));
+        assert_eq!(listed(&bodies, &[1, 0, 2], 0, false), (vec![9, 4], vec![2]));
+        assert_eq!(listed(&[], &[0], 0, true), (vec![], vec![0]));
     }
 
     #[test]

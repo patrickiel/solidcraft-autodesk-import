@@ -1220,6 +1220,7 @@ fn title(code: &str) -> (&'static str, &'static str) {
         "body-not-read" | "blob-unread" => ("Solid body not carried over", "body"),
         "body-not-in-blob" => ("Listed body missing from its blob", "body"),
         crate::structure::USED_UP => ("Body used up by a Combine or a join", "body"),
+        crate::structure::REMOVED_BODY => ("Body removed in the timeline", "body"),
         import::JOINED => ("Body joined into another, may be surplus", "body"),
         "body-no-solid" => ("Surfaces and wires left out", "body"),
         import::NOT_CONFIRMED => ("Solid body SolidCraft does not read as written", "body"),

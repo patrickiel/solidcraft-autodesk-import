@@ -225,7 +225,7 @@ STEPS = [
 ]
 # Class 3: a body no feature of its component makes (moved in, a base feature's, one of
 # several a feature made, the copy or piece of a mirror, pattern or Split): no step reads these.
-NO_CHAIN = ('move-body', 'combine-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
+NO_CHAIN = ('move-body', 'combine-body', 'remove-body', 'mirror-body', 'pattern-body', 'circular-body', 'bodies-of-another-component',
             'base-feature-body', 'move-kind', 'no-features', 'combine-kind')
 # The sizes of the reasons no step names: estimates.
 ESTIMATES = (('streams', 'large'), ('feature-kind: ComponentFromBodies', 'large'), ('feature-kind: ', 'medium'), ('', 'small'))

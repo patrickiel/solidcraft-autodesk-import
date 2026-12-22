@@ -112,6 +112,13 @@ SolidCraft opens the design.
   whose body record says it is gone is left out of the component it was taken from,
   though that component's blob lists and stores it, counted as `info` (`body-moved`).
   The new component stores its own copy, which is placed by its occurrence.
+- **A body a RemoveBody removed is not in the design** (FORMAT.md "RemoveBody"): a body that
+  a RemoveBody of the feature list names and whose body record says it is gone is left out
+  though its blob lists and stores it, counted as `info` (`body-removed-by-feature`). Where
+  the record does not say so the body stays. Every body the timeline took out of a list
+  (used up, moved, removed) still counts in it (`BlobList::left_out`): the keys of a blob
+  without a history count its listed bodies, so without them the others would get each
+  other's solids.
 - **What the timeline removed is not in the design and is no loss** (owner's rule: nothing
   lost in silence, so it is counted, as `info`, and the report's `totals.removed` has it by
   code): an occurrence the reader marks `removed`; and what only such occurrences would
@@ -576,7 +583,7 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies, PasteBodies, RemoveBody; and Arrange and PCB, which are not
+  Align, ComponentFromBodies, PasteBodies; and Arrange and PCB, which are not
   decided. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
@@ -636,6 +643,24 @@ component stays its solids):
   `of several sketches, neither a join nor a cut` (a new body would become several), `of
   several sketches, not in one plane` (no sample), and a revolve (`of several sketches`).
   A pattern or a Mirror of that extrude takes all of its extrudes.
+- **A RemoveBody is SolidCraft's `remove`** (`Feature::Remove`; FORMAT.md "RemoveBody"):
+  `{"type": "remove", "bodies": [NAME]}`, the body by the name the feature that made it gives
+  it, as for a Move or a pattern (`Known::named`). From then on the body counts as gone: a
+  later feature that names it is refused. The history is compared with the stored solids
+  without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
+  record does not say it is gone), `one of an extrude's several bodies` or `one of a
+  pattern's several bodies` (which of them is not told apart), `body made by KIND` (a feature
+  that is not read, or a Combine that cut its target in more than two pieces), `body of a
+  base feature not found`, `bodies of another component`, `body used up`.
+  - **The second piece of a Combine's target**: when a cutting Combine made one body, its
+    target is in two pieces, and SolidCraft calls them `NAME` and `NAME (1)`. The removed one
+    is written as `NAME (1)`; which piece SolidCraft gives that name is its own choice, and the
+    comparison with the stored solids decides (`Ahmedshaikh77__Fusion-360/Basic Designs/Design 7
+    v2.f3d`: exact).
+  - **A component whose listed features are RemoveBodies only** has the features the timeline
+    alone holds too, in the timeline's order (`history::unlisted`): the base feature that made
+    its bodies is left out of the list. Base features and RemoveBodies of their bodies alone are
+    `base-features-only`: the bodies that are left are as they are stored.
 - **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
   "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
   body in the component's `.smb`, which is the solid as pasted, in the component's own
@@ -1390,7 +1415,8 @@ counted on the bytes, not tried in SolidCraft.
    - list 3 names exactly one body beside those of list 2; that body is not gone, or a
      later join took it in whole under this same rule; the bodies and the join are of one
      component;
-   - every later feature of the component is a sketch, an entry that makes no geometry, an
+   - every later feature of the component is a sketch, an entry that makes no geometry, a
+     RemoveBody of another body, an
      extrude, a revolve, a Box or a Cylinder that joins or makes a new body, or one that cuts and names other
      bodies only; a fillet or a chamfer names edges and not its body, so any one counts as
      a change;
