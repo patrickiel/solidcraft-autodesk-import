@@ -179,12 +179,18 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   frame's normal, always). On the 53 files up to 20 MB whose written history that changes: 152
   components with history, before 148 (`Solar Panel`, `UpperArm`, `Suporte_D435I`, `PropellerKeepout`), whole files 2 as
   before. The bodies that stood wrong or ran to the wrong side are right now up to a later step:
-  `Nema23 Plate` of `BKHM12_BF12_Risers.f3d`, `led cover` of `macro keyboard v2.f3z`,
-  `[a]_Z_Carriage_Right` of `z_carriage_front.f3d` and `[a]_XY_Right` of `xy_joints.f3d` lack a step the
-  file's own history has, found in no report of ours (**next**); `base_link` of
-  `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
+  `base_link` of `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
   departs at Fillet3, `shoulder v2` of `Iteration 1.f3z` at Extrude11;
   `SkeletonCenter` of `MOD_JOINT.f3z` is right up to a pattern whose copies cut nothing in SolidCraft.
+- Read since: the features the feature list leaves out beside listed ones (a cut through the bodies of
+  several components has an object in each, the list holds one; `docs/fusion/FORMAT.md` "One command,
+  one feature in each component"). They are read at their place or refuse the component by name: 658 components
+  of 164 files up to 20 MB have such features. On the 86 files this changes: 191 components with
+  history, before 161 (`Nema23 Plate`, `led cover`, `[a]_Z_Carriage_Right`, `[a]_XY_Right`), whole files 0 as
+  before. A body cut and pasted elsewhere is no longer imported a second time where it was: 158
+  bodies in 38 components of 28 files; 3 components with history held that one body only
+  (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. **Next** of these: MoveBody `74479086` (32 components of
+  `Reciprocating Motion.f3d`), a RemoveBody of one of an extrude's several bodies.
 - Read since: a body moved from another component brings every feature that acts on it
   (`docs/fusion/MAPPING.md` "A body moved into a new component"). On the 83 files up to
   20 MB with such a body: 116 components with history, before 102, and 2 more files whole (`Slider Joint
