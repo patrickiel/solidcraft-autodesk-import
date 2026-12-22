@@ -111,6 +111,13 @@ class Release(unittest.TestCase):
         self.assertTrue(release.evidence(dict(RUN, new_timeouts=late[2:]), '0.49.1', '0.49.1', before, []))
         once = dict(run, new_timeouts=[{'file': 'a.ipt', 'before': 'EXACT'}, {'file': 'b.ipt', 'before': 'EXACT'}])
         self.assertIn('distinct parts exact 31 → 30', release.evidence(once, '0.49.1', '0.49.1', before, [])[0])
+        # a file whose process a signal ended did not run out of time: it explains no fall and is not named as one
+        cut = dict(run, new_timeouts=[late[0], {'file': 'b.ipt', 'before': 'EXACT', 'ended': True}])
+        stop = release.evidence(cut, '0.49.1', '0.49.1', before, [])
+        self.assertEqual(len(stop), 1)
+        self.assertIn('parts exact 42 → 40 (1 ran out of time, 1 ended by a signal)', stop[0])
+        self.assertNotIn('distinct parts exact', stop[0])
+        self.assertNotIn('b.ipt', release.notes('0.2.0', '0.49.1', 'x', cut, before[0], [], 'why'))
 
     def test_claude_md_names_the_evening_of_the_weekly_move(self):
         day = release.move_from()

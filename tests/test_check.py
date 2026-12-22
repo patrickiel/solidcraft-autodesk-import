@@ -328,6 +328,10 @@ class NewTimeouts(unittest.TestCase):
         self.assertEqual(check.new_lines(found, 'parts'), ['New timeouts (parts that had a result in the run before and are TIMEOUT now): 2',
                                                            '- `a.ipt`: was EXACT', '- `d.ipt` (plugin): was plugin gave history'])
         self.assertIn('- `a.ipt`: was EXACT', check.markdown(now, *check.blockers(now), new=check.new_lines(found, 'parts')))
+        now[0]['differences'] = ["no result: SolidCraft's process was ended by signal 9"]      # no result, but not for the time limit
+        found = check.new_timeouts(now, self.base)
+        self.assertEqual(found[0], {'file': 'a.ipt', 'before': 'EXACT', 'ended': True})
+        self.assertEqual(check.new_lines(found, 'parts')[1], '- `a.ipt`: was EXACT (a process ended by a signal)')
 
     def test_none_is_said(self):
         self.before([row('a.ipt', 'EXACT', 'history')])

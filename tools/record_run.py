@@ -112,13 +112,14 @@ def late(found, rows=None, private=None):
     """A run's new timeouts for its row: [{file, before}] of the files that had a result in the
     run before and ran out of time in this one (`new_timeouts` of the check's record), each by
     its file name, the file of a private upload by none. `tools/release.py verify` takes a
-    count that fell only by such files as not fallen, and the notes name them. A part whose
-    plugin route alone ran out of time has its verdict and is left out. With the parts' `rows`:
-    `distinct` on the entry whose file name would be a distinct exact part had its files not
-    run out of time, once for a name."""
+    count that fell only by such files as not fallen, and the notes name them. `ended` on one
+    whose process a signal ended (a crash, the kernel at the memory cap): it did not run out of
+    time and explains no fall. A part whose plugin route alone ran out of time has its verdict
+    and is left out. With the parts' `rows`: `distinct` on the entry whose file name would be a
+    distinct exact part had its files not run out of time, once for a name."""
     private = unnamed_sources() if private is None else private
     found = [t for t in found or [] if not t.get("route")]
-    ran_out = {t["file"] for t in found if t["before"] == "EXACT"}
+    ran_out = {t["file"] for t in found if t["before"] == "EXACT" and not t.get("ended")}
     names = {}
     for p in rows or []:
         names.setdefault(os.path.basename(p["part"]), []).append((p["result"] == "EXACT", p["part"] in ran_out))
@@ -128,7 +129,8 @@ def late(found, rows=None, private=None):
         label, name = t["file"].replace("\\", "/"), os.path.basename(t["file"].replace("\\", "/"))
         entry = {} if label.split("/")[0] in private else {"file": name}
         entry["before"] = t["before"]
-        if t["before"] == "EXACT" and name in costs:
+        if t.get("ended"): entry["ended"] = True
+        elif t["before"] == "EXACT" and name in costs:
             entry["distinct"] = True; costs.discard(name)
         out.append(entry)
     return out

@@ -49,8 +49,11 @@ finished first.
    version (`--accept-drop "why"` puts the reason in the notes). In the round that moves to a new
    SolidCraft version a count that fell by no more than its files among the run's new timeouts
    is no fall, and the notes name those files (a file of an upload that is for testing only is
-   counted there, not named). A second full run in the same round keeps the first one's timeouts
-   and no longer lists them as new: `--accept-drop` names them then. Then it sets the next
+   counted there, not named). Three cases are left to `--accept-drop`, which names them: a file
+   whose process a signal ended (it did not run out of time), an assembly whose time went to one
+   part's measure alone (its second start does not measure that part again and ends ASSEMBLY
+   INCOMPLETE), and a second full run in the same round (it keeps the first one's timeouts and
+   no longer lists them as new). Then it sets the next
    version (the first release keeps 0.1.0; a new SolidCraft version takes the next minor,
    another release on the same one the next patch) in
    `autodesk-import/plugin.json` and `Cargo.toml`, runs the fast tests, builds the zip and `autodesk2sc`,

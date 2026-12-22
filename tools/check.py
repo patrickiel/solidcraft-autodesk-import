@@ -355,7 +355,8 @@ def not_started(row, field='differences'):
 def new_timeouts(rows, base, name='part'):
     """The new timeouts of the run whose rows are `rows`, against the report of the run before
     (`base`.prev.json): [{file, before, route}] for each file that had a result there and is
-    TIMEOUT now; a part also by its plugin's route, when the script route has a result. None
+    TIMEOUT now; a part also by its plugin's route, when the script route has a result. `ended`
+    on a file whose process a signal ended: no result either, but not for the time limit. None
     when there is no report before to compare with."""
     if not os.path.exists(base + '.prev.json'): return None
     late = [r for r in rows if r['result'] == 'TIMEOUT' or plugin_timed_out(r.get('plugin') or {}) or (r.get('plugin') or {}).get('result') == 'TIMEOUT']
@@ -368,7 +369,9 @@ def new_timeouts(rows, base, name='part'):
         if not was: continue
         p, q = r.get('plugin') or {}, was.get('plugin') or {}
         if r['result'] == 'TIMEOUT':
-            if was['result'] != 'TIMEOUT': found.append({'file': r[name], 'before': was['result']})
+            if was['result'] != 'TIMEOUT':
+                found.append({'file': r[name], 'before': was['result']})
+                if any(check_assembly.is_ended(w) for w in r['differences'][:1]): found[-1]['ended'] = True    # as its kept mark says
         elif 'gives' in p:      # a part: what the plugin would give
             if q.get('gives') and not plugin_timed_out(q): found.append({'file': r[name], 'route': 'plugin', 'before': 'plugin gave ' + q['gives']})
         elif q.get('result') not in (None, 'TIMEOUT'): found.append({'file': r[name], 'route': 'plugin', 'before': q['result']})

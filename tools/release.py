@@ -51,7 +51,8 @@ SMOKE = {"verbinder.ipt": 312000.0, "seitenteil.ipt": 257026.85}
 GUARDED = [("parts exact", ("exact",)), ("parts within tolerance", ("within_tolerance",)),
            ("distinct parts exact", ("distinct_exact",)), ("assemblies exact", ("assemblies", "exact"))]
 # a guarded count's files that ran out of time: where the run's row lists its new timeouts
-# (tools/record_run.py), and which of them counted there in the run before
+# (tools/record_run.py), and which of them counted there in the run before. One whose process a
+# signal ended (`ended`: a crash, the kernel at the memory cap) did not run out of time
 LATE = {"parts exact": (("new_timeouts",), lambda t: t.get("before") == "EXACT"),
         "parts within tolerance": (("new_timeouts",), lambda t: t.get("before") == "WITHIN TOLERANCE"),
         "distinct parts exact": (("new_timeouts",), lambda t: bool(t.get("distinct"))),
@@ -199,26 +200,32 @@ def counts(run):
 
 def falls(run, before, own=False):
     """The guarded counts of `run` that fell against `before` (a verified version's counts):
-    {label: "label 45 → 40"}, with how many of its files ran out of time in this run. `own`:
-    only the counts that fell by more than those files. For the others nothing was measured
-    worse: the check ends a file at its time limit, and the plugin has none."""
+    {label: "label 45 → 40 (2 ran out of time)"}, with how many of the files that counted there
+    in the run before ran out of time in this run, and how many a signal ended. `own`: only the
+    counts that fell by more than the files that ran out of time. The others would not have
+    fallen had those files kept their result, and nothing was measured worse on them: the check
+    ends a file at its time limit, and the plugin has none. A rule on counts, as the guard is:
+    which files make up a count is not compared."""
     if not before: return {}
     now, out = counts(run), {}
     for k in before:
         if before.get(k) is None or now.get(k) is None or now[k] >= before[k]: continue
-        n = len(late(run, k))
+        n, cut = len(late(run, k)), len(late(run, k, ended=True))
         if own and before[k] - now[k] <= n: continue
-        out[k] = f"{k} {before[k]} → {now[k]}" + (f" ({n} ran out of time)" if n else "")
+        why = [f"{n} ran out of time"] * bool(n) + [f"{cut} ended by a signal"] * bool(cut)
+        out[k] = f"{k} {before[k]} → {now[k]}" + (f" ({', '.join(why)})" if why else "")
     return out
 
 
-def late(run, label):
+def late(run, label, ended=False):
     """The new timeouts of `run` that counted in the guarded count `label` in the run before:
-    files that had their result there and ran out of time in this run (the entries of its row)."""
+    files that had their result there and ran out of time in this run (the entries of its row).
+    `ended`: those whose process a signal ended instead; they explain no fall."""
     if label not in LATE: return []
     path, counted = LATE[label]
     rows = value(run, path)
-    return [t for t in rows if isinstance(t, dict) and counted(t)] if isinstance(rows, list) else []
+    if not isinstance(rows, list): return []
+    return [t for t in rows if isinstance(t, dict) and counted(t) and bool(t.get("ended")) == ended]
 
 
 def late_names(run, labels):

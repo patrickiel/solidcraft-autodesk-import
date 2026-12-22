@@ -109,6 +109,8 @@ class RecordRun(unittest.TestCase):
                                    {'before': 'EXACT', 'distinct': True},                       # a private upload: counted, not named
                                    {'file': 'z.ipt', 'before': 'IMPORT ONLY'}])                 # the plugin's route alone: left out
             self.assertEqual(record_run.late(None, parts), [])
+            cut = record_run.late([dict(found[0], ended=True)], parts, private={'upload-1'})
+            self.assertEqual(cut, [{'file': 'x.ipt', 'before': 'EXACT', 'ended': True}])         # ended by a signal: no part to count back
             report = os.path.join(tmp, 'report.json'); json.dump(parts, open(report, 'w'))
             self.assertNotIn('new_timeouts', record_run.measure(report))                        # no record, or none: nothing in the row
             json.dump({'seconds': 5, 'new_timeouts': found[:1]}, open(os.path.join(tmp, 'report.run.json'), 'w'))
