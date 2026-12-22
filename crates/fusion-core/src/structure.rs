@@ -601,6 +601,12 @@ fn flags_clear(d: &[u8], states: &BTreeSet<u64>, version: u32) -> bool {
     at.is_some_and(|p| p >= HEADER + 2 && d[p - 2..p] == [0, 0])
 }
 
+/// Whether the timeline item `d` is suppressed: the last two of the bytes in front of its
+/// reference to its state object are not both 0 ([`flags_clear`]). False when that is not found.
+pub(crate) fn suppressed(d: &[u8], states: &BTreeSet<u64>, version: u32) -> bool {
+    !references_at(d, states, version).is_empty() && !flags_clear(d, states, version)
+}
+
 /// What a Remove feature removes: the reference that ends where its first text of 36 GUID
 /// characters starts (the creation item of an occurrence).
 fn removes(d: &[u8], version: u32) -> Option<u64> {

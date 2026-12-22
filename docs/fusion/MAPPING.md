@@ -113,7 +113,8 @@ SolidCraft opens the design.
   though that component's blob lists and stores it, counted as `info` (`body-moved`).
   The new component stores its own copy, which is placed by its occurrence.
 - **A body a RemoveBody removed is not in the design** (FORMAT.md "RemoveBody"): a body that
-  a RemoveBody of the feature list names and whose body record says it is gone is left out
+  a RemoveBody of the feature list or of the timeline alone (a cut and paste makes one there:
+  the pasted body is the design's) names and whose body record says it is gone is left out
   though its blob lists and stores it, counted as `info` (`body-removed-by-feature`). Where
   the record does not say so the body stays. Every body the timeline took out of a list
   (used up, moved, removed) still counts in it (`BlobList::left_out`): the keys of a blob
@@ -457,14 +458,22 @@ component stays its solids):
   (`BaseFeature`, `PCBExtrude`, ...). A PCBExtrude stays refused for good: its record
   holds no profile (a board's has the centres of its pad drills without their sizes,
   copper and soldermask nothing; FORMAT.md "PCBExtrude and PCBHole"), so such a
-  component is its stored solids. A
-  component with listed features
-  keeps exactly those: what the timeline holds beside them is not added, and the
-  self-check refuses the history when it needed one of them. A feature list without an
+  component is its stored solids. A feature list without an
   entry ends nothing: every component of its design is read so. `no-features` is left
   for a component whose item list holds no feature at all (`of the component`) and for
   a design that names the classes of a history and has no feature list (none in the
   corpus).
+- **A component with listed features has the unlisted ones of its item list among them**
+  (FORMAT.md "One command, one feature in each component"; `history::put_beside`), and each
+  is read, or refuses the component by its name, as a listed one.
+  - **Where**: a copy of a listed feature (same class, same GUID) stands where that one stands
+    in the feature list; any other behind the last feature of the component that the
+    timeline has in front of it; a RemoveBody never in front of what made its body.
+  - Passed over: the entries that change no body (`NEUTRAL`, with ReparentDecal), and those whose flags
+    say that they are suppressed or change nothing here (`structure::suppressed`). The
+    self-check would refuse the history if one of these did change a body.
+  - A body moved out of the component takes the unlisted features that act on it along
+    (`history::whole_list`), but no RemoveBody and no base feature: those are the mover's own.
 - **A design that stores no history has none to import** (`no-history`; FORMAT.md
   "Designs without a history"): the class table of its `MetaStream.dat` names no feature
   list, no timeline and no feature class. Its components are their exact solids, and
@@ -627,8 +636,8 @@ component stays its solids):
   solids: `paste-bodies` with `record not read`, `no base feature`, or `another number of
   bodies` (own bodies, body records and holders not equal in number: six pastes), and `base-feature-body` as for every base feature;
   a body that is no closed solid is refused too, not left out. A component of pastes and base
-  features only is `base-features-only`. The component a cut body left is not helped: its
-  RemoveBody is in no feature list, and the self-check decides there. In the code
+  features only is `base-features-only`. The component a cut body left has
+  its RemoveBody ("A component with listed features has the unlisted ones"). In the code
   (`crates/fusion-core/src/history.rs`): `parts_of` puts the base feature in the paste's
   place in the component's list, `is_read` and `KINDS` follow, `component_history` takes the
   loss and the refusals; `open_base_blob` stays as it is.

@@ -98,6 +98,8 @@ const OWNER: &str = "C3423E04";
 const COMPONENT: &str = "E03784ED";
 const GROUP: &str = "A917FE80";
 const TIMELINE: &str = "B65B5682";
+/// The state of a timeline item.
+const STATE: &str = "6CCF41D5";
 /// The class every feature derives from (FORMAT.md "Features the feature list leaves out").
 const FEATURE: &str = "A2052F46";
 /// The feature that brings bodies made in another component into a new one, as a base
@@ -106,7 +108,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 27] = [
+const NEUTRAL: [(&str, &str); 28] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -137,6 +139,8 @@ const NEUTRAL: [(&str, &str); 27] = [
     (JOINTS[3], ""),
     (JOINTS[4], ""),
     ("1339A425", "decals"),
+    // ReparentDecal: takes a body's decals along to another component
+    ("221EA5C3", ""),
 ];
 /// The feature that makes an empty component and its occurrence; no feature list holds it.
 const CREATE_COMPONENT: &str = "78B9DEFC";
@@ -171,7 +175,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 61] = [
+const KINDS: [(&str, &str); 65] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -233,6 +237,10 @@ const KINDS: [(&str, &str); 61] = [
     ("8DBAF917", "component made (8DBAF917)"),
     ("359F7902", "Align"),
     ("8ADB24F3", "Arrange"),
+    ("74479086", "MoveBody"),
+    ("04CA8901", "Lip"),
+    ("E9290048", "SnapFit"),
+    ("221EA5C3", "ReparentDecal"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -4242,7 +4250,7 @@ fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
     let mut out = Vec::new();
     for selection in selections(design, holder)? {
         // beside the record: its recipe, its state, and the feature and item list it is of
-        let known = |r: &u64| matches!(design.group(*r), RECIPE | "5FBE538E" | "6CCF41D5" | ITEM_LIST) || design.is_feature(*r);
+        let known = |r: &u64| matches!(design.group(*r), RECIPE | "5FBE538E" | STATE | ITEM_LIST) || design.is_feature(*r);
         let named: Vec<u64> = design.refs(selection).into_iter().filter(|r| !known(r)).collect();
         match named[..] {
             [record] if design.group(record) == BODY_RECORD && !out.contains(&record) => out.push(record),
@@ -5679,7 +5687,10 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
 /// changes a body the features of its item list that only the timeline holds, in the
 /// timeline's order (FORMAT.md "Features the feature list leaves out"). One that holds
 /// RemoveBodies there and nothing else has both, as the timeline orders them: what made the
-/// removed bodies is left out of the list. Returns the
+/// removed bodies is left out of the list. A component with listed features gets those the
+/// list leaves out at their place among them (FORMAT.md "One command, one feature in each
+/// component"): a copy of a listed feature where that one stands in the list, any other
+/// where the timeline has it. Returns the
 /// components whose bodies such a base feature holds because a feature of the list
 /// brought them from another component, with that feature.
 fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u64> {
@@ -5687,8 +5698,11 @@ fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u6
     let mut seen = BTreeSet::new();
     let mut items: Vec<u64> = Vec::new();
     let timelines: Vec<Vec<u64>> = design.of(TIMELINE).iter().map(|&t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default()).collect();
-    let in_a_timeline: BTreeSet<u64> = timelines.iter().flatten().copied().collect();
-    for part in parts.iter_mut().filter(|p| p.1.iter().all(|f| design.group(*f) == REMOVE_BODY && in_a_timeline.contains(f))) {
+    let mut timeline: HashMap<u64, usize> = HashMap::new();
+    for (k, f) in timelines.iter().flatten().enumerate() {
+        timeline.entry(*f).or_insert(k);
+    }
+    for part in parts.iter_mut().filter(|p| p.1.iter().all(|f| design.group(*f) == REMOVE_BODY && timeline.contains_key(f))) {
         for f in std::mem::take(&mut part.1) {
             listed.remove(&f);
         }
@@ -5698,8 +5712,13 @@ fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u6
     }
     let full: BTreeSet<u64> = parts.iter().filter(|p| !p.1.is_empty()).map(|p| p.0).collect();
     let mut bases: HashMap<u64, u64> = HashMap::new();
+    let mut beside: Vec<(u64, u64)> = Vec::new();
     for (&f, component) in items.iter().zip(components_of(design, &items)) {
-        let Some(component) = component.filter(|c| !full.contains(c)) else { continue };
+        let Some(component) = component else { continue };
+        if full.contains(&component) {
+            beside.push((component, f));
+            continue;
+        }
         let at = match parts.iter().position(|x| x.0 == component) {
             Some(at) => at,
             None => {
@@ -5722,7 +5741,62 @@ fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u6
             moved.entry(*component).or_insert(f);
         }
     }
+    put_beside(design, list, &timeline, &beside, parts);
     moved
+}
+
+/// Puts the features `beside` (component, feature; as the timeline orders them), which the
+/// feature list `list` leaves out, among the listed ones of their components. The entries of
+/// [`NEUTRAL`] and suppressed features change no body and are passed over.
+fn put_beside(design: &Design, list: &[u64], timeline: &HashMap<u64, usize>, beside: &[(u64, u64)], parts: &mut Split) {
+    let originals = commands(design, list);
+    // where each feature stands in the list; one put in counts with the one it stands behind
+    let mut stands: HashMap<u64, usize> = list.iter().enumerate().map(|(k, f)| (*f, k)).collect();
+    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
+    for &(component, f) in beside {
+        let neutral = NEUTRAL.iter().any(|n| n.0 == design.group(f));
+        if neutral || structure::suppressed(design.bytes(f), &states, design.version) {
+            continue;
+        }
+        let Some(own) = parts.iter_mut().find(|p| p.0 == component).map(|p| &mut p.1) else { continue };
+        let original = command(design.bytes(f)).and_then(|c| originals.get(&(design.group(f), c)));
+        // a RemoveBody can stand in front of what made its body
+        let maker = Some(f).filter(|f| design.group(*f) == REMOVE_BODY).and_then(|f| removed_body(design, f)).and_then(|r| body_record(design, r)).map(|b| b.1);
+        let at = match original.map(|o| stands[o]) {
+            Some(place) => own.iter().take_while(|g| stands[g] <= place).count(),
+            None => own.iter().rposition(|g| timeline.get(g).is_some_and(|k| *k < timeline[&f]) || Some(*g) == maker).map_or(0, |k| k + 1),
+        };
+        let place = original.or(at.checked_sub(1).map(|k| &own[k])).map_or(0, |g| stands[g]);
+        stands.insert(f, place);
+        own.insert(at, f);
+    }
+}
+
+/// The GUID of the command that made the feature `d`, which every feature the command made
+/// has (FORMAT.md "One command, one feature in each component"): the text of 36 characters
+/// in front of three bytes 0 and the list of the feature's parts. None: zeros, the command
+/// made one feature.
+fn command(d: &[u8]) -> Option<&[u8]> {
+    const TEXT: usize = 4 + 2 * 36;
+    let text = |p: usize| {
+        d[p..p + 4] == [36, 0, 0, 0]
+            && d[p + 4..p + TEXT].chunks(2).all(|c| c[1] == 0 && (c[0].is_ascii_hexdigit() || c[0] == b'-'))
+            && matches!(d[p + TEXT..p + TEXT + 8], [0, 0, 0, _, 0, 0, 0, 1])
+    };
+    let p = (19..d.len().saturating_sub(TEXT + 7)).find(|p| text(*p))?;
+    let guid = &d[p + 4..p + TEXT];
+    guid.iter().any(|c| !matches!(c, 0 | b'0' | b'-')).then_some(guid)
+}
+
+/// The features of the feature list `list` by their class and the command that made them.
+fn commands<'a>(design: &'a Design, list: &[u64]) -> HashMap<(&'a str, &'a [u8]), u64> {
+    let mut out = HashMap::new();
+    for &f in list {
+        if let Some(c) = command(design.bytes(f)) {
+            out.entry((design.group(f), c)).or_insert(f);
+        }
+    }
+    out
 }
 
 /// The body records of the bodies the ComponentFromBodies `mover` took out of its
@@ -5759,7 +5833,8 @@ struct Change {
 
 /// What each feature of a design's feature list does with bodies.
 struct Changes {
-    /// The feature list.
+    /// The feature list, with the features it leaves out that act beside listed ones
+    /// ([`whole_list`]).
     list: Vec<u64>,
     place: HashMap<u64, usize>,
     components: Vec<Option<u64>>,
@@ -5773,8 +5848,32 @@ struct Changes {
     pasted: BTreeSet<u64>,
 }
 
-fn changes(design: &Design) -> Result<Changes, Refusal> {
-    let list = feature_list(design)?;
+/// The feature list `list` with the features [`put_beside`] put among those of the components
+/// `parts`, each behind the one it stands behind there. Not the RemoveBodies and the base
+/// features: those belong to a feature that moves the body.
+fn whole_list(design: &Design, list: &[u64], parts: &Split) -> Vec<u64> {
+    let listed: BTreeSet<u64> = list.iter().copied().collect();
+    let mut out = list.to_vec();
+    for (_, own, _) in parts.iter().filter(|p| p.1.iter().any(|f| listed.contains(f))) {
+        let mut last = None;
+        for &f in own {
+            let at = out.iter().position(|g| *g == f);
+            if at.is_none() && design.group(f) != REMOVE_BODY && !is_base(design.group(f)) {
+                // a copy stands behind its original, which may be behind the one in front of it
+                let original = command(design.bytes(f)).and_then(|c| out.iter().position(|g| design.group(*g) == design.group(f) && command(design.bytes(*g)) == Some(c)));
+                let behind = last.max(original).map_or(0, |k| k + 1);
+                out.insert(behind, f);
+                last = Some(behind);
+            } else {
+                last = last.max(at);
+            }
+        }
+    }
+    out
+}
+
+fn changes(design: &Design, parts: &Split) -> Result<Changes, Refusal> {
+    let list = whole_list(design, &feature_list(design)?, parts);
     let mut made: HashMap<u64, Vec<u64>> = HashMap::new();
     for r in design.of(BODY_RECORD) {
         if let Some((_, maker, _)) = body_record(design, r) {
@@ -6203,7 +6302,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
             return component_history(&design, &shared, *component, &list, neutral, rest, None, None).map(|h| borrowed(h, count));
         };
-        let all = changes.get_or_init(|| self::changes(&design)).as_ref().map_err(Refusal::clone)?;
+        let all = changes.get_or_init(|| self::changes(&design, &parts)).as_ref().map_err(Refusal::clone)?;
         let from = brought(&design, all, &shared.homes, mover, features)?;
         let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &from.list);
         let mut history = component_history(&design, &shared, *component, &list, neutral, rest, Some(&from), None)?;
@@ -8162,12 +8261,16 @@ pub(crate) fn moved_out(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
     out
 }
 
-/// The body objects the RemoveBody features of the design's feature list removed, when the
-/// body's record says it is gone (docs/fusion/FORMAT.md "RemoveBody"). The blob still
-/// stores such a body as it last was.
+/// The body objects the RemoveBody features of the design's feature list or of its timeline
+/// alone (a paste that cut the body makes one there) removed, when the body's record says it
+/// is gone (docs/fusion/FORMAT.md "RemoveBody"). The blob still stores such a body as it
+/// last was.
 pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
     let Ok(design) = Design::new(meta, bulk) else { return BTreeSet::new() };
-    let list = feature_list(&design).unwrap_or_default();
+    let mut list: BTreeSet<u64> = feature_list(&design).unwrap_or_default().into_iter().collect();
+    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
+    let items = design.of(TIMELINE).into_iter().flat_map(|t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default());
+    list.extend(items.filter(|f| design.group(*f) == REMOVE_BODY && !structure::suppressed(design.bytes(*f), &states, design.version)));
     let records = list.iter().filter(|f| design.group(**f) == REMOVE_BODY).filter_map(|&f| removed_body(&design, f));
     records.filter_map(|r| body_record(&design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
@@ -8433,16 +8536,98 @@ mod tests {
         // the list holds an extrude of the first component and the feature that made the
         // third of a body; the timeline alone a sketch, a canvas and an extrude of the
         // second, a parameter item (no feature), the third's base feature and an extrude
-        // of the first, which has a listed feature and stays as the list has it; the fourth
+        // of the first, which goes where the timeline has it, in front of the listed one; the fourth
         // has a RemoveBody in the list, and the base feature in front of it in the timeline alone
         let list = [61, 75, 77];
         let mut parts = split(&design, &list).unwrap();
         let moved = unlisted(&design, &list, &mut parts);
         assert_eq!(
             parts,
-            vec![(1, vec![61, 75], counted(&[])), (5, vec![78, 77], counted(&[])), (3, vec![71, 72], counted(&[("0EE4A83E", 1)])), (4, vec![74], counted(&[]))]
+            vec![(1, vec![76, 61, 75], counted(&[])), (5, vec![78, 77], counted(&[])), (3, vec![71, 72], counted(&[("0EE4A83E", 1)])), (4, vec![74], counted(&[]))]
         );
         assert_eq!(moved, HashMap::from([(4, 75)]));
+    }
+
+    /// Two components: the first holds the features 61 to 64, the second 71 to 76. `texts`:
+    /// the command of a feature; `effect`: the last two bytes in front of its state.
+    fn beside(list: &[u64], timeline: &[u64], texts: &[(u64, &str)], effect: &[(u64, [u8; 2])]) -> (Vec<Vec<u64>>, Vec<u64>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, FILLET, REMOVE_BODY, "221EA5C3", TIMELINE, STATE, FEATURES, PROFILE, BODY_SELECTION, BODY_RECORD, BODY].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let feature = |c: usize, id: u64, items: u64| {
+            let text = texts.iter().find(|t| t.0 == id).map_or("00000000-0000-0000-0000-000000000000", |t| t.1);
+            let flags = effect.iter().find(|e| e.0 == id).map_or([0, 0], |e| e.1);
+            let parts = [vec![0; 3], 1u32.to_le_bytes().to_vec(), plain(id, v)].concat();
+            object(c, id, [vec![0, 0], s16(text), parts, if id == 75 { plain(81, v) } else { vec![] }, vec![1], flags.to_vec(), plain(50, v), plain(items, v)].concat())
+        };
+        let items = |ids: &[u64]| [(ids.len() as u32).to_le_bytes().to_vec(), ids.iter().flat_map(|i| plain(*i, v)).collect()].concat();
+        let objects = [
+            object(0, 1, vec![0, 0]),
+            object(0, 2, vec![0, 0]),
+            object(1, 31, vec![0, 0]),
+            object(1, 32, vec![0, 0]),
+            object(2, 41, [vec![0, 0], plain(31, v), plain(1, v)].concat()),
+            object(2, 42, [vec![0, 0], plain(32, v), plain(2, v)].concat()),
+            feature(3, 61, 31),
+            feature(3, 62, 31),
+            feature(4, 63, 31),
+            feature(3, 71, 32),
+            feature(3, 72, 32),
+            feature(4, 73, 32),
+            feature(4, 74, 32),
+            feature(5, 75, 32),
+            feature(6, 76, 32),
+            object(7, 90, [vec![0, 0], plain(41, v), vec![1], items(timeline)].concat()),
+            object(8, 50, vec![0, 0]),
+            object(9, 91, [vec![0, 0, 0], items(list)].concat()),
+            // what the RemoveBody 75 takes away: a body of the fillet 73
+            object(10, 81, [vec![0, 0], items(&[82])].concat()),
+            object(11, 82, [vec![0, 0], plain(83, v)].concat()),
+            object(12, 83, [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![1, 1], plain(84, v), plain(73, v)].concat()),
+            object(13, 84, vec![0, 0]),
+        ];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        for group in [EXTRUDE, FILLET, REMOVE_BODY, "221EA5C3"] {
+            design.base.insert(group, FEATURE);
+        }
+        let (parts, _) = parts_of(&design).unwrap();
+        (parts.iter().map(|p| p.1.clone()).collect(), whole_list(&design, &feature_list(&design).unwrap(), &parts))
+    }
+
+    #[test]
+    fn a_feature_the_list_leaves_out_stands_among_the_listed_ones_of_its_component() {
+        const ONE: &str = "bdb31af5-13b1-4d94-aa4b-b0c05248885c";
+        const TWO: &str = "c7816482-7ed9-49da-a3e9-ff1a8fdbf8f6";
+        // the copy 72 of the listed 62: behind 71 and in front of 73, by 62's place in the list
+        // although the timeline has it first
+        let (parts, whole) = beside(&[61, 71, 62, 73], &[72, 61, 71, 62, 73], &[(62, ONE), (72, ONE)], &[]);
+        assert_eq!((parts, whole), (vec![vec![61, 62], vec![71, 72, 73]], vec![61, 71, 62, 72, 73]));
+        // one with another command, one of the same command and another class: no copies, the
+        // timeline says where they stand; a RemoveBody, which the moved bodies do not follow,
+        // stands behind what made its body although the timeline has it in front
+        let (parts, whole) = beside(&[61, 71, 62, 73], &[61, 71, 74, 62, 75, 73, 72], &[(62, ONE), (74, ONE), (72, TWO)], &[]);
+        assert_eq!((parts, whole), (vec![vec![61, 62], vec![71, 74, 73, 75, 72]], vec![61, 71, 74, 62, 73, 72]));
+        // one with no effect, a suppressed one and a ReparentDecal change no body
+        let (parts, whole) = beside(&[61, 71, 73], &[61, 71, 72, 74, 76, 73], &[], &[(72, [1, 0]), (74, [0, 1])]);
+        assert_eq!((parts, whole), (vec![vec![61], vec![71, 73]], vec![61, 71, 73]));
+    }
+
+    #[test]
+    fn the_command_of_a_feature_is_the_guid_in_front_of_its_parts() {
+        use crate::structure::tests::{plain, s16};
+        let guid = "bdb31af5-13b1-4d94-aa4b-b0c05248885c";
+        let parts = [vec![0; 3], 7u32.to_le_bytes().to_vec(), plain(5, 8)].concat();
+        let with = |text: &str, behind: &[u8]| [vec![0; 30], s16(text), behind.to_vec()].concat();
+        let found = with(guid, &parts);
+        assert_eq!(command(&found).map(|c| c.iter().filter(|b| **b != 0).map(|b| *b as char).collect::<String>()).as_deref(), Some(guid));
+        assert_eq!(command(&with("00000000-0000-0000-0000-000000000000", &parts)), None);
+        // another GUID text of the record, and a record cut short
+        assert_eq!(command(&with(guid, &[1; 12])), None);
+        assert_eq!(command(&found[..100]), None);
     }
 
     #[test]
@@ -9885,7 +10070,7 @@ mod tests {
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
         let homes: HashMap<u64, (u64, u64)> = [(70, (1, 60))].into();
-        brought(&design, &changes(&design).unwrap(), &homes, 75, &[74, 77]).map_err(|r| r.what)
+        brought(&design, &changes(&design, &Vec::new()).unwrap(), &homes, 75, &[74, 77]).map_err(|r| r.what)
     }
 
     #[test]
@@ -10062,6 +10247,11 @@ mod tests {
     /// through the selection 22, the body records `records` (32: body 42, 33: body 43, both
     /// made by 50); a second RemoveBody 11 of the record 33 is in no feature list.
     fn remove_streams(records: &[u64], gone: bool) -> (Vec<u8>, Vec<u8>) {
+        remove_streams_in(records, gone, &[])
+    }
+
+    /// The same with a timeline 70 of the features `timeline`.
+    fn remove_streams_in(records: &[u64], gone: bool, timeline: &[u64]) -> (Vec<u8>, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
@@ -10075,7 +10265,7 @@ mod tests {
         let holder = |selection: u64| [vec![0, 0], list(&[selection])].concat();
         let selection = |records: &[u64]| [vec![0, 0], records.iter().flat_map(|r| plain(*r, v)).collect()].concat();
         let record = |body: u64, gone: bool| [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![gone as u8, 1], plain(body, v), plain(50, v)].concat();
-        let classes = [REMOVE_BODY, PROFILE, BODY_SELECTION, BODY_RECORD, BODY, EXTRUDE, "2F4C1849"].map(class);
+        let classes = [REMOVE_BODY, PROFILE, BODY_SELECTION, BODY_RECORD, BODY, EXTRUDE, "2F4C1849", TIMELINE].map(class);
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         streams(
             v,
@@ -10092,6 +10282,7 @@ mod tests {
                 object(4, 43, vec![0, 0]),
                 object(5, 50, vec![0, 0]),
                 object(6, 60, [vec![0, 0, 0], list(&[50, 10])].concat()),
+                object(7, 70, [vec![0, 0], plain(60, v), vec![1], list(timeline)].concat()),
             ],
             &[],
         )
@@ -10105,8 +10296,12 @@ mod tests {
             let bodies = removed(&meta, &bulk).into_iter().collect::<Vec<u64>>();
             (removed_body(&Design::new(&meta, &bulk).unwrap(), 10), bodies)
         };
-        // the one of the feature list, not the other
+        // the one of the feature list, not the other, which nothing holds
         assert_eq!(read(&[32], true), (Some(32), vec![42]));
+        // one that the timeline alone holds, as a paste that cut the body makes it
+        let (meta, bulk) = remove_streams_in(&[32], true, &[50, 11, 10]);
+        let meta = structure::meta(&meta).unwrap();
+        assert_eq!(removed(&meta, &bulk).into_iter().collect::<Vec<u64>>(), [42, 43]);
         // a body whose record does not say that it is gone stays
         assert_eq!(read(&[32], false), (Some(32), vec![]));
         // no record, or two: not guessed at
