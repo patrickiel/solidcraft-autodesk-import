@@ -31,6 +31,12 @@ def result(at):
     return {'type': 'user', 'timestamp': stamp(at), 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 'toolu_0', 'content': 'ok'}]}}
 
 
+def refused(at, asked):
+    """What the program answers to a call that a hook or the owner refused."""
+    return {'type': 'user', 'timestamp': stamp(at), 'toolDenialKind': 'permission-rule', 'message': {'role': 'user', 'content': [
+        {'type': 'tool_result', 'tool_use_id': asked['message']['content'][-1]['id'], 'is_error': True, 'content': 'PreToolUse:Agent hook error: Name this agent\'s model'}]}}
+
+
 def put(path, entries, meta=None):
     """A transcript, with lines between its entries that are none; an agent's with what is kept about it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -180,12 +186,14 @@ class Weeks(Home):
     def setUp(self):
         super().setUp()
         one = os.path.join(self.projects, '-work-proj', 's-one')
+        unnamed = call(day(8, 10, 2), '', 'Agent', {'description': 'Decode planes'}, model='claude-fable-5-2', ident='msg_two')
         put(one + '.jsonl', [
             typed(day(8, 10), 'add holes'),
             call(day(8, 10, 0, 10), 'An agent for it.', 'Agent', {'subagent_type': 'general-purpose', 'model': 'opus', 'description': 'Add holes'}),
             result(day(8, 10, 1)),
             call(day(8, 10, 2), '', 'Agent', {'description': 'Decode cones'}, model='claude-fable-5-2', ident='msg_two'),
             call(day(8, 10, 2), '', 'Agent', {'subagent_type': 'Explore', 'description': 'where are the cones'}, model='claude-fable-5-2', ident='msg_two'),
+            unnamed, refused(day(8, 10, 2, 1), unnamed),
             call(day(8, 10, 30), 'Both work.'),
             call(day(8, 10, 30, 30), 'You\'ve hit your Fable limit', model='<synthetic>'),
             typed(day(9, 10, 30), 'continue'),
@@ -213,7 +221,7 @@ class Weeks(Home):
         near(first['limit'], 24 + 5 / 3600)         # the limit's stop: the owner's word ended it, the limit began it
         near(first['owner_ended'][0], 22.0)
         self.assertEqual(first['owner_ended'][1], day(9, 11, 1, 10))
-        self.assertEqual((first['agents'], first['named']), (2, 1))                                        # the reader is not counted
+        self.assertEqual((first['agents'], first['named']), (2, 1))                                        # the reader is not counted, nor the call that was refused
         self.assertEqual((first['messages'], first['status'], first['go_on'], first['days']), (4, 1, 1, 3))
         self.assertEqual((first['calls'], first['fable']), (10, 1))                                        # an answer in two entries is one call
         near(second['clock'], 60.0)
