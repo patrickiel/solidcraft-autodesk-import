@@ -774,7 +774,8 @@ sample):
   `Hole 1` is object 15326 in the item list of `Side`, listed, and 15435 in that of
   `Side (1)`, unlisted, with the same name, number and length (707 bytes) and the next
   place in the timeline; `Hole 2` 15710 and 15819, `Hole 3` 16180, `Hole 1` of `Front`
-  16797 and of `Back` 17158. The list holds the first of them.
+  16797 and of `Back` 17158. The list holds the first of them ("One command, one feature
+  in each component").
 - `78B9DEFC` (`CreateComponent`) is a timeline item of a feature class that no feature
   list holds (584 in the first 60 of the files); `8DBAF917` (no name) 89.
 - **Open**: whether Fusion shows the unlisted features in its timeline (the PCB design's
@@ -784,6 +785,41 @@ sample):
   SolidCraft: all 139 electronics parts of Sketch and Extrude only in the 20 smallest of
   the 34 files, and the board of each of the 31 files that hold one made of canvases,
   sketches, the extrude of its outline and the cut of its holes.
+
+**One command, one feature in each component.** A cut through the bodies of three
+components is three features: each in the item list of its own component, with its own
+object, profile holder and list of bodies. The feature list holds one of them; the others
+are in the timeline only, mostly in the next places. The **GUID in front of the list of a
+feature's parts** (s16 of 36 characters, `00 00 00`, u32 count and references) says which
+belong together: zeros when the command made one feature, else the same text in every
+object the command made. Read on the 673 files up to 20 MB (32 of them no ZIP):
+
+- 49796 of 57347 features have the GUID, none more than one that is not zero. Of the 247
+  groups of features of one class with one GUID that hold a listed and an unlisted
+  feature, every one has exactly one listed; no two listed features of a class share a GUID.
+- It ties features of different classes too (1542 GUIDs): a ComponentFromBodies or
+  a PasteBodies with the base feature and the RemoveBodies it makes.
+- **The place of a copy**: beside the features of its own component, the timeline puts it on
+  the same side as the list puts its original in 265 of 271; in the other 6 only a sketch, a work plane,
+  a component made, or a second Lip lies between.
+- The number in the name can differ from the original's (`Extrude` 2 beside `Extrude` 11).
+- Samples, each a step the body's own history blob shows and no listed feature makes:
+  `BKHM12_BF12_Risers.f3d`, component 10034 `Nema23 Plate`, extrude 10317 (body record
+  10146); `z_carriage_front.f3d`, 159316 `[a]_Z_Carriage_Right`, extrude 159957, the listed
+  original 159924 in `Z_Carriage_Right`; `macro keyboard v2.f3z`, 158364 `led cover`, extrude 159835;
+  `xy_joints.f3d`, 23582 `[a]_XY_Right`, the derived base feature 23637 and extrude 69993,
+  whose original 69899 has a third copy 69946.
+- **How many**: 658 components of 164 files have listed features that make or change bodies
+  and beside them unlisted ones with a body of theirs: RemoveBody 347 components, BaseFeature
+  227, Extrude 54, MoveBody 32 (one file), Fillet 29, Thread 28, DerivedBaseFeature 20, Chamfer 10,
+  Hole 9, Move 8, Mirror 7, DeleteFace, Scale, Revolve, OffsetFaces 5 each,
+  RectangularPattern, MoveFace, SnapFit 4 each, Split 3, Lip 2, Sweep 1, PCBExtrude 1. Without the
+  RemoveBodies and base features, which another feature made: 173 components of 86 files.
+- **A copy without effect**: the three bytes in front of the reference to the state object
+  `6CCF41D5` are `x 01 00` in 15 copies, and 12 of them name no body where their originals
+  do; `x 01 01` in 4, whose originals have the same. Read as: the second byte says that
+  the feature changes nothing here (inferred), the third that it is suppressed ("State of an item"). 22 originals
+  have the second byte while their copy does not.
 
 **The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
 lists the same features with their parts. Of 467 designs whose timeline holds items, the
@@ -2389,8 +2425,8 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   named bodies, removes them), and the file stores all 48. Three more cuts of that design have
   no holder (81083, 86779, 53415); they do not tell: no history SolidCraft builds has them,
   with them or without.
-- Looked at and ruled out: the GUID behind the lists (zero but in 220 features of the
-  list) and the three bytes 0 tell no body.
+- The GUID behind the lists (zero but in 220 features of the list) names the command
+  ("One command, one feature in each component"); it and the three bytes 0 tell no body.
 - A hole's last holder is the same one ("Hole": the zero bytes in front of it are empty
   lists); its bodies were not counted.
 - Open: the 117 and the 29 selections, the features without a holder, the operation 3; the
@@ -3348,7 +3384,7 @@ smallest file), `Prusawire.2026.R1_Modeled_Belts.f3z` design `19f3a655` (object 
   body objects are in no named blob's list).
 - Later features seldom name a removed body: four extrudes of `Left Finger BioMech Prosthesis V2
   beta.f3d`, and a second RemoveBody of the same body in `Monitor_5-Zoll.f3d`. Not looked at.
-- RemoveBody objects outside the feature list belong to a ComponentFromBodies or a PasteBodies
+- RemoveBody objects outside the feature list have the same record and belong to a ComponentFromBodies or a PasteBodies
   (below), or are named by a Combine.
 
 #### ComponentFromBodies
@@ -3508,7 +3544,9 @@ design 98 of `out/fusion-extracted/9edd175c9209f8c6817a`, object 426.
   same design (4099 of 4124 holders; none 23, two 2, all in cuts). No paste names another
   design. The body is of another component in 3598, of the component itself in 501 (copies
   only); made by a base feature 3555, an extrude 262, a circular pattern 138, others 144. The
-  record of a cut body says it is gone (pair `01 01`, 413 of 415); its RemoveBody stands in the
+  record of a cut body says it is gone (pair `01 01`, 413 of 415), its blob still lists and
+  stores it, and the paste's base feature has one body for each (165 of 165 in the 29 files
+  up to 20 MB looked at): the cut body is no second solid of the design. Its RemoveBody stands in the
   component the body leaves (415 of 415) and not in the feature list.
 - **The pasted body is a base feature's body.** The base feature is of the component pasted
   into, is not in the feature list and is the next entry of the timeline behind the paste (731
