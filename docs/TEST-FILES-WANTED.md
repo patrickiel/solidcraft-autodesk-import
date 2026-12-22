@@ -127,8 +127,8 @@ Settles what the byte F of a fillet's edge set says, and the tangency weight
 
 ### 10. Chamfers: the tangent chain, two distances, distance and angle
 
-Settles what the bytes B and L of a chamfer say and which face of an edge takes which
-distance (`docs/fusion/FORMAT.md` "Chamfer").
+Settles what the bytes B, L and X of a chamfer say, and what the dialog's flip changes: which
+face takes which distance is read from the edge's direction (`docs/fusion/FORMAT.md` "Chamfer").
 
 1. The body of sample 9 (rectangle 40 × 20 mm with two corners rounded 5 mm, extruded
    10 mm). Chamfer 1 mm, "Equal distance", on one straight top edge that runs into a

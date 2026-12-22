@@ -3288,8 +3288,9 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   223084 and 223184 of `ba_drive_units.f3d` (2.4 and 0.3 mm around a hexagonal pocket), seemed
   to disagree because two bodies touch there and the wrong one's normals were taken; worked
   out by hand both agree (the plane has 2.4, the wall 0.3). By the solids:
-  `24wp_16.4-14.4_diameter_test_cone_open.f3d`, `Design 6 v1.f3d` and
-  `Z_Alignment_Tool_Rear` of `z_mount_rear.f3d` give exactly their stored solids so. Ruled out
+  `24wp_16.4-14.4_diameter_test_cone_open.f3d`, `Design 6 v1.f3d` and `head` of `macro keyboard
+  v2.f3z` give exactly their stored solids so, and the body behind Chamfer3 of
+  `spool_holder_base.f3d` (6 and 4 mm) is the one the file keeps of that step. Ruled out
   before: the order of the recipe's entries, the order of the tags, the larger z of the normal.
   The faces a later chamfer runs between can be missing in the `.smb` and stand in the `.smbh`
   only (Chamfer3, 2605, of `spool_holder_base.f3d`, between the planes of its Chamfer1).
