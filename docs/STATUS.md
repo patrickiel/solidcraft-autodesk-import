@@ -30,10 +30,11 @@ undo. An item leaves when it is answered.
   rebuild in 10 to 46 s instead of 85 to 96 s, the same output. Recommended: yes. Meanwhile
   `docs/TASK-BRIEF.md` and `docs/WORKING-NOTES.md` say it, `CLAUDE.md` does not.
 
-- **May the reporters of issues 20, 16, 13 and 7 get an answer, and 18 be told of its fix?** 20
+- **May the reporters of issues 20, 16, 13 and 7 get an answer, and 18 be told where it stands?** 20
   offers findings on Fusion features, 16 a machine whose import changed since our last comment,
   13 asks for parts in a library folder outside the assembly's, 7 is our own list on hidden
-  things; 18 is fixed on `main` and comes with the next release. Recommended: a short thank-you
+  things; 18 (`Plant Platform.f3d`) has its history read on `main`, but SolidCraft 0.68.0 does not
+  build its `Chamfer1`, so it still opens as its exact solids. Recommended: a short thank-you
   on 20 now, 18 and 16 at the next release with what changed, 13 with the limit and the command
   line as the way. Meanwhile nothing is posted.
 
