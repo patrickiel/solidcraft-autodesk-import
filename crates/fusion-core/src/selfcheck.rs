@@ -1246,6 +1246,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
+        "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
         "parameter-value" => ("Parameter expression replaced by its value", "parameter", "degraded"),

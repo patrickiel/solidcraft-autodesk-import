@@ -57,6 +57,7 @@ const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
+const SPLIT: &str = "65CA3206";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -185,7 +186,7 @@ const KINDS: [(&str, &str); 61] = [
     ("1C037A07", "Hole"),
     ("56225BC7", "ComponentFromBodies"),
     ("4A782808", "RemoveBody"),
-    ("65CA3206", "Split"),
+    (SPLIT, "Split"),
     ("D1728651", "Mirror"),
     ("584D9526", "Thread"),
     ("21B67709", "MoveFace"),
@@ -455,6 +456,18 @@ pub enum Feature {
         angle: f64,
         translate: [f64; 3],
     },
+    /// A Split of one body by a plane into it and one new piece.
+    Split {
+        name: String,
+        /// The body by the name its maker gives it; it keeps the side the plane's normal
+        /// (x direction × y direction) points to, as SolidCraft has it.
+        body: String,
+        /// The name of the piece on the other side.
+        piece: String,
+        /// The plane in the component's coordinates: a point (mm) and two directions in
+        /// it.
+        plane: [[f64; 3]; 3],
+    },
     /// A Mirror about a plane, of whole bodies or of features.
     Mirror {
         name: String,
@@ -711,7 +724,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
-                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Thread { .. } => {}
+                Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -817,6 +830,11 @@ impl History {
                     "type": "move", "id": id, "name": name, "bodies": bodies,
                     "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
+                }),
+                // as `inventor-core` writes a split: one name for the one piece
+                Feature::Split { name, body, piece, plane } => json!({
+                    "type": "split", "id": id, "name": name, "body": body, "body_names": [piece],
+                    "plane": { "type": "custom", "plane": { "origin": plane[0], "x_dir": plane[1], "y_dir": plane[2] } }, "component": component,
                 }),
                 // as SolidCraft saves a mirror of bodies: the copies named, or joined
                 Feature::Mirror { name, features, bodies, made, plane, origin } => {
@@ -3698,6 +3716,159 @@ fn mirror_plane(design: &Design, holder: u64) -> Option<([[f64; 3]; 3], Option<&
     Some(([o.map(|x| x * MM), u, v], origin))
 }
 
+/// A Split's record (docs/fusion/FORMAT.md "Split").
+#[derive(Debug, PartialEq)]
+struct SplitRecord {
+    /// The holders of its tools.
+    tools: Vec<u64>,
+    /// The body records of the pieces it made.
+    made: Vec<u64>,
+    /// The holders of the bodies it split.
+    bodies: Vec<u64>,
+}
+
+fn split_record(design: &Design, id: u64) -> Option<SplitRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    // probably whether the tool is extended: a plane has no end
+    if c.u8()? > 1 || c.u32()? != 1 {
+        return None;
+    }
+    design.reference(&mut c)?;
+    c.take(8)?;
+    // lists up to the GUID: the tools' holders, an empty one or none, the pieces' records, an
+    // empty one, the holders of the bodies split
+    let mut lists: Vec<Vec<Option<u64>>> = Vec::new();
+    loop {
+        let at = d.get(c.p..c.p + 22)?;
+        if at[..4] == 36u32.to_le_bytes() && at[4] > 1 && at[5] == 0 && at[20] == b'-' {
+            c.s16()?;
+            break;
+        }
+        let n = c.count(1)?;
+        lists.push((0..n).map(|_| Some(design.reference(&mut c)?.id())).collect::<Option<Vec<_>>>()?);
+        if lists.len() > 5 {
+            return None;
+        }
+    }
+    let (tools, made, bodies) = match &lists[..] {
+        [tools, made, none, bodies] if none.is_empty() => (tools, made, bodies),
+        [tools, first, made, none, bodies] if first.is_empty() && none.is_empty() => (tools, made, bodies),
+        _ => return None,
+    };
+    let all = |list: &[Option<u64>], group: &str| list.iter().map(|r| r.filter(|r| design.group(*r) == group)).collect::<Option<Vec<u64>>>();
+    let record = SplitRecord { tools: all(tools, PROFILE)?, made: all(made, BODY_RECORD)?, bodies: all(bodies, PROFILE)? };
+    (c.take(3)? == [0, 0, 0] && !record.tools.is_empty()).then_some(record)
+}
+
+/// The body records the holders `holders` of a Split name, each selection one; `None` when
+/// one is not read.
+fn split_bodies(design: &Design, holders: &[u64]) -> Option<Vec<u64>> {
+    let mut out = Vec::new();
+    for holder in holders {
+        for selection in selections(design, *holder)? {
+            match design.refs_of(selection, BODY_RECORD)[..] {
+                [record] => out.push(record),
+                _ => return None,
+            }
+        }
+    }
+    Some(out)
+}
+
+/// What the Split `id` gives when it cuts one body by one plane or planar face in two: the
+/// record of the body it cuts, that of the new piece, and the plane ([`split_plane`]); else
+/// (what, the sentence's end). `faces`: the design's stored faces.
+fn split_parts<'f>(design: &Design, id: u64, faces: impl FnOnce() -> &'f [StoredFace]) -> Result<(u64, u64, [[f64; 3]; 3]), (&'static str, &'static str)> {
+    let s = split_record(design, id).ok_or(("record not read", "has a record that is not read"))?;
+    let record = match split_bodies(design, &s.bodies).unwrap_or_default()[..] {
+        [] => return Err(("body not found", "names no body that is found")),
+        [record] => record,
+        _ => return Err(("several bodies", "cuts several bodies")),
+    };
+    // each lump is a body of its own, and which one has which record is not read
+    let piece = match s.made[..] {
+        [] => return Err(("no piece", "made no new body")),
+        [piece] => piece,
+        _ => return Err(("several pieces", "made several new bodies, which are not told apart")),
+    };
+    if body_record(design, piece).is_none_or(|b| b.1 != id) {
+        return Err(("record not read", "names a new body that is not its own"));
+    }
+    let [tool] = s.tools[..] else {
+        return Err(("several tools", "cuts by several objects"));
+    };
+    Ok((record, piece, split_plane(design, faces, tool)?))
+}
+
+/// The plane the holder `holder` of a Split's tool names, **turned round**: Fusion leaves
+/// the body split on the side against the plane's u × v, or against the face's outward normal,
+/// and SolidCraft on the side the normal points to (docs/fusion/MAPPING.md "Split"). Both are
+/// in the coordinates of the component that has them, and the holder's transform takes them
+/// to the Split's. Else (what, the sentence's end).
+fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], holder: u64) -> Result<[[f64; 3]; 3], (&'static str, &'static str)> {
+    let selections = listed(design, holder).unwrap_or_default();
+    let selection = match selections[..] {
+        [] => return Err(("plane not read", "cuts by something that is not read")),
+        [selection] => selection,
+        _ => return Err(("several tools", "cuts by several objects")),
+    };
+    // how the plane's or the face's component stood to the Split's when the Split was made
+    let moved = || transform(design, holder).ok_or(("transform not read", "cuts by a plane or a face whose place in the component is not read"));
+    match design.group(selection) {
+        BODY_SELECTION => Err(("tool is a body", "cuts by a body, which SolidCraft's split does not take")),
+        PLANE_SELECTION if design.refs_of(selection, PLANE_NAME).is_empty() => Err(("tool is a sketch curve", "cuts by a sketch curve: which side the body keeps is not proved")),
+        PLANE_SELECTION => {
+            let ([o, u, v], _) = mirror_plane(design, holder).ok_or(("plane not read", "cuts by a plane that is not read"))?;
+            let t = moved()?;
+            Ok([carried(&t, o.map(|c| c / MM)).map(|c| c * MM), turned(&t, v), turned(&t, u)])
+        }
+        FACES_PROFILE => {
+            let [recipe] = design.refs_of(selection, RECIPE)[..] else {
+                return Err(("face not read", "cuts by a face whose recipe is not found"));
+            };
+            let tags = recipe_whole_face(design, recipe).ok_or(("face not read", "cuts by a face whose recipe is not read"))?;
+            let (point, outward) = kept_plane(faces(), &tags)?;
+            let t = moved()?;
+            Ok(face_plane(carried(&t, point.map(|c| c / MM)).map(|c| c * MM), turned(&t, outward).map(|c| -c)))
+        }
+        _ => Err(("plane not read", "cuts by a selection of a class that is not read")),
+    }
+}
+
+/// The plane of the copies kept alone of the face with exactly the tags `tags`, as (a point
+/// in mm, the outward unit normal); else (what, the sentence's end). Only a copy kept alone
+/// is the face as it was picked: the face a cut left in a body may have its tags and look the
+/// other way.
+fn kept_plane(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+    let mut found: Option<([f64; 3], [f64; 3])> = None;
+    for face in faces.iter().filter(|f| f.alone.is_some() && same(&f.face.tags)) {
+        let Some(Surface::Plane { origin, normal, .. }) = &face.face.surface else {
+            return Err(("face not planar", "cuts by a face that is not planar"));
+        };
+        let outward = if face.forward { *normal } else { normal.map(|c| -c) };
+        match found {
+            None => found = Some((*origin, outward)),
+            Some((o, n)) => {
+                let off = dot([origin[0] - o[0], origin[1] - o[1], origin[2] - o[2]], n);
+                if (dot(n, outward) - 1.0).abs() > 1e-9 || off.abs() > 1e-6 {
+                    return Err(("several copies of the face", "cuts by a face the design keeps several copies of, in different places"));
+                }
+            }
+        }
+    }
+    found.ok_or(("face not stored", "cuts by a face the design keeps no copy of as it was picked"))
+}
+
 /// A Mirror's plane: the one its selection names ([`mirror_plane`]), or that of the planar
 /// face it names, as the design stores the face ([`held_plane`]); else what is refused.
 fn mirror_about(design: &Design, shared: &Shared, holder: u64) -> Result<([[f64; 3]; 3], Option<&'static str>), (String, String)> {
@@ -3788,14 +3959,14 @@ struct Known<'k> {
     makers: &'k HashMap<u64, usize>,
     /// The body records each feature made.
     records: &'k HashMap<u64, Vec<u64>>,
-    /// The bodies Mirrors and patterns made.
+    /// The bodies Mirrors and Splits made, and those patterns made.
     mirrored: &'k BTreeSet<u64>,
     patterned: &'k BTreeSet<u64>,
 }
 
 impl Known<'_> {
-    /// The names of the bodies `held` a pattern copies, which their makers among `features`
-    /// give them from then on; an error: what stands in the way and why.
+    /// The names of the bodies `held` a pattern copies or a Split cuts, which their makers
+    /// among `features` give them from then on; an error: what stands in the way and why.
     fn named(&self, design: &Design, held: &[u64], features: &mut [Feature]) -> Result<Vec<String>, (String, String)> {
         let body = |record: u64| format!("Body {record}");
         let no = |what: &str, why: &str| (what.to_string(), why.to_string());
@@ -3819,7 +3990,7 @@ impl Known<'_> {
             } else if self.makers.contains_key(&maker) || self.patterned.contains(&record) {
                 let made = self.records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // which of a feature's several bodies is which is not read: right only when
-                // the pattern takes them all
+                // the feature takes them all
                 if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
                     let what = if self.patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
                     return Err(no(what, &format!("names {what}, which are not told apart")));
@@ -5380,10 +5551,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
-/// a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern, a thread, an
+/// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces or a base feature.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -5554,8 +5725,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             false => refusal(BASE_ONLY, &format!("derived: {}", from.join(", ")), "the timeline holds derived base features only: Fusion keeps their bodies as copies without history, and the stored solids are those bodies".into()),
         });
     }
-    // every feature a sketch, an extrude, a fillet, a chamfer, a hole, a Combine, a Move or
-    // a Mirror
+    // every feature of a kind that is read
     let mut others: Vec<String> = Vec::new();
     for &f in list {
         let group = design.group(f);
@@ -5648,10 +5818,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         own
     };
-    // the body records each feature made, when a Combine, a Move, a Mirror or a pattern has
-    // to find bodies
+    // the body records each feature made, when a Combine, a Move, a Split, a Mirror or a
+    // pattern has to find bodies
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | MIRROR | PATTERN | CIRCULAR)) {
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR)) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -5665,8 +5835,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the base features that hold no body
     let mut empty_bases = 0;
     let mut derived = 0;
-    // the bodies Mirrors made: each has its name from its Mirror
+    // the bodies Mirrors and Splits made: each has its name from its Mirror or Split
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
+    let mut splits = 0;
+    // the pieces Splits cut off base features' bodies, and off such pieces
+    let mut base_pieces: BTreeSet<u64> = BTreeSet::new();
     // the Mirrors about a plane that is no origin plane
     let mut mirrors_fixed = 0;
     // the bodies patterns made: each has its name from its pattern, and which copy is
@@ -5837,6 +6010,23 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             moves_by_parameters += usize::from(m.parameters > 0);
             move_parameters += m.parameters;
             out.features.push(Feature::Move { name: unique(named(d, "Move", place)), bodies, axis, angle, translate });
+            continue;
+        }
+        if design.group(f) == SPLIT {
+            let me = |what: &str| format!("the Split {} (object {f}) {what}", named(d, "Split", place));
+            if design.class_version(f) != 0 {
+                return Err(refusal("split", "record not read", me("has a record that is not read")));
+            }
+            let faces = || shared.stored.get_or_init(|| (shared.faces)()).as_slice();
+            let (record, piece, plane) = split_parts(design, f, faces).map_err(|(what, why)| refusal("split", what, me(why)))?;
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
+            let bodies = known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("split", &what, me(&why)))?;
+            if base_pieces.contains(&record) || body_record(design, record).is_some_and(|b| is_base(design.group(b.1))) {
+                base_pieces.insert(piece);
+            }
+            mirrored.insert(piece);
+            splits += 1;
+            out.features.push(Feature::Split { name: unique(named(d, "Split", place)), body: bodies.concat(), piece: format!("Body {piece}"), plane });
             continue;
         }
         if design.group(f) == MIRROR {
@@ -6026,7 +6216,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // the stored copies of a base feature's bodies stand along another axis than the
             // origin's one named in 22 of 25 patterns
-            if first_along && pattern_axis(design, p.directions.0) && held.iter().any(|r| body_record(design, *r).is_some_and(|b| is_base(design.group(b.1)))) {
+            if first_along && pattern_axis(design, p.directions.0) && held.iter().any(|r| base_pieces.contains(r) || body_record(design, *r).is_some_and(|b| is_base(design.group(b.1)))) {
                 return Err(refusal("pattern-direction", "an origin axis for a base feature's bodies", me("copies bodies of a base feature along an axis of the origin: which way that axis runs for them is not proved")));
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned };
@@ -6898,7 +7088,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Thread { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -7019,6 +7209,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
+    lose("split-fixed", splits, "a Split by a plane or a face cuts along that plane as the file has it: it no longer follows the plane or the face");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out (the first: {})", thread_left.unwrap_or_default()));
@@ -9047,6 +9238,212 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    /// A Split 10 by the objects `tools` select (each its class, its id and what it refers
+    /// to) of the bodies whose records are `cut`; it made the records `made`. The records 34
+    /// and 36 are of the extrude 50, 35 and 37 of the Split. The plane's frame 26 lies at
+    /// x = 1 cm with u = y and v = z; 29 is the name of the plane, 30 the recipe of the face
+    /// with the tag 4. `long`: the layout with one empty list more. The tool's holder 12 has
+    /// the identity as its transform 13.
+    fn split_streams(tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], long: bool, tail: [u8; 3]) -> (Vec<u8>, Vec<u8>) {
+        split_streams_moved(tools, cut, made, long, tail, Some(&[]))
+    }
+
+    /// The same with the numbers `moved` in the tool holder's transform (none: the
+    /// identity), or without a transform.
+    fn split_streams_moved(tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], long: bool, tail: [u8; 3], moved: Option<&[f64]>) -> (Vec<u8>, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, version)));
+            out
+        };
+        let mut split = vec![0, 1, 0, 0, 0, 0, 1];
+        split.extend(1u32.to_le_bytes());
+        split.extend(plain(16, version));
+        split.extend([0; 8]);
+        split.extend(list(&[12]));
+        if long {
+            split.extend(list(&[]));
+        }
+        split.extend(list(made));
+        split.extend(list(&[]));
+        split.extend(if cut.is_empty() { list(&[]) } else { list(&[14]) });
+        split.extend(s16("00000000-0000-0000-0000-000000000000"));
+        split.extend(tail);
+        let mut frame = vec![0, 0, 0];
+        for v in [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] {
+            frame.extend(f64::to_le_bytes(v));
+        }
+        frame.push(1);
+        let record = |body: u64, maker: u64| {
+            let mut out = vec![0, 0];
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            out.extend([0, 1]);
+            out.extend(plain(body, version));
+            out.extend(plain(maker, version));
+            out
+        };
+        let refers = |ids: &[u64]| {
+            let mut out = vec![0, 0];
+            ids.iter().for_each(|id| out.extend(plain(*id, version)));
+            out
+        };
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let ids = |from: u64, n: usize| (from..from + n as u64).collect::<Vec<u64>>();
+        let mut objects = vec![
+            (class(SPLIT), 10, split),
+            (class("2E3AC990"), 16, vec![0, 0]),
+            (class(PROFILE), 12, [vec![0, 0], list(&ids(60, tools.len())), moved.map_or(vec![], |_| plain(13, version))].concat()),
+            (class(PROFILE), 14, [vec![0, 0], list(&ids(20, cut.len()))].concat()),
+            (class(FRAME), 26, frame),
+            (class(PLANE_NAME), 29, vec![0, 0]),
+            (class(RECIPE), 30, recipe(&[&[("4", &[301])]], "face_recipe_data")),
+            (class("E2CEFD18"), 31, vec![0, 0]),
+            (class(BODY_RECORD), 34, record(44, 50)),
+            (class(BODY_RECORD), 35, record(45, 10)),
+            (class(BODY_RECORD), 36, record(46, 50)),
+            (class(BODY_RECORD), 37, record(47, 10)),
+            (class(BODY), 44, vec![0, 0]),
+            (class(BODY), 45, vec![0, 0]),
+            (class(BODY), 46, vec![0, 0]),
+            (class(BODY), 47, vec![0, 0]),
+            (class("DD405BC2"), 50, vec![0, 0]),
+        ];
+        if let Some(m) = moved {
+            let mut d = vec![0; 5];
+            m.iter().for_each(|x| d.extend(x.to_le_bytes()));
+            objects.push((class(HOLDER_TRANSFORM), 13, d));
+        }
+        // the objects of one class stand together
+        let mut selections: Vec<(String, u64, Vec<u8>)> = tools.iter().zip(60..).map(|((group, to), id)| (class(group), id, refers(to))).collect();
+        selections.extend(cut.iter().zip(20..).map(|(record, id)| (class(BODY_SELECTION), id, refers(&[*record]))));
+        selections.sort_by(|a, b| a.0.cmp(&b.0));
+        objects.extend(selections);
+        let objects: Vec<(&str, u64, &str, Vec<u8>)> = objects.iter().map(|(class, id, fields)| (class.as_str(), *id, "", fields.clone())).collect();
+        streams(version, &objects, &[])
+    }
+
+    const BY_PLANE: (&str, &[u64]) = (PLANE_SELECTION, &[29, 26]);
+    const BY_FACE: (&str, &[u64]) = (FACES_PROFILE, &[30]);
+
+    #[test]
+    fn a_split_is_read_by_its_lists() {
+        let read = |cut: &[u64], made: &[u64], long, tail| {
+            let (meta, bulk) = split_streams(&[BY_PLANE], cut, made, long, tail);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            split_record(&design, 10)
+        };
+        let record = |made: &[u64], bodies: &[u64]| SplitRecord { tools: vec![12], made: made.to_vec(), bodies: bodies.to_vec() };
+        for long in [false, true] {
+            assert_eq!(read(&[34], &[35], long, [0; 3]), Some(record(&[35], &[14])));
+            assert_eq!(read(&[34], &[35, 37], long, [0; 3]), Some(record(&[35, 37], &[14])));
+            assert_eq!(read(&[], &[35], long, [0; 3]), Some(record(&[35], &[])));
+        }
+        // other bytes behind the GUID, and a made body that is no body record
+        assert_eq!(read(&[34], &[35], false, [0, 1, 0]), None);
+        assert_eq!(read(&[34], &[44], false, [0; 3]), None);
+    }
+
+    #[test]
+    fn a_split_gives_its_body_its_piece_and_its_plane_turned_round() {
+        let plane = |tag: &str, z: f64, normal: [f64; 3], forward: bool, alone: bool| StoredFace {
+            face: TaggedFace { tags: vec![(tag.to_string(), vec![301])], surface: Some(Surface::Plane { origin: [0.0, 0.0, z], normal, u: [1.0, 0.0, 0.0] }) },
+            forward,
+            alone: alone.then(Vec::new),
+            around: None,
+            borders: None,
+        };
+        let up = [0.0, 0.0, 1.0];
+        let sideways = [plane("4", 5.0, [1.0, 0.0, 0.0], true, true)];
+        let read = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
+            let (meta, bulk) = split_streams(tools, cut, made, false, [0; 3]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            split_parts(&design, 10, || faces)
+        };
+        let normal = |p: [[f64; 3]; 3]| cross(p[1], p[2]);
+        // a plane: u × v is +x, the plane written looks to -x, in mm
+        let (body, piece, p) = read(&[BY_PLANE], &[34], &[35], &[]).unwrap();
+        assert_eq!((body, piece, p[0]), (34, 35, [10.0, 0.0, 0.0]));
+        assert_eq!(normal(p), [-1.0, 0.0, 0.0]);
+        // a face: against the outward normal of its copy kept alone, not of the face in a body
+        let faces = [plane("4", 5.0, up, false, true), plane("4", 7.0, up, true, false)];
+        let (_, _, p) = read(&[BY_FACE], &[34], &[35], &faces).unwrap();
+        assert_eq!((p[0], normal(p)), ([0.0, 0.0, 5.0], up));
+        let faces = [plane("4", 5.0, up, true, true), plane("4", 5.0, [0.0, 0.0, -1.0], false, true)];
+        assert_eq!(normal(read(&[BY_FACE], &[34], &[35], &faces).unwrap().2), [0.0, 0.0, -1.0]);
+
+        // the plane and the face of a component that stood elsewhere: a quarter turn about z,
+        // then 2 cm along y
+        let t = [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let read_moved = |tool: (&str, &[u64]), moved: Option<&[f64]>| {
+            let (meta, bulk) = split_streams_moved(&[tool], &[34], &[35], false, [0; 3], moved);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            split_parts(&design, 10, || &sideways)
+        };
+        let (_, _, p) = read_moved(BY_PLANE, Some(&t)).unwrap();
+        assert_eq!((p[0], normal(p)), ([0.0, 30.0, 0.0], [0.0, -1.0, 0.0]));
+        let (_, _, p) = read_moved(BY_FACE, Some(&t)).unwrap();
+        assert_eq!((p[0], normal(p)), ([0.0, 20.0, 5.0], [0.0, -1.0, 0.0]));
+        // none, and one that is no rigid transform
+        let mut wide = t;
+        wide[0] = 1.0;
+        for moved in [None, Some(&wide[..])] {
+            assert_eq!(read_moved(BY_PLANE, moved).unwrap_err().0, "transform not read");
+            assert_eq!(read_moved(BY_FACE, moved).unwrap_err().0, "transform not read");
+        }
+
+        let refused = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| read(tools, cut, made, faces).unwrap_err().0;
+        assert_eq!(refused(&[BY_PLANE], &[], &[35], &[]), "body not found");
+        assert_eq!(refused(&[BY_PLANE], &[34, 36], &[35], &[]), "several bodies");
+        assert_eq!(refused(&[BY_PLANE], &[34], &[], &[]), "no piece");
+        assert_eq!(refused(&[BY_PLANE], &[34], &[35, 37], &[]), "several pieces");
+        assert_eq!(refused(&[BY_PLANE], &[34], &[36], &[]), "record not read");
+        assert_eq!(refused(&[BY_PLANE, BY_PLANE], &[34], &[35], &[]), "several tools");
+        assert_eq!(refused(&[], &[34], &[35], &[]), "plane not read");
+        assert_eq!(refused(&[(PLANE_SELECTION, &[31])], &[34], &[35], &[]), "tool is a sketch curve");
+        assert_eq!(refused(&[(PLANE_SELECTION, &[29])], &[34], &[35], &[]), "plane not read");
+        assert_eq!(refused(&[(BODY_SELECTION, &[36])], &[34], &[35], &[]), "tool is a body");
+        assert_eq!(refused(&[(FACES_PROFILE, &[])], &[34], &[35], &[]), "face not read");
+        // no copy kept alone; two that look opposite ways; one that is no plane
+        assert_eq!(refused(&[BY_FACE], &[34], &[35], &[plane("4", 5.0, up, true, false), plane("5", 5.0, up, true, true)]), "face not stored");
+        assert_eq!(refused(&[BY_FACE], &[34], &[35], &[plane("4", 5.0, up, true, true), plane("4", 5.0, up, false, true)]), "several copies of the face");
+        let round = StoredFace { face: TaggedFace { tags: vec![("4".to_string(), vec![301])], surface: None }, ..plane("4", 5.0, up, true, true) };
+        assert_eq!(refused(&[BY_FACE], &[34], &[35], &[round]), "face not planar");
+    }
+
+    #[test]
+    fn a_split_names_its_body_and_every_later_feature_finds_the_piece() {
+        let (meta, bulk) = split_streams(&[BY_PLANE], &[34], &[35], false, [0; 3]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let (none, makers) = (BTreeSet::new(), HashMap::new());
+        let named = |record: u64, before: &[u64], gone: &BTreeSet<u64>, mirrored: &BTreeSet<u64>, makers: &HashMap<u64, usize>, records: &HashMap<u64, Vec<u64>>| {
+            Known { before, gone, makers, records, mirrored, patterned: &BTreeSet::new() }.named(&design, &[record], &mut []).map_err(|e| e.0)
+        };
+        let records = HashMap::from([(50, vec![34, 36]), (10, vec![35])]);
+        let pieces = BTreeSet::from([35]);
+        assert_eq!(named(35, &[50, 10], &none, &pieces, &makers, &records), Ok(vec!["Body 35".to_string()]));
+        assert_eq!(named(35, &[50, 10], &none, &none, &makers, &records), Err("body made by Split".to_string()));
+        assert_eq!(named(35, &[50, 10], &pieces, &pieces, &makers, &records), Err("body used up".to_string()));
+        assert_eq!(named(35, &[50], &none, &pieces, &makers, &records), Err("bodies of another component".to_string()));
+        // one of two bodies of an extrude
+        assert_eq!(named(34, &[50], &none, &none, &HashMap::from([(50, 0)]), &records), Err("one of an extrude's several bodies".to_string()));
+
+        let plane = [[10.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        let h = History { features: vec![Feature::Split { name: "Split1".into(), body: "Body 34".into(), piece: "Body 35".into(), plane }], ..History::default() };
+        assert_eq!(
+            h.written(4, 2)[0],
+            json!({
+                "type": "split", "id": 4, "name": "Split1", "body": "Body 34", "body_names": ["Body 35"],
+                "plane": { "type": "custom", "plane": { "origin": [10.0, 0.0, 0.0], "x_dir": [0.0, 0.0, 1.0], "y_dir": [0.0, 1.0, 0.0] } }, "component": 2,
+            })
+        );
     }
 
     /// A Mirror 10 with its definition 11 and its result map 15: the plane's holder 12

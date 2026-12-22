@@ -657,40 +657,6 @@ component stays its solids):
   75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
   230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
   (not looked at). The 121 are an upper bound: the self-check has not run on them.
-- **Not implemented, proposed: a Split is SolidCraft's `split`** (FORMAT.md "Split"), for one
-  body, one plane or one planar face as the tool, and one new piece: `body` the body's name,
-  `body_names` one name for the body of the record the Split made, `plane` `{"type": "custom",
-  "plane": {origin, x_dir, y_dir}}` **with the normal turned round**, as SolidCraft leaves the name
-  on the side the normal points to and Fusion the record on the other: x_dir = v, y_dir = u of the
-  frame; for a face the plane of its kept copy against its outward normal. So the body split
-  keeps its name, the new one is found by its record, and a Split of either half finds its body.
-  Headless trials on own boxes (0.62.0) gave the sides, names and volumes as said here;
-  `keep_name_at` (a point in one piece) sets the name too, but needs a point.
-  - Both programs make every lump a body of its own. Which lump has which record is not known,
-    so a Split with several new records is refused; when SolidCraft makes more pieces than
-    were named, the self-check finds the body count different.
-  - Refused, the component its exact solids: `split` with `record not read`, `several bodies`,
-    `several pieces`, `no piece`, `several tools`, `tool is a sketch curve`, `tool is a body`,
-    `plane not read`, `face not planar`, `face not stored`. SolidCraft has fields for more: a
-    sketch's `line` or `curves` with `extend`, a face with its surface extended. They wait until
-    the sides are proved. **A solid body as the tool has no equivalent**: refused by SolidCraft
-    ("is not a surface body").
-  - The 20 Splits with the sides the other way round cannot be told beforehand. They give no
-    wrong model: both solids are there, only the names are exchanged, and a later feature that
-    takes the wrong half fails the self-check.
-  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
-    `component_history` reads the record and gives the made record its name (as for a base
-    feature's bodies), a new `Feature::Split` is written as `Step::Split` of `inventor-core`'s `document.rs`
-    writes it; `combine-body` and `move-body` accept a body a Split made.
-  - What it would give: Split is the only reason in 28 components of 8 files. **At most 22 of them
-    in 6 files** are covered, 20 by a plane and 2 by a face: 17 of `2602e-worlds-robot.f3z` (5
-    parts by name, cut to several lengths), the 1x1 angle in aluminium and in steel of the VEX
-    library, `ER-TFT020-2` of hackxpansion's `Main.f3z` and `Wheel` in two versions of one
-    assembly: about 9 different parts. All are a base feature cut once, so what is gained is an
-    imported solid with a Split, no sketched history. Not covered: `Main body` (2, two
-    faces), three `Motor Mount` of `Halo Assembly.f3z` (a body), `endstop` of `uniDelta.f3z`
-    (three new pieces). Another 170 components have Split beside other reasons. Upper bounds:
-    SolidCraft has built none of them.
 - **Not implemented, proposed: a DeleteFace is SolidCraft's `delete_face`** (FORMAT.md
   "DeleteFace"), which closes the gap by extending the neighbours too, but **not every gap
   Fusion closes**: `{"type": "delete_face", "faces": [a point on each picked face], "component"}`
@@ -729,7 +695,7 @@ component stays its solids):
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
-  fillet, a chamfer, a hole, a Combine, a Move, a Mirror, a rectangular or circular pattern or
+  fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern or
   a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
@@ -1128,6 +1094,46 @@ component stays its solids):
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
+- **Split** of one body by one plane or one planar face into it and one new piece →
+  `split` (FORMAT.md "Split"), in its place: `body` the body's name (named as for a Move),
+  `body_names` one name, by the record the Split made, and `plane` `{"type": "custom",
+  "plane": {origin, x_dir, y_dir}}` **with the normal turned round**: SolidCraft leaves the
+  name on the side the normal points to, Fusion the record on the other. A plane: x_dir = v,
+  y_dir = u of its frame. A face: the plane of the copies kept alone that carry exactly its
+  recipe's tags (only these look outward as the face was picked), against their outward
+  normal. Both are moved by the transform of the tool's holder, always: it is the identity
+  for the component's own. Loss `split-fixed`, degraded: the cut no longer follows the plane
+  or the face.
+  - A later Combine, Move, Mirror, pattern or Split finds the piece by its record, and the
+    other half as the body of its maker, where it takes that maker's bodies. A
+    piece of a base feature's body counts as one for a pattern's axis. A Mirror or pattern
+    that selects the Split itself is refused (`mirror-feature`, `circular-feature`). Joins,
+    cuts, holes, fillets and chamfers behind a Split find bodies and edges by where they
+    are, and the two halves share the plane of the cut: the self-check decides.
+  - Refused, `split` with `record not read`, `body not found`, `several bodies`, `no
+    piece`, `several pieces` (both programs make every lump a body of its own; which has
+    which record is not known), `several tools`, `tool is a sketch curve`, `tool is a body`,
+    `plane not read`, `transform not read` (none, or no rigid one; no sample with a plane
+    that is read), `face not read`, `face not planar`, `face not stored`, `several copies
+    of the face` (in different places or looking opposite ways), and a body as a Move
+    refuses it (with the same words).
+  - When SolidCraft makes more pieces than the one named, the self-check finds another
+    number of bodies. The 20 Splits with the sides the other way round cannot be told
+    beforehand: both solids are there with their names exchanged, and a later feature that
+    takes the wrong half fails the self-check.
+  - The byte that is probably "extend the tool" is not used: a plane has no end.
+  - Sides, names and volumes are from headless trials on own boxes with SolidCraft 0.62.0.
+    `keep_name_at` (a point in one piece) sets the name too, but needs a point. SolidCraft has
+    fields for more tools: a sketch's `line` or `curves` with `extend`, a face with its
+    surface extended; they wait until the sides are proved. **A solid body as the tool has no
+    equivalent**: refused by SolidCraft ("is not a surface body").
+  - Expected, not measured: Split is the only reason in 28 components of 8 files, **at most 22
+    of them in 6 files** are covered, 20 by a plane and 2 by a face: 17 of
+    `2602e-worlds-robot.f3z`, the 1x1 angle in aluminium and in steel of the VEX library,
+    `ER-TFT020-2` of hackxpansion's `Main.f3z` and `Wheel` in two versions of one assembly.
+    All are a base feature cut once. Not covered: `Main body` (2, two faces), three `Motor
+    Mount` of `Halo Assembly.f3z` (a body), `endstop` of `uniDelta.f3z` (three new pieces).
+    Another 170 components have Split beside other reasons.
 - **Mirror** of whole bodies or of features about a plane → `mirror` (FORMAT.md
   "Mirror"), in its place. The `plane`: `{"type": "origin", "name"}` when the selection
   names an origin plane, else `{"type": "custom", "plane": {origin, x_dir, y_dir}}`: from
@@ -1494,7 +1500,8 @@ operation 3, about the axis of a face or with a setting not proved, a profile of
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
-without a stored motion, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
+without a stored motion, a Split of several bodies, into several pieces or by anything but one plane or planar
+face, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
 pattern of features or faces, with instances left out or directions that are not proved, a
 circular pattern of faces, over a part of a turn or of a feature kind not named above,
 every other feature kind, and
