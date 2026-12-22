@@ -57,7 +57,7 @@ exact solids, and a component as its feature history when SolidCraft builds exac
 solids from it (sketches with lines, arcs, circles, splines and ellipses; extrudes, also of two
 sides, with a taper, from and to a planar face; boxes, cylinders, fillets, chamfers, revolves,
 holes, Combines, OffsetFaces of planes and simple cylinders, circular patterns, cosmetic
-threads: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
+threads, a Form as the solid it made: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
 as it is handed over.
 
 **`EnderWire-Open-Initial.f3z`** is TIMEOUT in run 13 (run 12: incomplete, 32 components with
@@ -108,7 +108,7 @@ today: components / files / files it alone holds back.
 | 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often a face with a spline edge 6; several copies of the face, 9 then, is answered since): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
 | 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
-| 14. Record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
+| 14. Read since run 13 (the Form, an import feature of the body its model blob keeps of it: all 38 Forms of the 28 files up to 20 MB are read, the 4 files it alone held back are whole and checked; left: a Form of several bodies 2 components, a Combine of a Form's body 3): record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
 | 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
 | 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
 | 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
@@ -213,6 +213,18 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   ten `Case_Revision 1`, four of `uniDelta.f3z`, one by a turned Box), whole files 4 as before.
   `uniDelta.f3z` now waits for one component only (`endstop`: Split); the rest of `Case_Revision 1` for
   MoveFace, PasteBodies, ComponentFromBodies, Scale and Split. `SmartBike2k Assembly v5.f3z` (over 20 MB) is not checked.
+- Read since: the Form (record class `6C90740C`; `docs/fusion/FORMAT.md` "Form"), as an import feature
+  of the body the component's model blob keeps as the Form left it: SolidCraft has no feature for a
+  T-spline (loss `forms`). Of the files up to 20 MB 28 have one, in 30 components: 4 components now
+  have their history, their files whole (`2-16 End Result Sample File.f3d` and `4-6 Sample File.f3d`:
+  the Form alone; `5-3 Exercise File.f3d`, `7-4 Example File.f3d`), each exactly the stored solids.
+  Left by the Form: 2 components with a Form of two or three bodies (which copy keeps which body is
+  not in the bytes found: `Form Car Body Concept - Sample.f3d`,
+  `BiomechanicalLegProsthesisWithSocket.f3d`), 3 with a Combine of a Form's body. The other 21 wait
+  for other features: PasteBodies 7, `BF77AE1A` 5, `BCE0AD0E` 5, `16722593` 4, a base mesh feature 3,
+  Split 2, Draft 2, ComponentFromBodies 2 (the one thing their file waits for: `BF77AE1A` in `2-17
+  Surface Modeling Example File.f3d`, `BCE0AD0E` in 7-5 and 7-6, Split in 4-4, Draft in 5-2, a base
+  mesh feature in `RightLeg.f3d`). No file over 20 MB is looked at.
 
 Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
