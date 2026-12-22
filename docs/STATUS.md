@@ -105,7 +105,7 @@ today: components / files / files it alone holds back.
 | 8. Read since run 13 (on 12 of the 13 files with a component it lets through: 8 components gained, 2 files whole: `[a]_latch.f3d`, `Geneva Wheel Mechanism v1.f3d`; `2602e-worlds-robot.f3z` needs more than 5 GB and is not checked; left: 6 components, three of them with a profile whose curves lie about 3e-9 cm apart in height, the other three each for a reason of its own): sketch line subclasses, conics, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
 | 9. Split | medium | 10 | 186 | 238 | 202 / 99 / 2 |
 | 10. Read since run 13 (a removed body is no longer imported with the exact solids; of the 146 components it held back 108 still have a RemoveBody that is not carried over, 78 of them only behind a feature that is not read, most often Split; of the 71 files the 49 up to 16 MB and two larger ones are checked: 1 component and 1 file gained: `Design 7 v2.f3d`; left: bodies of another component 22, one of the several bodies of a pattern or an extrude 6): RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
-| 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often several copies of the face 9 and a face with a spline edge 6): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
+| 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often a face with a spline edge 6; several copies of the face, 9 then, is answered since): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
 | 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
 | 13. Chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
 | 14. Record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
@@ -135,8 +135,12 @@ What the first rounds left, by components that name the reason (alone or beside 
   (`docs/fusion/FORMAT.md`).
 - OffsetFaces 105 in 61 files: several copies of the face 35, face neither plane nor cylinder
   26, cylinder of another outline 20, face not stored 20, face with a spline edge 15, no point
-  inside the face 8, three others 1 each. Where it is read SolidCraft may still refuse the
-  offset ("no certified bound", "a blend on a moved face could not be taken off").
+  inside the face 8, three others 1 each. The first is answered since, for a Shell too (the
+  number of the pick's copy; files up to 20 MB: none of 15 components left, 3 of them now
+  their history, `face not stored` 5 where it was 16); the 12 others wait for Split, a face
+  that is a profile kept several times, unread kinds (`BF77AE1A`, PasteBodies, Align). Where it
+  is read SolidCraft may still refuse the offset ("no certified bound", "a blend on a moved
+  face could not be taken off").
 - `extrude-direction` 77 in 41 files, the only reason of 11: oblique directions, directions
   with no matrix; an offset start against the normal 7.
 - A Box that is turned is built by a sketch and an extrude; no stored solid confirms it yet.
