@@ -756,36 +756,33 @@ component stays its solids):
   so. A direction along neither stays refused: SolidCraft's extrude runs along its
   sketch's normal only. These are asked in this order, before the profile.
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
-  its class version), the operation new body, join or cut (`revolve-operation`), one
-  angle (`revolve-extent` with `two angles` when the second side's angle is set, `to an
-  object` when one of the references every revolve seen leaves null is set, `angle not
-  read`, `no angle` for 0 or more than a full turn) and the settings that built histories
-  prove (`revolve-kind` with `a setting not known`: the five bytes `00 01 01 00 00`, the
-  four `00 01 00 00` of class version 1, and `01 01 01 00 00` with a full turn). Its
-  axis is the one straight line its holder names, a line of a sketch, an origin or
-  construction axis or a straight edge, and lies in the plane of the profile's sketch
-  (`revolve-axis` with `no axis`, `axis not read`, `the axis of a face`, `no straight
-  line`, `axis without length`, `not in the sketch's plane`). Its profile is asked as an
-  extrude's; a face as its profile is `profile-faces` with `a revolve's`.
-- **More forms of a revolve, settled and not in the code yet** (FORMAT.md "Revolve"; until
-  then each is refused as above). Settings of class version 2:
-  - Symmetric, `00 01 01 01 00`: SolidCraft's `symmetric` with `angle` = 2 × AlongAngle
-    (its angle is the whole turn); a full turn without `symmetric` when that is 360° or
-    AlongAngle is a full turn. AgainstAngle must equal AlongAngle.
-  - Two angles, `00 01 01 00 01`: `angle` = AlongAngle, `angle2` = AgainstAngle.
-  - In both a negative angle stays refused, and so does a whole turn over 360° but the
-    symmetric 360/360: no sample.
-  - `00 00 01 00 00` with a full turn: as `00 01 01 00 00`.
-  - The operation 3: `intersect`.
-  - The axis of a face: the one line on which all stored cylinders with exactly the tags of
-    the recipe's first entry (`face_recipe_data`, one entry) have their axis, moved by the
-    holder's transform as a copy is. The copies `C46D3EEB` are not asked, nor their number.
-    No such face, one of another kind or two lines: refused.
-  - A sketch line picked without a copy: the line of that sketch with that number, through
-    the sketch's frame. Not exactly one such line: refused.
-  - The axis must lie in the profile's sketch plane in every form.
-  - Stay refused: b2 = 0 (it makes a surface body) and every other setting, those of class
-    version 1 too, where no solid shows them.
+  its class version) and the operation new body, join, cut or intersect
+  (`revolve-operation`). Its settings say how it turns (`turn`):
+  - One angle: the five bytes `00 01 01 00 00`, the four `00 01 00 00` of class version 1,
+    and with a full turn only `01 01 01 00 00` and `00 00 01 00 00`.
+  - Symmetric, `00 01 01 01 00`: AgainstAngle equals AlongAngle, and the two make no more
+    than a full turn, or each is one.
+  - Two angles, `00 01 01 00 01`: neither is zero, and the two make no more than a full turn.
+
+  Refused: `revolve-kind` with `a surface body` (b2 = 0) or `a setting not known` (every
+  other, those of class version 1 too, which no solid shows); `revolve-extent` with `to an
+  object` (one of the references every revolve seen leaves null is set), `angle not read`,
+  `no angle` (0 or more than a full turn), `more than a full turn` (the two sides), `a
+  negative angle with a second side` (no sample), `symmetric, two angles`, `a second angle
+  its settings do not name`.
+- The axis of a revolve is the one line its holder names, and lies in the plane of the
+  profile's sketch in every form (`revolve-axis` with `no axis`, `axis not read`, `no
+  straight line`, `axis without length`, `not in the sketch's plane`):
+  - a line of a sketch, an origin or construction axis or a straight edge: its copy;
+  - a sketch line picked without a copy: the one line of that sketch with that number,
+    through the sketch's frame (`sketch line not found`);
+  - a face: the one line on which all stored cylinders with exactly the tags of the recipe's
+    one entry have their axis. The copies `C46D3EEB` are not asked, nor their number (`the
+    axis of a face:` with `face not read`, `face not stored`, `no cylinder`, `stored in
+    several places`).
+
+  Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
+  the profile is `profile-faces` with `a revolve's`.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a placement and a right-handed frame of unit axes
@@ -914,10 +911,12 @@ component stays its solids):
   unit direction, in the component's coordinates, whatever the axis was picked as), the
   angle as the AlongAngle parameter's name (the angle in degrees when the parameter is
   not written) with the sign it has in the file, `convention` `sketch_normal`, the
-  operation `new_body`, `join` or `cut`. A positive angle turns the profile to the side
-  the sketch's normal points to in the file as in SolidCraft, whichever way the axis
+  operation `new_body`, `join`, `cut` or `intersect`. Symmetric: `symmetric` and `angle`
+  `2 * (NAME)`, SolidCraft's angle being the whole turn; a full turn to each side is a plain
+  `NAME`. Two angles: `angle2` the AgainstAngle parameter's name, to the other side. A positive
+  angle turns the profile to the side the sketch's normal points to in the file as in SolidCraft, whichever way the axis
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
-  sketch line, the axis or the edge it was picked as: loss `revolve-axis-fixed`
+  sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
 - **Cylinder** → SolidCraft's `cylinder`: `base` the origin of the file's frame, `axis` its z,
   `radius` `(NAME) / 2` with the Diameter parameter's name, `height` the Height parameter's
@@ -1433,8 +1432,8 @@ reader's `gone` and the writer of extrudes and revolves.
 extrude to an object or from one whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), with a start offset
 against the sketch's normal, two sides from or to an object, the tapers SolidCraft does
-not build ("What is written", "Taper angles"), the operation `a` = 3, a revolve of two angles, symmetric, to an object, with the
-operation 3, about the axis of a face or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
+not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
+to an object or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or

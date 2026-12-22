@@ -66,6 +66,8 @@ const CIRCULAR_DEFINITION: &str = "7493A99D";
 const DIRECTION: &str = HOLE_PLANE;
 const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
+/// What such a selection picks when it is a line of a sketch.
+const SKETCH_PICK: &str = "E2CEFD18";
 /// The selection of a sketch text.
 const TEXT_SELECTION: &str = "92F9A5F4";
 const FRAME: &str = "CC54ECAD";
@@ -355,6 +357,10 @@ pub enum Feature {
         /// The angle as an expression (a parameter's name or an angle): a positive one
         /// turns to the side the sketch's normal points to.
         angle: String,
+        /// The angle is the whole turn, half of it to each side.
+        symmetric: bool,
+        /// The angle to the other side.
+        angle2: Option<String>,
         operation: &'static str,
         /// The names of the bodies it makes, when a later feature names one of them.
         bodies: Vec<String>,
@@ -662,7 +668,12 @@ impl History {
                         *offset = swapped(offset);
                     }
                 }
-                Feature::Revolve { angle, .. } => *angle = swapped(angle),
+                Feature::Revolve { angle, angle2, .. } => {
+                    *angle = swapped(angle);
+                    if let Some(angle2) = angle2 {
+                        *angle2 = swapped(angle2);
+                    }
+                }
                 Feature::Primitive { at, sizes, .. } => {
                     for c in at {
                         if let Some(text) = c.as_str().map(swapped) {
@@ -768,13 +779,19 @@ impl History {
                 }
                 // the axis as a line in the component's coordinates, the angle counted the
                 // way SolidCraft's sketch turns
-                Feature::Revolve { name, sketch, points, origin, direction, angle, operation, bodies } => {
+                Feature::Revolve { name, sketch, points, origin, direction, angle, symmetric, angle2, operation, bodies } => {
                     let mut feature = json!({
                         "type": "revolve", "id": id, "name": name, "sketch": first + *sketch as u64,
                         "profiles": { "type": "points", "points": points },
                         "axis": { "type": "line", "origin": origin, "dir": direction },
                         "angle": angle, "convention": "sketch_normal", "operation": operation, "component": component,
                     });
+                    if *symmetric {
+                        feature["symmetric"] = json!(true);
+                    }
+                    if let Some(angle2) = angle2 {
+                        feature["angle2"] = json!(angle2);
+                    }
                     if !bodies.is_empty() {
                         feature["body_names"] = json!(bodies);
                     }
@@ -1504,17 +1521,21 @@ fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 
     Ok(seen)
 }
 
+/// The frame of the sketch `sketch`; none when it has not one that is read.
+fn sketch_frame(design: &Design, sketch: u64) -> Option<[f64; 16]> {
+    let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
+    // no matrix: the identity, in an object too short for one; else it is not read
+    match matrix(design, id) {
+        None if design.bytes(id).len() < 19 + 128 => Some(IDENTITY),
+        m => m,
+    }
+}
+
 /// The frame of the sketch `sketch` of the sketch feature `feature`, when it is another
 /// than the feature's placement (docs/fusion/FORMAT.md "A sketch whose frame is not its
 /// placement").
 fn other_frame(design: &Design, feature: u64, sketch: u64) -> Option<[f64; 16]> {
-    let [id] = design.refs_of(sketch, SKETCH_FRAME)[..] else { return None };
-    // no matrix: the identity, in an object too short for one; else it is not read
-    let frame = match matrix(design, id) {
-        Some(m) => m,
-        None if design.bytes(id).len() < 19 + 128 => IDENTITY,
-        None => return None,
-    };
+    let frame = sketch_frame(design, sketch)?;
     let placed = placement(design, feature).unwrap_or(IDENTITY);
     frame.iter().zip(placed).any(|(a, b)| (a - b).abs() > 1e-7).then_some(frame)
 }
@@ -2048,7 +2069,7 @@ fn sketch_missing(design: &Design, shared: &Shared, component: u64, object: u64)
 
 /// A revolve's header (FORMAT.md "Revolve"): what stands in front of its bodies.
 struct RevolveHeader {
-    /// 4 a new body, 1 join, 2 cut, 3 not proved.
+    /// 4 a new body, 1 join, 2 cut, 3 intersect.
     operation: u32,
     /// The bytes behind the operation: five, four in class version 1.
     settings: Vec<u8>,
@@ -2254,43 +2275,127 @@ fn box_outline(sizes: [(f64, Option<&str>); 2]) -> Value {
     json!({ "points": points, "curves": curves, "constraints": constraints })
 }
 
-/// The copy of the line the selection `id` of class `5A1BF548` names (FORMAT.md "Revolve",
-/// "The axis"): a line of a sketch or an axis.
-fn line_selection_copy(design: &Design, id: u64) -> Option<u64> {
+/// How far a revolve turns (docs/fusion/MAPPING.md "History", "Revolve").
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Turn {
+    /// By AlongAngle.
+    One,
+    /// By AlongAngle to each side of the sketch.
+    Symmetric,
+    /// By AlongAngle to one side, by AgainstAngle to the other.
+    Two,
+}
+
+/// What the settings of a revolve make of its AlongAngle and its AgainstAngle (radians).
+/// The refusal is (code, what, the sentence's end).
+fn turn(settings: &[u8], along: f64, against: Option<f64>) -> Result<Turn, (&'static str, &'static str, &'static str)> {
+    let full = |a: f64| (a - TAU).abs() <= 1e-9;
+    let unknown = ("revolve-kind", "a setting not known", "has a setting that is not understood");
+    let sides = match settings {
+        [0, 1, 1, 0, 0] | [1, 1, 1, 0, 0] | [0, 0, 1, 0, 0] | [0, 1, 0, 0] => Turn::One,
+        [0, 1, 1, 1, 0] => Turn::Symmetric,
+        [0, 1, 1, 0, 1] => Turn::Two,
+        [_, _, 0, _, _] | [_, 0, _, _] => return Err(("revolve-kind", "a surface body", "has the setting of a surface body")),
+        _ => return Err(unknown),
+    };
+    let no_angle = ("revolve-extent", "no angle", "has no angle or more than a full turn");
+    if along.abs() < 1e-9 || along.abs() > TAU + 1e-9 {
+        return Err(no_angle);
+    }
+    match (sides, against) {
+        (Turn::One, None) => {
+            // seen in full turns only: what these settings do to an angle is not known
+            if (settings[0] == 1 || settings.len() == 5 && settings[1] == 0) && !full(along.abs()) {
+                return Err(unknown);
+            }
+            Ok(Turn::One)
+        }
+        (Turn::One, Some(_)) => Err(("revolve-extent", "a second angle its settings do not name", "has an angle to the second side that its settings do not name")),
+        (_, None) => Err(("revolve-extent", "angle not read", "has no angle to the second side")),
+        (_, Some(against)) if along < 0.0 || against < 0.0 => Err(("revolve-extent", "a negative angle with a second side", "has a negative angle and turns to both sides")),
+        (Turn::Symmetric, Some(against)) if (along - against).abs() > 1e-9 => {
+            Err(("revolve-extent", "symmetric, two angles", "is symmetric and has two different angles"))
+        }
+        // a full turn to each side is one full turn
+        (Turn::Symmetric, _) if full(along) => Ok(Turn::One),
+        (_, Some(against)) if against < 1e-9 => Err(no_angle),
+        (_, Some(against)) if along + against > TAU + 1e-9 => Err(("revolve-extent", "more than a full turn", "turns to both sides by more than a full turn")),
+        (sides, _) => Ok(sides),
+    }
+}
+
+/// What the selection `id` of class `5A1BF548` picks and its copy of that line (FORMAT.md
+/// "Revolve", "The axis"): a line of a sketch, which may be without a copy, or an axis.
+fn line_selection(design: &Design, id: u64) -> Option<(u64, Option<u64>)> {
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p };
     if c.take(2)? != [0, 0] {
         return None;
     }
-    design.reference(&mut c)?.id()?;
+    let picked = design.reference(&mut c)?.id()?;
     if c.u32()? != 1 {
         return None;
     }
     c.s16()?;
     c.s16()?;
     let (two, flag, copies) = (c.u32()?, c.u32()?, c.u32()?);
-    if two != 2 || flag > 1 || copies != 1 {
+    if two != 2 || flag > 1 {
         return None;
     }
-    design.reference(&mut c)?.id()
+    match copies {
+        0 => Some((picked, None)),
+        1 => Some((picked, Some(design.reference(&mut c)?.id()?))),
+        _ => None,
+    }
 }
 
-/// The line the holder `holder` names alone as a revolve's axis: its start and its vector,
-/// cm, in the component's coordinates. The refusal is (what, the sentence's end).
-fn axis_line(design: &Design, holder: u64) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+/// The line of a sketch the pick `id` of class `E2CEFD18` names, through the sketch's frame:
+/// its start and its vector, cm, in the coordinates of the sketch's component.
+fn picked_line(design: &Design, id: u64) -> Option<([f64; 3], [f64; 3])> {
+    let d = design.bytes(id);
+    if design.group(id) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
+        return None;
+    }
+    // the sketch and the line's number: the last two fields
+    let mut c = Cursor { d, p: d.len() - 16 };
+    let (sketch, number) = (c.u64()?, c.u64()?);
+    let named = |l: &u64| attribute(design.bytes(*l), b"crv_primary_id") == Some(number) && design.owner(*l) == Some(sketch);
+    let lines: Vec<u64> = design.of(LINE).into_iter().filter(named).collect();
+    let [line] = lines[..] else { return None };
+    let Ok(Some(Curve { piece: Piece::Line(a, b), .. })) = curve(design, line) else { return None };
+    let frame = sketch_frame(design, sketch)?;
+    let start = carried(&frame, [a[0] / MM, a[1] / MM, 0.0]);
+    Some((start, turned(&frame, [(b[0] - a[0]) / MM, (b[1] - a[1]) / MM, 0.0])))
+}
+
+/// The line the holder `holder` names alone as a revolve's axis: a point of it (its start
+/// where it has one) and its vector, cm, in the coordinates of the component it was picked
+/// in. `stored` gives the tagged faces of the design's model blobs, asked for when it is
+/// the axis of a face. The refusal is (what, the sentence's end).
+fn axis_line<'a>(design: &Design, holder: u64, stored: &dyn Fn() -> &'a [StoredFace]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
     let unread = ("axis not read", "has an axis that is not read");
     let list = held(design, holder).ok_or(unread)?;
     let [selection] = list[..] else { return Err(unread) };
     let copy = match design.group(selection) {
-        PLANE_SELECTION => line_selection_copy(design, selection),
-        FACES_PROFILE => selection_copy(design, selection, true),
-        _ => None,
-    }
-    .ok_or(unread)?;
+        PLANE_SELECTION => match line_selection(design, selection).ok_or(unread)? {
+            (_, Some(copy)) => copy,
+            (picked, None) => return picked_line(design, picked).ok_or(("sketch line not found", "turns about a sketch line that is not found")),
+        },
+        FACES_PROFILE => {
+            // a face is told by its tags: its copies hold no geometry, however many there are
+            if let [recipe] = design.refs_of(selection, RECIPE)[..] {
+                if let Some(tags) = recipe_whole_face(design, recipe) {
+                    return tagged_axis(stored(), &tags);
+                }
+            }
+            selection_copy(design, selection, true).ok_or(unread)?
+        }
+        _ => return Err(unread),
+    };
     match design.group(copy) {
         STRAIGHT_EDGE => {}
-        "C46D3EEB" => return Err(("the axis of a face", "turns about the axis of a face")),
+        "C46D3EEB" => return Err(("the axis of a face: face not read", "turns about the axis of a face whose tags are not read")),
         _ => return Err(("no straight line", "has an axis that is no straight line")),
     }
     let e = design.bytes(copy);
@@ -2627,6 +2732,30 @@ fn tagged_plane(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f
         }
     }
     found.ok_or(("face not stored", "names a face the design stores no copy of"))
+}
+
+/// The axis of the stored cylinders that carry exactly the tags `tags`, as (a point in cm,
+/// the unit direction), or (what, the sentence's end) when they do not give one line.
+fn tagged_axis(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
+    let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+    let mut found: Option<([f64; 3], [f64; 3])> = None;
+    for face in faces.iter().filter(|f| same(&f.face.tags)) {
+        let (centre, axis) = match &face.face.surface {
+            Some(Surface::Cone { centre, axis, ratio, sine, .. }) if *sine == 0.0 && *ratio == 1.0 => (*centre, *axis),
+            _ => return Err(("the axis of a face: no cylinder", "turns about the axis of a face that is no cylinder")),
+        };
+        match found {
+            None => found = Some((centre, axis)),
+            Some((o, a)) => {
+                let off = cross([centre[0] - o[0], centre[1] - o[1], centre[2] - o[2]], a);
+                if (dot(a, axis).abs() - 1.0).abs() > 1e-9 || dot(off, off).sqrt() > 1e-6 {
+                    return Err(("the axis of a face: stored in several places", "turns about the axis of a face the design stores in several places"));
+                }
+            }
+        }
+    }
+    let (centre, axis) = found.ok_or(("the axis of a face: face not stored", "turns about the axis of a face the design stores no copy of"))?;
+    Ok((centre.map(|c| c / MM), axis))
 }
 
 /// A face of the design's model blobs that carries tags.
@@ -5555,8 +5684,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut offsets: Vec<(usize, &Parameter)> = Vec::new();
     // (the OffsetFaces, its distance)
     let mut face_moves: Vec<(usize, &Parameter)> = Vec::new();
-    // (the revolve, its angle)
-    let mut angles: Vec<(usize, &Parameter)> = Vec::new();
+    // (the revolve, its angle, its angle to the other side)
+    let mut angles: Vec<(usize, &Parameter, Option<&Parameter>)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
     let mut primitives: Vec<Standing> = Vec::new();
     let mut zero_offsets = 0;
@@ -6412,31 +6541,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 4 => "new_body",
                 1 => "join",
                 2 => "cut",
-                _ => return Err(refusal("revolve-operation", "", me("has the operation 3, whose meaning is not proved"))),
+                3 => "intersect",
+                _ => return Err(refusal("revolve-operation", "", me("has an operation that is not known"))),
             };
-            if header.against.is_some() {
-                return Err(refusal("revolve-extent", "two angles", me("has an angle to each side")));
-            }
             if header.other {
                 return Err(refusal("revolve-extent", "to an object", me("has an extent that is not an angle")));
             }
-            if !matches!(header.settings[..], [0, 1, 1, 0, 0] | [1, 1, 1, 0, 0] | [0, 1, 0, 0]) {
-                return Err(refusal("revolve-kind", "a setting not known", me("has a setting that is not understood")));
+            let angle_of = |item: Option<u64>, role: &str| item.and_then(|item| by_item.get(&item).copied()).filter(|p| p.role == role && p.value.is_finite());
+            let not_read = || refusal("revolve-extent", "angle not read", me("has an angle that is not read"));
+            let angle = angle_of(header.along, "AlongAngle").ok_or_else(not_read)?;
+            let against = angle_of(header.against, "AgainstAngle");
+            if header.against.is_some() && against.is_none() {
+                return Err(not_read());
             }
-            let Some(angle) = header.along.and_then(|item| by_item.get(&item).copied()).filter(|p| p.role == "AlongAngle" && p.value.is_finite()) else {
-                return Err(refusal("revolve-extent", "angle not read", me("has an angle that is not read")));
-            };
-            if angle.value.abs() < 1e-9 || angle.value.abs() > TAU + 1e-9 {
-                return Err(refusal("revolve-extent", "no angle", me("has no angle or more than a full turn")));
-            }
-            // the first setting is 1 in full turns only: what it does to an angle is not known
-            if header.settings[0] == 1 && (angle.value.abs() - TAU).abs() > 1e-9 {
-                return Err(refusal("revolve-kind", "a setting not known", me("has a setting that is not understood")));
-            }
+            let turn = turn(&header.settings, angle.value, against.map(|p| p.value)).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
+            // the second side's angle, where it says more than the first's
+            let against = against.filter(|_| turn == Turn::Two);
             let Some(axis) = header.axis else {
                 return Err(refusal("revolve-axis", "no axis", me("has no axis")));
             };
-            let (mut start, mut vector) = axis_line(design, axis).map_err(|(what, why)| refusal("revolve-axis", what, me(why)))?;
+            let (mut start, mut vector) = axis_line(design, axis, &|| shared.stored.get_or_init(|| (shared.faces)()).as_slice()).map_err(|(what, why)| refusal("revolve-axis", what, me(why)))?;
             if let Some(t) = transform(design, axis) {
                 (start, vector) = (carried(&t, start), turned(&t, vector));
             }
@@ -6487,10 +6611,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
-            if !wanted.iter().any(|w| std::ptr::eq(*w, angle)) {
-                wanted.push(angle);
+            for p in std::iter::once(angle).chain(against) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
             }
-            angles.push((out.features.len(), angle));
+            angles.push((out.features.len(), angle, against));
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
@@ -6501,6 +6627,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 origin: start.map(|c| num(c * MM)),
                 direction: direction.map(num),
                 angle: String::new(),
+                symmetric: turn == Turn::Symmetric,
+                angle2: None,
                 operation,
                 bodies: Vec::new(),
             });
@@ -6823,10 +6951,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             _ => more.second_taper = Some(value),
         }
     }
-    for (k, p) in angles {
+    for (k, along, against) in angles {
         // the file's angle is positive to the side the sketch's normal points to, as SolidCraft's
-        if let Feature::Revolve { angle, .. } = &mut out.features[k] {
-            *angle = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        let value = |p: &Parameter| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        if let Feature::Revolve { angle, symmetric, angle2, .. } = &mut out.features[k] {
+            // the file's symmetric angle is the one to each side, SolidCraft's the whole turn
+            *angle = if *symmetric { format!("2 * ({})", value(along)) } else { value(along) };
+            *angle2 = against.map(value);
         }
     }
     let (outlines, standing) = (primitives.iter().filter(|s| s.outline).count(), primitives.len());
@@ -6916,7 +7047,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-from-face", from_faces,"an extrude from a face starts in that face's plane as the file has it: it no longer follows the face");
-    lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis or the edge it was picked as");
+    lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
@@ -8074,8 +8205,10 @@ mod tests {
 
     /// A revolve 10 of class version 2 (item of the angle 40, of the second angle 41 when
     /// `against`; axis holder 12; profile holder 13). The holders 12, 14, 15 and 16 name
-    /// the selections 22, 24, 25 and 26, whose copies are 50 (a sketch's line with the
-    /// sketch's placement), 51 (one without), 52 (an axis) and 53 (a face).
+    /// the selections 22, 24, 25 and 26: a sketch's line with a copy 50 that holds the
+    /// sketch's placement, one with a copy 51 without it, an axis 52, and a face (its recipe
+    /// 31, two copies). The holders 18 and 19 name the selections 28 and 29 without a copy, of
+    /// the lines 109 and 110 of the sketch 80, which has two lines 110 and the frame 83.
     fn revolve_streams(operation: u32, settings: [u8; 5], against: bool, to: bool) -> (Vec<u8>, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let version = 8;
@@ -8124,6 +8257,41 @@ mod tests {
             out
         };
         let of_axis = |v: [f64; 6]| [line(v), vec![0, 0, 0, 1], plain(73, version)].concat();
+        let without_copy = |pick: u64| {
+            let mut out = vec![0, 0];
+            out.extend(plain(pick, version));
+            out.extend(1u32.to_le_bytes());
+            out.extend(s16("$"));
+            out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            for v in [2u32, 0, 0] {
+                out.extend(v.to_le_bytes());
+            }
+            out.extend([0; 12]);
+            out
+        };
+        // a pick of 45 bytes, 19 of them its header
+        let pick = |number: u64| [vec![0; 10], 80u64.to_le_bytes().to_vec(), number.to_le_bytes().to_vec()].concat();
+        let of_face = {
+            let mut out = vec![0, 0, 0];
+            out.extend(plain(31, version));
+            out.extend(1u32.to_le_bytes());
+            (0..2).for_each(|_| out.extend(s16("00000000-0000-0000-0000-000000000000")));
+            [2u32, 0, 2].iter().for_each(|n| out.extend(n.to_le_bytes()));
+            out.extend(plain(53, version));
+            out.extend(plain(54, version));
+            out
+        };
+        // a line of the sketch 80: from (3, 8) cm by (0, -2)
+        let sketch_line = |number: u64| {
+            let mut out = entity(number);
+            [3.0f64, 8.0, 0.0, 0.0, -2.0, 0.0].iter().for_each(|x| out.extend(x.to_le_bytes()));
+            out.extend([0; 48]);
+            (0..3).for_each(|_| out.extend(plain(80, version)));
+            out
+        };
+        // its x and y are the component's y and z, its origin at x = 1 cm
+        let mut frame = vec![0; 3];
+        [0.0f64, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0].iter().for_each(|x| frame.extend(x.to_le_bytes()));
         streams(
             version,
             &[
@@ -8134,17 +8302,30 @@ mod tests {
                 ("2CA5A1CD-0000-0000-0000-000000000000", 15, "", holder(25)),
                 ("2CA5A1CD-0000-0000-0000-000000000000", 16, "", holder(26)),
                 ("2CA5A1CD-0000-0000-0000-000000000000", 17, "", [vec![0, 0], 2u32.to_le_bytes().to_vec(), plain(22, version), plain(24, version)].concat()),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 18, "", holder(28)),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 19, "", holder(29)),
                 ("5A1BF548-0000-0000-0000-000000000000", 22, "", selection(50)),
                 ("5A1BF548-0000-0000-0000-000000000000", 24, "", selection(51)),
                 ("5A1BF548-0000-0000-0000-000000000000", 25, "", selection(52)),
-                ("5A1BF548-0000-0000-0000-000000000000", 26, "", selection(53)),
+                ("5A1BF548-0000-0000-0000-000000000000", 28, "", without_copy(38)),
+                ("5A1BF548-0000-0000-0000-000000000000", 29, "", without_copy(39)),
+                ("5662F619-0000-0000-0000-000000000000", 26, "", of_face),
+                ("7ACC2A03-0000-0000-0000-000000000000", 31, "", recipe(&[&[("6", &[331])]], "face_recipe_data")),
                 ("E2CEFD18-0000-0000-0000-000000000000", 30, "", vec![0, 0]),
+                ("E2CEFD18-0000-0000-0000-000000000000", 38, "", pick(109)),
+                ("E2CEFD18-0000-0000-0000-000000000000", 39, "", pick(110)),
                 ("D91D429C-0000-0000-0000-000000000000", 40, "", vec![0, 0]),
                 ("D91D429C-0000-0000-0000-000000000000", 41, "", vec![0, 0]),
                 ("50AEE8B4-0000-0000-0000-000000000000", 50, "", of_sketch([0.0, 0.0, 0.0, 0.0, 0.0, 5.0], true)),
                 ("50AEE8B4-0000-0000-0000-000000000000", 51, "", of_sketch([1.0, 2.0, 3.0, 0.0, 2.2, 0.0], false)),
                 ("50AEE8B4-0000-0000-0000-000000000000", 52, "", of_axis([0.0, 0.0, 0.175, 0.0, 0.0, 2.075])),
                 ("C46D3EEB-0000-0000-0000-000000000000", 53, "", vec![0, 0]),
+                ("C46D3EEB-0000-0000-0000-000000000000", 54, "", vec![0, 0]),
+                ("44A64366-0000-0000-0000-000000000000", 80, "", [vec![0, 0], plain(83, version)].concat()),
+                ("DCA267ED-0000-0000-0000-000000000000", 81, "", sketch_line(109)),
+                ("DCA267ED-0000-0000-0000-000000000000", 82, "", sketch_line(110)),
+                ("DCA267ED-0000-0000-0000-000000000000", 84, "", sketch_line(110)),
+                ("F47A46FB-0000-0000-0000-000000000000", 83, "", frame),
                 ("63D2920D-0000-0000-0000-000000000000", 60, "", vec![0, 0]),
             ],
             &[],
@@ -8174,14 +8355,71 @@ mod tests {
         let (meta, bulk) = revolve_streams(4, [0, 1, 1, 0, 0], false, false);
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
+        let cylinder = |tag: i32, centre: [f64; 3], axis: [f64; 3], sine: f64| StoredFace {
+            face: TaggedFace {
+                tags: vec![("6".into(), vec![tag])],
+                surface: Some(Surface::Cone { centre, axis, major: [1.0, 0.0, 0.0], radius: 2.0, ratio: 1.0, sine, cosine: (1.0 - sine * sine).sqrt() }),
+            },
+            forward: true,
+            alone: None,
+            around: None,
+            borders: None,
+        };
+        let z = [0.0, 0.0, 1.0];
+        let line = |holder: u64, faces: &[StoredFace]| axis_line(&design, holder, &|| faces);
         // a line of a sketch, with the sketch's placement and without; an axis
-        assert_eq!(axis_line(&design, 12), Ok(([0.0, 0.0, 0.0], [0.0, 0.0, 5.0])));
-        assert_eq!(axis_line(&design, 14), Ok(([1.0, 2.0, 3.0], [0.0, 2.2, 0.0])));
-        assert_eq!(axis_line(&design, 15), Ok(([0.0, 0.0, 0.175], [0.0, 0.0, 2.075])));
-        // a face's axis is named; two selections, or what names no line, are not read
-        assert_eq!(axis_line(&design, 16).unwrap_err().0, "the axis of a face");
-        assert_eq!(axis_line(&design, 17).unwrap_err().0, "axis not read");
-        assert_eq!(axis_line(&design, 13).unwrap_err().0, "axis not read");
+        assert_eq!(line(12, &[]), Ok(([0.0, 0.0, 0.0], [0.0, 0.0, 5.0])));
+        assert_eq!(line(14, &[]), Ok(([1.0, 2.0, 3.0], [0.0, 2.2, 0.0])));
+        assert_eq!(line(15, &[]), Ok(([0.0, 0.0, 0.175], [0.0, 0.0, 2.075])));
+        // a line of a sketch without a copy: through the sketch's frame; two of one number
+        assert_eq!(line(18, &[]), Ok(([1.0, 3.0, 8.0], [0.0, 0.0, -2.0])));
+        assert_eq!(line(19, &[]).unwrap_err().0, "sketch line not found");
+        // the axis of a face: of the cylinders with its tags, wherever on one line they lie
+        let other = cylinder(332, [0.0; 3], z, 0.0);
+        let one = [other.clone(), cylinder(331, [10.0, 20.0, 5.0], z, 0.0), cylinder(331, [10.0, 20.0, 40.0], [0.0, 0.0, -1.0], 0.0)];
+        assert_eq!(line(16, &one), Ok(([1.0, 2.0, 0.5], z)));
+        let refused = |faces: &[StoredFace]| line(16, faces).unwrap_err().0;
+        assert_eq!(refused(&[other]), "the axis of a face: face not stored");
+        assert_eq!(refused(&[cylinder(331, [0.0; 3], z, 0.5)]), "the axis of a face: no cylinder");
+        assert_eq!(refused(&[one[1].clone(), cylinder(331, [10.0, 21.0, 5.0], z, 0.0)]), "the axis of a face: stored in several places");
+        assert_eq!(refused(&[one[1].clone(), cylinder(331, [10.0, 20.0, 5.0], [0.0, 1.0, 0.0], 0.0)]), "the axis of a face: stored in several places");
+        // two selections, or what names no line, are not read
+        assert_eq!(line(17, &[]).unwrap_err().0, "axis not read");
+        assert_eq!(line(13, &[]).unwrap_err().0, "axis not read");
+    }
+
+    #[test]
+    fn a_revolve_turns_to_one_side_to_both_alike_or_by_an_angle_to_each() {
+        let deg = |a: f64| a.to_radians();
+        let read = |settings: &[u8], along: f64, against: Option<f64>| turn(settings, deg(along), against.map(deg));
+        let why = |settings: &[u8], along: f64, against: Option<f64>| read(settings, along, against).unwrap_err().1;
+        let (one, symmetric, two) = ([0, 1, 1, 0, 0], [0, 1, 1, 1, 0], [0, 1, 1, 0, 1]);
+        assert_eq!(read(&one, -235.0, None), Ok(Turn::One));
+        assert_eq!(read(&[0, 1, 0, 0], 30.0, None), Ok(Turn::One));
+        // settings seen in full turns only
+        for full in [[1, 1, 1, 0, 0], [0, 0, 1, 0, 0]] {
+            assert_eq!(read(&full, 360.0, None), Ok(Turn::One));
+            assert_eq!(why(&full, 90.0, None), "a setting not known");
+        }
+        assert_eq!(read(&symmetric, 30.0, Some(30.0)), Ok(Turn::Symmetric));
+        assert_eq!(read(&symmetric, 180.0, Some(180.0)), Ok(Turn::Symmetric));
+        assert_eq!(read(&symmetric, 360.0, Some(360.0)), Ok(Turn::One));
+        assert_eq!(why(&symmetric, 200.0, Some(200.0)), "more than a full turn");
+        assert_eq!(why(&symmetric, 30.0, Some(20.0)), "symmetric, two angles");
+        assert_eq!(why(&symmetric, 30.0, None), "angle not read");
+        assert_eq!(read(&two, 90.0, Some(30.0)), Ok(Turn::Two));
+        assert_eq!(read(&two, 300.0, Some(60.0)), Ok(Turn::Two));
+        assert_eq!(why(&two, 300.0, Some(61.0)), "more than a full turn");
+        assert_eq!(why(&two, 90.0, Some(-30.0)), "a negative angle with a second side");
+        assert_eq!(why(&two, 90.0, Some(0.0)), "no angle");
+        assert_eq!(why(&one, 0.0, None), "no angle");
+        assert_eq!(why(&one, 361.0, None), "no angle");
+        // a second angle no setting names; a surface body; settings never seen
+        assert_eq!(why(&one, 90.0, Some(30.0)), "a second angle its settings do not name");
+        assert_eq!(why(&[0, 1, 0, 0, 0], 360.0, None), "a surface body");
+        assert_eq!(why(&[0, 0, 1, 0], 360.0, None), "a surface body");
+        assert_eq!(why(&[0, 1, 1, 1, 1], 30.0, Some(30.0)), "a setting not known");
+        assert_eq!(why(&[0, 1, 0, 1], 30.0, Some(30.0)), "a setting not known");
     }
 
     /// A Box 10 (or a Cylinder) with the operation `operation`, the items 40 to 44, the
@@ -8289,7 +8527,7 @@ mod tests {
     #[test]
     fn a_revolve_is_written_about_a_line_with_its_angle_as_the_file_has_it() {
         let revolve = |operation, bodies: Vec<String>| Feature::Revolve {
-            name: "Revolve1".into(), sketch: 0, points: vec![[1.0, 2.0]], origin: [100.0, 0.0, 125.0], direction: [-1.0, 0.0, 0.0], angle: "d26".into(), operation, bodies,
+            name: "Revolve1".into(), sketch: 0, points: vec![[1.0, 2.0]], origin: [100.0, 0.0, 125.0], direction: [-1.0, 0.0, 0.0], angle: "d26".into(), symmetric: false, angle2: None, operation, bodies,
         };
         let h = History { features: vec![revolve("new_body", vec!["Body 34".into()]), revolve("cut", vec![])], ..History::default() };
         let written = h.written(4, 2);
@@ -8303,6 +8541,27 @@ mod tests {
         );
         assert_eq!(written[1]["operation"], json!("cut"));
         assert_eq!(written[1].get("body_names"), None);
+    }
+
+    #[test]
+    fn a_revolve_to_both_sides_is_written_with_both_and_follows_renamed_angles() {
+        let revolve = |angle: &str, symmetric: bool, angle2: Option<&str>, operation| Feature::Revolve {
+            name: "Revolve1".into(), sketch: 0, points: vec![[1.0, 2.0]], origin: [0.0; 3], direction: [0.0, 1.0, 0.0],
+            angle: angle.into(), symmetric, angle2: angle2.map(String::from), operation, bodies: vec![],
+        };
+        let mut h = History {
+            features: vec![revolve("2 * (d1)", true, None, "join"), revolve("d1", false, Some("d2"), "intersect")],
+            params: ["d1", "d2"].map(|n| json!({ "name": n, "expr": "20 deg", "unit": "deg" })).to_vec(),
+            ..History::default()
+        };
+        let written = h.written(4, 2);
+        assert_eq!((&written[0]["angle"], &written[0]["symmetric"], written[0].get("angle2")), (&json!("2 * (d1)"), &json!(true), None));
+        assert_eq!((&written[1]["angle"], &written[1]["angle2"], written[1].get("symmetric")), (&json!("d1"), &json!("d2"), None));
+        assert_eq!(written[1]["operation"], json!("intersect"));
+        h.distinct(&mut ["d1".to_string(), "d2".to_string()].into());
+        let written = h.written(4, 2);
+        assert_eq!(written[0]["angle"], json!("2 * (d1_2)"));
+        assert_eq!((&written[1]["angle"], &written[1]["angle2"]), (&json!("d1_2"), &json!("d2_2")));
     }
 
     #[test]
