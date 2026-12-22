@@ -18,6 +18,15 @@ ROADMAP = {'milestones': [
 NOW = datetime.datetime(2026, 11, 20, 10, 30)
 
 
+def setUpModule():
+    """What Claude Code keeps is a folder of the tests' own, an empty one: the sessions of this
+    machine are never read."""
+    home = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(home.cleanup)
+    unittest.addModuleCleanup(setattr, progress.process, 'HOME', progress.process.HOME)
+    progress.process.HOME = home.name
+
+
 class Progress(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); d = self.tmp.name
@@ -481,6 +490,167 @@ class Kinds(unittest.TestCase):
         for x in (FileNotFoundError('gh'), progress.subprocess.TimeoutExpired('gh', 10)):
             with mock.patch.object(progress.subprocess, 'run', side_effect=x):
                 self.assertIsNone(progress.gh_issues())
+
+
+at = lambda hour, minute=0, day=20: datetime.datetime(2026, 11, day, hour, minute)
+# what tools/process.py gives: two sessions at work, one idle with a question, an agent that writes and one that is silent
+WORK = {'sessions': [{'id': 'aaaaaaaa-1', 'name': 'a side <task>', 'state': 'idle', 'since': at(9, 28), 'at': at(9, 27), 'ended': True, 'model': 'claude-fable-5-2',
+                      'said': 'Shall I take **B**, the `second`? ' + 'x' * 300, 'said_at': at(9, 27), 'notice': ''},
+                     {'id': 'bbbbbbbb-2', 'name': 'the loop', 'state': 'busy', 'since': at(10), 'at': at(10, 12), 'ended': True, 'model': 'claude-opus-5-6',
+                      'said': 'The run goes on.', 'said_at': at(10, 12), 'notice': ''},
+                     {'id': 'cccccccc-3', 'name': '', 'state': 'busy', 'since': at(10, 20), 'at': at(10, 29), 'ended': False, 'model': '', 'said': '', 'said_at': None, 'notice': ''}],
+        'agents': [{'task': 'Decode <cones>', 'model': 'claude-fable-5-2', 'named': True, 'began': at(10, 5), 'at': at(10, 29), 'silent': False},
+                   {'task': 'Add holes', 'model': 'claude-opus-5-6', 'named': False, 'began': at(22, 40, 19), 'at': at(9, 50), 'silent': True}],
+        'lately': [1800.0, 9000.0, 3600.0, 600.0], 'last': at(10, 29)}
+STATUS = """# Status
+
+## Waiting for the owner
+
+Kept current at all times.
+
+- **Move to SolidCraft 0.69.1 <now>?** Example: `0.69.1` is out. Recommended: after
+  the branches are measured.
+- Take the second draw of the sample. It can be undone;
+it was taken.
+
+  A second paragraph of the item.
+* [The report](https://example.org/x) needs your word!
+
+Not an item.
+And its second line.
+
+## Where it stands
+
+- not a question
+"""
+TEXT = """at work:
+  the loop (opus-5-6): waits for its background work since 10:12
+  cccccccc (model not known): in a turn, last wrote 10:29
+  a side <task> (fable-5-2): idle since 09:28
+  agent "Decode <cones>" (fable-5-2): since 10:05 (25m), last wrote 10:29
+  agent "Add holes" (opus-5-6, model not named): since 19 Nov 22:40 (11h50m), silent for 40m
+next:
+  Parts: Loft feature
+  then: Assemblies: Occurrences
+  the last 4 tasks took 10m to 2h30m, half of them 30m or less
+waiting for you:
+  Move to SolidCraft 0.69.1 <now>?
+  Take the second draw of the sample.
+  The report needs your word!"""
+
+
+class Now(unittest.TestCase):
+    """The card at the top of the overview and its lines on the terminal: who works, what is next,
+    what waits for the owner."""
+    setUp, tearDown = Progress.setUp, Progress.tearDown
+
+    def status(self, text=STATUS):
+        path = progress.status_file(self.roadmap)
+        open(path, 'w').write(text)
+        return path
+
+    def card(self, work=None):
+        progress.write(self.tmp.name, self.data, self.roadmap, git=False, now=NOW, work=None if work is None else lambda now: work)
+        text = open(os.path.join(self.tmp.name, 'progress.html')).read()
+        self.assertLess(text.index('<section class="now"'), text.index('Running now'))                     # on top
+        return text[text.index('<section class="now"'):text.index('</section>', text.index('<section class="now"'))]
+
+    def test_what_waits_for_the_owner(self):
+        self.assertIsNone(progress.waiting(progress.status_file(self.roadmap)))                           # no file
+        self.assertEqual(progress.waiting(self.status()), [
+            ('Move to SolidCraft 0.69.1 <now>?', 'Example: 0.69.1 is out. Recommended: after the branches are measured.'),
+            ('Take the second draw of the sample.', 'It can be undone; it was taken. A second paragraph of the item.'),
+            ('The report needs your word!', '')])
+        self.assertEqual(progress.waiting(self.status('## Waiting for the owner\n\nNothing.\n\n## Now\n\n- an item of another section\n')), [])
+        self.assertIsNone(progress.waiting(self.status('## Now\n\n- an item\n')))                         # no such heading
+        self.assertEqual(progress.waiting(self.status('### waiting for the owner ###\n- no end of a sentence\n-and its next line\n')), [('no end of a sentence -and its next line', '')])
+
+    def test_card(self):
+        self.status()
+        text = self.card(WORK)
+        self.assertIn('<h3>At work <span class=dim>as of 10:30</span></h3>', text)
+        rows = re.findall(r'<li.*?</li>', text[:text.index('<h3>Next')])
+        self.assertEqual(rows, [
+            '<li><span class="tag">session</span> <b>the loop</b> <span class="dim">opus-5-6</span><p class="">waits for its background work since 10:12</p><p class=dim>The run goes on.</p></li>',
+            '<li><span class="tag">session</span> <b>cccccccc</b> <span class="dim">model not known</span><p class="">in a turn, last wrote 10:29</p></li>',
+            '<li><span class="tag">session</span> <b>a side &lt;task&gt;</b> <span class="dim">fable-5-2</span><p class="">idle since 09:28</p><p class=dim>Shall I take B, the second? %s…</p></li>' % ('x' * 172),
+            '<li><span class="tag">agent</span> <b>Decode &lt;cones&gt;</b> <span class="dim">fable-5-2</span><p class="">since 10:05 (25m), last wrote 10:29</p></li>',
+            '<li><span class="tag">agent</span> <b>Add holes</b> <span class="dim">opus-5-6</span> <span class=late>model not named</span><p class="late">since 19 Nov 22:40 (11h50m), silent for 40m</p></li>'])
+        self.assertEqual(re.findall(r'<li.*?</li>', text[text.index('<h3>Next'):text.index('<h3>Waiting')]), [
+            '<li><span class="dim">Parts</span> Loft feature</li>',
+            '<li><span class="tag">then</span> <span class="dim">Assemblies</span> Occurrences</li>',
+            '<li class="dim">Inventor check: 3 of 4 parts, about 10m left</li>',
+            '<li class="dim">the last 4 tasks took 10m to 2h30m, half of them 30m or less</li>'])
+        self.assertIn('<div class="asked"><h3>Waiting for you <span class=dim>3</span></h3><ul><li><b>Move to SolidCraft 0.69.1 &lt;now&gt;?</b>'
+                      '<p class=dim>Example: 0.69.1 is out. Recommended: after the branches are measured.</p></li>', text)
+        self.assertIn('<li><b>The report needs your word!</b></li>', text)
+        self.assertNotIn('Nothing', text); self.assertNotIn('example.org', text)
+        self.assertRegex(text, r'^<section class="now" data-written="\d{10}">')                              # an open page says when nothing writes it any more
+        self.assertIn('<p class="old" hidden>Written 10:30, and nothing has written this page since', text)
+        self.assertIn("dataset.written>180)s.querySelector('.old').hidden=false", open(os.path.join(self.tmp.name, 'progress.html')).read())
+        self.assertEqual(progress.now_text(WORK, ROADMAP, progress.waiting(progress.status_file(self.roadmap)), NOW), TEXT)
+
+    def test_nothing_at_work(self):
+        limit = dict(WORK['sessions'][1], notice="You've hit your Fable limit · resets Dec 20", said='Both agents work.')
+        still = dict(WORK, agents=[], sessions=[WORK['sessions'][0], limit])
+        text = self.card(still)
+        self.assertIn('<ul><li class="down"><b>Nothing is at work, the last entry is of 10:29.</b></li>', text)
+        self.assertIn('<b>the loop</b> <span class="dim">opus-5-6</span><p class="down">stopped at a model limit since 10:12</p><p class=dim>Both agents work.</p>', text)
+        self.assertIn('<div class=""><h3>Waiting for you</h3><ul><li class="dim">STATUS.md has no list "Waiting for the owner".</li>', text)
+        said = progress.now_text(still, ROADMAP, [], NOW).splitlines()
+        self.assertEqual((said[0], said[1], said[-1]), ('at work: nothing is at work, the last entry is of 10:29', '  the loop (opus-5-6): stopped at a model limit since 10:12', 'waiting for you: nothing'))
+        self.status('## Waiting for the owner\n')
+        self.assertIn('<div class=""><h3>Waiting for you</h3><ul><li class="dim">Nothing waits for you.</li>', self.card(still))
+        for work in (dict(still, sessions=[WORK['sessions'][2]]), dict(still, agents=WORK['agents'][:1])):      # a session in its turn, an agent
+            self.assertNotIn('Nothing is at work', self.card(work))
+        unknown = self.card(dict(still, sessions=None))                                                    # who is open is not known: no word on it
+        self.assertNotIn('Nothing is at work', unknown); self.assertIn('<li class="dim">Which sessions are open could not be read.</li>', unknown)
+
+    def test_what_cannot_be_read(self):
+        self.assertNotIn('At work', self.card())                                                           # nobody was asked
+        text = self.card({})
+        self.assertIn('<h3>At work <span class=dim>as of 10:30</span></h3><ul><li class="dim">What Claude Code keeps of this project\'s sessions could not be read.</li></ul>', text)
+        self.assertIn('<li><span class="dim">Parts</span> Loft feature</li>', text)
+        self.assertEqual(progress.now_text({}, ROADMAP, None, NOW), 'next:\n  Parts: Loft feature\n  then: Assemblies: Occurrences\nwaiting for you: STATUS.md has no list "Waiting for the owner"')
+        open(self.roadmap, 'w').write('{"milestones": [')
+        self.assertIn('<h3>Next</h3><ul><li class="dim">The roadmap could not be read.</li>', self.card({}))
+        self.assertEqual(progress.now_text(None, progress.RoadmapError('x'), [], NOW), 'next: the roadmap could not be read\nwaiting for you: nothing')
+        done = {'milestones': [{'title': 'Parts', 'steps': [{'text': 'Holes', 'state': 'done'}]}]}
+        self.assertEqual(progress.now_text(None, done, [], NOW).splitlines()[0], 'next: no step of the roadmap is open')
+        json.dump(done, open(self.roadmap, 'w'))
+        self.assertIn('<h3>Next</h3><ul><li class="dim">No step of the roadmap is started.</li><li class="dim">Inventor check', self.card({}))
+        self.assertEqual(progress.tasks_took([]), ''); self.assertEqual(progress.tasks_took([60, 7200]), 'the last tasks took 1m and 2h00m')
+        self.assertEqual(progress.tasks_took([300]), 'the last task took 5m')
+
+    def test_a_card_that_fails_keeps_the_page(self):
+        progress.write(self.tmp.name, self.data, self.roadmap, git=False, now=NOW, work=lambda now: {'sessions': 5})
+        text = open(os.path.join(self.tmp.name, 'progress.html')).read()
+        self.assertIn('<p class="dim reports">Who works, what is next and what waits could not be shown.</p>', text)
+        self.assertIn('70.0 %', text)
+        self.assertEqual(progress.now_text({'sessions': 5}, ROADMAP, [], NOW), 'who works, what is next and what waits could not be shown')
+
+    def test_checks_that_run(self):
+        run = progress.states(self.tmp.name, NOW)
+        self.assertEqual(progress.checks_going(run, None), ['Inventor check: 3 of 4 parts, about 10m left'])
+        kind = {'noun': 'designs'}
+        fusion = {'finished': True, 'done': 1200, 'total': 1200, 'left': None, 'kind': kind,
+                  'opened': {'finished': False, 'done': 1572, 'total': 0, 'left': None, 'kind': {'noun': 'files opened as designs'}}}
+        self.assertEqual(progress.checks_going({}, fusion), ['Fusion check: 1,572 of ? files opened as designs'])
+        self.assertEqual(progress.checks_going(None, dict(fusion, finished=False, left=4620.0)), ['Fusion check: 1,200 of 1,200 designs, about 1h17m left'])
+        self.assertEqual(progress.checks_going(None, dict(fusion, finished=False, left=4620.0, paused=True)), ['Fusion check: 1,200 of 1,200 designs, paused'])
+        self.assertEqual(progress.checks_going({}, dict(fusion, opened=dict(fusion['opened'], finished=True))), [])
+
+    def test_command(self):
+        self.status()
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(progress, 'gh_issues', lambda: None), mock.patch.object(progress, 'last_commits', lambda: []), \
+                mock.patch.object(progress.process, 'at_work', lambda *a, **k: WORK), mock.patch.object(progress.datetime, 'datetime', mock.Mock(wraps=datetime.datetime, now=lambda: NOW)):
+            progress.main(['--out', self.tmp.name, '--data', self.data, '--roadmap', self.roadmap])
+        self.assertIn('\n%s\n%s\n' % (TEXT, os.path.join(self.tmp.name, 'progress.html')), out.getvalue())
+        self.assertIn('<b>the loop</b>', open(os.path.join(self.tmp.name, 'progress.html')).read())
+        with contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(progress, 'gh_issues', lambda: None), mock.patch.object(progress, 'last_commits', lambda: []):
+            progress.main(['--out', self.tmp.name, '--data', self.data, '--roadmap', self.roadmap])
+        self.assertNotIn('at work', out.getvalue())                                                        # the tests' own folder holds no session
+        self.assertIn('\nnext:\n  Parts: Loft feature\n', out.getvalue())
 
 
 if __name__ == '__main__':
