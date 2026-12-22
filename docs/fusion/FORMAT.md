@@ -195,6 +195,15 @@ Each `.smb` and `.smbh` member is the tagged stream Inventor keeps in `PmBRepSeg
 - A `.smb` holds the current model alone: `End-of-ASM-data` follows its records, with no
   history marker (`brep::Parsed::of_model`). Every `.smbh` holds a `history_stream` record
   (15 of 15 in the two files, no `.smb`).
+- **The history behind the model.** Behind the history marker of a `.smbh` stand the states
+  of the model as in Inventor (`docs/inventor/FORMAT.md` "The history behind the model"):
+  undone and put back one by one they give the bodies after each step of the component's
+  history (`brep::read_steps`, `autodesk2sc FILE --history-steps`). The first state holds no
+  body; the second is the first feature that makes one. `Pen Cap` of `CAM Turning Pen Assembly.f3d`: step 2 is its revolve, step 3 its
+  thread; `Head` of `TinyEngineer.f3d`: step 9 equals the history built up to `Extrude6` in
+  volume, area and box. In a component whose body was moved in from another one
+  (ComponentFromBodies) step 2 is that body as it came. No record of a state that names its
+  feature was looked for: `tools/fusion_depart.py` pairs steps and features by their measures.
 - Nothing follows the end marker.
 - A `body` record's identifier (its second field; Inventor: the number its body descriptor
   names) is -1 in most `.smb` blobs, so bodies are told apart by their record numbers
@@ -1142,7 +1151,7 @@ which bodies one owns. Not read: the rest of the object.
     the `.smbh` body of the same file a `Timestamp_attrib_def` and a
     `generic_tag_attrib_def`.
   - Not looked at: whether the `.smbh` holds the same state among its earlier states
-    ("the first f64 of a `.smbh`" and its history are open in section 2).
+    ("The history behind the model", section 2, says how they are read).
   Files made on purpose would confirm it by known volumes: `docs/TEST-FILES-WANTED.md`.
 - **An empty base feature** (no body object, no body record; its component's `.smb` list
   has no key for it) makes no solid: `Printed_Mount_Spacer.f3d` and `Spacer.f3d` of
@@ -2489,6 +2498,10 @@ references to selections `5662F619`, `00 00`, u32 1, a reference to `2DF7DA30`, 
 GUID; u32 2; u32 (0 or 1); u32 count of copies (1); a reference to the copy; `01 00 00 00`;
 in stream 3 a reference to the body record `D26351F0`; ...; a reference to the fillet.
 Class version 1 (255 selections in the corpus) is not looked at.
+The body record is that of the body the edge was picked on: seen where an edge of another body
+lies in the same place, `CleanArm-01.f3d` (Fillet3), `Shifter_Cover v6.f3d` and `v9` (`Plug`,
+Fillet1; the other body is of another component) and `entire assembly v5.f3z` (`battery box v4`):
+rounded on the body so named, each component is its stored solids.
 
 **The copy is the edge's geometry**, in the component's coordinates, cm, as the edge was
 when the fillet was made. A copy has the 19-byte head, `00 00`, the numbers from byte 21,
@@ -3232,7 +3245,11 @@ final solid has the second. `Caliper Bracket.f3d` thread 439 (`3/8-16 UNC`, `3B`
 history with the face moved by 0.00127 mm gives the stored volume 8374.527728 mm³, without
 it another volume. `New assembly.f3z` component `420mm t8 leadscrew` (`M8x1.25`, `6g`,
 major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved in by
-0.067 mm gives the stored solid. A modelled thread's helical faces were not followed.
+0.067 mm gives the stored solid. **A thread that is not over the whole length sets the
+whole face all the same**: `Pen Cap` of `CAM Turning Pen Assembly.f3d` (`Thread1`, length
+0.5 in from an offset of 0): in the state after the revolve the bore has radius 5.7531 mm,
+in the state after the thread 5.36829 mm, both from y -45.688 to -96.7 mm ("The history
+behind the model"). A modelled thread's helical faces were not followed.
 
 **Not found**: the hand (no field that differs was seen: the corpus may hold no
 left-handed thread), the u32 1 / 2, the 16-byte entries, the roles of the two items.
