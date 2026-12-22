@@ -96,6 +96,25 @@ def designs():
     foot = [plate, extrude(5, 4, [(15, 10)], '4 mm', direction='negative'), blend('fillet', 6, [(15, 3.85, 0)], '1 mm'), wall, extrude(8, 7, [(15, 14)], '6 mm', 'join')]
     out['round-at-a-foot-onto-a-rounded-edge'] = design('round-at-a-foot-onto-a-rounded-edge', foot + [blend('fillet', 9, [(15, 8, 0)], '1.5 mm')])
     out['round-at-a-foot-onto-a-rounded-edge.both-pieces'] = design('round-at-a-foot-onto-a-rounded-edge.both-pieces', foot + [blend('fillet', 9, [(15, 8, 0), (29, 8, low)], '1.5 mm')])
+    # 5. Chamfers that meet at a step on a cylinder wall: a ring (radii 20 and 30) of two
+    # sectors of 30 degrees, one 5 mm and one 10 mm high, so the step's riser stands between
+    # them; 1 mm on the low sector's inner arc (z = 5) and on the riser's inner edge. Built as
+    # a body and a join, the two sectors' walls stay two faces of each cylinder and the
+    # chamfers are refused; as one extrude and a cut it is the same solid, and builds. With
+    # the step's foot (the concave edge between the low sector's top and the riser) it is
+    # refused both ways; the same three edges between planes build.
+    def at(r, degrees, *z):
+        return (round(r * math.cos(math.radians(degrees)), 9), round(r * math.sin(math.radians(degrees)), 9)) + z
+    spokes = [at(30, 0), at(30, 30), at(30, 60)], [('circle', 0, 20.0), ('circle', 0, 30.0), ('line', 0, 1), ('line', 0, 2), ('line', 0, 3)]
+    level = {'type': 'custom', 'plane': {'origin': [0.0, 0.0, 5.0], 'x_dir': [1.0, 0.0, 0.0], 'y_dir': [0.0, 1.0, 0.0]}}
+    joined = [sketch(4, XY, *spokes), extrude(5, 4, [at(25, 15)], '5 mm'), extrude(6, 4, [at(25, 45)], '10 mm', 'join')]
+    cut = [sketch(4, XY, *spokes), extrude(5, 4, [at(25, 15), at(25, 45)], '10 mm'), sketch(6, level, *spokes), extrude(7, 6, [at(25, 15)], '5 mm', 'cut')]
+    arc, riser, foot = at(20, 15, 5), at(20, 30, 7.5), at(25, 30, 5)
+    out['chamfers-at-a-step-on-a-cylinder'] = design('chamfers-at-a-step-on-a-cylinder', joined + [blend('chamfer', 8, [arc, riser], '1 mm')])
+    out['chamfers-at-a-step-on-a-cylinder.possible'] = design('chamfers-at-a-step-on-a-cylinder.possible', cut + [blend('chamfer', 8, [arc, riser], '1 mm')])
+    out['chamfers-at-a-step-on-a-cylinder.foot'] = design('chamfers-at-a-step-on-a-cylinder.foot', cut + [blend('chamfer', 8, [arc, riser, foot], '1 mm')])
+    stair = sketch(4, XZ, [(0, 0), (30, 0), (30, 10), (20, 10), (20, 5), (0, 5)], [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 5), ('line', 5, 6), ('line', 6, 1)])
+    out['chamfers-at-a-step-on-planes'] = design('chamfers-at-a-step-on-planes', [stair, extrude(5, 4, [(10, 2)], '10 mm', direction='negative'), blend('chamfer', 6, [(10, 0, 5), (20, 0, 7.5), (20, 5, 5)], '1 mm')])
     return out
 
 
