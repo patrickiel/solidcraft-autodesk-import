@@ -150,15 +150,43 @@ the 111 files with a history SolidCraft did not build, one not checked or one re
 check run again with that binary). Its three lists name every blocker with the smallest file.
 
 The check holds 420 components that are read (one of several refused features is under each
-of them here): 165 differ from their stored solids (74 files;
-causes not sorted), 83 have a blend or an offset SolidCraft refuses (51 files), 32 a
+of them here): 165 differ from their stored solids (74 files), 83 have a blend or an offset
+SolidCraft refuses (51 files), 32 a
 base-feature solid it does not take (24 files: seam edges added, edges off their faces,
 "needs repair"), 89 sit in 7 designs not opened in time, 11 in one whose `bodies.check.json`
-is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`). Probably ours,
-not looked into: "there is no body to cut or intersect" 15 components, "the joined piece
-doesn't touch" 14 (10 a Box), "none of the selected edges exist any more" 12, "unknown
-profile" 8, "no closed profiles" 7, "no face at" 6, "the cut removes no material" 6, one
-point on edges of two bodies 5; and a fillet whose edge the body no longer has, which
+is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`).
+
+Where those that differ, or stop in a feature, depart: 78 files up to 20 MB, 20 of them held by
+the check alone, feature by feature against the steps the file keeps (`tools/fusion_depart.py`,
+2026-12-22, on 0.68.0; components / files, by the first feature that departs):
+
+- **A body moved from another component brings only its extrude** (ours; the largest): 28 / 20
+  sure (the six Wallets' `Top`, `Six Axial Cobot.f3d` 5, the calipers, `Motor design v3.f3d`), and 44 / 16 more that
+  look the same (`Case_Revision 1` 30 in 8 versions, among them its "unknown profile";
+  `New assembly.f3z`, `MOD_JOINT.f3z` with its "no body to cut"): the file's first step is the finished body. Whole files with it: `z_joint_lower_x4.f3d` if it is
+  one, the Wallets once their other component reads. `docs/fusion/MAPPING.md` "a moved body
+  brings all the features that act on it". **Next.**
+- **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
+  (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
+- **A Box placed wrong** (ours): 13 / 11 (`Spur Gear` of `Case_Revision 1`, whose join does not touch; `uniDelta.f3z` 3).
+- **The right body in the wrong place** (ours, a sketch's frame): `Nema23 Plate` of
+  `BKHM12_BF12_Risers.f3d`, `led cover` of `macro keyboard v2.f3z`, `SkeletonCenter` of `MOD_JOINT.f3z`, `shoulder v2` of
+  `Iteration 1.f3z`, `[a]_Z_Carriage_Right` of `z_carriage_front.f3d` (384.29, 15.85, 0 mm off).
+- **A join that runs to the wrong side of its sketch** (ours): `base_link` of
+  `quadruped-v2-may-2026.f3z` (Extrude6, 15 mm up instead of down; the file reads whole up to
+  it) and `Head` of `TinyEngineer.f3d` (Extrude7).
+- **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
+  the edges and the size are the file's, whose fault is not settled.
+- Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
+  import that builds fewer bodies: 4 / 2. An extrude of another form: `DeskPad`, `bearing-cap`, `Battery`. Single ones: `Hole1` of
+  `Advance Design 2 v1.f3d` (2 components), joins that build another number of bodies
+  (`GT2 Idle pulley`, `spline`), Move1 of the water pump (2 files: the file did not move the body).
+- Read since: a thread over a part of its length (5 / 5, the pen's files, each whole now), and a
+  fillet's or chamfer's edge where an edge of another body lies (4 / 4, `CleanArm-01.f3d` whole).
+  With the start of an extrude from a face set where no body is, `EnderWire-Open-Initial.f3z`
+  has 54 of its 164 components, before 46.
+
+Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
 and ours").
 
