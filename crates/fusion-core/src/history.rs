@@ -4386,8 +4386,15 @@ fn pattern_definition(design: &Design, id: u64, definition: u64, late: bool, gap
     (c.p == d.len()).then(|| PatternRecord { made: made.to_vec(), counts: [count1, count2], distances, vector, symmetric, directions, kind, option, extent, objects, suppressed })
 }
 
-/// The direction a pattern's direction object holds, of length 1: that of the edge or axis
-/// it was taken from, in either sense.
+/// The transform a pattern's direction object names: its numbers are in the coordinates of
+/// the component of the edge or axis (docs/fusion/FORMAT.md "RectangularPattern"). None: one is
+/// named that is not read.
+fn direction_transform(design: &Design, id: u64) -> Option<[f64; 16]> {
+    if design.refs_of(id, HOLDER_TRANSFORM).is_empty() { Some(IDENTITY) } else { transform(design, id) }
+}
+
+/// The direction a pattern's direction object holds, of length 1, in the coordinates of the
+/// pattern's component: that of the edge or axis it was taken from, in either sense.
 fn pattern_direction(design: &Design, id: u64) -> Option<[f64; 3]> {
     let d = design.bytes(id);
     let mut c = Cursor { d, p: structure::header(d, id)?.1 };
@@ -4397,19 +4404,9 @@ fn pattern_direction(design: &Design, id: u64) -> Option<[f64; 3]> {
         return None;
     }
     let [_, _, _, x, y, z] = f64s::<6>(&mut c)?;
+    let [x, y, z] = turned(&direction_transform(design, id)?, [x, y, z]);
     let length = (x * x + y * y + z * z).sqrt();
     (length > 1e-9).then(|| [x / length, y / length, z / length])
-}
-
-/// Whether a pattern's direction object names an axis of the origin (type 7; 8 an edge).
-fn pattern_axis(design: &Design, id: u64) -> bool {
-    let d = design.bytes(id);
-    let read = || {
-        let mut c = Cursor { d, p: structure::header(d, id)?.1 };
-        c.take(2 + 4 + 48 + 16)?;
-        c.u32()
-    };
-    read() == Some(7)
 }
 
 /// A circular pattern's record and its definition (docs/fusion/FORMAT.md "CircularPattern").
@@ -4496,7 +4493,7 @@ fn circular_axis(design: &Design, id: u64) -> Option<([f64; 3], [f64; 3])> {
     let d = design.bytes(id);
     let mut c = Cursor { d, p: structure::header(d, id)?.1 };
     c.take(2 + 4)?;
-    let point = f64s::<3>(&mut c)?;
+    let point = carried(&direction_transform(design, id)?, f64s::<3>(&mut c)?);
     point.iter().chain(&direction).all(|x| x.is_finite()).then_some((point, direction))
 }
 
@@ -7811,7 +7808,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // the count and the distance of each direction, by their parameters
             let mut along: Vec<(Along, &Parameter, &Parameter, bool)> = Vec::new();
             let mut instances = 1;
-            let mut first_along = false;
             for k in 0..2 {
                 let (Some(&count), Some(&distance)) = (by_item.get(&p.counts[k]), by_item.get(&p.distances[k])) else {
                     return Err(refusal("pattern-kind", "parameters not read", me("has a count or a distance whose parameter is not read")));
@@ -7831,7 +7827,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     continue;
                 }
                 instances *= n as usize;
-                first_along |= k == 0;
                 if p.symmetric[k] && n as usize % 2 == 0 {
                     return Err(refusal("pattern-kind", "symmetric with an even count", me("stands on both sides of its bodies with an even count: where the instance without a partner stands is not proved")));
                 }
@@ -7876,11 +7871,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if p.made.len() != held.len() * (instances - 1) {
                 let what = "another number of bodies made than copies";
                 return Err(refusal("pattern-body", what, me(&format!("made {} bodies from {} in {instances} instances", p.made.len(), held.len()))));
-            }
-            // the stored copies of a base feature's bodies stand along another axis than the
-            // origin's one named in 22 of 25 patterns
-            if first_along && pattern_axis(design, p.directions.0) && held.iter().any(|r| base_pieces.contains(r) || body_record(design, *r).is_some_and(|b| is_base(design.group(b.1)))) {
-                return Err(refusal("pattern-direction", "an origin axis for a base feature's bodies", me("copies bodies of a base feature along an axis of the origin: which way that axis runs for them is not proved")));
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
             let bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
@@ -12679,6 +12669,44 @@ mod tests {
                 "spacing2": "(25 mm) / ((2) - 1)"
             })
         );
+    }
+
+    #[test]
+    fn a_patterns_direction_is_turned_from_the_component_of_its_axis() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (line, moved) = (id("F2A7590D"), id(HOLDER_TRANSFORM));
+        let axis = |refs: &[u64]| {
+            let mut d = vec![0; 2];
+            d.extend(16u32.to_le_bytes());
+            [1.0, 2.0, 3.0, 2.0, 0.0, 0.0].into_iter().for_each(|x| d.extend(f64::to_le_bytes(x)));
+            refs.iter().for_each(|r| d.extend(plain(*r, v)));
+            d
+        };
+        // a quarter turn about z and 5 cm along y
+        let turn = [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let matrix = |d: usize| turn.iter().take(d).fold(vec![0; 22], |mut out, x: &f64| [std::mem::take(&mut out), x.to_le_bytes().to_vec()].concat());
+        let (meta, bulk) = streams(
+            v,
+            &[
+                (&line, 70, "", axis(&[80])),
+                (&line, 71, "", axis(&[81])),
+                (&line, 72, "", axis(&[])),
+                (&line, 73, "", axis(&[80, 81])),
+                (&moved, 80, "", matrix(16)),
+                (&moved, 81, "", vec![0; 5]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(pattern_direction(&design, 70), Some([0.0, 1.0, 0.0]));
+        assert_eq!(circular_axis(&design, 70), Some(([-2.0, 6.0, 3.0], [0.0, 1.0, 0.0])));
+        // the same component's, and an object that names no transform
+        assert_eq!([71, 72].map(|o| circular_axis(&design, o)), [Some(([1.0, 2.0, 3.0], [1.0, 0.0, 0.0])); 2]);
+        // a transform that is not read is no direction
+        assert_eq!(pattern_direction(&design, 73), None);
     }
 
     /// A circular pattern 10 with its definition 11 (laid out with `gap` zero bytes behind
