@@ -1207,10 +1207,12 @@ component stays its solids):
   written), `component`. Both programs count along the face's outward normal; a distance
   of zero is written and moves nothing. A tangent neighbour that is not picked (a fillet)
   moves along in both.
-  - A face is the copy the `.smb` keeps alone under exactly the tags of its selection's
-    recipe (as a profile's face, `kept_face`). The feature needs as many different copies
-    of those tags as it has selections of them (copies with the same edge middles are
-    one), and takes each.
+  - A face is the one its selection's copy leads to by its number (`copies_of`, as a fillet's:
+    FORMAT.md "Which copy is the picked face"). It must stand alone and share a tag with the
+    recipe's first entry. When one selection of the feature has no such face, the tags
+    decide for all of them: the copies the `.smb` keeps alone under exactly those tags (as a
+    profile's face, `kept_face`), as many different ones as the feature has selections of
+    them (copies with the same edge middles are one).
   - The point: of a plane a point well inside its outline (`inside_face`); of a cylinder
     that is a whole band between two circles about its axis, half way along and away from
     the seam; of a cylinder between two arcs about its axis and two lines along it, the
@@ -1218,7 +1220,7 @@ component stays its solids):
   - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
     or a distance that is no length parameter of role `distance`), `face not read` (a
     selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
-    copies than faces`, `several copies of the face` (which is the picked one is not told;
+    copies than faces`, `several copies of the face` (by the tags alone which is the picked one is not told;
     but when one selection has several copies in one plane, facing one way, a point well
     inside all of them is taken: it is on the face whichever it is),
     `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
@@ -1252,9 +1254,14 @@ component stays its solids):
     plane beside a fillet, `4mm x 2mm Neodymium Magnet v2` of the OpenHornet design); 5
     are offsets SolidCraft refuses, 6 stop at another feature. Not checked: `rulment_cum_folosim
     v0` of `Sideswipe_V3_Fusion360.f3z`.
-    What still refuses by this feature, in components (files): several copies of the face
-    31 (24), neither plane nor cylinder 26 (18), cylinder of another outline 20 (18), face
-    not stored 20 (20), a spline edge 11 (6), no point inside 7 (7), no copy alone 1.
+  - By the number of the pick's copy, in the files up to 20 MB: `several copies of the face` no
+    longer refuses one of the 15 components (11 files) it did for an OffsetFaces (10) or a Shell
+    (5), and `face not stored` 5 where it was 16. SolidCraft builds exactly the stored solids
+    from the three with nothing else unread, each a Shell whose copies no point told apart
+    (`lowerJoint` of `BiomecanichalLegProsthesisPrototype.f3d`, `Case Top` of
+    `ESP32_TouchDown_Case.f3z`, `Case Grid Top` of `..._with_Grid.f3z`). What still refuses by an
+    OffsetFaces there, in components: neither plane nor cylinder 23, cylinder of another outline
+    12, face not stored 5, a spline edge 3, no point inside 2, two others 1 each.
 - **Shell** → `shell` (FORMAT.md "Shell"), in its place, under its name (made unique):
   `faces` one point inside each removed face, found as an OffsetFaces' are, `thickness` the
   parameter's name (its value in mm when the parameter is not written), `direction: outside`

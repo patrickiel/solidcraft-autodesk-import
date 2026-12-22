@@ -3121,34 +3121,47 @@ fn face_copies(design: &Design, id: u64) -> Option<Vec<u64>> {
     copies.into_iter().map(number).collect()
 }
 
-/// The borders of the faces the copies of a holder's selections keep: `numbers` are each
-/// selection's, `picks` the tags its recipe names, `kept` as of [`kept_records`]. None when a
-/// copy leads to no face of `faces` that has a tag of its pick.
-fn kept_borders(faces: &[StoredFace], kept: &Kept, component: u64, numbers: &[Vec<u64>], picks: &[Tags]) -> Option<Result<Vec<[f64; 3]>, (&'static str, &'static str)>> {
-    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
-    let mut points: Vec<[f64; 3]> = Vec::new();
+/// The faces the copies of a holder's selections keep, each as it was when it was picked:
+/// `numbers` are each selection's, `picks` the tags its recipe names, `kept` as of
+/// [`kept_records`]. None when a copy leads to no face of `faces` that stands alone and has a
+/// tag of its pick.
+fn kept_copies<'a>(faces: &'a [StoredFace], kept: &Kept, component: u64, numbers: &[Vec<u64>], picks: &[Tags]) -> Option<Vec<&'a StoredFace>> {
+    let mut out = Vec::with_capacity(numbers.len());
     for (numbers, tags) in numbers.iter().zip(picks) {
         for number in numbers {
             let (blob, record) = kept.get(&(component, *number))?;
             let face = faces.iter().find(|f| f.record.as_ref().is_some_and(|(b, r)| r == record && **b == **blob))?;
-            if !face.face.tags.iter().any(|t| tags.contains(t)) {
+            if face.alone.is_none() || !face.face.tags.iter().any(|t| tags.contains(t)) {
                 return None;
             }
-            face.alone.as_ref()?;
-            let Some(borders) = &face.borders else {
-                return Some(Err(("face with an edge not read", "a face with an edge that is not read")));
-            };
-            if borders.is_empty() {
-                return Some(Err(("face without edges", "a face without edges")));
-            }
-            for p in borders {
-                if !points.iter().any(|q| near(p, q)) {
-                    points.push(p.map(num));
-                }
+            out.push(face);
+        }
+    }
+    Some(out)
+}
+
+/// As [`kept_copies`], of the selections `list` of a feature of the component `component`.
+fn copies_of<'a>(design: &Design, shared: &'a Shared, component: u64, list: &[u64], picks: &[Tags]) -> Option<Vec<&'a StoredFace>> {
+    let numbers: Vec<Vec<u64>> = list.iter().map(|s| face_copies(design, *s)).collect::<Option<_>>()?;
+    kept_copies(shared.stored.get_or_init(|| (shared.faces)()), shared.kept.get_or_init(|| kept_records(design)), component, &numbers, picks)
+}
+
+/// The borders of the faces `copies`, each edge once.
+fn kept_borders(copies: &[&StoredFace]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for face in copies {
+        let borders = face.borders.as_ref().ok_or(("face with an edge not read", "a face with an edge that is not read"))?;
+        if borders.is_empty() {
+            return Err(("face without edges", "a face without edges"));
+        }
+        for p in borders {
+            if !points.iter().any(|q| near(p, q)) {
+                points.push(p.map(num));
             }
         }
     }
-    Some(Ok(points))
+    Ok(points)
 }
 
 /// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
@@ -3164,14 +3177,12 @@ fn face_points(design: &Design, shared: &Shared, component: u64, only: Option<&B
         };
         picks.push(tags.ok_or_else(|| ("face not read", format!("names a face (object {s}) whose recipe is not read")))?);
     }
-    let faces = shared.stored.get_or_init(|| (shared.faces)());
     // the face each copy keeps; only where one is not found, the faces the tags find
-    let numbers: Option<Vec<Vec<u64>>> = list.iter().map(|s| face_copies(design, *s)).collect();
-    let kept = numbers.and_then(|n| kept_borders(faces, shared.kept.get_or_init(|| kept_records(design)), component, &n, &picks));
-    if let Some(kept) = kept {
-        return kept.map_err(|(what, why)| (what, format!("names {why}")));
-    }
-    borders_of(faces, &picks).map_err(|(what, why)| (what, format!("names {why}")))
+    let found = match copies_of(design, shared, component, &list, &picks) {
+        Some(copies) => kept_borders(&copies),
+        None => borders_of(shared.stored.get_or_init(|| (shared.faces)()), &picks),
+    };
+    found.map_err(|(what, why)| (what, format!("names {why}")))
 }
 
 /// The borders of the faces picked by their tags, of the copies kept alone among `faces`. As
@@ -3310,14 +3321,16 @@ fn shell_record(design: &Design, id: u64) -> Option<ShellRecord> {
 }
 
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
-/// was picked ([`offset_points`]); else (what, the sentence's end).
-fn offset_faces(design: &Design, shared: &Shared, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+/// was picked; else (what, the sentence's end).
+fn offset_faces(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
-    selected_faces(design, shared, &list)
+    selected_faces(design, shared, component, &list)
 }
 
-/// As [`offset_faces`], of the selections `list`.
-fn selected_faces(design: &Design, shared: &Shared, list: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+/// As [`offset_faces`], of the selections `list` of a feature of the component `component`:
+/// the face each selection's copy keeps ([`kept_copies`]); only where one is not found, those
+/// the tags find ([`offset_points`]).
+fn selected_faces(design: &Design, shared: &Shared, component: u64, list: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let mut picks = Vec::with_capacity(list.len());
     for &s in list {
         let tags = match design.refs_of(s, RECIPE)[..] {
@@ -3326,7 +3339,38 @@ fn selected_faces(design: &Design, shared: &Shared, list: &[u64]) -> Result<Vec<
         };
         picks.push(tags.ok_or(("face not read", "names a face whose recipe is not read"))?);
     }
-    offset_points(shared.stored.get_or_init(|| (shared.faces)()), &picks)
+    match copies_of(design, shared, component, list, &picks) {
+        Some(copies) => kept_points(&copies),
+        None => offset_points(shared.stored.get_or_init(|| (shared.faces)()), &picks),
+    }
+}
+
+/// A point on each of the faces `copies`, each point once.
+fn kept_points(copies: &[&StoredFace]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points: Vec<[f64; 3]> = Vec::new();
+    for face in copies {
+        let point = point_on(face)?;
+        if !points.iter().any(|q| near(q, &point)) {
+            points.push(point.map(num));
+        }
+    }
+    Ok(points)
+}
+
+/// A point inside the face `face` that stands alone, mm: of a plane or a cylinder.
+fn point_on(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
+    match &face.face.surface {
+        Some(Surface::Plane { origin, normal, u }) => inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
+            "face without edges" => ("face without edges", "names a face without edges"),
+            "face with an edge not read" => ("face with an edge not read", "names a face with an edge that is not read"),
+            "face with an edge off its plane" => ("face with an edge off its plane", "names a face with an edge off its plane"),
+            "face with a spline edge" => ("face with a spline edge", "names a face with a spline edge"),
+            _ => ("no point found inside the face", "names a face with an outline no point is found well inside of"),
+        }),
+        Some(Surface::Cone { sine, ratio, .. }) if sine.abs() <= 1e-12 && *ratio == 1.0 => cylinder_point(face),
+        _ => Err(("face neither plane nor cylinder", "names a face that is neither a plane nor a cylinder")),
+    }
 }
 
 /// A point on each face picked by its tags `picks`, of the copies kept alone among `faces`:
@@ -3372,17 +3416,7 @@ fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Res
             std::cmp::Ordering::Equal => {}
         }
         for face in kept {
-            let point = match &face.face.surface {
-                Some(Surface::Plane { origin, normal, u }) => inside_face(*origin, *normal, *u, face.alone.as_deref().unwrap_or_default()).map_err(|(what, _)| match what {
-                    "face without edges" => ("face without edges", "names a face without edges"),
-                    "face with an edge not read" => ("face with an edge not read", "names a face with an edge that is not read"),
-                    "face with an edge off its plane" => ("face with an edge off its plane", "names a face with an edge off its plane"),
-                    "face with a spline edge" => ("face with a spline edge", "names a face with a spline edge"),
-                    _ => ("no point found inside the face", "names a face with an outline no point is found well inside of"),
-                })?,
-                Some(Surface::Cone { sine, ratio, .. }) if sine.abs() <= 1e-12 && *ratio == 1.0 => cylinder_point(face)?,
-                _ => return Err(("face neither plane nor cylinder", "names a face that is neither a plane nor a cylinder")),
-            };
+            let point = point_on(face)?;
             if !points.iter().any(|q| near(q, &point)) {
                 points.push(point.map(num));
             }
@@ -7210,7 +7244,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(distance) = by_item.get(&item).copied().filter(|p| p.role == "distance" && p.value.is_finite() && LENGTHS.contains(&p.unit.as_str())) else {
                 return Err(refusal("offset-faces", "record not read", me("has a distance whose parameter is not read")));
             };
-            let faces = offset_faces(&design, shared, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
+            let faces = offset_faces(&design, shared, home, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
             if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                 wanted.push(distance);
             }
@@ -7254,7 +7288,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
                 for (body, faces) in by_body {
-                    let points = selected_faces(&design, shared, &faces).map_err(|(what, why)| refusal("shell", what, me(why)))?;
+                    let points = selected_faces(&design, shared, home, &faces).map_err(|(what, why)| refusal("shell", what, me(why)))?;
                     // the body is named where it can be: a point alone may lie on a body of
                     // another component too
                     let name = known.named(&design, &body, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
@@ -11222,7 +11256,7 @@ mod tests {
             .into();
         let of = |component: u64, numbers: &[&[u64]], picks: &[&str]| {
             let numbers: Vec<Vec<u64>> = numbers.iter().map(|n| n.to_vec()).collect();
-            kept_borders(&faces, &kept, component, &numbers, &picks.iter().map(|t| tag(t)).collect::<Vec<_>>()).map(|r| r.map_err(|e| e.0))
+            kept_copies(&faces, &kept, component, &numbers, &picks.iter().map(|t| tag(t)).collect::<Vec<_>>()).map(|c| kept_borders(&c).map_err(|e| e.0))
         };
         assert_eq!(of(3, &[&[80]], &["a"]), Some(Ok(vec![p, q])));
         assert_eq!(of(4, &[&[80]], &["a"]), Some(Ok(vec![r])));
@@ -11362,6 +11396,23 @@ mod tests {
         assert_eq!(refused(&[tag("o")]), "cylinder of another outline");
         assert_eq!(refused(&[tag("n")]), "no copy of the face alone");
         assert_eq!(refused(&[tag("x")]), "face not stored");
+        // the number of a pick's copy tells which of the copies it is: the one at x = 20
+        let faces: Vec<StoredFace> = faces.into_iter().enumerate().map(|(k, f)| StoredFace { record: Some(("x.smb".into(), k)), ..f }).collect();
+        let kept: Kept = (0..faces.len()).map(|k| ((3, 100 + k as u64), ("x.smb".to_string(), k))).collect();
+        let picked = |numbers: &[u64], picks: &[Vec<(String, Vec<i32>)>]| {
+            let numbers: Vec<Vec<u64>> = numbers.iter().map(|n| vec![*n]).collect();
+            kept_copies(&faces, &kept, 3, &numbers, picks).map(|c| kept_points(&c).map_err(|e| e.0))
+        };
+        let one = picked(&[104], &[tag("q")]).unwrap().unwrap();
+        assert!(one.len() == 1 && one[0][0] > 20.0 && one[0][0] < 22.0 && one[0][2] == 5.0, "{one:?}");
+        assert_eq!(picked(&[105, 106], &[tag("b"), tag("c")]), Some(Ok(points[3..].to_vec())));
+        // one face kept twice, picked twice: one point
+        assert_eq!(picked(&[100, 101], &[tag("p"), tag("p")]), Some(Ok(points[..1].to_vec())));
+        // the face of a larger body, one of other tags: the tags decide
+        assert_eq!(picked(&[102], &[tag("p")]), None);
+        assert_eq!(picked(&[104], &[tag("p")]), None);
+        assert_eq!(picked(&[107], &[tag("k")]), Some(Err("face neither plane nor cylinder")));
+        assert_eq!(picked(&[108], &[tag("o")]), Some(Err("cylinder of another outline")));
         let h = History {
             features: vec![Feature::Offset { name: "OffsetFaces1".into(), faces: points[3..].to_vec(), distance: "-d3".into() }],
             ..History::default()
