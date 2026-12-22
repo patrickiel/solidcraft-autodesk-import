@@ -42,6 +42,15 @@ Nothing may be skipped silently. A feature or sketch that raises while being con
 back (its commands removed) and reported as one loss item (`feature-error`, `sketch-error`);
 the rest of the part is still converted.
 
+**A history that cannot be read** (a damaged file: the design segment is missing, does not
+unpack or does not split into its nodes) costs the history, not the part, when the solid the
+file stores can be carried over: the part is converted with no parameters, sketches or
+features and the first loss item says so (`features-unreadable`, dropped, counts as a lost
+feature), so the plugin gives the exact body (with the option `content` = `history` a design
+without features, said by `history-kept`). Without such a solid the file is refused as
+before ("cannot be read"). No part of the corpus is such a file; `tests/test_damaged.py`
+makes them from the fixtures.
+
 ## Parameters
 
 One `parameters.add {name, expression}` per parameter node with a name.
