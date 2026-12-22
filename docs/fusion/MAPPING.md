@@ -1310,26 +1310,27 @@ component stays its solids):
     `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
     not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
     `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
-- **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's
-  cosmetic thread (`thread`: `face` a point on the cylinder, `designation`, `series`,
-  `class`; no extent: the whole face), under the thread's name (made unique). Fusion sets
-  the face to the thread's size and SolidCraft's cosmetic thread leaves it: where the file
-  keeps the face with another radius too, an `offset_face` named `NAME (size)` stands in
-  front of the thread, on the face as it was, by the difference of the radii (a bore's
-  outward normal points to its axis). The point is on the axis' side away from a seam,
-  half way along what the copies of the face share. The designation as the file has it,
-  a numbered Unified size with `#` in front (`#10-32 UNF`); the series `unc`, `unf`,
-  `unef` by its text, `iso_metric_coarse` for a metric size with its coarse pitch (ISO
-  261) and `iso_metric_fine` for any other pitch. Written only when the thread runs over
-  the whole length, its list of 16-byte entries is empty, its designation is `M<d>x<p>`
-  or `<size>-<turns> UNC|UNF|UNEF`, and every face is read as a cylinder whose copies
-  (the stored faces with its recipe's tags) are whole bands on one axis, circles at both
-  ends and at most a seam, of the thread's radius (half the minor diameter in a bore,
-  half the major on a shaft, within 0.001 mm) or of one other radius. Otherwise the
-  thread is left out (loss `threads-left-out`, with the first and why) and refuses
-  nothing: the check decides, and where the thread had set its face to its size the
-  history differs. Each thread written is the loss `thread-fixed`: the hand is not read
-  (right-handed), and the offset is a number.
+- **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's cosmetic
+  thread (`thread`: `face` a point on the cylinder, `designation`, `series`, `class`; no
+  extent: the whole face), under the thread's name (made unique). Fusion sets the face to
+  the thread's size and SolidCraft's cosmetic thread leaves it: where the file keeps the
+  face with another radius too, an `offset_face` named `NAME (size)` stands in front of the
+  thread, on the face as it was, by the difference of the radii (a bore's outward normal
+  points to its axis). The point is on the axis' side away from a seam, half way along what
+  the copies of the face share. The designation as the file has it, a numbered Unified size
+  with `#` in front (`#10-32 UNF`); the series `unc`, `unf`, `unef` by its text,
+  `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
+  `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder
+  whose copies (the stored faces with its recipe's tags) are whole bands on one axis,
+  circles at both ends and at most a seam, of the thread's radius (half the minor diameter
+  in a bore, half the major on a shaft, within 0.001 mm) or of one other radius. The thread
+  itself is written only when it also runs over the whole length, its list of 16-byte
+  entries is empty and its designation is `M<d>x<p>` or `<size>-<turns> UNC|UNF|UNEF`;
+  otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
+  nothing, but the size of its faces is written: Fusion sets the whole face also for a
+  thread over a part of it. Where the faces are not read the check decides, and a face the
+  thread had set to its size makes the history differ. Each thread written is the loss
+  `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
   they are placed. The histories are written in front of the import features of the other

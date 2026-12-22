@@ -5266,15 +5266,22 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     Ok(ThreadFace { before, at: on(radius) })
 }
 
-/// The faces of the cosmetic thread `t`, when the thread can be written as SolidCraft's:
-/// over the whole length of whole cylinders. Else what stands in the way.
-fn thread_faces(design: &Design, shared: &Shared, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
+/// The designation and series SolidCraft has for the cosmetic thread `t`, when it can be
+/// written as SolidCraft's thread over whole faces. Else what stands in the way.
+fn thread_of(t: &ThreadRecord) -> Result<(String, &'static str), &'static str> {
     if !t.full {
         return Err("not over the whole length");
     }
     if t.entries != 0 {
         return Err("a list that is not understood");
     }
+    thread_designation(&t.designation).ok_or("a designation SolidCraft does not take")
+}
+
+/// The faces of the cosmetic thread `t`: whole cylinders, each set to the thread's size
+/// over its whole length, also where the thread covers a part of it. Else what stands in
+/// the way.
+fn thread_faces(design: &Design, shared: &Shared, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
     let radius = if t.external { t.major } else { t.minor } * MM / 2.0;
     let mut out = Vec::new();
     for holder in &t.faces {
@@ -6945,22 +6952,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if t.modelled {
                 return Err(refusal("thread-modelled", "", me("is modelled: it is cut into the solid, which SolidCraft does not build as the file has it")));
             }
-            // a cosmetic thread sets its faces to its size and cuts nothing: SolidCraft's own
-            // behind a face offset where it reads; else left out, and the check finds the size
-            match thread_designation(&t.designation).ok_or("a designation SolidCraft does not take").and_then(|size| Ok((size, thread_faces(&design, shared, &t)?))) {
-                Ok(((designation, series), faces)) => {
-                    let name = named(d, "Thread", place);
-                    for ThreadFace { before, at } in faces {
-                        if let Some((face, distance)) = before {
-                            out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), faces: vec![face], distance: format!("{} mm", num(distance)) });
-                        }
-                        out.features.push(Feature::Thread { name: unique(name.clone()), face: at, designation: designation.clone(), class: t.class.clone(), series });
-                    }
-                    threads += 1;
+            // a cosmetic thread sets its faces to its size and cuts nothing: a face offset,
+            // and behind it SolidCraft's own thread where it reads; else that is left out
+            let name = named(d, "Thread", place);
+            let (faces, own) = match thread_faces(&design, shared, &t) {
+                Ok(faces) => (faces, thread_of(&t)),
+                Err(why) => (Vec::new(), Err(why)),
+            };
+            for ThreadFace { before, at } in faces {
+                if let Some((face, distance)) = before {
+                    out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), faces: vec![face], distance: format!("{} mm", num(distance)) });
                 }
+                if let Ok((designation, series)) = &own {
+                    out.features.push(Feature::Thread { name: unique(name.clone()), face: at, designation: designation.clone(), class: t.class.clone(), series });
+                }
+            }
+            match own {
+                Ok(_) => threads += 1,
                 Err(why) => {
                     threads_left += 1;
-                    thread_left.get_or_insert_with(|| format!("{}: {why}", named(d, "Thread", place)));
+                    thread_left.get_or_insert_with(|| format!("{name}: {why}"));
                 }
             }
             continue;
@@ -7712,7 +7723,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
-    lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out (the first: {})", thread_left.unwrap_or_default()));
+    lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
@@ -8383,6 +8394,21 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         let t = thread_record(&design, 10).unwrap();
         assert_eq!((t.external, t.full, t.modelled, t.class.as_str()), (true, false, true, "6g"));
+    }
+
+    #[test]
+    fn a_thread_of_a_part_of_its_length_is_left_out_and_keeps_its_faces() {
+        let read = |full: bool, designation: &str| {
+            let (meta, bulk) = thread_streams(false, false, full, designation);
+            let meta = structure::meta(&meta).unwrap();
+            thread_record(&Design::new(&meta, &bulk).unwrap(), 10).unwrap()
+        };
+        assert_eq!(thread_of(&read(true, "M6x1")), Ok(("M6x1".to_string(), "iso_metric_coarse")));
+        // the faces are named all the same: they are set to the size over their whole length
+        let part = read(false, "M6x1");
+        assert_eq!((thread_of(&part), &part.faces), (Err("not over the whole length"), &vec![12, 13]));
+        assert_eq!(thread_of(&read(true, "1/2-14 NPT")), Err("a designation SolidCraft does not take"));
+        assert_eq!(thread_of(&ThreadRecord { entries: 1, ..read(true, "M6x1") }), Err("a list that is not understood"));
     }
 
     #[test]
