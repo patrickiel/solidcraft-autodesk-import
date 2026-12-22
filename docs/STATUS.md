@@ -19,12 +19,6 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- **SolidCraft 0.69.1 is held until the branches that wait for a merge are merged and
-  measured** (owner, 2026-12-22). Example: on 0.68.0 SolidCraft's answers are kept, so a
-  branch's sample is short; after the move every sample starts cold, and the first full run
-  would measure all of them at once. Say so if the move should come first. Meanwhile the
-  branches are merged one at a time, each with its sample; with the last of them the item
-  leaves and the move is due.
 - **May `CLAUDE.md` tell every session to build with the fast profile while developing?** The
   branch `dev-loop` adds that to "Small tests on every change": `cargo build --profile fast`, a
   rebuild in 10 to 46 s instead of 85 to 96 s, the same output. Recommended: yes. Meanwhile
