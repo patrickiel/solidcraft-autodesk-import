@@ -44,6 +44,18 @@
       }
     },
     {
+      "label": "$(calendar) Process by week",
+      "type": "shell",
+      "command": "python3 tools/process.py",
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": [],
+      "icon": {
+        "id": "calendar",
+        "color": "terminal.ansiGreen"
+      }
+    },
+    {
       "label": "$(cloud) Upload Worker",
       "type": "shell",
       "command": "xdg-open 'https://dash.cloudflare.com/?to=/:account/workers/services/view/autodesk-import-upload/production'",
