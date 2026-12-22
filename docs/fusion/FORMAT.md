@@ -2383,7 +2383,13 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
 - A Box and a Cylinder have the same lists ("Box and Cylinder").
 - **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
   `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing
-  says "all bodies"; what such a feature changes is not known.
+  says "all bodies"; what such a feature changes is not known. One case where it changes
+  nothing: `MOD_JOINT.f3z`, design `ChefWrist`, component 27381 `6705-25x32x4`, a base feature
+  of 48 bodies and the cut 52274 (Extrude3, its sketch 52219 also in the list of component
+  11086). 17 of the 48 lie wholly in the volume it cuts (SolidCraft, given the cut without
+  named bodies, removes them), and the file stores all 48. Three more cuts of that design have
+  no holder (81083, 86779, 53415); they do not tell: no history SolidCraft builds has them,
+  with them or without.
 - Looked at and ruled out: the GUID behind the lists (zero but in 220 features of the
   list) and the three bytes 0 tell no body.
 - A hole's last holder is the same one ("Hole": the zero bytes in front of it are empty
