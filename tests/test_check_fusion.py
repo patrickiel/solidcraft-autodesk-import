@@ -224,6 +224,17 @@ class Plugin(unittest.TestCase):
             self.assertEqual(p['result'], 'PLUGIN DIFFERS')
             self.assertIn('other bodies', p['differences'][1])
 
+    def test_a_surface_body_is_no_solid_and_must_be_one_the_report_counts(self):
+        measured = [dict(body(c), closed=True) for c in self.cube] + [{'name': 'Form1', 'volume': None, 'area': 9.0, 'center': None, 'bbox': None, 'closed': False}]
+        say = told(len(self.cube))
+        p = check_fusion.plugin_judged(say, len(measured), measured, self.cube)
+        self.assertEqual((p['result'], p['differences']), ('PLUGIN DIFFERS', ['1 surface bodies in the design, the report says 0']))
+        say['details']['totals']['surfaces_placed'] = 1
+        p = check_fusion.plugin_judged(say, len(measured), measured, self.cube)
+        self.assertEqual((p['result'], p['bodies']['in_design'], p['bodies']['surfaces']), ('PLUGIN EXACT', len(self.cube), 1))
+        p = check_fusion.plugin_judged(say, len(self.cube), measured[:-1], self.cube)
+        self.assertEqual(p['result'], 'PLUGIN DIFFERS')
+
     def test_bodies_a_join_took_in_are_counted_apart_and_change_no_verdict(self):
         measured = [body(c) for c in self.cube]
         say = told(len(self.cube))
