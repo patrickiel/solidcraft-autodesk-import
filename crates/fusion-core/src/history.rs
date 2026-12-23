@@ -1253,7 +1253,7 @@ impl History {
                         feature[*key] = json!(size);
                     }
                     if !bodies.is_empty() {
-                        feature["body_names"] = json!(bodies);
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
                     feature
                 }
@@ -15509,7 +15509,7 @@ mod tests {
         let mut h = History {
             features: vec![
                 Feature::Primitive { name: "Box1".into(), at: [json!("12.0 mm - d4"), json!(0.0), json!(3.0)], axis: None, sizes: vec![("length", "-d1".into()), ("width", "d2".into()), ("height", "5 mm".into())], operation: "new_body", bodies: vec!["Body 34".into()] },
-                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec![] },
+                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec!["Body 34".into()] },
                 Feature::Sketch { name: "Box2 (base)".into(), plane: None, sketch: box_outline([(20.0, Some("d1")), (10.0, None)]) },
             ],
             params: ["d1", "d4"].map(|n| json!({ "name": n, "expr": "20 mm", "unit": "mm" })).to_vec(),
@@ -15522,7 +15522,7 @@ mod tests {
         }));
         assert_eq!(written[1], json!({
             "type": "cylinder", "id": 5, "name": "Cylinder1", "base": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0], "radius": "(d1) / 2", "height": "d2",
-            "operation": "cut", "component": 2,
+            "operation": "cut", "component": 2, "participants": ["Body 34"],
         }));
         let lengths = |v: &Value| v["sketch"]["constraints"].as_array().unwrap()[4..].to_vec();
         assert_eq!(written[2]["sketch"]["points"][2]["pos"], json!([20.0, 10.0]));
