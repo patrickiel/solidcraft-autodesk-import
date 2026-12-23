@@ -1584,7 +1584,7 @@ component stays its solids):
     checked, 14 components: `MPX_Electronics_Cabinet_v29.f3d` and `RCM_f360_archive.f3z`
     (SolidCraft's process ended at the check's cap of 4 GB), five more PrintNC V4 files with
     the same `Z 1204 Ballscrew`, and three files of 166 to 354 MB.
-  - The point on a spline surface, measured on the 56 files of up to 60 MB with a refusal by
+  - The point on a spline surface, measured on 54 files of up to 60 MB with a refusal by
     such a face or by no point (reading only): the 32 components with a DeleteFace and the 12 with an extrude's end
     refused for it are refused for it no more, 5 components are newly read, none is lost.
     SolidCraft builds two of those DeleteFaces (`DeleteFace3` and `DeleteFace4` of `Flip Chip
