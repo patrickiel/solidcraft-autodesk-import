@@ -778,10 +778,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - **A reply of `evaluate.run` holds at most 1 MiB** (`PluginError::LimitExceeded("evaluate.run
     result exceeds 1 MiB")`). `inspect.measure` of the whole `EnderWire-Open-Initial.f3z`
     (2474 bodies) is 1.62 MB, of the design without the solids (123 bodies) 69 kB;
-    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So in the plugin the
-    whole design with its histories has no answer and every history goes
-    (`history-not-checked`): exact solids, 161 to 173 s, where the command line keeps 39
-    histories. Open: a measure of the whole design in parts, or of the histories' bodies only.
+    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So the plugin asks
+    for the bodies 1000 at a time (`limit`, `offset`, until `truncated` is false:
+    `measure_bodies`), about 650 bytes each. EnderWire keeps its 68 histories so, in 315 s on a loaded
+    machine (286 s without them).
   - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a

@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use crate::craft::plugin::types::PluginError;
 use crate::craft::plugin::{control, design, evaluate, log, source};
 use crate::exports::craft::plugin::importer::FileInfo;
-use crate::{refuse, run, CHUNK};
+use crate::{measure_bodies, refuse, run, CHUNK};
 
 /// Whether the file SolidCraft hands over is an assembly, by its name.
 pub fn is_assembly(name: &str) -> bool {
@@ -128,17 +128,16 @@ impl assembly_check::Host for Evaluate {
         Pieces::new(|piece| evaluate::stage(piece).map_err(|e| format!("{e:?}")))
             .document(design)?;
         run("timeline.roll_to", "{}")?;
-        let mut measured = run("inspect.measure", "{}")?;
-        let bodies: Vec<Value> = measured["bodies"].as_array_mut().into_iter().flatten().map(|b| json!({ "name": b["name"].take(), "center_of_mass": b["center_of_mass"].take() })).collect();
+        let bodies: Vec<Value> = measure_bodies()?.iter_mut().map(|b| json!({ "name": b["name"].take(), "center_of_mass": b["center_of_mass"].take() })).collect();
         Ok(json!({ "bodies": bodies }))
     }
 
     /// The bodies the parts' histories build: the import features after them rolled back.
     fn history_bodies(&mut self, last: u64) -> Result<Value, String> {
         run("timeline.roll_to", &json!({ "feature": last }).to_string())?;
-        let measured = run("inspect.measure", "{}");
+        let measured = measure_bodies();
         run("timeline.roll_to", "{}")?;
-        measured
+        Ok(json!({ "bodies": measured? }))
     }
 
     fn cancelled(&mut self) -> bool {
