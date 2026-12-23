@@ -1471,7 +1471,17 @@ answer begins with a feature's name, the last component with a feature of that n
 way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone).
 
-When the bodies are not as said (`history-differs` with what `placed bodies` or `bodies of
+When built bodies are missing where their components are placed and one of those components
+holds a feature that names an edge, a face or a body (rule 1 below), these components are
+first written before the others, the last of them foremost, and the design is opened again:
+what such a feature finds or repeats depends on the bodies built before it, those of other
+components too. Each component is moved once; the timelines of two components do not depend
+on each other, and the report keeps the file's order. `FlangeCutter.f3z` keeps 12 components'
+histories by it and `New assembly.f3z` 3 (its nut, leadscrew and rod). It cannot help two
+components that each disturb the other: in `Storage Bin.f3d` a mirror of holes loses copies in
+whichever of `Front` and `Back` is built second, and `Back` keeps its solid.
+
+When the bodies are still not as said (`history-differs` with what `placed bodies` or `bodies of
 other components`), the components that are the cause keep their solids and the design is
 opened again without their histories, so that one history costs no other component its own
 (`selfcheck::unplaced`, `names_geometry`). The first of these that applies:

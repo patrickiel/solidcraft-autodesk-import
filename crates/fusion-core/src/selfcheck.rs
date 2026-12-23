@@ -1018,6 +1018,10 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     // the histories stood among themselves, without the many solids of the other
     // components: from then on the design is opened whole
     let mut among = false;
+    // the components written before the others once, because their bodies were not as built
+    // alone behind them; and the order of the report
+    let mut moved: BTreeSet<u64> = BTreeSet::new();
+    let order: Vec<u64> = all.iter().map(|d| d.component).collect();
     loop {
         if let Some((these, code, what, why)) = again.take() {
             for k in these {
@@ -1090,6 +1094,15 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. })));
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
                         const BESIDE: &str = "the history, in the design beside the others, does not give the bodies it gives alone, where the file has them";
+                        // what a feature finds or repeats can depend on the bodies built before
+                        // it: such components are written first, the last of them foremost, and
+                        // the design is asked again; each once, then its history gives way
+                        let first: Vec<u64> = astray.iter().map(|&k| all[k].component).collect();
+                        if !keep && kept > 1 && !finders.is_empty() && first.iter().any(|c| !moved.contains(c)) {
+                            let first: Vec<u64> = first.into_iter().filter(|c| moved.insert(*c)).collect();
+                            all.sort_by_key(|d| first.iter().rev().position(|c| *c == d.component).unwrap_or(first.len()));
+                            continue;
+                        }
                         match (differs, all.iter().rposition(picks)) {
                             (Some((what, _)), _) if !keep && !finders.is_empty() && finders.len() < kept => again = Some((finders, "history-differs", what, BESIDE.into())),
                             (Some((what, why)), Some(k)) if !keep && kept > 1 => again = Some((vec![k], "history-differs", what, why.into())),
@@ -1127,6 +1140,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
             d.refuse(false, "history-not-written", "", "the design's history could not be written".into(), false);
         }
     }
+    all.sort_by_key(|d| order.iter().position(|c| *c == d.component));
     let kept: Vec<&Decided> = all.iter().filter(|d| d.history.is_some()).collect();
     let sum = |key: &str| kept.iter().map(|d| d.about[key].as_u64().unwrap_or(0)).sum::<u64>();
     let mut loss: Vec<Value> = Vec::new();
@@ -2356,10 +2370,11 @@ mod tests {
         let (history_, placed_) = (("history".to_string(), String::new()), ("solids".to_string(), "placed bodies".to_string()));
         // the chamfer of `c` found its edge on the body of `b`, which stands at the same
         // numbers: neither body is as built. `c` keeps its solids, `b` its history, and the
-        // design was opened again without the history of `c` (each alone, then twice)
+        // design was opened again with `c` before `b`, then without the history of `c`
+        // (each alone, then three times)
         let met = json!([built(7.5, [1.0; 3]), built(8.2, [1.0; 3]), built(27.0, [5.0; 3])]);
         let got = ask(&chamfered, met.clone(), false);
-        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 4));
+        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 5));
         let kinds: Vec<(&str, u64)> = got.3.iter().map(|(t, c)| (t.as_str(), *c)).collect();
         assert_eq!(kinds, [("sketch", 5), ("extrude", 5), ("import", 4), ("import", 6)]);
         // one body elsewhere and no feature that finds anything: its component alone
@@ -2377,12 +2392,35 @@ mod tests {
         // gives way is found without them, and the history left names nothing, so that
         // opening is the last; with few solids the design is whole each time
         let small = Batch { bytes: 2, bodies: 500 };
-        for (most, solids_opened) in [(small, vec![0, 0]), (Batch::DESIGN, vec![1, 2])] {
+        for (most, solids_opened) in [(small, vec![0, 0, 0]), (Batch::DESIGN, vec![1, 1, 2])] {
             let mut host = Meets { beside: met.clone(), asked: 0, solids: Vec::new() };
             let got = history_within(all(&chamfered), &solids, Some(&mut host), false, &most);
             assert_eq!((&got.report["components"][1]["outcome"], &got.report["components"][2]["what"]), (&json!("history"), &json!("placed bodies")));
             assert_eq!(host.solids, solids_opened);
         }
+        // a history that is as built alone only when it is written before the other: both
+        // are kept, in that order, and the report has the components in the file's order
+        struct First(Meets);
+        impl Host for First {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut written = Vec::new();
+                design(&mut written).map_err(|e| e.to_string())?;
+                let d: Value = serde_json::from_slice(&written).map_err(|e| e.to_string())?;
+                let mut reply = self.0.look(&mut |out| out.write_all(&written))?;
+                let at = |c: u64| d["features"].as_array().unwrap().iter().position(|f| f["component"] == c && f["type"] == "extrude");
+                if at(6) < at(5) && at(6).is_some() {
+                    reply["bodies"] = json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(27.0, [5.0; 3])]);
+                }
+                Ok(reply)
+            }
+        }
+        let mut host = First(Meets { beside: met.clone(), asked: 0, solids: Vec::new() });
+        let got = history(all(&chamfered), &solids, Some(&mut host), false);
+        assert_eq!((&got.report["components_history"], host.0.asked), (&json!(2), 4));
+        let order: Vec<&Value> = got.report["components"].as_array().unwrap().iter().map(|c| &c["component"]).collect();
+        assert_eq!(order, [4, 5, 6]);
+        let written: Vec<u64> = got.document.unwrap()["features"].as_array().unwrap().iter().map(|f| f["component"].as_u64().unwrap()).collect();
+        assert_eq!(written, [6, 6, 6, 5, 5, 4]);
         // histories that stand among themselves, one with a chamfer: once without the
         // solids, then once whole, as the design is handed over
         let mut host = Meets { beside: json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(27.0, [5.0; 3])]), asked: 0, solids: Vec::new() };
