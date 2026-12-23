@@ -1343,6 +1343,14 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "forms" => ("Form as the solid it made", "form", "degraded"),
         "combine-tools" => ("Tool of a Combine as its exact solid", "body", "degraded"),
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
+        "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "mirror-fixed" => ("Mirror about a fixed plane", "mirror", "degraded"),
+        "pattern-fixed" => ("Pattern along fixed directions", "pattern", "degraded"),
+        "circular-pattern-fixed" => ("Circular pattern about a fixed axis", "pattern", "degraded"),
+        "thread-fixed" => ("Cosmetic thread without its hand and link", "thread", "degraded"),
+        "threads-left-out" => ("Cosmetic thread left out", "thread", "dropped"),
+        "derived-base-features" => ("Derived base feature as its stored body", "feature", "degraded"),
+        "base-feature-empty" => ("Base feature without a body left out", "feature", "dropped"),
         "form-empty" => ("Form without a body left out", "form", "dropped"),
         "form-no-solid" => ("Surface of a Form left out", "body", "dropped"),
         _ => ("Not carried over", "case", "dropped"),
@@ -1806,6 +1814,18 @@ mod tests {
             }
             Ok(json!({ "timeline": timeline, "bodies": bodies }))
         }
+    }
+
+    #[test]
+    fn every_loss_of_a_history_has_a_title() {
+        let codes: Vec<&str> = include_str!("history.rs")
+            .split("    lose(")
+            .skip(1)
+            .filter_map(|rest| rest.trim_start().strip_prefix('"')?.split('"').next())
+            .collect();
+        assert!(codes.len() > 40, "{}", codes.len());
+        let without: Vec<&&str> = codes.iter().filter(|code| history_title(code).0 == "Not carried over").collect();
+        assert!(without.is_empty(), "{without:?}");
     }
 
     #[test]
