@@ -4659,13 +4659,20 @@ picked faces by an angle about the lines they meet a plane in. Read in the files
   is a `face_recipe_data` of one entry as a Mirror's plane ("Mirror", "The plane"), or a
   plane `5A1BF548` with its frame `CC54ECAD` and name object `90055C05` in 9 (a
   construction plane, `Empty.f3z`, 2742, frame 7125: point (0, 0, 0.172), u × v = +z; an
-  origin plane, `3-8 Sample File.f3d`, 213).
+  origin plane, `3-8 Sample File.f3d`, 213). A face's selection keeps a copy `C46D3EEB` of
+  the face as a picked face's does (`z_joint_upper_x4.f3d`, selections 543 and 678, copies
+  768 and 777; `324 NEMA-17 Stepper Motor.f3d`, 904, copy 214): the one-face body has the
+  face's outward side as it was when it was picked. The faces that carry the recipe's tags
+  do not say it: of the six stored with the tag (`2`, 484) of `z_joint_upper_x4.f3d` five
+  have the surface's normal (0, 1, 0) reversed and one has it forward.
 - **The faces' holder** lists the picked faces as a DeleteFace's does: selections
   `5662F619`, one for each face (1 in 46 records, 4 in 16, 2 in 5, 6 in 3, 5 in 1), recipe
   `bounded_face_recipe_data`, the first entry the picked face's tags; each kept as it was
   before, a body of one face in the `.smb`. In `3-8 Sample File.f3d` (stream version 4,
-  class version 2) the faces' selections refer to an object `71D91267` and no recipe (not
-  read).
+  class version 2; selections 216, 609, 2361) and in `324 NEMA-17 Stepper Motor.f3d` (891,
+  selection 895) the faces' selections refer to an object `71D91267` and no recipe (not
+  read). The second keeps a copy `C46D3EEB` (1737) of its face all the same, the first
+  none: a lead for reading such a face from its copy alone.
 - **What it does**, read from the bodies after each step (`--history-steps`; planes as
   outward normal and distance from the origin, mm). With n a picked face's outward normal
   and m the plane's normal, the face's new outward normal is n turned by φ toward m in
@@ -4687,8 +4694,13 @@ picked faces by an angle about the lines they meet a plane in. Read in the files
     normal (−1, 0, 0)): a hole of radius 3.73 along x becomes a cone of half angle
     0.034907 with radius 3.73 at x = −15.1875, wider toward −x: the outward normal of the
     hole's wall turns toward m as a plane's does.
-  - In all four the plane's face has its surface's normal for its outward one and a frame's
-    u × v is the plane's own: which of the two normals of a face m is was not told apart.
+  - **m is the outward normal of the plane's face**, of a plane selection its frame's
+    u × v. `z_joint_upper_x4.f3d`, Draft1 520 and Draft2 655 (flip 0, 2°): the plane's face
+    lies on a surface of normal (0, 1, 0) with the sense reversed (its copies 768 and 777),
+    outward (0, −1, 0); built with m = (0, −1, 0) the bodies after both Drafts are the
+    file's after its steps 6 and 7 (`tools/fusion_depart.py`); the surface's normal would
+    turn the faces the other way. In the four files above the face's outward normal is its
+    surface's.
 - Ruled out and open: the two f64 are no angle and no unit vector (0.00455015 and
   0.0244423 in `258 1200mAh lipo.f3d` 868; −6.84218 and 9.79334 in `3-8 Sample File.f3d`
   213; −0.0264836 and 0.0594854 in every copy of the screw's record 2742 in `Empty.f3z`
