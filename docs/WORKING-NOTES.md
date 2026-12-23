@@ -160,13 +160,23 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solid.extrude` `to` takes one point and decides by itself what it is: on a face (also 0.1 mm
   off it) the extrude ends on that face and is trimmed by it, curved or slanted; away from every
   face it ends in the plane through the point parallel to the sketch.
-- `to` on a face the extrude can meet twice (cylinder, cone, sphere) ends at the first place
-  **along the sketch's own normal**, and looks the other way only when there is none there;
-  `direction` and the side of the point do not count. A point is therefore given only when that
-  place is the one the file has (MAPPING.md "Where the walls end in the file").
+- `to` on a face the extrude can meet twice ends at the meeting **the point lies on** (0.68.0,
+  a cylinder: from inside a ring either side, from outside a rod the near or the far one);
+  `direction` does not count. Inventor's rule still takes a point only where the first place
+  along the sketch's normal is the file's (`docs/inventor/MAPPING.md` "Where the walls end in
+  the file"), as SolidCraft did before: it can be loosened.
+- `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
+  cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
+  inside and outside alike.
+- `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
+  its edges, so a profile wider than the face ends on it; without it "the To face does not lie
+  over the whole profile". The volume is the same where the face covers the profile. Refused
+  with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
+- `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
+  ("the second side's To Object on a curved face or a face not parallel to the sketch").
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
-  the To face" (no extension of the face, unlike Inventor), "nothing lies between the profile and
+  the To face" (without `extend_to_face`), "nothing lies between the profile and
   the To object", "the To object is where the extrude starts".
 - `from` with `distance`: starts in the plane through the point and runs `distance` along
   `direction`, `distance2` the other way; saved as `"from"` beside `"distance"` in `extent`.

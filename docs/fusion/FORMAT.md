@@ -2069,7 +2069,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 
     "The way it runs" is refuted by the 15 of 30 looked at one by one where that is not the
     outward side. `BKHM12_BF12_Risers.f3d` 37694: start face at −30 facing down, offset −1,
-    distance 20: planes at −29 and −9. `ba_pulley_align_Tool.f3d` 2493: from the face at
+    distance 20: planes at −29 and −9. A curved face the same, the surface itself moved:
+    `Powersports Water Pump Assembly.f3d` Extrude4 cuts down to a cylinder of 762 mm that
+    faces up, offset −0.508: a stored cylinder of 761.492 mm on the same axis carries its
+    operations; Extrude5 runs up to that one with −3.175: 758.317. `ba_pulley_align_Tool.f3d` 2493: from the face at
     7.50014 facing up with 0.1 to the face at 14.50014 facing down with 0.1: planes at
     7.6001 and 14.4001. `vz200.f3d` 77743, two sides from the face at −3 facing down with
     6.43, along −2.29, against 0: planes at −9.43 and −11.72.
