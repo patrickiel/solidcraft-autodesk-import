@@ -697,6 +697,10 @@ component stays its solids):
   `PasteBodies`). A component of pastes and base features only is `base-features-only`. The
   component a cut body left has its RemoveBody ("A component with listed features has the
   unlisted ones").
+  Of 49 components of 14 files that have no other refusal SolidCraft builds 37 to exactly the
+  stored solids (26 of them all those of `PrintNC V4 Woodcutter V4.0.38.f3d`). Five differ by a
+  Mirror (FORMAT.md "Mirror", open), five fail at a fillet, a chamfer, a cut or a Combine behind
+  the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
   Shell, a DeleteFace, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
