@@ -399,7 +399,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     Paired pieces are joined by the curves' own parameters: a line to a quarter circle rules by
     the arc's rational parameter, not by the angle (Inventor's way). Sections of different piece
     counts are paired somehow; not worked out. Three sections and more: one smooth face along the
-    loft.
+    loft, which is not the surface Fusion builds through the same sections (1.2 % and 1.7 % more
+    volume on `2-14 Sample File v1.f3d` and `butane torch v2.f3z`).
+  - A region with a hole is lofted with its hole, and sections of different numbers of holes
+    are refused ("every loft section must have the same number of holes"). Fusion lofts the
+    outline and fills the hole (`Casing.f3z`).
   - `operation` `new` (with `body_name`), `join`, `cut`, `intersect` as for an extrude.
   - Document feature: `{"type": "loft", "sections": [{"sketch": id, "profiles": {"type":
     "points", "points": [[x, y]]}}], "operation": "new_body", "body_names"}`; a script's picks
@@ -2283,7 +2287,10 @@ loop".
   them, and so does a join whose joined body the file keeps among that step's bodies
   beside the one it grew. It takes `target/release` or `target/debug` only, not
   `AUTODESK2SC`. `autodesk2sc FILE --keep-history -o DIR` writes no `NAME.history.json`
-  for a component whose stored solids are left out.
+  for a component whose stored solids are left out. It needs the component read in full: one
+  feature of a component refused for others (a new kind, to be measured before it is
+  mapped) is measured by a switch of the moment that keeps the component's sketches and that
+  feature alone, as a new body, against the bodies of its step (`--history-steps`).
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

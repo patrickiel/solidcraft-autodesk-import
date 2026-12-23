@@ -3006,6 +3006,32 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   | F, F, F | A = 6 | 1 | 1 | 1 | intersect |
   | F, R | 19 rails, f4 = 0, a tangent at the first | 1 | 1 | 1 | new body |
   | C, C, C, C | 2 rails, f3 = 0: a surface | 1 | 1 | 1 | new body |
+- **Checked by the solids.** The bodies the file keeps after each step of a component's
+  history ("The history behind the model", `--history-steps`) say what Fusion builds from
+  the sections; SolidCraft's `solid.loft` of the
+  same sketch regions, alone as a new body, was measured against them:
+
+  | Loft | Sections | The file's body | SolidCraft's |
+  |---|---|---|---|
+  | `Design 15 v1.f3d` 1294 | 2: a circle and a circle | a cone, 62262439.4 mm³ | the same |
+  | `BiomecanichalLegProsthesisPrototype_Version2.f3d` 407 | 2: three lines and two arcs each, tangent | two planes and one spline face of degree 3 by 3 around the whole section, 1374580.22 mm³, 83168.724 mm² | 1374550.92 mm³, 83167.874 mm²: -0.0021 % and -0.0010 %, the same box |
+  | `Casing.f3z` 346411 | 2: a ring between two circles each (r 13.5 and 14, r 10.5 and 11, 3 mm apart) | the full frustum r 14 to r 11, 1479.69 mm³ | the hollow one, 115.45 mm³ |
+  | `2-14 Sample File v1.f3d` 474 | 3: a circle, a circle, a rectangle with its diagonals | 618966.334 mm³, 51522.441 mm² | 626366.276 mm³, 51530.018 mm²: +1.20 % and +0.015 %, the same box |
+  | `butane torch v2.f3z` 1201 (join) | 3: splines and a line twice, a circle | the join adds 40557.53 mm³ | 41256.35 mm³ alone: +1.72 % |
+
+  So: **a section's hole is filled**: the loft runs through the outline of the picked
+  region, whatever lies within (the pieces object of a `Casing.f3z` section has one entry
+  of two loops, and the body is solid). **Between two sections of lines and circles the
+  faces are the ruled ones** (a cone between circles); around a section of several pieces
+  that meet tangent Fusion stores one spline face, an approximation. **Through three
+  sections the surface is not the one SolidCraft builds** through the same regions; which
+  it is was not worked out (the stored face would say).
+  Not judged: `door_hinge_x4.f3d` 6725 (a cut, two arcs each: no body behind the step to
+  compare), `z_chain_lower.f3d` 24591 (a join, three regions to one: it overlaps what it
+  joins), `Device Stand.f3d` 376 and `Robotito v3.f3z` 2492 (the body is moved into another
+  component), `ptfe_plate.f3d` 22946 (a cut whose second section has a circle within:
+  SolidCraft refuses sections of different numbers of holes). `entire assembly v5.f3z` 2476
+  names a curve (218) its sketch no longer holds.
 - **Open**: f1, f2, f4 and the byte of field 7; A; whether a rail's holder is a rail or a
   centre line (no field was found that tells them: the one loft with a single rail,
   `2-15 Sample File.f3d` 905, has nothing the others lack); a closed loft (no field varies
