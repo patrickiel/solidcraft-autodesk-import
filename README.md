@@ -5,15 +5,28 @@
 <h1 align="center">Autodesk Import for SolidCraft</h1>
 
 <p align="center">
-  Open Autodesk <b><a href="#fusion">Fusion</a></b> and <b><a href="#inventor">Inventor</a></b> files in <a href="https://github.com/tangency-labs/solidcraft">SolidCraft</a>.
+  Open Autodesk <b>Fusion</b> and <b>Inventor</b> files in <a href="https://github.com/tangency-labs/solidcraft">SolidCraft</a>.
 </p>
 
+<!-- overview: written by tools/record_run.py from the recorded runs and docs/readers.json -->
 <p align="center">
-  <img src="docs/img/systems.svg" alt="Fusion designs (.f3d, .f3z): exact solids and components in place, yes; editable feature history, partly: the components whose history gives exactly the stored solids. Inventor parts and assemblies (.ipt, .iam): exact solids, parts in place and editable feature history, yes." width="760">
+  <img src="docs/img/overview.svg" alt="Fusion designs: 35 % fully imported, 46 % shape only, 19 % not yet; Inventor parts: 74 % fully imported, 23 % shape only, 3 % not yet (fully imported by other readers: Dutchman Convert 40 %, cadmpeg 28 %)" width="760">
 </p>
+
+Measured on 687 real Fusion designs (run of 23 December 2026) and 16,948 real Inventor parts (run of 23 December 2026) that hold a solid.
+Of 8,304 real Inventor assemblies, 71 % open with every part in its place.
+Other Inventor readers, by version and day of the test: Dutchman Convert 0.3.0 (28 November 2026), cadmpeg 0.6.12 (28 November 2026).
+[All test runs](docs/RESULTS.md)
+<!-- /overview -->
 
 Never a wrong model: every file stores its finished solid, and the plugin checks what it builds
 against it. Anything it cannot carry over is listed in the import report.
+
+- **Fusion:** components and bodies in their places, as exact solids. A component whose history
+  rebuilds exactly those solids opens with it, editable: sketches, extrudes, revolves, holes,
+  fillets, chamfers, shells, patterns, mirrors, splits and more, in the forms read so far.
+- **Inventor:** parts with their parameters, sketches and features; assemblies with their parts in
+  place. A part that would rebuild differently opens as its exact solid instead.
 
 ## Install
 
@@ -23,35 +36,6 @@ against it. Anything it cannot carry over is listed in the import report.
 3. **File › Open** the file.
 
 More in the [user guide](docs/GUIDE.md).
-
-## Fusion
-
-Designs open as their exact solids, every component and body in its place. A component
-made only of sketches and plain extrudes opens with that history, editable, when it
-rebuilds the stored solids exactly; the rest of the timeline is not imported yet.
-
-<p align="center">
-  <img src="docs/img/status-fusion.svg" alt="Latest Fusion run: share of real Fusion designs that open correctly through the plugin" width="760">
-</p>
-
-Measured on 691 real designs ([all runs](docs/RESULTS.md#fusion-designs-f3d-f3z)).
-
-## Inventor
-
-Parts open with their parameters, sketches and features, ready to edit; assemblies with every
-part in its place. When a rebuilt part differs from the solid the file stores, you get that exact
-solid instead.
-
-<p align="center">
-  <img src="docs/img/status-inventor.svg" alt="Latest Inventor run: share of real Inventor files, parts and assemblies together, that open correctly" width="760">
-</p>
-
-Measured on more than 25,000 real parts and assemblies ([all runs](docs/RESULTS.md)). Compared with
-other Inventor readers, over 3× more parts open with editable history:
-
-<p align="center">
-  <img src="docs/img/compare-inventor.svg" alt="Inventor parts compared with other Inventor readers on all 17,716 parts of the test corpus, checked 28 November 2026. Editable history: Autodesk Import 0.1.0 64 %, Dutchman Convert 0.3.0 19 %, cadmpeg 0.6.12 and inventor-kit 0.11.4 none. Exact shape: 99.5 %, 97.2 %, 97.7 %, 23.2 %." width="760">
-</p>
 
 ## Roadmap
 
@@ -65,7 +49,7 @@ Every milestone with its steps: [detailed roadmap](docs/ROADMAP.md).
 
 ## Support
 
-The missing pieces (Fusion's timeline; Inventor's sweeps, lofts, sheet metal and drawings) take
+The missing pieces (more of Fusion's timeline; Inventor's sweeps, lofts, sheet metal and drawings) take
 many hours of paid agent work. Support on Ko-fi pays for the next milestone:
 
 <p align="center">

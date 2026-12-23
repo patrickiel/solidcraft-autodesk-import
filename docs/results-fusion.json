@@ -712,7 +712,13 @@
    "no_solid": 7,
    "refused": 1,
    "timeout": 27,
-   "error": 0
+   "error": 0,
+   "exact_by_history": {
+    "whole": 149,
+    "no_history": 89,
+    "partly": 89,
+    "solids": 227
+   }
   },
   "seconds": 6967
  }
