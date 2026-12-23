@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 22 December 2026.
+Last changed 23 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -75,7 +75,7 @@ Autodesk Fusion as the second system beside Inventor: a design opens as its exac
 
 ## 5. Fusion designs: more history
 
-**In progress**, 16 of 21 steps done.
+**In progress**, 17 of 21 steps done.
 
 Components that open as their exact solids today get their history, each checked against the stored solids: first the histories that are read but do not pass the check, and the feature kinds, in the order that gives the most files their history.
 
@@ -95,7 +95,7 @@ Components that open as their exact solids today get their history, each checked
 - ✅ Remaining sketch lines, removed bodies, shell
 - 🔄 Mirrors of features, bodies moved from another component
 - 🔄 Extrudes to an object, profiles of sketch text
-- 🔄 Tapped holes and other hole forms, circuit board bodies
+- ✅ Tapped holes and other hole forms, circuit board bodies
 - 🔄 Remaining pattern and revolve forms, sweep, modelled threads
 - ✅ Count by whole files: what keeps each file from its full history after the listed steps, ranked
 - ✅ Histories that are read but SolidCraft does not build: each refusal with its smallest file, ready to report

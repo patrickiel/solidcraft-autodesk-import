@@ -117,18 +117,21 @@ today: components / files / files it alone holds back.
 | 14. Read since run 13 (the Form, an import feature of the body its model blob keeps of it: all 38 Forms of the 28 files up to 20 MB are read; of the 4 files it alone held back 2 are whole by a rebuilt history, checked, and 2 hold nothing but the Form: counted with base features only, no history; left: a Form of several bodies 2 components, a Combine of a Form's body 3): record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
 | 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
 | 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
-| 17. Other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
-| 18. Patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
+| 17. Read since run 15 (instances left out, one instance, cuts that remove nothing; with row 18 on `FlangeCutter.f3z` 59 components before, 71 now, and on `New assembly` 10 before, 13 now, none lost): other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
+| 18. Read since run 15 (a pattern or Mirror of faces repeats the features that made them; some components with one still differ, `docs/fusion/FORMAT.md`): patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
 | 19. Read since run 13 (two angles and symmetric: no part confirmed exact yet): other revolve forms | small | 2 | 240 | 297 | 34 / 17 / 1 |
 | 20. Draft | medium | 6 | 246 | 304 | 39 / 21 / 1 |
 | 21. Read since run 13 (files up to 20 MB: every extrude of a sketch runs along its normal, no component left): extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
 | 22. Modelled threads | medium | 3 | 251 | 312 | 70 / 29 / 1 |
 | 23. Moves and Combines with bodies of another component | large | 9 | 260 | 324 | 413 / 101 / 1 |
 | 24. OffsetFaces of other faces | medium | 4 | 264 | 329 | 99 / 60 / 0 |
-| 25. Tapped holes | small | 2 | 266 | 332 | 47 / 11 / 0 |
+| 25. Read since run 15 (drilled to the thread's minor diameter: about 18 components confirmed in 6 files): tapped holes | small | 2 | 266 | 332 | 47 / 11 / 0 |
 | 26. DeleteFace | large | 7 | 273 | 341 | 200 / 81 / 2 |
 
-After the table: Loft, MoveFace, PasteBodies and Sweep (large, 7 files each), Scale 2, and 39
+After the table: Loft, MoveFace and PasteBodies (large, 7 files each), what is left of Sweep (read since
+run 15: a region along sketch curves or an arc edge, 2 files whole: `safety pin v2.f3d`,
+`6-12 Example File.f3d`; left: cuts 26 components, profiles of faces 7, guide rails, both ways,
+several, closed or non-circular edges), Scale 2, and 39
 rows of at most 4 files, nearly all one record class the reader does not know (`Align`,
 `BaseFeature`, `ComponentFromBodies`, a base mesh feature, `BCE0AD0E`, `73615646`,
 `DB2E4EDC`, `D2BCAE08` and smaller ones): 99 files, to 372. The tool lists each class with
