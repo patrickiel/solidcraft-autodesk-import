@@ -1262,6 +1262,8 @@ struct Design<'a> {
     class: HashMap<u64, (&'a str, u32)>,
     /// The first group of the GUID of each class's base class.
     base: HashMap<&'a str, &'a str>,
+    /// The objects a reference can name: all but the root 0. No reference to it is known, and a
+    /// flag, a count or the end of an id reads as one (`01` and eight zeros).
     ids: BTreeSet<u64>,
 }
 
@@ -1277,7 +1279,7 @@ impl<'a> Design<'a> {
                 class.insert(*id, (group, c.version));
             }
         }
-        let ids = objects.keys().copied().collect();
+        let ids = objects.keys().copied().filter(|id| *id != 0).collect();
         Ok(Design {
             version: meta.version,
             objects,
@@ -13160,6 +13162,22 @@ mod tests {
         // another layout is not guessed at
         assert_eq!(read(14), None);
         assert_eq!(read(15), None);
+    }
+
+    #[test]
+    fn the_end_of_an_id_is_no_reference_to_the_root() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let guid = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        // the selection's own id again behind the record it names, as every selection has it:
+        // 411 is 9B 01 and six zeros
+        let again = [&411u64.to_le_bytes()[..], &[0; 8]].concat();
+        let selection = [vec![0, 0], plain(390, v), again].concat();
+        let (root, own, record) = (guid("23FD63FB"), guid(BODY_SELECTION), guid(BODY_RECORD));
+        let objects = [(root.as_str(), 0, "", vec![0, 0]), (own.as_str(), 411, "", selection), (record.as_str(), 390, "", vec![0, 0])];
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        assert_eq!(Design::new(&meta, &bulk).unwrap().refs(411), [390]);
     }
 
     #[test]

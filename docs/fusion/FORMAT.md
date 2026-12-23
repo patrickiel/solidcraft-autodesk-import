@@ -371,6 +371,12 @@ object id of that design (3, its root component, in 3565 of 3885 occurrences). V
 4 write a reference into another design differently (`01`, id, `01`, `00 00 00 00`, an s16
 GUID, ... in version 4): not decoded; these are the occurrences not read below.
 
+`01` and eight zeros is no reference to object 0, the root (`23FD63FB`, in every one of 2432
+designs): it is a flag, a count or the end of an id. Records repeat their own id near the
+end, and an id from 256 to 511 ends in `01` and six zeros there, so a search for references
+finds a false one to the root in each selection with such an id (411 in `05-0404 - Vise with
+Hard Jaws.f3d`).
+
 Lengths in the streams are centimetres, as in the blobs (10 mm per unit): the box stored for
 the body of `Lego.f3d` is 3.18 x 1.58 x 1.13, and the translations of `Engine Assembly .f3z`
 are inch values in centimetres (2.54, 3.302, 4.318, 4.826, 6.858).
