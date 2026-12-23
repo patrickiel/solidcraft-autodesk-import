@@ -68,6 +68,7 @@ const SPLIT: &str = "65CA3206";
 const REMOVE_BODY: &str = "4A782808";
 const SHELL: &str = "E8063467";
 const DELETE_FACE: &str = "29EF07D3";
+const DRAFT: &str = "F4163A07";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -239,7 +240,7 @@ const KINDS: [(&str, &str); 66] = [
     ("11F1A5CE", "CircularPattern"),
     ("21E03EC1", "Ground"),
     ("71BBEDD5", "MirrorComponent"),
-    ("F4163A07", "Draft"),
+    (DRAFT, "Draft"),
     (SHELL, "Shell"),
     ("FCBB1707", "Sweep"),
     ("99F6967E", "base mesh feature"),
@@ -518,6 +519,20 @@ pub enum Feature {
         /// A point on each face, the component's coordinates in mm.
         faces: Vec<[f64; 3]>,
     },
+    /// Faces of one body turned about the lines they meet a plane in: a Draft.
+    Draft {
+        name: String,
+        /// The body by the name its maker gives it, where it is told.
+        body: Option<String>,
+        /// A point on each face, the component's coordinates in mm.
+        faces: Vec<[f64; 3]>,
+        /// An expression, an angle: the faces' outward normals turn by it toward `pull`.
+        angle: String,
+        /// The plane (origin in mm, x axis, y axis) whose lines in the faces stay.
+        neutral: [[f64; 3]; 3],
+        /// A unit vector along every face.
+        pull: [f64; 3],
+    },
     /// A cosmetic thread on one cylindrical face, over the face's whole length: a thread
     /// of the file on several faces is one of these for each.
     Thread {
@@ -647,7 +662,7 @@ impl Feature {
         match self {
             Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
-            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
+            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::Coil { body, .. } => vec![body],
             Feature::Split { body, piece, .. } => vec![body, piece],
@@ -890,6 +905,7 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Draft { angle, .. } => *angle = swapped(angle),
                 Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
         }
@@ -1206,6 +1222,17 @@ impl History {
                 // `grow` as SolidCraft's command has it: what lost its place goes too
                 Feature::Delete { name, body, faces } => {
                     let mut feature = json!({ "type": "delete_face", "id": id, "name": name, "faces": faces, "grow": true, "component": component });
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
+                    }
+                    feature
+                }
+                // the pull is written: the plane's normal is not along a face that leans
+                Feature::Draft { name, body, faces, angle, neutral, pull } => {
+                    let mut feature = json!({
+                        "type": "draft", "id": id, "name": name, "faces": faces, "angle": angle,
+                        "neutral": { "type": "custom", "plane": { "origin": neutral[0], "x_dir": neutral[1], "y_dir": neutral[2] } }, "pull": pull, "component": component,
+                    });
                     if let Some(body) = body {
                         feature["body"] = json!(body);
                     }
@@ -3934,6 +3961,163 @@ fn delete_face_record(design: &Design, id: u64) -> Option<(Vec<u64>, Option<u64>
         _ => return None,
     };
     (c.take(3)? == [0, 0, 0]).then_some((made, holder))
+}
+
+/// A Draft's record (docs/fusion/FORMAT.md "Draft").
+#[derive(Debug, PartialEq)]
+struct DraftRecord {
+    /// The angle counts against the plane's normal.
+    flip: bool,
+    /// 1: one angle; 3 with a second one.
+    sides: u32,
+    /// The item of the angle.
+    angle: u64,
+    /// The holders of the plane and of the faces.
+    plane: u64,
+    faces: u64,
+}
+
+fn draft_record(design: &Design, id: u64) -> Option<DraftRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let late = match design.class_version(id) {
+        2 => false,
+        5 if c.u32()? == 3 && c.u32()? == 1 => true,
+        _ => return None,
+    };
+    let flip = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    // 1 in all but one: what it says is not known
+    if c.u8()? > 1 {
+        return None;
+    }
+    let sides = c.u32()?;
+    let refers = |c: &mut Cursor, group: &str| design.reference(c)?.id().filter(|i| design.group(*i) == group);
+    let (angle, _second) = (refers(&mut c, ITEM)?, refers(&mut c, ITEM)?);
+    // two numbers that are not understood
+    c.take(16)?;
+    if c.take(if late { 2 } else { 1 })?.iter().any(|b| *b != 0) {
+        return None;
+    }
+    let plane = refers(&mut c, PROFILE)?;
+    if late && c.u8()? != 0 {
+        return None;
+    }
+    if c.u32()? != 1 {
+        return None;
+    }
+    let faces = refers(&mut c, PROFILE)?;
+    c.s16()?;
+    (c.take(3)? == [0, 0, 0]).then_some(DraftRecord { flip, sides, angle, plane, faces })
+}
+
+/// The plane the holder `holder` of a Draft of the component `component` names: a point in
+/// it (mm) and its unit normal, of a face the outward one (docs/fusion/MAPPING.md "History",
+/// Draft); else (what, the sentence's end).
+fn draft_plane(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<([f64; 3], [f64; 3]), (String, String)> {
+    let selections = listed(design, holder);
+    let face = match selections.as_deref() {
+        Some([s]) if design.group(*s) == FACES_PROFILE => Some(*s),
+        Some([s]) if design.group(*s) == PLANE_SELECTION => None,
+        _ => return Err(("plane not read".into(), "has a plane that is not read".into())),
+    };
+    let told = |(what, why): (&str, &str)| (format!("plane: {what}"), format!("turns its faces about a plane and {why}"));
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    // the copy kept of a face when it was picked has its outward side
+    let copies = face.and_then(|s| face_copies(design, s)).and_then(|numbers| numbered_faces(stored, shared.kept.get_or_init(|| kept_records(design)), component, &numbers));
+    if let Some(copied) = copies.as_deref().and_then(copied_plane) {
+        let HeldPlane { point, normal, .. } = copied.map_err(told)?;
+        // a face of another component: where that stood when the feature was made
+        return Ok(match transform(design, holder).filter(|t| !alike(t, &IDENTITY)) {
+            Some(t) => (carried(&t, point.map(|c| c / MM)).map(|c| c * MM), turned(&t, normal)),
+            None => (point, normal),
+        });
+    }
+    let HeldPlane { point, normal, outward } = selected_plane(design, shared, Some(component), Some(holder), selections, recipe_whole_face).map_err(told)?;
+    // without a copy: the faces that carry its tags, whose surface may look into the body
+    let inward = match face.filter(|_| !outward).and_then(|s| design.refs_of(s, RECIPE).first().and_then(|r| recipe_whole_face(design, *r))) {
+        Some(tags) => {
+            let (_, surface) = tagged_plane(stored, &tags).map_err(told)?;
+            let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+            let mut inward = stored.iter().filter(|f| same(&f.face.tags)).filter_map(|f| match &f.face.surface {
+                Some(Surface::Plane { normal, .. }) => Some((dot(*normal, surface) > 0.0) != f.forward),
+                _ => None,
+            });
+            let first = inward.next().unwrap_or(false);
+            if inward.any(|side| side != first) {
+                return Err(told(("face stored with either side outward", "names a face the design stores with either side outward")));
+            }
+            first
+        }
+        None => false,
+    };
+    Ok((point, if inward { normal.map(|c| -c) } else { normal }))
+}
+
+/// The direction SolidCraft's draft turns the face `face` toward when Fusion's turns it about
+/// the line it meets a plane of the unit normal `m` in (docs/fusion/MAPPING.md "History",
+/// Draft): of a plane `m` laid into it, of a round cylinder or cone along `m` that. None for
+/// a face that does not pass through `at` (mm); else (what, the sentence's end).
+fn draft_pull(face: &StoredFace, at: [f64; 3], m: [f64; 3]) -> Option<Result<[f64; 3], (&'static str, &'static str)>> {
+    match face.face.surface.as_ref() {
+        Some(Surface::Plane { normal, .. }) => {
+            normal_at(face, at)?;
+            let along = dot(m, *normal);
+            let p = [0, 1, 2].map(|k| m[k] - along * normal[k]);
+            let long = dot(p, p).sqrt();
+            Some(if long < 1e-6 { Err(("face along the plane", "turns a face that lies along its plane")) } else { Ok(p.map(|c| c / long)) })
+        }
+        Some(Surface::Cone { axis, ratio, .. }) if (ratio - 1.0).abs() < 1e-12 => {
+            normal_at(face, at)?;
+            Some(if dot(*axis, m).abs() < 1.0 - 1e-9 { Err(("axis not along the plane's normal", "turns a cylinder or a cone whose axis is not along its plane's normal")) } else { Ok(m) })
+        }
+        _ => Some(Err(("face neither plane, cylinder nor cone", "turns a face that is neither a plane, a round cylinder nor a round cone"))),
+    }
+}
+
+/// The faces the selections `list` of a Draft of the component `component` name, about a
+/// plane of the unit normal `m`: (a point on each as it was when it was picked, mm, the
+/// direction it is turned toward); else (what, the sentence's end).
+fn drafted(design: &Design, shared: &Shared, component: u64, list: &[u64], m: [f64; 3]) -> Result<Vec<([f64; 3], [f64; 3])>, (&'static str, &'static str)> {
+    let points = selected_faces_by(design, shared, component, list, deleted_point)?;
+    // the faces the points were taken on
+    let picks: Vec<Tags> = list.iter().filter_map(|s| design.refs_of(*s, RECIPE).first().and_then(|r| recipe_face(design, *r))).collect();
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let faces: Vec<&StoredFace> = match copies_of(design, shared, component, list, &picks) {
+        Some(copies) => copies,
+        None => stored.iter().filter(|f| f.alone.is_some() && picks.iter().any(|p| same(p, &f.face.tags))).collect(),
+    };
+    pulls(&faces, &points, m)
+}
+
+/// As [`drafted`], of the points `points` on the faces `faces`.
+fn pulls(faces: &[&StoredFace], points: &[[f64; 3]], m: [f64; 3]) -> Result<Vec<([f64; 3], [f64; 3])>, (&'static str, &'static str)> {
+    let mut out = Vec::with_capacity(points.len());
+    for &at in points {
+        let mut pull: Option<[f64; 3]> = None;
+        for found in faces.iter().filter_map(|f| draft_pull(f, at, m)) {
+            let found = found?;
+            match pull {
+                None => pull = Some(found),
+                Some(p) if dot(p, found) > 1.0 - 1e-9 => {}
+                Some(_) => return Err(("face told two ways", "turns a face whose point lies on two of its faces")),
+            }
+        }
+        out.push((at, pull.ok_or(("face not found again", "turns a face its point is not found on again"))?));
+    }
+    Ok(out)
 }
 
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
@@ -7946,7 +8130,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
 /// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -8273,6 +8457,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut face_moves: Vec<(usize, &Parameter)> = Vec::new();
     // (the Shell, its thickness)
     let mut walls: Vec<(usize, &Parameter)> = Vec::new();
+    // (the draft, its angle, whether it counts against the plane's normal)
+    let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
     // (the revolve, its angle, its angle to the other side)
     let mut angles: Vec<(usize, &Parameter, Option<&Parameter>)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
@@ -8306,7 +8492,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | THREAD | FILLET | CHAMFER))
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -9204,6 +9390,57 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             for (body, faces) in parts {
                 out.features.push(Feature::Delete { name: unique(named(d, "DeleteFace", place)), body, faces });
+            }
+            continue;
+        }
+        if design.group(f) == DRAFT {
+            let me = |what: &str| format!("the draft {} (object {f}) {what}", named(d, "Draft", place));
+            let Some(draft) = draft_record(&design, f) else {
+                return Err(refusal("draft", "record not read", me("has a record that is not read")));
+            };
+            match draft.sides {
+                1 => {}
+                // a second angle, presumably the other side's: not proved on a solid
+                3 => return Err(refusal("draft", "two angles", me("turns its faces by two angles"))),
+                _ => return Err(refusal("draft", "record not read", me("has a setting of its sides that is not read"))),
+            }
+            let turns = |p: &&Parameter| matches!(p.role.as_str(), "Angle1" | "Draft") && matches!(p.unit.as_str(), "deg" | "rad") && p.value != 0.0 && p.value.abs() < PI / 2.0;
+            let Some(angle) = by_item.get(&draft.angle).copied().filter(turns) else {
+                return Err(refusal("draft", "record not read", me("has an angle whose parameter is not read")));
+            };
+            let (at, m) = draft_plane(&design, shared, home, draft.plane).map_err(|(what, why)| refusal("draft", &what, me(&why)))?;
+            let Some(faces) = held(&design, draft.faces).filter(|l| !l.is_empty()) else {
+                return Err(refusal("draft", "face not read", me("has a list of faces that is not read")));
+            };
+            let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
+            for &s in &faces {
+                let body = design.refs_of(s, BODY_RECORD);
+                match by_body.iter_mut().find(|b| b.0 == body) {
+                    Some(b) => b.1.push(s),
+                    None => by_body.push((body, vec![s])),
+                }
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            // one draft for each body, and of its faces for each direction they turn toward:
+            // SolidCraft's has one pull, which lies along every face
+            let mut parts: Vec<(Option<String>, [f64; 3], Vec<[f64; 3]>)> = Vec::new();
+            for (body, faces) in by_body {
+                let turned = drafted(&design, shared, home, &faces, m).map_err(|(what, why)| refusal("draft", what, me(why)))?;
+                let name = known.named(&design, &body, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
+                let first = parts.len();
+                for (point, pull) in turned {
+                    match parts[first..].iter_mut().find(|p| dot(p.1, pull) > 1.0 - 1e-9) {
+                        Some(p) => p.2.push(point),
+                        None => parts.push((name.clone(), pull, vec![point])),
+                    }
+                }
+            }
+            if !wanted.iter().any(|p| std::ptr::eq(*p, angle)) {
+                wanted.push(angle);
+            }
+            for (body, pull, faces) in parts {
+                tilts.push((out.features.len(), angle, draft.flip));
+                out.features.push(Feature::Draft { name: unique(named(d, "Draft", place)), body, faces, angle: String::new(), neutral: face_plane(at, m), pull: pull.map(num) });
             }
             continue;
         }
@@ -10178,7 +10415,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -10190,6 +10427,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     for (k, p) in walls {
         if let Feature::Shell { thickness, .. } = &mut out.features[k] {
             *thickness = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        }
+    }
+    // SolidCraft turns a face's outward normal toward the pull, as Fusion toward the plane's
+    for (k, p, flip) in tilts {
+        if let Feature::Draft { angle, .. } = &mut out.features[k] {
+            *angle = match (written.contains(p.name.as_str()), flip) {
+                (true, false) => p.name.clone(),
+                (true, true) => format!("-{}", p.name),
+                (false, _) => format!("{} deg", num(p.value.to_degrees() * if flip { -1.0 } else { 1.0 })),
+            };
         }
     }
     for (k, key, p) in side_values {
@@ -15396,6 +15643,96 @@ mod tests {
         };
         assert_eq!(written(None), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2 }));
         assert_eq!(written(Some("Body1")), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2, "body": "Body1" }));
+    }
+
+    #[test]
+    fn a_draft_says_its_flip_its_sides_its_angle_and_its_holders() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let read = |version: u32, lead: &[u8], said: [u8; 2], sides: u32, items: [u64; 2], holders: [u64; 2], tail: [u8; 3]| {
+            let late = version == 5;
+            let mut fields = lead.to_vec();
+            if late {
+                fields.extend([3u32.to_le_bytes(), 1u32.to_le_bytes()].concat());
+            }
+            fields.extend(said);
+            fields.extend(sides.to_le_bytes());
+            items.iter().for_each(|id| fields.extend(plain(*id, v)));
+            fields.extend([0.25f64.to_le_bytes(), 0.5f64.to_le_bytes()].concat());
+            fields.extend(vec![0; if late { 2 } else { 1 }]);
+            fields.extend(plain(holders[0], v));
+            fields.extend(vec![0; usize::from(late)]);
+            fields.extend(1u32.to_le_bytes());
+            fields.extend(plain(holders[1], v));
+            fields.extend(s16("0f3ad1c4-7f0e-4d0c-9f1c-2b8a5c6d7e8f"));
+            fields.extend(tail);
+            let classes = [DRAFT, ITEM, PROFILE].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let (meta, bulk) = streams(v, &[object(0, 10, fields), object(1, 20, vec![0, 0]), object(1, 21, vec![0, 0]), object(2, 30, vec![0, 0]), object(2, 31, vec![0, 0])], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&10).unwrap().1 = version;
+            draft_record(&design, 10)
+        };
+        let draft = |flip, sides| Some(DraftRecord { flip, sides, angle: 20, plane: 30, faces: 31 });
+        // the two versions, the second byte 0 or 1 with a zero behind it, the flip, two sides
+        assert_eq!(read(2, &[0, 0], [0, 1], 1, [20, 21], [30, 31], [0; 3]), draft(false, 1));
+        assert_eq!(read(5, &[0, 1, 0, 0, 0, 0], [1, 1], 1, [20, 21], [30, 31], [0; 3]), draft(true, 1));
+        assert_eq!(read(5, &[0, 0], [0, 0], 3, [20, 21], [30, 31], [0; 3]), draft(false, 3));
+        // another version, a first byte, a flip or a byte behind it not seen, an angle or a
+        // holder of another class, other bytes behind the GUID
+        assert_eq!(read(3, &[0, 0], [0, 1], 1, [20, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(2, &[1, 0], [0, 1], 1, [20, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(2, &[0, 1, 1, 0, 0, 0], [0, 1], 1, [20, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(2, &[0, 0], [2, 1], 1, [20, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(2, &[0, 0], [0, 2], 1, [20, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(5, &[0, 0], [0, 1], 1, [30, 21], [30, 31], [0; 3]), None);
+        assert_eq!(read(5, &[0, 0], [0, 1], 1, [20, 31], [30, 31], [0; 3]), None);
+        assert_eq!(read(5, &[0, 0], [0, 1], 1, [20, 21], [20, 31], [0; 3]), None);
+        assert_eq!(read(5, &[0, 0], [0, 1], 1, [20, 21], [30, 21], [0; 3]), None);
+        assert_eq!(read(2, &[0, 0], [0, 1], 1, [20, 21], [30, 31], [0, 0, 1]), None);
+    }
+
+    #[test]
+    fn a_drafted_face_is_turned_toward_the_planes_normal_laid_into_it() {
+        let up = [0.0, 0.0, 1.0];
+        let wall = |normal: [f64; 3], forward| turned_face(Surface::Plane { origin: [5.0, 0.0, 0.0], normal, u: [0.0, 1.0, 0.0] }, forward, vec![]);
+        let round = |axis: [f64; 3], ratio: f64, sine: f64| turned_face(Surface::Cone { centre: [0.0; 3], axis, major: [1.0, 0.0, 0.0], radius: 5.0, ratio, sine, cosine: (1.0 - sine * sine).sqrt() }, true, vec![]);
+        let one = |face: &StoredFace, at: [f64; 3], m: [f64; 3]| pulls(&[face], &[at], m).map(|found| found[0]);
+        let near = |found: Result<([f64; 3], [f64; 3]), (&'static str, &'static str)>, at: [f64; 3], pull: [f64; 3]| found.is_ok_and(|(a, p)| a == at && (0..3).all(|k| (p[k] - pull[k]).abs() < 1e-9));
+        // a wall that stands on the plane: the plane's normal, whichever side of the wall is
+        // outward and whichever way the normal looks
+        for forward in [true, false] {
+            assert!(near(one(&wall([1.0, 0.0, 0.0], forward), [5.0, 2.0, 3.0], up), [5.0, 2.0, 3.0], up));
+            assert!(near(one(&wall([1.0, 0.0, 0.0], forward), [5.0, 2.0, 3.0], [0.0, 0.0, -1.0]), [5.0, 2.0, 3.0], [0.0, 0.0, -1.0]));
+        }
+        // a wall that leans: the normal laid into it
+        let (s, c) = 0.2f64.sin_cos();
+        assert!(near(one(&wall([c, 0.0, s], true), [5.0, 2.0, 0.0], up), [5.0, 2.0, 0.0], [-s, 0.0, c]));
+        // a face along the plane has no such direction
+        assert_eq!(one(&wall(up, true), [5.0, 2.0, 0.0], up).unwrap_err().0, "face along the plane");
+        // a round cylinder or cone along the normal: the normal; across it, or oval: refused
+        assert!(near(one(&round(up, 1.0, 0.0), [5.0, 0.0, 2.0], [0.0, 0.0, -1.0]), [5.0, 0.0, 2.0], [0.0, 0.0, -1.0]));
+        assert!(near(one(&round(up, 1.0, 0.6), [5.0, 0.0, 0.0], up), [5.0, 0.0, 0.0], up));
+        assert_eq!(one(&round(up, 1.0, 0.0), [5.0, 0.0, 2.0], [0.0, 1.0, 0.0]).unwrap_err().0, "axis not along the plane's normal");
+        assert_eq!(one(&round(up, 0.5, 0.0), [5.0, 0.0, 2.0], up).unwrap_err().0, "face neither plane, cylinder nor cone");
+        // a point on no face, and one on two faces that are turned two ways
+        assert_eq!(one(&wall([1.0, 0.0, 0.0], true), [4.0, 2.0, 3.0], up).unwrap_err().0, "face not found again");
+        let (upright, leaning) = (wall([1.0, 0.0, 0.0], true), wall([c, 0.0, s], true));
+        assert_eq!(pulls(&[&upright, &leaning], &[[5.0, 2.0, 0.0]], up).unwrap_err().0, "face told two ways");
+        assert!(pulls(&[&upright, &upright], &[[5.0, 2.0, 0.0], [5.0, -1.0, 4.0]], up).is_ok_and(|found| found.len() == 2));
+    }
+
+    #[test]
+    fn a_draft_is_written_with_its_faces_its_angle_its_plane_and_its_pull() {
+        let written = |body: Option<&str>| {
+            let neutral = [[0.0, 0.0, 2.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+            let h = History { features: vec![Feature::Draft { name: "Draft1".into(), body: body.map(Into::into), faces: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], angle: "-d7".into(), neutral, pull: [0.0, 0.0, 1.0] }], ..History::default() };
+            h.written(7, 2)[0].clone()
+        };
+        let plane = json!({ "type": "custom", "plane": { "origin": [0.0, 0.0, 2.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } });
+        assert_eq!(written(None), json!({ "type": "draft", "id": 7, "name": "Draft1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "angle": "-d7", "neutral": plane, "pull": [0.0, 0.0, 1.0], "component": 2 }));
+        assert_eq!(written(Some("Body1")), json!({ "type": "draft", "id": 7, "name": "Draft1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "angle": "-d7", "neutral": plane, "pull": [0.0, 0.0, 1.0], "component": 2, "body": "Body1" }));
     }
 
     /// A face that stands alone on `surface`, its borders `borders` each with its points in

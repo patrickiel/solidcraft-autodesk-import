@@ -1104,7 +1104,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // a thread's face is named by a point, and SolidCraft finds it among the
                         // bodies of every component, each in its own space: the last component
                         // with a thread gives up its history first, not all of them theirs
-                        let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Shell { .. } | Feature::Delete { .. } | Feature::Thread { .. })));
+                        let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Shell { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thread { .. })));
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
                         const BESIDE: &str = "the history, in the design beside the others, does not give the bodies it gives alone, where the file has them";
                         // what a feature finds or repeats can depend on the bodies built before
