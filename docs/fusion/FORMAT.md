@@ -1154,6 +1154,14 @@ which bodies one owns. Not read: the rest of the object.
   of body objects**; a reference to an object `493A89BA` ("A sketch drawn inside a base feature"); **a list (u32 n,
   references) of body records `D26351F0`**; an s16 GUID; a second reference to the
   `493A89BA`; the name ("Base Feature") and the common end of a feature.
+- **A derived base feature `B1E5B971` without a body record** lists its body objects itself:
+  after the header `00 00 00`, a list (u32 n, references) of them, the ones its component
+  stores (`SmartBike2k Assembly v5.f3z`, object 182 with bodies 282, 296, 310;
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, object 9128 with 9141).
+- **A trap of the body record**: its second flag, 1, stands in front of the reference to its
+  body, so a scan for references reads `01 01 dd 00 ...` as object 56577 (`dd 01`) where the
+  design has one, and misses body 221 (`BKHM15_BF15_Risers_and_Stepper_Plates.f3d`, record
+  281; 23 components of 8 files). The record has to be read by its layout.
 - **A sketch drawn inside a base feature** is a sketch object `44A64366` that no sketch
   feature `8DA771B7` names; it is in no feature list and has no name.
   - **Which base feature**: the sketch and the base feature refer to the same `493A89BA`. Of

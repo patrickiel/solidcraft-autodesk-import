@@ -12960,9 +12960,21 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     let mut out: HashMap<u64, BTreeSet<u64>> = HashMap::new();
     for (component, features, _) in parts_of(&design).ok()?.0 {
         let bases = features.iter().filter(|&&f| is_imported(design.group(f)) || is_layer(&design, f));
-        out.insert(component, bases.flat_map(|&f| design.refs_of(f, BODY_RECORD)).flat_map(|r| design.refs_of(r, BODY)).filter(|b| !removed.contains(b)).collect());
+        out.insert(component, bases.flat_map(|&f| imported_bodies(&design, f)).filter(|b| !removed.contains(b)).collect());
     }
     Some(out)
+}
+
+/// The body objects the base feature, Form or PCB layer `f` holds, by its body records; of a
+/// derived base feature that names no record the body objects it lists itself.
+fn imported_bodies(design: &Design, f: u64) -> Vec<u64> {
+    let records = design.refs_of(f, BODY_RECORD);
+    if records.is_empty() && design.group(f) == DERIVED {
+        return design.refs_of(f, BODY);
+    }
+    // by the record's layout: a scan can take its second flag and the first byte of the body's
+    // number for the number of another object
+    records.into_iter().filter_map(|r| body_record(design, r)).map(|b| b.0).collect()
 }
 
 /// The body objects the features of the design's feature list used up, when the body's
@@ -16613,6 +16625,33 @@ mod tests {
         // a Form's body is one object
         assert_eq!(named(50), (true, vec![false, true]));
         assert_eq!(named(61), (false, vec![false, false]));
+    }
+
+    #[test]
+    fn a_base_feature_holds_the_bodies_its_records_name() {
+        use crate::structure::tests::{plain, s16, streams};
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [BASE_FEATURE, DERIVED, BODY_RECORD, BODY, PROFILE].map(class);
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", [vec![0, 0], fields].concat());
+        let record = |body: u64| [s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![0, 1], plain(body, 8), plain(10, 8)].concat();
+        let objects = [
+            object(0, 10, [plain(43, 8), plain(32, 8)].concat()),
+            object(1, 11, [plain(42, 8), plain(43, 8)].concat()),
+            object(0, 12, plain(43, 8)),
+            object(2, 32, record(42)),
+            object(3, 42, vec![]),
+            object(3, 43, vec![]),
+            // the record's second flag and the number of its body, read as one number
+            object(4, 42 * 256 + 1, vec![]),
+        ];
+        let (meta, bulk) = streams(8, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert!(design.refs_of(32, BODY).is_empty(), "the scan misses the body");
+        assert_eq!(imported_bodies(&design, 10), [42]);
+        // a derived one without a record lists them itself, another base feature does not
+        assert_eq!(imported_bodies(&design, 11), [42, 43]);
+        assert!(imported_bodies(&design, 12).is_empty());
     }
 
     #[test]
