@@ -647,7 +647,7 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
             let key = (w[0].1.min(w[1].1), w[0].1.max(w[1].1));
             let mid = part.at(0.5);
             let same = seen.entry(key).or_default();
-            if same.iter().any(|m| dist(*m, mid) <= 4.0 * tol) {
+            if same.iter().any(|m| dist(*m, mid) <= touch) {
                 continue;
             }
             same.push(mid);
@@ -829,6 +829,40 @@ mod tests {
             pieces: shapes.iter().map(Piece::of).collect(),
             outer,
         }
+    }
+
+    /// A slot whose end arc starts on its side line a hair above the line's end and runs
+    /// beside it to that end, nearer than two curves are told apart: the two pieces between
+    /// the same two points bound nothing, the slot is one region
+    /// (`single chanel pipette holder (spring).f3d`, Sketch3 of the first component).
+    #[test]
+    fn an_arc_that_ends_along_a_line() {
+        let curves = [
+            Shape::Circle([4.876000000000003, 5.5], 2.375),
+            Shape::Segment([0.0, 0.0], [30.0, 0.0]),
+            Shape::Segment([30.0, 0.0], [30.0, 11.0]),
+            Shape::Segment([30.0, 11.0], [0.0, 11.0]),
+            Shape::Segment([0.0, 11.0], [0.0, 0.0]),
+            Shape::Segment([14.500000216066837, 11.0], [15.500000230967999, 11.0]),
+            Shape::Segment([15.500000230967999, 11.0], [15.500000230967999, 10.499999770894645]),
+            Shape::Segment([14.500000216066837, 10.49894261097004], [14.500000216066837, 11.0]),
+            Shape::Arc([14.999999664723873, 10.499999770894647], 0.5000005662441258, 3.139478334559273, 3.139478334559273 + 3.1437069726203246),
+        ];
+        let l = Loop {
+            pieces: vec![
+                Piece::Line([14.500000216066839, 11.0], [15.500000230968, 11.0]),
+                Piece::Line([15.500000230967999, 11.0], [15.500000230967999, 10.499999770894645]),
+                Piece::Arc { c: [14.999999664723873, 10.499999770894647], r: 0.5000005662441258, from: 6.283185307179598, sweep: -3.139478334559743 },
+                Piece::Line([14.500000216066837, 10.49894261097004], [14.500000216066837, 10.499999770894647]),
+                Piece::Line([14.500000216066837, 10.499999770894647], [14.500000216066837, 10.501056930819482]),
+                Piece::Line([14.500000216066837, 10.501056930819482], [14.500000216066837, 11.0]),
+            ],
+            outer: true,
+        };
+        let (picks, slivers) = picks_and_slivers(&curves, &[l]).unwrap();
+        assert_eq!(slivers, 0);
+        let [p] = picks[..] else { panic!("{picks:?}") };
+        assert!((p[0] - 15.0).abs() < 0.4 && (p[1] - 10.5).abs() < 0.4, "{p:?}");
     }
 
     #[test]

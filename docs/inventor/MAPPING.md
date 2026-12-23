@@ -690,7 +690,9 @@ gets that are not construction geometry, in the stored coordinates:
 1. Each curve is cut where it meets another curve and where another curve ends on it. Points
    within 2e-7 of the profile's size are one point; curves that come within 1e-6 of the size
    without crossing touch in one point (a line tangent to an arc). A curve drawn twice in the
-   same place counts once. Curves outside the box of the profile's loops are left out.
+   same place counts once, and so do two pieces between the same two points whose middles
+   lie within 1e-6 of the size (an arc that starts on a line and runs beside it to the
+   line's end: Fusion's `single chanel pipette holder (spring).f3d`, Sketch3). Curves outside the box of the profile's loops are left out.
 2. The pieces around each point are sorted by the direction in which they leave it (pieces that
    leave in the same direction, such as a line and an arc tangent to it, by how they bend). Going
    along a piece and taking the next piece clockwise at its end, again and again, walks around
