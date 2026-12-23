@@ -55,6 +55,10 @@ const PIECES: &str = "0D57BD2F";
 const FACES_PROFILE: &str = "5662F619";
 const FILLET: &str = "A07D5F17";
 const EDGE_SET: &str = "4A557CE2";
+/// The pick of a rule fillet, which keeps copies of the edges its rule `5E1EC0D0` gave.
+const RULE_PICK: &str = "DFE2F969";
+/// The pick of a full round: a face and the two beside it.
+const ROUND_PICK: &str = "A9D2884D";
 const CHAMFER: &str = "F757D611";
 const HOLE: &str = "1C037A07";
 const HOLE_POINT: &str = "69EE2FA7";
@@ -6182,7 +6186,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The edge sets of the fillet `id`, in order.
+/// The edge sets of the fillet `id`, in order; none of a rule fillet that has its radius itself.
 fn fillet_sets(design: &Design, id: u64) -> Option<Vec<u64>> {
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
@@ -6197,8 +6201,127 @@ fn fillet_sets(design: &Design, id: u64) -> Option<Vec<u64>> {
         _ => return None,
     }
     let n = c.count(11)?;
-    let sets: Option<Vec<u64>> = (0..n).map(|_| design.reference(&mut c)?.id().filter(|s| design.group(*s) == EDGE_SET)).collect();
-    sets.filter(|s| !s.is_empty())
+    (0..n).map(|_| design.reference(&mut c)?.id().filter(|s| design.group(*s) == EDGE_SET)).collect()
+}
+
+/// The item of the radius and the holder of the edges of a rule fillet without an edge set
+/// (FORMAT.md "Fillet").
+fn rule_fillet(design: &Design, id: u64) -> Option<(u64, u64)> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    match c.take(2)? {
+        [0, 0] => {}
+        [0, 1] if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    if c.u32()? != 0 || c.u32()? != 1 || c.take(2)? != [1, 1] {
+        return None;
+    }
+    let item = design.reference(&mut c)?.id().filter(|i| design.group(*i) == ITEM)?;
+    c.take(8)?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    let holder = design.reference(&mut c)?.id()?;
+    holds(design, holder, RULE_PICK).then_some((item, holder))
+}
+
+/// The holder of the edges of the edge set `id` of a rule fillet (FORMAT.md "Fillet").
+fn rule_set(design: &Design, id: u64) -> Option<u64> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    let (one, length) = match design.class_version(id) {
+        9 => (6, 29),
+        10 => (8, 33),
+        _ => return None,
+    };
+    if c.take(length)?.iter().enumerate().any(|(k, b)| *b != u8::from(k == one)) {
+        return None;
+    }
+    let holder = design.reference(&mut c)?.id()?;
+    holds(design, holder, RULE_PICK).then_some(holder)
+}
+
+/// Whether the object `holder` lists one selection, of the class `class`.
+fn holds(design: &Design, holder: u64, class: &str) -> bool {
+    design.group(holder) == PROFILE && held(design, holder).is_some_and(|l| matches!(l[..], [one] if design.group(one) == class))
+}
+
+/// The full round the edge set `id` is: the holder of its pick, its radius and a point on each
+/// of the two edges between the face it takes away and those beside it (mm). None when it is no
+/// full round. The refusal is (what, the sentence's end).
+#[allow(clippy::type_complexity)]
+fn full_round(design: &Design, shared: &Shared, component: u64, id: u64) -> Option<Result<(u64, f64, Vec<[f64; 3]>), (&'static str, &'static str)>> {
+    let [holder] = design.refs_of(id, PROFILE)[..] else { return None };
+    if !holds(design, holder, ROUND_PICK) {
+        return None;
+    }
+    let pick = held(design, holder)?[0];
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    let faces = face_copies(design, pick).and_then(|n| numbered_faces(stored, shared.kept.get_or_init(|| kept_records(design)), component, &n));
+    let Some([middle, a, b]) = faces.as_deref() else {
+        return Some(Err(("full round, faces not found", "is a full round whose three faces are not found")));
+    };
+    let round = round_between(middle, [a, b]).ok_or(("full round of other faces", "is a full round between faces that are not flat, or whose edges are not two parallel lines"));
+    Some(round.map(|(radius, points)| (holder, radius, points)))
+}
+
+/// The radius of the round that touches the face `middle` and the two `sides` it meets in
+/// parallel straight edges, and the middles of these edges (mm). With it both edges' rounds are
+/// one cylinder. Each face is a copy kept alone.
+fn round_between(middle: &StoredFace, sides: [&StoredFace; 2]) -> Option<(f64, Vec<[f64; 3]>)> {
+    let flat = |f: &StoredFace| matches!(f.face.surface, Some(Surface::Plane { .. }));
+    if !flat(middle) || !sides.iter().all(|s| flat(s)) {
+        return None;
+    }
+    let less = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let unit = |v: [f64; 3]| {
+        let long = dot(v, v).sqrt();
+        (long > 1e-7).then(|| v.map(|c| c / long))
+    };
+    // the one straight edge of the middle face that is one of the side's too: a point, its direction
+    let edge = |side: &StoredFace| {
+        let theirs = side.borders.as_ref()?;
+        let mut found = None;
+        for e in middle.alone.as_ref()? {
+            let (Some(EdgeCurve::Line { .. }), Some((p, q))) = (&e.curve, e.ends) else { continue };
+            let at = [0, 1, 2].map(|k| (p[k] + q[k]) / 2.0);
+            if theirs.iter().any(|b| dot(less(*b, at), less(*b, at)).sqrt() < 1e-5) && found.replace((at, unit(less(q, p))?)).is_some() {
+                return None;
+            }
+        }
+        found
+    };
+    let (one, two) = (edge(sides[0])?, edge(sides[1])?);
+    if dot(one.1, two.1).abs() < 1.0 - 1e-12 {
+        return None;
+    }
+    let square = |v: [f64; 3]| less(v, one.1.map(|c| c * dot(v, one.1)));
+    let across = square(less(two.0, one.0));
+    let width = dot(across, across).sqrt();
+    let across = unit(across)?;
+    // from an edge into its side face, square to the edge
+    let into = |side: &StoredFace, at: [f64; 3]| {
+        let Some(Surface::Plane { normal, .. }) = &side.face.surface else { return None };
+        let v = unit(cross(*normal, one.1))?;
+        let ways: Vec<f64> = side.alone.as_ref()?.iter().filter_map(|e| e.ends).flat_map(|(p, q)| [p, q]).map(|p| dot(less(p, at), v)).filter(|d| d.abs() > 1e-6).collect();
+        match (ways.iter().any(|d| *d > 0.0), ways.iter().any(|d| *d < 0.0)) {
+            (true, false) => Some(v),
+            (false, true) => Some(v.map(|c| -c)),
+            _ => None,
+        }
+    };
+    let (u, v) = (into(sides[0], one.0)?, into(sides[1], two.0)?);
+    // on one side of the middle face
+    let above = cross(one.1, across);
+    if dot(u, above) * dot(v, above) <= 1e-9 {
+        return None;
+    }
+    let half = |cosine: f64| ((1.0 + cosine) / (1.0 - cosine)).sqrt();
+    let radius = width / (half(dot(u, across)) + half(-dot(v, across)));
+    (radius.is_finite() && radius > 1e-7).then(|| (radius, vec![one.0.map(num), two.0.map(num)]))
 }
 
 /// The bytes in front of an edge set's reference to its edges by the class version:
@@ -6281,16 +6404,19 @@ fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> 
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p };
-    let lead = match design.class_version(id) {
-        2 => 3,
-        3 => 4,
+    let (lead, names) = match (design.group(id), design.class_version(id)) {
+        (RULE_PICK, 0) => (2, "5E1EC0D0"),
+        (ROUND_PICK, 0) => (2, "128CC0A6"),
+        (RULE_PICK | ROUND_PICK, _) => return None,
+        (_, 2) => (3, RECIPE),
+        (_, 3) => (4, RECIPE),
         _ => return None,
     };
     let lead = c.take(lead)?;
     if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
         return None;
     }
-    design.reference(&mut c)?.id().filter(|r| design.group(*r) == RECIPE)?;
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == names)?;
     if c.u32()? != 1 {
         return None;
     }
@@ -6446,7 +6572,7 @@ fn held(design: &Design, holder: u64) -> Option<Vec<u64>> {
 /// several).
 fn edge_points(design: &Design, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
-    if let Some(other) = list.iter().find(|s| design.group(**s) != FACES_PROFILE) {
+    if let Some(other) = list.iter().find(|s| !matches!(design.group(**s), FACES_PROFILE | RULE_PICK)) {
         return Err(("not an edge", format!("names something that is no edge (object {other})")));
     }
     let mut points = Vec::with_capacity(list.len());
@@ -6471,7 +6597,8 @@ struct ChamferSet {
     /// The item of the second distance.
     second: Option<u64>,
     angle: Option<u64>,
-    /// The byte in front of the parameters is 1, as in some sets of kind 3: not understood.
+    /// The byte in front of the parameters is 1, as in some sets of kind 3: the distance is on
+    /// the other face than the one to the left of the edge.
     marked: bool,
     /// The byte in front of that one, where the layout has it.
     lead: Option<u8>,
@@ -6670,14 +6797,48 @@ fn chamfer_ways(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, sec
     [(0, true), (0, false), (1, true), (1, false)].into_iter().filter(|(f, outer)| holds(*f, *outer)).collect()
 }
 
+/// The normals `n` of the two faces at an edge with the signs the chamfer's own face among
+/// `stored` gives them: its outward normal lies between theirs, at an outer and at an inner
+/// corner. For an edge where bodies touch, or one kept as it was; None where no face or
+/// several with other signs fit.
+fn signed_normals(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, second: Second, stored: &[&StoredFace]) -> Option<[[f64; 3]; 2]> {
+    let turned = |v: [f64; 3], back: bool| if back { v.map(|c| -c) } else { v };
+    let cosine = |n: [[f64; 3]; 2]| dot(n[0], n[1]);
+    let fits = [[false, false], [false, true], [true, false], [true, true]].map(|t| [turned(n[0], t[0]), turned(n[1], t[1])]).into_iter().filter(|n| {
+        let between: Vec<&StoredFace> = stored
+            .iter()
+            .copied()
+            .filter(|s| s.alone.is_none())
+            .filter(|s| {
+                [0, 1].iter().any(|f| {
+                    // a point of the chamfer's face, on the face `f`, on one side of the edge or the other
+                    into_faces(*n).is_some_and(|into| {
+                        [first, -first].iter().any(|d| {
+                            normal_at(s, [0, 1, 2].map(|k| at[k] + d * into[*f][k])).is_some_and(|m| {
+                                let (a, b) = (dot(m, n[0]), dot(m, n[1]));
+                                a > b * cosine(*n) + 1e-6 && b > a * cosine(*n) + 1e-6
+                            })
+                        })
+                    })
+                })
+            })
+            .collect();
+        !chamfer_ways(at, along, *n, first, second, &between).is_empty()
+    });
+    match fits.collect::<Vec<_>>()[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
 /// Which of the two faces with the outward normals `n` a chamfer's first distance is on: the
-/// one to the left of the edge as it runs along `along`, seen from outside (FORMAT.md
-/// "Chamfer"), whether the corner points outwards, and whether the chamfer's own face shows both.
+/// one to the left of the edge as it runs along `along`, seen from outside, the other one in a
+/// `marked` set (FORMAT.md "Chamfer"), whether the corner points outwards, and whether the chamfer's own face shows both.
 /// Where that face is stored it has to agree; None where it does not. Where it is not stored, the
 /// corner is taken to point outwards: the solid built from it is compared.
-fn first_face(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, second: Second, stored: &[&StoredFace]) -> Option<(usize, bool, bool)> {
+fn first_face(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, second: Second, marked: bool, stored: &[&StoredFace]) -> Option<(usize, bool, bool)> {
     let into = into_faces(n)?;
-    let left = |outer: bool| usize::from((dot(into[0], cross(n[0], along)) > 0.0) != outer);
+    let left = |outer: bool| usize::from(((dot(into[0], cross(n[0], along)) > 0.0) != outer) != marked);
     let ways = chamfer_ways(at, along, n, first, second, stored);
     match [true, false].map(|outer| ways.contains(&(left(outer), outer))) {
         [true, false] => Some((left(true), true, true)),
@@ -6743,7 +6904,7 @@ type AskedEdges = Vec<([f64; 3], Asked)>;
 /// object `holder` lists and of those with their middles at `borders`, the edges of its picked
 /// faces, and whether the stored faces show it for all of them; None when it is the same on
 /// either face. The refusal is (what, the sentence's end).
-fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders: &[[f64; 3]], first: f64, second: Second) -> Result<Option<(AskedEdges, bool)>, (&'static str, &'static str)> {
+fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders: &[[f64; 3]], first: f64, second: Second, marked: bool) -> Result<Option<(AskedEdges, bool)>, (&'static str, &'static str)> {
     if matches!(second, Second::Distance(d) if (d - first).abs() < 1e-9) {
         return Ok(None);
     }
@@ -6791,12 +6952,17 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
         edges.push((at, along, pair(at, along, None)));
     }
     let half = std::f64::consts::FRAC_PI_4;
-    if matches!(second, Second::Angle(a) if (a - half).abs() < 1e-9) && edges.iter().all(|e| e.2.is_some_and(|(n, _)| dot(n[0], n[1]).abs() < 1e-9)) {
+    let even = matches!(second, Second::Angle(a) if (a - half).abs() < 1e-9);
+    if even && edges.iter().all(|e| e.2.is_some_and(|(n, _)| dot(n[0], n[1]).abs() < 1e-9)) {
         return Ok(None);
     }
     let (mut found, mut shown) = (Vec::with_capacity(edges.len()), true);
     for (at, along, pair) in edges {
-        let Some((n, (f, outer, seen))) = pair.filter(|p| p.1).and_then(|(n, _)| Some((n, first_face(at, along, n, first, second, &all)?))) else {
+        let side = |n| Some((n, first_face(at, along, n, first, second, marked, &all)?));
+        let Some((n, (f, outer, seen))) = pair.and_then(|(n, told)| {
+            let told = told.then_some(n).and_then(side);
+            told.or_else(|| signed_normals(at, along, n, first, second, &all).and_then(side))
+        }) else {
             found.push((at, None));
             continue;
         };
@@ -6809,10 +6975,13 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
     }
     // an edge of which it is not told is as the others are, where these are alike: the solid is compared
     let told = found.iter().filter_map(|e| e.1).collect::<Vec<Asked>>();
-    let (Some(&way), all) = (told.first(), told.len() == found.len()) else { return Err(not_found) };
-    if !all && told.iter().any(|w| *w != way) {
-        return Err(not_found);
-    }
+    let all = told.len() == found.len();
+    let way = match told.first() {
+        Some(&way) if all || told.iter().all(|w| *w == way) => way,
+        // at 45 degrees it matters only where the two faces are not square
+        _ if even => Asked::Plain,
+        _ => return Err(not_found),
+    };
     Ok(Some((found.into_iter().map(|(at, w)| (at, w.unwrap_or(way))).collect(), shown && all)))
 }
 
@@ -8691,6 +8860,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the extrudes whose profile is of several sketches
     let mut of_several = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
+    let (mut rounds, mut rules) = (0, 0);
     // (the chamfer, SolidCraft's key of its second size, its parameter)
     let mut second_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
     // chamfers with their two sizes in each other's place
@@ -9463,15 +9633,35 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(sets) = fillet_sets(&design, f) else {
                 return Err(refusal("fillet-header", "", me("has a header that is not read")));
             };
-            for set in sets {
-                let items = design.refs_of(set, ITEM);
+            // each set with its items and, of a rule fillet, the holder of its edges
+            let sets: Vec<(u64, Vec<u64>, Option<u64>)> = match rule_fillet(&design, f) {
+                Some((item, holder)) => vec![(f, vec![item], Some(holder))],
+                None if sets.is_empty() => return Err(refusal("fillet-header", "", me("has a header that is not read"))),
+                None => sets.into_iter().map(|s| (s, design.refs_of(s, ITEM), rule_set(&design, s))).collect(),
+            };
+            for (set, items, rule) in sets {
                 let own: Vec<&Parameter> = items.iter().filter_map(|r| by_item.get(r).copied()).collect();
                 if own.len() != items.len() {
                     return Err(refusal("fillet-set", "", me("has parameters that are not read")));
                 }
                 let roles: Vec<&str> = own.iter().map(|p| p.role.as_str()).collect();
-                let (picked, faces, no_chain) = edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?;
-                let radius = own.iter().copied().find(|p| p.role == "Radius");
+                if let Some(round) = roles.is_empty().then(|| full_round(&design, shared, home, set)).flatten() {
+                    let (holder, radius, edges) = round.map_err(|(what, why)| refusal("fillet-kind", what, me(why)))?;
+                    if held(&design, holder).is_some_and(|l| l.iter().any(|s| !counts(&design, only, *s))) {
+                        continue;
+                    }
+                    rounds += 1;
+                    let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                    let body = known.edged(&design, only, [Some(holder), None], &mut out.features);
+                    out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: format!("{} mm", num(radius)), body });
+                    continue;
+                }
+                let (picked, faces, no_chain) = match (rule, &roles[..]) {
+                    (Some(holder), ["Radius" | "radius"]) => (Some(holder), None, false),
+                    _ => edge_set(&design, set, &roles).map_err(|(code, what, why)| refusal(code, what, me(&why)))?,
+                };
+                rules += usize::from(rule.is_some());
+                let radius = own.iter().copied().find(|p| matches!(p.role.as_str(), "Radius" | "radius"));
                 let Some(radius) = radius.filter(|p| p.value * MM > 1e-7) else {
                     return Err(refusal("fillet-kind", "no radius", me("has no radius")));
                 };
@@ -9550,7 +9740,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                             .faces
                             .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, home, only, faces))
                             .map_err(|(what, why)| refusal("chamfer-selection", what, me(&why)))
-                            .and_then(|borders| chamfer_asked(&design, shared, set.edges, &borders, distance.value * MM, size).map_err(|(what, why)| refusal("chamfer-kind", what, me(why))))?;
+                            .and_then(|borders| chamfer_asked(&design, shared, set.edges, &borders, distance.value * MM, size, set.marked).map_err(|(what, why)| refusal("chamfer-kind", what, me(why))))?;
                         either_face += usize::from(found.is_none());
                         assumed += usize::from(found.as_ref().is_some_and(|f| !f.1));
                         for edge in edges {
@@ -10860,6 +11050,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
     lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
+    lose("full-round-fixed", rounds, "a full round is a fillet of the two edges beside the face it takes away, with the radius that touches both sides: the radius no longer follows the faces");
+    lose("rule-fillet-edges", rules, "a rule fillet is on the edges its rule found in the file: a new edge the rule would take is not rounded");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("chamfer-face-assumed", assumed, "the first of a chamfer's two sizes is on the face to the left of its edge, as in every chamfer whose own face is stored; no stored face shows it for this one");
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
@@ -12251,7 +12443,7 @@ mod tests {
         };
         let (top, side) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
         let (on, back) = ([0.0, 1.0, 0.0], [0.0, -1.0, 0.0]);
-        let first = |along, second, stored: &[&StoredFace]| first_face([0.0; 3], along, [top, side], 2.0, second, stored);
+        let first = |along, second, stored: &[&StoredFace]| first_face([0.0; 3], along, [top, side], 2.0, second, false, stored);
         let one = Second::Distance(1.0);
         // seen from outside the top is on the left of an edge that runs along y, the side of
         // one that runs back; the chamfer's own face shows it, or is not stored
@@ -12274,7 +12466,7 @@ mod tests {
         assert_eq!(first(back, one, &[&fill(2.0, 1.0)]), Some((0, false, true)));
         assert_eq!(first(on, one, &[&fill(1.0, 2.0)]), Some((1, false, true)));
         // faces that run on smoothly have no corner
-        assert_eq!(first_face([0.0; 3], on, [top, top], 2.0, one, &[]), None);
+        assert_eq!(first_face([0.0; 3], on, [top, top], 2.0, one, false, &[]), None);
         // a round edge: a cone from 2 mm inwards on the end of a rod of 5 mm to 1 mm down its wall
         let cone = |radius: f64, sine: f64, cosine: f64| StoredFace {
             face: TaggedFace { tags: vec![], surface: Some(Surface::Cone { centre: [0.0; 3], axis: top, major: side, radius, ratio: 1.0, sine, cosine }) },
@@ -12283,8 +12475,17 @@ mod tests {
         let long = 5f64.sqrt();
         let (bevel, at) = (cone(3.0, -2.0 / long, 1.0 / long), [5.0, 0.0, 0.0]);
         assert_eq!(normal_at(&bevel, [3.0, 0.0, 0.0]), Some([1.0 / long, 0.0, 2.0 / long]));
-        assert_eq!(first_face(at, on, [top, side], 2.0, one, &[&bevel]), Some((0, true, true)));
-        assert_eq!(first_face(at, back, [top, side], 2.0, one, &[&bevel]), None);
+        assert_eq!(first_face(at, on, [top, side], 2.0, one, false, &[&bevel]), Some((0, true, true)));
+        assert_eq!(first_face(at, back, [top, side], 2.0, one, false, &[&bevel]), None);
+        // a set with the byte X of 1 has the first distance on the other face
+        assert_eq!(first_face([0.0; 3], back, [top, side], 2.0, one, true, &[&cut(2.0, 1.0)]), Some((0, true, true)));
+        assert_eq!(first_face([0.0; 3], on, [top, side], 2.0, one, true, &[&cut(2.0, 1.0)]), None);
+        assert_eq!(first_face([0.0; 3], on, [top, side], 2.0, one, true, &[]), Some((1, true, false)));
+        // normals of which the sign is not told get the ones the chamfer's face lies between
+        for told in [[top, side], [[0.0, 0.0, -1.0], side], [top, [-1.0, 0.0, 0.0]]] {
+            assert_eq!(signed_normals([0.0; 3], on, told, 2.0, one, &[&cut(2.0, 1.0)]), Some([top, side]));
+        }
+        assert_eq!(signed_normals([0.0; 3], on, [top, side], 2.0, one, &[]), None);
         // SolidCraft's own first face is the higher one, the other needs `flip`
         assert_eq!([0, 1].map(|f| asked([top, side], f, true)), [Some(Asked::Plain), Some(Asked::Flipped)]);
         // of two upright faces it is the one whose boundary runs downwards, the other takes the
@@ -12480,6 +12681,83 @@ mod tests {
         for other in [0, 1, 2, 5, 8, 11] {
             assert_eq!(edge_set_lead(other), None);
         }
+    }
+
+    #[test]
+    fn a_full_round_has_the_radius_that_touches_the_three_faces() {
+        // a bar along y, its middle face 10 wide at z = 0, the sides leaning outwards by `lean`
+        let quad = |c: [[f64; 3]; 4]| {
+            let (u, v) = ([0, 1, 2].map(|k| c[1][k] - c[0][k]), [0, 1, 2].map(|k| c[2][k] - c[1][k]));
+            let n = cross(u, v);
+            let long = dot(n, n).sqrt();
+            let edge = |k: usize| NamedEdge { curve: Some(EdgeCurve::Line { origin: c[k], direction: [0.0, 1.0, 0.0] }), ends: Some((c[k], c[(k + 1) % 4])) };
+            StoredFace {
+                record: None,
+                face: TaggedFace { tags: vec![], surface: Some(Surface::Plane { origin: c[0], normal: n.map(|x| x / long), u: [0.0, 1.0, 0.0] }) },
+                forward: true,
+                alone: Some((0..4).map(edge).collect()),
+                around: None,
+                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (c[k][i] + c[(k + 1) % 4][i]) / 2.0)).collect()),
+                outline: None,
+            }
+        };
+        let side = |x: f64, lean: f64| quad([[x, 0.0, 0.0], [x, 40.0, 0.0], [x + lean, 40.0, -20.0], [x + lean, 0.0, -20.0]]);
+        let middle = quad([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 40.0, 0.0], [0.0, 40.0, 0.0]]);
+        let near = |a: Option<(f64, Vec<[f64; 3]>)>, radius: f64| {
+            let (found, points) = a.unwrap();
+            assert!((found - radius).abs() < 1e-9, "{found}");
+            assert_eq!(points, [[0.0, 20.0, 0.0], [10.0, 20.0, 0.0]]);
+        };
+        near(round_between(&middle, [&side(0.0, 0.0), &side(10.0, 0.0)]), 5.0);
+        // sides at 135 degrees to it: each edge's tangent length is r * tan(22.5)
+        near(round_between(&middle, [&side(0.0, -20.0), &side(10.0, 20.0)]), 5.0 / (std::f64::consts::PI / 8.0).tan());
+        near(round_between(&middle, [&side(0.0, 0.0), &side(10.0, 20.0)]), 10.0 / (1.0 + (std::f64::consts::PI / 8.0).tan()));
+        // a side that does not meet the face, one that is above it, the same side twice
+        assert_eq!(round_between(&middle, [&side(0.0, 0.0), &side(11.0, 0.0)]), None);
+        let above = quad([[10.0, 0.0, 0.0], [10.0, 40.0, 0.0], [10.0, 40.0, 20.0], [10.0, 0.0, 20.0]]);
+        assert_eq!(round_between(&middle, [&side(0.0, 0.0), &above]), None);
+        assert_eq!(round_between(&middle, [&side(0.0, 0.0), &side(0.0, 0.0)]), None);
+    }
+
+    #[test]
+    fn a_rule_fillet_names_its_radius_and_the_edges_its_rule_gave() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let list = |id: u64| [vec![0, 0], 1u32.to_le_bytes().to_vec(), plain(id, v)].concat();
+        // without a set: the item and the holder stand in the fillet
+        let mut own = vec![0, 0];
+        own.extend(0u32.to_le_bytes());
+        own.extend(1u32.to_le_bytes());
+        own.extend([1, 1]);
+        own.extend(plain(20, v));
+        own.extend([2u32, 3, 1].iter().flat_map(|n| n.to_le_bytes()));
+        own.extend(plain(12, v));
+        let set = |length: usize, one: usize, holder: u64| [(0..length).map(|k| u8::from(k == one)).collect(), plain(holder, v)].concat();
+        let objects = [
+            (FILLET, 10, own.clone()),
+            (FILLET, 11, [own[..10].to_vec(), vec![1, 0], own[12..].to_vec()].concat()),
+            (PROFILE, 12, list(14)),
+            (PROFILE, 13, list(15)),
+            (RULE_PICK, 14, vec![0, 0]),
+            (FACES_PROFILE, 15, vec![0, 0]),
+            (ITEM, 20, vec![0, 0]),
+            (EDGE_SET, 30, set(29, 6, 12)),
+            (EDGE_SET, 31, set(29, 5, 12)),
+            (EDGE_SET, 32, set(29, 6, 13)),
+            (EDGE_SET, 33, set(33, 8, 12)),
+        ];
+        let classes: Vec<String> = objects.iter().map(|o| format!("{}-0000-0000-0000-000000000000", o.0)).collect();
+        let objects: Vec<_> = classes.iter().zip(objects).map(|(c, o)| (c.as_str(), o.1, "", o.2)).collect();
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        for (id, version) in [(30, 9), (31, 9), (32, 9), (33, 10)] {
+            design.class.get_mut(&id).unwrap().1 = version;
+        }
+        assert_eq!(fillet_sets(&design, 10), Some(vec![]));
+        assert_eq!(rule_fillet(&design, 10), Some((20, 12)));
+        assert_eq!(rule_fillet(&design, 11), None);
+        assert_eq!([30, 31, 32, 33].map(|s| rule_set(&design, s)), [Some(12), None, None, Some(12)]);
     }
 
     #[test]
