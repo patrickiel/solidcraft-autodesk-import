@@ -970,6 +970,16 @@ extrudes, fillets and chamfers).
   body record names one. Confirmed on the 31 boards of PCB designs that hold one
   beside sketches and extrudes: built without it, each board is exactly its stored
   solid in SolidCraft.
+- **Mesh features**: base mesh feature `99F6967E`, Scale of a mesh `548B7CBE`, Modify
+  `DDB7BC00`, MeshReduce `BE693D4C`, MeshRepair `68691143`, GenerateFaceGroups `CA2AE956`
+  and CopyPasteMeshes `82824A10` ("Mesh bodies"): within two references of each (143
+  objects in the files up to 80 MB, CopyPasteMeshes up to 25) stands a mesh body, and of 142
+  no solid. The base mesh feature is confirmed on 2
+  components built without it: that of `MGN12_rail_guide_x2.f3d` and the one of
+  `RightLeg` (2 bodies). The others are not confirmed on a stored solid: the one component
+  whose history is read beside a Scale and a Modify, the root of `OneRing_v2.f3d`, differs by
+  0.18 mm² of 1353 (6 faces, stored 10; not looked into). **Convert Mesh** `62B85DC3` is
+  none of them: it makes a solid.
 - **JointOrigin** `02E8AA49`: a place for a joint, in the item list of its component. No
   body record names one (0 of 7808 objects in 111 files). It refers to `5662F619`, to
   the selections of a hole's point and plane `69EE2FA7` / `F2A7590D`, a placement
@@ -3076,6 +3086,12 @@ the copies:
   follow the same rule ("OffsetFaces", "Which copy is the picked face").
 - A copy can be an earlier state of the face: in `deck_panel_front_m3_countersunk_screws.f3d` it
   lacks the arcs of the corners Fillet2 rounded before; the tangent chain brings them in.
+  Not so in `110mm_Y_alignment_spacer_x2.f3d`: a joined Mirror1 (object 1052) stands before
+  Chamfer1 (772, two whole faces), and the copies of both faces are the left half's, 32 edges
+  with the one on the mirror plane, which the joined solid has not. The chain reaches only a
+  part of the right half: 8888.835 mm³ and 84 faces, stored 8875.288 and 89. A lead: an edge
+  of the copy in the plane of an earlier joined mirror tells such a copy; its other edges
+  mirrored are the missing ones. One file known.
 - `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
@@ -5454,6 +5470,35 @@ The chain is body object, blob object, container, component:
   it; placed by the chain of occurrences from the root. 15 designs have components of both
   kinds (41 bodies that a choice by design leaves out). `fusion_core::design_blobs` is this
   rule; a component that only removed occurrences place is not in the design ("The timeline").
+
+### Mesh bodies
+
+Triangles brought into a design (an STL, a scan). Surveyed on the files up to 80 MB: 26
+designs hold `.paramesh` files, 122 of them, and 113 mesh bodies.
+
+- **Mesh body** `EA90DA22-556C-4C61-89BB-20C2681B7A9D`: fields like a `Body`'s, among them its
+  name (`Wheel_x4`, `MeshBody1`). It refers to the feature that made it, to the body
+  container `CD57BC48` (which lists it beside the solids), to its box `702B9CD2` and to the
+  list below.
+- **The mesh bodies of a component** `443807AD-8025-41A3-8A50-5157579C3D78`: header; a
+  reference to a `6FC173DC-C7E3-402C-A8C0-891A26DADF8D`; a second header; u32 count and as
+  many references to mesh bodies; in some two more lists; the last reference is the component
+  `E03784ED` (65 of 65 lists).
+- **A list names the meshes the design has**: 107 of the 113 stand in exactly one list. The
+  6 in none are those a Convert Mesh `62B85DC3` made a solid of: 6 such features in 5
+  designs, each with as many unlisted meshes (`GPS_Bottom_Thingy`, `HapCompass`,
+  `TinyEngineer`, `tangletron-3000` 1 each, `Arms_Body v1` 2).
+- **Base mesh feature** `99F6967E`: 93, of 1 mesh body (88), 2 (2), 3 (2) or 5 (1). A mesh
+  body can stand without one (`decreasing_well_size_50-300 v5`, `ChamberSlideMould_v1 v1`).
+- **The file of a mesh** `A1BAA3F6-4B67-4A0D-BACC-75F38A2230F3` (160 bytes): the s16 name
+  `ParaMeshGeometry.<guid>.paramesh`, a member of `ParaMeshGeometry.BlobParts`; 114 objects
+  for the 122 files.
+- **`.paramesh`**: `89 "UDPMESH" 0d 0a 1a 0a`, u32 2, zeros, u64 0xd4 at 48, then fields with
+  GUIDs and the text `fusion_uuid`; the rest looks compressed. Not decoded, so no mesh is
+  carried over.
+
+Open: a Convert Mesh refers to the body record `D26351F0` of its solid, which the file
+stores; its history could begin with that solid as a base feature's does.
 
 ### The display scene
 
