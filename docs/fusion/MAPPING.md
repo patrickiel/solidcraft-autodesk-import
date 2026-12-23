@@ -1590,7 +1590,11 @@ component stays its solids):
   tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
   as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
-  the maker. When only some of a feature's faces were picked the check decides.
+  the maker. When the faces picked are only some of the holes of one cut, only these are
+  repeated, as faces no feature made are, each with the size a thread set it to since
+  (`history::held_faces`; R-Pattern3 of `YFrame`, `PrintNC V4 Metalcutter V4.0.39-B1.f3d`:
+  one of the holes of `Extrude4`). With only some of another feature's faces the check
+  decides.
   **Faces no feature made** (an imported body's; FORMAT.md "The faces of a pattern"), when they
   are the walls, steps and floors of round holes: a sketch and a revolved cut of the hole's
   shape at each (`history::bores`), which removes nothing there, and the pattern or Mirror of
@@ -1933,22 +1937,35 @@ component stays its solids):
   face with another radius too, an `offset_face` named `NAME (size)` stands in front of the
   thread, on the face as it was, by the difference of the radii (a bore's outward normal
   points to its axis). The point is on the axis' side away from a seam, half way along what
-  the copies of the face share. The designation as the file has it, a numbered Unified size
+  the copies of the face share. Both name the body of the thread's selection (`body`; the
+  thread `target_bodies`), where its maker is told: a point alone is looked for among the
+  bodies of every component, the first built taken. A later MoveFace without a turn,
+  DeleteFace, Shell or Draft that picks the face keeps it as it was before the thread: its
+  point is moved to the new radius (`Resized`; MoveFace2 of `2Z Tram Plate`,
+  `PrintNC V4 Metalcutter V4.0.39-B1.f3d`). The designation as the file has it, a numbered Unified size
   with `#` in front (`#10-32 UNF`); the series `unc`, `unf`, `unef` by its text,
   `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
   `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder
-  whose copies (the stored faces with its recipe's tags) are whole bands on one axis,
+  whose copies (the stored faces with its recipe's tags; one another feature trimmed, or
+  whose edges are not read, is set aside beside a whole one, but its circles bound where the
+  point may lie: `XRoller Bottom` of the same file, a hole through a hollow profile) are whole bands on one axis,
   circles at both ends and at most a seam, of the thread's radius (half the minor diameter
   in a bore, half the major on a shaft, within 0.001 mm) or of one other radius. The thread
   itself is written only when it also runs over the whole length, its list of 16-byte
   entries is empty and its designation is `M<d>x<p>` or `<size>-<turns> UNC|UNF|UNEF`;
   otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
   nothing, but the size of its faces is written: Fusion sets the whole face also for a
-  thread over a part of it. Where the faces are not read the check decides, and a face the
-  thread had set to its size makes the history differ: so does `XFrame` of `PrintNC V4
-  Woodcutter V4.0.38.f3d`, whose hole (radius 3 mm) an `M6x1` set to 2.5175 mm before a
-  pattern repeated it, so that no copy has the first radius (a lead: the radius the cut's
-  own profile gives, and the size repeated with the cut). Each thread written is the loss
+  thread over a part of it. Where the tags cover
+  faces in several places, or none, the copy the thread's selection keeps tells which: the
+  stored faces with that copy's tags, on its axis and beside it. Where the faces are not read
+  the check decides. A pattern or a Mirror repeats the size, and the thread, with the feature
+  that made the face (`Repeated.sized`), as Fusion's copies have it; it may name the thread
+  itself (a modelled one is refused: `modelled Thread`). A rectangular pattern whose copies do
+  not all stand in the stored body with the thread's size (a hole that leaves the body)
+  repeats that size in a pattern of its own, `NAME (size)`, which leaves those out
+  (`split_sizes`, against the faces of every stored state); a size no copy of
+  which is stored stays with the others. Circular patterns and Mirrors do not do so yet.
+  Each thread written is the loss
   `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where

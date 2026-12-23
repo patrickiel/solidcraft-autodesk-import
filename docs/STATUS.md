@@ -71,6 +71,8 @@ run 12. A design of many solids is opened whole only once the histories
 stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
 before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
 cost (240 s, cached in a run). The plugin gives the same histories as the command line, in 315 s.
+Since then slower: 1223 s on 546bbce with another run beside it, the cause not found yet; to be
+settled before the next full run.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on f5a51a1 of 2026-12-23 (with Draft and the forms of Split, before moved
@@ -96,7 +98,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 |---|---|---|---|---|---|
 | 1. Profiles of faces, the rest: face not stored (14 / 12 / 3), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
-| 3. Mirror of a Thread, pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read) | medium | 1 | 205 | 282 | |
+| 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |

@@ -44,7 +44,7 @@ class AgentModel(unittest.TestCase):
             with open(os.path.join(ROOT, *path), encoding='utf-8') as f:
                 return f.read()
         settings = json.loads(text('.claude', 'settings.json'))
-        self.assertEqual(settings['model'], 'opus')
+        self.assertEqual((settings['model'], settings['effortLevel']), ('claude-opus-5-6', 'medium'))
         before = [h['command'] for entry in settings['hooks']['PreToolUse'] if 'Agent' in entry['matcher'].split('|') for h in entry['hooks']]
         # its status and its words must reach the session: nothing after it, stderr not thrown away
         self.assertTrue(any(c.endswith('python3 "$f"') and 'tools/agent_model.py' in c for c in before), before)
