@@ -18,6 +18,9 @@ const BLOB_HISTORY: &str = "74CA4562-59F8-4C97-8AD1-F8297C21F9AA";
 const BLOB_MODEL: &str = "40DCC3F41D-E94F-B3B1-3E95-9B6ABE572C";
 /// What the design keeps for the display of a body: a box and a motion.
 const BODY_BOX: &str = "702B9CD2-537C-429E-8CC4-22BEEEB98C37";
+/// A mesh body, and the list of a component's mesh bodies (docs/fusion/FORMAT.md "Mesh bodies").
+const MESH_BODY: &str = "EA90DA22-556C-4C61-89BB-20C2681B7A9D";
+const MESHES_OF: &str = "443807AD-8025-41A3-8A50-5157579C3D78";
 /// A timeline: the items of the history, in order (docs/fusion/FORMAT.md "The timeline").
 const TIMELINE: &str = "B65B5682-9355-44C7-8AFC-823058C4A36B";
 /// The timeline item that says a feature made an occurrence.
@@ -717,6 +720,11 @@ impl Structure {
         for _ in 0..crate::history::joints(&meta, bulk) {
             lose(losses, "joints", "the timeline's joints, as-built joints, grounds, motion links and geometric relationships are not imported: every occurrence stands where the file places it, and all are held there together");
         }
+        let meshes: BTreeSet<u64> = of(MESH_BODY).into_iter().map(|(id, _)| id).collect();
+        let held: BTreeSet<u64> = of(MESHES_OF).into_iter().flat_map(|(_, d)| references_to(d, &meshes, version)).collect();
+        for _ in held {
+            lose(losses, "body-mesh", "mesh bodies are not imported: the design has its solids only");
+        }
         for (guid, history) in [(BLOB_HISTORY, true), (BLOB_MODEL, false)] {
             for (id, d) in of(guid) {
                 let Some((name, mut bodies, container)) = blob_object(d, id, !history, version) else {
@@ -1372,6 +1380,18 @@ pub(crate) mod tests {
             assert_eq!(named.name.as_deref(), Some("Board:1"));
             assert_eq!(named.transform[1], [0.0, 1.0, 0.0, 0.0]);
             assert_eq!(named.transform[2][3], 0.0);
+        }
+    }
+
+    #[test]
+    fn the_mesh_bodies_a_component_lists_are_named_as_left_out() {
+        for version in [3, 8] {
+            // 72 is what a Convert Mesh made a solid of: no list names it
+            let bodies = [70, 71, 72].map(|id| (MESH_BODY, id, "", vec![0, 0]));
+            let lists = [(MESHES_OF, 60, "", list(&[70, 71], 3, version)), (MESHES_OF, 61, "", list(&[], 20, version))];
+            let (meta, bulk) = streams(version, &[bodies.to_vec(), lists.to_vec()].concat(), &[]);
+            let losses = Structure::of(&meta, &bulk).unwrap().losses;
+            assert_eq!(losses.iter().find(|l| l.code == "body-mesh").map(|l| l.count), Some(2));
         }
     }
 

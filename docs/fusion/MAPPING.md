@@ -164,6 +164,7 @@ incomplete, `info` and `degraded` do not):
 | `component-not-placed`, `body-not-placed`, `occurrence-not-reached` | components that hold bodies and that no placed occurrence reaches, their bodies and the occurrences inside them, unless the timeline removed them (`component-removed`, `body-removed`, `occurrence-removed-with-component`: info); `component-without-body-not-placed`: info |
 | `root-occurrence-moved` | degraded: a root occurrence with a transform of its own, not applied |
 | `body-not-read`, `blob-unread`, `body-not-in-blob`, `blob-missing` | solid bodies the reader does not carry over (its reasons: the report's `totals.bodies_refused`), listed bodies a blob does not hold, a blob that is missing |
+| `body-mesh` | degraded: the mesh bodies a component lists (FORMAT.md "Mesh bodies"); the design is its solids |
 | `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design") |
 | `body-not-confirmed` | SolidCraft does not read the body's STEP as written (`totals.bodies_not_confirmed`) |
 | `body-joined-kept` | degraded: a body in the design that the timeline joined into another one, each named with its component as SolidCraft names it (the report's `bodies_joined`): it may be surplus ("Bodies of a join or cut") |
@@ -570,7 +571,9 @@ component stays its solids):
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
-  (`joint-origins`: a place for a joint, no body) and the Derive features ExternalDerived
+  (`joint-origins`: a place for a joint, no body), what brings a mesh in or changes one
+  (`meshes`; the mesh bodies are the design's loss `body-mesh`; a Convert Mesh makes a solid
+  and is refused) and the Derive features ExternalDerived
   and DerivedContext (`derive-links`: their bodies are those of their derived base
   features, below). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
@@ -1265,9 +1268,20 @@ component stays its solids):
     parameters (`Chamfer1`, `Chamfer1_2`).
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
+  A **tool of another component** (its record's maker is of one) stands in front of the
+  Combine as an import feature with the solid the file stores for that body (`NAME
+  (tool)`, its body `Body N of F` after its record and the Combine; the same body of a second
+  occurrence `Body N of F (2)`), moved by the holder's
+  transform where that is not the identity (`NAME (tool) place`); loss `combine-tools`,
+  degraded: it no longer follows its component. So a component holds all it needs and is
+  checked alone; SolidCraft 0.68.0 also combines across components, but refuses to use up a
+  tool whose component is placed more than once. With tools kept the Combine keeps its own
+  and a `remove` behind it takes out the foreign copies, which stand in their own component;
+  a tool used up goes there by the RemoveBody the Combine names (FORMAT.md "Combine").
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
-  a GUID that is set or a list in front that holds entries, a body no earlier feature of
-  the component made (`combine-component`); a holder that does not name one selection
+  a body of the component that no earlier feature made, a target of another component, a tool
+  whose transform is no rotation with a translation, a GUID or a list in front without such a
+  tool found (`combine-component`); a foreign tool whose solid is not read (`combine-body`); a holder that does not name one selection
   `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
   body whose maker gives it no name here (`body made by KIND`; an extrude, a revolve, a
   primitive, a Mirror, a pattern and an import feature do: a base feature's or a Form's body
@@ -1471,8 +1485,10 @@ component stays its solids):
   without a depth item no `depth`: through all. With a depth or a counterbore
   `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
   the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
-  otherwise from where the axis enters the body. Whether such a hole ends at an object
-  instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
+  otherwise from where the axis enters the body. A hole whose wall the file keeps longer than
+  its depth, with an end that is not flat (FORMAT.md "Hole", the table), is written without
+  one: through all (loss `hole-through`, degraded; it no longer follows its depth). The check
+  decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
   `cs_angle` (both with `tip_angle` under the same condition). A hole shallower than its
