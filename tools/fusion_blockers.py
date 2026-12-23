@@ -220,6 +220,7 @@ STEPS = [
     ('DeleteFace', 'large', ('feature-kind: DeleteFace',)),
     ('MoveFace', 'large', ('feature-kind: MoveFace',)),
     ('Loft', 'large', ('feature-kind: Loft', 'loft-')),
+    ('Thicken', 'large', ('thicken-',)),
     ('PasteBodies', 'large', ('feature-kind: PasteBodies',)),
     ('Emboss', 'large', ('feature-kind: Emboss',)),
     ('Draft', 'medium', ('feature-kind: Draft',)),
