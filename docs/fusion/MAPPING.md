@@ -862,8 +862,22 @@ component stays its solids):
   something else than a face or a vertex and one that is not read where the number leads to
   nothing is `face not read`. The face exists (`face not stored`), is a plane (`face not
   planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
-  parallel to the sketch`). A plane is the selection's frame. A point, of a sketch or a body's
+  parallel to the sketch`), but for the end of an extrude of one side (next). A plane is the selection's frame. A point, of a sketch or a body's
   vertex, stands for the plane through it parallel to the extrude's sketch.
+- **An end on a curved or slanted face** (`Sides::onto`): an extrude of one side ends on the
+  face itself, `to` a point of it, with `extend_to_face` when it has no taper (SolidCraft takes
+  not both). SolidCraft ends where the point is, so the point is one the extrude meets: on a
+  whole cylinder (two whole circles) half way along it, on the near side when all of it lies
+  ahead, else on the far side; on any other face a point inside it, as DeleteFace's. The face
+  is the copy the selection's number leads to, else the bodies' faces with exactly the recipe's
+  tags, which must lie on one surface (`face stored in several places`). An offset is
+  `to_offset`, the item's value turned from the face's outward normal to the way the extrude
+  runs; where the normal is not told (a torus, a sphere, a spline surface) it is refused (`with
+  an offset, side of the face not told`). A face that runs along the extrude at that point is
+  refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
+  beside it), as is one no point is found on (`face on a spline surface`, `face with an edge
+  not read`, `face without edges`). A start on such a face, and an end of one of two sides, which
+  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
   tells; from a point it counts along the sketch's normal, the second side's end against it.
@@ -1897,7 +1911,7 @@ Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), t
 reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude to an object or from one whose face is not had as one plane
+extrude from an object, or one of two sides to one, whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
 not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
 to an object or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
