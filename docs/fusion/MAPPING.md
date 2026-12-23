@@ -759,9 +759,9 @@ component stays its solids):
   stored solids (26 of them all those of `PrintNC V4 Woodcutter V4.0.38.f3d`). Five differ by a
   Mirror (FORMAT.md "Mirror", open), five fail at a fillet, a chamfer, a cut or a Combine behind
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Box, a Cylinder, a
+- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -875,6 +875,55 @@ component stays its solids):
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
   that make one (`pipe-size`), and a path as a sweep's (`pipe-path` with the sweep's reasons)
   that it runs whole from one end (`pipe-extent` with the sweep's reasons).
+- Every Loft (FORMAT.md "Loft") has the record that is read (`loft-header` with its class
+  version), the operation new body, join or cut (`loft-operation`, with `intersect` for
+  that one: no stored solid has shown one through sketches) and makes a solid
+  (`loft-surface`). It is two sections of sketch regions and nothing else: SolidCraft's
+  loft takes sections only (WORKING-NOTES.md "solid.loft"), what is left out would change
+  the body, and only between two sections are its faces Fusion's (FORMAT.md "Loft",
+  "Checked by the solids"):
+  - Each section is regions of a sketch (`loft-section` with `a face`, `a point`, `single
+    sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
+    sections` for fewer than two), each of a sketch of its own (`two of one sketch`) that
+    is written, picked as a sweep's profile is (`profile-sketch` with the sweep's reasons,
+    and `a loft's, of a component that stood elsewhere`; `profile-regions` and the other
+    reasons of a profile).
+  - No region has a hole (`loft-section` with `a region with a hole`): Fusion runs the
+    loft through the region's outline and fills the hole, SolidCraft lofts the hole too
+    and refuses sections of different numbers of holes.
+  - No rails (`loft-rails`).
+  - Nothing asked of its first or its last section (`loft-condition` with `direction`: an
+    angle and a weight, `tangent`: a weight at a section that is a face, or `not read`).
+  - No points mapped by hand, in its record or in a section (`loft-points`).
+  - The flags and numbers every such loft has: the four bytes in front of the operation
+    1, the byte in front of the count of mapped points 1, the first number of each end 0
+    (`loft-flags` with them; what the fourth byte and that number say is open).
+  - No more than two sections (`loft-through` with `N sections`, the last asked of the
+    record): through
+    three SolidCraft's one smooth face is not Fusion's surface, by 1.2 % and 1.7 % of the
+    volume on the two measured.
+
+  Between two sections of several pieces that meet tangent Fusion stores one spline face,
+  an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume
+  (`BiomecanichalLegProsthesisPrototype_Version2.f3d` 407); the check decides, by the
+  stored solid's tolerance. Sections of different numbers of pieces, joins and cuts were
+  not measured alone: the check decides there too.
+
+  Leads: a region with a hole could be written as its outline, a point in each region
+  within it (a ring and its disc give SolidCraft the filled outline); no file that has
+  one would hold its history by it today (`Casing.f3z` for other features, `ptfe_plate.f3d`
+  for fillets SolidCraft does not build). A point as a section is SolidCraft's apex
+  and is not written: the one loft that has one and no rails (`TinyEngineerHalloween.f3d`)
+  was not tried. A Loft is not taken by a mirror or a pattern of features (`mirror-feature`,
+  `circular-feature` with `Loft`), and a join of one that took a body in whole is not
+  counted under "Bodies of a join or cut", rule 1 (four in the corpus, none of this form).
+  Its body is not brought by ComponentFromBodies ("A body moved into a new component":
+  `body made by Loft`, 7 components in 5 files): its sections' sketches stand in the
+  component it was taken from and would have to be brought as an extrude's are. Tried
+  without that, `blockers` did not end on `BiomecanichalLegProsthesisPrototype_Version2.f3d`
+  and `Robotito v3.f3z`: the refusal for a body left beside comes behind the last feature,
+  and with every feature stepped over it is taken for a check of the sketches' curves and
+  asked again.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -1074,6 +1123,9 @@ component stays its solids):
   **A tube that is a new body and whose path has an arc tighter than the tube's radius** is the
   bar and, behind it, a pipe `NAME bore` that cuts `size - 2 * wall` out of it: SolidCraft's
   own wall keeps more in such a bend. Loss `pipe-bore` (degraded).
+- **Loft** → `solid.loft` as SolidCraft saves it: `sections` in the file's order, each
+  `sketch` and `profiles` as an extrude's profile (the points of its regions), the
+  operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
 - **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
   and `path_edges` take whole edges, and the file runs a part of one. The importer draws
   the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:

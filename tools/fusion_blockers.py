@@ -219,7 +219,7 @@ STEPS = [
       'circular-body: bodies of another component', 'mirror-body: bodies of another component')),
     ('DeleteFace', 'large', ('feature-kind: DeleteFace',)),
     ('MoveFace', 'large', ('feature-kind: MoveFace',)),
-    ('Loft', 'large', ('feature-kind: Loft',)),
+    ('Loft', 'large', ('feature-kind: Loft', 'loft-')),
     ('PasteBodies', 'large', ('feature-kind: PasteBodies',)),
     ('Emboss', 'large', ('feature-kind: Emboss',)),
     ('Draft', 'medium', ('feature-kind: Draft',)),
