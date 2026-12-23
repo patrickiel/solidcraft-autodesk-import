@@ -47,6 +47,7 @@ const TEXTS: [&str; 2] = ["E0618268", "F0B1AFA3"];
 const EXTRUDE: &str = "DD405BC2";
 const REVOLVE: &str = "E3849A15";
 const SWEEP: &str = "FCBB1707";
+const PIPE: &str = "73615646";
 const BOX: &str = "F193B033";
 const CYLINDER: &str = "6AA4C36C";
 const PROFILE: &str = "2CA5A1CD";
@@ -473,6 +474,21 @@ pub enum Feature {
         /// The names of the bodies it makes, when a later feature names one of them.
         bodies: Vec<String>,
     },
+    /// A round bar or tube along the whole of a path of sketch curves.
+    Pipe {
+        name: String,
+        /// The path's sketch feature, by its place among the features.
+        sketch: usize,
+        /// The ids of the path's curves in the written sketch, in the file's order.
+        path: Vec<String>,
+        /// The outer diameter and a tube's wall, each an expression (a parameter's name or
+        /// a length).
+        diameter: String,
+        wall: Option<String>,
+        operation: &'static str,
+        /// As a sweep's.
+        bodies: Vec<String>,
+    },
     /// A profile carried along the whole of a path of sketch curves.
     Sweep {
         name: String,
@@ -726,7 +742,7 @@ impl Feature {
     /// Every name of a body it holds: those it gives and those it acts on.
     fn body_names(&mut self) -> Vec<&mut String> {
         match self {
-            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
@@ -845,7 +861,7 @@ impl History {
                 // by place
                 for f in &mut self.features {
                     let places = match f {
-                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
+                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
                         Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
                         Feature::Split { cut: Cut::Curves { sketch, .. }, .. } => std::slice::from_mut(sketch),
                         Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
@@ -1004,6 +1020,12 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Pipe { diameter, wall, .. } => {
+                    *diameter = swapped(diameter);
+                    if let Some(wall) = wall {
+                        *wall = swapped(wall);
+                    }
+                }
                 Feature::Draft { angle, .. } => *angle = swapped(angle),
                 Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
@@ -1050,7 +1072,7 @@ impl History {
         let mut makers = 0;
         for f in &mut self.features {
             match f {
-                Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Sweep { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
+                Feature::Extrude { operation, .. } | Feature::Revolve { operation, .. } | Feature::Sweep { operation, .. } | Feature::Pipe { operation, .. } | Feature::Primitive { operation, .. } if *operation == "new_body" => makers += 1,
                 Feature::Base { .. } => makers += 1,
                 Feature::Fillet { .. } | Feature::Chamfer { .. } => {}
                 f => {
@@ -1065,8 +1087,8 @@ impl History {
         }
         for f in &mut self.features {
             match f {
-                Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
-                Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } => return,
+                Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Primitive { bodies, .. } if bodies.len() < 2 => bodies.clear(),
+                Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Primitive { .. } => return,
                 Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Base { named: body, .. } => *body = None,
                 _ => {}
             }
@@ -1147,6 +1169,19 @@ impl History {
                         "path_sketch": first + sketches[1] as u64, "path": path,
                         "operation": operation, "component": component,
                     });
+                    if !bodies.is_empty() {
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
+                    }
+                    feature
+                }
+                Feature::Pipe { name, sketch, path, diameter, wall, operation, bodies } => {
+                    let mut feature = json!({
+                        "type": "pipe", "id": id, "name": name, "path_sketch": first + *sketch as u64, "path": path,
+                        "diameter": diameter, "operation": operation, "component": component,
+                    });
+                    if let Some(wall) = wall {
+                        feature["wall"] = json!(wall);
+                    }
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
@@ -2958,6 +2993,68 @@ fn sweep_header(design: &Design, id: u64) -> Option<SweepHeader> {
     (holders && items).then_some(SweepHeader { operation, flags, solid, against, along, others, surface, path, rail, kind, profiles, acts })
 }
 
+/// Whether a path whose smallest arc has the radius `bend` bends tighter than a pipe of the
+/// diameter `outer` is wide: the pipe meets itself there.
+fn tighter(bend: Option<f64>, outer: f64) -> bool {
+    bend.is_some_and(|b| b < outer / 2.0 - 1e-6)
+}
+
+/// The record of a Pipe (docs/fusion/FORMAT.md "Pipe").
+struct PipeHeader {
+    /// 4 a new body, 1 join, 2 cut.
+    operation: u32,
+    /// A tube, with the wall of its thickness item.
+    hollow: bool,
+    /// The items of the distances against and along the path, of the section's size and of
+    /// its wall.
+    items: [Option<u64>; 4],
+    /// The holder of the path.
+    path: Option<u64>,
+    /// 0 a round section, 1 a square one.
+    section: u32,
+    /// The bodies it takes in and acts on; none when the lists are not read.
+    acts: Option<Acts>,
+}
+
+fn pipe_header(design: &Design, id: u64) -> Option<PipeHeader> {
+    if design.class_version(id) != 2 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    let hollow = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let operation = c.u32()?;
+    // the first of the two is 0 in few and says nothing about the body
+    if !matches!(c.take(2)?, [0 | 1, 1]) {
+        return None;
+    }
+    let mut next = || Some(design.reference(&mut c)?.id());
+    let (against, along) = (next()?, next()?);
+    next()?;
+    let (size, wall) = (next()?, next()?);
+    next()?;
+    let path = next()?;
+    let section = c.u32()?;
+    if c.u32()? != 0 {
+        return None;
+    }
+    let items = [against, along, size, wall];
+    let known = path.is_none_or(|h| design.group(h) == PROFILE) && items.iter().flatten().all(|i| design.group(*i) == ITEM);
+    let acts = acts(design, &mut c);
+    known.then_some(PipeHeader { operation, hollow, items, path, section, acts })
+}
+
 /// The ids the curves of a written sketch have in its tables, in their order.
 fn curve_ids(sketch: &Feature) -> Vec<String> {
     let Feature::Sketch { sketch, .. } = sketch else { return Vec::new() };
@@ -2997,6 +3094,66 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
         out.push((c.u64().ok_or(unread)?, c.u64().ok_or(unread)?));
     }
     Ok(out)
+}
+
+/// A path of sketch curves as the written design names it.
+struct SketchPath {
+    /// The sketch feature, by its place among the features.
+    place: usize,
+    /// The ids of the curves in the written sketch, in the file's order.
+    ids: Vec<String>,
+    /// Where the path ends, the component's coordinates in mm; none: a closed path.
+    ends: Vec<[f64; 3]>,
+    /// The smallest radius of its arcs in mm, when it has one.
+    bend: Option<f64>,
+}
+
+/// The path the holder `holder` lists, of curves of one of the sketches `sketches` read so
+/// far, each named once; `features` holds them as written. The refusal is (what, the
+/// sentence's end).
+fn sketch_path(design: &Design, shared: &Shared, component: u64, sketches: &HashMap<u64, Sketch>, features: &[Feature], holder: u64) -> Result<SketchPath, (&'static str, String)> {
+    let no = |what: &'static str, why: &str| Err((what, why.to_string()));
+    let picks = path_picks(design, holder).map_err(|(what, why)| (what, why.to_string()))?;
+    let object = picks[0].0;
+    if picks.iter().any(|x| x.0 != object) {
+        return no("of several sketches", "has a path of several sketches");
+    }
+    let Some(sketch) = sketches.get(&object) else {
+        let (what, why) = sketch_missing(design, shared, component, object);
+        return Err((what, format!("has a path of the sketch {object}, which {why}")));
+    };
+    let levels: Vec<&Sketch> = std::iter::once(sketch).chain(&sketch.others).collect();
+    let Some(sketch) = levels.iter().copied().find(|s| picks.iter().all(|x| s.holds(x.1))) else {
+        let what = if levels.iter().any(|s| picks.iter().any(|x| s.holds(x.1))) { "at several heights of its sketch" } else { "curve not in its sketch's plane" };
+        return no(what, "has a path that does not lie in one plane parallel to its sketch's");
+    };
+    let ids = curve_ids(&features[sketch.place]);
+    if ids.len() != sketch.curves.len() {
+        return no("sketch not as written", "has a path whose sketch is not the one written");
+    }
+    let mut places: Vec<usize> = Vec::with_capacity(picks.len());
+    for (_, number) in &picks {
+        let mut named = sketch.curves.iter().enumerate().filter(|(_, c)| c.primary == Some(*number));
+        match (named.next(), named.next()) {
+            (Some((k, _)), None) if !places.contains(&k) => places.push(k),
+            _ => return no("curve named twice", "has a path with a curve that is not told from another"),
+        }
+    }
+    let run: Vec<&Curve> = places.iter().map(|k| &sketch.curves[*k]).collect();
+    let spot = |p: V2| match &features[sketch.place] {
+        Feature::Sketch { plane: Some([o, x, y]), .. } => [0, 1, 2].map(|k| o[k] + x[k] * p[0] + y[k] * p[1]),
+        _ => [p[0], p[1], 0.0],
+    };
+    let radii = run.iter().filter_map(|c| match c.piece {
+        Piece::Arc { r, .. } => Some(r),
+        _ => None,
+    });
+    Ok(SketchPath {
+        place: sketch.place,
+        ids: places.iter().map(|k| ids[*k].clone()).collect(),
+        ends: open_ends(&run).into_iter().map(spot).collect(),
+        bend: radii.min_by(f64::total_cmp),
+    })
 }
 
 /// What a design's model blobs keep besides faces, under (the blob, the number of the
@@ -6521,7 +6678,7 @@ fn one_of_several(made: &[u64], taken: &[Taken], record: u64, held: &[u64]) -> b
 /// or cut").
 fn name_made(features: &mut [Feature], at: usize, made: &[u64], taken: &[Taken]) {
     let body = |record: &u64| format!("Body {record}");
-    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. }) = features.get_mut(at) {
+    if let Some(Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Primitive { bodies, .. }) = features.get_mut(at) {
         *bodies = made.iter().map(body).collect();
     }
     if let Some(t) = made_one(made, taken) {
@@ -8651,7 +8808,7 @@ fn change(design: &Design, f: u64) -> Change {
         _ => None,
     };
     let read = match group {
-        EXTRUDE | REVOLVE | SWEEP | BOX | CYLINDER => match sweep(design, f) {
+        EXTRUDE | REVOLVE | SWEEP | PIPE | BOX | CYLINDER => match sweep(design, f) {
             Some((4, _)) => Some(Change::default()),
             Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
             _ => Some(Change { changed: bodies(&holders), ..Change::default() }),
@@ -9166,7 +9323,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
 /// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -9598,6 +9755,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters, mut aligns) = (0, 0, 0);
     let mut sweep_parameters = 0;
+    // (the pipe, its size, its wall, whether the feature after it cuts its bore)
+    let mut pipes: Vec<(usize, &Parameter, Option<&Parameter>, bool)> = Vec::new();
     let mut sweep_edges = 0;
     // the bodies the features of other components leave beside the one they were brought for
     let beside = brought.map(|b| (b.theirs.len(), &b.beside[..])).filter(|b| !b.1.is_empty());
@@ -11268,40 +11427,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 continue;
             }
             // its path: curves of one sketch, each named once
-            let picks = path_picks(design, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
-            let along_sketch = picks[0].0;
-            if picks.iter().any(|x| x.0 != along_sketch) {
-                return Err(refusal("sweep-path", "of several sketches", me("has a path of several sketches")));
-            }
-            let Some(path_sketch) = sketches.get(&along_sketch) else {
-                let (what, why) = sketch_missing(design, shared, component, along_sketch);
-                return Err(refusal("sweep-path", what, me(&format!("has a path of the sketch {along_sketch}, which {why}"))));
-            };
-            let levels: Vec<&Sketch> = std::iter::once(path_sketch).chain(&path_sketch.others).collect();
-            let Some(path_sketch) = levels.iter().copied().find(|s| picks.iter().all(|x| s.holds(x.1))) else {
-                let what = if levels.iter().any(|s| picks.iter().any(|x| s.holds(x.1))) { "at several heights of its sketch" } else { "curve not in its sketch's plane" };
-                return Err(refusal("sweep-path", what, me("has a path that does not lie in one plane parallel to its sketch's")));
-            };
-            let ids = curve_ids(&out.features[path_sketch.place]);
-            if ids.len() != path_sketch.curves.len() {
-                return Err(refusal("sweep-path", "sketch not as written", me("has a path whose sketch is not the one written")));
-            }
-            let mut places: Vec<usize> = Vec::with_capacity(picks.len());
-            for (_, number) in &picks {
-                let mut named = path_sketch.curves.iter().enumerate().filter(|(_, c)| c.primary == Some(*number));
-                match (named.next(), named.next()) {
-                    (Some((k, _)), None) if !places.contains(&k) => places.push(k),
-                    _ => return Err(refusal("sweep-path", "curve named twice", me("has a path with a curve that is not told from another"))),
-                }
-            }
-            let run: Vec<&Curve> = places.iter().map(|k| &path_sketch.curves[*k]).collect();
-            let ends = open_ends(&run);
-            let spot = |p: V2| match &out.features[path_sketch.place] {
-                Feature::Sketch { plane: Some([o, x, y]), .. } => [0, 1, 2].map(|k| o[k] + x[k] * p[0] + y[k] * p[1]),
-                _ => [p[0], p[1], 0.0],
-            };
-            let at_end = ends.iter().any(|p| dot([0, 1, 2].map(|k| spot(*p)[k] - sketch.origin[k]), sketch.normal).abs() <= 1e-6);
-            whole_path(against, along, ends.is_empty(), at_end).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
+            let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("sweep-path", what, me(&why)))?;
+            let at_end = run.ends.iter().any(|p| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal).abs() <= 1e-6);
+            whole_path(against, along, run.ends.is_empty(), at_end).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
@@ -11309,12 +11437,76 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let bodies = known.acted(design, f, false, &mut out.features);
             out.features.push(Feature::Sweep {
                 name: unique(named(d, "Sweep", place)),
-                sketches: [sketch.place, path_sketch.place],
+                sketches: [sketch.place, run.place],
                 points,
-                path: places.into_iter().map(|k| ids[k].clone()).collect(),
+                path: run.ids,
                 operation,
                 bodies,
             });
+            continue;
+        }
+        if design.group(f) == PIPE {
+            let me = |what: &str| format!("the pipe {} (object {f}) {what}", named(d, "Pipe", place));
+            let Some(header) = pipe_header(&design, f) else {
+                return Err(refusal("pipe-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
+            };
+            let operation = match header.operation {
+                4 => "new_body",
+                1 => "join",
+                2 => "cut",
+                _ => return Err(refusal("pipe-operation", "", me("has an operation that is not known"))),
+            };
+            match header.section {
+                0 => {}
+                1 => return Err(refusal("pipe-section", "square", me("has a square section, which is not read yet"))),
+                kind => return Err(refusal("pipe-section", &format!("kind {kind}"), me("has a section that is not read"))),
+            }
+            let number = |k: usize, role: &str| {
+                let found = header.items[k].and_then(|item| by_item.get(&item).copied()).filter(|p| p.role == role && p.value.is_finite());
+                found.ok_or_else(|| refusal("pipe-size", &format!("{role} not read"), me(&format!("has no parameter {role} that is read"))))
+            };
+            let (against, along) = (number(0, "AgainstDistance")?.value, number(1, "AlongDistance")?.value);
+            let size = number(2, "SectionSize")?;
+            let wall = if header.hollow { Some(number(3, "SectionThickness")?) } else { None };
+            if !(size.value > 1e-9 && wall.is_none_or(|w| w.value > 1e-9 && w.value < size.value / 2.0 - 1e-9)) {
+                return Err(refusal("pipe-size", "no tube", me("has a section that is no round bar and no tube")));
+            }
+            let Some(path) = header.path else {
+                return Err(refusal("pipe-path", "no path", me("has no path")));
+            };
+            if transform(design, path).is_some_and(|t| !alike(&t, &IDENTITY)) {
+                return Err(refusal("pipe-path", "of a component that stood elsewhere", me("has a path of a component that stood elsewhere")));
+            }
+            let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("pipe-path", what, me(&why)))?;
+            // it starts at an end of its path
+            whole_path(against, along, run.ends.is_empty(), true).map_err(|what| refusal("pipe-extent", what, me("runs its path in a way that is not read")))?;
+            // the two distances, and the thickness of a bar, which the file keeps for nothing
+            sweep_parameters += header.items.iter().flatten().filter(|i| by_item.contains_key(i)).count() - if wall.is_some() { 2 } else { 1 };
+            for p in std::iter::once(size).chain(wall) {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+            }
+            let at = out.features.len();
+            if operation == "new_body" {
+                makers.insert(f, out.features.len());
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.acted(design, f, false, &mut out.features);
+            let own = named(d, "Pipe", place);
+            let pipe = |name, operation, bodies| Feature::Pipe { name, sketch: run.place, path: run.ids.clone(), diameter: String::new(), wall: None, operation, bodies };
+            // a tube in a bend tighter than itself is the bar less its bore: SolidCraft's own
+            // wall keeps more there
+            let tight = wall.is_some() && operation == "new_body" && tighter(run.bend, size.value * MM);
+            let made = match &header.acts {
+                Some(Acts { made, .. }) if tight && made.len() == 1 => Some(vec![format!("Body {}", made[0])]),
+                _ => None,
+            };
+            pipes.push((at, size, wall, made.is_some()));
+            out.features.push(pipe(unique(own.clone()), operation, made.clone().unwrap_or(bodies)));
+            if let Some(made) = made {
+                out.features.push(pipe(unique(format!("{own} bore")), "cut", made));
+            }
             continue;
         }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
@@ -11727,7 +11919,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     remove_beside!(list.len());
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -11760,7 +11952,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -11852,6 +12044,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             (false, _) => format!("{} mm", num(distance.value * MM * if turned { -1.0 } else { 1.0 })),
         };
     }
+    let piped = pipes.len();
+    let bored = pipes.iter().filter(|p| p.3).count();
+    for (k, size, thickness, bored) in pipes {
+        let length = |p: &Parameter| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        let (outer, thickness) = (length(size), thickness.map(length));
+        if let (true, Some(thickness), Some(Feature::Pipe { diameter, .. })) = (bored, &thickness, out.features.get_mut(k + 1)) {
+            *diameter = format!("{outer} - 2 * {thickness}");
+        }
+        if let Some(Feature::Pipe { diameter, wall, .. }) = out.features.get_mut(k) {
+            (*diameter, *wall) = (outer, thickness.filter(|_| !bored));
+        }
+    }
     for (k, n, turn) in circular_values {
         let Feature::Circular { count, angle, .. } = &mut out.features[k] else { continue };
         let size = |p: &Parameter| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
@@ -11912,6 +12116,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
     lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
     lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
+    lose("pipe-fixed", piped, "a pipe runs the whole of its path, as the file has it: its distances along the path are no longer parameters");
+    lose("pipe-bore", bored, "a tube with a bend tighter than its own radius stands as the bar and, behind it, the cut of its bore: SolidCraft's own tube keeps more material there");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("full-round-fixed", rounds, "a full round is a fillet of the two edges beside the face it takes away, with the radius that touches both sides: the radius no longer follows the faces");
     lose("rule-fillet-edges", rules, "a rule fillet is on the edges its rule found in the file: a new edge the rule would take is not rounded");
@@ -12020,12 +12226,14 @@ fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
     used.flatten().filter_map(|r| body_record(design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
 
-/// The operation of an extrude, a revolve, a sweep, a box or a cylinder, and its bodies.
+/// The operation of an extrude, a revolve, a sweep, a pipe, a box or a cylinder, and its
+/// bodies.
 fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
     match design.group(f) {
         EXTRUDE => extrude_header(design, f).map(|h| (h.operation, h.acts)),
         REVOLVE => revolve_header(design, f).map(|h| (h.operation, h.acts)),
         SWEEP => sweep_header(design, f).map(|h| (h.operation, h.acts)),
+        PIPE => pipe_header(design, f).map(|h| (h.operation, h.acts)),
         BOX | CYLINDER => primitive_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
@@ -18076,6 +18284,77 @@ mod tests {
         let curves = [curve(Piece::Line([0.0, 0.0], [2.0, 0.0])), arc(1.0), arc(TAU), curve(Piece::Line([2.0, 0.0], [2.0, 5.0])), arc(-2.0)];
         let sketch = Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: tables(&curves) };
         assert_eq!(curve_ids(&sketch), ["l1", "a1", "c1", "l2", "a2"]);
+    }
+
+    /// A pipe 10 of the class version `class`: `start` its bytes from the hollow one to the
+    /// two flags, its items 40 to 43, its path 12, the kind of its section `section`.
+    fn pipe_of(class: u32, start: [u8; 7], section: u32) -> Option<PipeHeader> {
+        use crate::structure::tests::{plain, s16, streams};
+        let version = 8;
+        let mut pipe = vec![0, 0];
+        pipe.extend(start);
+        [40, 41, 50, 42, 43].iter().for_each(|item| pipe.extend(plain(*item, version)));
+        pipe.push(0);
+        pipe.extend(plain(12, version));
+        pipe.extend(section.to_le_bytes());
+        pipe.extend(0u32.to_le_bytes());
+        pipe.extend(1u32.to_le_bytes());
+        pipe.extend(plain(60, version));
+        pipe.extend([0; 8]);
+        pipe.extend(s16("00000000-0000-0000-0000-000000000000"));
+        pipe.extend([0; 3]);
+        let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0u8, 0]);
+        let (mut meta, bulk) = streams(
+            version,
+            &[
+                ("73615646-0000-0000-0000-000000000000", 10, "", pipe),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", vec![0; 6]),
+                item(40),
+                item(41),
+                item(42),
+                item(43),
+                ("9414C87F-0000-0000-0000-000000000000", 50, "", vec![0, 0]),
+                (&format!("{BODY_RECORD}-0000-0000-0000-000000000000"), 60, "", vec![0, 0]),
+            ],
+            &[],
+        );
+        let name = b"73615646-0000-0000-0000-000000000000";
+        let at = meta.windows(name.len()).position(|w| w == name).unwrap() + name.len() + 4;
+        meta[at..at + 4].copy_from_slice(&class.to_le_bytes());
+        let meta = structure::meta(&meta).unwrap();
+        pipe_header(&Design::new(&meta, &bulk).unwrap(), 10)
+    }
+
+    #[test]
+    fn a_pipe_gives_its_operation_its_section_its_items_and_its_path() {
+        let read = |class, start, section| pipe_of(class, start, section).map(|h| (h.operation, h.hollow, h.items, h.path, h.section, h.acts.map(|a| a.made)));
+        let items = [Some(40), Some(41), Some(42), Some(43)];
+        assert_eq!(read(2, [1, 4, 0, 0, 0, 1, 1], 0), Some((4, true, items, Some(12), 0, Some(vec![60]))));
+        assert_eq!(read(2, [0, 2, 0, 0, 0, 0, 1], 1), Some((2, false, items, Some(12), 1, Some(vec![60]))));
+        // another class version, a byte that is no flag
+        assert_eq!(read(3, [1, 4, 0, 0, 0, 1, 1], 0), None);
+        assert_eq!(read(2, [2, 4, 0, 0, 0, 1, 1], 0), None);
+        assert_eq!(read(2, [1, 4, 0, 0, 0, 1, 0], 0), None);
+    }
+
+    #[test]
+    fn a_pipe_is_written_with_its_path_its_diameter_and_its_wall() {
+        let pipe = |wall: Option<&str>, operation, bodies: Vec<String>| Feature::Pipe {
+            name: "Pipe1".into(), sketch: 0, path: vec!["l1".into(), "a1".into()], diameter: "d6".into(), wall: wall.map(String::from), operation, bodies,
+        };
+        let h = History { features: vec![pipe(Some("1 mm"), "new_body", vec!["Body 3".into()]), pipe(None, "cut", vec!["Body 3".into()])], ..History::default() };
+        let written = h.written(4, 2);
+        assert_eq!(
+            written[0],
+            json!({
+                "type": "pipe", "id": 4, "name": "Pipe1", "path_sketch": 4, "path": ["l1", "a1"], "diameter": "d6", "wall": "1 mm",
+                "operation": "new_body", "component": 2, "body_names": ["Body 3"],
+            })
+        );
+        // `Design 3 v1.f3d`: a tube of 10 mm in a bend of 3.5 mm; one of its own radius is not tighter
+        assert!(tighter(Some(3.5), 10.0) && !tighter(Some(5.0), 10.0) && !tighter(None, 10.0));
+        // a round bar has no wall
+        assert_eq!((&written[1]["participants"], written[1].get("wall")), (&json!(["Body 3"]), None));
     }
 
     #[test]

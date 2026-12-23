@@ -53,7 +53,7 @@ const USAGE: &str =
               through all, with taper angles, from the profile's plane or an offset), revolves
               by one angle, two angles or symmetric about a line of the sketch's plane or a
               cylinder's axis in it, sweeps of a region along the whole of a path of sketch
-              curves, boxes and cylinders, fillets of one radius and chamfers of one distance on
+              curves, round pipes along such a path, boxes and cylinders, fillets of one radius and chamfers of one distance on
               straight and circular edges, holes (simple, counterbore, countersink; by a
               depth or through all), deleted faces, faces drafted about a plane, and splits
               by planes, planar faces or sketch curves whose history gives exactly

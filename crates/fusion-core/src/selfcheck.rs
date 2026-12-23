@@ -605,7 +605,7 @@ fn many_others(solids: &Value, kept: &[(u64, &History)], most: &Batch) -> bool {
 /// meet a body of another component.
 fn names_nothing(kept: &[(u64, &History)]) -> bool {
     let nothing = |f: &Feature| match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Base { .. } => true,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Base { .. } => true,
         Feature::Extrude { from, face, .. } => from.is_none() && !face,
         _ => false,
     };
@@ -802,7 +802,7 @@ fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, 
 /// design it may be on a body of another component that stands at the same numbers.
 fn names_geometry(f: &Feature) -> bool {
     match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
         Feature::Extrude { from, face, .. } => from.is_some() || *face,
         _ => true,
     }
@@ -898,12 +898,13 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
     let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
     let sweeps = h.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
+    let pipes = h.features.iter().filter(|f| matches!(f, Feature::Pipe { .. })).count();
     let primitives = h.features.iter().filter(|f| matches!(f, Feature::Primitive { .. })).count();
     let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -1193,7 +1194,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_base": base,
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "pipes": sum("pipes"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1311,6 +1312,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
+        "pipe-fixed" => ("Pipe along its whole path, without the parameters of its distances", "pipe", "degraded"),
+        "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "split-sides-assumed" => ("Split whose pieces' order is not shown", "split", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
@@ -1487,7 +1490,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
+        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }
