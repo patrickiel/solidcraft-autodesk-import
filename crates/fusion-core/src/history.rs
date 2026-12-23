@@ -6528,13 +6528,17 @@ struct Repeated<'k> {
     starts: &'k [(u64, usize)],
     /// Whether the reading goes on past a refusal.
     past: bool,
+    /// The face offsets that set a face to its thread's size: the feature that made the face
+    /// and the offset's place among the written ones.
+    sized: &'k [(u64, usize)],
 }
 
 impl Repeated<'_> {
     /// The places among the written `features` of those that stand for the `held` ones, their
     /// sketches left aside. A Mirror or pattern among them stands for its copies, not for what it
     /// copied, in Fusion as in SolidCraft (docs/fusion/FORMAT.md "Mirror", "A Mirror or pattern
-    /// of a Mirror or pattern"). Else (what, the sentence's end).
+    /// of a Mirror or pattern"). With each one goes the size a thread before the pattern set
+    /// its faces to: the copies have it. Else (what, the sentence's end).
     fn places(&self, design: &Design, held: &[u64], features: &[Feature]) -> Result<Vec<usize>, (&'static str, String)> {
         let mut out = Vec::new();
         for &g in held {
@@ -6555,6 +6559,7 @@ impl Repeated<'_> {
                 return Err(("copies of whole bodies", format!("repeats the feature {g} ({kind}), which copies whole bodies: what its copies are is not proved")));
             }
             out.extend(own.filter(|at| !matches!(features[*at], Feature::Sketch { .. })));
+            out.extend(self.sized.iter().filter(|s| s.0 == g).map(|s| s.1));
         }
         out.sort_unstable();
         Ok(out)
@@ -8550,6 +8555,8 @@ struct ThreadFace {
     turn: Option<ThreadTurn>,
     /// The body records its selection names.
     bodies: Vec<u64>,
+    /// The feature that made it.
+    maker: Option<u64>,
 }
 
 /// A whole cylinder a thread set to its size: a point of its axis and the axis' direction, how
@@ -8686,7 +8693,7 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     }
     let turn = reference.filter(|_| agree && set.1 - set.0 > 1e-6).map(|major| ThreadTurn { start: add(base, along, set.0), axis: along, ahead: cross(along, major), length: set.1 - set.0 });
     let was = other.map(|r| Resized { base, along, ends: [low, high], radius: [r, radius] });
-    Ok(ThreadFace { before, was, at: on(radius), turn, bodies: Vec::new() })
+    Ok(ThreadFace { before, was, at: on(radius), turn, bodies: Vec::new(), maker: None })
 }
 
 /// Where the end `at` (height along the axis through `base`, radius) of a cylinder is once the
@@ -8766,10 +8773,11 @@ fn thread_of(t: &ThreadRecord) -> Result<(String, &'static str), &'static str> {
 }
 
 /// The faces of the cosmetic thread `t`: whole cylinders, each set to the thread's size
-/// over its whole length, also where the thread covers a part of it. Else what stands in
-/// the way.
-fn thread_faces(design: &Design, shared: &Shared, only: Option<&BTreeSet<u64>>, t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
+/// over its whole length, also where the thread covers a part of it. `list` are the features
+/// before the thread. Else what stands in the way.
+fn thread_faces(design: &Design, shared: &Shared, only: Option<&BTreeSet<u64>>, list: &[u64], t: &ThreadRecord) -> Result<Vec<ThreadFace>, &'static str> {
     let radius = if t.external { t.major } else { t.minor } * MM / 2.0;
+    let pairs = operation_pairs(design);
     let mut out = Vec::new();
     for holder in &t.faces {
         let Some([selection]) = listed(design, *holder).as_deref().map(|s| <[u64; 1]>::try_from(s).ok()).unwrap_or(None) else {
@@ -8788,7 +8796,8 @@ fn thread_faces(design: &Design, shared: &Shared, only: Option<&BTreeSet<u64>>, 
             return Err("face not read");
         };
         let face = thread_face(shared.stored.get_or_init(|| (shared.faces)()), &tags, radius, !t.external)?;
-        out.push(ThreadFace { bodies: design.refs_of(selection, BODY_RECORD), ..face });
+        let maker = pairs.as_ref().and_then(|pairs| made_by(pairs, list, &tags));
+        out.push(ThreadFace { bodies: design.refs_of(selection, BODY_RECORD), maker, ..face });
     }
     Ok(out)
 }
@@ -9004,9 +9013,16 @@ fn operation_pairs(design: &Design) -> Option<BTreeSet<(u64, u64)>> {
     Some(out)
 }
 
+/// The feature that made the face with the tags `tags`: the last of `list` that an operation
+/// in them belongs to by `pairs`, a negative one (a face only trimmed) aside.
+fn made_by(pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>)]) -> Option<u64> {
+    let numbers = tags.iter().flat_map(|t| &t.1).filter_map(|n| u64::try_from(*n).ok());
+    let place = numbers.flat_map(|n| pairs.range((n, 0)..=(n, u64::MAX))).filter_map(|(_, f)| list.iter().position(|g| g == f)).max();
+    place.map(|at| list[at])
+}
+
 /// The features that made the faces the holder of a pattern or a Mirror lists, a feature it
-/// names itself among them: for each face the last of `list` that an operation in its tags
-/// belongs to, a negative one (a face only trimmed) aside. Else what stands in the way.
+/// names itself among them. Else what stands in the way.
 fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &'static str> {
     let pairs = operation_pairs(design).ok_or("a table of operations that is not read")?;
     let mut out = Vec::new();
@@ -9019,9 +9035,7 @@ fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &
                 _ => None,
             };
             let tags = tags.ok_or("a face whose recipe is not read")?;
-            let numbers = tags.iter().flat_map(|t| &t.1).filter_map(|n| u64::try_from(*n).ok());
-            let place = numbers.flat_map(|n| pairs.range((n, 0)..=(n, u64::MAX))).filter_map(|(_, f)| list.iter().position(|g| g == f)).max();
-            place.map(|at| list[at])
+            made_by(&pairs, list, &tags)
         };
         let maker = maker.ok_or("a face no feature before it made")?;
         if !out.contains(&maker) {
@@ -10585,6 +10599,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
     // the faces threads set to their size, each with the place of its offset
     let mut resized: Vec<(usize, Resized)> = Vec::new();
+    let mut sized: Vec<(u64, usize)> = Vec::new();
     // (the revolve, its angle, its angle to the other side)
     let mut angles: Vec<(usize, &Parameter, Option<&Parameter>)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
@@ -11061,7 +11076,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     held
                 };
-                let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                 let mut features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("mirror-feature", what, me(&why)))?;
                 features.extend(cut_bores(&cuts, f, &named(d, "Mirror", place), &mut unique, &mut out.features));
                 let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
@@ -11151,7 +11166,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     repeats
                 };
-                let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                 features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
                 features.extend(cut_bores(&cuts, f, &named(d, "R-Pattern", place), &mut unique, &mut out.features));
             } else if let Some(bodies) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) {
@@ -11331,7 +11346,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         };
                         held
                     };
-                    let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                    let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                     features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("circular-feature", what, me(&why)))?;
                     features.extend(cut_bores(&cuts, f, &named(d, "C-Pattern", place), &mut unique, &mut out.features));
                 }
@@ -11800,7 +11815,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(no("length not read")),
                 };
                 let name = named(d, "Thread", place);
-                let turned = thread_faces(&design, shared, only, &t).map_err(no)?;
+                let turned = thread_faces(&design, shared, only, &list[..place], &t).map_err(no)?;
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 for ThreadFace { bodies, before, turn, was, .. } in turned {
                     let body = known.named(&design, &bodies, &mut out.features).map_err(|(what, _)| no(&what))?;
@@ -11845,16 +11860,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // a cosmetic thread sets its faces to its size and cuts nothing: a face offset,
             // and behind it SolidCraft's own thread where it reads; else that is left out
             let name = named(d, "Thread", place);
-            let (faces, own) = match thread_faces(&design, shared, only, &t) {
+            let (faces, own) = match thread_faces(&design, shared, only, &list[..place], &t) {
                 Ok(faces) => (faces, thread_of(&t)),
                 Err(why) => (Vec::new(), Err(why)),
             };
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
-            for ThreadFace { before, at, bodies, was, .. } in faces {
+            for ThreadFace { before, at, bodies, was, maker, .. } in faces {
                 // SolidCraft looks for a point among the bodies of every component
                 let body = known.named(&design, &bodies, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
                 if let Some((face, distance)) = before {
                     resized.extend(was.map(|w| (out.features.len(), w)));
+                    sized.extend(maker.map(|m| (m, out.features.len())));
                     out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), body: body.clone(), faces: vec![face], distance: format!("{} mm", num(distance)) });
                 }
                 if let Ok((designation, series)) = &own {
@@ -18134,16 +18150,19 @@ mod tests {
         // is the fifth
         let mut features = vec![gone(), sketch(), gone(), gone()];
         let (list, starts) = ([50, 51, 52, 60], [(50, 0), (51, 3), (52, 4), (60, 4)]);
-        let find = |past, held: &[u64], features: &[Feature]| Repeated { list: &list, place: 3, starts: &starts, past }.places(&design, held, features).map_err(|e| e.0);
+        let find = |past, held: &[u64], features: &[Feature]| Repeated { list: &list, place: 3, starts: &starts, past, sized: &[] }.places(&design, held, features).map_err(|e| e.0);
         assert_eq!(find(false, &[51, 50], &features), Ok(vec![0, 2, 3]));
         assert_eq!(find(false, &[52], &features), Err("Thread"));
+        // the size a thread set a face of 50 to goes with it, that of another feature's not
+        let with = |sized| Repeated { list: &list, place: 3, starts: &starts, past: false, sized }.places(&design, &[50], &features).map_err(|e| e.0);
+        assert_eq!(with(&[(50, 3), (51, 1)]), Ok(vec![0, 2, 3]));
         // a Mirror of features is repeated as any feature, one of whole bodies is not
         let mirrored = |of: Vec<usize>, bodies: Vec<String>| Feature::Mirror { name: "Mirror1".into(), features: of, bodies, made: Vec::new(), plane: [[0.0; 3]; 3], origin: Some("YZ") };
-        let nested = |mirror| Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false }.places(&design, &[53, 50], &[gone(), mirror]).map_err(|e| e.0);
+        let nested = |mirror| Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false, sized: &[] }.places(&design, &[53, 50], &[gone(), mirror]).map_err(|e| e.0);
         assert_eq!(nested(mirrored(vec![0], Vec::new())), Ok(vec![0, 1]));
         assert_eq!(nested(mirrored(Vec::new(), vec!["Body 1".into()])), Err("copies of whole bodies"));
         // one not before it, and one stepped over
-        let early = |past| Repeated { list: &list, place: 3, starts: &starts[1..], past }.places(&design, &[50], &features).map_err(|e| e.0);
+        let early = |past| Repeated { list: &list, place: 3, starts: &starts[1..], past, sized: &[(50, 1)] }.places(&design, &[50], &features).map_err(|e| e.0);
         assert_eq!([early(false), early(true)], [Err("of another component"), Ok(vec![])]);
 
         features.push(Feature::Pattern { name: "R-Pattern1".into(), features: vec![0, 2, 3], bodies: Vec::new(), made: Vec::new(), first: along, second: None, skip: vec![[1, 0]] });
