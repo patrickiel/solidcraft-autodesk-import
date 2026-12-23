@@ -122,6 +122,9 @@ pub struct Blocked {
 /// The reason when every body of the stored model was read and none is a solid of the part
 /// (sketch-only parts, skeletons, surfaces only). `oracle::no_solid` tells it apart.
 pub const NO_SOLID: &str = "no solid body";
+/// The reason of a body with a free edge or a two-sided face: a surface, not a solid
+/// ([`Bodies::read_open`] reads it).
+pub const NOT_CLOSED: &str = "solid body is not closed";
 
 impl Blocked {
     pub fn one(reason: impl Into<String>) -> Blocked {
@@ -1766,6 +1769,8 @@ struct Reader<'a> {
     /// 0 for a plain vertex or edge.
     point_gaps: Vec<f64>,
     edge_gaps: Vec<f64>,
+    /// Whether a body that is not closed is taken as its open shells ([`Bodies::read_open`]).
+    open: bool,
 }
 
 /// A step that could not be done; the reason is already in `Reader::reasons`.
@@ -2999,9 +3004,16 @@ impl<'a> Reader<'a> {
         let mut sheet = false;
         let mut solids = Vec::new();
         let result = self.body_solids(number, &mut sheet, &mut solids);
-        if sheet {
-            self.reasons.insert("solid body is not closed".into());
+        if sheet && !self.open {
+            self.reasons.insert(NOT_CLOSED.into());
+        } else if !sheet && self.open {
+            self.reasons.insert("body is closed".into());
         } else if result.is_ok() && self.reasons.len() == before {
+            // an open shell bounds nothing: each stands for itself
+            let solids = match self.open {
+                true => solids.into_iter().flatten().map(|s| vec![s]).collect(),
+                false => solids,
+            };
             for shells in solids {
                 let mut ranges = Vec::new();
                 for faces in shells {
@@ -3317,6 +3329,17 @@ impl Bodies {
     /// As [`read_bodies`] for the one body at the record number `body`; `node` is the
     /// stream the records were made of.
     pub fn read(&mut self, node: &[u8], body: usize) -> Result<Solid, Blocked> {
+        self.read_as(node, body, false)
+    }
+
+    /// The body at the record number `body` that [`Bodies::read`] refuses as [`NOT_CLOSED`]: a
+    /// surface body, each of its shells an entry of [`Solid::solids`] that bounds nothing. For
+    /// [`crate::step::write_open`] only; a closed body is refused.
+    pub fn read_open(&mut self, node: &[u8], body: usize) -> Result<Solid, Blocked> {
+        self.read_as(node, body, true)
+    }
+
+    fn read_as(&mut self, node: &[u8], body: usize, open: bool) -> Result<Solid, Blocked> {
         if self.bodies.binary_search(&body).is_err() {
             return Err(Blocked::one("malformed body"));
         }
@@ -3326,7 +3349,7 @@ impl Bodies {
             records: std::mem::take(&mut self.records),
             definitions: std::mem::take(&mut self.definitions),
         };
-        let read = body_at(&mut stream, body);
+        let read = body_at(&mut stream, body, open);
         self.records = stream.records;
         self.definitions = stream.definitions;
         match read {
@@ -4165,8 +4188,8 @@ fn makers_of(stream: &Stream<'_>, record: &Record) -> Vec<u32> {
 }
 
 /// The body at the record `body` of the model as `stream` has it now, when it is a closed
-/// solid the reader can carry over; else the reasons.
-fn body_at(stream: &mut Stream<'_>, body: usize) -> Result<Solid, Vec<String>> {
+/// solid (`open`: a body that is not closed) the reader can carry over; else the reasons.
+fn body_at(stream: &mut Stream<'_>, body: usize, open: bool) -> Result<Solid, Vec<String>> {
     let taken = Stream {
         data: stream.data,
         version: stream.version,
@@ -4174,6 +4197,7 @@ fn body_at(stream: &mut Stream<'_>, body: usize) -> Result<Solid, Vec<String>> {
         definitions: std::mem::take(&mut stream.definitions),
     };
     let mut reader = reader_of(taken, 0);
+    reader.open = open;
     reader.body(body);
     reader.bands();
     stream.records = std::mem::take(&mut reader.stream.records);
@@ -4652,7 +4676,7 @@ pub fn effects_on_solids_in(
         let mut solids_after = Vec::new();
         for &body in &touched {
             let kept = read.remove(&(step, body));
-            solids_after.push(kept.unwrap_or_else(|| body_at(&mut stream, body)));
+            solids_after.push(kept.unwrap_or_else(|| body_at(&mut stream, body, false)));
         }
         read.clear();
         if undo(&mut stream, &own, &mut holds, &history[step]).is_none() {
@@ -4661,7 +4685,7 @@ pub fn effects_on_solids_in(
         undone = step + 1;
         let mut effect = SolidEffect::NoSolidChanged;
         for (&body, after) in touched.iter().zip(solids_after) {
-            let before = body_at(&mut stream, body);
+            let before = body_at(&mut stream, body, false);
             let one = match (&before, &after) {
                 (Ok(b), Ok(a)) if same_records(b, a) => SolidEffect::NoSolidChanged,
                 (Ok(b), Ok(a)) if outline(b) == outline(a) => SolidEffect::FacesDivided,
@@ -4799,6 +4823,7 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
         spans: Vec::new(),
         point_gaps: Vec::new(),
         edge_gaps: Vec::new(),
+        open: false,
     }
 }
 
@@ -6245,6 +6270,7 @@ mod tests {
             vec![(&["asmheader"], vec![]), (&["spline", "surface"], fields)];
         let node = stream(&records);
         let mut reader = Reader {
+            open: false,
             stream: super::records(&node).unwrap(),
             out: Solid::default(),
             reasons: BTreeSet::new(),
@@ -6301,6 +6327,7 @@ mod tests {
             ];
             let node = stream(&records);
             let mut reader = Reader {
+                open: false,
                 stream: super::records(&node).unwrap(),
                 out: Solid::default(),
                 reasons: BTreeSet::new(),
@@ -6774,6 +6801,10 @@ mod tests {
             reasons(&records),
             ["mesh-surface", "solid body is not closed"]
         );
+        // asked for as a surface, only the face stands in the way
+        let node = stream(&records);
+        let open = Parsed::of(&node).unwrap().into_bodies().read_open(&node, 1).unwrap_err().reasons;
+        assert_eq!(open, ["mesh-surface"]);
         // the same body when the part does not call it a solid: left out
         let none = read(&stream(&records), &[]).unwrap_err().reasons;
         assert_eq!(none, ["no solid body"]);
@@ -7007,6 +7038,43 @@ mod tests {
         );
     }
 
+    /// A box of 1 cm without its last face (z = 1 cm): the faces are records 4 + 7 k, their
+    /// coedges the last four of the seven.
+    fn open_box() -> Vec<(&'static [&'static str], Vec<u8>)> {
+        let mut records = touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]);
+        // the k-th reference of a record: a tag and an i32
+        let reference = |fields: &[u8], k: usize| i32::from_le_bytes(fields[5 * k + 1..5 * k + 5].try_into().unwrap());
+        let nothing = |fields: &mut Vec<u8>, k: usize| fields[5 * k + 1..5 * k + 5].copy_from_slice(&(-1i32).to_le_bytes());
+        assert_eq!(reference(&records[32].1, 0), 39);
+        nothing(&mut records[32].1, 0);
+        for (name, fields) in &mut records[..39] {
+            if *name == ["coedge"] && (42..46).contains(&reference(fields, 2)) {
+                nothing(fields, 2);
+            }
+        }
+        records
+    }
+
+    #[test]
+    fn a_body_that_is_not_closed_is_read_only_when_asked_for_as_a_surface() {
+        let node = stream(&open_box());
+        assert_eq!(reasons(&open_box()), [NOT_CLOSED]);
+        let mut bodies = Parsed::of(&node).unwrap().into_bodies();
+        assert_eq!(bodies.read(&node, 1).unwrap_err().reasons, [NOT_CLOSED]);
+        let s = bodies.read_open(&node, 1).unwrap();
+        assert_eq!((s.solids.len(), s.faces.len(), s.edges.len(), s.points.len()), (1, 5, 12, 8));
+        assert!(s.voids.iter().all(Vec::is_empty));
+        // asked again, it is no solid all the same
+        assert_eq!(bodies.read(&node, 1).unwrap_err().reasons, [NOT_CLOSED]);
+        let text = crate::step::write_open(&s, "surface");
+        for (word, count) in [("OPEN_SHELL(", 1), ("SHELL_BASED_SURFACE_MODEL(", 1), ("MANIFOLD_SURFACE_SHAPE_REPRESENTATION(", 1), ("ADVANCED_FACE(", 5), ("CLOSED_SHELL(", 0), ("MANIFOLD_SOLID_BREP(", 0), ("ADVANCED_BREP_SHAPE_REPRESENTATION(", 0)] {
+            assert_eq!(text.matches(word).count(), count, "{word}");
+        }
+        // a closed body is no surface
+        let node = stream(&touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]));
+        assert_eq!(Parsed::of(&node).unwrap().into_bodies().read_open(&node, 1).unwrap_err().reasons, ["body is closed"]);
+    }
+
     #[test]
     fn distance_of_the_edges_from_their_faces() {
         let mut records = touching_boxes(&[[0.0; 3]], [0, 1, 2, 3]);
@@ -7218,6 +7286,7 @@ mod tests {
             }
             let node = stream(&records);
             let mut reader = Reader {
+                open: false,
                 stream: super::records(&node).unwrap(),
                 out: Solid::default(),
                 reasons: BTreeSet::new(),
