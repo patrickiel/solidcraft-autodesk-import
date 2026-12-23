@@ -99,7 +99,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 3. Mirror of a Thread, pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
-| 6. PCB drill holes ~: plating, board, tool | small | 4 | 216 | 295 | |
+| 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
 | 7. Profile regions | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
