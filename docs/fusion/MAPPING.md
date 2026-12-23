@@ -1592,8 +1592,9 @@ component stays its solids):
   understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
   steps along the written directions, from its key (FORMAT.md), and an empty name in
   `body_names`, where the second direction advances first; keys past the counts stand for
-  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); no part of
-  the corpus confirms the instances yet, each is held back by something else as well.
+  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); `M6x12` and
+  `M6x12 (4)` of `PrintNC V4 Metalcutter V4.0.39-B1.f3d` rebuild exactly with it (3 × 3, both
+  directions symmetric).
   Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
   one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
   refused as `of one instance` when it made bodies all the same.

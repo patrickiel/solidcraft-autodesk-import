@@ -5652,17 +5652,13 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3). One that
   repeats a Mirror or pattern of whole bodies is not seen in a file that shows what its
   copies are.
-- Open: **a Mirror whose frame is not where it mirrored**: in `PrintNC-V3.0.f3d` component
-  `M6x12 Dome (Y Roller > Carriage)` the selection names the origin plane YZ with a frame
-  through the origin, and the stored copies lie mirrored about x = 598.5 mm (bodies x -58.25 to
-  5.25, with the copies to 1255.25). `Y Axis (1)` and three more components of the file differ
-  in the same numbers (box and centre of mass); whether for this reason was not looked at.
-  Lead: the plane's transform (next), read since; to be compared again.
 - **The plane's transform**: the plane's holder names one `2DF7DA30`, which takes the frame
   from the coordinates of the component that has the plane to the Mirror's. It is not
   the identity in 9 of the 31 Mirrors of `PrintNC-V3.0.f3d` and in none of the other `.f3d`
   up to 40 MB. Object 1712766 of it (component `X Rails`): the frame at z = −34.5 mm, the
-  transform −102.11 mm along z, the stored bodies mirrored about −136.61 mm.
+  transform −102.11 mm along z, the stored bodies mirrored about −136.61 mm. SolidCraft builds exactly
+  the stored bodies with the plane so carried: `X Rails`, `M6x12 Dome (Y Roller > Carriage)` (its
+  copies lie about x = 598.5 mm, its frame goes through the origin), `Y Axis (1)`.
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
