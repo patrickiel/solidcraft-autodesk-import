@@ -4634,6 +4634,69 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
 - Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
   behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
 
+#### Draft
+
+A feature `F4163A07` (class version 2 in stream versions 3 and 4, 5 in 4, 5 and 8) turns
+picked faces by an angle about the lines they meet a plane in. Read in the files up to 60 MB:
+71 records in 31 designs of 24 files (class version 5: 54, 2: 17), all to the end.
+
+- **The record**, from byte 19: a u8 0; a u8, 1 with a u32 0 behind it (52) or 0; in class
+  version 5 a u32 3 and a u32 1 (all 54); a u8 **flip** (1 in 14); a u8 that is 1 in 70 and
+  0 in one (`Air_Quality_Sensor_Assembly.f3z`, 1084: 33°, two faces); a u32 **sides**, 1
+  in 69 and 3 in 2; a reference to the **item of the angle** and one to the item of a
+  **second angle**; two f64 (not understood, below); one zero byte (version 2) or two
+  (version 5); a reference to the **holder `2CA5A1CD` of the plane**; in version 5 a u8 0;
+  a u32 1 and a reference to the **holder of the faces**; an s16 GUID (zeros in all 71);
+  `00 00 00`; a u32 count and the parts (exactly the two holders, their selections and the
+  two items); a u32 (not understood); the name and the common end.
+- **The angles**: the items' parameters have the role `Angle1` and `Angle2` (66) or both
+  `Draft` (5, class version 2: `Turbine.f3d`, 737; `3-8 Sample File.f3d`), unit deg. The
+  first is 1° to 70° or negative (−1°, −15°, −30°, −45°, −75°; 8 records); the second is
+  `0.0 deg` wherever sides is 1. In the two records with sides 3 (`Voron_Design_Cube_v7.f3d`,
+  4140 and 4536) both are 20.5°: presumably the draft to both sides of the plane, the
+  second angle the other side's (not proved on solids; 2 was not seen).
+- **The plane's holder** lists one selection: a planar face `5662F619` in 62, whose recipe
+  is a `face_recipe_data` of one entry as a Mirror's plane ("Mirror", "The plane"), or a
+  plane `5A1BF548` with its frame `CC54ECAD` and name object `90055C05` in 9 (a
+  construction plane, `Empty.f3z`, 2742, frame 7125: point (0, 0, 0.172), u × v = +z; an
+  origin plane, `3-8 Sample File.f3d`, 213).
+- **The faces' holder** lists the picked faces as a DeleteFace's does: selections
+  `5662F619`, one for each face (1 in 46 records, 4 in 16, 2 in 5, 6 in 3, 5 in 1), recipe
+  `bounded_face_recipe_data`, the first entry the picked face's tags; each kept as it was
+  before, a body of one face in the `.smb`. In `3-8 Sample File.f3d` (stream version 4,
+  class version 2) the faces' selections refer to an object `71D91267` and no recipe (not
+  read).
+- **What it does**, read from the bodies after each step (`--history-steps`; planes as
+  outward normal and distance from the origin, mm). With n a picked face's outward normal
+  and m the plane's normal, the face's new outward normal is n turned by φ toward m in
+  the plane both span: n' = n·cos φ + p·sin φ, p the unit of m − (m·n)·n; **φ is the angle
+  when the flip is 0 and its negative when it is 1**; the line the face meets the plane in
+  stays. The angle is added to the inclination the face has, it is not counted from the
+  plane's normal.
+  - `258 1200mAh lipo.f3d`: Draft1 868 (flip 1, 45°) turns (0, −1, 0) at 29 of one body
+    into (0, −0.7071, −0.7071) at 24.0416, the plane the face (0, 0.7071, 0.7071) at
+    24.0416 of another body (the line y = 29, z = 5 stays); Draft2 897 (flip 0, −45°)
+    does exactly the same to a third body.
+  - `Empty.f3z`, the screw's design, 2742 (flip 1, 30°, the construction plane z = 1.72
+    with normal +z, four faces): (0, ∓0.997564, −0.069756) becomes (0, ∓0.829038,
+    −0.559193), 4° from the pull to 34°, the lines in z = 1.72 stay.
+  - `Turbine.f3d`, 737 (flip 0, −15°, the plane a face in y = 0 with normal (0, −1, 0)):
+    (0, 0, 1) at 90 becomes (0, 0.258819, 0.965926) at 86.9333.
+  - **A cylinder along the plane's normal becomes a cone** that keeps its radius in the
+    plane: `z_joint_lower_x4.f3d`, 707 (flip 0, 2°, the plane a face in x = −15.1875 with
+    normal (−1, 0, 0)): a hole of radius 3.73 along x becomes a cone of half angle
+    0.034907 with radius 3.73 at x = −15.1875, wider toward −x: the outward normal of the
+    hole's wall turns toward m as a plane's does.
+  - In all four the plane's face has its surface's normal for its outward one and a frame's
+    u × v is the plane's own: which of the two normals of a face m is was not told apart.
+- Ruled out and open: the two f64 are no angle and no unit vector (0.00455015 and
+  0.0244423 in `258 1200mAh lipo.f3d` 868; −6.84218 and 9.79334 in `3-8 Sample File.f3d`
+  213; −0.0264836 and 0.0594854 in every copy of the screw's record 2742 in `Empty.f3z`
+  and `Main.f3z`); the u32 in front of the name runs from 39 to 25688, once
+  `ff ff ff ff`, and differs between those copies (39, 54, 129, 219); the byte that is 0 once may be the chain of
+  tangent faces by its place beside the flip (not proved: no step was compared); the
+  u8 1 of 52; what a Draft does to a face that is no plane and no cylinder along m.
+
 #### Mirror
 
 Class `D1728651` (version 0 in all; a feature: its base is the feature class): 478 in 192
