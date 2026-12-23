@@ -101,7 +101,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
 | 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
-| 8. Loft | large | 7 | 227 | 311 | 46 / 34 / 5 |
+| 8. Loft, the rest: a face as a section (14 components), rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured) | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 8b. Extrude of a sketch text: its outlines taken from the faces the extrude made in the stored solid (or a kept step body), written as sketch curves; the loss names the text that is no longer one | large | 7 | | | 206 / 39 / 7 |
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: Combines into a new component, the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, and those Fusion only kept a copy of, are read as their exact solids: 51 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
@@ -227,7 +227,8 @@ a timeout there in the next full run is speed, not a wrong result. Also open:
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
   extrude becomes which body);
-- a suppressed Combine is not decoded (`body-used-up` rests on one byte of the body record);
+- no sample shows a suppressed Combine whose tools were made by features in effect (a Combine
+  not in effect is left out with the loss `suppressed`);
 - position snapshots and timeline groups are skipped without a proof on a stored solid (the
   self-check decides each component);
 - a thread's hand is not read (written right-handed); a modelled thread is refused (`thread-modelled`).

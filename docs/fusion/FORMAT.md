@@ -2961,6 +2961,157 @@ triangular) section along sketch curves, without a profile sketch. The record fr
 - **Open**: the flags `00 01`; how a square section is turned about its path; a closed path
   (`3102 Mini Joystick.f3d`, the springs of `github/liangy10__APP2/`), a part of a path.
 
+#### Loft
+
+`B6678572`, 83 objects in 53 designs of 41 files, every one in a feature list; class version
+9 (78) and 7 (5: `2-14 Sample File v1.f3d` 474, `2-15 Sample File.f3d` 905, `Halo Controller
+v137.f3d` 689281 and 698940, 45223 of design `…f98379937b` of `Halo Assembly.f3z`). A body
+through sections in their order: each section is an object of its own that names what was
+picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 531
+(`github/Ahmedshaikh77__Fusion-360/Basic Designs/`), `FanBlades.f3d` 464,
+`BiomecanichalLegProsthesisPrototype_Version2.f3d` 407 and 2153, `CUBIC TORCH v11.f3d` 2679,
+`TinyEngineerHalloween.f3d` 5111593 and 5116066.
+
+- **Header, a fixed sequence of fields** from offset 19 (all 83 parse so, to the end of the
+  lists of bodies, and every reference is of the class named):
+  1. `00`; a byte F; when F = 1 a u32, the number of named values, as an extrude's (F = 0 in
+     18, F = 1 with the count 0 in 65).
+  2. Four bytes f1 f2 f3 f4; **class version 7 has three** (no f4). `01 01 01 01` in 73,
+     `01 01 01` in the 5 of version 7.
+     - f1 and f2 are 1 in all.
+     - **f3 = 0: a surface body**, in `Design 16 v1.f3d` 531 alone, the one loft whose
+       sections are single sketch curves; byte 7 below is 0 there too and nowhere else.
+       The design's blob holds one body that is not closed beside its solid.
+     - f4 = 0 in 4: `prop_v1.f3d` 48678, 93780 and 169512 (not its 8983) and
+       `kbd67-case-minimalist-v7.f3d` 323694, all with rails. What it says is not known
+       (whether tangent edges are merged or kept, by the dialog's choices).
+  3. **u32 the operation, as an extrude's**: 4 a new body (29), 1 join (38), 2 cut (15), 3
+     intersect (1: `kbd67-case-minimalist-v7.f3d` 403025).
+  4. A byte 0 (or a null reference: one byte either way); i32 -1.
+  5. **The end condition of the last section** ("The conditions" below).
+  6. **u32 count and that many references to holders `2CA5A1CD`: the rails**, one holder for
+     each. None in 68, 1 in 1 (`2-15 Sample File.f3d` 905), 2 in 8, 3 in 5, 19 in
+     `kbd67-case-minimalist-v7.f3d` 323694. A rail's holder has one selection `5A1BF548` of
+     a sketch curve (pick `E2CEFD18`) in 45, three of them in the two of `Design 16 v1.f3d`,
+     and a selection `5662F619` in the first rail of each of the four of `prop_v1.f3d`.
+  7. A null reference (all); a byte, 1 in 82 and 0 in `Design 16 v1.f3d` 531 (with f3); **u32
+     the number of points mapped by hand** (0 in 81; 4 in `CUBIC TORCH v11.f3d` 2679, 2 in
+     object 23530 of design `…c91e812d` of `CNC-Router v34.f3z`: "A section" has them).
+  8. A reference to an object `B0387387` (all; class version 0, about 129 bytes: `00 00`, a
+     reference to the loft, u32 1, a reference to a copy `C46D3EEB`, a state and messages,
+     the loft again, an item list). What it holds is not known.
+  9. **u32 count and that many references to the sections `2F3200BA`, in their order**: 2 in
+     75, 3 in 6, 4 in 2.
+  10. i32 -1; **the end condition of the first section**.
+  11. The lists of bodies, as an extrude's ("The bodies an extrude or a revolve acts on"):
+      three lists in 24, four in 59; a new body has its record in the list of made bodies
+      (29 of 29), every other loft the holder of its participants (54 of 54), and four
+      joins a body taken in whole.
+- **A section `2F3200BA`** (176; class version 1 in 160, 0 in the 16 of older designs:
+  the two Sample Files, the Halo files, `Case_Revision 1 v14.f3d`, design `…05206bfd` of
+  `MOD_JOINT.f3z`),
+  from offset 19: `00 00`; u32 count and that many points of three f64, cm, in the
+  component's coordinates; in class version 1 a u32 count and that many entries; a
+  reference to the loft; a reference to the section's holder `2CA5A1CD`; **u32 the kind of
+  what was picked**, which the holder's one selection bears out in all 176:
+
+  | Kind | Sections | The holder's selection |
+  |---|---|---|
+  | 2 | 105 | `4BD53E5A`: regions of one sketch, as an extrude's profile |
+  | 3 | 64 | `5662F619` with the lead `00 00 00`: a face of a body |
+  | 4 | 3 | `5A1BF548` with a pick `D95DBAC0`: a sketch point |
+  | 6 | 4 | `5A1BF548` with a pick `E2CEFD18`: one sketch curve (all in `Design 16 v1.f3d`) |
+
+  0, 1 and 5 were not seen. **The points and entries are the points mapped by hand**: none
+  in 171 sections. `CUBIC TORCH v11.f3d` 2679 (a round section of radius 15 mm to a square of
+  20 mm) has four in each of its two sections, as the loft's count says: the quarter points
+  of the round one, each with the parameter 0.5 on one of four curves, and the square's
+  corners, with 1.0 or 0.0 on its lines. An entry is an f64, the place on a curve by the curve's own
+  parameter, a u32 J (1; 2 in one entry of `CNC-Router v34.f3z`) and J records of 40 bytes
+  that name the curve as a piece of a profile does: u32 3, u64 the curve's id, u64 a second
+  id or 0, three u32 (`1 1 1`; `1 3 4` in the second record of that entry), 8 zero bytes.
+  The point section 5116075 of `TinyEngineerHalloween.f3d` has one point and no entry, the
+  point picked, (0, 0, 13) mm, while its loft counts 0; the two point sections of
+  `MOD_JOINT.f3z` have none.
+- **The conditions.** A block is: u32 A; in class version 9 a u32 0; a reference; u32 C; a
+  reference. C says which parameter items `D91D429C` the two references are:
+
+  | C | References | Lofts (last section / first) | |
+  |---|---|---|---|
+  | 0 | null, null | 81 / 79 | nothing asked of the end |
+  | 3 | the TakeOff Angle item, the Weight item | 1 / 3 | at a section of sketch regions: the dialog's direction |
+  | 1 | null, the Weight item | 1 / 1 | at a section that is a face: tangent to it, by the look |
+
+  The items' role names say which block is which: the block of field 5 has `End TakeOff
+  Angle` and `End Weight` (`FanBlades.f3d` 464: 0 deg and 1, its second section a sketch),
+  the block of field 10 `Start TakeOff Angle` and `Start Weight`
+  (`BiomecanichalLegProsthesisPrototype_Version2.f3d` 2153, a sketch to a face: `Start
+  TakeOff Angle` 0 deg and `Start Weight` 2 with C = 3 in field 10, `End Weight` -0 with C =
+  1 in field 5; `kbd67-case-minimalist-v7.f3d` 323694, a face to a sketch: `Start Weight`
+  1 with C = 1). C = 2 was not seen. **A is 0, or 6 in both blocks** of every loft with rails
+  (15) and of `kbd67-case-minimalist-v7.f3d` 403025, which has none (three faces, the one
+  intersect): not explained.
+- **The forms** (R a section of sketch regions, F a face, P a point, C single curves; plain:
+  no rail, both conditions 0, no mapped point, every flag 1):
+
+  | Sections | Beside them | Lofts | Designs | Files | Operations |
+  |---|---|---|---|---|---|
+  | F, F | plain | 22 | 16 | 13 | join 21, cut 1 |
+  | R, R | plain | 20 | 18 | 13 | new body 11, cut 5, join 4 |
+  | R, F | plain | 9 | 5 | 4 | cut 7, join 2 |
+  | F, R | plain | 5 | 4 | 3 | join 5 |
+  | R, R | 2 rails | 5 | 4 | 3 | join 3, new body 2 |
+  | R, R, R | plain | 4 | 4 | 4 | new body 3, join 1 |
+  | R, R | 3 rails, f4 = 0 | 3 | 1 | 1 | new body |
+  | R, R | 3 rails | 2 | 2 | 2 | new body |
+  | R, P | 2 rails | 2 | 2 | 1 | cut |
+  | R, R | 4 mapped points; 2 | 2 | 2 | 2 | new body; join |
+  | R, R | a direction at the last section | 1 | 1 | 1 | new body |
+  | R, F | a direction at the first; and a tangent at the last | 2 | 2 | 2 | new body; join |
+  | R, P | plain | 1 | 1 | 1 | new body |
+  | R, R, R | 1 rail | 1 | 1 | 1 | new body |
+  | R, R, R, R | a direction at the first | 1 | 1 | 1 | new body |
+  | F, F, F | A = 6 | 1 | 1 | 1 | intersect |
+  | F, R | 19 rails, f4 = 0, a tangent at the first | 1 | 1 | 1 | new body |
+  | C, C, C, C | 2 rails, f3 = 0: a surface | 1 | 1 | 1 | new body |
+- **Checked by the solids.** The bodies the file keeps after each step of a component's
+  history ("The history behind the model", `--history-steps`) say what Fusion builds from
+  the sections; SolidCraft's `solid.loft` of the
+  same sketch regions, alone as a new body, was measured against them:
+
+  | Loft | Sections | The file's body | SolidCraft's |
+  |---|---|---|---|
+  | `Design 15 v1.f3d` 1294 | 2: a circle and a circle | a cone, 62262439.4 mm³ | the same |
+  | `BiomecanichalLegProsthesisPrototype_Version2.f3d` 407 | 2: three lines and two arcs each, tangent | two planes and one spline face of degree 3 by 3 around the whole section, 1374580.22 mm³, 83168.724 mm² | 1374550.92 mm³, 83167.874 mm²: -0.0021 % and -0.0010 %, the same box |
+  | `Casing.f3z` 346411 | 2: a ring between two circles each (r 13.5 and 14, r 10.5 and 11, 3 mm apart) | the full frustum r 14 to r 11, 1479.69 mm³ | the hollow one, 115.45 mm³ |
+  | `2-14 Sample File v1.f3d` 474 | 3: a circle, a circle, a rectangle with its diagonals | 618966.334 mm³, 51522.441 mm² | 626366.276 mm³, 51530.018 mm²: +1.20 % and +0.015 %, the same box |
+  | `butane torch v2.f3z` 1201 (join) | 3: splines and a line twice, a circle | the join adds 40557.53 mm³ | 41256.35 mm³ alone: +1.72 % |
+
+  So: **a section's hole is filled**: the loft runs through the outline of the picked
+  region, whatever lies within (the pieces object of a `Casing.f3z` section has one entry
+  of two loops, and the body is solid). **Between two sections of lines and circles the
+  faces are the ruled ones** (a cone between circles); around a section of several pieces
+  that meet tangent Fusion stores one spline face, an approximation. **Through three
+  sections the surface is not the one SolidCraft builds** through the same regions; which
+  it is was not worked out (the stored face would say).
+  Not judged: `door_hinge_x4.f3d` 6725 (a cut, two arcs each: no body behind the step to
+  compare), `z_chain_lower.f3d` 24591 (a join, three regions to one: it overlaps what it
+  joins), `Device Stand.f3d` 376 and `Robotito v3.f3z` 2492 (the body is moved into another
+  component), `ptfe_plate.f3d` 22946 (a cut whose second section has a circle within:
+  SolidCraft refuses sections of different numbers of holes). `entire assembly v5.f3z` 2476
+  names a curve (218) its sketch no longer holds.
+- **Open**: f1, f2, f4 and the byte of field 7; A; whether a rail's holder is a rail or a
+  centre line (no field was found that tells them: the one loft with a single rail,
+  `2-15 Sample File.f3d` 905, has nothing the others lack); a closed loft (no field varies
+  that could say it: the byte of field 4 and the null of field 7 are 0 in all); C = 2 (the
+  dialog's curvature, by the look); how the regions of two sections are paired where no
+  point is mapped (nothing of it is stored); `B0387387`; the three u32 of an entry's record.
+- **Ruled out**: a count of sections in the loft's head (the sections stand behind the
+  rails, field 9); a section that holds its geometry (it names the picked objects only, and
+  points only where they were mapped by hand); one layout for both class versions of the
+  loft (version 7 lacks f4 and the u32 0 of a condition) and of a section (version 0 lacks
+  the entries).
+
 #### The bodies an extrude or a revolve acts on
 
 Directly behind the list of the profile's holders stand lists (u32 count and that many
