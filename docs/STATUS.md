@@ -100,7 +100,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
-| 7. Profile regions | medium | 4 | 220 | 303 | 104 / 73 / 1 |
+| 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles, a sketch text (206 / 39 / 7, not begun) (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: Combines into a new component, the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, and those Fusion only kept a copy of, are read as their exact solids: 51 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
@@ -218,7 +218,9 @@ SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md`
 and ours").
 
 The timeouts of the opened stage (11: run 12's ten and EnderWire) and of the plugin (16, five
-of them ended by a signal) are not looked into beyond EnderWire. Also open:
+of them ended by a signal) are not looked into beyond EnderWire. `TechCNC_AP4060_25052026.f3d`
+is near the limit since its `Vacuum table` comes with its history (262 s alone, 23 s in run 15):
+a timeout there in the next full run is speed, not a wrong result. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an

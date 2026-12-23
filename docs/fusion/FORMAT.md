@@ -1689,7 +1689,9 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       object was not written again. Extrude 410 of `single chanel pipette holder
       (spring).f3d` (pieces 424, sketch 306): entry 0 names circle 132, which is gone;
       the sketch holds circle 4698 (id 301) of the same radius 0.2375 cm at another
-      centre, which the later extrude 5334 uses alone. Extrude 527 there (pieces 13971,
+      centre, which the later extrude 5334 uses alone (the body kept of 410's step has
+      one circle cut, 8250 to 7806.99 mm³, where the rule below cuts the new one too:
+      the solid at the end is the same, 5334 cuts it). Extrude 527 there (pieces 13971,
       sketch 446): lines 436, 437, 439, 144 and the id 441 with secondary 443; the sketch
       now holds arc 14644 (id 482, secondary 494) in that place. Extrude 543 of design 69
       of `d1d000b9f9f6258756fb` names curve 126; the sketch holds circle 124, ellipse 128
@@ -1932,12 +1934,62 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       second side's taper item (the TaperAngle item again when symmetric, Side2TaperAngle
       for two sides; null for one side and in 29 older symmetric ones); a byte m0 (0; 1 in
       434 one-side extrudes and 3 symmetric ones: not explained); **u32 the symmetric
-      measure** (below; 0 when not symmetric, a leftover 2 in 16 one-side extrudes); 11
-      zero bytes in class versions 7 and 8 only.
+      measure** (below; 0 when not symmetric, a leftover 2 in 16 one-side extrudes); in
+      class versions 7 and 8 only, **the thin wall** ("A thin extrude" below): 11 zero
+      bytes when the extrude is not thin.
   11. u32 the number of profiles (1; 2, 3 and 10 seen), that many references to holders
       `2CA5A1CD`; then the body records and the rest ("After the header").
   Fields 10 and 11 do not parse so in 77 of the 15150 (most with b = 2 and t1 = 2; 17 with
   b = 1, t1 = 1 and 14 with b = 1, t1 = 2 of class version 8; 1 symmetric): not looked at.
+- **A thin extrude** (the end of field 10; 43 of the 8221 extrudes of class versions 7 and
+  8 in the files up to 40 MB, all of version 8):
+  a byte **T, 1 when the extrude is thin**: a wall along its curves instead of the regions
+  they bound; a byte **W, where the wall lies by the curves**; 3 zero bytes; a reference,
+  **the item of the wall's thickness** (its parameter has the role `Side1WallThickness`;
+  null when T = 0); a second reference (null in all 43: a second thickness, by the look);
+  4 zero bytes. With T = 0 all of it is zero.
+  - **The profile**: each holder `2CA5A1CD` names selections `5A1BF548`, one for each
+    curve ("Single sketch curves" under "Which sketch"): the curves of one holder are one
+    chain. The selection leads to a pick `E2CEFD18` (45 or 49 bytes) whose last two u64
+    are the sketch object and the curve's number. One more holder names the body
+    selection `9716F783` and no curve: the bodies the extrude acts on. An extent to an
+    object has its holder with `5662F619` as in any extrude. Seen: four holders of one
+    line each (`110mm_y_alignment_spacer.f3d`, 1115), 53 curves in 6 holders (the metric
+    wallets, 43513), 62 in 3 (the imperial wallets, 21553), one holder of 2 to 6 curves
+    in the others. One thin extrude has a profile of regions
+    (`github/jeevan8232__macrokeyboard/fusion360/macro keyboard v2.f3z`, extrude 155508:
+    selection `4BD53E5A`, new body, 1 mm, W = 0): the wall along the regions' outlines,
+    by the look; not read.
+  - **W = 1 (25): half the thickness to each side of the curves.** Proven:
+    `github/VoronDesign__Voron-Trident/CAD/native_assemblies/110mm_y_alignment_spacer.f3d`,
+    extrude 1115 (a cut of 0.1 mm to an object): with the wall centred SolidCraft builds
+    exactly the stored solid from the whole history, with the wall to either side volume
+    and area differ. The others: `corner_ptfe_plate.f3d` 2251 (3 curves, symmetric,
+    0.8 mm), `umbilical_mount_bottom.f3d` 1889 (4 curves, 2 mm),
+    `umbilical_mount_front.f3d` 5863 (6, 2 mm), `ptfe_holder.f3d` 17353 (2, 1.4 mm),
+    `ptfe_plate.f3d` 35302, `z_mount_rear.f3d` 14323 (0.4 mm), `front_idler.f3d` 10673,
+    several of `ba_drive_units.f3d` (0.1 mm), all of that repository; `Powersports Water
+    Pump` 21584 (a join, 0.125 in) and `3D Label` 8084 (a join, 0.1 in).
+  - **W = 2 (4): the whole thickness to one side.** `z_carriage_rear.f3d` (the same
+    folder), extrudes 121076 and 121181 (cuts of 2 mm along an arc, a line and an arc that
+    bend the same way, of Sketch4 of component Z_Bed_Rear): set behind the
+    body the file keeps of the step before, a wall on the convex side of the chain gives
+    exactly the body kept of the step after; centred or on the concave side it does not.
+    The other two: `ba_drive_units.f3d` 236948 and 364205 (6 curves, 0.8 mm).
+  - **W = 0 (14): the whole thickness to the other side.** `z_chain_lower.f3d` (the same
+    folder), extrude 26724 (a cut of 2 mm along a circle of two arcs): on the kept body of
+    an earlier step (SolidCraft cannot cut the body of the step before: SMLib's check
+    fails it) a wall inside the circle removes 98.404246 mm³ and adds 151.6358 mm² of
+    area, the file's step 98.4042 mm³ and 151.6346 mm²; centred it removes 116.60, outside
+    122.47. The wallets (`autodesk-learn-design-wallet-exercises-metric/Challenge/Wallet_Exercise
+    Challenge_CAD.f3d`, extrude 43513 of component Top, a cut of 0.2 mm): the file's step
+    removes 20.563703 mm³; on the body our history gives before it (one fillet of it is not
+    built, 0.15 mm³ apart) a wall inside removes 20.5597, centred 21.1843, outside
+    21.6980. Also `Wallet_mm.f3d` 10601 and the macro keyboard's (above).
+  - Not known: what decides the side of W = 0 and of W = 2 for an open chain (the way
+    the chain runs, or its shape: the one open chain proven bends one way and nothing in
+    the corpus tells the two apart); the second reference; a thin extrude with a taper
+    angle (none seen).
 - **The named values** (field 1): each is s8 its name, s8 its type, and the value as
   the type lays it out; the header goes on behind the last as without them. All 40
   extrudes of the `.f3d` files that hold any (none is in a feature list; every other
@@ -2285,7 +2337,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       surface (`autodesk-learn-designs/Turbine.f3d`, extrude 347, selection 716,
       followed by Thicken) or to a thin wall
       (`github/VoronDesign__Voron-Trident/CAD/native_assemblies/110mm_y_alignment_spacer.f3d`,
-      extrude 1115 with four such holders 1126 to 1147); which of the two is not read.
+      extrude 1115 with four such holders 1126 to 1147); the header's byte T says which
+      ("Extrude", "A thin extrude").
     - **A sketch without a sketch feature**, 13 (2) / 39, 21 files: the sketch object is
       there, no `8DA771B7` names it; it was drawn inside a base feature ("A sketch drawn
       inside a base feature"). In two files no base feature is found for it

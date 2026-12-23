@@ -961,7 +961,8 @@ component stays its solids):
   another component, not before it in the timeline`, `sketch of another component, by
   two transforms`. A sketch text stays refused, also beside regions: its outlines are the
   font's and not in the file, and with another font the solid differs. Single sketch curves
-  bound no region: they make a surface or a thin wall. `profile-faces` says which
+  bound no region: they make a thin wall ("A thin extrude" below) or a surface, which
+  stays refused. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and a sketch
   text`, `faces and single sketch curves`, `faces and sketch curves, neither a join nor
   a cut`, `faces and sketch curves: not in one plane`, `face not read` (its
@@ -1155,6 +1156,22 @@ component stays its solids):
     point on a face that the rebuilt body is known to have. The length no longer follows
     the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
+- **A thin extrude** (FORMAT.md "Extrude", "A thin extrude") is SolidCraft's thin extrude:
+  no regions (`profiles` `all`), `thin` with the curves by their ids in the written
+  sketch (`curves`, `whole_curves`), the thickness parameter's name (`thickness`) and the
+  side: W = 1 none (half to each side), W = 0 `inside`, W = 2 `outside`. Start, extent,
+  sides, operation and bodies as for any extrude. SolidCraft takes `inside` as the inside
+  of a closed chain, as the inner side of a chain that bends, and as the left of a chain
+  with nothing between it and its chord, in the direction drawn; that this is Fusion's
+  side is measured for W = 0 on closed chains only (what the step removes, on another
+  body than the step's own) and proven for W = 2 on one open chain: the stored solids
+  decide as for every history. Refused (`extrude-thin`): `not of single sketch
+  curves` (regions, faces or a text), `curves of several sketches`, `sketch of a component
+  that stood elsewhere`, `sketch curve not read` (a selection that is not read, a curve
+  twice, a number that is not one written curve of one plane of the sketch), `wall place
+  not read` (another W), `no thickness`, `two thicknesses`, `with a taper angle`. Single
+  sketch curves of an extrude that is not thin make a surface: `profile-sketch` with
+  `single sketch curves`, as for a sweep or a revolve.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
   is the one-face body its selection's copy leads to by its number (FORMAT.md "The roots"),

@@ -355,6 +355,20 @@ pub struct Sides {
     pub second_taper: Option<String>,
     /// The curved or slanted face the extrude ends on; it has no length then.
     pub onto: Option<FaceEnd>,
+    /// A thin extrude's wall; the extrude then has no regions.
+    pub thin: Option<Thin>,
+}
+
+/// The wall of a thin extrude (docs/fusion/MAPPING.md "History", "A thin extrude"): it stands
+/// along curves of the sketch instead of filling the regions they bound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thin {
+    /// The curves, by their ids in the written sketch.
+    pub curves: Vec<String>,
+    /// SolidCraft's name of the side of the curves the wall lies on; none: half to each.
+    pub side: Option<&'static str>,
+    /// The wall's thickness as an expression.
+    pub thickness: String,
 }
 
 /// Where an extrude ends on a face (docs/fusion/MAPPING.md "History", "An end on a curved or
@@ -394,7 +408,7 @@ impl Sides {
     }
 
     fn expressions(&mut self) -> impl Iterator<Item = &mut String> {
-        [&mut self.second, &mut self.taper, &mut self.second_taper].into_iter().flatten()
+        [&mut self.second, &mut self.taper, &mut self.second_taper].into_iter().flatten().chain(self.thin.as_mut().map(|t| &mut t.thickness))
     }
 }
 
@@ -1135,6 +1149,14 @@ impl History {
                         "profiles": if *face { json!({ "type": "linked_faces", "links": face_links(self.features.get(*sketch)) }) } else { json!({ "type": "points", "points": points }) },
                         "extent": extent, "operation": operation, "component": component,
                     });
+                    if let Some(thin) = &more.thin {
+                        // as SolidCraft saves it
+                        feature["profiles"] = json!({ "type": "all" });
+                        feature["thin"] = json!({ "curves": thin.curves, "thickness": thin.thickness, "whole_curves": true });
+                        if let Some(side) = thin.side {
+                            feature["thin"]["side"] = json!(side);
+                        }
+                    }
                     // SolidCraft names its bodies itself unless a Combine has to find them
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
@@ -3593,6 +3615,9 @@ struct ExtrudeHeader {
     second_taper: Option<u64>,
     /// The bodies it takes in and acts on; none when the lists are not read.
     acts: Option<Acts>,
+    /// A thin extrude's wall: where it lies by the curves (0, 1 or 2 seen) and the items of
+    /// its thickness and of a second one. None: not thin, or the fields are not read.
+    thin: Option<(u8, Option<u64>, Option<u64>)>,
 }
 
 /// Steps over the named values an extrude's header begins with (FORMAT.md "Extrude", "The
@@ -3691,9 +3716,21 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         c.u8()?;
         c.u32()
     })();
+    let mut thin = None;
     let acts = measure.and_then(|_| {
         if design.class_version(id) >= 7 {
-            c.take(11)?;
+            // whether it is thin and where its wall lies, 3 bytes, the items of the wall's
+            // thickness, 4 bytes
+            match (c.u8()?, c.u8()?) {
+                (1, wall) => {
+                    c.take(3)?;
+                    thin = Some((wall, item(&mut c)?, item(&mut c)?));
+                    c.take(4)?;
+                }
+                _ => {
+                    c.take(9)?;
+                }
+            }
         }
         // the holders of the profile, then the bodies
         for _ in 0..c.count(1)? {
@@ -3701,7 +3738,7 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
         }
         acts(design, &mut c)
     });
-    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, second_extent, second_offset, second_taper, start_object, to_object, second_object, to_offset, acts })
+    Some(ExtrudeHeader { operation, sides, start, direction, against_direction, offset, against, along, taper, extent, measure, second_extent, second_offset, second_taper, start_object, to_object, second_object, to_offset, acts, thin })
 }
 
 /// What an extrude has besides a first side's length: whether it has a second side, whether
@@ -6307,6 +6344,43 @@ fn split_curves(design: &Design, tools: &[(u64, u64)]) -> Result<SplitBy, (&'sta
         return Err(("curves of several sketches", "cuts by curves of several sketches"));
     }
     Ok(SplitBy::Curves(picks[0].0, picks.into_iter().map(|p| p.1).collect()))
+}
+
+/// The single curves a thin extrude's holders `holders` name (FORMAT.md "Extrude", "A thin
+/// extrude"): their sketch and, of each holder, the numbers of its curves in the file's order.
+fn thin_curves(design: &Design, holders: &[u64]) -> Result<(u64, Vec<Vec<u64>>), (&'static str, &'static str)> {
+    let unread = ("sketch curve not read", "names a sketch curve that is not read");
+    let mut sketch = None;
+    let mut chains: Vec<Vec<u64>> = Vec::new();
+    for holder in holders {
+        let mut chain = Vec::new();
+        for selection in design.refs_of(*holder, PLANE_SELECTION) {
+            let (picked, _) = line_selection(design, selection).ok_or(unread)?;
+            let d = design.bytes(picked);
+            if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
+                return Err(unread);
+            }
+            // the sketch and the curve's number: the last two fields
+            let mut c = Cursor { d, p: d.len() - 16 };
+            let (of, number) = (c.u64().ok_or(unread)?, c.u64().ok_or(unread)?);
+            if *sketch.get_or_insert(of) != of {
+                return Err(("curves of several sketches", "its curves are of several sketches"));
+            }
+            if chains.iter().flatten().chain(&chain).any(|n| *n == number) {
+                return Err(unread);
+            }
+            chain.push(number);
+        }
+        // the holder of the bodies it acts on
+        if chain.is_empty() {
+            continue;
+        }
+        if !transform(design, *holder).is_some_and(|t| alike(&t, &IDENTITY)) {
+            return Err(("sketch of a component that stood elsewhere", "its curves are of a sketch of a component that stood elsewhere"));
+        }
+        chains.push(chain);
+    }
+    sketch.map(|s| (s, chains)).ok_or(("not of single sketch curves", "its profile is not single sketch curves"))
 }
 
 /// Of the curves `run` a Split cuts by, in the file's order: the one SolidCraft is given
@@ -9517,6 +9591,8 @@ pub struct Blocker {
     /// It may only follow from another blocker of the component: a profile of a sketch
     /// whose curves are not read, a body made by a feature that is itself not read.
     pub follows: bool,
+    /// What the first refusal of this kind says.
+    pub message: String,
 }
 
 /// Everything that stands in the way of the history of the component `component`, whose
@@ -9526,7 +9602,7 @@ pub struct Blocker {
 /// has only its first reason here, and what depends on a feature stepped over (the bodies a
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
-    let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
+    let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows, message: r.message.clone() };
     let Some(list) = list.filter(|_| !nothing_to_rebuild(first.code) && !["no-features", NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
@@ -9543,7 +9619,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     };
     for &f in list.iter().filter(|f| !is_read(design.group(**f)) && !failed(design, **f)) {
         let kind = if kind_of(f).is_empty() { "an object of no class" } else { kind_of(f) };
-        add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false }, true);
+        add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false, message: String::new() }, true);
     }
     let mut past = Past::default();
     let mut sketches = false;
@@ -11612,7 +11688,34 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if offset.is_some() != (header.start == 1 || header.start == 2) || distance.is_some() != (header.extent == 1) || (header.against_direction && header.sides != 2 && !((all || to.is_some() || curved) && header.sides == 1)) || header.against != second || taper.is_none() {
             return Err(refusal("extrude-extent", "parameters", me("has other parameters than its start and its extent ask for")));
         }
+        // a thin extrude: a wall along single curves of one sketch
+        let wall = match header.thin {
+            None => None,
+            Some(thin) => {
+                let no = |what: &str, why: &str| refusal("extrude-thin", what, me(&format!("is thin and {why}")));
+                if !picked.is_empty() || holders.iter().any(|h| !design.refs_of(*h, SELECTION).is_empty() || !design.refs_of(*h, TEXT_SELECTION).is_empty()) {
+                    return Err(no("not of single sketch curves", "its profile is not single sketch curves"));
+                }
+                let (sketch, chains) = thin_curves(design, &holders).map_err(|(what, why)| no(what, why))?;
+                let side = match thin.0 {
+                    0 => Some("inside"),
+                    1 => None,
+                    2 => Some("outside"),
+                    _ => return Err(no("wall place not read", "the place of its wall by its curves is not read")),
+                };
+                let Some(thickness) = at(thin.1, "Side1WallThickness")?.filter(|t| t.value * MM > 1e-7) else {
+                    return Err(no("no thickness", "has no thickness"));
+                };
+                if thin.2.is_some() {
+                    return Err(no("two thicknesses", "has two thicknesses"));
+                }
+                Some((sketch, chains, side, thickness))
+            }
+        };
         let more = more_sides(&header, at, me)?;
+        if wall.is_some() && more.values.iter().any(|v| v.0.starts_with("taper")) {
+            return Err(refusal("extrude-thin", "with a taper angle", me("is thin and has a taper angle")));
+        }
         // a start at an offset from a face: along the face's outward normal
         let (offset, from_past) = match (offset, from) {
             (Some(o), Some(goal)) if !goal.outward() && o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset, face not kept as picked", me("starts at an offset from a face the design keeps no copy of as it was picked"))),
@@ -11756,7 +11859,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
         }
-        let Some(&(object, _)) = found.first() else {
+        let Some(object) = wall.as_ref().map(|w| w.0).or(found.first().map(|x| x.0)) else {
             // what its holders name instead (FORMAT.md "Extrude", "Profiles that are no regions")
             let held = |group: &str| design.refs_of(f, PROFILE).iter().any(|h| !ends.contains(&Some(*h)) && !design.refs_of(*h, group).is_empty());
             return Err(if held(TEXT_SELECTION) {
@@ -11790,11 +11893,34 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             // at the height its curves have: there it starts
             let picked: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
-            let sketch = sketch.at_height_of(design, &picked);
+            let sketch = match &wall {
+                // at the height all its curves have
+                Some((_, chains, ..)) => std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n))).unwrap_or(sketch),
+                None => sketch.at_height_of(design, &picked),
+            };
             let plane = (sketch.origin, sketch.normal);
             if !one_plane(*first.get_or_insert(plane), plane) {
                 return Err(refusal("profile-sketch", "of several sketches, not in one plane", me("has a profile of several sketches that do not lie in one plane")));
             }
+            let thin = match &wall {
+                None => None,
+                Some((_, chains, side, thickness)) => {
+                    let ids = curve_ids(&out.features[sketch.place]);
+                    let mut curves: Vec<String> = Vec::new();
+                    for number in chains.iter().flatten() {
+                        let named: Vec<usize> = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number)).collect();
+                        match named[..] {
+                            [k] if ids.len() == sketch.curves.len() => curves.push(ids[k].clone()),
+                            _ => return Err(refusal("extrude-thin", "sketch curve not read", me("is thin along a sketch curve that is not found in one plane of its sketch"))),
+                        }
+                    }
+                    side_values.push((out.features.len(), "thickness", *thickness));
+                    if !wanted.iter().any(|w| std::ptr::eq(*w, *thickness)) {
+                        wanted.push(*thickness);
+                    }
+                    Some(Thin { curves, side: *side, thickness: String::new() })
+                }
+            };
             // the faces beside its regions: a sketch in this one's plane that projects them, and
             // an extrude of it in front that runs as this sketch's does
             let faces_at = match beside.take() {
@@ -11933,7 +12059,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 all,
                 offset: None,
                 face: false,
-                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, ..Sides::default() },
+                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, thin, ..Sides::default() },
             });
             if let Some(at) = faces_at {
                 // the same extent, of the faces: its values are written where the sketch's are
@@ -12020,6 +12146,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "distance" => *distance = value,
             "distance2" => more.second = Some(value),
             "taper" => more.taper = Some(value),
+            "thickness" => {
+                if let Some(thin) = &mut more.thin {
+                    thin.thickness = value;
+                }
+            }
             _ => more.second_taper = Some(value),
         }
     }
@@ -14676,10 +14807,10 @@ mod tests {
         let up: Vec<u8> = [0.0f64, 0.0, 1.0].iter().flat_map(|x| x.to_le_bytes()).collect();
         // two sides: 41 against, 40 along, 42 and 43 the tapers; to 10 cm and through all or,
         // with the offset 44, to an object
-        let header = |second: u32, offset: Vec<u8>| {
+        let header = |second: u32, offset: Vec<u8>, wall: Vec<u8>| {
             let extrude = [
                 vec![0; 5], words(&[4, 2, 1]), vec![0, 1], words(&[0]), up.clone(), null(), plain(41, v), plain(40, v), null(), null(), plain(42, v), null(),
-                words(&[1]), null(), vec![0; 8], words(&[second]), vec![0], offset, vec![0; 4], plain(43, v), vec![0], words(&[0]), vec![0; 11 + 4],
+                words(&[1]), null(), vec![0; 8], words(&[second]), vec![0], offset, vec![0; 4], plain(43, v), vec![0], words(&[0]), wall, vec![0; 4],
             ].concat();
             let item = |id| ("D91D429C-0000-0000-0000-000000000000", id, "", vec![0, 0]);
             let class = format!("{EXTRUDE}-0000-0000-0000-000000000000");
@@ -14688,19 +14819,41 @@ mod tests {
             meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE)).for_each(|c| c.version = 8);
             extrude_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap()
         };
-        let h = header(4, null());
+        let h = header(4, null(), vec![0; 11]);
         assert_eq!((h.sides, h.extent, h.along, h.against, h.taper), (2, 1, Some(40), Some(41), Some(42)));
         assert_eq!((h.second_extent, h.second_taper, h.measure), (Some(4), Some(43), Some(0)));
-        assert_eq!(h.second_offset, None);
-        let h = header(2, plain(44, v));
+        assert_eq!((h.second_offset, h.thin), (None, None));
+        let h = header(2, plain(44, v), vec![0; 11]);
         assert_eq!((h.second_extent, h.second_offset, h.second_taper), (Some(2), Some(44), Some(43)));
+        // thin, the wall to the side 2 of its curves, the thickness the item 44
+        let h = header(4, null(), [vec![1, 2, 0, 0, 0], plain(44, v), null(), vec![0; 4]].concat());
+        assert_eq!((h.thin, h.second_extent, h.second_taper), (Some((2, Some(44), None)), Some(4), Some(43)));
+    }
+
+    #[test]
+    fn a_thin_extrude_is_written_with_its_wall_and_no_regions() {
+        let extrude = |side| Feature::Extrude {
+            name: "Extrude1".into(), sketch: 0, points: vec![], distance: "d1".into(), positive: true, operation: "cut",
+            symmetric: None, all: false, offset: None, from: None, face: false, bodies: vec![],
+            more: Sides { thin: Some(Thin { curves: vec!["l1".into(), "a1".into()], side, thickness: "d2".into() }), ..Sides::default() },
+        };
+        let mut h = History {
+            params: ["d1", "d2"].map(|n| json!({ "name": n, "expr": "1" })).to_vec(),
+            features: vec![extrude(None), extrude(Some("inside"))],
+            ..History::default()
+        };
+        h.distinct(&mut ["d2"].map(String::from).into());
+        let written = h.written(1, 1);
+        assert_eq!(written[0]["profiles"], json!({ "type": "all" }));
+        assert_eq!(written[0]["thin"], json!({ "curves": ["l1", "a1"], "thickness": "d2_2", "whole_curves": true }));
+        assert_eq!(written[1]["thin"], json!({ "curves": ["l1", "a1"], "thickness": "d2_2", "whole_curves": true, "side": "inside" }));
     }
 
     #[test]
     fn an_extrude_runs_along_its_sketchs_normal_whatever_its_header_says() {
         let header = |direction, against_direction| ExtrudeHeader {
             operation: 4, sides: 1, start: 0, direction, against_direction, offset: None, along: Some(1), against: None, taper: Some(3), extent: 1,
-            start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1), second_extent: None, second_offset: None, second_taper: None, acts: None,
+            start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1), second_extent: None, second_offset: None, second_taper: None, acts: None, thin: None,
         };
         for direction in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.6, 0.0, 0.8]] {
             assert_eq!(side(&header(direction, false), false, Some(1.5)), 1.5);
@@ -14724,7 +14877,7 @@ mod tests {
                 operation: 4, sides, start: 0, direction: [0.0, 0.0, 1.0], against_direction: turned, offset: None,
                 along: (ends.0 == 1).then_some(1), against: (sides == 2 && ends.1 == 1).then_some(2), taper: Some(3), extent: ends.0,
                 start_object: None, to_object: None, second_object: None, to_offset: Some(None), measure: Some(1),
-                second_extent: Some(ends.1), second_offset: None, second_taper: match sides { 2 => Some(4), 3 => Some(3), _ => None }, acts: None,
+                second_extent: Some(ends.1), second_offset: None, second_taper: match sides { 2 => Some(4), 3 => Some(3), _ => None }, acts: None, thin: None,
             };
             let at = |item: Option<u64>, role: &str| Ok(item.map(|i| &all[i as usize - 1]).inspect(|p| assert_eq!(p.role, role)));
             more_sides(&h, at, |what| what.to_string())

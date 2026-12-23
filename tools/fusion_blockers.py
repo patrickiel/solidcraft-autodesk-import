@@ -206,7 +206,7 @@ STEPS = [
     ('Patterns along an origin axis', 'medium', ('pattern-direction: an origin axis',)),
     ('Other pattern forms', 'medium', ('pattern-kind', 'pattern-direction', 'circular-kind')),
     ('Other revolve forms', 'small', ('revolve-',)),
-    ('Profiles of a sketch text, of single curves, of several sketches', 'medium', ('profile-sketch',)),
+    ('Profiles of a sketch text, of single curves, of several sketches', 'medium', ('profile-sketch', 'extrude-thin')),
     ('OffsetFaces of other faces', 'medium', ('offset-faces',)),
     ('Sweep', 'large', ('feature-kind: Sweep', 'sweep-')),
     ('Other Pipes', 'medium', ('pipe-',)),
