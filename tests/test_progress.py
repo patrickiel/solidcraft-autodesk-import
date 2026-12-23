@@ -123,13 +123,13 @@ class Progress(unittest.TestCase):
 
     def test_page(self):
         text = self.page()
-        self.assertIn('70.0 %', text)                          # correct, 14 of 20
+        self.assertIn('70.0 %', text)                          # correct, 14 of 20: the run chart and table
         self.assertIn('<h1>Autodesk import</h1>', text)        # one page for every system
         self.assertIn('Fusion designs', text)                  # no run yet: a tile without a share
         self.assertIn('<h2>Fusion designs (.f3d, .f3z)</h2><p class="big">–</p>', text)
         for tab in ('overview', 'inventor', 'fusion', 'roadmap', 'runs'):      # a tab for each system
             self.assertIn(f'<div class="tab" id="{tab}">', text)
-        self.assertIn('14 of 20 parts', text)                  # open correctly: the big number
+        self.assertNotIn('Shape only', text)                   # the runs did not record the split: nothing invented
         self.assertIn('40.0 % <span class="dim aside">8 parts</span>', text)    # history exact: a fact
         self.assertIn('45.0 %', text)                          # the plugin gives the history
         self.assertIn('holes &amp; &lt;slots&gt;', text)
@@ -276,7 +276,7 @@ class Kinds(unittest.TestCase):
         json.dump([run], open(progress.record_run.FUSION_DATA, 'w'))
         text = self.page()
         # two tiles, as Inventor's: the files that open correctly, the designs with all their solids
-        self.assertIn('<h2>Fusion files (.f3d, .f3z)</h2><p class="big">66.7 %</p><p class="what">open correctly, solids or history: 2 of 3 files</p>', text)
+        self.assertIn('<h2>Fusion files (.f3d, .f3z)</h2><p class="big">–</p><p class="what">fully imported: not counted by a recorded run yet</p>', text)
         self.assertIn('<h2>Fusion designs (.f3d, .f3z)</h2><p class="big">75.0 %</p><p class="what">all solids read: 3 of 4 designs</p>', text)
         self.assertIn('<dt>Bodies in the designs</dt><dd>6 <span class="dim">in 7 places</span></dd>', text)
         self.assertNotIn('Fusion files opened as designs</h2>', text)
@@ -313,7 +313,26 @@ class Kinds(unittest.TestCase):
         text = self.page()
         self.assertIn('No run has measured the assemblies yet', text)
         self.assertNotIn('exact, every part in place', text)
-        self.assertIn('<h2>Inventor parts (.ipt)</h2><p class="big">70.0 %</p><p class="what">open correctly, solid or history: 14 of 20 parts', text)
+        self.assertIn('<h2>Inventor parts (.ipt)</h2><p class="big">–</p><p class="what">fully imported: not counted by a recorded run yet</p>', text)
+
+    def test_the_headline_is_the_readmes_split(self):
+        split = {'history': 9, 'import_only': 3, 'exact_body': 4}
+        runs = [RUNS[0], dict(RUNS[1], plugin=split), dict(RUNS[1], run=3, assemblies=ASSEMBLY_BLOCK)]
+        tile = progress.headline(runs[:2])
+        self.assertIn('<p class="big">66.7 %</p><p class="what">fully imported: 12 of 18 parts that hold a solid</p>', tile)
+        self.assertIn('<dt>Shape only</dt><dd>22.2 % <span class="dim aside">4 parts</span></dd>', tile)
+        self.assertIn('<dt>Not yet</dt><dd>11.1 % <span class="dim aside">2 parts</span></dd>', tile)
+        self.assertIn('parts that hold a solid, run 2</p>', progress.headline(runs))      # a later run without it: the last one that has it, named
+        self.assertNotIn('ully imported', progress.assemblies_headline(runs))             # the assemblies keep theirs until a run records a split
+        runs[2]['assemblies'] = dict(ASSEMBLY_BLOCK, imported={'full': 1, 'shape': 2, 'not_yet': 1})
+        self.assertIn('<p class="big">25.0 %</p><p class="what">fully imported: 1 of 4 assemblies that hold a solid</p>', progress.assemblies_headline(runs))
+        json.dump([{'run': 1, 'date': '2026-11-20', 'commit': 'abc', 'change': 'first', 'designs': 9, 'files': 9, 'solids': 9, 'bodies': 9,
+                    'opened': {'files': 9, 'exact': 7, 'bodies': {'distinct': 6, 'places': 7}, 'occurrences': {'read': 5, 'placed': 5}},
+                    'plugin': {'files': 9, 'no_solid': 1, 'exact': 7, 'exact_by_history': {'whole': 1, 'no_history': 1, 'partly': 2, 'solids': 3}}}],
+                  open(progress.record_run.FUSION_DATA, 'w'))
+        tile = progress.fusion_headline(ROADMAP)
+        self.assertIn('<p class="big">25.0 %</p><p class="what">fully imported: 2 of 8 files that hold a solid</p>', tile)
+        self.assertIn('<dt>Shape only</dt><dd>62.5 %', tile)
 
     def test_a_first_check_in_a_folder_of_its_own(self):
         os.remove(os.path.join(self.tmp.name, 'check-report.prev.json'))      # no run before to compare with

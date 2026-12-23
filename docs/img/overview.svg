@@ -1,0 +1,255 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="431" viewBox="0 0 760 431" role="img" aria-label="Fusion designs: 35 % fully imported, 46 % shape only, 19 % not yet; Inventor parts: 74 % fully imported, 23 % shape only, 3 % not yet (fully imported by other readers: Dutchman Convert 40 %, cadmpeg 28 %)">
+<style>
+svg{--bg:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--line:rgba(11,11,11,.12);--track:#e9e8e3;--me:#257de0;--ot:#a3a299}
+@media (prefers-color-scheme:dark){svg{--bg:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--line:rgba(255,255,255,.12);--track:#30302e;--me:#338ced;--ot:#8b8a82}}
+text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;fill:var(--ink)}
+text.s{fill:var(--ink2)}.ln{stroke:var(--line)}.track{fill:var(--track)}.other{fill:var(--ot)}
+.full{fill:var(--me)}.shape{fill:var(--me);fill-opacity:.38}.not_yet{fill:#d03b3b}
+</style>
+<rect x=".5" y=".5" width="759" height="430" rx="8" fill="var(--bg)" stroke="var(--line)"/>
+<text x="24" y="42" font-size="22" font-weight="700">Fusion designs</text>
+<rect x="24" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="39" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="54" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="69" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="84" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="99" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="114" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="129" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="144" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="159" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="24" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="39" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="54" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="69" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="84" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="99" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="114" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="129" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="144" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="159" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="24" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="39" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="54" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="69" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="84" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="99" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="114" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="129" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="144" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="159" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="24" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="39" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="54" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="69" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="84" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="99" y="107" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="114" y="107" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="129" y="107" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="144" y="107" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="159" y="107" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="24" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="39" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="54" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="69" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="84" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="99" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="114" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="129" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="144" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="159" y="122" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="24" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="39" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="54" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="69" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="84" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="99" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="114" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="129" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="144" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="159" y="137" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="24" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="39" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="54" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="69" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="84" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="99" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="114" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="129" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="144" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="159" y="152" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="24" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="39" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="54" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="69" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="84" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="99" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="114" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="129" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="144" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="159" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="24" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="39" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="54" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="69" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="84" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="99" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="114" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="129" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="144" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="159" y="182" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="24" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="39" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="54" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="69" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="84" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="99" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="114" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="129" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="144" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="159" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="190" y="62" width="4" height="56" rx="2" class="full"/>
+<text x="206" y="95" font-size="40" font-weight="700">35 %</text>
+<text x="207" y="115" font-size="14" font-weight="400" class="s">fully imported</text>
+<rect x="190" y="129" width="4" height="36" rx="2" class="shape"/>
+<text x="206" y="146" font-size="20" font-weight="700">46 %</text>
+<text x="207" y="163" font-size="14" font-weight="400" class="s">shape only</text>
+<rect x="190" y="174" width="4" height="36" rx="2" class="not_yet"/>
+<text x="206" y="191" font-size="20" font-weight="700">19 %</text>
+<text x="207" y="208" font-size="14" font-weight="400" class="s">not yet</text>
+<line x1="24" y1="230" x2="358" y2="230" class="ln"/>
+<text x="24" y="256" font-size="13" font-weight="400" class="s">Fully imported, by reader</text>
+<text x="24" y="283" font-size="14" font-weight="700">Autodesk Import</text>
+<rect x="164" y="270" width="146" height="16" rx="3" class="track"/>
+<rect x="164" y="270" width="50.6" height="16" rx="3" class="full"/>
+<text x="358" y="283" font-size="14" font-weight="700" text-anchor="end">35 %</text>
+<text x="24" y="312" font-size="13" font-weight="400" class="s">Other readers: not measured yet</text>
+<text x="402" y="42" font-size="22" font-weight="700">Inventor parts</text>
+<rect x="402" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="62" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="77" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="92" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="107" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="122" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="137" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="477" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="492" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="507" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="522" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="537" y="152" width="13" height="13" rx="2.5" class="full"/>
+<rect x="402" y="167" width="13" height="13" rx="2.5" class="full"/>
+<rect x="417" y="167" width="13" height="13" rx="2.5" class="full"/>
+<rect x="432" y="167" width="13" height="13" rx="2.5" class="full"/>
+<rect x="447" y="167" width="13" height="13" rx="2.5" class="full"/>
+<rect x="462" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="477" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="492" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="507" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="522" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="537" y="167" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="402" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="417" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="432" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="447" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="462" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="477" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="492" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="507" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="522" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="537" y="182" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="402" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="417" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="432" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="447" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="462" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="477" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="492" y="197" width="13" height="13" rx="2.5" class="shape"/>
+<rect x="507" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="522" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="537" y="197" width="13" height="13" rx="2.5" class="not_yet"/>
+<rect x="568" y="62" width="4" height="56" rx="2" class="full"/>
+<text x="584" y="95" font-size="40" font-weight="700">74 %</text>
+<text x="585" y="115" font-size="14" font-weight="400" class="s">fully imported</text>
+<rect x="568" y="129" width="4" height="36" rx="2" class="shape"/>
+<text x="584" y="146" font-size="20" font-weight="700">23 %</text>
+<text x="585" y="163" font-size="14" font-weight="400" class="s">shape only</text>
+<rect x="568" y="174" width="4" height="36" rx="2" class="not_yet"/>
+<text x="584" y="191" font-size="20" font-weight="700">3 %</text>
+<text x="585" y="208" font-size="14" font-weight="400" class="s">not yet</text>
+<line x1="402" y1="230" x2="736" y2="230" class="ln"/>
+<text x="402" y="256" font-size="13" font-weight="400" class="s">Fully imported, by reader</text>
+<text x="402" y="283" font-size="14" font-weight="700">Autodesk Import</text>
+<rect x="542" y="270" width="146" height="16" rx="3" class="track"/>
+<rect x="542" y="270" width="108.4" height="16" rx="3" class="full"/>
+<text x="736" y="283" font-size="14" font-weight="700" text-anchor="end">74 %</text>
+<text x="402" y="312" font-size="14" font-weight="400">Dutchman Convert</text>
+<rect x="542" y="299" width="146" height="16" rx="3" class="track"/>
+<rect x="542" y="299" width="58.6" height="16" rx="3" class="other"/>
+<text x="736" y="312" font-size="14" font-weight="400" text-anchor="end">40 %</text>
+<text x="402" y="341" font-size="14" font-weight="400">cadmpeg</text>
+<rect x="542" y="328" width="146" height="16" rx="3" class="track"/>
+<rect x="542" y="328" width="41.6" height="16" rx="3" class="other"/>
+<text x="736" y="341" font-size="14" font-weight="400" text-anchor="end">28 %</text>
+<line x1="380" y1="24" x2="380" y2="353" class="ln"/>
+<line x1="24" y1="373" x2="736" y2="373" class="ln"/>
+<text x="24" y="395" font-size="12.5" font-weight="400" class="s">Fully imported: the exact shape with its whole editable history, or a solid that was only a solid in the file.</text>
+<text x="24" y="414" font-size="12.5" font-weight="400" class="s">Shape only: the exact solid, but history is lost. Not yet: incomplete, not opened or not checkable.</text>
+</svg>

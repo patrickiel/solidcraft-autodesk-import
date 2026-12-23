@@ -84,20 +84,19 @@ against a stand-in for SolidCraft in the automatic tests.
 
 ## How the numbers are measured
 
-The chart in the README comes from the last full test run on real files from Inventor 2009 to
-2027 (Autodesk's public sample sets and public hardware projects). Each part's rebuilt history
+The picture in the README comes from the last full test runs on real files: Autodesk's public
+sample sets and public projects, Inventor parts from 2009 to 2027 and Fusion designs. What opens
 is compared with the solid stored in the file: body count, volume, surface area, bounding box and
-centre of mass. Parts and assemblies are counted apart.
+centre of mass. Files that hold no solid at all (only sketches, a skeleton or surfaces) are not
+counted.
 
-- **Opens correctly**: for a part, the rebuilt history gives the same solid as the one stored in
-  the file. This includes parts whose body was imported or derived in Inventor and so has no
-  history there, and parts that hold no solid at all (only sketches, a skeleton or surfaces).
-  For an assembly, every part is placed and every placed body matches.
-- **Exact solid without history, or parts left out**: a feature is not supported yet, so the part
-  is the exact solid as one body, plus its parameters and sketches; an assembly with some of its
-  parts left out (each named in the report).
-- **Not yet**: the stored solid cannot be read yet, so the history is not checked, or the test
-  failed.
+- **Fully imported**: the exact shape with its whole editable history. A file whose body was only
+  a solid there too (imported or derived, no history to keep) counts when it opens exactly.
+- **Shape only**: the exact solid, but the file had a history that is lost, or, in a Fusion
+  design, kept for some of its components only.
+- **Not yet**: incomplete, not opened, or not checkable because the stored solid cannot be read yet.
+
+The share of assemblies is counted apart: those with every part placed, each where the file has it.
 
 Every run, with the detailed counts, is recorded in [RESULTS.md](RESULTS.md); the current
 priorities are in [STATUS.md](STATUS.md).
