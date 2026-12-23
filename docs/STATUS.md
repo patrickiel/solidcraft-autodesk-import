@@ -103,7 +103,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 7. Profile regions | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
-| 10. Bodies of another component, the rest: Combines into a new component, the two Moves, the ComponentFromBodies reasons, a Combine's body not found (51 / 35 / 5) (a Combine's tools of another component are read as their exact solids: 34 components read, 2 whole files measured) | large | 5 | 240 | 330 | |
+| 10. Bodies of another component, the rest: Combines into a new component, the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, and those Fusion only kept a copy of, are read as their exact solids: 51 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
 | 12. `Align` ~, other pattern forms; Convert Mesh (mesh features are passed over, the mesh bodies named as left out: 2 whole files measured) | medium each | 3 each | 252 | 344 | 28 / 18 / 0, 96 / 20 / 1 |
 | 13. MoveFace | large | 6 | 258 | 353 | 139 / 45 / 1 |
