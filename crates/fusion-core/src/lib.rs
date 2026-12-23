@@ -354,6 +354,14 @@ pub fn steps_of(blob: &Blob, each: impl FnMut(usize, Vec<Result<Solid, Blocked>>
     brep::read_steps(&parsed, &stream, each)
 }
 
+/// The body with the key `key` of a blob with a history (`.smbh`) as the feature that made it
+/// left it ([`brep::read_as_made_in`]).
+pub fn as_made(blob: &Blob, key: u64) -> Result<Solid, Blocked> {
+    let (parsed, stream) = parsed(blob)?;
+    let key = i32::try_from(key).map_err(|_| Blocked::one(NOT_IN_BLOB))?;
+    brep::read_as_made_in(&parsed, &stream, key)
+}
+
 /// One body of a blob, read on its own.
 pub struct BodyRead {
     /// The key the design lists it by; `None` when every body of the blob was asked for.

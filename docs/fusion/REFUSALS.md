@@ -119,7 +119,7 @@ them, and whether our reading is right was not looked at; they are not ready for
   components of `tangletron-3000.f3z`), "a blend on a moved face could not be taken off" 1,
   "the surface of a face moved by 2 collapses onto its spine" 1 (`WheelRight` of `Robotito
   v3.f3z`, where Fusion lets the face vanish); a thread:
-  "its surface opens across its seam" 1, "an offset edge use's UV trim curve does not span
+  "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
 - Base-feature solids (32 components of 24 files; the solid is the file's, not a history):
   "N seam edges added to faces that wind around their surface" 15 / 14, "N edges lie off

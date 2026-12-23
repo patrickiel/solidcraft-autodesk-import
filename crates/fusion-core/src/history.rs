@@ -119,6 +119,8 @@ const PASTE_BODIES: &str = "BA3059E4";
 /// "Form").
 const FORM: &str = "6C90740C";
 const FORM_EDIT: &str = "E079B079";
+/// A Convert Mesh: the feature that makes a solid of a mesh body (FORMAT.md "Mesh bodies").
+const CONVERT_MESH: &str = "62B85DC3";
 /// The PCBExtrude of a copper layer; the one of a soldermask, or of a board's drill holes;
 /// a PCBHole.
 const PCB_COPPER: &str = "2BB91A84";
@@ -182,7 +184,7 @@ const NEUTRAL: [(&str, &str); 35] = [
     // ReparentDecal: takes a body's decals along to another component
     ("221EA5C3", ""),
     // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
-    // themselves are the structure's to name. Convert Mesh `62B85DC3` makes a solid: not here
+    // themselves are the structure's to name. A Convert Mesh makes a solid: not here
     ("99F6967E", "meshes"),
     ("548B7CBE", "meshes"),
     ("DDB7BC00", "meshes"),
@@ -848,6 +850,9 @@ pub struct History {
     /// The timeline entries of the component that make no geometry and are left out, by
     /// kind: (the kind's name, how many).
     pub neutral: Vec<(&'static str, usize)>,
+    /// The bodies among [`History::base_bodies`] that a Convert Mesh made: each is wanted as
+    /// it was made, from the history behind the model (docs/fusion/FORMAT.md "Mesh bodies").
+    pub converted: Vec<u64>,
 }
 
 impl History {
@@ -10464,10 +10469,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
+/// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout; and a Thicken, whose record is read and which is refused by what it thickens.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -10476,9 +10481,9 @@ fn is_base(group: &str) -> bool {
 }
 
 /// Whether a feature of the class `group` stands in a history as import features of its
-/// bodies: a base feature or a Form.
+/// bodies: a base feature, a Form or a Convert Mesh.
 fn is_imported(group: &str) -> bool {
-    is_base(group) || group == FORM
+    is_base(group) || group == FORM || group == CONVERT_MESH
 }
 
 /// Whether `f` is the PCBExtrude of a copper or soldermask layer: one that names no extrude,
@@ -10687,7 +10692,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
 }
 
 /// The refusal of the features `list` of a component when each brings its bodies in whole
-/// (a base feature, a Form) or takes a base feature's body away, so that no feature of it
+/// (a base feature, a Form, a Convert Mesh) or takes a base feature's body away, so that no feature of it
 /// would be rebuilt: [`BASE_ONLY`], or [`FORMS_ONLY`] when a Form is among them; and
 /// [`LAYERS_ONLY`] when they are a copper or soldermask layer's, with its PCBHoles
 /// (docs/fusion/MAPPING.md "History").
@@ -10710,7 +10715,12 @@ fn nothing_rebuilt(design: &Design, list: &[u64]) -> Option<Refusal> {
     let derived = if from.is_empty() { String::new() } else { format!("derived: {}", from.join(", ")) };
     let form = "SolidCraft has no feature for a Form (a T-spline), so the bodies are the stored solids and a Form's shape cannot be edited";
     let (forms, bases) = (list.iter().any(|f| design.group(*f) == FORM), list.iter().any(|f| is_base(design.group(*f))));
-    Some(match (forms, bases, from.is_empty()) {
+    let meshes = list.iter().any(|f| design.group(*f) == CONVERT_MESH);
+    if meshes && !forms {
+        let beside = if bases { " and base features" } else { "" };
+        return Some(refusal(BASE_ONLY, &derived, format!("the timeline holds solids converted from meshes{beside} only: no feature changes them, and the stored solids are those bodies")));
+    }
+    Some(match (forms, bases || meshes, from.is_empty()) {
         (true, false, _) => refusal(FORMS_ONLY, "", format!("the timeline holds Forms only: {form}")),
         (true, true, _) => refusal(FORMS_ONLY, &derived, format!("the timeline holds Forms and base features only: {form}")),
         (false, _, true) => refusal(BASE_ONLY, "", "the timeline holds base features only: Fusion keeps their bodies without history, and the stored solids are those bodies".into()),
@@ -11013,6 +11023,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             out.features.push(Feature::Base { name: unique(name.clone()), body, kept: Some(kept.clone()), step: String::new(), named: None });
             forms += 1;
+            continue;
+        }
+        if design.group(f) == CONVERT_MESH {
+            let name = named(d, "Convert Mesh", place);
+            let [body] = imported_bodies(design, f)[..] else {
+                return Err(refusal("convert-mesh", "body not found", format!("the Convert Mesh {name} (object {f}) made a body whose record is not read")));
+            };
+            out.features.push(Feature::Base { name: unique(name), body, kept: None, step: String::new(), named: None });
+            out.converted.push(body);
             continue;
         }
         if design.group(f) == COMBINE {
@@ -13543,6 +13562,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
     let revolves = out.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
     let sweeps = out.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
+    let converted = out.converted.len();
     let mut lose = |code: &'static str, count: usize, message: &str| {
         if count > 0 {
             out.losses.push(Loss { code, count, message: message.to_string() });
@@ -13551,6 +13571,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
     lose("features-failed", errors.len(), "features Fusion itself could not compute (it shows them with an error) changed nothing in the design and are left out");
+    lose("meshes-converted", converted, "the solid a Convert Mesh made of a mesh stands here as it was made: the mesh is not carried over, and the solid no longer follows it");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
     lose("combine-tools", tools_brought, "a body of a Combine that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
@@ -13624,7 +13645,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     Ok(out)
 }
 
-/// By component, the body objects its base features, Forms and PCB layers hold in the timeline of the
+/// By component, the body objects its base features, Forms, Convert Meshes and PCB layers hold in the timeline of the
 /// design in the archive `data` and no RemoveBody removed, by their body records
 /// (docs/fusion/FORMAT.md "Base features", "Form", "PCBExtrude and PCBHole");
 /// `None` when the design is not read.
@@ -13641,7 +13662,7 @@ pub fn base_bodies(data: &[u8]) -> Option<HashMap<u64, BTreeSet<u64>>> {
     Some(out)
 }
 
-/// The body objects the base feature, Form or PCB layer `f` holds, by its body records; of a
+/// The body objects the base feature, Form, Convert Mesh or PCB layer `f` holds, by its body records; of a
 /// derived base feature that names no record the body objects it lists itself.
 fn imported_bodies(design: &Design, f: u64) -> Vec<u64> {
     let records = design.refs_of(f, BODY_RECORD);
@@ -15693,6 +15714,13 @@ mod tests {
             assert!(message.starts_with(said) && message.ends_with("a Form's shape cannot be edited"), "{message}");
             assert!(nothing_to_rebuild(code));
         }
+        // solids of meshes: the stored solids are all there is, and a Form beside one says so
+        for (list, said) in [(&[CONVERT_MESH][..], "the timeline holds solids converted from meshes only: "), (&[CONVERT_MESH, BASE_FEATURE], "the timeline holds solids converted from meshes and base features only: ")] {
+            let (code, message) = rebuilt_of(list).unwrap();
+            assert!(code == BASE_ONLY && message.starts_with(said), "{message}");
+        }
+        assert_eq!(rebuilt_of(&[CONVERT_MESH, FORM]).unwrap().0, FORMS_ONLY);
+        assert_eq!(rebuilt_of(&[CONVERT_MESH, DELETE_FACE]), None);
         // base features without a Form keep their own reason
         assert_eq!(rebuilt_of(&[BASE_FEATURE]).unwrap().0, BASE_ONLY);
     }

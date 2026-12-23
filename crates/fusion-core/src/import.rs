@@ -638,7 +638,7 @@ fn tool_steps(data: &[u8], structure: Option<&Structure>, h: &mut History) -> Re
 /// Gives each base feature's body of the history `h` its solid, read from the model blob
 /// of the component `own` in the design `data` that lists it (docs/fusion/FORMAT.md "Base
 /// features"), and each Form's body its own, from the record of the model blob that keeps
-/// it ("Form"); a body that is no solid is left out of the history, named. `Err`: a body
+/// it ("Form"), and the solid of a Convert Mesh as it was made ("Mesh bodies"); a body that is no solid is left out of the history, named. `Err`: a body
 /// that is not found or not carried over, whether it is a Form's, and why.
 fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, name: &str, h: &mut History) -> Result<(), (bool, String)> {
     let kept = h.kept_bodies();
@@ -667,6 +667,27 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         wanted.retain(|b| *b != body);
     }
     let of_base = |why: String| (false, why);
+    // the solid a Convert Mesh made: no `.smb` keeps it, the history behind the model does
+    for body in std::mem::take(&mut h.converted) {
+        let list = structure.components.iter().flat_map(|c| &c.blobs).filter(|l| l.history).find_map(|l| Some((l, l.bodies.iter().chain(&l.left_out).find(|b| b.1 == body)?.0)));
+        let (list, key) = list.ok_or_else(|| of_base("no blob with a history lists the solid of a mesh".into()))?;
+        let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
+        let blob = member.ok_or_else(|| of_base("its blob is not in the file".into()))?.read(data).map_err(|e| of_base(e.to_string()))?;
+        match crate::as_made(&blob, key) {
+            Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+            Err(why) => {
+                let why = why.to_string();
+                if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
+                    return Err(of_base(why));
+                }
+                h.set_base(body, None);
+                // a surface: no solid of a mesh stands in the history
+                h.losses.iter_mut().filter(|l| l.code == "meshes-converted").for_each(|l| l.count -= 1);
+                h.losses.retain(|l| l.count > 0);
+            }
+        }
+        wanted.retain(|b| *b != body);
+    }
     // a body moved into this component was imported in another one, whose blob lists it
     let others = structure.components.iter().filter(|c| c.id != own.id);
     for list in std::iter::once(own).chain(others).flat_map(|c| &c.blobs).filter(|l| !l.history) {
