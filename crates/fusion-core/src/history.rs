@@ -85,6 +85,9 @@ const CIRCULAR_DEFINITION: &str = "7493A99D";
 const DIRECTION: &str = HOLE_PLANE;
 const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
+/// A picked point of a sketch, and the copy of it a selection keeps.
+const POINT_PICK: &str = "D95DBAC0";
+const POINT_COPY: &str = "994C518A";
 /// What such a selection picks when it is a line of a sketch.
 const SKETCH_PICK: &str = "E2CEFD18";
 /// The selection of a sketch text.
@@ -2871,9 +2874,14 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
     Ok(out)
 }
 
-/// The edges a design's model blobs keep that bound no face: under (the blob, the number
-/// of the record) the edge, mm.
-type KeptEdges = HashMap<(String, usize), LoneEdge>;
+/// What a design's model blobs keep besides faces, under (the blob, the number of the
+/// record), mm.
+#[derive(Debug, Default)]
+struct KeptAlone {
+    /// The edges that bound no face.
+    edges: HashMap<(String, usize), LoneEdge>,
+    vertices: HashMap<(String, usize), [f64; 3]>,
+}
 
 /// Whether the holder `holder` lists edges of a body as a sweep's path.
 fn path_of_edges(design: &Design, holder: u64) -> bool {
@@ -2901,7 +2909,7 @@ fn path_edge<'a>(design: &Design, shared: &'a Shared, component: u64, holder: u6
     }
     let number = c.u64().ok_or(unread)?;
     let (blob, record) = shared.kept.get_or_init(|| kept_records(design)).get(&(component, number)).ok_or(unread)?;
-    shared.lone.get_or_init(|| (shared.edges)()).get(&(blob.clone(), *record)).ok_or(unread)
+    shared.lone.get_or_init(|| (shared.alone)()).edges.get(&(blob.clone(), *record)).ok_or(unread)
 }
 
 /// The part of the edge `edge` a sweep runs whose profile's sketch lies in the plane
@@ -4827,6 +4835,30 @@ impl HeldPlane {
     }
 }
 
+/// What an extrude starts from or goes to.
+#[derive(Debug, Clone, Copy)]
+enum Goal {
+    Plane(HeldPlane),
+    /// A point, mm: the plane through it parallel to the extrude's sketch.
+    Point([f64; 3]),
+}
+
+impl Goal {
+    /// Its plane, for a sketch with the normal `normal`. An offset from a point counts `way`
+    /// along that normal, 1 or -1.
+    fn plane(self, normal: [f64; 3], way: f64) -> HeldPlane {
+        match self {
+            Goal::Plane(plane) => plane,
+            Goal::Point(point) => HeldPlane { point, normal: normal.map(|c| c * way), outward: true },
+        }
+    }
+
+    /// Whether an offset from it has a side that is known.
+    fn outward(self) -> bool {
+        matches!(self, Goal::Point(_) | Goal::Plane(HeldPlane { outward: true, .. }))
+    }
+}
+
 /// How far an extrude that starts at `start` runs to its `end` at `face` (`face`, `end`:
 /// [`HeldPlane::along`]), with its sign, or why it has no length.
 fn reach(start: f64, (face, end): (f64, f64)) -> Result<f64, &'static str> {
@@ -4839,10 +4871,58 @@ fn reach(start: f64, (face, end): (f64, f64)) -> Result<f64, &'static str> {
     Ok(end - start)
 }
 
-/// The plane of the one face the object `holder` of an extrude of the component `component`
+/// The one face, plane or point the object `holder` of an extrude of the component `component`
 /// lists (docs/fusion/MAPPING.md "History", "The face an extrude starts from or goes to").
-fn held_plane(design: &Design, shared: &Shared, component: u64, holder: Option<u64>) -> Result<HeldPlane, (&'static str, &'static str)> {
-    selected_plane(design, shared, Some(component), holder, holder.and_then(|h| held(design, h)), recipe_face)
+fn held_goal(design: &Design, shared: &Shared, component: u64, holder: Option<u64>) -> Result<Goal, (&'static str, &'static str)> {
+    let selections = holder.and_then(|h| held(design, h));
+    if let Some([selection]) = selections.as_deref() {
+        if let Some(point) = picked_point(design, *selection).or_else(|| picked_vertex(design, shared, component, *selection)) {
+            // a point of another component: where that stood when the feature was made
+            return Ok(Goal::Point(match holder.and_then(|h| transform(design, h)) {
+                Some(t) => carried(&t, point.map(|c| c / MM)).map(|c| c * MM),
+                None => point,
+            }));
+        }
+    }
+    selected_plane(design, shared, Some(component), holder, selections, recipe_face).map(Goal::Plane)
+}
+
+/// The point of a sketch the selection `selection` names, in the component's own coordinates,
+/// mm (docs/fusion/FORMAT.md "The point a selection names").
+fn picked_point(design: &Design, selection: u64) -> Option<[f64; 3]> {
+    if design.group(selection) != PLANE_SELECTION || design.refs_of(selection, POINT_PICK).len() != 1 {
+        return None;
+    }
+    let [copy] = design.refs_of(selection, POINT_COPY)[..] else { return None };
+    let d = design.bytes(copy);
+    copied_point(d, structure::header(d, copy)?.1)
+}
+
+/// The point the copy whose content starts at `p` of `d` holds, mm.
+fn copied_point(d: &[u8], p: usize) -> Option<[f64; 3]> {
+    let mut c = Cursor { d, p };
+    if c.take(2)? != [0, 0] {
+        return None;
+    }
+    let point = f64s::<3>(&mut c)?;
+    point.iter().all(|x| x.is_finite()).then(|| point.map(|x| x * MM))
+}
+
+/// The vertex of a body the selection `selection` names, as the component's model blob keeps
+/// it, mm.
+fn picked_vertex(design: &Design, shared: &Shared, component: u64, selection: u64) -> Option<[f64; 3]> {
+    if design.group(selection) != FACES_PROFILE {
+        return None;
+    }
+    let [recipe] = design.refs_of(selection, RECIPE)[..] else { return None };
+    // a recipe that is not read may be a vertex's
+    let d = design.bytes(recipe);
+    if recipe_entries(d, structure::header(d, recipe)?.1).is_some_and(|(_, name)| name != "vertex_recipe_data") {
+        return None;
+    }
+    let [number] = face_copies(design, selection)?[..] else { return None };
+    let kept = shared.kept.get_or_init(|| kept_records(design)).get(&(component, number))?;
+    shared.lone.get_or_init(|| (shared.alone)()).vertices.get(kept).copied()
 }
 
 /// The plane of the copies `copies` of one face, when they are planes and one; None for no copy.
@@ -5796,7 +5876,7 @@ fn kept_plane(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64
 }
 
 /// A Mirror's plane: the one its selection names ([`mirror_plane`]), or that of the planar
-/// face it names, as the design stores the face ([`held_plane`]); else what is refused.
+/// face it names, as the design stores the face ([`held_goal`]); else what is refused.
 fn mirror_about(design: &Design, shared: &Shared, holder: u64) -> Result<([[f64; 3]; 3], Option<&'static str>), (String, String)> {
     if let Some(plane) = mirror_plane(design, holder) {
         return Ok(plane);
@@ -8348,9 +8428,10 @@ struct Shared<'a> {
     bodies: std::cell::OnceCell<Vec<StoredFace>>,
     /// What the model blobs keep for the copies, read when a feature names a face.
     kept: std::cell::OnceCell<Kept>,
-    /// The edges the model blobs keep that bound no face, asked for by a sweep along an edge.
-    edges: &'a dyn Fn() -> KeptEdges,
-    lone: std::cell::OnceCell<KeptEdges>,
+    /// What the model blobs keep besides faces, asked for by a sweep along an edge and by an
+    /// extrude from or to a vertex.
+    alone: &'a dyn Fn() -> KeptAlone,
+    lone: std::cell::OnceCell<KeptAlone>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -8396,12 +8477,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, &Vec::new, &HashMap::new, None)
+    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, edges: &dyn Fn() -> KeptEdges, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -8452,7 +8533,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         body_faces,
         bodies: std::cell::OnceCell::new(),
         kept: std::cell::OnceCell::new(),
-        edges,
+        alone,
         lone: std::cell::OnceCell::new(),
         all,
         unread_parameters,
@@ -10654,20 +10735,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         };
         // the planes of the faces it starts from and goes to
         let from = match header.start {
-            2 => Some(held_plane(design, shared, component, header.start_object).map_err(|(what, why)| refusal("extrude-start", &format!("from an object: {what}"), me(&format!("starts from an object and {why}"))))?),
+            2 => Some(held_goal(design, shared, component, header.start_object).map_err(|(what, why)| refusal("extrude-start", &format!("from an object: {what}"), me(&format!("starts from an object and {why}"))))?),
             _ => None,
         };
-        let goes = |object: Option<u64>| held_plane(design, shared, component, object).map_err(|(what, why)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}"))));
+        let goes = |object: Option<u64>| held_goal(design, shared, component, object).map_err(|(what, why)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}"))));
         let to = if header.extent == 2 { Some(goes(header.to_object)?) } else { None };
         let second_to = if header.sides == 2 && header.second_extent == Some(2) { Some(goes(header.second_object)?) } else { None };
-        if header.sides == 3 && (from.is_some() || to.is_some()) {
-            return Err(refusal("extrude-sides", "symmetric from or to an object", me("is symmetric and starts from an object or goes to one")));
+        if header.sides == 3 && to.is_some() {
+            return Err(refusal("extrude-sides", "symmetric to an object", me("is symmetric and goes to an object")));
         }
         // how far from the faces it goes to it ends, along their outward normals, mm
-        let beside = |plane: Option<HeldPlane>, item: Option<Option<u64>>, role: &str| match (plane, item) {
+        let beside = |goal: Option<Goal>, item: Option<Option<u64>>, role: &str| match (goal, item) {
             (None, _) | (_, Some(None)) => Ok(0.0),
-            (Some(plane), item) => match item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == role) {
-                Some(p) if plane.outward || p.value.abs() * MM < 1e-7 => Ok(p.value * MM),
+            (Some(goal), item) => match item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == role) {
+                Some(p) if goal.outward() || p.value.abs() * MM < 1e-7 => Ok(p.value * MM),
                 Some(_) => Err(refusal("extrude-extent", "to an object: with an offset, face not kept as picked", me("ends at an offset from a face the design keeps no copy of as it was picked"))),
                 None => Err(refusal("extrude-extent", "to an object: offset not read", me("goes to an object and its offset from it is not read"))),
             },
@@ -10701,7 +10782,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let more = more_sides(&header, at, me)?;
         // a start at an offset from a face: along the face's outward normal
         let (offset, from_past) = match (offset, from) {
-            (Some(o), Some(plane)) if !plane.outward && o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset, face not kept as picked", me("starts at an offset from a face the design keeps no copy of as it was picked"))),
+            (Some(o), Some(goal)) if !goal.outward() && o.value.abs() * MM > 1e-7 => return Err(refusal("extrude-start", "from an object: with an offset, face not kept as picked", me("starts at an offset from a face the design keeps no copy of as it was picked"))),
             (o, Some(_)) => (None, o.map_or(0.0, |o| o.value * MM)),
             (o, None) => (o, 0.0),
         };
@@ -10860,23 +10941,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
-            // a face it starts from or goes to: where its plane lies along the sketch's normal,
-            // and the place at the offset `past` from it along its outward normal
-            let level = |plane: Option<HeldPlane>, past: f64, code: &'static str, what: &str| match plane {
+            // a face or point it starts from or goes to: where its plane lies along the sketch's
+            // normal, and the place at the offset `past` from it, along the face's outward normal
+            // or `way` along the sketch's
+            let level = |goal: Option<Goal>, past: f64, way: f64, code: &'static str, what: &str| match goal.map(|g| g.plane(sketch.normal, way)) {
                 None => Ok(None),
                 Some(HeldPlane { normal: n, .. }) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
                 Some(plane) => Ok(Some(plane.along(sketch.origin, sketch.normal, past))),
             };
-            let from = level(from, from_past, "extrude-start", "from")?.map(|l| l.1);
+            let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1);
             let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
             // the way along the normal from its start to its end at a face
-            let end_at = |plane: Option<HeldPlane>, past: f64| -> Result<Option<f64>, Refusal> {
-                let Some(end) = level(plane, past, "extrude-extent", "to")? else { return Ok(None) };
+            let end_at = |goal: Option<Goal>, past: f64, way: f64| -> Result<Option<f64>, Refusal> {
+                let Some(end) = level(goal, past, way, "extrude-extent", "to")? else { return Ok(None) };
                 reach(start, end).map(Some).map_err(|why| refusal("extrude-extent", "no length", me(why)))
             };
-            let length = end_at(to, past)?;
+            let length = end_at(to, past, 1.0)?;
             // the second side counts against the normal
-            let second_length = end_at(second_to, second_past)?.map(|l| -l);
+            let second_length = end_at(second_to, second_past, -1.0)?.map(|l| -l);
             if more.two && (length.is_some() || second_length.is_some()) {
                 let value = |key: &str| more.values.iter().find(|v| v.0 == key).map(|v| v.1.value * MM);
                 if let (Some(a), Some(b)) = (length.or(value("distance")), second_length.or(value("distance2"))) {
@@ -11316,7 +11398,7 @@ pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     let mut out = Vec::new();
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_edges(data), Some(&mut out))?;
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), Some(&mut out))?;
     Ok(out)
 }
 
@@ -11326,7 +11408,7 @@ pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_edges(data), None)
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -11362,14 +11444,16 @@ fn along_loops(borders: HashMap<usize, Border>, against: &HashMap<usize, bool>) 
     borders.into_iter().filter_map(turned).collect()
 }
 
-/// The edges the model blobs (`.smb`) of the design in the archive `data` keep that bound no
-/// face, as far as they read: under (the blob, the number of the record).
-fn stored_edges(data: &[u8]) -> KeptEdges {
-    let mut out = HashMap::new();
+/// What the model blobs (`.smb`) of the design in the archive `data` keep besides faces, as
+/// far as it reads.
+fn stored_alone(data: &[u8]) -> KeptAlone {
+    let mut out = KeptAlone::default();
     for member in crate::blob_members(data).unwrap_or_default().iter().filter(|m| !m.history) {
         let Ok(blob) = member.read(data) else { continue };
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
-            out.extend(autodesk_core::brep::lone_edges(&parsed, &stream).into_iter().map(|(record, edge)| ((member.name.clone(), record), edge)));
+            let named = |record: usize| (member.name.clone(), record);
+            out.edges.extend(autodesk_core::brep::lone_edges(&parsed, &stream).into_iter().map(|(record, edge)| (named(record), edge)));
+            out.vertices.extend(autodesk_core::brep::vertices(&parsed, &stream).into_iter().map(|(record, point)| (named(record), point)));
         }
     }
     out
@@ -15627,6 +15711,33 @@ mod tests {
         assert!(reach(0.0, along(2.0, 1.0, -2.0)).is_err() && reach(0.0, along(2.0, 1.0, -3.0)).is_err());
     }
 
+    /// FORMAT.md "Extrude", "An object that is a point".
+    #[test]
+    fn an_offset_from_a_point_counts_along_the_sketchs_normal() {
+        let along = |x, way, past| Goal::Point([x, 4.0, 5.0]).plane([1.0, 0.0, 0.0], way).along([0.0; 3], [1.0, 0.0, 0.0], past);
+        // `Pivot Arm` Extrude1: its sides to the points at -21 and 21, both with 1
+        assert_eq!((reach(0.0, along(-21.0, 1.0, 1.0)), reach(0.0, along(21.0, -1.0, 1.0))), (Ok(-20.0), Ok(20.0)));
+        // Extrude12, which runs against the normal
+        assert_eq!(reach(0.0, along(-19.0, 1.0, -2.0)), Ok(-21.0));
+        assert!(Goal::Point([0.0; 3]).outward());
+        // a plane keeps its own normal
+        let plane = HeldPlane { point: [0.0; 3], normal: [0.0, 0.0, -1.0], outward: false };
+        assert_eq!(Goal::Plane(plane).plane([1.0, 0.0, 0.0], 1.0).normal, plane.normal);
+        assert!(!Goal::Plane(plane).outward());
+    }
+
+    /// FORMAT.md "The point a selection names": the copy of a sketch's point.
+    #[test]
+    fn the_point_a_selection_keeps_is_read() {
+        let mut d = vec![7, 7, 7, 0, 0];
+        for x in [-1.5f64, 0.0, 2.25] {
+            d.extend(x.to_le_bytes());
+        }
+        assert_eq!(copied_point(&d, 3), Some([-15.0, 0.0, 22.5]));
+        assert_eq!(copied_point(&d[..d.len() - 1], 3), None);
+        assert_eq!(copied_point(&d, 2), None);
+    }
+
     #[test]
     fn the_plane_of_a_picked_face_is_its_copys_whatever_the_tags() {
         let face = |origin: [f64; 3], forward, record| StoredFace {
@@ -16901,7 +17012,10 @@ mod tests {
     #[test]
     fn the_edges_a_model_blob_keeps_alone_are_read() {
         let path = format!("{}/../../tests/fixtures/fusion/Plant Platform.f3d", env!("CARGO_MANIFEST_DIR"));
-        let edges = stored_edges(&std::fs::read(path).unwrap());
+        let KeptAlone { edges, vertices } = stored_alone(&std::fs::read(path).unwrap());
+        // the vertices are had by their own records, an edge's ends among them
+        assert!(edges.values().all(|e| [e.ends.0, e.ends.1].iter().all(|end| vertices.values().any(|v| v == end))));
+        assert!(vertices.keys().all(|k| !edges.contains_key(k)));
         let mut records: Vec<usize> = edges.keys().map(|k| k.1).collect();
         records.sort();
         assert_eq!(records, vec![17, 18, 19, 20, 21, 22]);

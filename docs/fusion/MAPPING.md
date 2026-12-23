@@ -758,7 +758,7 @@ component stays its solids):
   stepped over and not imported, as no appearance of a Fusion design is; a value of
   another type refuses), operation new body, join
   or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
-  `symmetric` when its measure is neither 1 nor 2; `symmetric from or to an object`; `two
+  `symmetric` when its measure is neither 1 nor 2; `symmetric to an object`; `two
   sides, to an object and through all`: none seen; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
   start at its profile's plane, at an offset from it or from a face (`extrude-start`
@@ -855,17 +855,19 @@ component stays its solids):
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
   names") is had only when all of this holds; else the component is refused with what
   fails: the holder is read and names one selection (`object not read`, `not one
-  object`), of a face or a plane (`a body`; `selection without a plane`, a `5A1BF548` with no
-  frame; `selection of another class`). A face is the one the number of the selection's copy
+  object`), of a face, a plane or a point (`a body`; `selection without a plane`, a `5A1BF548`
+  with neither a frame nor a point; `selection of another class`). A face is the one the number of the selection's copy
   leads to, whatever its tags; only when the number leads to none, the faces of the design's
   `.smb` blobs that carry exactly the tags of the recipe's first entry. A recipe of
-  something else than a face (a vertex) and one that is not read where the number leads to
+  something else than a face or a vertex and one that is not read where the number leads to
   nothing is `face not read`. The face exists (`face not stored`), is a plane (`face not
   planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
-  parallel to the sketch`). A plane is the selection's frame.
+  parallel to the sketch`). A plane is the selection's frame. A point, of a sketch or a body's
+  vertex, stands for the plane through it parallel to the extrude's sketch.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
-  tells: another offset than 0 from a face found by its tags or from a plane is refused
+  tells; from a point it counts along the sketch's normal, the second side's end against it.
+  Another offset than 0 from a face found by its tags or from a plane is refused
   (`with an offset, face not kept as picked`), and so are an offset that is not read (`offset
   not read`) and one that takes an end past the start (`no length`).
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
