@@ -95,7 +95,7 @@ files it alone holds back.
 | Step | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
 | 1. Draft: read since this count (whole now `258 1200mAh lipo.f3d`, `5-2 Exercise file.f3d`, `Empty.f3z`; left: `face not read` 3, `two angles` 2, inside a Mirror or pattern 3) | medium | 5 | 188 | 261 | 40 / 22 / 5 |
-| 2. The other forms of Split (in work) ~: several tools, several pieces, a face that is not planar, a sketch curve as tool, several bodies, body not found | medium | 9 | 197 | 270 | several pieces 31 / 19 / 2, sketch curve 28 / 20 / 0, face not planar 15 / 15 / 1 |
+| 2. The other forms of Split: read since this count (several planes, several bodies, sketch curves); 1 file whole (`2307 MicroServo MG923B.f3d`) and 3 components more in 30 files, the others stop at their next reason. Left: a curved face (`4-4 Sample File.f3d`), the order of more than two lumps (`endstop` of `uniDelta.f3z`), a body as tool | medium | 9 | 197 | 270 | |
 | 3. Chamfers of two distances or an angle, other fillet kinds (what is left) | small | 3 | 200 | 273 | 58 / 27 / 1 |
 | 4. Profiles of faces (what is left) | medium | 5 | 205 | 279 | 146 / 60 / 5 |
 | 5. Extents and starts at an object (what is left) | medium | 5 | 210 | 285 | 197 / 76 / 3 |
@@ -115,7 +115,7 @@ The tool's own first row, profiles of a sketch text, of single curves and of sev
 outlines the file does not hold. "So far" is approximate where rows were put together.
 
 What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
-below. `delete-face: face on a spline surface` holds 40 / 32 / 0; what is left of Sweep 40 / 24 / 1.
+below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. `delete-face: face on a spline surface` holds 40 / 32 / 0; what is left of Sweep 40 / 24 / 1.
 
 What the first rounds left, by components that name the reason (alone or beside others):
 - `profile-curve` 175, the only kind of reason of 37: loop not closed by whole curves 136, no
