@@ -663,6 +663,11 @@ def named_joined(g, named):
     return any(name == n or name.startswith(n + ' (') and not re.match(r' \(\d+\)( \(|$)', name[len(n):]) for n in named)
 
 
+def slim(b):
+    """check_assembly.slim, with whether the body is closed: a surface body is not."""
+    return dict(check_assembly.slim(b), closed=b.get('closed'))
+
+
 def plugin_judged(told, count, measured, expected, line_left_out=None, line_proved=()):
     """The plugin's row of a file it imported: `told` its loss report, `count` the bodies of the
     design SolidCraft opened, `measured` those bodies where they stand, `expected` the bodies the
@@ -677,6 +682,9 @@ def plugin_judged(told, count, measured, expected, line_left_out=None, line_prov
     codes = [i.get('code') for i in told.get('items') or []]
     left_out = dict(totals.get('left_out') or {})
     placed = totals.get('bodies_placed') or 0
+    # the surface bodies the histories hold (no volume): counted, and no solids of either route
+    open_bodies, held = [g for g in measured if g.get('closed') is False], totals.get('surfaces_placed') or 0
+    measured, count = [g for g in measured if g.get('closed') is not False], count - len(open_bodies)
     # a body of several separate pieces is a body for each in SolidCraft: the report says how many the design shows
     shown = totals.get('solids_placed', placed)
     row = {'result': 'ERROR', 'differences': [], 'left_out': left_out, 'summary': told.get('summary') or '',
@@ -685,6 +693,9 @@ def plugin_judged(told, count, measured, expected, line_left_out=None, line_prov
     if (details.get('loss') or {}).get(JOINED): row['joined'] = details['loss'][JOINED]
     if details.get('history'): row['history'] = history_of(details['history'])
     built = history_built(details.get('history'))
+    if held: row['bodies']['surfaces'] = held
+    if len(open_bodies) != held:
+        row.update(result='PLUGIN DIFFERS', differences=['%d surface bodies in the design, the report says %d' % (len(open_bodies), held)]); return row
     if UNCHECKED in codes and not row['unchecked']:
         row.update(result='PLUGIN DIFFERS', differences=['the report names %s, but not as its first item' % UNCHECKED]); return row
     if count != shown:
@@ -787,7 +798,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
                 except (OSError, ValueError): replies = None
                 if ran[0] == 0 and isinstance(replies, list) and len(replies) == 3:
                     got = {'told': replies[0].get('loss_report') or {}, 'errors': replies[0].get('errors'),
-                           'bodies': [ca.slim(b) for b in replies[1].get('bodies') or []], 'seconds': round(seconds, 1)}
+                           'bodies': [slim(b) for b in replies[1].get('bodies') or []], 'seconds': round(seconds, 1)}
                 else:
                     got = {'error': autodesk2sc._last_line(ran[2], ran[1]).replace(folder + os.sep, '')[:400] or 'no reply', 'seconds': round(seconds, 1)}
                 checker._put(key, got)
@@ -802,7 +813,7 @@ def plugin_design(n, path, out, checker, base, archive_hash, expected, line_left
                     try: replies = ca.load(reply) if ran and ran[0] == 0 else None
                     except (OSError, ValueError): replies = None
                     if isinstance(replies, list) and len(replies) == 1:
-                        got.update(again=[ca.slim(b) for b in replies[0].get('bodies') or []], seconds=round(got.get('seconds', 0) + seconds, 1))
+                        got.update(again=[slim(b) for b in replies[0].get('bodies') or []], seconds=round(got.get('seconds', 0) + seconds, 1))
                         checker._put(key, got)
                         row = plugin_judged_again(got['told'], got['bodies'], got['again'], expected, line_left_out, line_proved)
                     else: row['differences'].append('the design saved was not opened and measured again')

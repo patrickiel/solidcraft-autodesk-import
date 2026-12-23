@@ -714,7 +714,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `CLOSED_SHELL`, `SHELL_BASED_SURFACE_MODEL('',(#n))` for `MANIFOLD_SOLID_BREP('',#n)` and
   `MANIFOLD_SURFACE_SHAPE_REPRESENTATION` for `ADVANCED_BREP_SHAPE_REPRESENTATION`, the
   faces as the writer gives them. `document.inspect` names the body with `closed` false and
-  no volume (a tool that prints `volume_mm3` must take `None`); `surface.thicken` takes it.
+  no volume (a tool that prints `volume_mm3` must take `None`); `surface.thicken` takes it
+  and leaves it in the design beside the solid. `step::write_open` writes one; a check that
+  counts bodies must take those with `closed` false apart.
 
 ### Components and properties
 
@@ -2343,9 +2345,9 @@ loop".
   feature alone, as a new body, against the bodies of its step (`--history-steps`).
 - **Fusion: a feature on a surface body** (a Thicken; the same for a stitch, a patch, an
   offset) is measured on the bodies the file keeps of each step: the shared reader refuses
-  an open body (`brep.rs` `fn body`: "solid body is not closed"), so a switch of the
-  moment there lets it through to `--history-steps`, and the STEP text of that body is
-  turned into an open shell ("Reading our STEP"). The step in front of the feature has the
+  an open body ("solid body is not closed") unless asked by `Bodies::read_open`, so a switch
+  of the moment lets it through to `--history-steps`, written by `step::write_open` (a
+  Form's surface needs none: its history imports it). The step in front of the feature has the
   surface body, the feature's step the solid: the command alone on the one, measured
   against the other. `--history-steps` of a large `.f3z` writes every component's steps
   (`Prusawire`: 3.8 GB, 4 minutes): keep the one file needed.

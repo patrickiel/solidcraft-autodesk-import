@@ -71,8 +71,10 @@ run 12. A design of many solids is opened whole only once the histories
 stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
 before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
 cost (240 s, cached in a run). The plugin gives the same histories as the command line, in 315 s.
-Since then slower: 1223 s on 546bbce with another run beside it, the cause not found yet; to be
-settled before the next full run.
+Since then 77 histories are kept (61 in run 15) and it takes 991 s with nothing cached: 261 s the
+bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft
+refuses only after minutes (read since the Loft is). No rule from the geometry cures it; it
+stays a TIMEOUT in a full run, as in run 15.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on f5a51a1 of 2026-12-23 (with Draft and the forms of Split, before moved
@@ -105,7 +107,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft, the rest: a face as a section (14 components), rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured) | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
-| 9. Thicken (`BCE0AD0E`), all of it: its record is read, and every one thickens a surface body, which a history does not hold (refused by the feature that made the surface: a Form 8, a SurfaceOffset 11, an extrude 3, a Loft, a Revolve, a SurfaceStitch). First surface bodies in a history: open bodies through the shared reader and the STEP writer, a Form's surface as an import feature (all that `7-5` and `7-6 Example File.f3d` wait for), then the features that make surfaces. SolidCraft's `surface.thicken` gives Fusion's body within 0.13 % of the volume on 5 of 9 measured, both sides only as two thickens, 2 not at all | large | 4 | 233 | 317 | 15 / 15 / 2 |
+| 9. Thicken (`BCE0AD0E`), the rest: one of a Form's surface body is written (`7-5` and `7-6 Example File.f3d` have their history). The others are refused by the feature that made the surface (a SurfaceOffset 11, an extrude 3, a Loft, a Revolve, a SurfaceStitch): next those features as surfaces, first the Loft (all that `Design 16 v1.f3d` waits for), then an extrude of single sketch curves (`Turbine.f3d`); and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`) | large | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces") | medium | 3 | 243 | 335 | 57 / 37 / 0 |
 | 12. Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read); Convert Mesh; the other Pipes (a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
@@ -197,19 +199,19 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   MoveFace, PasteBodies, ComponentFromBodies, Scale and Split. `SmartBike2k Assembly v5.f3z` (over 20 MB) is not checked.
 - Read since: the Form (record class `6C90740C`; `docs/fusion/FORMAT.md` "Form"), as an import feature
   of the body the component's model blob keeps as the Form left it: SolidCraft has no feature for a
-  T-spline (loss `forms`). Of the files up to 20 MB 28 have one, in 30 components, and 4 of them wait
+  T-spline (loss `forms`). Of the files up to 20 MB 28 have one, in 30 components, and 6 of them wait
   for nothing more. 2 have their history, rebuilt and exactly the stored solids, their files whole
   (`5-3 Exercise File.f3d`: boxes, the Form, a Move; `7-4 Example File.f3d`: a sketch and an extrude,
-  the Form a surface). 2 hold nothing but the Form (`2-16 End Result Sample File.f3d`, `4-6 Sample
+  the Form a surface), 2 more within the tolerance (`7-5`, `7-6 Example File.f3d`: the surface, thickened). 2 hold nothing but the Form (`2-16 End Result Sample File.f3d`, `4-6 Sample
   File.f3d`): nothing would be rebuilt, so they are their exact solids, counted with the components
   of base features only (`forms-only`, outcome `base`) and never as history; the report says that
   the shape cannot be edited.
   Left by the Form: 2 components with a Form of two or three bodies (which copy keeps which body is
   not in the bytes found: `Form Car Body Concept - Sample.f3d`,
-  `BiomechanicalLegProsthesisWithSocket.f3d`), 3 with a Combine of a Form's body. The other 21 wait
-  for other features: PasteBodies 7, `BF77AE1A` 5, Thicken 5, `16722593` 4, a base mesh feature 3,
+  `BiomechanicalLegProsthesisWithSocket.f3d`), 3 with a Combine of a Form's body. The other 19 wait
+  for other features: PasteBodies 7, `BF77AE1A` 5, Thicken 3, `16722593` 4, a base mesh feature 3,
   Split 2, Draft 2, ComponentFromBodies 2 (the one thing their file waits for: `BF77AE1A` in `2-17
-  Surface Modeling Example File.f3d`, the Thicken in 7-5 and 7-6, Split in 4-4, Draft in 5-2, a base
+  Surface Modeling Example File.f3d`, Split in 4-4, Draft in 5-2, a base
   mesh feature in `RightLeg.f3d`). No file over 20 MB is looked at.
 
 Also ours: a fillet whose edge the body no longer has, which

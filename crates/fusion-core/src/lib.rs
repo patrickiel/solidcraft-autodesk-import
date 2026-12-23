@@ -391,6 +391,12 @@ impl OpenBlob<'_> {
     pub fn body(&self, record: usize) -> Result<Solid, Blocked> {
         self.bodies.borrow_mut().read(&self.stream, record)
     }
+
+    /// The body of the record `record` that [`OpenBlob::body`] refuses for not being closed:
+    /// a surface body, for [`autodesk_core::step::write_open`].
+    pub fn surface(&self, record: usize) -> Result<Solid, Blocked> {
+        self.bodies.borrow_mut().read_open(&self.stream, record)
+    }
 }
 
 /// The current model of `blob` opened for the bodies with the keys `keys`

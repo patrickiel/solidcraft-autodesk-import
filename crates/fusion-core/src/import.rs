@@ -661,7 +661,14 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
                     return Err(of_form(why));
                 }
-                h.set_base(body, None);
+                if h.reshapes(body) {
+                    return Err(of_form(format!("a later feature changes it and it is no solid: {why}")));
+                }
+                match open.surface(record).ok().filter(|_| why == autodesk_core::brep::NOT_CLOSED) {
+                    Some(surface) => h.set_surface(body, step::write_open(&surface, name), [surface.solids.len(), surface.faces.len()]),
+                    None if h.names_base(body) => return Err(of_form(format!("a later feature names it and it is no solid: {why}"))),
+                    None => h.set_base(body, None),
+                }
             }
         }
         wanted.retain(|b| *b != body);
@@ -679,6 +686,9 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
                 let why = why.to_string();
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
                     return Err(of_base(why));
+                }
+                if h.names_base(body) {
+                    return Err(of_base(format!("a later feature names it and it is no solid: {why}")));
                 }
                 h.set_base(body, None);
                 // a surface: no solid of a mesh stands in the history
@@ -1047,12 +1057,27 @@ pub struct Imported {
 /// The most bodies one loss item names (the report's `bodies_joined` lists them all).
 const MOST_NAMED: usize = 12;
 
+/// Takes the surface bodies the design's histories hold off the loss `body-no-solid`, which
+/// counts every one the designs list.
+fn carried(report: &mut Value) {
+    let surfaces = report["history"]["surfaces"].as_u64().unwrap_or(0);
+    let Some(losses) = report["loss"].as_array_mut().filter(|_| surfaces > 0) else { return };
+    for l in losses.iter_mut().filter(|l| l["code"] == "body-no-solid") {
+        l["count"] = json!(l["count"].as_u64().unwrap_or(0).saturating_sub(surfaces));
+    }
+    losses.retain(|l| l["code"] != "body-no-solid" || l["count"] != 0);
+    let left = report["totals"]["not_solids"].as_u64().unwrap_or(0).saturating_sub(surfaces);
+    report["totals"]["not_solids"] = json!(left);
+    report["totals"]["surfaces_placed"] = report["history"]["surfaces_placed"].clone();
+}
+
 /// Ends the report of [`Read::write`] and its design `json` of exact solids once the
 /// histories are decided. The bodies whose import features are `left_out` (joined into
 /// another body, and not built by the checked history of their component) go out of both,
 /// counted with the used-up ones; every other body the timeline joined into another is
 /// named ([`JOINED`]) as SolidCraft names it in the design, and listed in `bodies_joined`.
 pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections::BTreeSet<u64>) {
+    carried(report);
     let gone = |id: &Value| id.as_u64().is_some_and(|id| left_out.contains(&id));
     let (mut bodies, mut solids, mut bodies_placed, mut solids_placed, mut step_bytes) = (0u64, 0u64, 0u64, 0u64, 0u64);
     // a part's new number; None: it is left out
@@ -1147,6 +1172,26 @@ pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections:
 mod tests {
     use super::*;
     use crate::structure::{BlobList, Occurrence, OtherDesign};
+
+    /// The surface bodies the histories hold are no loss any more; without one nothing changes.
+    #[test]
+    fn a_surface_body_in_a_history_is_not_left_out() {
+        let report = |listed: u64, held: u64| {
+            let mut r = json!({
+                "history": { "surfaces": held, "surfaces_placed": 2 * held },
+                "loss": [{ "code": "body-no-solid", "count": listed }, { "code": "sketch-fixed", "count": 1 }],
+                "totals": { "not_solids": listed },
+            });
+            carried(&mut r);
+            r
+        };
+        let some = report(3, 1);
+        assert_eq!((&some["loss"][0]["count"], &some["totals"]), (&json!(2), &json!({ "not_solids": 2, "surfaces_placed": 2 })));
+        let all = report(1, 1);
+        assert_eq!((all["loss"].as_array().unwrap().len(), &all["loss"][0]["code"]), (1, &json!("sketch-fixed")));
+        assert_eq!(report(3, 0)["loss"][0]["count"], 3);
+        assert_eq!(report(3, 0)["totals"], json!({ "not_solids": 3 }));
+    }
 
     fn component(id: u64, name: &str, bodies: usize) -> structure::Component {
         structure::Component {

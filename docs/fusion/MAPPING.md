@@ -165,7 +165,7 @@ incomplete, `info` and `degraded` do not):
 | `root-occurrence-moved` | degraded: a root occurrence with a transform of its own, not applied |
 | `body-not-read`, `blob-unread`, `body-not-in-blob`, `blob-missing` | solid bodies the reader does not carry over (its reasons: the report's `totals.bodies_refused`), listed bodies a blob does not hold, a blob that is missing |
 | `body-mesh` | degraded: the mesh bodies a component lists (FORMAT.md "Mesh bodies"); the design is its solids |
-| `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design") |
+| `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design"), less the surface bodies a checked history holds (`totals.surfaces_placed`) |
 | `body-not-confirmed` | SolidCraft does not read the body's STEP as written (`totals.bodies_not_confirmed`) |
 | `body-joined-kept` | degraded: a body in the design that the timeline joined into another one, each named with its component as SolidCraft names it (the report's `bodies_joined`): it may be surplus ("Bodies of a join or cut") |
 | `design-over-open-limit` | degraded: the design is written whole and is larger than SolidCraft opens by default (256 MiB, `design::OPEN_LIMIT_BYTES`); the item says where the user raises the limit. Named by the command line, which knows the size written |
@@ -176,7 +176,8 @@ incomplete, `info` and `degraded` do not):
 `bodies_placed`, their `solids` and `solids_placed` (a body of several separate pieces is one
 body in Fusion and a body for each piece in SolidCraft: `solids_placed` is the number of
 bodies the opened design shows; `Schematic practice v1.f3d`: a copper layer of 8 pieces),
-`not_solids`, `left_out` by code for the dropped items, `removed` by code
+`not_solids`, `surfaces_placed` (the surface bodies the histories hold, for each place;
+never among `solids_placed`; absent when there is none), `left_out` by code for the dropped items, `removed` by code
 for what the timeline removed, `bodies_refused` and
 `bodies_not_confirmed` by reason, `step_bytes`), `parts` (each body written: component,
 blob, key, record, feature, `step`, solids, faces, tolerance, `alone`: SolidCraft's measure
@@ -406,9 +407,8 @@ PLUGIN EXACT: every body the command line places, nothing else, and the report n
 left out. PLUGIN INCOMPLETE: every body in the design is one the command line places; bodies
 are left out and named. PLUGIN UNCHECKED: the same, with `solids-unchecked` as the report's
 first item. PLUGIN DIFFERS: a body that is none of the command line's, a body missing that
-the report does not name, another number of bodies than the report says (its
-`solids_placed`), or
-`solids-unchecked` not first. REFUSED: the import ended with a message and no design. NO
+the report does not name, another number of solid or of surface bodies than the report says
+(its `solids_placed` and `surfaces_placed`), or `solids-unchecked` not first. REFUSED: the import ended with a message and no design. NO
 REFERENCE: nothing placed though something is left out, or the command line gave no body to
 compare with. The report puts the verdicts beside the command line's, says what the import
 costs (memory, time, designs staged) and lists each file where the
@@ -649,9 +649,17 @@ component stays its solids):
   (`history::form_record`, `form_copies`, `kept_records`), written as STEP beside the
   design; the features after it change it as in Fusion, and a Move, a Mirror or a
   pattern names it as a base feature's body. A Form that holds no body is left out
-  (`form-empty`: no body record names it, so it changes no body), and so is one whose
-  body is no closed solid (`form-no-solid`, a surface, as a base feature's); the check
-  against the stored solids says whether that mattered.
+  (`form-empty`: no body record names it, so it changes no body).
+  **A Form's body that is an open surface** is written as an open shell (`Bodies::read_open`,
+  `step::write_open`; `History::set_surface`) and is a surface body in the design, as in
+  Fusion. SolidCraft gives such a body no volume, so the self-check compares the solids
+  alone and of the surface bodies the number (exactly those the history holds and does not
+  remove) and the faces (at least as many: SolidCraft may cut a closed face); otherwise
+  `history-differs`, `surface bodies`. Nothing would tell that a feature changed such a
+  body wrongly, so only a Thicken and a RemoveBody may name it: any other refuses the
+  component (`form`, `body not read`). A body that is no solid and no surface the reader
+  carries over (a wire, a mesh) is left out as a base feature's (`form-no-solid`), or
+  refuses the component when a later feature names it.
   Refused, the component its exact solids, `form` with: `record not read`; `several
   bodies` (a Form of two or three bodies: which copy keeps which body is not read);
   `body not found` (its body record is not read or not made by it); `body not kept` (no
@@ -659,7 +667,7 @@ component stays its solids):
   refuses it). A ComponentFromBodies that takes the body is refused as for a base
   feature's. Confirmed by SolidCraft
   (exactly the stored solids): `5-3 Exercise File.f3d` (boxes, the Form, a Move),
-  `7-4 Example File.f3d` (the Form a surface, left out; a sketch and an extrude).
+  `7-4 Example File.f3d` (the Form a surface; a sketch and an extrude).
 - **A Convert Mesh is an import feature of the solid it made, at its place in the history**
   (`Feature::Base`, `History::converted`; FORMAT.md "Mesh bodies"): the body its record names,
   read from the `.smbh` as the step that made it left it (`fusion_core::as_made`), so the
@@ -940,36 +948,31 @@ component stays its solids):
   and `Robotito v3.f3z`: the refusal for a body left beside comes behind the last feature,
   and with every feature stepped over it is taken for a check of the sketches' curves and
   asked again.
-- No Thicken (FORMAT.md "Thicken"): its record is read and every one is refused, by what
-  it thickens. All 25 of the corpus thicken a surface body, and a history holds none: the
-  shared reader carries over closed bodies only, and the features that make the surface
-  (an extrude of single curves, a Loft or a Revolve as a surface, a SurfaceOffset, a
-  SurfaceStitch, a Form whose body is a surface) are refused or leave it out. The refusal
-  names the feature that made the surface (`thicken-surface` with `body made by KIND`:
-  Form 8, SurfaceOffset 11, Extrude 3, Loft, Revolve and SurfaceStitch 1 each), so that
-  the list of blockers counts it as following where that feature is not read. In front of
-  it, each by its own name: a record that is not read (`thicken-header` with its class
+- A Thicken (FORMAT.md "Thicken") whose surface body a Form made, into a new body or
+  joined to one, is `surface.thicken` of that whole body (`history::thickened`,
+  `Feature::Thicken`) with the file's thickness parameter and its sign (negative is against
+  the normal, as in the file). To both sides it is two, the second named "NAME (2)" with the
+  other sign and joined to the first's body: `symmetric: true` fails on a spline face
+  (WORKING-NOTES.md). The surface body stays, as in Fusion. A spline's offset is an
+  approximation in both programs, so such a part is WITHIN TOLERANCE by the stored solid's
+  own tolerance, by the rule every history has: `7-5` and `7-6 Example File.f3d` (-0.127 %
+  of the volume, `tolerance_mm` 0.01935). No file reaches the check with both sides or with
+  a join yet.
+
+  Every other surface is refused by the feature that made it (`thicken-surface` with `body
+  made by KIND`: SurfaceOffset 11, Extrude 3, Loft, Revolve and SurfaceStitch 1 each), so
+  that the list of blockers counts it as following where that feature is not read. In front
+  of it, each by its own name: a record that is not read (`thicken-header` with its class
   version), an operation other than new body and join (`thicken-operation` with `cut` or
   `intersect`; no file has one), the byte behind "both sides" not 1 (`thicken-flags` with
   it), a thickness that is no length or zero (`thicken-thickness`), not one new body or
   one body joined (`thicken-bodies`), faces or bodies that are not read, none, or of
-  several bodies (`thicken-picked` with `not read`, `nothing`, `several bodies`).
-
-  What SolidCraft 0.68.0 would build (FORMAT.md "Thicken", "Checked by the solids"; measured
-  on the surface bodies the file keeps, not through a history): `surface.thicken` of the
-  whole surface body with the file's thickness and its sign (`thickness` negative is
-  against the normal, as in the file) gives Fusion's body within 0.13 % of the volume on
-  five of the nine measured (to 2e-7 where the faces are planes and cylinders), a join
-  included; `symmetric: true` fails on both that have it, and two thickens, one to each
-  side, the second joined, give the body within 0.05 % with more faces; two fail outright
-  (the Vase: the wall is thicker than the face curves; `FlangeCutter.f3z` `Stub`: no closed
-  solid). So a Thicken would be `surface.thicken`, decided by the check, mostly WITHIN
-  TOLERANCE where the stored solid has one. The step in front of it is surface bodies in
-  a history: open bodies through the shared reader and the STEP writer (a Form's surface
-  as an import feature is all `7-5 Example File.f3d` and `7-6 Example File.f3d` wait for;
-  whether the check takes their 0.13 % by the stored solid's tolerance of 0.019 mm was not
-  tried), then the features that make surfaces. `surface.thicken` takes
-  whole surface bodies; a Thicken of some faces of a body was not found.
+  several bodies (`thicken-picked` with `not read`, `nothing`, `several bodies`). A Thicken
+  of some faces of a body was not found; one would fail the check.
+  Next: the surface as a native feature. `Design 16 v1.f3d` waits for its Loft as a surface
+  alone; `Turbine.f3d` for an extrude of single sketch curves; `Micro Class Drone.f3d` for a
+  ComponentFromBodies that takes a body a Thicken made. SolidCraft fails to thicken the
+  surfaces of the Vase and of `FlangeCutter.f3z` `Stub` at all.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no

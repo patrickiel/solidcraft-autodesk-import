@@ -598,6 +598,20 @@ fn compared<'a>(want: &[&'a Value], got: &[Value]) -> Result<Vec<&'a Value>, Vec
     Err(worst)
 }
 
+/// The solid bodies of an opened design, and of the surface bodies beside them the number
+/// and the faces: a surface has no volume to compare, and is no solid of the file.
+fn solids_apart(reply: &Value) -> (Vec<Value>, [usize; 2]) {
+    let bodies = reply["bodies"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let (surfaces, solids): (Vec<Value>, Vec<Value>) = bodies.iter().cloned().partition(|b| b["closed"] == false);
+    (solids, [surfaces.len(), surfaces.iter().filter_map(|b| b["faces"].as_u64()).sum::<u64>() as usize])
+}
+
+/// Whether the surface bodies of an opened design are those its histories hold, by number and
+/// faces (SolidCraft may cut a closed face in several).
+fn same_surfaces(held: [usize; 2], got: [usize; 2]) -> bool {
+    got[0] == held[0] && got[1] >= held[1]
+}
+
 /// The highest id a design document holds (the STEP texts are not searched).
 fn highest(v: &Value) -> u64 {
     match v {
@@ -977,9 +991,13 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    let thickens = h.features.iter().filter(|f| matches!(f, Feature::Thicken { .. })).count();
+    for (key, value) in [("thickens", thickens), ("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
+    let [surfaces, _] = h.surfaces();
+    out.about["surfaces"] = json!(surfaces);
+    out.about["surfaces_placed"] = json!(surfaces * out.placements.len());
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
     out.about["left_out"] = h.neutral.iter().map(|(kind, n)| json!({ "kind": kind, "count": n })).collect();
     out.about["stored"] = json!(want.len());
@@ -1016,7 +1034,13 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         out.refuse(true, code, "", why, keep);
         return out;
     }
-    let built: Vec<Value> = reply["bodies"].as_array().cloned().unwrap_or_default();
+    let (built, surfaces) = solids_apart(&reply);
+    let held = out.history.as_ref().map_or([0; 2], History::surfaces);
+    if !same_surfaces(held, surfaces) {
+        let said = |[n, faces]: [usize; 2]| format!("{} of {}", counted(n as u64, "surface body"), counted(faces as u64, "face"));
+        out.refuse(true, "history-differs", "surface bodies", format!("the history gives {}, and it holds {} of the file", said(surfaces), said(held)), keep);
+        return out;
+    }
     let mut same = compared(&want.iter().collect::<Vec<&Value>>(), &built);
     if same.is_err() && !joined.is_empty() {
         let rest: Vec<&Value> = want.iter().enumerate().filter(|(k, _)| !joined.iter().any(|j| j.1.contains(k))).map(|(_, b)| b).collect();
@@ -1173,7 +1197,8 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let rest = || all.iter().filter(|d| others && d.history.is_none());
                     let stored: Vec<Placed> = rest().filter_map(|d| Some((d.stored.as_deref()?, d.placements.as_slice()))).collect();
                     let more = rest().any(|d| d.stored.is_none());
-                    let bodies: Vec<Value> = reply["bodies"].as_array().cloned().unwrap_or_default();
+                    let (bodies, surfaces) = solids_apart(&reply);
+                    let held = all.iter().filter_map(|d| Some(d.history.as_ref()?.surfaces().map(|n| n * d.placements.len()))).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
                     let features = all.iter().filter_map(|d| d.history.as_ref()).map(|h| h.features.len()).sum();
                     if let Some((code, why)) = not_built(&reply, &values, features) {
                         let kept = || all.iter().enumerate().filter(|(_, d)| d.history.is_some());
@@ -1202,6 +1227,8 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                             Some(("placed bodies", "the histories, placed in the design, do not give the bodies where the file has them"))
                         } else if !placed(&built, &stored, more, &bodies) {
                             Some(("bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones"))
+                        } else if !same_surfaces(held, surfaces) {
+                            Some(("surface bodies", "with the histories in the design, its surface bodies are not those the histories hold"))
                         } else {
                             None
                         };
@@ -1285,7 +1312,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "pipes": sum("pipes"), "lofts": sum("lofts"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
-        "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
+        "thickens": sum("thickens"), "surfaces": sum("surfaces"), "surfaces_placed": sum("surfaces_placed"), "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
         "components_within_tolerance": kept.iter().filter(|d| near(&d.about)).count(),
         "tolerance_mm": kept.iter().filter_map(|d| d.about["tolerance_mm"].as_f64()).fold(0.0, f64::max),
         "loss": loss,
@@ -1473,6 +1500,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
 fn counted(count: u64, noun: &str) -> String {
     let plural = match noun {
         "body" => "bodies",
+        "surface body" => "surface bodies",
         "sketch" => "sketches",
         "box or cylinder" => "boxes or cylinders",
         _ if count == 1 => return format!("1 {noun}"),
@@ -1601,7 +1629,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
+        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine"), ("thickens", "Thicken"), ("surfaces", "surface body")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }
@@ -2160,7 +2188,8 @@ mod tests {
             // a component alone is a design of its own, named as the component, without a
             // solid; the design is the one handed over, the histories in front of the solids
             let alone = design["name"] != "the design";
-            let kinds: Vec<bool> = design["features"].as_array().unwrap().iter().map(|f| f["type"] == "import").collect();
+            // (a Form's import feature is one of the history's own)
+            let kinds: Vec<bool> = design["features"].as_array().unwrap().iter().map(|f| f["type"] == "import" && f["name"] != "Form1").collect();
             assert!(kinds.windows(2).all(|w| w[0] <= w[1]) && !(alone && kinds.contains(&true)));
             self.last = design;
             let mut timeline = vec![json!({ "name": "Sketch1", "error": null }), json!({ "name": "Extrude1", "error": self.error })];
@@ -2325,6 +2354,20 @@ mod tests {
         assert_eq!((&features[0]["type"], &features[0]["id"], &features[0]["component"]), (&json!("sketch"), &json!(8), &json!(1)));
         assert_eq!((&features[1]["type"], &features[1]["sketch"], &features[1]["extent"]["distance"]), (&json!("extrude"), &json!(8), &json!("d2")));
         assert_eq!((features.len(), &document["params"][0]["expr"]), (2, &json!("2 mm")));
+        // a surface body beside them that the history does not hold; one it holds is no solid
+        let open = |faces: u64| json!({ "closed": false, "volume_mm3": null, "faces": faces });
+        let form = |surfaces| {
+            let mut h = a_history();
+            h.features.push(Feature::Base { name: "Form1".into(), body: 7, kept: Some(("a.smb".into(), 1)), step: "ISO".into(), named: None, surfaces });
+            candidate(1, "d", Ok(h))
+        };
+        host.bodies = json!([open(2), built(8.0, [1.0; 3])]);
+        assert_eq!(ask(&mut host, one(), false).report["what"], "surface bodies");
+        let got = ask(&mut host, form([1, 2]), false);
+        assert_eq!((&got.report["outcome"], &got.report["built"], &got.report["surfaces"], &got.report["surfaces_placed"]), (&json!("history"), &json!(1), &json!(1), &json!(1)));
+        assert_eq!(ask(&mut host, form([1, 3]), false).report["what"], "surface bodies");
+        host.bodies = json!([built(8.0, [1.0; 3])]);
+        assert_eq!(ask(&mut host, form([1, 2]), false).report["what"], "surface bodies");
         // another volume: the exact solids, with what differs; the option keeps the history, named
         host.bodies = json!([built(8.01, [1.0; 3])]);
         let got = ask(&mut host, one(), false);
