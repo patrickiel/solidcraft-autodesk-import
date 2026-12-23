@@ -97,7 +97,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 1. Profiles of faces | medium | 9 | 189 | 264 | 146 / 60 / 9 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
 | 3. Mirror of a Thread, pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read) | medium | 1 | 205 | 282 | |
-| 4. Extents and starts at an object | medium | 5 | 210 | 289 | 197 / 76 / 4 |
+| 4. Extents at an object, the rest: a face on a spline surface (12 / 7 / 0), two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 34 / 27 / 6 |
 | 5. DeleteFace of a face on a spline surface ~ | small | 2 | 212 | 291 | 40 / 32 / 2 |
 | 6. PCB drill holes ~: plating, board, tool | small | 4 | 216 | 295 | |
 | 7. Profile regions | medium | 4 | 220 | 303 | 104 / 73 / 1 |
