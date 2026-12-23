@@ -771,7 +771,7 @@ component stays its solids):
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a base feature or a Combine into this component (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -1385,7 +1385,15 @@ component stays its solids):
   tool whose component is placed more than once. With tools kept the Combine keeps its own
   and a `remove` behind it takes out the foreign copies, which stand in their own component;
   a tool used up goes there by the RemoveBody the Combine names (FORMAT.md "Combine").
-  Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
+  A Combine whose result goes into a new component is that component's first feature
+  (FORMAT.md "Combine"): its target stands in front of it as its copy like a tool (`NAME
+  (target)`), under the name of the body record the Combine made, by which later features find
+  it; where it made several, no later feature that names one is read. Such a component is a
+  history without an extrude too, as one that starts from a base feature. Not built: a join
+  whose bodies do not all touch, of which Fusion makes a body each and SolidCraft one body of
+  separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`); a cut that
+  leaves a closed cavity (`round_hydrogel_mould_smaller v5.f3d`).
+  Refused: a header that is not read and the operation 2 (`combine-kind`);
   a target no earlier feature of the component made, a tool
   whose transform is no rotation with a translation, a GUID or a list in front without such a
   tool found (`combine-component`); a tool without a copy or whose copy is not read, a target that does not
