@@ -71,8 +71,10 @@ run 12. A design of many solids is opened whole only once the histories
 stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
 before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
 cost (240 s, cached in a run). The plugin gives the same histories as the command line, in 315 s.
-Since then slower: 1223 s on 546bbce with another run beside it, the cause not found yet; to be
-settled before the next full run.
+Since then 77 histories are kept (61 in run 15) and it takes 991 s with nothing cached: 261 s the
+bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft
+refuses only after minutes (read since the Loft is). No rule from the geometry cures it; it
+stays a TIMEOUT in a full run, as in run 15.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
 history). Measured on f5a51a1 of 2026-12-23 (with Draft and the forms of Split, before moved
