@@ -18,7 +18,11 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open.
+- **Taken, may be undone:** the OffsetFaces reading is merged although `Claw2D2 v41.f3z` now takes
+  about 16 minutes through the plugin instead of 1, with the same result (its two spur gears
+  are no longer refused at an OffsetFaces, and SolidCraft works minutes on their `DeleteFace1`
+  before it refuses it). Recommended: keep it; the task that refuses such a DeleteFace from
+  its geometry runs now. Undo: revert the merge 79ae2ca.
 
 ## Where it stands
 
