@@ -560,14 +560,19 @@ pub(crate) fn blob_object(d: &[u8], id: u64, model: bool, version: u32) -> Optio
 }
 
 /// The references of `d` to objects of `ids`, in order: the id and where the reference starts.
+/// The part of each class an object derives from repeats the object's own id: a byte 1 inside
+/// that number starts no reference.
 pub(crate) fn references_at(d: &[u8], ids: &BTreeSet<u64>, version: u32) -> Vec<(u64, usize)> {
     let mut out = Vec::new();
     let mut p = HEADER.min(d.len());
+    // each part of an object repeats its own id: a byte 1 in there starts none
+    let own = d.get(HEADER - 8..HEADER).unwrap_or_default();
+    let inside = |p: usize| (1..8).any(|k| d.get(p - k..p - k + 8) == Some(own));
     while let Some(step) = d[p..].iter().position(|&b| b == 1) {
         p += step;
         let mut c = Cursor { d, p };
         match reference(&mut c, version).and_then(Ref::id) {
-            Some(id) if ids.contains(&id) => {
+            Some(id) if ids.contains(&id) && !inside(p) => {
                 out.push((id, p));
                 p = c.p;
             }
@@ -1344,6 +1349,19 @@ pub(crate) mod tests {
                 let _ = Structure::of(&meta_stream, &bulk[..cut]);
             }
         }
+    }
+
+    #[test]
+    fn a_byte_1_inside_an_objects_own_id_starts_no_reference() {
+        // the id 0x17012c of the object, repeated at the head of a second part, holds a byte 1
+        // that reads as a reference to the object 0x17
+        let own = 0x17012c_u64.to_le_bytes();
+        let mut d = [vec![3, 0, 0, 0, b'1', b'2', b'3'], own.to_vec(), vec![3, 0, 0, 0, b'2', b'3', b'6'], own.to_vec(), vec![0; 8]].concat();
+        let ids = BTreeSet::from([0x17]);
+        assert_eq!(references_at(&d, &ids, 8), []);
+        let at = d.len();
+        d.extend(plain(0x17, 8));
+        assert_eq!(references_at(&d, &ids, 8), [(0x17, at)]);
     }
 
     #[test]
