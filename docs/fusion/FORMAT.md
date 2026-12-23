@@ -712,7 +712,11 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   a reference to the owner) holds 0 in 1259 designs and a large value in 579
   (154618822666 = u32 10 and u32 36 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` with 48
   features): not a plain position. No design known to be rolled back is in the corpus;
-  one made on purpose (a feature suppressed, the marker moved) would settle both.
+  one made on purpose (a feature suppressed, the marker moved) would settle both. A
+  case to start from: `PrintNC V4 Woodcutter V4.0.38.f3d`, component `YRollerBrace`: the
+  stored solid is the state after `Fillet1` (52407.876 mm³), and the pattern
+  `YBraceOvalHoles` and `Fillet2` behind it left no state and changed nothing, though their
+  records read like any other's.
 - **Base feature** `D7015B81`: what a body that no feature computes hangs on (imports,
   direct edits). "Base features" below.
 
@@ -4584,11 +4588,21 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     aside; `CNC-Router v34` object 1473: 1 mm for a spacing of 2), as bodies changed
     by later features would.
   A box says where a body is at the end of the timeline, not after the pattern.
+- **Of faces** (kind 0; a circular pattern and a Mirror have the same): the selections are
+  `5662F619` with a recipe, `bounded_face_recipe_data` or `face_recipe_data` ("The face a
+  selection names"), now and then a `5A1BF548` that names a feature. The operations in the
+  tags lead to the features that made the faces ("The operations of a face"): a cut and its
+  chamfer (`100um_straight_triangle_grooves v1.f3d` 1282: Extrude 610, Chamfer 1252), a cut
+  and its fillet. A face that one extrude made and a later one carried on has a tag of each
+  (`Cable_Chain_Mounts_15mm.f3d` 15187: (`18`, 383), (`9`, 385)). `1739 Pizero Large.f3d`
+  and `Design 4 v1.f3d` rebuild exactly with those features repeated. A face of an imported
+  body has only numbers no feature has, or a base feature's.
 - Open: the option; what says four or eight zero bytes; which body record is which
   instance; the definition in stream version 3;
-  what "symmetric" gives with an even count and what an extent spans with it; the patterns of faces and of features beyond their
-  kind (a circular pattern's selected features are read, "CircularPattern": the selections have
-  the same classes here); 55 records whose first references a first survey misread.
+  what "symmetric" gives with an even count and what an extent spans with it, and which keys its
+  instances have (the features a pattern selects are read as a circular
+  one's, "CircularPattern": `Lego.f3d` and the `Side` and `Front` of `Storage Bin.f3d` rebuild
+  exactly so); 55 records whose first references a first survey misread.
 
 #### CircularPattern
 
@@ -4671,7 +4685,7 @@ object 641 (a cut), `PrintNC V4 Metalcutter V4.0.38.f3d` objects 1475764 and 150
   cut, count 6, about the origin's Z axis) built alone gives the stored 189.06 mm3 and
   261.78 mm2.
 - Open: the option (0, 1, 2); the byte 1 and the three zero bytes (spacing, symmetric); a part
-  of a turn with more than two instances; the patterns of faces; an axis its transform moves
+  of a turn with more than two instances; an axis its transform moves
   ("The direction's transform": no such pattern confirmed by its bodies yet); type 11.
 
 
