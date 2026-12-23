@@ -1156,6 +1156,14 @@ which bodies one owns. Not read: the rest of the object.
   of body objects**; a reference to an object `493A89BA` ("A sketch drawn inside a base feature"); **a list (u32 n,
   references) of body records `D26351F0`**; an s16 GUID; a second reference to the
   `493A89BA`; the name ("Base Feature") and the common end of a feature.
+- **A derived base feature `B1E5B971` without a body record** lists its body objects itself:
+  after the header `00 00 00`, a list (u32 n, references) of them, the ones its component
+  stores (`SmartBike2k Assembly v5.f3z`, object 182 with bodies 282, 296, 310;
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, object 9128 with 9141).
+- **A trap of the body record**: its second flag, 1, stands in front of the reference to its
+  body, so a scan for references reads `01 01 dd 00 ...` as object 56577 (`dd 01`) where the
+  design has one, and misses body 221 (`BKHM15_BF15_Risers_and_Stepper_Plates.f3d`, record
+  281; 23 components of 8 files). The record has to be read by its layout.
 - **A sketch drawn inside a base feature** is a sketch object `44A64366` that no sketch
   feature `8DA771B7` names; it is in no feature list and has no name.
   - **Which base feature**: the sketch and the base feature refer to the same `493A89BA`. Of
@@ -4998,6 +5006,34 @@ face of theirs lies on another: 62 in the 28 components that list one.
   `sturdy_handles 8.5mm` `Print`, `Shifter_Cover v9` `Top_Half`, `z_mount_rear`
   `Z_Alignment_Tool_Rear` and the panel clip.
 - Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
+
+#### MoveFace
+
+A feature `21B67709` (class version 0; named `MoveFace`) moves picked faces of a body by a
+rigid motion and extends their neighbours to meet them. 397 in 96 designs; the 234 of 35
+files read below.
+
+- **The record is a Move's** ("Move"), field for field: the reference to its **transform
+  object `84E6245F`** (class version 2 in all 234), the **holder `2CA5A1CD`**, the parts, the
+  name and the common end. The matrix stands where a Move has it, in cm, and its kinds are the
+  same: 5, a free move, 230; 0, by the distances along X, Y and Z (three parameter items), 3
+  (`umbilical_mount_front.f3d` object 7075, `ba_drive_units.f3d` 311955). One of the 234 is
+  not read: its holder names eight further holders with one selection each in place of the
+  selections (`z_carriage_rear.f3d` object 118537).
+- **The holder names the faces** as an OffsetFaces' does: selections `5662F619`, a recipe
+  each and the body's record. 1 to 245 faces. The copy kept of each face is the face before it
+  moved; found for all faces of 226, for none of 7.
+- **The motion is a plain shift in 223**, a turn in 10 (20 degrees in 4 of them:
+  `PrintNC_Logo.f3d`). Many of the listed faces do not change by it: a plane shifted in
+  itself, a cylinder shifted along its axis.
+- **What the shift changes**, by features: one plane 62, two planes 33, one cylinder (a hole
+  moved sideways) 22, **a plane and a cone 21**, four planes and more 21, sets of holes,
+  cones and planes the rest. The plane and the cone are the end of a screw and its chamfer,
+  moved along the screw's axis: the screw made shorter (`front_idler.f3d` 31447, `M3x40 SHCS`
+  by 10 mm; `z_mounts_front.f3d` 58430, by 4 mm) or longer (`PrintNC V4 Metalcutter
+  V4.0.39-B4.f3d` 3047069, by 8 mm). `M3x40 SHCS` and `M3x16 SHCS`, built so, are exactly
+  the stored solids. The chamfer is one of 45 degrees, or of 55 (`M3x8 SHCS` of
+  `ba_drive_units.f3d`, 4 mm shorter).
 
 #### OffsetFaces
 
