@@ -462,6 +462,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     refused at face 1: a gap in its offset's loops cannot be bridged within tolerance");
     a wall beside the fillet alone, and wall, fillet and wall together, build. There is no
     tangent chain: each face is picked.
+- **A thin extrude** (`thin: {curves, thickness, side, whole_curves}`): `side` `inside` and
+  `outside` follow the chain's shape (inside a closed loop, the inner side of a bend), not
+  only the direction it is drawn in; without `side` half the wall lies on each side; corners
+  are mitred.
 
 ### Bodies
 
@@ -2101,12 +2105,20 @@ loop".
 - **The Fusion check's second stage logs its lines as `opened: VERDICT file`**: a line of
   `check-fusion.log` that starts with a verdict word is counted by `tools/progress.py` as a
   design of the first stage (NO REFERENCE, NO SOLID, TIMEOUT and ERROR are words of both).
+- **A step body Fusion kept that SMLib's check does not pass cannot be cut**: a feature set
+  behind its import changes nothing, and the error stands only in `document.inspect`.
+- `autodesk2sc FILE --history-steps` without `-o` writes `steps-N-ID.json` into `out/`.
+- A design's first history reason hides what its other components gained or lost: compare two
+  runs by the report's list of components.
 - **A Fusion design that runs out of time is kept as a whole**, as every file (above). The
   importer measures the bodies one after the other and each answer is kept, so
   `--only-timeouts` by hand gets further.
 
 ### Shell, git and the machine
 
+- `tools/fusion_depart.py` and five Python tests want `target/release/autodesk2sc`: with only a
+  fast build they skip; link the fast binary there.
+- `test_release` fails when the shell's PATH already holds the project's SolidCraft folder.
 - `pgrep -f PATTERN` and `pkill -f PATTERN` match every shell whose command line holds the
   pattern, the calling one included (also inside a heredoc): a waiter never ends, and a kill
   takes the calling shell with it (exit 144, the rest never runs). Wait on a pid, kill by pid or
