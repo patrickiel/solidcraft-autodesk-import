@@ -520,12 +520,26 @@ component stays its solids):
     needs more than 5 GB for that file, with or without this rule.
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
-    record), `body made by Split` (and every maker that is no base feature, extrude, revolve,
-    Box, Cylinder, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
-    coordinates may be that component's). The features must leave the moved body and no other: `body made by Mirror` (or a pattern)
-    when the source stays beside the copy, `one of an extrude's several bodies`, `another body
-    beside it, by Split` (or another kind). `a piece of another body`: the feature that made it
-    cut it off a body that was there.
+    record), `body made by Combine` (and every maker that is no base feature, extrude, revolve,
+    Box, Cylinder, Split, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
+    coordinates may be that component's), `one of an extrude's several bodies` (or a revolve's:
+    which is which is not known), `a piece of another body` (the feature that made it cut it off a
+    body that was there).
+  - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
+    moved one, which the component does not have: the other piece of a Split or a cut, the source of a
+    Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
+    feature brought, in front of the component's own. Features that change only such a body do
+    not come along. One without a name is refused: `another body beside it: ` and why
+    (`one of an extrude's several bodies`, `one of a pattern's several bodies`, ...). A body a
+    Split made brings the Split and what made the body it cut.
+    29 components (23 files) have no refusal left by this. SolidCraft builds `Bottom` of the
+    six inch wallets (`Minimalist Wallet`), `Side (1)` of three `Storage Bin` and a nut each of
+    `Optical Path` and `FlangeCutter` to exactly the stored solids. Not built: `Bottom` of the
+    six metric wallets and the front of two `Precision Machining Caliper - INCH` (a fillet
+    SolidCraft finds larger than the faces beside it), `F-L4` of `Sesame-Micro` and two mirror
+    holders of `Optical Path` (OffsetFaces, Shell); `Side (1)` of `Storage Bin_Challenge
+    Exercise_CAM` differs. `CNC-Router v34` (5) and `DECODE_Differential_Turret` (1) are not
+    checked: more than 15 minutes each.
   - **Not guarded by the tags** (22 of 666 bodies have a face of a feature outside the chain):
     the self-check decides, as for every history. A feature too many or too few costs the
     history, never gives a wrong model.
@@ -541,9 +555,9 @@ component stays its solids):
     #15454, "seam edges added": one in the vise, one in the front caliper, two in the back one):
     they stay exact solids.
   - **What is left** (of run 12): 129 components of 44 files (81 parts) wait for a kind in the
-    chain: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13 (10),
+    chain: Scale, with Boxes and Cylinders, 35 (10 files), OffsetFaces 13 (10),
     DeleteFace 7 (3), Shell 6 (4), the others several at once. Extrudes of several bodies 10
-    (5), the copy a mirror or pattern made 10 (6).
+    (5).
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"; the table is `NEUTRAL`): what makes, places or removes an occurrence (component
   made or placed, CreateComponent, PasteInstance, a component or fastener inserted from
