@@ -1795,7 +1795,22 @@ component stays its solids):
     not read` (no list of selections), the reasons of a picked face and of a point in a
     plane (OffsetFaces), `face on a surface not read`, `face on
     a surface of another form` (a cone whose cross-section is no circle, a torus whose tube
-    is not smaller than its circle), `no point found on the face`.
+    is not smaller than its circle), `no point found on the face`, `plane among curved faces`
+    (next).
+  - **A plane among curved faces** (`no_plane_closes`): a picked plane with a spline face beside it,
+    no plane beside it and no other picked face beside it. Each neighbour's surface must be
+    known (FORMAT.md "DeleteFace"); one that is not found may be a plane, and the feature is
+    written. SolidCraft never closes such a gap, and on a body of many spline faces it works
+    minutes before it says so. Evidence, designs of our own on 0.68.0: the floor of a pocket
+    and the top of a boss with a wall of one spline and a cylinder, bosses and pockets on
+    a cylinder with walls of splines, are all refused ("requires planar neighbours to close
+    the gap"). A spline face beside the plane is not enough: the end wall of a plate between a
+    spline side and a flat one, or between two spline sides, with the plate's flat top and
+    bottom beside it, is closed by extending the splines. A cylinder alone is not either:
+    `grow` takes the floor of a round hole. Over the corpus the rule meets two components, the
+    gears of `Claw2D2 v41.f3z`, neither of which had a history; the other DeleteFaces of a
+    plane beside a spline face (4 components of `Left Finger BioMech Prosthesis V2 beta.f3d` and
+    `Prusawire.2026.R1_Modeled_Belts.f3z`) are read as before.
   - What SolidCraft builds: holes, bosses, rounds and chamfers of own solids
     (docs/WORKING-NOTES.md "Features"), and `Pen Tip Add Features.f3d`, four features of
     one torus each on a derived base feature's body, exactly the stored solid.
