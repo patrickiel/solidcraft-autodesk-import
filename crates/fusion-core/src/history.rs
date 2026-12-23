@@ -4680,10 +4680,6 @@ fn thicken_record(design: &Design, id: u64) -> Option<ThickenRecord> {
     Some(ThickenRecord { operation, holders, symmetric, flag, thickness, acts })
 }
 
-/// Why the Thicken of the record `record` is not written, as the refusal's code, its `what`
-/// and what the Thicken does; `thickness`: whether its parameter is read. None is written:
-/// each thickens a surface body, and a history holds none (docs/fusion/MAPPING.md
-/// "History").
 /// The kind of a feature of the class `group` as a Thicken's refusal names the feature that
 /// made its surface body: the kinds that make surface bodies in the sample files by their
 /// names, another by `KINDS`.
@@ -4696,6 +4692,10 @@ fn surface_maker(group: &str) -> &'static str {
     }
 }
 
+/// Why the Thicken of the record `record` is not written, as the refusal's code, its `what`
+/// and what the Thicken does; `thickness`: whether its parameter is read. None is written:
+/// each thickens a surface body, and a history holds none (docs/fusion/MAPPING.md
+/// "History").
 fn thicken_refused(design: &Design, record: &ThickenRecord, thickness: bool) -> (&'static str, String, String) {
     let no = |code: &'static str, what: &str, why: &str| (code, what.to_string(), why.to_string());
     match record.operation {
