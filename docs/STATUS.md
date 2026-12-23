@@ -105,7 +105,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Moves and Combines with bodies of another component | large | 7 | 240 | 330 | 154 / 62 / 3 |
 | 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
-| 12. `Align` ~, other pattern forms, a base mesh feature ~ | medium each | 3 each | 252 | 344 | 28 / 18 / 0, 96 / 20 / 1, 15 / 14 / 3 |
+| 12. `Align` ~, other pattern forms; Convert Mesh (mesh features are passed over, the mesh bodies named as left out: 2 whole files measured) | medium each | 3 each | 252 | 344 | 28 / 18 / 0, 96 / 20 / 1 |
 | 13. MoveFace | large | 6 | 258 | 353 | 139 / 45 / 1 |
 
 The tool's own second row, profiles of a sketch text, of single curves and of several sketches
