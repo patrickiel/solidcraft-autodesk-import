@@ -80,6 +80,8 @@ const ALIGN: &str = "359F7902";
 const SPLIT: &str = "65CA3206";
 const REMOVE_BODY: &str = "4A782808";
 const SHELL: &str = "E8063467";
+/// A Thicken: a surface body, or faces of one, made a solid (FORMAT.md "Thicken").
+const THICKEN: &str = "BCE0AD0E";
 const DELETE_FACE: &str = "29EF07D3";
 const DRAFT: &str = "F4163A07";
 const TRANSFORM: &str = "84E6245F";
@@ -238,7 +240,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 73] = [
+const KINDS: [(&str, &str); 74] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -312,6 +314,7 @@ const KINDS: [(&str, &str); 73] = [
     ("E9290048", "SnapFit"),
     ("221EA5C3", "ReparentDecal"),
     (FORM, "Form"),
+    (THICKEN, "Thicken"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -4641,6 +4644,132 @@ fn shell_record(design: &Design, id: u64) -> Option<ShellRecord> {
         }
     }
     None
+}
+
+/// A Thicken's record (docs/fusion/FORMAT.md "Thicken").
+struct ThickenRecord {
+    /// 4 a new body, 1 join.
+    operation: u32,
+    /// The holders of what was picked: faces of a surface body, or the body.
+    holders: Vec<u64>,
+    /// The thickness stands on both sides of the faces, whole on each.
+    symmetric: bool,
+    /// The byte behind it, 1 in every file: not explained.
+    flag: u8,
+    /// The item of the thickness, whose sign is the side.
+    thickness: u64,
+    /// The body it makes, or the holder of the body it joins.
+    acts: Acts,
+}
+
+fn thicken_record(design: &Design, id: u64) -> Option<ThickenRecord> {
+    // class version 1 has one more byte in front of the operation and one more list
+    let new = match design.class_version(id) {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    if new && c.u8()? != 0 {
+        return None;
+    }
+    let operation = c.u32()?;
+    let n = c.count(11)?;
+    let holders: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id().filter(|h| design.group(*h) == PROFILE)).collect::<Option<_>>()?;
+    let symmetric = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    let flag = c.u8()?;
+    let thickness = design.reference(&mut c)?.id().filter(|i| design.group(*i) == ITEM)?;
+    let acts = acts(design, &mut c)?;
+    Some(ThickenRecord { operation, holders, symmetric, flag, thickness, acts })
+}
+
+/// The kind of a feature of the class `group` as a Thicken's refusal names the feature that
+/// made its surface body: the kinds that make surface bodies in the sample files by their
+/// names, another by `KINDS`.
+fn surface_maker(group: &str) -> &'static str {
+    match group {
+        EXTRUDE => "Extrude",
+        "1589BC73" => "SurfaceOffset",
+        "16722593" => "SurfaceStitch",
+        _ => KINDS.iter().find(|k| k.0 == group).map_or("a feature that is not read", |k| k.1),
+    }
+}
+
+/// Why the Thicken of the record `record` is not written, as the refusal's code, its `what`
+/// and what the Thicken does; `thickness`: whether its parameter is read. None is written:
+/// each thickens a surface body, and a history holds none (docs/fusion/MAPPING.md
+/// "History").
+fn thicken_refused(design: &Design, record: &ThickenRecord, thickness: bool) -> (&'static str, String, String) {
+    let no = |code: &'static str, what: &str, why: &str| (code, what.to_string(), why.to_string());
+    match record.operation {
+        4 | 1 => {}
+        // no sample file has one
+        2 => return no("thicken-operation", "cut", "cuts, which is not read yet"),
+        3 => return no("thicken-operation", "intersect", "intersects, which is not read yet"),
+        _ => return no("thicken-operation", "", "has an operation that is not known"),
+    }
+    if record.flag != 1 {
+        return no("thicken-flags", &format!("{:02x}", record.flag), "has a flag that is not read");
+    }
+    if !thickness {
+        return no("thicken-thickness", "Thickness not read", "has no parameter Thickness that is read");
+    }
+    // one new body, or one holder of what it joins
+    match (record.operation, record.acts.made.len(), record.acts.holders.len()) {
+        (4, 1, 0) | (1, 0, 1) => {}
+        (4, n, 0) => return no("thicken-bodies", &format!("{n} new bodies"), "makes no body or several"),
+        _ => return no("thicken-bodies", "not read", "makes or joins bodies in a way that is not read"),
+    }
+    // the faces it names and the bodies: all of one body
+    let mut bodies: Vec<u64> = Vec::new();
+    let mut picked = 0;
+    for &holder in &record.holders {
+        let Some(list) = held(design, holder) else {
+            return no("thicken-picked", "not read", "has a list of faces or bodies that is not read");
+        };
+        for s in list {
+            let records = design.refs_of(s, BODY_RECORD);
+            let [body] = records[..] else {
+                return no("thicken-picked", "not read", "names something whose body is not read");
+            };
+            if !matches!(design.group(s), FACES_PROFILE | BODY_SELECTION) {
+                return no("thicken-picked", "not read", "names something that is no face and no body");
+            }
+            picked += 1;
+            if !bodies.contains(&body) {
+                bodies.push(body);
+            }
+        }
+    }
+    let [body] = bodies[..] else {
+        return match picked {
+            0 => no("thicken-picked", "nothing", "names no face and no body"),
+            _ => no("thicken-picked", "several bodies", "thickens faces of several bodies"),
+        };
+    };
+    let kind = match body_record(design, body) {
+        Some((_, maker, _)) => surface_maker(design.group(maker)),
+        None => return no("thicken-picked", "not read", "names a body whose record is not read"),
+    };
+    let how = match (record.symmetric, record.operation) {
+        (false, 4) => "into a new body",
+        (true, 4) => "to both sides into a new body",
+        (false, _) => "and joins it to a body",
+        (true, _) => "to both sides and joins it to a body",
+    };
+    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds no surface bodies yet"))
 }
 
 /// A DeleteFace's record (docs/fusion/FORMAT.md "DeleteFace"): the body records it made and
@@ -9870,9 +9999,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
-/// a PCB layout.
+/// a PCB layout; and a Thicken, whose record is read and which is refused by what it thickens.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -10076,7 +10205,8 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
                 // a body of a feature that was not read on its part, or a profile of
                 // curves that were not
                 let maker = r.what.strip_prefix("body made by ");
-                let unread = maker.is_some_and(|kind| list.iter().any(|&o| maker_of(o) == kind && (past.skip.contains(&o) || !is_read(design.group(o)))));
+                let made = |o: u64, kind: &str| maker_of(o) == kind || (r.code == "thicken-surface" && surface_maker(design.group(o)) == kind);
+                let unread = maker.is_some_and(|kind| list.iter().any(|&o| made(o, kind) && (past.skip.contains(&o) || !is_read(design.group(o)))));
                 let profile = sketches && ["profile-curve", "profile-pieces", "profile-open", "profile-regions"].contains(&r.code);
                 add(one(&r, unread || profile), true);
                 past.skip.insert(f);
@@ -11283,6 +11413,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 out.features.push(Feature::Shell { name: unique(named(d, "Shell", place)), body, faces, thickness: String::new(), outside, chain: shell.chain });
             }
             continue;
+        }
+        if design.group(f) == THICKEN {
+            let me = |what: &str| format!("the thicken {} (object {f}) {what}", named(d, "Thicken", place));
+            let Some(record) = thicken_record(design, f) else {
+                return Err(refusal("thicken-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
+            };
+            let thickness = by_item.get(&record.thickness).is_some_and(|p| p.role == "Thickness" && p.value.is_finite() && p.value != 0.0 && LENGTHS.contains(&p.unit.as_str()));
+            let (code, what, why) = thicken_refused(design, &record, thickness);
+            return Err(refusal(code, &what, me(&why)));
         }
         if design.group(f) == DELETE_FACE {
             let me = |what: &str| format!("the face deletion {} (object {f}) {what}", named(d, "DeleteFace", place));
@@ -16339,6 +16478,131 @@ mod tests {
         assert_eq!(read(3, &[0, 0, 1, 1], item(20), null(), &[0, 0, 0, 1], 30), None);
         assert_eq!(read(3, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 2], 30), None);
         assert_eq!(read(4, &[0, 0, 1, 0], item(20), null(), &[0, 0, 0, 1], 30), None);
+    }
+
+    /// What `read` says of the Thicken 10 of the class version `class`: its holder 30 lists
+    /// the selections `picked` (the faces 40 and 41 and the body 42 of the body record 60,
+    /// which the Form 70 made; the faces 43, 45 and 46 of 61, 63 and 64, made by the
+    /// SurfaceStitch 71, the Extrude 72 and 73 of a class with no name; 44 of a class that is
+    /// no face and no body), its two bytes are `bytes`, its thickness is
+    /// `item`; it made the body records `made`, a join none: it is to the body of the holder 31.
+    fn thicken<T>(class: u32, operation: u32, holder: u64, picked: &[u64], bytes: [u8; 2], item: u64, made: &[u64], read: impl Fn(&Design) -> T) -> T {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, v)));
+            out
+        };
+        let mut fields = match class {
+            0 => vec![0, 0],
+            _ => vec![0, 1, 0, 0, 0, 0, 0],
+        };
+        fields.extend(operation.to_le_bytes());
+        fields.extend(list(&[holder]));
+        fields.extend(bytes);
+        fields.extend(plain(item, v));
+        // class version 1 has an empty list in front
+        let (made, joined): (&[u64], &[u64]) = if operation == 1 { (&[], &[31]) } else { (made, &[]) };
+        for l in [&[][..], made, &[], joined].iter().skip(usize::from(class == 0)) {
+            fields.extend(list(l));
+        }
+        fields.extend(s16("00000000-0000-0000-0000-000000000000"));
+        fields.extend([0; 3]);
+        let record = |body: u64, maker: u64| [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![0, 1], plain(body, v), plain(maker, v)].concat();
+        let names = |record: u64| [vec![0, 0], plain(record, v)].concat();
+        let classes = [THICKEN, ITEM, PROFILE, FACES_PROFILE, BODY_SELECTION, SELECTION, BODY_RECORD, BODY, FORM, "16722593", EXTRUDE, "FFFFFFFF"].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let (meta, bulk) = streams(
+            v,
+            &[
+                object(0, 10, fields),
+                object(1, 20, vec![0, 0]),
+                object(2, 30, [vec![0, 0], list(picked)].concat()),
+                object(2, 31, [vec![0, 0], list(&[])].concat()),
+                object(3, 40, names(60)),
+                object(3, 41, names(60)),
+                object(3, 43, names(61)),
+                object(3, 45, names(63)),
+                object(3, 46, names(64)),
+                object(4, 42, names(60)),
+                object(5, 44, names(60)),
+                object(6, 60, record(80, 70)),
+                object(6, 61, record(81, 71)),
+                object(6, 62, record(82, 10)),
+                object(6, 63, record(83, 72)),
+                object(6, 64, record(84, 73)),
+                object(7, 80, vec![0, 0]),
+                object(7, 81, vec![0, 0]),
+                object(7, 82, vec![0, 0]),
+                object(7, 83, vec![0, 0]),
+                object(7, 84, vec![0, 0]),
+                object(8, 70, vec![0, 0]),
+                object(9, 71, vec![0, 0]),
+                object(10, 72, vec![0, 0]),
+                object(11, 73, vec![0, 0]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        design.class.get_mut(&10).unwrap().1 = class;
+        read(&design)
+    }
+
+    #[test]
+    fn a_thicken_gives_its_operation_what_it_picks_its_side_and_its_thickness() {
+        let read = |class, operation, holder, bytes, item| {
+            thicken(class, operation, holder, &[40], bytes, item, &[62], |design| {
+                let r = thicken_record(design, 10)?;
+                Some((r.operation, r.holders, r.symmetric, r.flag, r.thickness, (r.acts.made, r.acts.holders)))
+            })
+        };
+        assert_eq!(read(0, 4, 30, [0, 1], 20), Some((4, vec![30], false, 1, 20, (vec![62], vec![]))));
+        // class version 1: a byte and a list more; both sides, joined to a body
+        assert_eq!(read(1, 1, 30, [1, 1], 20), Some((1, vec![30], true, 1, 20, (vec![], vec![31]))));
+        assert_eq!(read(1, 4, 30, [0, 2], 20).map(|r| (r.2, r.3)), Some((false, 2)));
+        // another class version, a holder or a thickness of another class, a side not seen
+        assert_eq!(read(2, 4, 30, [0, 1], 20), None);
+        assert_eq!(read(0, 4, 20, [0, 1], 20), None);
+        assert_eq!(read(0, 4, 30, [0, 1], 30), None);
+        assert_eq!(read(0, 4, 30, [2, 1], 20), None);
+        // a list of bodies that holds something else
+        assert_eq!(thicken(0, 4, 30, &[40], [0, 1], 20, &[30], |design| thicken_record(design, 10).is_some()), false);
+    }
+
+    #[test]
+    fn no_thicken_is_written_and_each_says_whose_surface_it_thickens() {
+        let made = |made: &[u64]| thicken(1, 4, 30, &[40], [0, 1], 20, made, |design| thicken_refused(design, &thicken_record(design, 10).unwrap(), true));
+        let refused = |operation, picked: &[u64], bytes, thickness| thicken(1, operation, 30, picked, bytes, 20, &[62], |design| thicken_refused(design, &thicken_record(design, 10).unwrap(), thickness));
+        let no = |code, what: &str| (code, what.to_string());
+        let said = |operation, picked: &[u64], bytes, thickness| {
+            let (code, what, _) = refused(operation, picked, bytes, thickness);
+            (code, what)
+        };
+        // a face, two faces and the body, the body alone: by the feature that made the body
+        assert_eq!(said(4, &[40], [0, 1], true), no("thicken-surface", "body made by Form"));
+        assert_eq!(said(4, &[40, 41, 42], [0, 1], true), no("thicken-surface", "body made by Form"));
+        assert_eq!(said(1, &[42], [1, 1], true), no("thicken-surface", "body made by Form"));
+        assert_eq!(said(4, &[43], [0, 1], true), no("thicken-surface", "body made by SurfaceStitch"));
+        assert_eq!(said(4, &[45], [0, 1], true), no("thicken-surface", "body made by Extrude"));
+        assert_eq!(said(4, &[46], [0, 1], true), no("thicken-surface", "body made by a feature that is not read"));
+        assert!(refused(4, &[40], [0, 1], true).2.ends_with("made by Form into a new body: a history holds no surface bodies yet"));
+        assert!(refused(1, &[40], [1, 1], true).2.contains("to both sides and joins it to a body"));
+        // faces of two bodies, nothing, what is no face and no body
+        assert_eq!(said(4, &[40, 43], [0, 1], true), no("thicken-picked", "several bodies"));
+        assert_eq!(said(4, &[], [0, 1], true), no("thicken-picked", "nothing"));
+        assert_eq!(said(4, &[40, 44], [0, 1], true), no("thicken-picked", "not read"));
+        assert_eq!(said(4, &[20], [0, 1], true), no("thicken-picked", "not read"));
+        // an operation no file has, a flag not seen, a thickness that is not read
+        assert_eq!(said(2, &[40], [0, 1], true), no("thicken-operation", "cut"));
+        assert_eq!(said(3, &[40], [0, 1], true), no("thicken-operation", "intersect"));
+        assert_eq!(said(5, &[40], [0, 1], true), no("thicken-operation", ""));
+        assert_eq!(said(4, &[40], [0, 0], true), no("thicken-flags", "00"));
+        assert_eq!(said(4, &[40], [0, 1], false), no("thicken-thickness", "Thickness not read"));
+        // no new body, two
+        assert_eq!((made(&[]).0, made(&[]).1), no("thicken-bodies", "0 new bodies"));
+        assert_eq!((made(&[60, 62]).0, made(&[60, 62]).1), no("thicken-bodies", "2 new bodies"));
     }
 
     #[test]
