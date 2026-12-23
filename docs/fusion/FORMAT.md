@@ -1090,6 +1090,37 @@ extrudes, fillets and chamfers).
   The sketch stands on its frame `F47A46FB` as every other (`PCB Mockup`; `rods` of
   `out/fusion-extracted/a22626ee7939214cd23e/2.f3d`, work plane 336, sketch feature 364).
 
+#### A feature's message
+
+A feature refers to an object `5FBE538E`, and so do some of its selections, a sketch and a
+joint: what Fusion had to say when it last computed it (the mark on the feature in the
+timeline).
+
+- **`5FBE538E`**: after the header `00`, u32 1, `00`; u32 n; n references to messages
+  `1ABFB679`; with n > 0 a u32, **the level**. n is 0 on nearly every one; 2 and 3 are seen
+  (`OWNER_OCCURRENCE_LOST` with `TARGET_OCCURRENCE_LOST`, 20 times).
+- **`1ABFB679`** holds the message's name as ASCII text (`EDGE_REFERENCE_LOST`).
+- **Level 3 is an error, 2 a warning.** By name, 684 files up to 30 MB: level 3
+  `TARGET_OCCURRENCE_LOST` 399, `PROJECT_SOURCE_LOST` 370, `SKETCH_REFPLANE_LOST` 184,
+  `BODY_REFERENCE_LOST` 171, `ENTITY_REFERENCE_LOST_USE_CACHE` 169, `EDGE_REFERENCE_LOST` 90,
+  `TARGET_BODY_REFERENCE_LOST` 56, `PROFILE_REFERENCE_LOST` 48, `FACE_REFERENCE_LOST` 37,
+  `TOOL_BODY_REFERENCE_LOST` 35, `FILLET_NO_EDGE_FOUND` 15, `DRVECTOR_COMPUTE_FAILED` 10,
+  `ALL_TOOL_BODY_REFERENCE_LOST` 9, `NO_TARGET_BODY` 5, `CHAMFER_NO_EDGE_FOUND` 2; level 2
+  `SNAPSHOT_NOTHING_CHANGE` 93, `TARGET_OCCURRENCE_LOST` 72, `NO_TARGET_BODY` 26,
+  `VCS_SKETCH_SOLVING_FAILED` 10, `RIGID_GROUP_OPERAND_LOST` 9, `OWNER_OCCURRENCE_LOST` 8,
+  `JOINT_LOST_ORIGIN` 7, `TOOLBODY_CREATION_FAIL_WARNING` 5. So the level is not the name's:
+  two names stand at both.
+- **A feature with a message of level 3 changed nothing.** `ElbowBracket.f3d`: its `Fillet4`
+  has one; without it SolidCraft builds exactly the stored solid, with it the fillet does not
+  fit. One file only; no other case of the corpus is decided by it (the rest of their
+  components is refused for something else).
+- **A message on a selection does not say so of the feature.** `LeMond Promaster.f3d`,
+  `Peloton.f3d` and `Life Fitness IC7.f3d`: the tool of a Combine has
+  `ENTITY_REFERENCE_LOST_USE_CACHE`, and the fillet behind the Combine rounds an edge that is
+  only there when the Combine was done: Fusion took the copy it had kept ("Combine").
+- Not read: 14 entries on objects `C2CEDAE7` with attributes in front and texts such as
+  `IsLegacyStatus`.
+
 #### Base features
 
 7364 objects `D7015B81` in 2346 designs (class version 4: 6978, version 3: 375). Read:
@@ -4215,8 +4246,24 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   streams); two bytes; a reference to the body `D3937028`; a reference to the feature that
   made it; s8 `259`; ...; its owner `C3423E04`. So a body is named by the record of the
   feature that made it, not by the blob. Of the selections, 99 tools are of class
-  `5A1BF548` and 94 tools and 17 targets name no body record (10 name two): bodies an
-  earlier feature changed or moved; not read.
+  `5A1BF548` and 94 tools and 17 targets name no body record (10 name two): bodies Fusion
+  no longer finds, or of a linked design.
+- **Every tool is kept as it was picked.** Its selection, of either class, refers to a copy
+  `C46D3EEB` whose number (the u64 at byte 21) stands in the list `E55D0457` of a `.smb` of
+  the Combine's component; the record at that place (#1 to #n, "A base feature's own body")
+  is the tool's body. The 27 files up to 60 MB with a tool or target that names no record:
+  each of 1237 tools is kept, whether its record is known (970) or not (267); of 462 targets 3
+  are (all with `ENTITY_REFERENCE_LOST_USE_CACHE`). A number is one of its component only: several
+  components' lists hold the same.
+  - **The body is in the coordinates of the tool's own component**, the holder's transform
+    the way to the Combine's (below). `Spur Gear (26 teeth)` of `Case_Revision 1 v14.f3d` (4435,
+    turned by 35° and shifted) is built exactly from the copy with the transform; left where
+    it lies the tool misses the edge a later fillet rounds.
+  - By the solids, built exactly from the copies: `Pin` of `Cardan Joint v1.f3d`; `LHS output`,
+    `RHS output` and `coupler` of `tangletron-3000.f3z` (selections `5A1BF548`); `top magnet
+    holder` of `macro keyboard v2.f3z` (a tool of a linked design).
+  - `base cover spring loader` of `macro keyboard v2.f3z`: Combine 2931 cuts with the same
+    tool at the same place as 2869 before it, so it removes nothing, without a message.
 - **The operation**: 0 join 765, 1 cut 495, 2 four times (by elimination intersect; not
   proved: `out/fusion-extracted/d298efa5cb46fa5474c3/4.f3d`, `fc149a5a7d76ad524c1d/155.f3d`,
   `946b88961450785ccaed/7.f3d`, `TinyEngineer.f3d`). By (operation, keep tools, new
@@ -4279,8 +4326,8 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   extrudes with one record 432, base features of other components 412.
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
   record where its profile has not one entry for each body ("Which record is which lump"),
-  and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
-  selections `5A1BF548` and those that name no record (`docs/TEST-FILES-WANTED.md` 15).
+  and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; a
+  target that names no record (`docs/TEST-FILES-WANTED.md` 15).
 
 #### RemoveBody
 
