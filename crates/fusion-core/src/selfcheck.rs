@@ -671,7 +671,28 @@ fn failed_at(reply: &Value, features: usize) -> Option<usize> {
 /// nothing (docs/WORKING-NOTES.md "Reading our STEP").
 const SEAM_EDGES: &str = "seam edges added to faces that wind around their surface";
 
+/// What SolidCraft warns of a cut, a hole or cut copies that meet no material: the feature
+/// stands and its bodies are as they were, which Fusion takes without a word
+/// (docs/fusion/MAPPING.md "Cuts that remove nothing").
+fn removes_nothing(warning: &str) -> bool {
+    // the advice behind the words has a "; " of its own
+    let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
+    warning.split("; ").all(|n| n.ends_with(" remove no material") || n.ends_with(" removes no material"))
+}
+
+/// The features of the timeline of `reply` that [`removes_nothing`] holds for, each with
+/// SolidCraft's words.
+fn without_effect(reply: &Value) -> Vec<String> {
+    let of = |f: &Value| {
+        let warning = f["warning"].as_str().filter(|w| !w.is_empty() && removes_nothing(w))?;
+        let words = warning.split(';').next().unwrap_or(warning);
+        Some(format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
+    };
+    reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
+}
+
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
+/// That it removes nothing is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -685,7 +706,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    (!solid).then_some(warning)
+    (!solid && !removes_nothing(warning)).then_some(warning)
 }
 
 /// What SolidCraft said of a history it opened, when it does not stand as built: a feature
@@ -896,6 +917,11 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
             out.about["used_up"] = json!(joined.len());
             out.without = joined.iter().map(|j| j.0).collect();
         }
+    }
+    let idle = without_effect(&reply);
+    if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
+                          "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
     }
     out.about["built"] = json!(built.len());
     out.built = Some(built);
@@ -1239,6 +1265,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),
+        "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
+        "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
         "pcb-drills" => ("Drill holes of a PCB layout as plain circles", "drill hole", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
@@ -2045,6 +2073,23 @@ mod tests {
         assert_eq!(refused(&reply("BaseFeature", Some("no body"), seam)), (Some("history-rebuild"), Some(0)));
         // the same words on a feature that is no import feature: not built
         assert_eq!(refused(&reply("ExtrudeFeature", None, seam)), (Some("history-rebuild"), Some(0)));
+    }
+
+    #[test]
+    fn a_cut_that_removes_nothing_stands_and_is_named() {
+        let cut = "the cut removes no material; check where its profile lies, the direction and the distance";
+        let reply = |error: Option<&str>, warning: &str| json!({ "parameters": [], "timeline": [{ "name": "F1", "type": "Any", "error": error, "warning": warning }] });
+        let refused = |r: &Value| not_built(r, &[], usize::MAX).map(|n| n.0);
+        for (warning, words) in [(cut, "the cut removes no material"), ("1 of 2 cut copies remove no material", "1 of 2 cut copies remove no material"), ("2 of 2 holes remove no material", "2 of 2 holes remove no material")] {
+            let r = reply(None, warning);
+            assert_eq!(refused(&r), None);
+            assert_eq!(without_effect(&r), [format!("F1: {words}")]);
+        }
+        // beside other words, or with an error, it is not built
+        for r in [reply(None, &format!("{cut}; the sketch is open")), reply(None, "needs repair"), reply(Some("no body"), cut)] {
+            assert_eq!(refused(&r), Some("history-rebuild"));
+        }
+        assert!(without_effect(&reply(None, "")).is_empty());
     }
 
     #[test]

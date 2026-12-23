@@ -1249,7 +1249,7 @@ component stays its solids):
   in the file joins them. Refused: `pattern-kind` with `record not read`, `of faces`, `of selections that are not read`, `of a body that is not found`,
   `instances left out on both sides` (with a symmetric direction), `no copy left`, `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
   case stored spans twice the extent), `no
-  distance`, `of one instance`; `pattern-direction` with `direction not read`, `no
+  distance`; `pattern-direction` with `direction not read`, `no
   second direction` (a second count above 1 and a zero vector), `second direction not
   along its object` (the vector is neither the second object's direction nor its
   opposite: the first cannot be trusted then), `second direction not across the first`; `pattern-body` with `another
@@ -1273,8 +1273,15 @@ component stays its solids):
   `body_names`, where the second direction advances first; keys past the counts stand for
   nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); no part of
   the corpus confirms the instances yet, each is held back by something else as well.
-  Refused for a pattern of features: `pattern-feature`, as `circular-feature`. SolidCraft
-  refuses a pattern or a mirror one of whose cut copies removes nothing, which Fusion takes.
+  Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
+  one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
+  refused as `of one instance` when it made bodies all the same.
+- **Cuts that remove nothing**: SolidCraft builds a cut, a hole, a pattern or a Mirror whose
+  cut (or some of whose copies) meets no material and warns ("the cut removes no material",
+  "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no
+  history: the bodies are compared as always, and the features are named with SolidCraft's
+  words (loss `cuts-without-effect`; `selfcheck::removes_nothing`). Any other warning beside
+  it still refuses.
 - **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body

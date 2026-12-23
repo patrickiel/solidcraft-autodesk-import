@@ -7534,6 +7534,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Mirrors about a plane that is no origin plane
     let mut mirrors_fixed = 0;
     let mut faces_repeated = 0;
+    // the patterns of one instance, left out
+    let mut of_one: Vec<String> = Vec::new();
     // the bodies patterns made: each has its name from its pattern, and which copy is
     // which is not read
     let mut patterned: BTreeSet<u64> = BTreeSet::new();
@@ -7979,7 +7981,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 along.push((Along { direction: direction.map(num), count: String::new(), distance: String::new(), extent: p.extent, symmetric: p.symmetric[k] }, count, distance, turned));
             }
             if along.is_empty() {
-                return Err(refusal("pattern-kind", "of one instance", me("has one instance: it makes no copy")));
+                // it makes no copy: left out, and named
+                if !p.made.is_empty() {
+                    return Err(refusal("pattern-kind", "of one instance", me("has one instance and made bodies")));
+                }
+                of_one.push(named(d, "R-Pattern", place));
+                continue;
             }
             let Some(left) = p.suppressed.iter().map(|key| instance(*key)).collect::<Option<Vec<_>>>() else {
                 return Err(refusal("pattern-kind", "instances left out", me("leaves an instance out whose key is not read")));
@@ -9227,6 +9234,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("split-fixed", splits, "a Split by a plane or a face cuts along that plane as the file has it: it no longer follows the plane or the face");
     lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
+    lose("pattern-of-one", of_one.len(), &format!("a pattern of one instance makes no copy and is left out ({})", of_one.join(", ")));
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
