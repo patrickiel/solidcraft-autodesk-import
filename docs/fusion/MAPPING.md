@@ -745,9 +745,9 @@ component stays its solids):
       face not matched).
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
+- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell or a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -809,6 +809,53 @@ component stays its solids):
 
   Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
   the profile is `profile-faces` with `a revolve's`.
+- Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
+  class version), the operation new body or join (`sweep-operation`; with `cut` for a cut,
+  which no stored solid has shown yet) and carries a region of one sketch the whole way
+  along curves of one sketch, or a part of the way along one edge of a body. Only what a
+  stored solid has proved is taken (FORMAT.md "Sweep", "Checked by the solids"). Asked in
+  this order:
+  - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
+    kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
+    `parallel to itself` for 1, not proved, else with the number).
+  - A solid with the flags every proved sweep has: b = `01 01 01` (`sweep-surface` for
+    `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00`
+    (`sweep-orientation` for `00 00 00`, which the bytes do not explain; `sweep-flags`
+    else). K is not asked.
+  - No taper and no twist: each item null or 0 (`sweep-taper`, `sweep-twist`; with `not
+    read` when the item is no such parameter).
+  - The profile, as an extrude's regions, of one sketch that is written
+    (`profile-sketch` with `sketch not named`, `single sketch curves`, `no profile`, `of
+    several sketches` or what the sketch lacks; `profile-faces` with `a sweep's`). Neither
+    the profile's holder nor the path's has a transform that moves it (`profile-sketch`
+    with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
+    place a sketch for a sweep.
+  - A path of edges of a body (every selection of the holder is one,
+    `history::path_edge`, `edge_run`): one edge (`sweep-path` with `several edges of a
+    body`) whose selection keeps one copy (`edge of a body not stored`, `edge of a body in
+    several pieces`); the copy's number leads, in the list of the component's own model
+    blob, to an edge that stands alone and reads (`edge of a body not read`,
+    `brep::lone_edges`), an arc of a circle (`an edge of a body that is no arc of a
+    circle`). It is open (`sweep-extent` with `along a closed edge of a body`), the plane
+    of the profile's sketch crosses it once (`along an edge of a body the profile is not
+    on`), in its middle (`along an edge of a body from a profile not in its middle`), and
+    AgainstDistance and AlongDistance are the same share, above 0 and at most 1 (`along an
+    edge of a body, two shares`). The questions below are not asked of it.
+  - Else the path: every selection of its holder picks a curve of a sketch (`sweep-path`
+    with `no path`, `path not read`, `edges of a body` when edges stand among them, `no
+    sketch curve`), all of one sketch
+    that is written (`of several sketches`, or what the sketch lacks), at one height of it
+    (`at several heights of its sketch`, `curve not in its sketch's plane`), each the one
+    curve with that number (`curve named twice`, `sketch not as written`).
+  - It runs the whole path (`history::whole_path`): of AgainstDistance and
+    AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
+    of the profile's sketch. `sweep-extent` with `distances not read`, `both ways` (both
+    1), `a part of the path` (every other pair of values), `a closed path` or `one way
+    from a profile that is at no end of the path`: none of them proved.
+
+  A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
+  `circular-feature` with `Sweep`), and its sketches are not
+  lent to or brought from another component.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -900,9 +947,10 @@ component stays its solids):
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
 - Every hole (FORMAT.md "Hole") is of class version 3 to 7 with the layout read
-  (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
-  diameter is not the parameter's; a tap kind that was never set counts as not tapped when
-  the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
+  (`hole-layout` with the class version), not tapped, or tapped with
+  a cosmetic thread of a bore that is read (`hole-tapped` with `modelled thread`, `thread of
+  a shaft`, `thread of class version N` or `no thread`; a tap kind that was never set counts
+  as not tapped when the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
   (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
   one, and the sizes of its counterbore or countersink read under their roles and above 0
   (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
@@ -965,6 +1013,24 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
+  as an extrude's (the region's points), `path_sketch` the path's sketch and `path` the
+  ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
+  profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
+  whole path whatever the order of its curves and wherever on it the profile stands,
+  which is why only a sweep of its whole path is taken. Body names and the bodies a join
+  acts on as for an extrude. Its distances, taper and twist are not written: loss
+  `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
+  of `parameters-of-sketches`.
+- **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
+  and `path_edges` take whole edges, and the file runs a part of one. The importer draws
+  the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
+  its plane the circle's (origin the centre, x the curve's major axis, y the normal × x),
+  the arc about the origin from the edge's start + (1 − share) · half to its end − (1 −
+  share) · half, half being half the edge's angle (FORMAT.md "Sweep", "The distances").
+  The sweep takes that sketch as `path_sketch` and the arc as `path`. The path no longer
+  follows the body: loss `sweep-along-edge` (degraded), counted by sweeps, beside
+  `sweep-fixed`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
   drawn on may be another component's, and X carries it as it stood then, never the
   placements the file stores now.
@@ -1239,13 +1305,15 @@ component stays its solids):
   MirrorComponent (class `71BBEDD5`) is its own task, refused by the kind's name as
   every unread kind. Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
-- **RectangularPattern** of whole bodies → `pattern` (FORMAT.md "RectangularPattern"),
-  in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` empty, `bodies`
+- **RectangularPattern** of whole bodies or of features → `pattern` (FORMAT.md "RectangularPattern"),
+  in its place, as SolidCraft saves `solid.pattern {bodies}`: `features` those
+  written for the features it selects, their sketches left aside (as a circular pattern's), or `bodies`
   the names of the bodies its selections' records name (named as for a Move),
   `body_names` one for each body record the pattern lists, and `pattern`: `{"type":
   "rectangular", "dir1", "count1", "spacing1"}` with, when the second count is above 1,
   `dir2`, `count2`, `spacing2`. `dir1` is the unit vector of the first direction's
-  object, turned by the transform the object names (FORMAT.md "The direction's transform"; a
+  object, turned by the transform the object names (FORMAT.md "The direction's transform":
+  24 components of two `PrintNC` files rebuild exactly so; a
   circular pattern's axis is carried by it too), `dir2` the definition's vector. A count and a distance are the parameters'
   names (the number when a parameter is not written). The distances are spacings when
   the definition's byte says so; extents are `"distanceN": "count_extent"` with
@@ -1255,12 +1323,10 @@ component stays its solids):
   "center"` (the second), which sets the copies on alternating sides as Fusion does;
   only with an odd count and a spacing. The directions are numbers (loss `pattern-fixed`, degraded:
   they no longer follow the edge or axis). The copies stay bodies of their own; nothing
-  in the file joins them. Refused: `pattern-kind` with `record not read`, `of features`,
-  `of faces`, `of selections that are not read`, `of a body that is not found`,
-  `instances left out` (suppressed keys), `option N` (the definition's option when it is
-  not 2), `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
+  in the file joins them. Refused: `pattern-kind` with `record not read`, `of faces`, `of selections that are not read`, `of a body that is not found`,
+  `instances left out on both sides` (with a symmetric direction), `no copy left`, `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
   case stored spans twice the extent), `no
-  distance`, `of one instance`; `pattern-direction` with `direction not read`, `no
+  distance`; `pattern-direction` with `direction not read`, `no
   second direction` (a second count above 1 and a zero vector), `second direction not
   along its object` (the vector is neither the second object's direction nor its
   opposite: the first cannot be trusted then), `second direction not across the first`; `pattern-body` with `another
@@ -1272,9 +1338,27 @@ component stays its solids):
   with a spacing, also a negative one; two directions; an extent, a negative one
   turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
   that way: counts and distances as parameters' names, and a pattern in a component
-  below the root. A pattern of features or of faces is not written (its own task: the result
-  depends depends on what SolidCraft replays). The sign of the first direction against its object is not proved; the check
-  decides.
+  below the root. **A pattern or a Mirror of faces** is written as one of the features that
+  made the faces, for each face the last one before the pattern that an operation in its
+  tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
+  it no longer names the faces); a feature named among the faces stands for itself. Refused
+  as `of faces` when a face's recipe is not read or no feature before the pattern made it
+  (an imported body's face), and as a pattern of features when SolidCraft's does not take
+  the maker. When only some of a feature's faces were picked the check decides. The option is not
+  understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
+  steps along the written directions, from its key (FORMAT.md), and an empty name in
+  `body_names`, where the second direction advances first; keys past the counts stand for
+  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); no part of
+  the corpus confirms the instances yet, each is held back by something else as well.
+  Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
+  one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
+  refused as `of one instance` when it made bodies all the same.
+- **Cuts that remove nothing**: SolidCraft builds a cut, a hole, a pattern or a Mirror whose
+  cut (or some of whose copies) meets no material and warns ("the cut removes no material",
+  "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no
+  history: the bodies are compared as always, and the features are named with SolidCraft's
+  words (loss `cuts-without-effect`; `selfcheck::removes_nothing`). Any other warning beside
+  it still refuses.
 - **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
@@ -1311,7 +1395,10 @@ component stays its solids):
   cone's depth 48.746). SolidCraft's hole has
   these meanings (the depth is the full diameter's, the angles are full angles:
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
-  fit, size and fastener are texts nothing follows and are not written. Which bodies it
+  fit, size and fastener are texts nothing follows and are not written. A tapped hole's
+  `diameter` is the minor diameter of its thread as a length (loss `hole-tapped-fixed`): the
+  stored bore has it, not the hole's own parameter. Its thread is a feature of its own behind
+  it ("Thread" below). Which bodies it
   drills is not read: every body under it, and the check decides.
 - **OffsetFaces** → `offset_face` (FORMAT.md "OffsetFaces"), in its place, under its name
   (made unique): `faces` one point inside each picked face as it was before the feature,
@@ -1415,7 +1502,10 @@ component stays its solids):
   otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
   nothing, but the size of its faces is written: Fusion sets the whole face also for a
   thread over a part of it. Where the faces are not read the check decides, and a face the
-  thread had set to its size makes the history differ. Each thread written is the loss
+  thread had set to its size makes the history differ: so does `XFrame` of `PrintNC V4
+  Woodcutter V4.0.38.f3d`, whose hole (radius 3 mm) an `M6x1` set to 2.5175 mm before a
+  pattern repeated it, so that no copy has the first radius (a lead: the radius the cut's
+  own profile gives, and the size repeated with the cut). Each thread written is the loss
   `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where
@@ -1461,7 +1551,17 @@ answer begins with a feature's name, the last component with a feature of that n
 way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone).
 
-When the bodies are not as said (`history-differs` with what `placed bodies` or `bodies of
+When built bodies are missing where their components are placed and one of those components
+holds a feature that names an edge, a face or a body (rule 1 below), these components are
+first written before the others, the last of them foremost, and the design is opened again:
+what such a feature finds or repeats depends on the bodies built before it, those of other
+components too. Each component is moved once; the timelines of two components do not depend
+on each other, and the report keeps the file's order. `FlangeCutter.f3z` keeps 12 components'
+histories by it and `New assembly.f3z` 3 (its nut, leadscrew and rod). It cannot help two
+components that each disturb the other: in `Storage Bin.f3d` a mirror of holes loses copies in
+whichever of `Front` and `Back` is built second, and `Back` keeps its solid.
+
+When the bodies are still not as said (`history-differs` with what `placed bodies` or `bodies of
 other components`), the components that are the cause keep their solids and the design is
 opened again without their histories, so that one history costs no other component its own
 (`selfcheck::unplaced`, `names_geometry`). The first of these that applies:
@@ -1629,9 +1729,9 @@ face the design keeps no copy of alone or more copies of than faces picked (`pro
 dimensions, splines, ellipses and points of class version 10, a fillet of a variable
 radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split of several bodies, into several pieces or by anything but one plane or planar
-face, a Mirror of faces, of patterns or of a feature kind not named above, a rectangular
-pattern of features or faces, with instances left out or directions that are not proved, a
-circular pattern of faces, over a part of a turn or of a feature kind not named above,
+face, a Mirror of patterns or of a feature kind not named above, a rectangular
+pattern of an imported body's faces or with directions that are not proved, a
+circular pattern over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
