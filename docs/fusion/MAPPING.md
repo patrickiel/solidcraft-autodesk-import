@@ -911,8 +911,7 @@ component stays its solids):
   `chamfer-selection`).
 - Every hole (FORMAT.md "Hole") is of class version 3 to 7 with the layout read
   (`hole-layout` with the class version), not tapped, or tapped with
-  a cosmetic thread of a bore that is read (`hole-tapped` with `modelled thread`, `thread of
-  a shaft`, `thread of class version N` or `no thread`; a tap kind that was never set counts
+  a thread of a bore that is read (`hole-tapped` with `thread of a shaft`, `thread of class version N` or `no thread`; a tap kind that was never set counts
   as not tapped when the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
   (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
   one, and the sizes of its counterbore or countersink read under their roles and above 0
@@ -926,8 +925,10 @@ component stays its solids):
   alike and a distance from each, and one of the four places they give is nearest to the
   stored point (`distances from edges`).
 - Every thread (FORMAT.md "Thread") is of class version 2 to 5 with the layout read
-  (`thread-layout` with the class version) and cosmetic (`thread-modelled`: SolidCraft's
-  modelled thread cuts its own groove, which is not the file's).
+  (`thread-layout` with the class version). A modelled one stands on faces that are read, all
+  copies of each with one axis and reference direction, on a body that has a name
+  ("Bodies of a join or cut"), over the whole length or a length that is read from an offset
+  of 0 (`thread-modelled` with what stands in the way).
 
 **What is written**
 
@@ -1502,6 +1503,19 @@ component stays its solids):
     checked, 14 components: `MPX_Electronics_Cabinet_v29.f3d` and `RCM_f360_archive.f3z`
     (SolidCraft's process ended at the check's cap of 4 GB), five more PrintNC V4 files with
     the same `Z 1204 Ballscrew`, and three files of 166 to 354 MB.
+- **Thread**, modelled (FORMAT.md "Thread") → for each of its faces the size as for a
+  cosmetic one (`NAME (size)`) and then its groove as a body of its own, cut out of the
+  thread's body: a `coil` `NAME groove` of the groove's section, a pitch longer at each end;
+  a ring `NAME length` (extrude) over what the thread covers, at the end of the face it
+  names; their intersection (`NAME (ends)`), which gives the groove its flat ends; the cut,
+  under the thread's name.
+  The face's ends are those of a stored copy of the thread's size, else those before the
+  thread, each moved along a stored cone it borders on (a chamfer) to the new radius.
+  The section reaches a twentieth of the pitch out of the material. Numbers, no designation
+  (loss `thread-groove`). The screws of `Prusawire.2026.R1_Modeled_Belts.f3z` hold alone, but
+  the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's
+  own modelled thread (`thread` with `modeled`): its groove is 0.7 to 1.6 % of the pitch
+  narrower at the pitch diameter than the file's.
 - **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's cosmetic
   thread (`thread`: `face` a point on the cylinder, `designation`, `series`, `class`; no
   extent: the whole face), under the thread's name (made unique). Fusion sets the face to

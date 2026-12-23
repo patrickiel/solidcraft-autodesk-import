@@ -1296,6 +1296,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),
+        "thread-groove" => ("Modelled thread written as the groove it cuts", "thread", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
