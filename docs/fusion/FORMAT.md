@@ -2801,6 +2801,43 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   edge lies between, then those at its ends). The recipes of our corpus were not read
   against that.
 
+#### Pipe
+
+`73615646`, 69 objects in 24 designs, class version 2 in all. A round (or square, or
+triangular) section along sketch curves, without a profile sketch. The record from offset
+19, read so in all 69:
+
+1. `00`; a byte F, F = 1: the number of named values, as an extrude's.
+2. **A byte: hollow.** 1 a tube, 0 a bar. `Design 3 v1.f3d` 323 has 1, SectionSize 10 mm and
+   SectionThickness 1 mm, and its stored solid has cylinders and tori of the radii 5 and 4;
+   `3-9 Sample File.f3d` 795 has 0 and is a bar of 10 mm diameter.
+3. **u32 the operation, as an extrude's**: 4 a new body, 1 join, 2 cut.
+4. Two bytes: `01 01` in 66, `00 01` in three of `EnderWire-Open-Initial.f3z` (1002, 5202,
+   5252): not explained.
+5. Eight references: **the AgainstDistance item, the AlongDistance item**, a `9414C87F`
+   (what it holds is not known), **the SectionSize item, the SectionThickness item**, a
+   null, **the holder `2CA5A1CD` of the path** (its selections as a sweep's path: 1 to 6
+   `5A1BF548` of sketch curves), and behind it:
+6. **u32 the kind of the section**: 0 round, 1 square (all pipes of the component `body
+   chassie v5` of `entire assembly v5.f3z`, whose stored solid has 432 planes and no other
+   face); 2, by the menu the triangle, was not seen. A u32 0.
+7. The lists of bodies, as an extrude's.
+
+- **SectionSize is the outer diameter, SectionThickness the wall.** A bar has a thickness item
+  too, a quarter of the size (10 and 2.5 mm, 22 and 5.5, 0.5 and 0.125): the dialog's value,
+  which says nothing of the body.
+- **The distances** are shares of the path as a sweep's; the pipe stands at an end of its path.
+  Along 1 with Against 0 in most, Against 1 with Along 0 in `Powersports Water Pump
+  Assembly.f3d` 16900, Along 1.217 in `single chanel assmebled (spring).f3z` 2966.
+- **Checked by the solids** (SolidCraft 0.68.0, `solid.pipe` along the whole path): `Design 3
+  v1.f3d`, whole file, exact. Its path bends with a radius of 3.5 mm, less than the tube's 5:
+  the stored solid is the bar less the bore (803.94 mm³ of the tube alone); SolidCraft's own
+  wall keeps 2.782 mm³ more there. `Wire` of `3-9 Sample File.f3d` (a bar along a spline)
+  gives 6037.854 mm³, the section times the length of the path; the stored solid is an
+  approximation of it (one spline wall, tolerance 0.0059 mm, 6034.387 mm³).
+- **Open**: the flags `00 01`; how a square section is turned about its path; a closed path
+  (`3102 Mini Joystick.f3d`, the springs of `github/liangy10__APP2/`), a part of a path.
+
 #### The bodies an extrude or a revolve acts on
 
 Directly behind the list of the profile's holders stand lists (u32 count and that many

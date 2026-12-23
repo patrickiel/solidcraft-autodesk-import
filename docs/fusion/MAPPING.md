@@ -755,9 +755,9 @@ component stays its solids):
   stored solids (26 of them all those of `PrintNC V4 Woodcutter V4.0.38.f3d`). Five differ by a
   Mirror (FORMAT.md "Mirror", open), five fail at a fillet, a chamfer, a cut or a Combine behind
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
+- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -866,6 +866,11 @@ component stays its solids):
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
   `circular-feature` with `Sweep`), and its sketches are not
   lent to or brought from another component.
+- Every Pipe (FORMAT.md "Pipe") has the record that is read (`pipe-header` with its class
+  version), the operation new body, join or cut (`pipe-operation`), a round section
+  (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
+  that make one (`pipe-size`), and a path as a sweep's (`pipe-path` with the sweep's reasons)
+  that it runs whole from one end (`pipe-extent` with the sweep's reasons).
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -1057,6 +1062,13 @@ component stays its solids):
   acts on as for an extrude. Its distances, taper and twist are not written: loss
   `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
   of `parameters-of-sketches`.
+- **Pipe** → `solid.pipe` as SolidCraft saves it: `path_sketch` and `path` as a sweep's,
+  `diameter` the parameter SectionSize, `wall` the parameter SectionThickness for a tube and
+  nothing for a bar, the operation and the bodies as a sweep's. Loss `pipe-fixed` (degraded),
+  counted by pipes: its distances along the path, and the thickness a bar keeps for nothing.
+  **A tube that is a new body and whose path has an arc tighter than the tube's radius** is the
+  bar and, behind it, a pipe `NAME bore` that cuts `size - 2 * wall` out of it: SolidCraft's
+  own wall keeps more in such a bend. Loss `pipe-bore` (degraded).
 - **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
   and `path_edges` take whole edges, and the file runs a part of one. The importer draws
   the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
