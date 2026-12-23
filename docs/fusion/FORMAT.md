@@ -3281,9 +3281,15 @@ took it away, or a cut ran out of the body): they decide nothing.
   direction (0, 1, 0)): its profile is a face at y = 3.2 mm, outward +y, and the face it
   goes to lies 4.4 mm against that normal; the body after it, built so, has 2614.8357
   mm³, the volume of the body the file keeps of that step, and 2380.1149 mm³ after the
-  Chamfer3 behind it, the file's again (`autodesk2sc --history-steps`). The other three
-  by inference only: no component with one is confirmed by its stored solids yet (each
-  has another feature that is not read or that SolidCraft does not build). Counted over
+  Chamfer3 behind it, the file's again (`autodesk2sc --history-steps`). Borne out by
+  the build, the history with such an extrude giving exactly the component's stored
+  solids in SolidCraft: one face to an object in `Two Button.f3d` (`Case`), `macro
+  keyboard v2.f3z` (`horizontall knob`, two such extrudes, and `push button swich`),
+  `the-circuit-graver-ii v42.f3z` (`gantry`) and `New assembly.f3z` (`New x carriage`,
+  two); several faces to an object in `TinyEngineerLcdCabinet.f3d` (`CabinetBody`). The
+  other three by inference only: no component with one is confirmed by its stored
+  solids yet (each has another feature that is not read or that SolidCraft does not
+  build). Counted over
   the 61 of 65 files with a refused face profile that read within 15 minutes, by
   components: one face to an object 95 (35 files), several faces to an object 13 (11),
   several faces from an object 7 (7), one face from an object 2 (1), one face at an
@@ -3301,7 +3307,7 @@ took it away, or a cut ran out of the body): they decide nothing.
   Extrude11 (5106824, join, positive, sketch `Sketch5` in z = 26 mm with the normal +z,
   the face outward +z): outward. The last two are borne out by the build: the faces
   extruded as the sketch's regions give exactly the stored solids of `Mug` and
-  `LampBase` in SolidCraft. Counted: 10 components in 9 files have such an extrude.
+  `LampBase` in SolidCraft, and of `SkeletonSideBearingSup` in `MOD_JOINT.f3z`. Counted: 10 components in 9 files have such an extrude.
 
 **Counts**: the 524 extrudes with such a holder in the 557 `.f3d` files of the corpus up
 to 20 MB (92 files have one). By the Python study reader, whose surface and loop reading
