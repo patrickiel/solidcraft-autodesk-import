@@ -1138,8 +1138,9 @@ component stays its solids):
   sides, operation and bodies as for any extrude. SolidCraft takes `inside` as the inside
   of a closed chain, as the inner side of a chain that bends, and as the left of a chain
   with nothing between it and its chord, in the direction drawn; that this is Fusion's
-  side of W = 0 is proven on a closed chain and, for W = 2, on one open chain: the stored
-  solids decide as for every history. Refused (`extrude-thin`): `not of single sketch
+  side is measured for W = 0 on closed chains only (what the step removes, on another
+  body than the step's own) and proven for W = 2 on one open chain: the stored solids
+  decide as for every history. Refused (`extrude-thin`): `not of single sketch
   curves` (regions, faces or a text), `curves of several sketches`, `sketch of a component
   that stood elsewhere`, `sketch curve not read` (a selection that is not read, a curve
   twice, a number that is not one written curve of one plane of the sketch), `wall place
