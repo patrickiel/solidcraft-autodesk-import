@@ -4617,7 +4617,8 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
     and stored as they last were.
   - No sample: a suppressed Combine whose tools were made by features in effect.
 - **Bodies of another component** (680 files up to 80 MB: 326 Combines in 74 files name
-  one, 11 of them with a new component). It is always a **tool, never the target**.
+  one, 11 of them with a new component). It is always a **tool, never the target**, but where
+  the result goes into a new component (next point).
   - Its place: the holder's transform `2DF7DA30` is the way from the tool's component into
     the Combine's (491 moved, 489 the identity; the Combine's own bodies have the
     identity), as for a sketch of another component. The direction by the stored solids of
@@ -4644,6 +4645,24 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   - By the solids, built exactly: `Pin` of `Cardan Joint v1.f3d` (cut, tool kept, identity) and
     `Spur Gear (26 teeth)` of `Case_Revision 1 v14.f3d` (4435: cut, tool used up, turned by 35°
     and shifted).
+- **The result in a new component** (u8 new component 1; 14 of the 15 looked at): the Combine
+  is the **first feature of the new component**, by its item list; its target and its tools are
+  all bodies of other components (or, used up, name no record: `HIPLEG_real` of
+  `quadruped-v1-urdf-source.f3d`, 7604).
+  - The new component's `.smb` keeps **a copy of the target as of each tool**, found by the
+    same number in its `E55D0457`; the target's holder has a transform too (the identity in 12,
+    152 bytes in 1937 of `round_hydrogel_mould_smaller v5.f3d` and in 5522 of
+    `multi_channel_assembled_v3.f3z`).
+  - The body records it made are the new component's (owner and maker): one, and two for the
+    joins 237 and 121831 of `ROBOTIC ARM.f3z`, whose three bodies are two pieces; later features
+    name the result by them.
+  - Tools not kept: the list in front holds one RemoveBody for each tool, in the tools' order
+    (6 Combines, 15 tools: 3245, 6174 and 1636 of `entire assembly v5.f3z`, 14272 and 21726 of
+    `HapCompass.f3z`, 5522), and is empty where tools and target name no record (7604, 237,
+    121831). **None names the target**: that body stays in its own component, unchanged (its
+    record's first byte is 00 in 5 of the 6; 1636's says gone).
+  - By the solids, built exactly from the copies: both `Component` of `Minolta 2006-3309-2
+    v9.f3d` (2491, 3114: a cylinder joined with five extrudes, tools kept).
 - **Who made the bodies** (where a record is named): targets by an extrude of the
   component with one record 576, with two or more 89, by a base feature outside the list
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,

@@ -5859,6 +5859,18 @@ fn combine_record(design: &Design, id: u64) -> Option<CombineRecord> {
     Some(CombineRecord { operation, keep: keep == 1, component: component == 1, foreign, tools, target })
 }
 
+/// The name of the body that stands for the copy of the one the holder `holder` of a Combine
+/// names, and what it is there. `made`, for the target of a Combine whose result goes into a
+/// new component: the records of the bodies it made; the one is the target from then on, of
+/// several which is which is not read.
+fn copy_name(holder: u64, made: Option<&[u64]>) -> (String, &'static str) {
+    match made {
+        None => (format!("Tool {holder}"), "tool"),
+        Some([one]) => (format!("Body {one}"), "target"),
+        Some(_) => (format!("Target {holder}"), "target"),
+    }
+}
+
 /// A body record's body, the feature that made it, and whether its first byte says the
 /// body is gone (used up or removed later).
 fn body_record(design: &Design, id: u64) -> Option<(u64, u64, bool)> {
@@ -10218,23 +10230,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 1 => "cut",
                 _ => return Err(refusal("combine-kind", "intersect", me("has the operation 2, whose meaning is not proved"))),
             };
-            if c.component {
-                return Err(refusal("combine-component", "new component", me("puts its result into a new component")));
-            }
             let body = |record: u64| format!("Body {record}");
+            // a result in a new component: that component's first feature, whose blob keeps a
+            // copy of the target too; the body it changes there is its own
+            let made = records.get(&f).map(Vec::as_slice).unwrap_or_default();
+            let mut target = None;
             let mut used = Vec::with_capacity(c.tools.len() + 1);
             // the tools that stand as their copies: their names here
             let mut foreign: Vec<String> = Vec::new();
             // without its target Fusion left the Combine undone
-            if held_body(design, c.target).is_none() && listed(design, c.target).is_some_and(|s| s.iter().any(|s| lost(design, *s))) {
+            if !c.component && held_body(design, c.target).is_none() && listed(design, c.target).is_some_and(|s| s.iter().any(|s| lost(design, *s))) {
                 errors.insert(f);
                 continue;
             }
             for holder in std::iter::once(c.target).chain(c.tools.iter().copied()) {
                 let known = held_body(design, holder).and_then(|record| Some((record, body_record(design, record)?)));
                 let here = |maker: u64, record: u64| list[..place].contains(&maker) && !gone.contains(&record);
-                let Some((record, (object, maker, _))) = known.filter(|(record, b)| holder == c.target || here(b.1, *record)) else {
-                    if holder == c.target {
+                let Some((record, (object, maker, _))) = known.filter(|(record, b)| if holder == c.target { !c.component } else { here(b.1, *record) }) else {
+                    if holder == c.target && !c.component {
                         return Err(refusal("combine-body", "body not found", me("changes a body that is not found")));
                     }
                     // what this component did not make, or no longer has: the copy its blob keeps
@@ -10244,13 +10257,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let Some((axis, angle, translate)) = transform(design, holder).as_ref().and_then(motion) else {
                         return Err(refusal("combine-component", "tool not placed by a rigid motion", me("names a body of another component whose place here is not read")));
                     };
-                    let named = format!("Tool {holder}");
-                    let name = unique(format!("{} (tool)", self::named(d, "Combine", place)));
+                    let (named, role) = copy_name(holder, (holder == c.target).then_some(made));
+                    let name = unique(format!("{} ({role})", self::named(d, "Combine", place)));
                     out.features.push(Feature::Tool { name: name.clone(), holder, kept, step: String::new(), named: named.clone() });
                     if angle != 0.0 || translate != [0.0; 3] {
                         out.features.push(Feature::Move { name: unique(format!("{name} place")), bodies: vec![named.clone()], axis, angle, translate });
                     }
-                    foreign.push(named);
+                    if holder == c.target {
+                        target = Some(named);
+                    } else {
+                        foreign.push(named);
+                    }
                     tools_brought += 1;
                     continue;
                 };
@@ -10290,20 +10307,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     name_made(&mut out.features, at, made, &taken);
                 }
             }
+            // the component's own bodies: the target, where it is one, and the tools
+            let own = &used[usize::from(target.is_none())..];
             if !c.keep {
-                gone.extend(used[1..].iter().map(|u| u.0));
+                gone.extend(own.iter().map(|u| u.0));
             }
-            // the target cut in two: one piece stays the target, the other is the Combine's
-            if let (Some([piece]), "cut") = (records.get(&f).map(Vec::as_slice), operation) {
+            if target.is_some() {
+                if let [one] = made {
+                    mirrored.insert(*one);
+                }
+            } else if let ([piece], "cut") = (made, operation) {
+                // the target cut in two: one piece stays the target, the other is the Combine's
                 pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
             }
             // kept are the component's own tools: a copy goes
-            let keep = c.keep && used.len() > 1;
+            let keep = c.keep && !own.is_empty();
             out.features.push(Feature::Combine {
                 name: unique(named(d, "Combine", place)),
                 operation,
-                target: body(used[0].0),
-                tools: used[1..].iter().map(|u| body(u.0)).chain(foreign.iter().cloned()).collect(),
+                target: target.unwrap_or_else(|| body(used[0].0)),
+                tools: own.iter().map(|u| body(u.0)).chain(foreign.iter().cloned()).collect(),
                 keep,
             });
             if keep {
@@ -12425,7 +12448,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     remove_beside!(list.len());
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Base { .. } | Feature::Tool { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -12619,7 +12642,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
     lose("features-failed", errors.len(), "features Fusion itself could not compute (it shows them with an error) changed nothing in the design and are left out");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
-    lose("combine-tools", tools_brought, "a body a Combine joins or cuts with that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
+    lose("combine-tools", tools_brought, "a body of a Combine that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
@@ -16390,6 +16413,15 @@ mod tests {
         assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Tool 12"])));
         assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!(""), &json!(["Tool 13"])));
         assert_eq!(written[1]["tools"], json!(["Tool 12"]));
+    }
+
+    #[test]
+    fn the_target_of_a_combine_into_a_new_component_has_the_name_of_its_result() {
+        assert_eq!(copy_name(12, None), ("Tool 12".to_string(), "tool"));
+        assert_eq!(copy_name(14, Some(&[51])), ("Body 51".to_string(), "target"));
+        // no result read, or the target cut in pieces: no later feature finds it by a record
+        assert_eq!(copy_name(14, Some(&[])), ("Target 14".to_string(), "target"));
+        assert_eq!(copy_name(14, Some(&[51, 52])), ("Target 14".to_string(), "target"));
     }
 
     #[test]
