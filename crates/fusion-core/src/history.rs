@@ -11907,9 +11907,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(no("of several sketches, not in one plane", "of several sketches that do not lie in one plane"));
                 }
             }
-            let plane = plane.unwrap_or_default();
+            let mut plane = plane.unwrap_or_default();
             let made = operations(design, f).ok_or_else(|| no("its operations not read", "and its operations are not read"))?;
-            let outline = text::outline(shared.stored.get_or_init(|| (shared.faces)()), &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
+            let stored = shared.stored.get_or_init(|| (shared.faces)());
+            // a text has a front of its own, which can be its sketch's back: the extrude runs
+            // along that one's normal, and so does its sketch here
+            if header.sides == 1 && text::way(stored, &made, cross(plane[1], plane[2])).is_some_and(|way| way * side(&header, false, distance.map(|p| p.value)) < 0.0) {
+                plane[1] = plane[1].map(|c| -c);
+            }
+            let outline = text::outline(stored, &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
             let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: *key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 }).collect();
             let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
             out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Extrude", place))), plane: Some(plane), sketch: tables(&curves) });

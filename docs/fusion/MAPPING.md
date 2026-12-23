@@ -1167,6 +1167,11 @@ component stays its solids):
     model blob keeps from before the join or cut. A face counts only with one tag that holds
     the extrude's own operations alone: copies of a later pattern, Move or Mirror and faces
     that grew together with another feature's are passed over.
+  - An extrude of one side runs along the text's own front, which can be its sketch's back: where the way from
+    the stored start faces to the end faces (tag 2) is against the sketch's normal
+    (`history::text::way`), the written sketch's x axis is turned round, so that its normal is the
+    text's. Where no blob keeps both faces the sketch's normal is taken. Not seen: such a text with a
+    start offset or two sides.
   - It must be whole: as many edges as side faces have numbers, and either no gap in the numbers
     or a region at least for each character of the texts that is not blank. Every blob
     where it is whole must give the same outline. A later feature that cut part of the

@@ -2047,7 +2047,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   against the normal).
 - **An extrude runs along its sketch's normal**, the third column of the sketch's frame
   `F47A46FB` (for a sketch of another component, turned by the holder's transform); the sign of the
-  distance says the side. The direction of field 7 does not. Proved on the stored planes that
+  distance says the side. The direction of field 7 does not. (A sketch text has a normal of its own: "A
+  sketch text".) Proved on the stored planes that
   carry the operation's tags, files up to 20 MB, one side by a distance (plane at plus the
   distance / at minus / at both, the other side being another body's or an earlier face's / at neither):
 
@@ -2353,6 +2354,18 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
         (`Case_Revision` `Logo (1)`): then the counts do not fit or the outlines differ.
       - Regions of sketch curves taken beside a text make faces with the same tags in one
         series of numbers: nothing found tells the text's faces from theirs.
+      - **A text has a front of its own, and its extrude runs along that one's normal**, not
+        along the sketch's: the distance with its sign counts so. The way from the start faces
+        to the end faces is with the sketch's normal in 150 texts and against it in 90, all in
+        the six `PrintNC V4` files (`Y 2010 Nut Plate` of `PrintNC V4 Metalcutter V4.0.39-B3.f3d`:
+        extrude 2729102, a cut of +0.4 mm from the face at y = 7.5 ends at 7.1, the sketch's
+        normal is +Y). One sketch can hold both (398505: text 2645174 with, 406106 and twelve more
+        against). The four lines of the text's box say it: the first four references of the
+        `8B369926` that names the text, class `16DEFC4D`, a line like `DCA267ED`, whose last three f64
+        are the normal (0, 0, 1) for a text with the sketch's normal and (0, 0, −1) against it: 207 of
+        207. Texts of the older class and ten others have no such box; all of them run with the normal. The direction
+        in the extrude's header is no proof: −1 in all 90, but also in one cut that runs with the normal
+        (`Air_Quality_Sensor_Assembly.f3z` 105981), and at right angles in three.
       - **The text entity**, class `E0618268` (attributes `tex_tag`, `txt_tag_base`; 278 read),
         behind the attributes: 25 bytes; the font's name (u32 count, UTF-16: `Impact`, `Arial`,
         `Segoe UI Black`, ...); u8 0; f64 height in cm (0.08 to 17.5); a reference, u8 0 for

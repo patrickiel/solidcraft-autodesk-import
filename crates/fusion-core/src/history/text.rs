@@ -59,6 +59,35 @@ fn string(group: &str, d: &[u8]) -> Option<String> {
 /// Why no outline is found: what, and the sentence's end.
 type Why = (&'static str, String);
 
+/// The faces only the operations `operations` made, each with its blob and the number that says
+/// which face of the extrude it is. A face a later feature copied has that one's operation
+/// beside the extrude's, one that grew together with a face of another feature that one's name:
+/// neither shows the text.
+fn own<'a>(stored: &'a [StoredFace], operations: &'a BTreeSet<u64>) -> impl Iterator<Item = (&'a str, i32, &'a StoredFace)> {
+    stored.iter().filter_map(|face| {
+        let (blob, _) = face.record.as_ref()?;
+        let [(kind, numbers)] = &face.face.tags[..] else { return None };
+        let made = !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n)));
+        Some((blob.as_ref(), kind.parse().ok().filter(|_| made)?, face))
+    })
+}
+
+/// Which way along `normal` the extrude with the operations `operations` made its body: the
+/// sign of the way from its start faces to its end faces. None: no blob keeps both, or they do
+/// not agree.
+pub(super) fn way(stored: &[StoredFace], operations: &BTreeSet<u64>, normal: [f64; 3]) -> Option<f64> {
+    let mut blobs: BTreeMap<&str, [Vec<f64>; 2]> = BTreeMap::new();
+    for (blob, kind, face) in own(stored, operations) {
+        let (1 | 2, Some(Surface::Plane { origin, normal: n, .. })) = (kind, &face.face.surface) else { continue };
+        if (dot3(*n, normal).abs() - 1.0).abs() < 1e-9 {
+            blobs.entry(blob).or_default()[usize::from(kind == 2)].push(dot3(*origin, normal));
+        }
+    }
+    let mut ways = blobs.values().flat_map(|[starts, ends]| starts.iter().flat_map(move |s| ends.iter().map(move |e| e - s)));
+    let first = ways.next().filter(|w| w.abs() > 1e-6)?.signum();
+    ways.all(|w| w * first > 1e-6).then_some(first)
+}
+
 /// The outline of the text the extrude with the operations `operations` took, on `plane`
 /// (origin, x, y), from the faces `stored` of the design's model blobs. Every blob that keeps
 /// the extrude's body whole must give the same one. Whole is a body whose start faces have a
@@ -67,13 +96,7 @@ type Why = (&'static str, String);
 /// was changed have gaps).
 pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
     let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, BTreeSet<i32>)> = BTreeMap::new();
-    for face in stored {
-        let Some((blob, _)) = &face.record else { continue };
-        // a face a later feature copied has that one's operation beside the extrude's, one that
-        // grew together with a face of another feature that one's name: neither shows the outline
-        let own = |numbers: &[i32]| !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n)));
-        let [(kind, numbers)] = &face.face.tags[..] else { continue };
-        let Some(kind) = kind.parse::<i32>().ok().filter(|_| own(numbers)) else { continue };
+    for (blob, kind, face) in own(stored, operations) {
         let (caps, sides) = blobs.entry(blob).or_default();
         match kind {
             1 => caps.push(face),
@@ -275,6 +298,22 @@ mod tests {
         // a text changed since has gaps in its numbers, with a region for each character
         assert_eq!(read(&faces, Some(2)).unwrap().curves.len(), 12);
         assert_eq!(read(&faces, None), Err("its faces not all kept"));
+    }
+
+    #[test]
+    fn the_way_of_an_extruded_text_runs_from_its_start_faces_to_its_end_faces() {
+        let end = |blob: &str, lift: f64| cap(blob, &[("2", &[7])], &[&square(0.0, 3.0)], lift);
+        let way = |faces: &[StoredFace], z: f64| way(faces, &[7, 8].into(), [0.0, 0.0, z]);
+        let mut faces = vec![cap("a", OWN, &[&square(0.0, 3.0)], 2.0), end("a", 1.6), end("a", 1.6)];
+        assert_eq!(way(&faces, 1.0), Some(-1.0));
+        assert_eq!(way(&faces, -1.0), Some(1.0));
+        // the end of another feature's body, and one in another blob
+        faces.push(cap("a", &[("2", &[7, 40])], &[&square(0.0, 3.0)], 9.0));
+        faces.push(end("b", 9.0));
+        assert_eq!(way(&faces, 1.0), Some(-1.0));
+        assert_eq!(way(&faces[..1], 1.0), None);
+        faces.push(end("a", 3.0));
+        assert_eq!(way(&faces, 1.0), None);
     }
 
     #[test]
