@@ -1654,6 +1654,36 @@ component stays its solids):
   stored bore has it, not the hole's own parameter. Its thread is a feature of its own behind
   it ("Thread" below). Which bodies it
   drills is not read: every body under it, and the check decides.
+- **MoveFace** → `transform_face` (FORMAT.md "MoveFace"), in its place, under its name (made
+  unique). SolidCraft's Transform Face takes one face, named by a point on it and by its body's
+  name (required), so a MoveFace becomes one feature for each face it changes (`MoveFace1
+  (1)`, `(2)`, ...; loss `faces-one-by-one`, degraded). A face is found as an OffsetFaces' is.
+  - **Only the part of the motion that changes the face is written**: of a plane the part
+    along its normal, of a round cylinder the part across its axis; a face the motion leaves
+    as it is gets no feature. A turned face turns about its own point (`origin` = the point)
+    and goes on along its new normal: with a far origin, or a shift sideways, SolidCraft refuses.
+  - **The foremost along the motion goes first**: of the two walls of a slot the one ahead has
+    to make room, the other order is refused.
+  - **A plane with a chamfer around it that moves along the axis of both** (the end of a
+    screw): one face at a time is refused when the shift is longer than the chamfer. The plane
+    alone, moved into the material past the chamfer, takes the chamfer away; so it goes there
+    first (1.25 times the chamfer's depth; at once to its place when that lies deeper), then to
+    its place, and a `chamfer` of the same size is made at the new edge (loss
+    `chamfers-made-again`, degraded, in the place of `faces-one-by-one`). At another angle than
+    45 degrees it has two sizes, the first on the face whose normal has the larger z (Chamfer):
+    told only for an axis nearer to Z than 45 degrees, else each face goes by itself.
+  - **A body an earlier cut parted**: SolidCraft leaves one piece the name and calls the other
+    `NAME (1)`, and the file does not say which. When SolidCraft finds no face at the point on
+    `NAME`, the design is asked for once more with these faces on `NAME (1)`, and that is kept
+    only when all of it builds (`selfcheck`, `on_the_other_piece`; `70-1174 v5` of
+    `Micro Class Drone.f3d`).
+  - A MoveFace by distances no longer follows them (`move-fixed`).
+  - Refused, `move-faces`: `record not read`, `not a rigid motion`, `face not read`, `face not
+    found again`, `face on a surface not read`, `body not found`, `no face changed`.
+  - Not built by SolidCraft: faces that move together and touch each other in another way, such as
+    several holes in one step (`BKHM15_BF15_Risers_and_Stepper_Plates.f3d`: "a gap in its
+    offset's loops cannot be bridged"), and faces of an imported body whose edges lie off
+    their faces (`Cable Chain Support` of `Cable_Chains_24mm_holes.f3d`).
 - **OffsetFaces** → `offset_face` (FORMAT.md "OffsetFaces"), in its place, under its name
   (made unique): `faces` one point inside each picked face as it was before the feature,
   `distance` the parameter's name (its value with its sign, in mm, when the parameter is not

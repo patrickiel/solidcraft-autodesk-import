@@ -790,6 +790,37 @@ fn names_a_feature(h: &History, why: &str) -> bool {
     h.written(1, 1).iter().any(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|rest| rest.starts_with(": "))))
 }
 
+/// What SolidCraft says against the features of a design, each with its name: a refusal of the
+/// design (the command line), or its timeline (the plugin).
+fn refusals(reply: &Result<Value, String>) -> String {
+    match reply {
+        Err(why) => why.clone(),
+        Ok(reply) => {
+            let of = |f: &Value| said(f).map(|said| format!("{}: {said}", f["name"].as_str().unwrap_or_default()));
+            reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect::<Vec<_>>().join("; ")
+        }
+    }
+}
+
+/// The history `h` with the moved faces that SolidCraft did not find on their body (`why`,
+/// [`refusals`]) on the other piece of that body: a cut that parted it left the name `NAME` with
+/// one piece, SolidCraft calls the other `NAME (1)`, and the file does not say which is which.
+/// None: no moved face was missed so.
+fn on_the_other_piece(h: &History, why: &str) -> Option<History> {
+    let missed = |name: &str| why.split("; ").any(|w| w.strip_prefix(name).is_some_and(|w| w.starts_with(": invalid input: no face at ")));
+    let mut other = h.clone();
+    let mut found = false;
+    for f in &mut other.features {
+        if let Feature::MoveFace { name, body, .. } = f {
+            if missed(name) {
+                body.push_str(" (1)");
+                found = true;
+            }
+        }
+    }
+    found.then_some(other)
+}
+
 /// The bodies of one component and where the design has it.
 type Placed<'a> = (&'a [Value], &'a [([[f64; 3]; 3], [f64; 3])]);
 
@@ -952,14 +983,23 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
     out.about["left_out"] = h.neutral.iter().map(|(kind, n)| json!({ "kind": kind, "count": n })).collect();
     out.about["stored"] = json!(want.len());
-    let document = alone_document(&name, &h);
+    let mut document = alone_document(&name, &h);
     let values = h.values.clone();
     out.history = Some(h);
     let Some(host) = host.as_mut() else {
         out.refuse(false, "history-not-checked", "", "SolidCraft could not be asked whether the history gives the stored solids".into(), keep);
         return out;
     };
-    let reply = match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
+    let mut ask = |document: &Value| host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other));
+    let mut reply = ask(&document);
+    if let Some(other) = out.history.as_ref().and_then(|h| on_the_other_piece(h, &refusals(&reply))) {
+        document = alone_document(&name, &other);
+        let again = ask(&document);
+        if again.as_ref().is_ok_and(|a| not_built(a, &values, usize::MAX).is_none()) {
+            (reply, out.history) = (again, Some(other));
+        }
+    }
+    let reply = match reply {
         Ok(reply) => reply,
         Err(why) => {
             // the command line's answer to a design with a feature SolidCraft refuses: its
@@ -1168,7 +1208,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // a thread's face is named by a point, and SolidCraft finds it among the
                         // bodies of every component, each in its own space: the last component
                         // with a thread gives up its history first, not all of them theirs
-                        let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Shell { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thread { .. })));
+                        let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thread { .. })));
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
                         const BESIDE: &str = "the history, in the design beside the others, does not give the bodies it gives alone, where the file has them";
                         // what a feature finds or repeats can depend on the bodies built before
@@ -1413,6 +1453,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "faces-one-by-one" => ("MoveFace as one feature for each face", "move_face", "degraded"),
+        "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
         "mirror-fixed" => ("Mirror about a fixed plane", "mirror", "degraded"),
         "pattern-fixed" => ("Pattern along fixed directions", "pattern", "degraded"),
         "circular-pattern-fixed" => ("Circular pattern about a fixed axis", "pattern", "degraded"),
@@ -2341,6 +2383,52 @@ mod tests {
         };
         assert_eq!(said(format!("{feature}: invalid input: not supported yet")), (json!(true), json!("history-rebuild")));
         assert_eq!(said("limit-exceeded".into()), (json!(false), json!("history-not-checked")));
+    }
+
+    #[test]
+    fn a_moved_face_not_on_its_body_is_looked_for_on_the_piece_a_cut_parted_from_it() {
+        /// Builds the history only when the moved face is on the body `on`; `plugin`: says so in
+        /// the timeline.
+        struct Parted {
+            on: &'static str,
+            plugin: bool,
+            asked: usize,
+        }
+        impl Host for Parted {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let moved = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "transform_face").unwrap();
+                let why = (moved["body"] != self.on).then_some("invalid input: no face at [1, 1, 2]");
+                match why {
+                    Some(why) if !self.plugin => Err(format!("MoveFace1 (1): {why}")),
+                    _ => Ok(json!({ "timeline": [{ "name": "MoveFace1 (1)", "error": why }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] })),
+                }
+            }
+        }
+        let mut h = a_history();
+        let moved = crate::history::FaceMotion { face: [1.0, 1.0, 2.0], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, 1.0] };
+        h.features.push(Feature::MoveFace { name: "MoveFace1 (1)".into(), body: "Body 7".into(), moved });
+        let body = |h: &History| match h.features.last() {
+            Some(Feature::MoveFace { body, .. }) => body.clone(),
+            _ => String::new(),
+        };
+        for plugin in [false, true] {
+            let decided = |on| {
+                let mut host = Parted { on, plugin, asked: 0 };
+                let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), true);
+                (got.about["outcome"].clone(), got.about["reason"].clone(), got.history.map(|h| body(&h)), host.asked)
+            };
+            assert_eq!(decided("Body 7"), (json!("history"), Value::Null, Some("Body 7".into()), 1));
+            assert_eq!(decided("Body 7 (1)"), (json!("history"), Value::Null, Some("Body 7 (1)".into()), 2));
+            // on neither: the first answer stands, with the name the file gives
+            let neither = decided("Body 8");
+            assert_eq!((&neither.1, &neither.2, neither.3), (&json!("history-rebuild"), &Some("Body 7".into()), 2));
+        }
+        assert!(on_the_other_piece(&h, "MoveFace1 (1): invalid input: the offset is refused").is_none());
+        assert!(on_the_other_piece(&h, "MoveFace1 (10): invalid input: no face at [1, 1, 2]").is_none());
     }
 
     #[test]
