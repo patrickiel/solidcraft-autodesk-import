@@ -57,6 +57,7 @@ const REMOVED: &[&str] = &[
 ];
 const DEGRADED: &[&str] = &[
     JOINED,
+    "body-mesh",
     "joints",
     "occurrence-several-components",
     "root-occurrence-moved",

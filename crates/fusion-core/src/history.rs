@@ -135,7 +135,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 28] = [
+const NEUTRAL: [(&str, &str); 35] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -168,6 +168,15 @@ const NEUTRAL: [(&str, &str); 28] = [
     ("1339A425", "decals"),
     // ReparentDecal: takes a body's decals along to another component
     ("221EA5C3", ""),
+    // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
+    // themselves are the structure's to name. Convert Mesh `62B85DC3` makes a solid: not here
+    ("99F6967E", "meshes"),
+    ("548B7CBE", "meshes"),
+    ("DDB7BC00", "meshes"),
+    ("BE693D4C", "meshes"),
+    ("68691143", "meshes"),
+    ("CA2AE956", "meshes"),
+    ("82824A10", "meshes"),
 ];
 /// The feature that makes an empty component and its occurrence; no feature list holds it.
 const CREATE_COMPONENT: &str = "78B9DEFC";
@@ -218,7 +227,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 66] = [
+const KINDS: [(&str, &str); 73] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -253,6 +262,13 @@ const KINDS: [(&str, &str); 66] = [
     (SHELL, "Shell"),
     ("FCBB1707", "Sweep"),
     ("99F6967E", "base mesh feature"),
+    ("548B7CBE", "Scale of a mesh"),
+    ("DDB7BC00", "Modify of a mesh"),
+    ("BE693D4C", "MeshReduce"),
+    ("68691143", "MeshRepair"),
+    ("CA2AE956", "GenerateFaceGroups"),
+    ("82824A10", "CopyPasteMeshes"),
+    ("62B85DC3", "Convert Mesh"),
     ("02E8AA49", "JointOrigin"),
     ("D45FD6C4", "Scale"),
     ("0EE4A83E", "Canvas"),
@@ -11673,6 +11689,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "joint-origins" => "the timeline's joint origins are not imported",
             "component-copies" => "the timeline's patterns and mirrors of components are not imported: each copy they made is placed where the file has it, and no longer follows them",
             "decals" => "the timeline's decals (pictures on a face) are not imported",
+            "meshes" => "the timeline's meshes and the features that change them are not imported: no feature that is read is made of one",
             "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
         };
@@ -11994,8 +12011,8 @@ mod tests {
 
     #[test]
     fn what_changes_bodies_or_is_not_decided_is_not_passed_over() {
-        // Align, ComponentFromBodies, PasteBodies, RemoveBody, Move; Arrange, PCB
-        for group in ["359F7902", MOVER, "BA3059E4", "4A782808", "64E40C8E", "8ADB24F3", "B0EEF272"] {
+        // Align, ComponentFromBodies, PasteBodies, RemoveBody, Move, Convert Mesh; Arrange, PCB
+        for group in ["359F7902", MOVER, "BA3059E4", "4A782808", "64E40C8E", "62B85DC3", "8ADB24F3", "B0EEF272"] {
             assert!(NEUTRAL.iter().all(|n| n.0 != group), "{group}");
         }
         // every entry is there once and has a name

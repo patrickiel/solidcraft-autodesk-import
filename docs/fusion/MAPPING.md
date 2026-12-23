@@ -164,6 +164,7 @@ incomplete, `info` and `degraded` do not):
 | `component-not-placed`, `body-not-placed`, `occurrence-not-reached` | components that hold bodies and that no placed occurrence reaches, their bodies and the occurrences inside them, unless the timeline removed them (`component-removed`, `body-removed`, `occurrence-removed-with-component`: info); `component-without-body-not-placed`: info |
 | `root-occurrence-moved` | degraded: a root occurrence with a transform of its own, not applied |
 | `body-not-read`, `blob-unread`, `body-not-in-blob`, `blob-missing` | solid bodies the reader does not carry over (its reasons: the report's `totals.bodies_refused`), listed bodies a blob does not hold, a blob that is missing |
+| `body-mesh` | degraded: the mesh bodies a component lists (FORMAT.md "Mesh bodies"); the design is its solids |
 | `body-no-solid` | info: surfaces, wires, empty bodies ("Checking a design") |
 | `body-not-confirmed` | SolidCraft does not read the body's STEP as written (`totals.bodies_not_confirmed`) |
 | `body-joined-kept` | degraded: a body in the design that the timeline joined into another one, each named with its component as SolidCraft names it (the report's `bodies_joined`): it may be surplus ("Bodies of a join or cut") |
@@ -570,7 +571,9 @@ component stays its solids):
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
-  (`joint-origins`: a place for a joint, no body) and the Derive features ExternalDerived
+  (`joint-origins`: a place for a joint, no body), what brings a mesh in or changes one
+  (`meshes`; the mesh bodies are the design's loss `body-mesh`; a Convert Mesh makes a solid
+  and is refused) and the Derive features ExternalDerived
   and DerivedContext (`derive-links`: their bodies are those of their derived base
   features, below). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
