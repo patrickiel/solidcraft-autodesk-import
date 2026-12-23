@@ -2433,6 +2433,23 @@ fn selection_sketch(d: &[u8]) -> Option<u64> {
     None
 }
 
+/// The sketches the extrude, revolve, sweep, pipe or loft `f` takes its profiles, its path
+/// and its sections from; none of another feature.
+fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
+    let along = |path: Option<u64>| path.and_then(|h| path_picks(design, h).ok()).into_iter().flatten().map(|p| p.0);
+    let profiles = |holders: Vec<u64>| holders.into_iter().flat_map(|h| profile_sketches(design, h));
+    match design.group(f) {
+        EXTRUDE | REVOLVE => profiles(design.refs_of(f, PROFILE)).collect(),
+        SWEEP => sweep_header(design, f).map_or_else(Vec::new, |h| profiles(h.profiles).chain(along(h.path)).collect()),
+        PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
+        LOFT => {
+            let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
+            profiles(sections.into_iter().filter_map(|s| loft_section(design, s, f)).map(|s| s.holder).collect()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The sketches whose regions or texts the profile holder `holder` names.
 fn profile_sketches(design: &Design, holder: u64) -> Vec<u64> {
     let selections = [SELECTION, TEXT_SELECTION].into_iter().flat_map(|g| design.refs_of(holder, g));
@@ -10033,6 +10050,8 @@ fn change(design: &Design, f: u64) -> Change {
         CIRCULAR => circular_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
         // it changes the bodies it cuts, and its pieces need them
         SPLIT => split_record(design, f).and_then(|s| split_bodies(design, &s.bodies)).map(|cut| Change { changed: cut.clone(), needs: cut, ..Change::default() }),
+        // it takes the faces' body as it is, and makes a body or joins one
+        THICKEN => thicken_record(design, f).map(|t| Change { changed: bodies(&t.acts.holders), needs: named(&t.holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() }),
         _ => None,
     };
     read.unwrap_or_else(|| Change { changed: named(&holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() })
@@ -10062,6 +10081,19 @@ struct Brought {
 /// "A body moved into a new component"). `homes`: the component of each sketch and its
 /// feature.
 fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>, mover: u64, own: &[u64]) -> Result<Brought, Refusal> {
+    // the tools of a Combine that a further component made: with what made them where that
+    // stands here, else as the copy the Combine's component keeps
+    brought_by(design, changes, homes, mover, own, false).or_else(|first| match first.what.ends_with(ELSEWHERE) {
+        true => brought_by(design, changes, homes, mover, own, true).map_err(|_| first),
+        false => Err(first),
+    })
+}
+
+/// Why a chain with features of a further component is not brought along.
+const ELSEWHERE: &str = "a feature of another component";
+
+/// [`brought`]; `copies`: without what made a Combine's tools in a component the body never was in.
+fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>, mover: u64, own: &[u64], copies: bool) -> Result<Brought, Refusal> {
     let kind_of = |f: u64| match design.group(f) {
         EXTRUDE => "Extrude",
         REVOLVE => "Revolve",
@@ -10092,6 +10124,13 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     // the base features that hold bodies of the chain, each with its component
     let mut bases: BTreeMap<u64, u64> = BTreeMap::new();
     let mut next = vec![(body, end)];
+    let needed = |place: usize, from: &BTreeSet<Option<u64>>| -> Vec<u64> {
+        let of = changes.of[place].needs.iter().copied();
+        if !copies || design.group(changes.list[place]) != COMBINE {
+            return of.collect();
+        }
+        of.filter(|r| body_record(design, *r).is_none_or(|b| changes.filled.contains_key(&b.1) || from.contains(&components_of(design, &[b.1])[0]))).collect()
+    };
     loop {
         while let Some((record, until)) = next.pop() {
             if records.get(&record).is_some_and(|u| *u >= until) {
@@ -10121,7 +10160,8 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
             }
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
+            // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -10133,7 +10173,7 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
                 return Err(no("a piece of another body", &format!("the body, or one that went into it, was made by {}, which changed another body with it", kind_of(maker))));
             }
             members.insert(place);
-            next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+            next.extend(needed(place, &from).into_iter().map(|r| (r, place)));
         }
         // the next feature that changes one of the bodies, or repeats one that does
         let acts = |place: usize, at: usize| changes.of[place].changed.iter().any(|r| records.get(r).is_some_and(|until| at < *until));
@@ -10143,14 +10183,14 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
         });
         let Some(place) = found else { break };
         members.insert(place);
-        next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+        next.extend(needed(place, &from).into_iter().map(|r| (r, place)));
     }
     if members.is_empty() && !bases.is_empty() {
         // nothing changed the imported body: the component's own base feature holds it
         return Ok(Brought { list: own.to_vec(), theirs: HashMap::new(), records: BTreeSet::new(), beside: Vec::new() });
     }
     if members.iter().map(|p| component(*p)).chain(bases.values().map(|c| Some(*c))).any(|c| !from.contains(&c)) {
-        return Err(no("a feature of another component", "a feature of another component than the one it was taken from made or changed the body"));
+        return Err(no(ELSEWHERE, "a feature of another component than the one it was taken from made or changed the body"));
     }
     // the other bodies the features make and none of them takes in: the component does not
     // have them
@@ -10167,12 +10207,10 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     for &place in &members {
         let f = changes.list[place];
         let (Some(home), true) = (component(place), theirs.get(&f).is_none()) else { return Err(third()) };
-        if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
-            for sketch in design.refs_of(f, PROFILE).into_iter().flat_map(|p| profile_sketches(design, p)) {
-                let Some(&(at, feature)) = homes.get(&sketch).filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
-                if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
-                    list.push(feature);
-                }
+        for sketch in drawn_from(design, f) {
+            let Some(&(at, feature)) = homes.get(&sketch).filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
+            if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
+                list.push(feature);
             }
         }
         theirs.insert(f, home);
@@ -12798,7 +12836,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its path: a part of one edge of a body, drawn as an arc in a sketch of its own
             if path_of_edges(design, path) {
-                let edge = path_edge(design, shared, component, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+                let edge = path_edge(design, shared, home, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
                 let ([centre, x, y], radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
                 let name = unique(named(d, "Sweep", place));
                 let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0 };
@@ -16935,6 +16973,11 @@ mod tests {
         assert_eq!(refused(&[extrude, (FILLET, 62, 33, &[320]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
         assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
         assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of a revolve's several bodies");
+        // every feature that is read and makes a body comes along; what gives no body does not
+        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER] {
+            assert_eq!(chain(&[(maker, 61, 31, &[]), MOVED_IT], &[(20, 61)]).unwrap().list, [61, 77], "{maker}");
+        }
+        assert_eq!(refused(&[(SHELL, 61, 31, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: body made by Shell");
         // the other body of an extrude stands beside it: whether it can be named is told later
         assert_eq!(chain(&[extrude, MOVED_IT], &[(20, 61), (21, 61)]).unwrap().beside, [21]);
         // of the two pieces of a cut the second goes, then the first

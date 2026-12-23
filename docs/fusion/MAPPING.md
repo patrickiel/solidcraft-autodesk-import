@@ -536,10 +536,16 @@ component stays its solids):
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
     record), `body made by Combine` (and every maker that is no base feature, extrude, revolve,
-    Box, Cylinder, Split, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
-    coordinates may be that component's), `one of a revolve's several bodies` (which is
+    sweep, pipe, loft, Thicken, Form, Convert Mesh, Box, Cylinder, Split, Mirror or pattern),
+    `body made in a third component`, `a feature of another component` (its
+    coordinates may be that component's; not for a Combine's tool, next point), `one of a revolve's several bodies` (which is
     which is not known; an extrude's: "Several bodies of one extrude"), `a piece of another body` (the feature that made it cut it off a
     body that was there).
+  - **A Combine's tool made in a further component** (one the body never was in): what made it
+    does not come along; the tool stands as the copy the Combine's component keeps of it, as in
+    a component's own Combine (`combine-tools`). Read so: `Harness` of `Casing.f3z` and
+    `all together.f3z` (five tools, four of them imported bodies); SolidCraft refuses its
+    `Combine4` ("SmFace::Test #36 Face Near missing Seam"), so it stays the exact solid.
   - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
     moved one, which the component does not have: the other piece of a Split or a cut, the source of a
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
