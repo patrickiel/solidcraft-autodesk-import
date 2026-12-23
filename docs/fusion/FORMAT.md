@@ -4517,7 +4517,15 @@ major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved 
 whole face all the same**: `Pen Cap` of `CAM Turning Pen Assembly.f3d` (`Thread1`, length
 0.5 in from an offset of 0): in the state after the revolve the bore has radius 5.7531 mm,
 in the state after the thread 5.36829 mm, both from y -45.688 to -96.7 mm ("The history
-behind the model").
+behind the model"). **The copies a later pattern makes of the hole have the thread's size
+too**: in `YFrame` of `PrintNC V4 Woodcutter V4.0.38.f3d` 5 holes of `Extrude7` have an
+`M6x1`, and all 15 holes after `R-Pattern1` are stored with radius 2.5175 mm, not 3; so are the
+copies of `Extrude4` (2.117 and 2.5175 mm). **A hole through two walls has two faces under
+the same tags** (`XGantry` there, `LegUpright` of `FlangeCutter.f3z`): the copy the thread's
+selection keeps tells which one it is on. **A feature after the thread keeps the face it
+picked as it was before**: MoveFace2 of `2Z Tram Plate` (`PrintNC V4 Metalcutter
+V4.0.39-B1.f3d`) picks a cylinder the body has with the thread's radius by a copy with the
+sketch's.
 
 **A modelled thread cuts its groove into that face.** The face is first set to its size as
 a cosmetic thread's: a shaft's to the major diameter, a bore's to the minor one, over its

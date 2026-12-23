@@ -1921,18 +1921,25 @@ component stays its solids):
   with `#` in front (`#10-32 UNF`); the series `unc`, `unf`, `unef` by its text,
   `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
   `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder
-  whose copies (the stored faces with its recipe's tags) are whole bands on one axis,
+  whose copies (the stored faces with its recipe's tags; one another feature trimmed, or
+  whose edges are not read, is set aside beside a whole one) are whole bands on one axis,
   circles at both ends and at most a seam, of the thread's radius (half the minor diameter
   in a bore, half the major on a shaft, within 0.001 mm) or of one other radius. The thread
   itself is written only when it also runs over the whole length, its list of 16-byte
   entries is empty and its designation is `M<d>x<p>` or `<size>-<turns> UNC|UNF|UNEF`;
   otherwise it is left out (loss `threads-left-out`, with the first and why) and refuses
   nothing, but the size of its faces is written: Fusion sets the whole face also for a
-  thread over a part of it. Where the faces are not read the check decides, and a face the
-  thread had set to its size makes the history differ: so does `XFrame` of `PrintNC V4
-  Woodcutter V4.0.38.f3d`, whose hole (radius 3 mm) an `M6x1` set to 2.5175 mm before a
-  pattern repeated it, so that no copy has the first radius (a lead: the radius the cut's
-  own profile gives, and the size repeated with the cut). Each thread written is the loss
+  thread over a part of it. Where the tags cover
+  faces in several places, or none, the copy the thread's selection keeps tells which: the
+  stored faces with that copy's tags, on its axis and beside it. Where the faces are not read
+  the check decides. A pattern or a Mirror repeats the size, and the thread, with the feature
+  that made the face (`Repeated.sized`), as Fusion's copies have it; it may name the thread
+  itself (a modelled one is refused: `modelled Thread`). A rectangular pattern whose copies do
+  not all stand in the stored body with the thread's size (a hole that leaves the body)
+  repeats that size in a pattern of its own, `NAME (size)`, which leaves those out
+  (`split_sizes`: `YFrame` of `PrintNC V4 Metalcutter V4.0.39-B1.f3d`); a size no copy of
+  which is stored stays with the others. Circular patterns and Mirrors do not do so yet.
+  Each thread written is the loss
   `thread-fixed`: the hand is not read (right-handed), and the offset is a number.
 - The features stand in place of the component's import features, in that component,
   under the names Fusion shows (made unique in the component). Its occurrences stay where

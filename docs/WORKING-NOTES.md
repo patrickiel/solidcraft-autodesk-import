@@ -331,6 +331,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches; the command
   refuses mirrors and patterns, a document may hold them (below). `solid.pattern.rectangular {skip}` numbers the second direction first and saves
   `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
+  A pattern in a document repeats `offset_face` and `thread` too, with their cut or alone
+  behind the cut's own pattern; a copy with no hole there ends it ("no face at [x, y, z]").
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
