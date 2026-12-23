@@ -516,7 +516,8 @@ component stays its solids):
     to exactly the stored solids; `Parametric Cable Chain v10` and `3D Printable Radial Engine
     v6` have a joining extrude written without names that makes one body of several the file
     keeps apart (`Extrude13`, `Extrude5`; "A join or cut names its bodies"), `drill jig` fails
-    at an OffsetFaces.
+    at an OffsetFaces, `Wheels Drop Switch` (`Top_Assembly_112926.f3z`) is not checked: SolidCraft
+    needs more than 5 GB for that file, with or without this rule.
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `body made by BaseFeature` (an imported body; `... Split` and
     every maker that is no extrude, revolve, Box, Cylinder, Mirror or pattern), `body pasted from
