@@ -2863,8 +2863,13 @@ sets.
   the item has the role). The 8 bytes between the two items are not zero and follow no
   pattern (not data by the look).
 - **The radius** is the value of the parameter with the role `Radius` (cm), e.g. `d6` =
-  `14.00 mm`, 1.4. `TangencyWeight` is `1` in every set of the 41 designs; what another
-  value does is not known (a set with one is not imported).
+  `14.00 mm`, 1.4. `TangencyWeight` is `1` in every set of the 41 designs. Another value (15
+  components of 9 files; what it does to the round's section is not looked at, a set with one is
+  not imported): 0.1 in 3374 of `Toy Car` (35 mm), 0.758567 in six sets of `circuit-graver`
+  (3 mm), 0.759559 in 16011 of `Six Axial Cobot` (3.5 mm), 0.78418 in 5375 of
+  `Prusawire.2026.R1_Modele` (2.216 mm), 1.21592 in 19709 of `CENTERSTAGE` (3.5 mm), 2 in 1026
+  of `EnderWire-Open-Initial.f3z` (1 mm), 4247 of `CUBIC TORCH v11.f3d` (10 mm) and 43857 of
+  `Main.f3z` (69 mm).
 - **F** is 1 in about nine sets of ten (version 9: 116 + 48 + 25 sets with 0 against more
   than 1850 with 1; version 10: 42 against 1291). Read as "tangent chain" (on by default
   in Fusion), **not proved**: no design that builds tells the two apart. Of the 41
@@ -2878,14 +2883,29 @@ sets.
   that varies in the lead. A sample settles it (`docs/TEST-FILES-WANTED.md`).
 - **Kinds by the roles of the set's parameters** (all 4340 fillets): `Radius` alone or
   with `TangencyWeight`: constant radius. `ChordLen` with `TangencyWeight` (lead
-  `00 00 01 00 00 01 00`, the item first): chord length, 1 set. `StartRadius`, `EndRadius`,
+  `00 00 01 00 00 01 00`, the item first): chord length, 2 sets, both with another tangency weight
+  than 1 (2880 of `Toy Car`, 7.071 mm, 0.1; 32817 of `wheel_mesh`, 2 mm, 2). `StartRadius`, `EndRadius`,
   `MidRadius`, `MidParams`: variable radius, 4 sets; in version 9 (sets 14435 and 16340 of
   `Motorcycle Suspension Linkage.f3d`) the lead is `00` × 5, `01 00 00`, then the holder,
   5 zeros, u32 n, n items `MidParams`, 4 zeros, u32 n + 2, the items `StartRadius`,
-  `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`. No parameter at
+  `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`: there 6 `MidParams`
+  from 0 to 0.726268, both ends 0 in and the radii between 0.02 and 0.05 in. 13330 of
+  `Prusawire.2026.R1_Modele` (version 10, 109 bytes) has the two ends alone, 3.65 and 1 mm. How
+  the radius runs between two values is not looked at. No parameter at
   all (45 sets): 32 zeros, the holder, 15 zeros in version 10 (28 in version 9); the
-  selections lead to `A9D2884D` (15 sets, e.g. 2030 and 2031 of `[a]_z_stop.f3d`; not read, a
-  full round by the look) or to `DFE2F969`, a rule fillet by the look (below).
+  selections lead to `A9D2884D`, a full round, or to `DFE2F969`, a rule fillet (both below).
+- **A full round: `A9D2884D`** (class version 0; 15 sets, e.g. 2030 and 2031 of
+  `[a]_z_stop.f3d`), a pick that names a face and the two beside it. From byte 19: `00 00`, a
+  reference to `128CC0A6` (its parts `4C687846`: two points of 3 f64, cm, and a reference to a
+  face recipe `7ACC2A03`), u32 1, then the texts and the copies of a selection: three copies
+  `C46D3EEB`. **The first is the middle face, the one the round takes away**, the other two the sides:
+  the first alone meets both others in an edge, in `[a]_z_stop.f3d`, `corner_ptfe_plate.f3d`
+  and `110mm_y_alignment_spacer.f3d`. The kept face of a copy is found by its number as a
+  picked face's (below). No radius is stored: the round touches all three faces. Between flat
+  faces with parallel edges, w apart, at the angles a and b inside the body, it is the one
+  cylinder of the radius w / (cot(a/2) + cot(b/2)), half the width between parallel sides.
+  Proved by the solid: `[a]_z_stop.f3d` (two full rounds beside three other fillets and two
+  chamfers) gives exactly its stored solid so.
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
@@ -2896,21 +2916,25 @@ sets.
   417); `pin.f3d` of `Magum23__DTS-diy-wheel-truing-stand`, Fillet1. Two sets have one more
   object in front of the second holder, `90055C05` (5054 of `CUBIC TORCH v11.f3d`) and
   `60403D47` (5957 of `Filter_Challenge Exercise_CAD.f3d`): not read.
-- **A rule fillet, by the look: `DFE2F969`** (class version 0): a pick that keeps the edges a
+- **A rule fillet: `DFE2F969`** (class version 0): a pick that keeps the edges a
   rule gave, not picked ones. From byte 19: `00 00`, a reference to `5E1EC0D0`, u32 1, two
   GUID texts, u32 2, u32 0, u32 count and that many copies of edges (the classes of a
   selection's), u32 1, the body record. The radius is an item behind it, not a set's
   `Radius` in its place:
-  - in a set of version 9 with no parameter where the others have it, the item with the
-    role `Radius` behind the holder: 7624 (`d50` 3 mm, item 7635, 49 straight edges) and
+  - in a set with no parameter where the others have it, the item with the role `Radius` behind
+    the holder: 29 bytes that are 0 but the seventh, 1, in version 9 (33 and the ninth in
+    version 10), then the holder. 7624 (`d50` 3 mm, item 7635, 49 straight edges) and
     7896 (16 straight, 1 circular) of `side_skirt_a_300_x2.f3d`, 3250 (12 edges), 3304
-    (16) and 57612 (4) of `Micro Class Drone`;
+    (16) and 57612 (4) of `Micro Class Drone`; 9691, 757407, 757744, 757945 and 758202 of
+    `EnderWire-Open-Initial.f3z`, 5230 of `Prusawire.2026.R1_Modele`;
   - **without a set** (the header's count is 0, then u32 1, `01 01`, a reference to an item with
-    the role `radius`): 539 of `Reciprocating Motion.f3d` (`d10` 2 mm, item 552; 10 straight
-    edges, 2 on splines), 13185 of `3-8 Sample File.f3d` (`d62` 5 mm, item 13192; no copy).
+    the role `radius`, u32 2, u32 3, u32 1, the holder): 539 of `Reciprocating Motion.f3d`
+    (`d10` 2 mm, item 552; 10 straight edges, 2 on splines), 13185 of `3-8 Sample File.f3d`
+    (`d62` 5 mm, item 13192; no copy).
 
-  Not proved and not read: no component with one has a stored solid the rest of its history
-  leads to, and what the rule is (`5E1EC0D0`) is not looked at.
+  Proved by the solid with a set: `Cam Mount` of `Micro Class Drone.f3d` (one extrude, three
+  fillets, one chamfer; one of the fillets is a rule fillet) gives exactly its stored solid. Without a
+  set no solid checks it yet. What the rule is (`5E1EC0D0`) is not looked at.
 - **No set, no size**: 6956 of `door_hinge_x4.f3d` (258 bytes) and 262114, 306403 and 307183 of
   `Halo Controller v137.f3d` (stream 3) name neither an item nor a holder; 63615, the same fillet
   in the six files of PrintNC V4 (stream 8), names a holder of 8 selections and no item, and no
@@ -3475,7 +3499,7 @@ numbers have gaps. In 13 chamfers a pick names a set number above the count of s
 
 **A set `0D383DB2`** is one size with what it is applied to. From byte 19: `00 00`; in
 class version 2 a byte L (version 0 has none); a byte X (1 in 13 sets of kind 3, 0 in
-every other set); three references: the item of the angle (`Rotate Angle`), of the distance (`Distance`;
+every other set: the distance is on the other face, below); three references: the item of the angle (`Rotate Angle`), of the distance (`Distance`;
 `Distance 1` with two distances; `leftDistance` in set version 0), of the second distance
 (`Distance 2`; `rightDistance`); u32 kind; three references: the holder of the edges, a
 second holder, a third (filled once, with the two others null: design 167 of
@@ -3491,8 +3515,7 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   along its vector, a circle the positive way about its normal; of a picked face the edges
   around its kept copy, in their direction there). In numbers: with n a face's outward normal,
   t the edge's direction and w the direction into the face away from the edge, the face with
-  w · (n × t) > 0. The angle is the one between the chamfer and that face. No byte beside the
-  copy's direction says it: X is 0 in all of these sets. Evidence, by the chamfer's own face
+  w · (n × t) > 0. The angle is the one between the chamfer and that face. **With X = 1 it is the other face**, the one to the right. Evidence (X is 0 in all of these sets), by the chamfer's own face
   among the stored ones (a plane along a line, a cone along a circle), computed for both ways:
   in the 60 designs up to 25 MB with two sizes that differ, 42 chamfers have one that fits one
   way only. 40 agree with the rule on every edge: 27 straight edges and 11 circles at an outer
@@ -3507,7 +3530,16 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   before: the order of the recipe's entries, the order of the tags, the larger z of the normal.
   The faces a later chamfer runs between can be missing in the `.smb` and stand in the `.smbh`
   only (Chamfer3, 2605, of `spool_holder_base.f3d`, between the planes of its Chamfer1).
-  X is 1 in 13 sets (98719 of design 17 of `EnderWire-Open-Initial.f3z`): what it is, not known.
+  X = 1, by the chamfer's own stored face: in each set that has one it fits the other face and not
+  the left one: 1493 (0.1 mm), 1738 and 2292 (2 mm, 60°) and 7221 (2 mm, 65°) of
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, 98719 (0.6 mm, 70°) and 24471 (0.75 mm, 35°) of
+  `EnderWire-Open-Initial.f3z`.
+- **The sign of the normals.** Where bodies touch at the edge, or a face is kept as it was, the
+  stored copies of a face do not agree on which way is out. The chamfer's own face settles
+  it: its outward normal lies between those of the two faces, at an outer and at an inner corner
+  (46928 of `Rover_Full`, 339893 of `ba_drive_units.f3d`, 157131 of `z_carriage_front.f3d`,
+  310623 of `EnderWire-Open-Initial.f3z`, 9924 of `Main.f3z`, all with X = 0: read so, each agrees
+  with the rule).
 - **An edge's recipe** does not always begin with the edge's two faces: an entry `-1` stands in
   front of them in Chamfer1 of `Bearing Pin` (design 59 of `EnderWire-Open-Initial.f3z`),
   and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
@@ -5391,8 +5423,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
       it), `TangencyWeight`, selections of class version 1, chord length, variable radius, the
-      rule of a `DFE2F969` and the sets that lead to `A9D2884D`.
-   8. Chamfers ("Chamfer"): what X = 1, B = 0 and L = 0 are, the u32 2 and 3 of the header,
+      rule of a `DFE2F969`, a full round between faces that are not flat.
+   8. Chamfers ("Chamfer"): what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
