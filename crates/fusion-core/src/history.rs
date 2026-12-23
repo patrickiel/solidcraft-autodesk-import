@@ -627,6 +627,20 @@ pub enum Feature {
         /// The name of the body, when a Move names it; else none.
         named: Option<String>,
     },
+    /// The body of another component that a Combine takes as a tool, as its component's
+    /// model blob last has it: an import feature of exactly that solid, in front of the
+    /// Combine (docs/fusion/MAPPING.md "Combine").
+    Tool {
+        name: String,
+        /// The body object its body record names: a model blob of the other component
+        /// lists it.
+        body: u64,
+        /// The body as STEP, in the coordinates of its own component; empty until the
+        /// caller has read it from the blob ([`History::tools`], [`History::set_tool`]).
+        step: String,
+        /// The body's name here.
+        named: String,
+    },
     /// A Move of whole bodies by a rigid motion.
     Move {
         name: String,
@@ -711,7 +725,7 @@ impl Feature {
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
-            Feature::Remove { body, .. } | Feature::Coil { body, .. } => vec![body],
+            Feature::Remove { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
         }
@@ -786,6 +800,26 @@ impl History {
             _ => None,
         };
         self.features.iter().filter_map(body).collect()
+    }
+
+    /// The bodies of other components its Combines take as tools, by their body objects.
+    pub fn tools(&self) -> BTreeSet<u64> {
+        let body = |f: &Feature| match f {
+            Feature::Tool { body, .. } => Some(*body),
+            _ => None,
+        };
+        self.features.iter().filter_map(body).collect()
+    }
+
+    /// Gives every tool that is the body `body` of another component its solid as STEP.
+    pub fn set_tool(&mut self, body: u64, text: &str) {
+        for f in &mut self.features {
+            if let Feature::Tool { body: b, step, .. } = f {
+                if *b == body {
+                    *step = text.to_string();
+                }
+            }
+        }
     }
 
     /// Gives the base feature's or the Form's body `body` its solid as STEP; `None`: the
@@ -966,7 +1000,7 @@ impl History {
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Draft { angle, .. } => *angle = swapped(angle),
-                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
+                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -1140,6 +1174,12 @@ impl History {
                     if let Some(named) = named {
                         feature["body_names"] = json!([named]);
                     }
+                    feature
+                }
+                Feature::Tool { name, step, named, .. } => {
+                    let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
+                    let mut feature = autodesk_core::design::import_feature(id, name, &file, step.clone(), component);
+                    feature["body_names"] = json!([named]);
                     feature
                 }
                 // as SolidCraft saves a move: lengths and the angle as text with their units
@@ -9446,6 +9486,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Forms whose bodies are import features, and those that hold no body
     let (mut forms, mut empty_forms) = (0, 0);
     let mut derived = 0;
+    let mut tools_brought = 0;
     // the bodies Mirrors and Splits made: each has its name from its Mirror or Split
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     let mut splits = 0;
@@ -9594,10 +9635,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if c.component {
                 return Err(refusal("combine-component", "new component", me("puts its result into a new component")));
             }
-            if c.foreign {
-                return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component")));
-            }
+            let body = |record: u64| format!("Body {record}");
             let mut used = Vec::with_capacity(c.tools.len() + 1);
+            // the tools of other components: their names here
+            let mut foreign: Vec<String> = Vec::new();
             for holder in std::iter::once(c.target).chain(c.tools.iter().copied()) {
                 let Some(record) = held_body(design, holder) else {
                     return Err(refusal("combine-body", "body not found", me("names a body that is not found (a body an earlier feature changed or moved)")));
@@ -9609,7 +9650,28 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
                 }
                 if !list[..place].contains(&maker) {
-                    return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
+                    let [here, there] = components_of(design, &[f, maker])[..] else { unreachable!("two were asked") };
+                    if here.is_none() || there.is_none() || here == there {
+                        return Err(refusal("combine-component", "body made by no earlier feature", me("names a body no earlier feature of its component made")));
+                    }
+                    if holder == c.target {
+                        return Err(refusal("combine-component", "target of another component", me("changes a body of another component")));
+                    }
+                    let Some((axis, angle, translate)) = transform(design, holder).as_ref().and_then(motion) else {
+                        return Err(refusal("combine-component", "tool not placed by a rigid motion", me("names a body of another component whose place here is not read")));
+                    };
+                    // a name of its own: another Combine can take the same body again
+                    let (title, tool) = (unique(format!("{} (tool)", named(d, "Combine", place))), format!("{} of {f}", body(record)));
+                    out.features.push(Feature::Tool { name: title.clone(), body: object, step: String::new(), named: tool.clone() });
+                    if angle != 0.0 || translate != [0.0; 3] {
+                        out.features.push(Feature::Move { name: unique(format!("{title} place")), bodies: vec![tool.clone()], axis, angle, translate });
+                    }
+                    foreign.push(tool);
+                    tools_brought += 1;
+                    if !c.keep {
+                        gone.insert(record);
+                    }
+                    continue;
                 }
                 if is_imported(design.group(maker)) {
                     if !name_imported(&mut out.features, design, object, format!("Body {record}")) {
@@ -9621,7 +9683,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 used.push((record, maker));
             }
-            let body = |record: u64| format!("Body {record}");
+            if c.foreign && foreign.is_empty() {
+                return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component that are not found")));
+            }
             for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !is_imported(design.group(u.1))) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // of several bodies not told apart: right only when a join takes them all
@@ -9642,13 +9706,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let (Some([piece]), "cut") = (records.get(&f).map(Vec::as_slice), operation) {
                 pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
             }
+            // kept are the component's own tools: a body of another component stays there
+            let keep = c.keep && used.len() > 1;
             out.features.push(Feature::Combine {
                 name: unique(named(d, "Combine", place)),
                 operation,
                 target: body(used[0].0),
-                tools: used[1..].iter().map(|u| body(u.0)).collect(),
-                keep: c.keep,
+                tools: used[1..].iter().map(|u| body(u.0)).chain(foreign.iter().cloned()).collect(),
+                keep,
             });
+            if keep {
+                out.features.extend(foreign.into_iter().map(|body| Feature::Remove { name: unique("Remove".into()), body }));
+            }
             continue;
         }
         if design.group(f) == MOVE {
@@ -11594,7 +11663,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -11737,6 +11806,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
+    lose("combine-tools", tools_brought, "a body of another component that a Combine joins or cuts with stands here as its exact solid: it no longer follows its component");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
@@ -15408,6 +15478,26 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    #[test]
+    fn a_tool_of_another_component_is_an_import_feature_in_front_of_its_combine() {
+        let tool = |body, named: &str| Feature::Tool { name: "Combine1 (tool)".into(), body, step: String::new(), named: named.into() };
+        let mut h = History {
+            features: vec![
+                tool(43, "Body 33 of 10"),
+                Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 34".into(), tools: vec!["Body 33 of 10".into()], keep: false },
+                tool(43, "Body 33 of 11"),
+            ],
+            ..History::default()
+        };
+        // the same body for two Combines: one solid to read, given to both
+        assert_eq!(h.tools(), BTreeSet::from([43]));
+        h.set_tool(43, "ISO");
+        let written = h.written(4, 2);
+        assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Body 33 of 10"])));
+        assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!("ISO"), &json!(["Body 33 of 11"])));
+        assert_eq!(written[1]["tools"], json!(["Body 33 of 10"]));
     }
 
     /// A Split 10 by the objects `tools` select (each its class, its id and what it refers

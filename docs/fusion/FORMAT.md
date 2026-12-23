@@ -4230,10 +4230,32 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   targets `00 01` 630, `01 01` 539, `00 00` 46, `01 00` 32 (a kept tool or a target with 1:
   used up or removed by a later feature, not checked one by one). The second byte is not
   understood (visibility is a lead).
-- **Bodies of another component**: the GUID is not zero and the list in front holds
-  entries in 125 Combines of no new component (GUID alone 11); with a new component 7
-  and 4, neither 4. Counted by the bodies' makers: in 437 of the 1264 a tool or the target
-  was made by no earlier feature of the Combine's component. Not read.
+- **Bodies of another component** (680 files up to 80 MB: 326 Combines in 74 files name
+  one, 11 of them with a new component). It is always a **tool, never the target**.
+  - Its place: the holder's transform `2DF7DA30` is the way from the tool's component into
+    the Combine's (491 moved, 489 the identity; the Combine's own bodies have the
+    identity), as for a sketch of another component. The direction by the stored solids of
+    kept tools: a cylinder of `Axle v1` lies on the target's of the Combine 14101 of `Form Car
+    Body Concept - Sample.f3d`, one of `M5 1mm Spacer` on the `Stepper` parts of the Combine
+    355755 of `ba_drive_units.f3d` (both turned and shifted), by the transform only, not by
+    its inverse and not unmoved.
+  - Tools kept: the GUID is zero and the list in front empty (195 of 197); the tool's
+    record says it is there (`00 01` 214, `01 01` 6, `00 00` 3).
+  - Tools not kept: the GUID is set and the list in front holds **one RemoveBody for each
+    tool** (118 Combines, 757 tools, every record `01 01`). That RemoveBody belongs to the
+    *tool's* component, is in no feature list, stands in the timeline directly behind the
+    Combine and names the tool's record: object 3624 at place 139 behind 3599 at 138 in
+    `single chanel middle bit.f3d`, 921 at 119 behind 896 in `torch extender.f3d`, 65829 in
+    `Yesoul S3.f3d`. A null entry goes with a tool whose holder names no record (896 of
+    `single chanel middle bit.f3d`).
+  - By (operation, tools kept): (1,1) 188, (0,0) 78, (1,0) 40, (0,1) 9. Tools of one
+    Combine: one 248, two 28, up to 24. Their makers: `D7015B81` 520, an extrude 241,
+    a Mirror 120, a pattern `AE12AD3F` 32, a Combine 23, `F193B033` 14.
+  - 75 more have the GUID or the list in front and no such body found: 60 with a tool that
+    names no record, 10 one that names two, 5 with bodies of their own only.
+  - By the solids, built exactly: `Pin` of `Cardan Joint v1.f3d` (cut, tool kept, identity) and
+    `Spur Gear (26 teeth)` of `Case_Revision 1 v14.f3d` (4435: cut, tool used up, turned by 35°
+    and shifted).
 - **Who made the bodies** (where a record is named): targets by an extrude of the
   component with one record 576, with two or more 89, by a base feature outside the list
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
@@ -4241,8 +4263,7 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
   record where its profile has not one entry for each body ("Which record is which lump"),
   and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
-  selections `5A1BF548` and those that name no record; what the GUID and the list in front
-  say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
+  selections `5A1BF548` and those that name no record (`docs/TEST-FILES-WANTED.md` 15).
 
 #### RemoveBody
 

@@ -1340,6 +1340,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
+        "combine-tools" => ("Tool of another component as its exact solid", "body", "degraded"),
         "form-empty" => ("Form without a body left out", "form", "dropped"),
         "form-no-solid" => ("Surface of a Form left out", "body", "dropped"),
         _ => ("Not carried over", "case", "dropped"),
