@@ -1231,6 +1231,11 @@ impl History {
                     if let Some(depth) = depth {
                         feature["depth"] = json!(depth);
                     }
+                    // Fusion counts them from the point, also where it lies above the face;
+                    // SolidCraft from the face, if it is not told
+                    if depth.is_some() || *form == "counterbore" {
+                        feature["measure_from"] = json!("position");
+                    }
                     feature
                 }
                 Feature::Offset { name, faces, distance } => json!({
@@ -7747,7 +7752,7 @@ struct Change {
     /// The bodies it changes.
     changed: Vec<u64>,
     /// The bodies it needs beside them: a Combine's tools, those a join takes in whole, those
-    /// a Mirror or a pattern copies.
+    /// a Mirror or a pattern copies, those a Split cuts.
     needs: Vec<u64>,
     /// Those that are no bodies of their own behind it.
     used: Vec<u64>,
@@ -7849,6 +7854,8 @@ fn change(design: &Design, f: u64) -> Change {
         MIRROR => mirror_record(design, f).and_then(|m| copies(m.kind, m.objects, m.join)),
         PATTERN => pattern_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
         CIRCULAR => circular_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
+        // it changes the bodies it cuts, and its pieces need them
+        SPLIT => split_record(design, f).and_then(|s| split_bodies(design, &s.bodies)).map(|cut| Change { changed: cut.clone(), needs: cut, ..Change::default() }),
         _ => None,
     };
     read.unwrap_or_else(|| Change { changed: named(&holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() })
@@ -7865,6 +7872,9 @@ struct Brought {
     /// The body records those act on here: of a feature on several bodies the others count
     /// for nothing.
     records: BTreeSet<u64>,
+    /// The records of the bodies those leave beside the one brought: they are removed behind
+    /// them.
+    beside: Vec<u64>,
 }
 
 /// The features that give a component the body the ComponentFromBodies `mover` brought it,
@@ -7933,15 +7943,16 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
                 continue;
             }
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
-            if !copy && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
+            let piece = design.group(maker) == SPLIT;
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
-            if copy && changes.of[place].needs.is_empty() {
+            if (copy || piece) && changes.of[place].needs.is_empty() {
                 return Err(made_by(maker));
             }
             let of = &changes.of[place].changed;
-            if !of.is_empty() && !of.contains(&record) {
+            if !piece && !of.is_empty() && !of.contains(&record) {
                 return Err(no("a piece of another body", &format!("the body, or one that went into it, was made by {}, which changed another body with it", kind_of(maker))));
             }
             members.insert(place);
@@ -7959,22 +7970,20 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     }
     if members.is_empty() && !bases.is_empty() {
         // nothing changed the imported body: the component's own base feature holds it
-        return Ok(Brought { list: own.to_vec(), theirs: HashMap::new(), records: BTreeSet::new() });
+        return Ok(Brought { list: own.to_vec(), theirs: HashMap::new(), records: BTreeSet::new(), beside: Vec::new() });
     }
     if members.iter().map(|p| component(*p)).chain(bases.values().map(|c| Some(*c))).any(|c| !from.contains(&c)) {
         return Err(no("a feature of another component", "a feature of another component than the one it was taken from made or changed the body"));
     }
-    // every other body the features make has to go into this one: the component has no other
+    // the other bodies the features make and none of them takes in: the component does not
+    // have them
     gone.extend(members.iter().flat_map(|p| &changes.of[*p].used));
     let made = members.iter().filter_map(|p| changes.made.get(&changes.list[*p])).flatten();
-    let beside = made.chain(records.keys()).find(|r| **r != body && !gone.contains(r));
-    if let Some(maker) = beside.and_then(|r| body_record(design, *r)).map(|r| r.1) {
-        let own = body_record(design, body).map_or(maker, |r| r.1);
-        return Err(match design.group(own) {
-            MIRROR | PATTERN | CIRCULAR => made_by(own),
-            _ if maker == own => no("one of an extrude's several bodies", "the body is one of the several an extrude made, which are not told apart"),
-            _ => no(&format!("another body beside it, by {}", kind_of(maker)), &format!("{} among the features that made it leaves another body beside it, which the component does not have", kind_of(maker))),
-        });
+    let beside: BTreeSet<u64> = made.chain(records.keys()).copied().filter(|r| *r != body && !gone.contains(r)).collect();
+    if let Some((_, own, _)) = body_record(design, body).filter(|r| matches!(design.group(r.1), EXTRUDE | REVOLVE)) {
+        if beside.iter().any(|r| body_record(design, *r).is_some_and(|r| r.1 == own)) {
+            return Err(no("one of an extrude's several bodies", "the body is one of the several an extrude made, which are not told apart"));
+        }
     }
     let mut list: Vec<u64> = bases.keys().copied().collect();
     let mut theirs: HashMap<u64, u64> = bases.into_iter().collect();
@@ -7995,7 +8004,7 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     }
     let held = design.refs_of(mover, BASE_FEATURE);
     list.extend(own.iter().copied().filter(|f| !held.contains(f)));
-    Ok(Brought { list, theirs, records: records.into_keys().collect() })
+    Ok(Brought { list, theirs, records: records.into_keys().collect(), beside: beside.into_iter().collect() })
 }
 
 /// Whether the selection `s` counts where only the bodies `only` do: one that names no body
@@ -8705,7 +8714,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
+    if brought.is_some_and(|b| !b.beside.is_empty())
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -8764,6 +8774,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     let mut sweep_parameters = 0;
     let mut sweep_edges = 0;
+    // the bodies the features of other components leave beside the one they were brought for
+    let beside = brought.map(|b| (b.theirs.len(), &b.beside[..])).filter(|b| !b.1.is_empty());
+    macro_rules! remove_beside {
+        ($place:expr) => {
+            for record in beside.iter().filter(|b| b.0 == $place).flat_map(|b| b.1) {
+                let known = Known { before: &list[..$place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                let no = |(what, _): (String, String)| refusal(MOVED, &format!("ComponentFromBodies: another body beside it: {what}"), "the features that made the body before it was moved into this component leave another body beside it, which has no name here to remove it by".into());
+                let bodies = match pieces.get(record) {
+                    Some(piece) => vec![piece.clone()],
+                    None => known.named(design, &[*record], &mut out.features).map_err(no)?,
+                };
+                gone.insert(*record);
+                out.features.extend(bodies.into_iter().map(|body| Feature::Remove { name: unique("Remove".into()), body }));
+            }
+        };
+    }
     for (place, &f) in list.iter().enumerate() {
         if let Some(p) = past {
             if p.skip.contains(&f) || !is_read(design.group(f)) {
@@ -8771,6 +8797,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             p.at.set(Some(f));
         }
+        remove_beside!(place);
         starts.push((f, out.features.len()));
         // the component the feature is of, and the bodies it counts for here
         let (home, only) = match brought.and_then(|b| Some((*b.theirs.get(&f)?, &b.records))) {
@@ -10647,6 +10674,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             });
         }
     }
+    remove_beside!(list.len());
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
     if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Base { .. })) {
@@ -11710,10 +11738,10 @@ mod tests {
         h.distinct(&mut ["d9".to_string(), "d10".to_string()].into());
         assert_eq!(h.written(4, 2), vec![
             json!({ "type": "hole", "id": 4, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
-                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "depth": "d8", "hole": { "type": "drilled", "tip_angle": "118 deg" } }),
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "depth": "d8", "measure_from": "position", "hole": { "type": "drilled", "tip_angle": "118 deg" } }),
             // no depth: through all
             json!({ "type": "hole", "id": 5, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
-                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "hole": { "type": "counterbore", "cb_diameter": "d10_2", "cb_depth": "3 mm" } }),
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "measure_from": "position", "hole": { "type": "counterbore", "cb_diameter": "d10_2", "cb_depth": "3 mm" } }),
         ]);
     }
 
@@ -13529,7 +13557,17 @@ mod tests {
         assert_eq!(refused(&[extrude, MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of an extrude's several bodies");
         // of the two pieces of a cut the second goes, then the first
         assert_eq!(refused(&[extrude, (EXTRUDE, 62, 31, &[120]), (MOVER, 75, 31, &[121, 74])], &[(20, 61), (21, 62)]), "ComponentFromBodies: a piece of another body");
-        assert_eq!(refused(&[extrude, (EXTRUDE, 62, 31, &[120]), MOVED_IT], &[(20, 61), (21, 62)]), "ComponentFromBodies: another body beside it, by Extrude");
+    }
+
+    #[test]
+    fn a_body_left_beside_a_moved_one_is_named_to_be_removed() {
+        const MOVED_IT: (&str, u64, u64, &[u64]) = (MOVER, 75, 31, &[120, 74]);
+        // the second extrude cuts the first one's body and leaves a second piece of it
+        let brought = chain(&[(EXTRUDE, 61, 31, &[]), (EXTRUDE, 62, 31, &[120]), MOVED_IT], &[(20, 61), (21, 62)]).unwrap();
+        assert_eq!((brought.list, brought.beside), (vec![61, 62, 77], vec![21]));
+        // a body of a feature that does not come along is not there to be removed
+        let alone = chain(&[(EXTRUDE, 61, 31, &[]), (EXTRUDE, 62, 31, &[]), MOVED_IT], &[(20, 61), (21, 62)]).unwrap();
+        assert_eq!((alone.list, alone.beside), (vec![61, 77], vec![]));
     }
 
     #[test]
