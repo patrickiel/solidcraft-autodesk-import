@@ -519,9 +519,9 @@ component stays its solids):
     at an OffsetFaces, `Wheels Drop Switch` (`Top_Assembly_112926.f3z`) is not checked: SolidCraft
     needs more than 5 GB for that file, with or without this rule.
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
-    bodies`, `body not found`, `body made by BaseFeature` (an imported body; `... Split` and
-    every maker that is no extrude, revolve, Box, Cylinder, Mirror or pattern), `body pasted from
-    another place`, `body made in a third component`, `a feature of another component` (its
+    bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
+    record), `body made by Split` (and every maker that is no base feature, extrude, revolve,
+    Box, Cylinder, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
     coordinates may be that component's). The features must leave the moved body and no other: `body made by Mirror` (or a pattern)
     when the source stays beside the copy, `one of an extrude's several bodies`, `another body
     beside it, by Split` (or another kind). `a piece of another body`: the feature that made it
@@ -529,12 +529,21 @@ component stays its solids):
   - **Not guarded by the tags** (22 of 666 bodies have a face of a feature outside the chain):
     the self-check decides, as for every history. A feature too many or too few costs the
     history, never gives a wrong model.
-  - **PasteBodies is not covered**: the source lives on and may change after the paste.
+  - **An imported or pasted body** (its maker is a base feature or a PasteBodies) comes with
+    that base feature, in front of all others, and of it only the bodies of the chain's records:
+    an import feature for each, its solid from the blob of the component it was in
+    (`import::base_steps`). When no feature changed the body, the component's own base feature
+    holds it already and its list stays as it is. A pasted body is a copy of its source at the
+    paste, so what the source does later does not matter; `pasted-bodies` is counted.
+    SolidCraft builds 77 of the 81 components this reads (11 files) to exactly their stored solids:
+    `nut-bolt assembly v4`, both `Precision Machining Caliper`, `05-0404 - Vise with Hard Jaws`
+    and others. The four it does not build have a base body it has to heal on import (solid
+    #15454, "seam edges added": one in the vise, one in the front caliper, two in the back one):
+    they stay exact solids.
   - **What is left** (of run 12): 129 components of 44 files (81 parts) wait for a kind in the
     chain: Scale, with Boxes and Cylinders, 35 (10 files), Split 15 (10), OffsetFaces 13 (10),
-    DeleteFace 7 (3), Shell 6 (4), the others several at once. Imported bodies 64 (7 files),
-    extrudes of several bodies 10 (5), the copy a mirror or pattern made 10 (6), pasted bodies
-    3 (3).
+    DeleteFace 7 (3), Shell 6 (4), the others several at once. Extrudes of several bodies 10
+    (5), the copy a mirror or pattern made 10 (6).
 - **Entries that make no geometry are left out** (FORMAT.md "Entries that make no
   geometry"; the table is `NEUTRAL`): what makes, places or removes an occurrence (component
   made or placed, CreateComponent, PasteInstance, a component or fastener inserted from
