@@ -730,6 +730,12 @@ fn not_built(reply: &Value, values: &[(String, f64)], features: usize) -> Option
     })
 }
 
+/// Whether SolidCraft's refusal `why` of a design begins with a feature of the history `h`
+/// ("Fillet4: invalid input: ...").
+fn names_a_feature(h: &History, why: &str) -> bool {
+    h.written(1, 1).iter().any(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|rest| rest.starts_with(": "))))
+}
+
 /// The bodies of one component and where the design has it.
 type Placed<'a> = (&'a [Value], &'a [([[f64; 3]; 3], [f64; 3])]);
 
@@ -900,7 +906,13 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     let reply = match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
         Ok(reply) => reply,
         Err(why) => {
-            out.refuse(false, "history-not-checked", "", format!("SolidCraft did not open the history ({why})"), keep);
+            // the command line's answer to a design with a feature SolidCraft refuses: its
+            // name and the reason, where the plugin's timeline says it of the feature
+            if out.history.as_ref().is_some_and(|h| names_a_feature(h, &why)) {
+                out.refuse(true, "history-rebuild", "", format!("SolidCraft does not build the history ({why})"), keep);
+            } else {
+                out.refuse(false, "history-not-checked", "", format!("SolidCraft did not open the history ({why})"), keep);
+            }
             return out;
         }
     };
@@ -1044,7 +1056,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     // it opened each history alone: the feature the refusal names ("Thread1
                     // (size): no face at ...") costs the last component with one of that name
                     // its history, not all of them theirs
-                    let names = |d: &Decided| d.history.as_ref().is_some_and(|h| h.written(1, 1).iter().any(|f| f["name"].as_str().is_some_and(|n| why.strip_prefix(n).is_some_and(|rest| rest.starts_with(": ")))));
+                    let names = |d: &Decided| d.history.as_ref().is_some_and(|h| names_a_feature(h, &why));
                     let kept = all.iter().filter(|d| d.history.is_some()).count();
                     match all.iter().rposition(names) {
                         Some(k) if !keep && kept > 1 => again = Some((vec![k], "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))),
@@ -2181,6 +2193,20 @@ mod tests {
         // no SolidCraft: not checked, so the exact solids
         let got = history(vec![one()], &solids, None, false);
         assert_eq!((&got.report["outcome"], &got.report["checked"], &got.report["reason"]), (&json!("solids"), &json!(false), &json!("history-not-checked")));
+        // a design it does not open: refused for a feature it names, else not checked
+        struct Refusing(String);
+        impl Host for Refusing {
+            fn look(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                Err(self.0.clone())
+            }
+        }
+        let feature = one().history.unwrap().written(1, 1).last().unwrap()["name"].as_str().unwrap().to_string();
+        let said = |why: String| {
+            let got = history(vec![one()], &solids, Some(&mut Refusing(why)), false).report;
+            (got["checked"].clone(), got["reason"].clone())
+        };
+        assert_eq!(said(format!("{feature}: invalid input: not supported yet")), (json!(true), json!("history-rebuild")));
+        assert_eq!(said("limit-exceeded".into()), (json!(false), json!("history-not-checked")));
     }
 
     #[test]

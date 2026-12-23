@@ -70,72 +70,52 @@ as it is handed over.
 run 12. A design of many solids is opened whole only once the histories
 stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
 before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
-cost (240 s, cached in a run). Through the plugin it has no history: `inspect.measure` of the
-whole design is 1.62 MB and a reply of `evaluate.run` holds 1 MiB (`docs/WORKING-NOTES.md`).
+cost (240 s, cached in a run). The plugin gives the same histories as the command line, in 315 s.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Of 693 files 569 hold a history, in 4106 components that can have one (a component
-of base features only, or of a design that stores none, has nothing to import and is not
-counted); 2 files were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s;
-`OpenEarable ExG Earpiece.f3z`: no ZIP end record). **93 files are whole today**, 1183
-components hold their history. What keeps the other 475 from it, each file under every class
-that holds one of its components: the reading alone 278, the check alone 46, bodies with no
-chain alone 7 (moved, combined, mirrored or patterned bodies that no read feature made, bodies
-taken from another component), reading and check 40, reading and no chain 41, check and no
-chain 8, all three 55.
+history). Measured on main of 2026-12-23 (with DeleteFace, before modelled threads) against the check of
+run 15: 555 files hold a history, in 4159 components that can have one (a component of base
+features only, or of a design that stores none, has nothing to import and is not counted);
+2 files were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s; `OpenEarable ExG
+Earpiece.f3z`: no ZIP end record). **149 files are whole**, 1699 components hold their
+history; 18 more files and 171 components are read since and wait for the check. The other 388
+are held by the reading alone 160, the check alone 72, bodies with no chain alone 27 (moved,
+combined, mirrored or patterned bodies that no read feature made, bodies taken from another
+component), several of these 129.
 
-**At most 372 files are whole once the reading is complete** (259 by the steps the plan
-names, the others by record classes no step names yet), 458 were SolidCraft to keep every
-history read; 111 never, as bodies with no chain stand. 46 files are held by the check alone:
-22 by blends and offsets SolidCraft refuses (`docs/fusion/REFUSALS.md`: four cases have a
-design of our own; the 22 is an upper bound, one sample looked at was ours), 8 by base-feature
-solids it does not take as they are stored, 12 by a solid that differs, 4 by other words of
-it or several of these.
+**At most 327 files are whole once the reading is complete** (236 by the steps the plan
+names), 439 were SolidCraft to keep every history read; 116 never, as bodies with no chain stand.
 
 Each row adds to the ones above it. All are **upper bounds**: a step counts as reading every
-form of its reasons, and a history read since the check counts as passing it (of the
-components read, 1183 of 1603 pass today). The order is the whole files gained for the size
-of the work (small 1, medium 2, large 4), looking up to three steps ahead; a row marked ~ is
-named by no step of the plan and its size is a guess. The last column is what the step holds
-today: components / files / files it alone holds back.
+form of its reasons, and a history read since the check counts as passing it. The order is
+the whole files gained for the size of the work (small 1, medium 2, large 4), looking up to
+three steps ahead; the size of a row marked ~ is a guess. "Holds" is components / files /
+files it alone holds back.
 
 | Step | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Read since run 13 (designs saved in Manufacture, Animation or Simulation: of the 35 files 29 now open DESIGN EXACT, 11 with history, 7 whole; the rest hold base features and bodies with no chain): designs whose structure was not read (`streams`) | large | 35 | 129 | 175 | 35 / 35 / 35 |
-| 2. Read since run 13 (6 files whole, each confirmed: `Basic_Arduino`, `tutorial2` to `tutorial5`, `Schematic practice`; the 24 copper and soldermask components are counted with base features only; left: plated holes, slots): PCBExtrude, PCBHole | small | 5 | 134 | 180 | 35 / 12 / 5 |
-| 3. Read since run 13 (24 components in 6 files gained, each confirmed; the files are whole by row 2): Box and Cylinder with no placement (`primitive-place`) | small | 5 | 139 | 185 | 24 / 6 / 0 |
-| 4. Read since run 13 (on the 19 files it changed: 14 components gained, 5 designs whole; left: bodies of another component 12, mirrors of faces 10, a Mirror or pattern inside a Mirror 19): mirrors of features, mirrors about a face + | medium | 9 | 148 | 195 | 138 / 82 / 9 |
-| 5. Read since run 13 (sketches drawn inside a base feature, several sketches in one plane: of the 8 files held back by them alone 6 are now whole; left: sketch texts, whose outlines the file does not hold, and single curves, which free no file): profiles of a sketch text, of single curves, of several sketches | medium | 9 | 157 | 205 | 293 / 91 / 8 |
-| 6. Read since run 13 (of the 48 components with bodies that this step alone holds back 11 now have their history, 1 file whole: `Optical Path Casing.f3d`; most others are read and stopped by SolidCraft's fillets and offsets or differ; left: outlines with no curve left, loops the sketch closes in several ways): profile regions | medium | 8 | 165 | 213 | 213 / 115 / 4 |
-| 7. Read since run 13 (the face by the number its pick's copy keeps, any outline; on 28 files, 13 of them newly read: none lost, 2 whole: `cover-arrow-vertical v4.f3d`, `7.000 HS Shaft`, and 5 components of `ROBOTIC ARM.f3z`; files over 12 MB not checked): profiles of faces | medium | 6 | 171 | 221 | 313 / 112 / 3 |
-| 8. Read since run 13 (on 12 of the 13 files with a component it lets through: 8 components gained, 2 files whole: `[a]_latch.f3d`, `Geneva Wheel Mechanism v1.f3d`; `2602e-worlds-robot.f3z` needs more than 5 GB and is not checked; left: 6 components, three of them with a profile whose curves lie about 3e-9 cm apart in height, the other three each for a reason of its own): sketch line subclasses, conics, curves off the plane | medium | 5 | 176 | 226 | 279 / 83 / 3 |
-| 9. Read since run 13 (of 12 files it newly lets through 7 checked: 6 whole): Split | medium | 10 | 186 | 238 | 202 / 99 / 2 |
-| 10. Read since run 13 (a removed body is no longer imported with the exact solids; of the 146 components it held back 108 still have a RemoveBody that is not carried over, 78 of them only behind a feature that is not read, most often Split; of the 71 files the 49 up to 16 MB and two larger ones are checked: 1 component and 1 file gained: `Design 7 v2.f3d`; left: bodies of another component 22, one of the several bodies of a pattern or an extrude 6): RemoveBody | small | 7 | 193 | 245 | 145 / 71 / 2 |
-| 11. Read since run 13 (all 69 files with a Shell read, the 13 with a component it lets through checked: 15 components gained, 1 lost, 1 file whole: `[a]_60mm_fan_blank_insert_x2.f3d`; lost: `Bracket` of `Roof+Mounted+Solar+Panel+Array+IND.f3d`, a mirror SolidCraft refuses behind `Front Rail`'s history; left: 31 components, most often a face with a spline edge 6; several copies of the face, 9 then, is answered since): Shell | medium | 7 | 200 | 252 | 103 / 60 / 2 |
-| 12. Read since run 13 (58 of the 61 components are past their hole; on 26 of the 38 files, up to 20.5 MB, checked: 3 components gained, 3 files whole; 9 more now read in four larger files are not checked; left: a point of kind 12 2, a second point off the axis 1; one hole on a curved face differs): other hole forms | medium | 7 | 207 | 260 | 61 / 38 / 1 |
-| 13. Read since run 13 (chamfers of two sizes, the first on the face to the left of the edge; on the 63 files up to 20 MB with a chamfer or fillet not read: the components stopped by a chamfer's first face 58 before, 13 now, 3 components gained, 2 files whole: `24wp_16.4-14.4_diameter_test_cone_open v2.f3d`, `Design 6 v1.f3d`; most others wait for another feature; left there: 13 chamfers whose faces are not told, a header of 2 or 3 2, and the fillets SolidCraft has no form for or nothing would check: no radius 11, tangency weight 11, variable radius 3, no edge set 3, chord length 1): chamfers of two distances or an angle, other fillet kinds | small | 3 | 210 | 263 | 97 / 56 / 2 |
-| 14. Read since run 13 (the Form, an import feature of the body its model blob keeps of it: all 38 Forms of the 28 files up to 20 MB are read; of the 4 files it alone held back 2 are whole by a rebuilt history, checked, and 2 hold nothing but the Form: counted with base features only, no history; left: a Form of several bodies 2 components, a Combine of a Form's body 3): record class `6C90740C` ~ | medium | 6 | 216 | 269 | 32 / 28 / 4 |
-| 15. Read since run 13 (files up to 20 MB: 93 components in 54 files left, 146 in 80 before; on the 58 files with such an extrude in a written history: 119 components with history, before 111, whole files 8 as before; left: an end at a face that is no plane 52, at a slanted face 17, at a body 11, at a vertex 8): extents and starts at an object | medium | 5 | 221 | 276 | 319 / 100 / 1 |
-| 16. Read since run 13 (the picked face among several kept ones, in every component that had it; 20 components now have nothing left unread: 7 checked, of them 1 gained and its file whole (`[a]_Railstops_x6.f3d`), 6 differ or do not build, 13 in files over 100 MB not checked; left: rule fillets and fillets without a size 20 components, a chamfer header with 2 or 3 in 3, lost picks 1): fillets and chamfers with several selections or another layout | medium | 7 | 228 | 283 | 113 / 38 / 1 |
-| 17. Read since run 15 (instances left out, one instance, cuts that remove nothing; with row 18 on `FlangeCutter.f3z` 59 components before, 71 now, and on `New assembly` 10 before, 13 now, none lost): other pattern forms | medium | 5 | 233 | 289 | 242 / 33 / 1 |
-| 18. Read since run 15 (a pattern or Mirror of faces repeats the features that made them; some components with one still differ, `docs/fusion/FORMAT.md`): patterns of features | medium | 5 | 238 | 295 | 65 / 31 / 0 |
-| 19. Read since run 13 (two angles and symmetric: no part confirmed exact yet): other revolve forms | small | 2 | 240 | 297 | 34 / 17 / 1 |
-| 20. Draft | medium | 6 | 246 | 304 | 39 / 21 / 1 |
-| 21. Read since run 13 (files up to 20 MB: every extrude of a sketch runs along its normal, no component left): extrudes not along the sketch's normal | small | 2 | 248 | 307 | 75 / 40 / 0 |
-| 22. Modelled threads | medium | 3 | 251 | 312 | 70 / 29 / 1 |
-| 23. Moves and Combines with bodies of another component | large | 9 | 260 | 324 | 413 / 101 / 1 |
-| 24. OffsetFaces of other faces | medium | 4 | 264 | 329 | 99 / 60 / 0 |
-| 25. Read since run 15 (drilled to the thread's minor diameter: about 18 components confirmed in 6 files): tapped holes | small | 2 | 266 | 332 | 47 / 11 / 0 |
-| 26. Read since run 15 (on 31 files with one: components with history 173 before, 180 now, 1 file whole: `Pen Tip Add Features.f3d`, none lost; SolidCraft refuses 13 of the 26 components checked, most by neighbours it does not extend; left: faces on spline surfaces 40; 14 components in large files not checked): DeleteFace | large | 7 | 273 | 341 | 200 / 81 / 2 |
+| 1. Draft (in work) | medium | 5 | 188 | 261 | 40 / 22 / 5 |
+| 2. The other forms of Split ~: several tools, several pieces, a face that is not planar, a sketch curve as tool, several bodies, body not found | medium | 9 | 197 | 270 | several pieces 31 / 19 / 2, sketch curve 28 / 20 / 0, face not planar 15 / 15 / 1 |
+| 3. Chamfers of two distances or an angle, other fillet kinds (what is left) | small | 3 | 200 | 273 | 58 / 27 / 1 |
+| 4. Profiles of faces (what is left) | medium | 5 | 205 | 279 | 146 / 60 / 5 |
+| 5. Extents and starts at an object (what is left) | medium | 5 | 210 | 285 | 197 / 76 / 3 |
+| 6. PCB drill holes ~: plating, board, tool | small | 5 | 215 | 290 | |
+| 7. Mirrors of features, mirrors about a face (what is left) | medium | 4 | 219 | 294 | 36 / 30 / 4 |
+| 8. Modelled threads: read since this count (cut as their own groove; `nut`, `bottom plate`, `key`, `boltP1`, `boltP2`, `Slider v4`, `butane torch v1` exact) | medium | 4 | 223 | 300 | 74 / 30 / 3 |
+| 9. Profile regions (what is left) | medium | 4 | 227 | 308 | 104 / 73 / 1 |
+| 10. Loft | large | 7 | 234 | 316 | 46 / 34 / 5 |
+| 11. PasteBodies | large | 7 | 241 | 323 | 338 / 76 / 3 |
+| 12. Moves and Combines with bodies of another component | large | 7 | 248 | 336 | 154 / 62 / 1 |
+| 13. OffsetFaces of other faces | medium | 3 | 251 | 339 | 57 / 37 / 0 |
+| 14. Record classes ~: `BCE0AD0E`, `Align`, a base mesh feature, `73615646` | medium each | 3 each | | | 15 / 15 / 2, 28 / 18 / 0, 15 / 14 / 3, 27 / 17 / 2 |
+| 15. MoveFace | large | 5 | | | 139 / 45 / 1 |
 
-After the table: Loft, MoveFace and PasteBodies (large, 7 files each), what is left of Sweep (read since
-run 15: a region along sketch curves or an arc edge, 2 files whole: `safety pin v2.f3d`,
-`6-12 Example File.f3d`; left: cuts 26 components, profiles of faces 7, guide rails, both ways,
-several, closed or non-circular edges), Scale 2, and 39
-rows of at most 4 files, nearly all one record class the reader does not know (`Align`,
-`BaseFeature`, `ComponentFromBodies`, a base mesh feature, `BCE0AD0E`, `73615646`,
-`DB2E4EDC`, `D2BCAE08` and smaller ones): 99 files, to 372. The tool lists each class with
-its components, its files and the smallest file.
+The tool's own first row, profiles of a sketch text, of single curves and of several sketches
+(270 / 77 / 5, 5 files), is not in the order: what is left there is mostly sketch texts, whose
+outlines the file does not hold. "So far" is approximate where rows were put together.
+
+What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
+below. `delete-face: face on a spline surface` holds 40 / 32 / 0; what is left of Sweep 40 / 24 / 1.
 
 What the first rounds left, by components that name the reason (alone or beside others):
 - `profile-curve` 175, the only kind of reason of 37: loop not closed by whole curves 136, no
@@ -154,17 +134,10 @@ What the first rounds left, by components that name the reason (alone or beside 
   (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
 
 How it was counted: `python3 tools/fusion_blockers.py --whole --report
-out/fusion/check-fusion.json [--checked FILE]` (`autodesk2sc --history-blockers` with the
-binary of 2026-12-18: every reason of every component; the check's word of run 13, and for
-the 111 files with a history SolidCraft did not build, one not checked or one read since, the
-check run again with that binary). Its three lists name every blocker with the smallest file.
-
-The check holds 420 components that are read (one of several refused features is under each
-of them here): 165 differ from their stored solids (74 files), 83 have a blend or an offset
-SolidCraft refuses (51 files), 32 a
-base-feature solid it does not take (24 files: seam edges added, edges off their faces,
-"needs repair"), 89 sit in 7 designs not opened in time, 11 in one whose `bodies.check.json`
-is over SolidCraft's largest file (`Prusawire.2026.R1_Modeled_Belts.f3z`).
+out/fusion/check-fusion.json` (`autodesk2sc --history-blockers`: every reason of every
+component). Its three lists name every blocker with the smallest file. The check holds 164
+components in 104 files listed there as "not checked": 132 of them are features SolidCraft
+refuses (run 15's command line gave the wrong name; the next run says `history-rebuild`).
 
 Where those that differ, or stop in a feature, depart: 78 files up to 20 MB, 20 of them held by
 the check alone, feature by feature against the steps the file keeps (`tools/fusion_depart.py`,
