@@ -1231,6 +1231,11 @@ impl History {
                     if let Some(depth) = depth {
                         feature["depth"] = json!(depth);
                     }
+                    // Fusion counts them from the point, also where it lies above the face;
+                    // SolidCraft from the face, if it is not told
+                    if depth.is_some() || *form == "counterbore" {
+                        feature["measure_from"] = json!("position");
+                    }
                     feature
                 }
                 Feature::Offset { name, faces, distance } => json!({
@@ -11710,10 +11715,10 @@ mod tests {
         h.distinct(&mut ["d9".to_string(), "d10".to_string()].into());
         assert_eq!(h.written(4, 2), vec![
             json!({ "type": "hole", "id": 4, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
-                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "depth": "d8", "hole": { "type": "drilled", "tip_angle": "118 deg" } }),
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "depth": "d8", "measure_from": "position", "hole": { "type": "drilled", "tip_angle": "118 deg" } }),
             // no depth: through all
             json!({ "type": "hole", "id": 5, "name": "Hole1", "component": 2, "position": [250.0, -9.09, -683.01],
-                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "hole": { "type": "counterbore", "cb_diameter": "d10_2", "cb_depth": "3 mm" } }),
+                "direction": [-1.0, 0.0, 0.0], "diameter": "d9_2", "measure_from": "position", "hole": { "type": "counterbore", "cb_diameter": "d10_2", "cb_depth": "3 mm" } }),
         ]);
     }
 

@@ -1375,7 +1375,10 @@ component stays its solids):
   `direction` against the normal of the hole's plane, or along it where the hole says so,
   `diameter` and, where the hole has
   one, `depth` as the parameters' names (a length in mm when a parameter is not written);
-  without a depth item no `depth`: through all. Whether such a hole ends at an object
+  without a depth item no `depth`: through all. With a depth or a counterbore
+  `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
+  the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
+  otherwise from where the axis enters the body. Whether such a hole ends at an object
   instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
