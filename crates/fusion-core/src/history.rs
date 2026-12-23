@@ -9878,7 +9878,8 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
         let Err(r) = component_history(design, shared, component, list, neutral, None, brought, Some(&past)) else { break };
         match past.at.get() {
             // a check of the sketches' curves
-            None if r.code != "no-extrude" => {
+            // (a refusal that is no check leaves the count as it was and ends the reading)
+            None if r.code != "no-extrude" && past.sketches <= past.check.get() => {
                 past.sketches = past.check.get() + 1;
                 sketches = true;
                 add(one(&r, false), false);
