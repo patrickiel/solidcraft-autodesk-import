@@ -589,17 +589,15 @@ pub enum Feature {
         angle: f64,
         translate: [f64; 3],
     },
-    /// A Split of one body by a plane into it and one new piece.
+    /// A Split of one body into it and new pieces.
     Split {
         name: String,
-        /// The body by the name its maker gives it; it keeps the side the plane's normal
-        /// (x direction × y direction) points to, as SolidCraft has it.
+        /// The body by the name its maker gives it; it keeps the piece SolidCraft leaves the
+        /// name ([`Cut`]).
         body: String,
-        /// The name of the piece on the other side.
-        piece: String,
-        /// The plane in the component's coordinates: a point (mm) and two directions in
-        /// it.
-        plane: [[f64; 3]; 3],
+        /// The names of the other pieces, in SolidCraft's order.
+        pieces: Vec<String>,
+        cut: Cut,
     },
     /// A RemoveBody: one body, by the name its maker gives it, goes.
     Remove { name: String, body: String },
@@ -665,10 +663,22 @@ impl Feature {
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::Coil { body, .. } => vec![body],
-            Feature::Split { body, piece, .. } => vec![body, piece],
+            Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
         }
     }
+}
+
+/// What a [`Feature::Split`] cuts by.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cut {
+    /// Planes in the component's coordinates, each a point (mm) and two directions in it. The
+    /// body keeps the side every normal (x direction × y direction) points to.
+    Planes(Vec<[[f64; 3]; 3]>),
+    /// Curves of a sketch that join end to end, square to its plane: the sketch by its place
+    /// among the features and the curves by their ids. The body keeps the side to the right
+    /// of the first one's direction.
+    Curves { sketch: usize, curves: Vec<String> },
 }
 
 /// One direction of a rectangular pattern.
@@ -749,6 +759,7 @@ impl History {
                     let places = match f {
                         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
                         Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
+                        Feature::Split { cut: Cut::Curves { sketch, .. }, .. } => std::slice::from_mut(sketch),
                         Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
                         _ => continue,
                     };
@@ -1088,11 +1099,30 @@ impl History {
                     "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
                 }),
-                // as `inventor-core` writes a split: one name for the one piece
-                Feature::Split { name, body, piece, plane } => json!({
-                    "type": "split", "id": id, "name": name, "body": body, "body_names": [piece],
-                    "plane": { "type": "custom", "plane": { "origin": plane[0], "x_dir": plane[1], "y_dir": plane[2] } }, "component": component,
-                }),
+                // as SolidCraft saves a split: the plane, or an origin plane that is not
+                // looked at beside several planes or a sketch's curves
+                Feature::Split { name, body, pieces, cut } => {
+                    let custom = |p: &[[f64; 3]; 3]| json!({ "type": "custom", "plane": { "origin": p[0], "x_dir": p[1], "y_dir": p[2] } });
+                    let mut feature = json!({
+                        "type": "split", "id": id, "name": name, "body": body, "body_names": pieces,
+                        "plane": { "type": "origin", "name": "XY" }, "component": component,
+                    });
+                    match cut {
+                        Cut::Planes(planes) => match &planes[..] {
+                            [plane] => feature["plane"] = custom(plane),
+                            _ => feature["plane_trim"] = json!({ "planes": planes.iter().map(custom).collect::<Vec<_>>() }),
+                        },
+                        Cut::Curves { sketch, curves } => {
+                            feature["sketch"] = json!(first + *sketch as u64);
+                            feature["line"] = json!(curves[0]);
+                            feature["whole_curves"] = json!(true);
+                            if curves.len() > 1 {
+                                feature["curves"] = json!(curves[1..]);
+                            }
+                        }
+                    }
+                    feature
+                }
                 Feature::Remove { name, body } => json!({ "type": "remove", "id": id, "name": name, "bodies": [body], "component": component }),
                 // as SolidCraft saves a mirror of bodies: the copies named, or joined
                 Feature::Mirror { name, features, bodies, made, plane, origin } => {
@@ -5449,50 +5479,73 @@ fn split_bodies(design: &Design, holders: &[u64]) -> Option<Vec<u64>> {
     Some(out)
 }
 
-/// What the Split `id` gives when it cuts one body by one plane or planar face in two: the
-/// record of the body it cuts, that of the new piece, and the plane ([`split_plane`]); else
-/// (what, the sentence's end). `faces`: the design's stored faces.
-fn split_parts<'f>(design: &Design, id: u64, faces: impl FnOnce() -> &'f [StoredFace]) -> Result<(u64, u64, [[f64; 3]; 3]), (&'static str, &'static str)> {
-    let s = split_record(design, id).ok_or(("record not read", "has a record that is not read"))?;
-    let record = match split_bodies(design, &s.bodies).unwrap_or_default()[..] {
-        [] => return Err(("body not found", "names no body that is found")),
-        [record] => record,
-        _ => return Err(("several bodies", "cuts several bodies")),
-    };
-    // each lump is a body of its own, and which one has which record is not read
-    let piece = match s.made[..] {
-        [] => return Err(("no piece", "made no new body")),
-        [piece] => piece,
-        _ => return Err(("several pieces", "made several new bodies, which are not told apart")),
-    };
-    if body_record(design, piece).is_none_or(|b| b.1 != id) {
-        return Err(("record not read", "names a new body that is not its own"));
-    }
-    let [tool] = s.tools[..] else {
-        return Err(("several tools", "cuts by several objects"));
-    };
-    Ok((record, piece, split_plane(design, faces, tool)?))
+/// What a Split does (docs/fusion/FORMAT.md "Split").
+#[derive(Debug, PartialEq)]
+struct SplitParts {
+    /// The records of the bodies it cuts.
+    bodies: Vec<u64>,
+    /// The records of the pieces it made: of several bodies one each, in their order.
+    made: Vec<u64>,
+    by: SplitBy,
 }
 
-/// The plane the holder `holder` of a Split's tool names, **turned round**: Fusion leaves
-/// the body split on the side against the plane's u × v, or against the face's outward normal,
-/// and SolidCraft on the side the normal points to (docs/fusion/MAPPING.md "Split"). Both are
-/// in the coordinates of the component that has them, and the holder's transform takes them
-/// to the Split's. Else (what, the sentence's end).
-fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], holder: u64) -> Result<[[f64; 3]; 3], (&'static str, &'static str)> {
-    let selections = listed(design, holder).unwrap_or_default();
-    let selection = match selections[..] {
-        [] => return Err(("plane not read", "cuts by something that is not read")),
-        [selection] => selection,
-        _ => return Err(("several tools", "cuts by several objects")),
+#[derive(Debug, PartialEq)]
+enum SplitBy {
+    /// Planes as [`Cut::Planes`] has them, and whether the side the body keeps, or which
+    /// piece has which record, is taken without a proof.
+    Planes(Vec<[[f64; 3]; 3]>, bool),
+    /// Curves of a sketch: the sketch object and the curves' numbers, in the file's order.
+    Curves(u64, Vec<u64>),
+}
+
+/// What the Split `id` gives; else (what, the sentence's end). `faces`: the design's stored
+/// faces.
+fn split_parts<'f>(design: &Design, id: u64, faces: impl Fn() -> &'f [StoredFace]) -> Result<SplitParts, (&'static str, &'static str)> {
+    let s = split_record(design, id).ok_or(("record not read", "has a record that is not read"))?;
+    let bodies = split_bodies(design, &s.bodies).unwrap_or_default();
+    if bodies.is_empty() {
+        return Err(("body not found", "names no body that is found"));
+    }
+    if s.made.is_empty() {
+        return Err(("no piece", "made no new body"));
+    }
+    if s.made.iter().any(|piece| body_record(design, *piece).is_none_or(|b| b.1 != id)) {
+        return Err(("record not read", "names a new body that is not its own"));
+    }
+    let mut tools: Vec<(u64, u64)> = Vec::new();
+    for holder in &s.tools {
+        let selections = listed(design, *holder).filter(|l| !l.is_empty());
+        tools.extend(selections.ok_or(("plane not read", "cuts by something that is not read"))?.into_iter().map(|s| (*holder, s)));
+    }
+    let curve = |s: u64| design.group(s) == PLANE_SELECTION && design.refs_of(s, PLANE_NAME).is_empty() && design.refs_of(s, FRAME).is_empty();
+    let by = match tools.iter().filter(|t| curve(t.1)).count() {
+        0 => {
+            let planes = tools.iter().map(|(holder, s)| split_plane(design, &faces, *holder, *s)).collect::<Result<Vec<_>, _>>()?;
+            // one after the other they part a body into one piece more than they are
+            let apart = bodies.len() > 1 || s.made.len() <= planes.len();
+            SplitBy::Planes(planes, !apart)
+        }
+        n if n == tools.len() => split_curves(design, &tools)?,
+        _ => return Err(("several tools", "cuts by sketch curves and by planes or faces")),
     };
+    if bodies.len() > 1 && (bodies.len() != s.made.len() || matches!(&by, SplitBy::Planes(p, _) if p.len() > 1)) {
+        return Err(("several bodies", "cuts several bodies into pieces that are not told apart"));
+    }
+    Ok(SplitParts { bodies, made: s.made, by })
+}
+
+/// The plane the selection `selection` of the holder `holder` of a Split's tool names,
+/// **turned round**: Fusion leaves the body split on the side against the plane's u × v, or
+/// against the face's outward normal, and SolidCraft on the side the normal points to
+/// (docs/fusion/MAPPING.md "Split"). Both are in the coordinates of the component that has
+/// them, and the holder's transform takes them to the Split's. Else (what, the sentence's end).
+fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], holder: u64, selection: u64) -> Result<[[f64; 3]; 3], (&'static str, &'static str)> {
     // how the plane's or the face's component stood to the Split's when the Split was made
     let moved = || transform(design, holder).ok_or(("transform not read", "cuts by a plane or a face whose place in the component is not read"));
     match design.group(selection) {
         BODY_SELECTION => Err(("tool is a body", "cuts by a body, which SolidCraft's split does not take")),
-        PLANE_SELECTION if design.refs_of(selection, PLANE_NAME).is_empty() => Err(("tool is a sketch curve", "cuts by a sketch curve: which side the body keeps is not proved")),
         PLANE_SELECTION => {
-            let ([o, u, v], _) = mirror_plane(design, holder).ok_or(("plane not read", "cuts by a plane that is not read"))?;
+            let ([o, u, v], _) = selection_plane(design, selection).ok_or(("plane not read", "cuts by a plane that is not read"))?;
             let t = moved()?;
             Ok([carried(&t, o.map(|c| c / MM)).map(|c| c * MM), turned(&t, v), turned(&t, u)])
         }
@@ -5507,6 +5560,136 @@ fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], ho
         }
         _ => Err(("plane not read", "cuts by a selection of a class that is not read")),
     }
+}
+
+/// The planes the lines `lines` of a Split stand for, each its start (mm), its direction and
+/// its sketch's normal; none: they are not parallel ([`split_curves`]).
+fn split_lines(lines: &[[[f64; 3]; 3]]) -> Option<SplitBy> {
+    let [o, along, normal] = lines[0];
+    let parallel = |l: &[[f64; 3]; 3]| (dot(l[1], along).abs() - 1.0).abs() < 1e-9 && (dot(l[2], normal) - 1.0).abs() < 1e-9;
+    let aside = |l: &[[f64; 3]; 3]| dot([0, 1, 2].map(|k| l[0][k] - o[k]), cross(normal, along)).abs();
+    if !lines.iter().all(parallel) {
+        return None;
+    }
+    Some(match lines.len() {
+        1 => SplitBy::Planes(vec![[o, normal, along]], false),
+        _ if lines.iter().all(|l| aside(l) < 1e-6) => SplitBy::Planes(vec![[o, along, normal]], true),
+        _ => SplitBy::Planes(lines.iter().map(|[o, along, normal]| [*o, *normal, *along]).collect(), true),
+    })
+}
+
+/// What the sketch curves `tools` (each its holder and its selection) of a Split cut by:
+/// one line, or lines one behind the other, the plane through them square to their sketch;
+/// parallel lines a plane each; else the curves. A line alone leaves the body split on its
+/// left as seen against the sketch's normal, the first of several on its right; of parallel
+/// ones each is taken as alone.
+fn split_curves(design: &Design, tools: &[(u64, u64)]) -> Result<SplitBy, (&'static str, &'static str)> {
+    let unread = ("sketch curve not read", "cuts by a sketch curve that is not read");
+    let mut lines: Vec<Option<[[f64; 3]; 3]>> = Vec::new();
+    let mut picks: Vec<(u64, u64)> = Vec::new();
+    let mut stood = true;
+    for (holder, selection) in tools {
+        let (picked, _) = line_selection(design, *selection).ok_or(unread)?;
+        let d = design.bytes(picked);
+        if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
+            return Err(unread);
+        }
+        // the sketch and the curve's number: the last two fields
+        let mut c = Cursor { d, p: d.len() - 16 };
+        let pick = (c.u64().ok_or(unread)?, c.u64().ok_or(unread)?);
+        if picks.contains(&pick) {
+            return Err(unread);
+        }
+        picks.push(pick);
+        let t = transform(design, *holder).ok_or(("transform not read", "cuts by a sketch curve whose place in the component is not read"))?;
+        stood &= alike(&t, &IDENTITY);
+        // its start (mm), its direction, the sketch's normal
+        lines.push(picked_line(design, picked).zip(sketch_frame(design, pick.0)).and_then(|((start, along), frame)| {
+            let long = dot(along, along).sqrt();
+            let normal = turned(&frame, [0.0, 0.0, 1.0]);
+            (long > 1e-9).then(|| [carried(&t, start).map(|c| c * MM), turned(&t, along.map(|c| c / long)), turned(&t, normal)])
+        }));
+    }
+    if let Some(by) = lines.into_iter().collect::<Option<Vec<_>>>().and_then(|l| split_lines(&l)) {
+        return Ok(by);
+    }
+    if !stood {
+        return Err(("sketch of a component that stood elsewhere", "cuts by curves of a sketch of a component that stood elsewhere"));
+    }
+    if picks.iter().any(|p| p.0 != picks[0].0) {
+        return Err(("curves of several sketches", "cuts by curves of several sketches"));
+    }
+    Ok(SplitBy::Curves(picks[0].0, picks.into_iter().map(|p| p.1).collect()))
+}
+
+/// Of the curves `run` a Split cuts by, in the file's order: the one SolidCraft is given
+/// first, and whether it then leaves the name on the side Fusion does not
+/// (docs/fusion/MAPPING.md "Split"). SolidCraft keeps the right of the first one's direction,
+/// arcs always counterclockwise. Fusion keeps the inside of a closed run, the left of a curve
+/// alone and the right of the first of several. `None`: they do not join end to end into one run.
+fn split_side(run: &[&Curve]) -> Option<(usize, bool)> {
+    if let [one] = run {
+        if one.ellipse.is_some() || full(&one.piece) {
+            return Some((0, true));
+        }
+    } else if run.iter().any(|c| c.ellipse.is_some() || full(&c.piece)) {
+        return None;
+    }
+    let points = |c: &&Curve| {
+        let mut out: Vec<V2> = (0..=64).map(|k| c.piece.at(f64::from(k) / 64.0)).collect();
+        if matches!(c.piece, Piece::Arc { sweep, .. } if sweep < 0.0) {
+            out.reverse();
+        }
+        out
+    };
+    let traces: Vec<Vec<V2>> = run.iter().map(points).collect();
+    // from the first on, at either end: which way round each is run through
+    let mut along: Vec<Option<bool>> = vec![None; run.len()];
+    let mut way = traces.first()?.clone();
+    along[0] = Some(true);
+    while let Some((k, at_end, forward)) = (0..run.len()).filter(|k| along[*k].is_none()).find_map(|k| {
+        let (a, b) = (traces[k][0], traces[k][64]);
+        let (tail, head) = (way[0], way[way.len() - 1]);
+        let tried = [(a, head, true, true), (b, head, true, false), (b, tail, false, true), (a, tail, false, false)];
+        tried.into_iter().find(|t| near(t.0, t.1, 1e-6)).map(|t| (k, t.2, t.3))
+    }) {
+        along[k] = Some(forward);
+        let mut next = traces[k].clone();
+        if !forward {
+            next.reverse();
+        }
+        way = if at_end { [way, next].concat() } else { [next, way].concat() };
+    }
+    let along: Vec<bool> = along.into_iter().collect::<Option<_>>()?;
+    if !near(way[0], way[way.len() - 1], 1e-6) {
+        return Some((0, run.len() == 1));
+    }
+    let twice: f64 = way.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum();
+    // the inside is to the right of the curves that run clockwise
+    let clockwise = along.iter().position(|forward| *forward == (twice < 0.0));
+    Some(clockwise.map_or((0, true), |k| (k, false)))
+}
+
+/// Gives the pieces of the Split at `at` their names the other way round: SolidCraft leaves
+/// the body's name on the side of its first new piece, so every feature up to the Split calls
+/// the body by that piece's name, and the last of the Split's new pieces has the body's.
+/// False: a name made from the body's stands in the way.
+fn names_exchanged(features: &mut [Feature], at: usize) -> bool {
+    let Feature::Split { body, pieces, .. } = &features[at] else { return false };
+    let (body, piece) = (body.clone(), pieces[0].clone());
+    let derived = format!("{body} (");
+    if features[..=at].iter_mut().flat_map(Feature::body_names).any(|n| n.starts_with(&derived)) {
+        return false;
+    }
+    for name in features[..at].iter_mut().flat_map(Feature::body_names).filter(|n| **n == body) {
+        name.clone_from(&piece);
+    }
+    if let Feature::Split { body: cut, pieces, .. } = &mut features[at] {
+        *cut = piece;
+        pieces.remove(0);
+        pieces.push(body);
+    }
+    true
 }
 
 /// The plane of the copies kept alone of the face with exactly the tags `tags`, as (a point
@@ -8530,6 +8713,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the bodies Mirrors and Splits made: each has its name from its Mirror or Split
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     let mut splits = 0;
+    // the Splits whose kept side or whose pieces' order is not proved, and the places of those
+    // SolidCraft leaves the other piece the name of
+    let mut split_sides = 0;
+    let mut exchanges: Vec<usize> = Vec::new();
     // the pieces Splits cut off base features' bodies, and off such pieces
     let mut base_pieces: BTreeSet<u64> = BTreeSet::new();
     // the Mirrors about a plane that is no origin plane
@@ -8760,15 +8947,57 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("split", "record not read", me("has a record that is not read")));
             }
             let faces = || shared.stored.get_or_init(|| (shared.faces)()).as_slice();
-            let (record, piece, plane) = split_parts(design, f, faces).map_err(|(what, why)| refusal("split", what, me(why)))?;
+            let parts = split_parts(design, f, faces).map_err(|(what, why)| refusal("split", what, me(why)))?;
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
-            let bodies = known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("split", &what, me(&why)))?;
-            if base_pieces.contains(&record) || body_record(design, record).is_some_and(|b| is_base(design.group(b.1))) {
-                base_pieces.insert(piece);
+            let bodies = known.named(design, &parts.bodies, &mut out.features).map_err(|(what, why)| refusal("split", &what, me(&why)))?;
+            let mut exchanged = false;
+            let cut = match parts.by {
+                SplitBy::Planes(planes, assumed) => {
+                    splits += 1;
+                    split_sides += usize::from(assumed);
+                    Cut::Planes(planes)
+                }
+                SplitBy::Curves(object, numbers) => {
+                    let Some(sketch) = sketches.get(&object) else {
+                        let (what, why) = sketch_missing(design, shared, component, object);
+                        return Err(refusal("split", what, me(&format!("cuts by curves of the sketch {object}, which {why}"))));
+                    };
+                    let unread = || refusal("split", "sketch curve not read", me("cuts by a sketch curve that is not found in one plane of its sketch"));
+                    let sketch = std::iter::once(sketch).chain(&sketch.others).find(|s| numbers.iter().all(|n| s.holds(*n))).ok_or_else(unread)?;
+                    let ids = curve_ids(&out.features[sketch.place]);
+                    let mut at: Vec<usize> = Vec::with_capacity(numbers.len());
+                    for number in &numbers {
+                        let named: Vec<usize> = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number)).collect();
+                        match named[..] {
+                            [k] if ids.len() == sketch.curves.len() => at.push(k),
+                            _ => return Err(unread()),
+                        }
+                    }
+                    let run: Vec<&Curve> = at.iter().map(|k| &sketch.curves[*k]).collect();
+                    let (first, other) = split_side(&run).ok_or_else(|| refusal("split", "sketch curves not joined", me("cuts by sketch curves that do not join end to end, which SolidCraft's split does not take")))?;
+                    // proved for a closed run alone, with one piece outside it
+                    split_sides += usize::from(!open_ends(&run).is_empty() || parts.made.len() > parts.bodies.len());
+                    at.swap(0, first);
+                    exchanged = other;
+                    Cut::Curves { sketch: sketch.place, curves: at.iter().map(|k| ids[*k].clone()).collect() }
+                }
+            };
+            for piece in &parts.made {
+                let base = |record: &u64| base_pieces.contains(record) || body_record(design, *record).is_some_and(|b| is_base(design.group(b.1)));
+                if parts.bodies.iter().any(base) {
+                    base_pieces.insert(*piece);
+                }
+                mirrored.insert(*piece);
             }
-            mirrored.insert(piece);
-            splits += 1;
-            out.features.push(Feature::Split { name: unique(named(d, "Split", place)), body: bodies.concat(), piece: format!("Body {piece}"), plane });
+            // of several bodies each is cut by a feature of its own, into it and one piece
+            let one_body = bodies.len() == 1;
+            for (k, body) in bodies.into_iter().enumerate() {
+                let made = if one_body { &parts.made[..] } else { &parts.made[k..=k] };
+                if exchanged {
+                    exchanges.push(out.features.len());
+                }
+                out.features.push(Feature::Split { name: unique(named(d, "Split", place)), body, pieces: made.iter().map(|p| format!("Body {p}")).collect(), cut: cut.clone() });
+            }
             continue;
         }
         if design.group(f) == REMOVE_BODY {
@@ -10553,6 +10782,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             *offset = Some(start);
         }
     }
+    for at in exchanges {
+        if !names_exchanged(&mut out.features, at) {
+            split_sides += 1;
+        }
+    }
     let sketches = out.sketches();
     let own = all.iter().filter(|p| p.item.is_some_and(|i| shared.item_components.get(&i) == Some(&component))).count();
     let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
@@ -10582,7 +10816,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
-    lose("split-fixed", splits, "a Split by a plane or a face cuts along that plane as the file has it: it no longer follows the plane or the face");
+    lose("split-fixed", splits, "a Split by planes, faces or straight sketch lines cuts along planes as the file has them: it no longer follows the plane, the face or the line");
+    lose("split-sides-assumed", split_sides, "which piece of a Split keeps the body's name, or the order of its new pieces, follows the rule seen in other files: nothing in this one shows it");
     lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
     lose("pattern-of-one", of_one.len(), &format!("a pattern of one instance makes no copy and is left out ({})", of_one.join(", ")));
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
@@ -14010,11 +14245,18 @@ mod tests {
         };
         let up = [0.0, 0.0, 1.0];
         let sideways = [plane("4", 5.0, [1.0, 0.0, 0.0], true, true)];
-        let read = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
+        let parts = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
             let (meta, bulk) = split_streams(tools, cut, made, false, [0; 3]);
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
             split_parts(&design, 10, || faces)
+        };
+        // of a Split of one body into two by one plane: the body, the piece and the plane
+        let read = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
+            parts(tools, cut, made, faces).map(|p| match p.by {
+                SplitBy::Planes(planes, false) if planes.len() == 1 => (p.bodies[0], p.made[0], planes[0]),
+                other => panic!("{other:?}"),
+            })
         };
         let normal = |p: [[f64; 3]; 3]| cross(p[1], p[2]);
         // a plane: u × v is +x, the plane written looks to -x, in mm
@@ -14035,7 +14277,10 @@ mod tests {
             let (meta, bulk) = split_streams_moved(&[tool], &[34], &[35], false, [0; 3], moved);
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
-            split_parts(&design, 10, || &sideways)
+            split_parts(&design, 10, || &sideways).map(|p| match p.by {
+                SplitBy::Planes(planes, false) => (p.bodies, p.made, planes[0]),
+                other => panic!("{other:?}"),
+            })
         };
         let (_, _, p) = read_moved(BY_PLANE, Some(&t)).unwrap();
         assert_eq!((p[0], normal(p)), ([0.0, 30.0, 0.0], [0.0, -1.0, 0.0]));
@@ -14049,18 +14294,31 @@ mod tests {
             assert_eq!(read_moved(BY_FACE, moved).unwrap_err().0, "transform not read");
         }
 
-        let refused = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| read(tools, cut, made, faces).unwrap_err().0;
+        let refused = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| parts(tools, cut, made, faces).unwrap_err().0;
         assert_eq!(refused(&[BY_PLANE], &[], &[35], &[]), "body not found");
         assert_eq!(refused(&[BY_PLANE], &[34, 36], &[35], &[]), "several bodies");
+        assert_eq!(refused(&[BY_PLANE, BY_PLANE], &[34, 36], &[35, 37], &[]), "several bodies");
         assert_eq!(refused(&[BY_PLANE], &[34], &[], &[]), "no piece");
-        assert_eq!(refused(&[BY_PLANE], &[34], &[35, 37], &[]), "several pieces");
         assert_eq!(refused(&[BY_PLANE], &[34], &[36], &[]), "record not read");
-        assert_eq!(refused(&[BY_PLANE, BY_PLANE], &[34], &[35], &[]), "several tools");
         assert_eq!(refused(&[], &[34], &[35], &[]), "plane not read");
-        assert_eq!(refused(&[(PLANE_SELECTION, &[31])], &[34], &[35], &[]), "tool is a sketch curve");
+        assert_eq!(refused(&[(PLANE_SELECTION, &[31])], &[34], &[35], &[]), "sketch curve not read");
+        assert_eq!(refused(&[BY_PLANE, (PLANE_SELECTION, &[31])], &[34], &[35], &[]), "several tools");
         assert_eq!(refused(&[(PLANE_SELECTION, &[29])], &[34], &[35], &[]), "plane not read");
         assert_eq!(refused(&[(BODY_SELECTION, &[36])], &[34], &[35], &[]), "tool is a body");
         assert_eq!(refused(&[(FACES_PROFILE, &[])], &[34], &[35], &[]), "face not read");
+
+        // a plane and a face, in the file's order; which piece is which is proved while they
+        // are no more than the tools
+        let faces = [plane("4", 5.0, up, true, true)];
+        let two = |made: &[u64]| parts(&[BY_PLANE, BY_FACE], &[34], made, &faces).unwrap().by;
+        let SplitBy::Planes(planes, false) = two(&[35, 37]) else { panic!() };
+        assert_eq!(planes.iter().map(|p| normal(*p)).collect::<Vec<_>>(), [[-1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]);
+        assert!(matches!(&parts(&[BY_PLANE], &[34], &[35, 37], &[]).unwrap().by, SplitBy::Planes(p, true) if p.len() == 1));
+        // two bodies, a piece of each
+        let both = parts(&[BY_PLANE], &[34, 36], &[35, 37], &[]).unwrap();
+        assert_eq!((both.bodies, both.made), (vec![34, 36], vec![35, 37]));
+        assert!(matches!(both.by, SplitBy::Planes(_, false)));
+
         // no copy kept alone; two that look opposite ways; one that is no plane
         assert_eq!(refused(&[BY_FACE], &[34], &[35], &[plane("4", 5.0, up, true, false), plane("5", 5.0, up, true, true)]), "face not stored");
         assert_eq!(refused(&[BY_FACE], &[34], &[35], &[plane("4", 5.0, up, true, true), plane("4", 5.0, up, false, true)]), "several copies of the face");
@@ -14087,7 +14345,7 @@ mod tests {
         assert_eq!(named(34, &[50], &none, &none, &HashMap::from([(50, 0)]), &records), Err("one of an extrude's several bodies".to_string()));
 
         let plane = [[10.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
-        let h = History { features: vec![Feature::Split { name: "Split1".into(), body: "Body 34".into(), piece: "Body 35".into(), plane }], ..History::default() };
+        let h = History { features: vec![Feature::Split { name: "Split1".into(), body: "Body 34".into(), pieces: vec!["Body 35".into()], cut: Cut::Planes(vec![plane]) }], ..History::default() };
         assert_eq!(
             h.written(4, 2)[0],
             json!({
@@ -14095,6 +14353,77 @@ mod tests {
                 "plane": { "type": "custom", "plane": { "origin": [10.0, 0.0, 0.0], "x_dir": [0.0, 0.0, 1.0], "y_dir": [0.0, 1.0, 0.0] } }, "component": 2,
             })
         );
+    }
+
+    #[test]
+    fn a_split_by_several_planes_or_by_curves_is_written_with_all_of_them() {
+        let plane = [[10.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        let split = |cut| Feature::Split { name: "Split1".into(), body: "Body 34".into(), pieces: vec!["Body 35".into(), "Body 37".into()], cut };
+        let written = |cut| History { features: vec![split(cut)], ..History::default() }.written(4, 2)[0].clone();
+        let planes = written(Cut::Planes(vec![plane, plane]));
+        assert_eq!(planes["body_names"], json!(["Body 35", "Body 37"]));
+        assert_eq!(planes["plane"], json!({ "type": "origin", "name": "XY" }));
+        let custom = json!({ "type": "custom", "plane": { "origin": [10.0, 0.0, 0.0], "x_dir": [0.0, 0.0, 1.0], "y_dir": [0.0, 1.0, 0.0] } });
+        assert_eq!(planes["plane_trim"], json!({ "planes": [custom, custom] }));
+        let curves = written(Cut::Curves { sketch: 3, curves: vec!["l2".into(), "l1".into(), "a1".into()] });
+        assert_eq!((&curves["sketch"], &curves["line"], &curves["curves"]), (&json!(7), &json!("l2"), &json!(["l1", "a1"])));
+        let one = written(Cut::Curves { sketch: 3, curves: vec!["c1".into()] });
+        assert_eq!((&one["line"], one.get("curves"), one.get("plane_trim")), (&json!("c1"), None, None));
+    }
+
+    #[test]
+    fn a_split_by_straight_lines_cuts_by_planes() {
+        let up = [0.0, 0.0, 1.0];
+        let line = |x: f64, y: f64, along: [f64; 3]| [[x, y, 0.0], along, up];
+        let kept = |lines: &[[[f64; 3]; 3]]| match split_lines(lines) {
+            Some(SplitBy::Planes(planes, assumed)) => Some((planes.iter().map(|p| cross(p[1], p[2])).collect::<Vec<_>>(), assumed)),
+            _ => None,
+        };
+        let (left, right) = ([0.0, 1.0, 0.0], [0.0, -1.0, 0.0]);
+        let (east, west) = ([1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+        // alone its left; one behind the other the first one's right; side by side each its left
+        assert_eq!(kept(&[line(3.0, 2.0, east)]), Some((vec![left], false)));
+        assert_eq!(kept(&[line(3.0, 2.0, east), line(3.0, 2.0, west)]), Some((vec![right], true)));
+        assert_eq!(kept(&[line(3.0, 2.0, east), line(3.0, 4.0, west)]), Some((vec![left, right], true)));
+        assert_eq!(kept(&[line(3.0, 2.0, east), line(3.0, 2.0, up)]), None);
+    }
+
+    #[test]
+    fn a_split_by_curves_keeps_the_side_fusion_keeps() {
+        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let line = |a: V2, b: V2| curve(Piece::Line(a, b));
+        let arc = |c: V2, r: f64, from: f64, sweep: f64| curve(Piece::Arc { c, r, from, sweep });
+        let side = |run: &[Curve]| split_side(&run.iter().collect::<Vec<_>>());
+        // open: alone the left, of several the right of the first, whichever way the others run
+        assert_eq!(side(&[arc([0.0, 0.0], 1.0, 0.0, 1.0)]), Some((0, true)));
+        let bent = [line([0.0, 0.0], [1.0, 0.0]), line([1.0, 1.0], [1.0, 0.0]), line([0.0, 0.0], [0.0, 1.0])];
+        assert_eq!(side(&bent), Some((0, false)));
+        // closed: the inside, so a line that runs clockwise first, else the other name
+        assert_eq!(side(&[arc([0.0, 0.0], 1.0, 0.0, TAU)]), Some((0, true)));
+        let square = |last: Curve| [line([0.0, 0.0], [1.0, 0.0]), line([1.0, 0.0], [1.0, 1.0]), line([1.0, 1.0], [0.0, 1.0]), last];
+        assert_eq!(side(&square(line([0.0, 1.0], [0.0, 0.0]))), Some((0, true)));
+        assert_eq!(side(&square(line([0.0, 0.0], [0.0, 1.0]))), Some((3, false)));
+        // an arc counts counterclockwise however it is drawn
+        let halves = [arc([0.0, 0.0], 1.0, 0.0, TAU / 2.0), arc([0.0, 0.0], 1.0, 0.0, -TAU / 2.0)];
+        assert_eq!(side(&halves), Some((0, true)));
+        // two apart
+        assert_eq!(side(&[line([0.0, 0.0], [1.0, 0.0]), line([0.0, 1.0], [1.0, 1.0])]), None);
+        assert_eq!(side(&[arc([0.0, 0.0], 1.0, 0.0, TAU), line([0.0, 0.0], [1.0, 0.0])]), None);
+    }
+
+    #[test]
+    fn a_split_that_leaves_the_name_outside_exchanges_the_names_before_it() {
+        let cut = || Cut::Curves { sketch: 0, curves: vec!["c1".into()] };
+        let split = |body: &str, pieces: &[&str]| Feature::Split { name: "Split1".into(), body: body.into(), pieces: pieces.iter().map(|p| p.to_string()).collect(), cut: cut() };
+        let remove = |body: &str| Feature::Remove { name: "Remove1".into(), body: body.into() };
+        let moved = |body: &str| Feature::Move { name: "Move1".into(), bodies: vec![body.into(), "Body 3".into()], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [1.0, 0.0, 0.0] };
+        let mut features = vec![moved("Body 1"), split("Body 1", &["Body 2", "Body 4"]), split("Body 1", &["Body 5"]), remove("Body 1")];
+        assert!(names_exchanged(&mut features, 1) && names_exchanged(&mut features, 2));
+        assert_eq!(features, [moved("Body 2"), split("Body 2", &["Body 4", "Body 5"]), split("Body 5", &["Body 1"]), remove("Body 1")]);
+        // a Combine that cut the body in two gave a piece a name made from the body's
+        let mut features = vec![moved("Body 1 (1)"), split("Body 1", &["Body 2"])];
+        assert!(!names_exchanged(&mut features, 1));
+        assert_eq!(features[1], split("Body 1", &["Body 2"]));
     }
 
     #[test]
