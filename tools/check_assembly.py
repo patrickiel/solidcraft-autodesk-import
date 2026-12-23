@@ -1192,6 +1192,8 @@ def _check(row, path, root, folder, checker, clock, plan, after_write, as_plugin
 
 AS_SOLID = ('assembly-feature-as-solid', 'assembly-weld-as-solid', 'assembly-feature-not-imported')
 GIVES_ALL, GIVES_SHAPE = ('history', 'import only'), ('exact body', 'history unchecked')      # check.py PLUGIN
+ALONE = 'placed as its solid: '      # the history is kept only when the part is opened alone
+ALONE_WHY = {'part-history-differs': 'body count', 'part-history-bodies': 'its features name bodies'}
 
 
 def what_it_places(rep, root, path):
@@ -1216,15 +1218,23 @@ def placed_files(row):
     return [os.path.realpath(os.path.join(os.path.dirname(row['file']), p)) for p in row.get('placed_parts') or []]
 
 
+def placed_gives(p):
+    """What an assembly gets of a part whose own answer is `p` (NAME.plugin.json): its `gives`, or
+    ALONE and why, where the importer says that it places the part as its solid (`in_assembly`,
+    assembly_history::only_alone)."""
+    code = (p.get('in_assembly') or {}).get('code')
+    return ALONE + ALONE_WHY.get(code, code) if code else p['gives']
+
+
 def imported(row, answers):
-    """(group, why) of an assembly's row; `answers`: {real path of a part file: what the plugin
-    gives for it (check.py PLUGIN)}. What is known to be lost decides before what is not known."""
+    """(group, why) of an assembly's row; `answers`: {real path of a part file: what an
+    assembly gets of it (placed_gives)}. What is known to be lost decides before what is not known."""
     if row.get('nothing_to_place'): return 'nothing to place', None
     if row['result'] != 'ASSEMBLY EXACT': return 'not yet', row['result']
     if row.get('as_solid'): return 'shape', ', '.join(row['as_solid'])
     files = placed_files(row)
-    of = lambda kinds: next(('%s: %s' % (os.path.basename(f), answers[f]) for f in files if answers.get(f) in kinds), None)
-    if of(GIVES_SHAPE): return 'shape', of(GIVES_SHAPE)
+    shape = next((f for f in files if (answers.get(f) or '').startswith(GIVES_SHAPE + (ALONE,))), None)
+    if shape: return 'shape', '%s: %s' % (os.path.basename(shape), answers[shape])
     if row.get('features_unread'): return 'unknown', 'the features of the assembly were not read'
     if not files: return 'unknown', 'the parts it places are not recorded'
     f = next((f for f in files if answers.get(f) not in GIVES_ALL), None)

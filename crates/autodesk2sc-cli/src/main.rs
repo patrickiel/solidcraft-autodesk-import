@@ -950,6 +950,10 @@ fn as_plugin(
     let given = checked.given();
     out["gives"] = json!(given.as_str());
     out["reason"] = json!(given.reason());
+    // kept alone, but its stored solid where an assembly places it
+    if let Some((code, why)) = inventor_core::assembly_history::only_alone(&checked) {
+        out["in_assembly"] = json!({ "code": code, "why": why });
+    }
     out
 }
 

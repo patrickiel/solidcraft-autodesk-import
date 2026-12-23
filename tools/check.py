@@ -464,7 +464,7 @@ def plugin_gives(path, folder, row, left, timeout, cache=None):
     name = os.path.splitext(os.path.basename(path))[0]
     try: r = json.load(open(os.path.join(folder, name + '.plugin.json'), encoding='utf-8'))
     except (OSError, ValueError): return unknown(autodesk2sc._last_line(run[2], run[1])[:200])
-    keys = ('gives', 'reason', 'verdict', 'differences', 'notes', 'lost_features', 'lost_that_count', 'failed_features', 'unmeasured_bodies', 'left_out', 'fillet_ways', 'stopped', 'blocked', 'not_measured', 'document')
+    keys = ('gives', 'reason', 'verdict', 'differences', 'notes', 'lost_features', 'lost_that_count', 'failed_features', 'unmeasured_bodies', 'left_out', 'fillet_ways', 'stopped', 'blocked', 'not_measured', 'document', 'in_assembly')
     return {k: r[k] for k in keys if r.get(k) not in (None, [])}
 
 
@@ -512,12 +512,12 @@ def sha256(path):
 
 
 def parts_answers(base, run):
-    """{real path: what the plugin gives} of the parts' report `base`.json, when its record names
+    """{real path: what an assembly gets of the part (check_assembly.placed_gives)} of the parts' report `base`.json, when its record names
     the same importer and SolidCraft build as `run` and the plugin's column was measured; else {}."""
     try:
         was = json.load(open(base + '.run.json', encoding='utf-8'))
         if not was.get('document') or any(was.get(k) != run[k] for k in ('importer', 'solidcraft')): return {}
-        return {os.path.realpath(r['file']): r['plugin']['gives'] for r in json.load(open(base + '.json', encoding='utf-8')) if r.get('plugin')}
+        return {os.path.realpath(r['file']): check_assembly.placed_gives(r['plugin']) for r in json.load(open(base + '.json', encoding='utf-8')) if r.get('plugin')}
     except (OSError, ValueError, KeyError): return {}
 
 
@@ -555,7 +555,7 @@ def placed_answers(rows, answers, out, opt, cache, control, say, before=None):
         return p
     with control.pool() as pool: got = pool.map(one, list(enumerate(of.values())), control.files)
     for files, p in zip(of.values(), got):
-        for f in files: found[f] = {'gives': p['gives'], 'reason': p.get('reason', '')}
+        for f in files: found[f] = {'gives': check_assembly.placed_gives(p), 'reason': p.get('reason', '')}
     answers.update({f: a['gives'] for f, a in found.items()})
     return {'files': len(found), 'contents': len(of), 'seconds': round(time.time() - started), 'answers': found}
 
