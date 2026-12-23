@@ -591,7 +591,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | sketch line | `DCA267ED`; `AE42BAB6` (a spline's handle), `58751243` (an ellipse's axis), `F279874A` (a side of a spline's control polygon), `16DEFC4D`, `EA3B930A` (a side of a text's box) | |
 | sketch circle and arc | `F0130424` | |
 | sketch spline | `D82E012F`, with its curve object `F81C561A` and `2243F105`; `EE518F9E`; a conic `111A78C2` | |
-| sketch text | `E0618268`, its box held by the constraint `8B369926`; older `F0B1AFA3` | |
+| sketch text | `E0618268`, its box held by the constraint `8B369926`; older `F0B1AFA3` ("Extrude", "A sketch text") | |
 | sketch ellipse and elliptic arc | `FF23079A` | |
 | sketch constraint | `60403D47`; subclass `40800FB9` | |
 | sketch dimension | `8C780195` (linear), `664AD49F` (diameter) | |
@@ -1848,8 +1848,9 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     - `F279874A` (760): the control polygon of a spline. The constraint `73762C3B` (base
       `60403D47`) references the spline `D82E012F` first, then its lines; in 185 of 185 the
       lines join the consecutive control points of that spline. Laid out as `DCA267ED`.
-    Both text entities end with the reference to their sketch. The outlines of a text are not
-    in the file ("Extrude", "A sketch text"); 10 extrudes hold a text selection `92F9A5F4`
+    Both text entities end with the reference to their sketch. The outlines of a text are
+    not in the design stream, but in the model blob of an extrude that takes it ("Extrude",
+    "A sketch text"); 10 extrudes hold a text selection `92F9A5F4`
     beside a selection of regions (`ba_pulley_align_Tool.f3d` 6592 and 7248).
   - **Conics** (`111A78C2`, class version 1, 24 in those files): a spline of degree 2 with
     weights. Behind the attributes: f64 rho; a reference to its parameter item `D91D429C`, or a
@@ -2315,20 +2316,54 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
       **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id
       (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
-      sketch's text entity **`E0618268`** (attributes `tex_tag`, `txt_tag_base`, an s16
-      font name `Impact`; its last reference is the sketch). No pieces object: the
-      outlines of the glyphs are not stored in the design stream. The other reference of the
-      selection, `C46D3EEB`, holds two GUID texts and no geometry (190 bytes, 2550 of the
-      sample); the text entity is as long as its strings (442 texts in 48 files: 266 to 843
-      bytes), holds the font's name (`Impact`, `Arial`, `Segoe UI Black`, `Artifakt Element
-      Heavy`, ...), then the text itself, and about ten doubles; it refers only to `D91D429C`
-      (133 bytes) and to the sketch; what else refers to it is one `8B369926`
-      (180 bytes, with four `16DEFC4D`). None of these has room for an outline. So the profile is known by font name, text and size only: it
-      needs that font's own outlines, which the file does not hold. The one place they
-      stand is the edges of the stored solid that the extrude made. Sample
+      sketch's text entity, **`E0618268`** or the older **`F0B1AFA3`** (below); a holder has
+      one such selection for each text. No pieces object: the design stream holds no
+      outline. The other reference of the selection, `C46D3EEB`, holds two GUID texts and no
+      geometry (190 bytes, 2550 of the sample); the text entity refers only to `D91D429C`
+      (133 bytes) and to its sketch (its last reference); what else refers to it is one
+      `8B369926` (180 bytes, with four `16DEFC4D`). Sample
       `github/EtteGit__EnragedRabbitProject/usermods/Reprack_CP_Spool_Mount/ERCF Reprack Mount.f3d`:
       extrude 1710, holder 1718, selection 1721, name 1724, text 1693 of the sketch 1622
       (Sketch6, feature 1626).
+      - **The outline stands in the design's `.smb` model blob**, which keeps the extrude's own
+        body as it was before it was joined or cut. Its faces are tagged with the extrude's
+        operation: `(1, op)` the start faces, one for each region of the text (an `i` has
+        two, the hole of an `o` is a second loop of its face), `(2, op)` the end faces,
+        `(3, op)`, `(4, op)` ... one side face for each curve of the outline. So the edges of
+        the start faces are the outline, in the sketch's plane: lines, splines, circles and
+        arcs; the file keeps some splines only nearly (to 0.00005 and 0.0002 mm, the plates of
+        `PrintNC V4 Metalcutter V4.0.39-B3.f3d`). A body is whole when the start faces have as many edges as there are side numbers
+        and nothing is missing. The numbers run without a gap, the last being the count + 2;
+        or they have gaps, which come from an earlier wording of the text (the extrude
+        numbers new curves on and does not use old numbers again): then the regions are at
+        least as many as the text's characters that are not blank. Seen: `11.23 ml` 7 regions,
+        `OUT GND V+` with `GND V+ V-` 15, `Autodesk Education Racing Team` 29 for 27,
+        `Arduino Uno` 11 for 10; gaps with every character there: 239 sides with the last
+        number 409 and 17 regions for 17 characters (`macro keyboard v2.f3z`), 93 with 108 and
+        5 for 5 (`TinyEngineer.f3d`). `PrintNC` with `V4` has 2 regions for 9 characters: a
+        blob that keeps a part only.
+      - Faces that look like start faces and are none of the outline: a **copy** a later
+        pattern, Move or Mirror made has that one's operation behind the extrude's in the same
+        tag (`(1, 1489, 1502)`, `Micro Class Drone.f3d`); a face that **grew together** with
+        faces of other features has a tag of each (`TinyEngineerLcdCabinet.f3d`
+        `CabinetEmblem`, `3D Label.f3d`: up to nine tags on a start face). Without them the
+        counts fit: 36 curves and 36 sides, 162 and 162.
+      - Side faces can stand in two pieces with one number, start faces can be cut by the body
+        they were joined with, and two blobs can hold the extrude in two places
+        (`Case_Revision` `Logo (1)`): then the counts do not fit or the outlines differ.
+      - Regions of sketch curves taken beside a text make faces with the same tags in one
+        series of numbers: nothing found tells the text's faces from theirs.
+      - **The text entity**, class `E0618268` (attributes `tex_tag`, `txt_tag_base`; 278 read),
+        behind the attributes: 25 bytes; the font's name (u32 count, UTF-16: `Impact`, `Arial`,
+        `Segoe UI Black`, ...); u8 0; f64 height in cm (0.08 to 17.5); a reference, u8 0 for
+        none or u8 1, u64, u16 (one early file has no such field: `Closed_Exhaust_Plate_MM.f3d`
+        29551); u32 alignment 1 (54), 2 (12) or 3 (202); three bytes, mostly 0 (`010000` in 6,
+        `000100` in 3); the text (u32 count, UTF-16, with its line breaks). Which side an
+        alignment names and what the flags say is open: the outline does not need them.
+      - The older class `F0B1AFA3` (75 read), behind the attributes: 29 bytes; the font's name;
+        f64 height; u16 0; f64 x, f64 y, f64 0 (the text's place in the sketch); u8 1, u16 0;
+        the text. Two have no attribute to count from: `Halo Assembly.f3z` 73180 and
+        `Air_Quality_Sensor_Assembly` 105812.
     - **Single sketch curves**, 0 / 34: the holders name selections **`5A1BF548`** (the
       class of a plane selection), one for each curve: two GUID texts, references to
       `E2CEFD18`, to a copy of the curve (`50AEE8B4` with three points `CB4F4CC2`; a

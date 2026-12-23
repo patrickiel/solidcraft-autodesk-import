@@ -955,13 +955,13 @@ component stays its solids):
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
-  "Extrude", "Which sketch"): `a sketch text`, `single sketch curves`, `no profile`,
+  "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
   object`, `sketch without a feature` (and no base feature found for it), `sketch whose
   feature is not in the timeline`, `sketch behind it in the timeline`, `sketch of
   another component, not before it in the timeline`, `sketch of another component, by
-  two transforms`. A sketch text stays refused, also beside regions: its outlines are the
-  font's and not in the file, and with another font the solid differs. Single sketch curves
+  two transforms`. A sketch text says which of its own
+  cases it is ("An extrude of a sketch text" below). Single sketch curves
   bound no region: they make a thin wall ("A thin extrude" below) or a surface, which
   stays refused. `profile-faces` says which
   face profile is not written (FORMAT.md "A profile of faces"): `faces and a sketch
@@ -1157,6 +1157,29 @@ component stays its solids):
     point on a face that the rebuilt body is known to have. The length no longer follows
     the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
+- **An extrude of a sketch text** (FORMAT.md "Extrude", "A sketch text") takes the text's
+  outline from the faces the extrude itself made (`history::text::outline`), never from a
+  font: a sketch `NAME (text)` of plain curves in the text's plane, in front of the extrude,
+  which takes its regions and is written as any other. The text stays in its own sketch as a
+  loss. Loss `text-outlines` (degraded): the text is plain curves, no text any more, and
+  follows no change of the sketch.
+  - The outline is the edges of the start faces (tag 1) of the extrude's own body, which a
+    model blob keeps from before the join or cut. A face counts only with one tag that holds
+    the extrude's own operations alone: copies of a later pattern, Move or Mirror and faces
+    that grew together with another feature's are passed over.
+  - It must be whole: as many edges as side faces have numbers, and either no gap in the numbers
+    or a region at least for each character of the texts that is not blank. Every blob
+    where it is whole must give the same outline. A later feature that cut part of the
+    text away leaves edges without a side face or characters without a region: refused. What
+    the count cannot see is a character lost whole while others have two regions (`ii`) in a
+    text whose numbers have gaps (no sample); the stored solids decide then as always.
+  - Refused (`profile-sketch`, `a sketch text: ...`): `its faces not kept` (no blob has a start
+    face of the extrude), `its faces not all kept`, `two outlines`, `a start that is not flat`,
+    `a start beside the sketch's plane`, `edges not read` (also a spline kept worse than to 0.001 mm), `an outline that does not close` (also loops that touch at a
+    point), `its regions not found`, `of several sketches, not in one plane`, `beside single
+    sketch curves`, `with a taper angle on two sides`, `its operations not read`, `its sketch
+    not named`; and `a sketch text beside sketch curves`: the faces of regions taken beside
+    the text have the same tags, so the two are not told apart.
 - **A thin extrude** (FORMAT.md "Extrude", "A thin extrude") is SolidCraft's thin extrude:
   no regions (`profiles` `all`), `thin` with the curves by their ids in the written
   sketch (`curves`, `whole_curves`), the thickness parameter's name (`thickness`) and the
