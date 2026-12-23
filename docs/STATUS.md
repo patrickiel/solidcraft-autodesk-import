@@ -218,7 +218,9 @@ SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md`
 and ours").
 
 The timeouts of the opened stage (11: run 12's ten and EnderWire) and of the plugin (16, five
-of them ended by a signal) are not looked into beyond EnderWire. Also open:
+of them ended by a signal) are not looked into beyond EnderWire. `TechCNC_AP4060_25052026.f3d`
+is near the limit since its `Vacuum table` comes with its history (262 s alone, 23 s in run 15):
+a timeout there in the next full run is speed, not a wrong result. Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
