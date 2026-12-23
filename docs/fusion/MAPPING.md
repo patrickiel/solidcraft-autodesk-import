@@ -1543,7 +1543,8 @@ bodies the first that fails is its reason in the report):
    there is nothing to check against.
 3. SolidCraft opens the history alone, as a design of that one component at the origin
    (`history-not-checked`: not asked or no answer), and builds every feature without an
-   error or warning (`history-rebuild`). The warning of a base feature's import feature
+   error or warning (`history-rebuild`; also when the command line's SolidCraft does not open
+   the design and names a feature of it). The warning of a base feature's import feature
    is its solid's, not the history's, while everything it says is what leaves a stored
    solid the reference: "N seam edges added to faces that wind around their surface"
    (every closed net) and "K edges lie off their faces' surfaces ..." (`selfcheck::said`;
