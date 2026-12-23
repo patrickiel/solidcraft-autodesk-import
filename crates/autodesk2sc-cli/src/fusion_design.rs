@@ -236,7 +236,7 @@ pub fn history_steps(args: &Args) -> Result<u8, String> {
 /// its solid bodies (`bodies` carried over, `left_out` not), what the reading says of its
 /// history (`history`: `read`, `base` for base features only, `refused`), the refusal the
 /// import gives (`refusal`) and everything that stands in the way (`reasons`, each with
-/// the features it is said of and whether it may only follow from another:
+/// the features it is said of, whether it may only follow from another and what its first says:
 /// `fusion_core::history::blockers`). Nothing is written and SolidCraft is not asked.
 pub fn history_blockers(args: &Args) -> Result<u8, String> {
     use fusion_core::history;
@@ -267,7 +267,7 @@ pub fn history_blockers(args: &Args) -> Result<u8, String> {
             });
             // base features, Forms or a PCB layer only, and the import found other bodies stored: its refusal stands
             for b in found.map(|x| x.1.as_slice()).unwrap_or_default().iter().filter(|b| !history::nothing_to_rebuild(b.code)) {
-                reasons.push(json!({ "reason": key(b.code, &b.what), "features": b.features, "follows": b.follows }));
+                reasons.push(json!({ "reason": key(b.code, &b.what), "features": b.features, "follows": b.follows, "message": b.message }));
             }
             // a refusal of the import beside the reading's (a base feature's body, a
             // design whose components are not read), or the whole design's

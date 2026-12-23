@@ -9197,6 +9197,8 @@ pub struct Blocker {
     /// It may only follow from another blocker of the component: a profile of a sketch
     /// whose curves are not read, a body made by a feature that is itself not read.
     pub follows: bool,
+    /// What the first refusal of this kind says.
+    pub message: String,
 }
 
 /// Everything that stands in the way of the history of the component `component`, whose
@@ -9206,7 +9208,7 @@ pub struct Blocker {
 /// has only its first reason here, and what depends on a feature stepped over (the bodies a
 /// Combine used up) is read without it. `list`: its features; none: they are not had.
 fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>, neutral: &[usize; NEUTRAL.len()], brought: Option<&Brought>, first: &Refusal) -> Vec<Blocker> {
-    let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows };
+    let one = |r: &Refusal, follows: bool| Blocker { code: r.code, what: r.what.clone(), features: 0, follows, message: r.message.clone() };
     let Some(list) = list.filter(|_| !nothing_to_rebuild(first.code) && !["no-features", NO_HISTORY].contains(&first.code)) else {
         return vec![one(first, false)];
     };
@@ -9223,7 +9225,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
     };
     for &f in list.iter().filter(|f| !is_read(design.group(**f))) {
         let kind = if kind_of(f).is_empty() { "an object of no class" } else { kind_of(f) };
-        add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false }, true);
+        add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false, message: String::new() }, true);
     }
     let mut past = Past::default();
     let mut sketches = false;
