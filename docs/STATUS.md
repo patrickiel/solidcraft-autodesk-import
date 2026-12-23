@@ -103,7 +103,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft, the rest: a face as a section (14 components), rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured) | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
-| 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
+| 9. Thicken (`BCE0AD0E`), all of it: its record is read, and every one thickens a surface body, which a history does not hold (refused by the feature that made the surface: a Form 8, a SurfaceOffset 11, an extrude 3, a Loft, a Revolve, a SurfaceStitch). First surface bodies in a history: open bodies through the shared reader and the STEP writer, a Form's surface as an import feature (all that `7-5` and `7-6 Example File.f3d` wait for), then the features that make surfaces. SolidCraft's `surface.thicken` gives Fusion's body within 0.13 % of the volume on 5 of 9 measured, both sides only as two thickens, 2 not at all | large | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
 | 12. Other pattern forms; Convert Mesh; the other Pipes (a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
@@ -209,9 +209,9 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   Left by the Form: 2 components with a Form of two or three bodies (which copy keeps which body is
   not in the bytes found: `Form Car Body Concept - Sample.f3d`,
   `BiomechanicalLegProsthesisWithSocket.f3d`), 3 with a Combine of a Form's body. The other 21 wait
-  for other features: PasteBodies 7, `BF77AE1A` 5, `BCE0AD0E` 5, `16722593` 4, a base mesh feature 3,
+  for other features: PasteBodies 7, `BF77AE1A` 5, Thicken 5, `16722593` 4, a base mesh feature 3,
   Split 2, Draft 2, ComponentFromBodies 2 (the one thing their file waits for: `BF77AE1A` in `2-17
-  Surface Modeling Example File.f3d`, `BCE0AD0E` in 7-5 and 7-6, Split in 4-4, Draft in 5-2, a base
+  Surface Modeling Example File.f3d`, the Thicken in 7-5 and 7-6, Split in 4-4, Draft in 5-2, a base
   mesh feature in `RightLeg.f3d`). No file over 20 MB is looked at.
 
 Also ours: a fillet whose edge the body no longer has, which

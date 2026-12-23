@@ -470,6 +470,19 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `outside` follow the chain's shape (inside a closed loop, the inner side of a bend), not
   only the direction it is drawn in; without `side` half the wall lies on each side; corners
   are mitred.
+- **`surface.thicken`** (`bodies`: whole surface bodies; `thickness`: negative is against
+  the face's normal; `symmetric`; `operation`): measured against nine Thickens of Fusion
+  (`docs/fusion/FORMAT.md` "Thicken").
+  - `symmetric: true` fails on a spline face that each side alone builds ("SMLib export:
+    ApproximateSurface ... above the tolerance 2.5e-6", for the thickness and for twice
+    it): one thicken to each side, the second with `operation: join`, gives the body, with
+    the faces of the seam.
+  - Refused: a wall thicker than the face curves ("the wall is thicker than the face curves
+    at ..., so the face's offset would fold there; on that side the wall must be thinner
+    than 0.6 mm"), and "SMLib thicken: operation: SMLib's result is not a closed solid"
+    (one large face of `FlangeCutter.f3z`).
+  - A spline face's offset is an approximation: the volume is within 0.13 % of Fusion's,
+    whose own is one too; planes and cylinders agree to 2e-7.
 
 ### Bodies
 
@@ -677,6 +690,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   lies between that and 3e-4. The 1e-5 limit is not too tight.
 - Some rebuilds run for many minutes (`Engine Head.ipt` 21): `tools/check.py --timeout`
   (default 300 s) marks them TIMEOUT and kills the part's whole process group.
+- **An open shell is read as a surface body** when the STEP says so: `OPEN_SHELL` for
+  `CLOSED_SHELL`, `SHELL_BASED_SURFACE_MODEL('',(#n))` for `MANIFOLD_SOLID_BREP('',#n)` and
+  `MANIFOLD_SURFACE_SHAPE_REPRESENTATION` for `ADVANCED_BREP_SHAPE_REPRESENTATION`, the
+  faces as the writer gives them. `document.inspect` names the body with `closed` false and
+  no volume (a tool that prints `volume_mm3` must take `None`); `surface.thicken` takes it.
 
 ### Components and properties
 
@@ -2303,6 +2321,14 @@ loop".
   feature of a component refused for others (a new kind, to be measured before it is
   mapped) is measured by a switch of the moment that keeps the component's sketches and that
   feature alone, as a new body, against the bodies of its step (`--history-steps`).
+- **Fusion: a feature on a surface body** (a Thicken; the same for a stitch, a patch, an
+  offset) is measured on the bodies the file keeps of each step: the shared reader refuses
+  an open body (`brep.rs` `fn body`: "solid body is not closed"), so a switch of the
+  moment there lets it through to `--history-steps`, and the STEP text of that body is
+  turned into an open shell ("Reading our STEP"). The step in front of the feature has the
+  surface body, the feature's step the solid: the command alone on the one, measured
+  against the other. `--history-steps` of a large `.f3z` writes every component's steps
+  (`Prusawire`: 3.8 GB, 4 minutes): keep the one file needed.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:
