@@ -329,7 +329,8 @@
         },
         {
           "text": "Deleted faces and drafted faces",
-          "state": "in progress"
+          "state": "done",
+          "done": "2026-12-23T04:25:33+01:00"
         }
       ]
     },
