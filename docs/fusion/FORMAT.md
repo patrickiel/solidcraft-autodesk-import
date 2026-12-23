@@ -1053,7 +1053,7 @@ extrudes, fillets and chamfers).
 - **Decal** `1339A425` (83/15): a picture on a face. It reaches the record of the body it lies on
   (83 of 83) and no body record names it as maker.
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
-  `9716F783` and body records in 63 of 63. It is not one of these entries. **Arrange**
+  `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
   `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
   at, and it is not passed over.
 - No entry of the feature lists is named "Rigid Group": the class of one is not known.
@@ -4592,7 +4592,12 @@ band).f3d`, Move 1844 at place 23 of the timeline.
     `Roof+Mounted+Solar+Panel+Array+IND.f3d` object 8470; without: `CNC-Router v34.f3z`
     object 7441.
   The matrix is the whole motion for every kind: a kind's parameters and points are how
-  the user gave it.
+  the user gave it. Kind 4 is an Align's (below).
+- **Without a matrix the motion is the identity**: the byte is an "is the identity" mark. In the
+  681 zip files up to 60 MB no written matrix is exactly the identity, none of 2118 transform
+  objects and none of 15746 placements `7B6C3C2D`, which hold the same byte in front of theirs;
+  20 and 2135 have the byte 1 and no matrix. Built with nothing moved, SolidCraft gives exactly
+  the stored solids of `midspan_panel_clip_3mm_x12 v16` (two Aligns without one, below).
 - **What the selections name** (by kind, listed or not): body records only in 2478 of
   the 2525 (kind 5 listed 1430, unlisted 146; kind 2 listed 665, unlisted 96; kind 1
   listed 96; kind 0 listed 44, unlisted 1). The others name objects that are no body
@@ -4630,10 +4635,25 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   ("needs repair") and one differs in place only (`Dold18__vex-2602e-high-stakes`,
   `2602e-worlds-robot.f3z`, component `Alu C Half Thick 1x3x1x23 (1)`: whether the own
   body in the `.smb` is stored where the Move left it was not looked at).
-- Open: the u32 in front of the name; the Moves without a matrix (their motion would
-  have to come from the placements); the selections of other classes; a copy; whether an
+- Open: the u32 in front of the name; the selections of other classes; a copy; whether an
   unlisted Move beside listed features moves a body of its component ("Features the
   feature list leaves out").
+
+#### Align
+
+A feature `359F7902` (class version 0; named `Align`) moves bodies so that a point, an edge or a
+face of theirs lies on another: 62 in the 28 components that list one.
+
+- **The record is a Move's**, its transform object too, with **kind 4**: the motion written in 55,
+  none (the bodies stay) in 7. Sample: `midspan_panel_clip_3mm_x12.f3d`, component `… v16`, Aligns
+  1534 and 1578 without one, 1653 and 1716 with a shift.
+- **Its first holder `2CA5A1CD` names the bodies**, as a Move's does (selections `9716F783`).
+  The holders and points behind it (`69EE2FA7`, `7B6C3C2D`, `5662F619`, `5A1BF548`, `F2A7590D`) are
+  what was laid on what; the motion is their result and needs none of them.
+- **Confirmed**: SolidCraft builds exactly the stored solids of `Hex Nut (Piston, 6-40, Steel)`,
+  `sturdy_handles 8.5mm` `Print`, `Shifter_Cover v9` `Top_Half`, `z_mount_rear`
+  `Z_Alignment_Tool_Rear` and the panel clip.
+- Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
 
 #### OffsetFaces
 

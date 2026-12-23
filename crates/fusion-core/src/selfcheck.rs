@@ -1343,6 +1343,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "forms" => ("Form as the solid it made", "form", "degraded"),
         "combine-tools" => ("Tool of a Combine as its exact solid", "body", "degraded"),
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
+        "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
         "mirror-fixed" => ("Mirror about a fixed plane", "mirror", "degraded"),
         "pattern-fixed" => ("Pattern along fixed directions", "pattern", "degraded"),
