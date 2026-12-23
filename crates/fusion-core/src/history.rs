@@ -4881,6 +4881,9 @@ fn face_point(face: &StoredFace) -> Result<Picked, (&'static str, &'static str)>
     Ok((point, if face.forward { *normal } else { normal.map(|c| -c) }))
 }
 
+/// How far from its face's plane a point of an edge may lie, mm.
+const OFF_PLANE: f64 = 1e-3;
+
 /// A point well inside the planar face the edges `edges` bound, or (what, the sentence's end) when
 /// none is told. Where the edges are given with the points along them, those are the outline.
 /// Else which of the two arcs between its ends an edge on a circle or an ellipse is, is not
@@ -4903,7 +4906,9 @@ fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[Edg
     let u = cross(v, normal);
     let from = |p: [f64; 3], o: [f64; 3]| [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
     let flat = |p: [f64; 3]| -> V2 { [dot(from(p, origin), u), dot(from(p, origin), v)] };
-    let off = |p: [f64; 3]| dot(from(p, origin), normal).abs() > 1e-6;
+    // the edges of a kept face lie up to some tenths of a micrometre off its plane
+    // (docs/fusion/FORMAT.md "A profile of faces", "Edges off the plane")
+    let off = |p: [f64; 3]| dot(from(p, origin), normal).abs() > OFF_PLANE;
     // the outline as straight pieces, and the whole curves of its arcs: (centre, major
     // direction, half-axes)
     let mut pieces: Vec<[V2; 2]> = Vec::new();
@@ -4986,8 +4991,11 @@ fn inside_every(origin: [f64; 3], normal: [f64; 3], u: [f64; 3], outlines: &[Edg
         Some(b) if b.0 >= x.0 => Some(b),
         _ => Some(x),
     });
+    // well inside: two thousandths of the face's size away from its outline; in a long narrow
+    // face no point is, and one near the middle of its width is taken
+    let narrow = (high[0] - low[0]).min(high[1] - low[1]);
     match best {
-        Some((room, p)) if room > size * 2e-3 => Ok([0, 1, 2].map(|i| origin[i] + p[0] * u[i] + p[1] * v[i])),
+        Some((room, p)) if room > size * 2e-3 || room > narrow * 0.45 && room > size * 2e-4 => Ok([0, 1, 2].map(|i| origin[i] + p[0] * u[i] + p[1] * v[i])),
         _ => Err(("no point found inside the face", "is a face no point is found well inside of")),
     }
 }
@@ -9386,6 +9394,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut from_faces, mut to_faces) = (0, 0);
     // the extrudes whose profile is of several sketches
     let mut of_several = 0;
+    let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
     let (mut rounds, mut rules) = (0, 0);
     // (the chamfer, SolidCraft's key of its second size, its parameter)
@@ -11226,29 +11235,78 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             _ => None,
         };
         // a profile that is a face (docs/fusion/MAPPING.md "History", "An extrude of a face")
+        let (mut plain, mut beside): (Option<(Vec<[f64; 3]>, [f64; 3])>, Option<(Vec<[f64; 3]>, [f64; 3])>) = (None, None);
         if !picked.is_empty() {
             let no = |what: &str, why: &str| refusal("profile-faces", what, me(&format!("has a profile that {why}")));
-            if holders.iter().any(|h| [SELECTION, TEXT_SELECTION, PLANE_SELECTION].iter().any(|g| !design.refs_of(*h, g).is_empty())) {
-                return Err(no("faces and sketch curves", "is faces and sketch curves"));
+            if holders.iter().any(|h| !design.refs_of(*h, TEXT_SELECTION).is_empty()) {
+                return Err(no("faces and a sketch text", "is faces and a sketch text"));
             }
-            if from.is_some() || to.is_some() || curved || second_to.is_some() || offset.is_some() || symmetric.is_some() {
-                return Err(if picked.len() == 1 {
-                    no("one face, not from its plane to one side", "is a face and does not start in its plane and run to one side by a distance or through all")
-                } else {
-                    no("several faces: not from their plane to one side", "is several faces and does not start in their plane and run to one side by a distance or through all")
-                });
+            if holders.iter().any(|h| !design.refs_of(*h, PLANE_SELECTION).is_empty()) {
+                return Err(no("faces and single sketch curves", "is faces and single sketch curves"));
             }
             let (points, normal) = match picked[..] {
                 [selection] => picked_face(design, shared, component, selection).map(|(point, normal)| (vec![point], normal)),
                 _ => picked_faces(design, shared, component, &picked),
             }
             .map_err(|(what, why)| no(what, why))?;
+            // faces beside regions of a sketch: extruded as those are, in front of them (below)
+            if holders.iter().any(|h| !design.refs_of(*h, SELECTION).is_empty()) {
+                if !["join", "cut"].contains(&operation) {
+                    return Err(no("faces and sketch curves, neither a join nor a cut", "is faces and sketch curves and is neither a join nor a cut"));
+                }
+                beside = Some((points, normal));
+            } else {
+                plain = Some((points, normal));
+            }
+        }
+        if let Some((points, normal)) = plain {
+            let no = |what: &str, why: &str| refusal("profile-faces", what, me(&format!("has a profile that {why}")));
             // by a distance along the outward normal, whatever the header's direction is
             let along = if all { dot(direction, normal) } else { 1.0 };
             if (along.abs() - 1.0).abs() > 1e-9 {
                 return Err(no("not along the face's normal", "is a face and does not run along its normal"));
             }
-            for p in distance.into_iter().chain(more.values.iter().map(|v| v.1)) {
+            // an end on a face that is not flat is a sketch profile's only
+            if curved {
+                return Err(no_end(("face not planar", "names a face that is not planar")));
+            }
+            // a face or point it starts from or goes to: where its plane lies along the profile's
+            // outward normal, as along a sketch's
+            let level = |goal: Option<Goal>, past: f64, way: f64, code: &'static str, what: &str| match goal.map(|g| g.plane(normal, way)) {
+                None => Ok(None),
+                Some(HeldPlane { normal: n, .. }) if (dot(n, normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the profile"), me("starts from or goes to a face that is not parallel to the face that is its profile"))),
+                Some(plane) => Ok(Some(plane.along(points[0], normal, past))),
+            };
+            let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1);
+            let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
+            let end_at = |goal: Option<Goal>, past: f64, way: f64| -> Result<Option<f64>, Refusal> {
+                let Some(end) = level(goal, past, way, "extrude-extent", "to")? else { return Ok(None) };
+                // one of two sides may end where it starts
+                if more.two && [end.0, end.1].iter().all(|e| (e - start).abs() < 1e-7) {
+                    return Ok(Some(0.0));
+                }
+                reach(start, end).map(Some).map_err(|why| refusal("extrude-extent", "no length", me(why)))
+            };
+            let length = end_at(to, past, 1.0)?;
+            let second_length = end_at(second_to, second_past, -1.0)?.map(|l| -l);
+            let Some((length, second_length, two)) = sides_with_length(length, second_length, more.two && !more.tapered) else {
+                return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
+            };
+            let two = two && more.two;
+            if two && (length.is_some() || second_length.is_some()) {
+                let value = |key: &str| more.values.iter().find(|v| v.0 == key).map(|v| v.1.value * MM);
+                if let (Some(a), Some(b)) = (length.or(value("distance")), second_length.or(value("distance2"))) {
+                    if (a + b).abs() < 1e-7 {
+                        return Err(refusal("extrude-extent", "no length", me("has two sides that end in one plane")));
+                    }
+                    if more.tapered && a * b < 0.0 {
+                        return Err(refusal("extrude-taper", "two sides that end on one side of the start", me("has a taper angle and two sides that end on one side of its start")));
+                    }
+                }
+            }
+            from_faces += usize::from(from.is_some());
+            to_faces += usize::from(length.is_some() || second_length.is_some());
+            for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
                 if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                     wanted.push(p);
                 }
@@ -11259,9 +11317,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 distances.push((out.features.len(), distance));
             }
             side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
+            if let Some(offset) = offset {
+                offsets.push((out.features.len(), offset));
+            }
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
+            if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join") {
+                taken.push(Taken { into, used, at: out.features.len() });
+            }
+            // a start at a face: the plane through a point where no body is (as from a sketch)
+            let point = aside(&out.features[out.features.len() - 1]).unwrap_or(points[0]);
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
             out.features.push(Feature::Extrude {
@@ -11270,14 +11336,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 sketch: out.features.len() - 1,
                 face: true,
                 points: Vec::new(),
-                distance: String::new(),
-                from: None,
-                positive: along * side(&header, more.two, distance.map(|d| d.value)) > 0.0,
+                distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
+                from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * normal[k]))),
+                // along the outward normal; the face's place says the side of an extent to one
+                positive: length.filter(|_| !two).unwrap_or(along * side(&header, two, distance.map(|d| d.value))) > 0.0,
                 operation,
-                symmetric: None,
+                symmetric,
                 all,
                 offset: None,
-                more: Sides { second_all: more.second_all, ..Sides::default() },
+                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, ..Sides::default() },
             });
             continue;
         }
@@ -11317,8 +11384,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if of.len() > 1 && !["join", "cut"].contains(&operation) {
             return Err(refusal("profile-sketch", "of several sketches, neither a join nor a cut", me("has a profile of several sketches and is neither a join nor a cut")));
         }
-        let several = of.len() > 1;
-        of_several += usize::from(several);
+        let several = of.len() > 1 || beside.is_some();
+        of_several += usize::from(of.len() > 1);
+        beside_sketches += usize::from(beside.is_some());
         let mut first: Option<([f64; 3], [f64; 3])> = None;
         for object in of {
             let Some(sketch) = sketches.get(&object) else {
@@ -11332,6 +11400,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if !one_plane(*first.get_or_insert(plane), plane) {
                 return Err(refusal("profile-sketch", "of several sketches, not in one plane", me("has a profile of several sketches that do not lie in one plane")));
             }
+            // the faces beside its regions: a sketch in this one's plane that projects them, and
+            // an extrude of it in front that runs as this sketch's does
+            let faces_at = match beside.take() {
+                None => None,
+                Some((at, outward)) => {
+                    if (dot(outward, sketch.normal).abs() - 1.0).abs() > 1e-9 || dot([0, 1, 2].map(|k| at[0][k] - sketch.origin[k]), sketch.normal).abs() > 1e-6 {
+                        return Err(refusal("profile-faces", "faces and sketch curves: not in one plane", me("has a profile of faces and sketch curves that do not lie in one plane")));
+                    }
+                    let name = unique(format!("{} (face)", named(d, "Extrude", place)));
+                    out.features.push(Feature::Sketch { name, plane: Some(face_plane(at[0], sketch.normal).map(|v| v.map(num))), sketch: face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
+                    out.features.push(Feature::Sketch { name: String::new(), plane: None, sketch: Value::Null });
+                    Some(out.features.len() - 1)
+                }
+            };
             let mut points: Vec<V2> = Vec::new();
             for (_, q) in found.iter().filter(|x| x.0 == object) {
                 let named = |mut r: Refusal| {
@@ -11458,6 +11540,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 face: false,
                 more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, ..Sides::default() },
             });
+            if let Some(at) = faces_at {
+                // the same extent, of the faces: its values are written where the sketch's are
+                let last = out.features.len() - 1;
+                let mut of_faces = out.features[last].clone();
+                if let Feature::Extrude { name, sketch, points, face, .. } = &mut of_faces {
+                    (*name, *sketch, *face) = (unique(named(d, "Extrude", place)), at - 1, true);
+                    points.clear();
+                }
+                out.features[at] = of_faces;
+                let also: Vec<_> = distances.iter().filter(|x| x.0 == last).map(|x| (at, x.1)).collect();
+                distances.extend(also);
+                let also: Vec<_> = side_values.iter().filter(|x| x.0 == last).map(|x| (at, x.1, x.2)).collect();
+                side_values.extend(also);
+                let also: Vec<_> = offsets.iter().filter(|x| x.0 == last).map(|x| (at, x.1)).collect();
+                offsets.extend(also);
+            }
         }
     }
     remove_beside!(list.len());
@@ -11641,6 +11739,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
+    lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
     lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
@@ -16459,6 +16558,22 @@ mod tests {
         let mut edges = outline(&frame, &[]);
         edges[1].ends = Some(([10.0, 0.0, 5.0], [10.0, 4.0, 6.0]));
         assert_eq!(inside(&edges), Err(("face with an edge off its plane", "is a face with an edge off its plane")));
+        // the points along an edge some tenths of a micrometre off the plane are the face's;
+        // two micrometres off they are not
+        for (off, taken) in [(4e-4, true), (2e-3, false)] {
+            let edges = outline(&frame, &[]);
+            let paths: Vec<Vec<[f64; 3]>> = frame.iter().map(|e| vec![[e[0], e[1], 5.0], [e[2], e[3], 5.0 + off]]).collect();
+            let found = inside_face([0.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], (&edges, Some(&paths)));
+            match taken {
+                true => assert!(found.is_ok_and(|p| p[0] > 0.1 && p[0] < 9.9 && p[1] > 0.1 && p[1] < 3.9 && p[2] == 5.0), "{found:?}"),
+                false => assert_eq!(found, Err(("face with an edge off its plane", "is a face with an edge off its plane"))),
+            }
+        }
+        // a long narrow face: no point is two thousandths of its size from its outline, and
+        // one near the middle of its width is taken
+        let strip = [[0.0, 0.0, 380.0, 0.0], [380.0, 0.0, 380.0, 1.5], [380.0, 1.5, 0.0, 1.5], [0.0, 1.5, 0.0, 0.0]];
+        let p = inside(&outline(&strip, &[])).unwrap();
+        assert!(p[0] > 1.0 && p[0] < 379.0 && (p[1] - 0.75).abs() < 0.08, "{p:?}");
         assert_eq!(inside(&[]), Err(("face without edges", "is a face without edges")));
     }
 

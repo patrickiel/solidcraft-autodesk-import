@@ -707,6 +707,16 @@ component stays its solids):
   together. Counted as `extrude-of-several-sketches` (degraded). Refused (`profile-sketch`):
   `of several sketches, neither a join nor a cut` (a new body would become several), `of
   several sketches, not in one plane` (no sample), and a revolve (`of several sketches`).
+- **An extrude whose profile is faces and regions of a sketch** (FORMAT.md "The direction
+  and the side", "Faces and sketch curves") is two extrudes with the same parameters: in
+  front one of the faces, a sketch `NAME (face)` in the sketch's plane that projects them
+  ("An extrude of a face" below) and the extrude `NAME (2)` of it, then the extrude `NAME`
+  of the sketch's regions. Both run as a sketch's extrude does, along the sketch's normal:
+  the faces' outward normal is not asked. Counted as `extrude-of-faces-and-sketch`
+  (degraded). Refused (`profile-faces`): `faces and sketch curves, neither a join nor a
+  cut`, `faces and sketch curves: not in one plane` (the faces' normal is not the
+  sketch's or its opposite, or their plane is another: no sample), `faces and a sketch
+  text`, `faces and single sketch curves`.
   A pattern or a Mirror of that extrude takes all of its extrudes. Such a join names no
   bodies ("Bodies of a join or cut", rule 2).
 - **A RemoveBody is SolidCraft's `remove`** (`Feature::Remove`; FORMAT.md "RemoveBody"):
@@ -934,18 +944,21 @@ component stays its solids):
   two transforms`. A sketch text stays refused, also beside regions: its outlines are the
   font's and not in the file, and with another font the solid differs. Single sketch curves
   bound no region: they make a surface or a thin wall. `profile-faces` says which
-  face profile is not written (FORMAT.md "A profile of faces"): `faces and sketch
-  curves`, `one face, not from its plane to one side` (a start from an
-  object or at an offset, an extent to an object), `face not read` (its
+  face profile is not written (FORMAT.md "A profile of faces"): `faces and a sketch
+  text`, `faces and single sketch curves`, `faces and sketch curves, neither a join nor
+  a cut`, `faces and sketch curves: not in one plane`, `face not read` (its
   recipe), `face not stored` (no stored face has its tags), `no copy of the face alone`
   (only on larger bodies, which are later states), `several copies of the face`, `face
   not planar`, `not along the face's normal`, and of the copy's outline `face without
-  edges`, `face with an edge not read`, `face with an edge off its plane`, `face with a
-  spline edge`, `no point found inside the face`. A profile of several faces has the
-  same names behind `several faces: ` (`not from their plane to one side`, `face not
+  edges`, `face with an edge not read`, `face with an edge off its plane` (by more than
+  a micrometre), `face with a spline edge`, `no point found inside the face`. A profile
+  of several faces has the same names behind `several faces: ` (`face not
   read`, `face not stored`, `no copy of a face alone`, `several copies of a face`, `face
   not planar`, the four of the outline, `no point found inside a face`), and `fewer
-  copies than faces` and `in several planes`.
+  copies than faces` and `in several planes`. Its start and its extents are refused under
+  a sketch profile's codes (`extrude-start`, `extrude-extent`, `extrude-sides`,
+  `extrude-taper`), `from an object: face not parallel to the profile` and `to an
+  object: face not parallel to the profile` where a sketch's say `to the sketch`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
   above 0 with a tangency weight of 1, a full round between flat faces with parallel edges or a
   rule fillet (`fillet-header`; `fillet-kind` with `variable
@@ -1127,12 +1140,20 @@ component stays its solids):
   {"type": "face", "at", "body": ""}}]`), and the extrude's profile is that link
   (`{"type": "linked_faces", "links": ["j1"]}`): SolidCraft finds the face of the built
   body at the point and takes its outline, holes and all (docs/WORKING-NOTES.md "An
-  extrude of a face"). The extent is the one-side distance or `through_all` as above,
-  `positive` along the face's outward normal: by a distance that is the distance's sign,
+  extrude of a face"). The start and the extents are written as a sketch profile's ("What
+  is written" above: a distance, `through_all`, a start offset, from a face, to a face,
+  symmetric, two sides, tapers), with the face's outward normal in the place of the
+  sketch's normal and the face's point in the place of its origin: `positive` is along the
+  outward normal; by a distance that is the distance's sign,
   the header's direction is not asked (FORMAT.md "The direction and the side"); through all
-  the header's direction has to be the outward normal or its opposite. The point is one
+  the header's direction has to be the outward normal or its opposite; a face it starts
+  from or goes to has to be a plane parallel to the profile (`extrude-start`, `extrude-extent`:
+  `face not parallel to the profile`, `face not planar`: an end on a curved or slanted face
+  is a sketch profile's only), and the point of `from` lies 10 m along the face
+  sketch's x. A join that takes whole bodies in names them as a sketch's does. The point is one
   inside the face's outline by even-odd, as far from every edge as can be found on a grid
-  and beside the edges' middles; the edges are sampled between their parameters
+  and beside the edges' middles (two thousandths of the face's size away from them, or in a long narrow
+  face 0.45 of the smaller side of its box; an edge may lie a micrometre off the plane); the edges are sampled between their parameters
   (`brep::borders`), arcs, ellipses and splines alike. Where an edge's parameters do not
   give its ends, only lines and arcs are taken, and only points outside the whole ellipse of
   every arc. A point on another face of the built
@@ -1147,12 +1168,10 @@ component stays its solids):
   or more is refused, since the picked ones would be a guess. Every face is planar with
   a point found inside it, and all lie in one plane with one outward normal, which
   the extrude runs along as one face's does.
-- **Extrudes of faces that stay refused**: `faces and sketch curves` (their side follows
-  another rule, not found); `one face, not from its plane to one side` and `several faces:
-  not from their plane to one side`, whose header fields and open questions are a sketch
-  profile's (a start at an object or at an offset, an extent to an object: the face's plane
-  and outward normal in the sketch's place); `face not planar`, `face with an edge off its
-  plane`, `face not read`, `in several planes`, `a revolve's`. A copy that leads to a face
+- **Extrudes of faces that stay refused**: the names of `profile-faces` above. A face
+  whose copy leads to a one-face body that shares no whole tag with the selection's is
+  `face not stored`: such a face lies elsewhere than the rebuilt body (FORMAT.md "The
+  roots"). A copy that leads to a face
   of a whole body is not used yet: the tags decide. SolidCraft finds no outline (`has no
   closed profiles`) where the rebuilt design has no such face at the point: `Extrude1` of
   `Closed_Exhaust_Plate_MM.f3d` and of `mockup.f3d`, `Extrude6` of `end effector.f3d`.
@@ -1935,7 +1954,7 @@ reader's `gone` and the writer of extrudes and revolves.
 extrude from an object, or one of two sides to one, whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
 not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
-to an object or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
+to an object or with a setting not proved, a profile of faces with a sketch text or single sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split by a body, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
