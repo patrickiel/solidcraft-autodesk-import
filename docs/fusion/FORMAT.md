@@ -1053,7 +1053,7 @@ extrudes, fillets and chamfers).
 - **Decal** `1339A425` (83/15): a picture on a face. It reaches the record of the body it lies on
   (83 of 83) and no body record names it as maker.
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
-  `9716F783` and body records in 63 of 63. It is not one of these entries. **Arrange**
+  `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
   `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
   at, and it is not passed over.
 - No entry of the feature lists is named "Rigid Group": the class of one is not known.
@@ -2854,6 +2854,43 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   edge lies between, then those at its ends). The recipes of our corpus were not read
   against that.
 
+#### Pipe
+
+`73615646`, 69 objects in 24 designs, class version 2 in all. A round (or square, or
+triangular) section along sketch curves, without a profile sketch. The record from offset
+19, read so in all 69:
+
+1. `00`; a byte F, F = 1: the number of named values, as an extrude's.
+2. **A byte: hollow.** 1 a tube, 0 a bar. `Design 3 v1.f3d` 323 has 1, SectionSize 10 mm and
+   SectionThickness 1 mm, and its stored solid has cylinders and tori of the radii 5 and 4;
+   `3-9 Sample File.f3d` 795 has 0 and is a bar of 10 mm diameter.
+3. **u32 the operation, as an extrude's**: 4 a new body, 1 join, 2 cut.
+4. Two bytes: `01 01` in 66, `00 01` in three of `EnderWire-Open-Initial.f3z` (1002, 5202,
+   5252): not explained.
+5. Eight references: **the AgainstDistance item, the AlongDistance item**, a `9414C87F`
+   (what it holds is not known), **the SectionSize item, the SectionThickness item**, a
+   null, **the holder `2CA5A1CD` of the path** (its selections as a sweep's path: 1 to 6
+   `5A1BF548` of sketch curves), and behind it:
+6. **u32 the kind of the section**: 0 round, 1 square (all pipes of the component `body
+   chassie v5` of `entire assembly v5.f3z`, whose stored solid has 432 planes and no other
+   face); 2, by the menu the triangle, was not seen. A u32 0.
+7. The lists of bodies, as an extrude's.
+
+- **SectionSize is the outer diameter, SectionThickness the wall.** A bar has a thickness item
+  too, a quarter of the size (10 and 2.5 mm, 22 and 5.5, 0.5 and 0.125): the dialog's value,
+  which says nothing of the body.
+- **The distances** are shares of the path as a sweep's; the pipe stands at an end of its path.
+  Along 1 with Against 0 in most, Against 1 with Along 0 in `Powersports Water Pump
+  Assembly.f3d` 16900, Along 1.217 in `single chanel assmebled (spring).f3z` 2966.
+- **Checked by the solids** (SolidCraft 0.68.0, `solid.pipe` along the whole path): `Design 3
+  v1.f3d`, whole file, exact. Its path bends with a radius of 3.5 mm, less than the tube's 5:
+  the stored solid is the bar less the bore (803.94 mm³ of the tube alone); SolidCraft's own
+  wall keeps 2.782 mm³ more there. `Wire` of `3-9 Sample File.f3d` (a bar along a spline)
+  gives 6037.854 mm³, the section times the length of the path; the stored solid is an
+  approximation of it (one spline wall, tolerance 0.0059 mm, 6034.387 mm³).
+- **Open**: the flags `00 01`; how a square section is turned about its path; a closed path
+  (`3102 Mini Joystick.f3d`, the springs of `github/liangy10__APP2/`), a part of a path.
+
 #### The bodies an extrude or a revolve acts on
 
 Directly behind the list of the profile's holders stand lists (u32 count and that many
@@ -4645,7 +4682,12 @@ band).f3d`, Move 1844 at place 23 of the timeline.
     `Roof+Mounted+Solar+Panel+Array+IND.f3d` object 8470; without: `CNC-Router v34.f3z`
     object 7441.
   The matrix is the whole motion for every kind: a kind's parameters and points are how
-  the user gave it.
+  the user gave it. Kind 4 is an Align's (below).
+- **Without a matrix the motion is the identity**: the byte is an "is the identity" mark. In the
+  681 zip files up to 60 MB no written matrix is exactly the identity, none of 2118 transform
+  objects and none of 15746 placements `7B6C3C2D`, which hold the same byte in front of theirs;
+  20 and 2135 have the byte 1 and no matrix. Built with nothing moved, SolidCraft gives exactly
+  the stored solids of `midspan_panel_clip_3mm_x12 v16` (two Aligns without one, below).
 - **What the selections name** (by kind, listed or not): body records only in 2478 of
   the 2525 (kind 5 listed 1430, unlisted 146; kind 2 listed 665, unlisted 96; kind 1
   listed 96; kind 0 listed 44, unlisted 1). The others name objects that are no body
@@ -4683,10 +4725,25 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   ("needs repair") and one differs in place only (`Dold18__vex-2602e-high-stakes`,
   `2602e-worlds-robot.f3z`, component `Alu C Half Thick 1x3x1x23 (1)`: whether the own
   body in the `.smb` is stored where the Move left it was not looked at).
-- Open: the u32 in front of the name; the Moves without a matrix (their motion would
-  have to come from the placements); the selections of other classes; a copy; whether an
+- Open: the u32 in front of the name; the selections of other classes; a copy; whether an
   unlisted Move beside listed features moves a body of its component ("Features the
   feature list leaves out").
+
+#### Align
+
+A feature `359F7902` (class version 0; named `Align`) moves bodies so that a point, an edge or a
+face of theirs lies on another: 62 in the 28 components that list one.
+
+- **The record is a Move's**, its transform object too, with **kind 4**: the motion written in 55,
+  none (the bodies stay) in 7. Sample: `midspan_panel_clip_3mm_x12.f3d`, component `… v16`, Aligns
+  1534 and 1578 without one, 1653 and 1716 with a shift.
+- **Its first holder `2CA5A1CD` names the bodies**, as a Move's does (selections `9716F783`).
+  The holders and points behind it (`69EE2FA7`, `7B6C3C2D`, `5662F619`, `5A1BF548`, `F2A7590D`) are
+  what was laid on what; the motion is their result and needs none of them.
+- **Confirmed**: SolidCraft builds exactly the stored solids of `Hex Nut (Piston, 6-40, Steel)`,
+  `sturdy_handles 8.5mm` `Print`, `Shifter_Cover v9` `Top_Half`, `z_mount_rear`
+  `Z_Alignment_Tool_Rear` and the panel clip.
+- Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
 
 #### OffsetFaces
 

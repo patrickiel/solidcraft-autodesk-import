@@ -209,6 +209,7 @@ STEPS = [
     ('Profiles of a sketch text, of single curves, of several sketches', 'medium', ('profile-sketch', 'extrude-thin')),
     ('OffsetFaces of other faces', 'medium', ('offset-faces',)),
     ('Sweep', 'large', ('feature-kind: Sweep', 'sweep-')),
+    ('Other Pipes', 'medium', ('pipe-',)),
     ('Tapped holes', 'small', ('hole-tapped',)),
     ('Box and Cylinder with no placement (`primitive-place`)', 'small', ('primitive-place',)),
     ('Modelled threads', 'medium', ('thread-modelled', 'thread-layout')),
