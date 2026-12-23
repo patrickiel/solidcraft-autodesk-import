@@ -1099,6 +1099,12 @@ which bodies one owns. Not read: the rest of the object.
     the corpus's sketches without a feature 1699 have one that exactly one base feature
     refers to, 131 one that none refers to, 2744 have none at all; 11350 sketches with a
     feature have none, 2 have both.
+  - **Or which DerivedBaseFeature** `B1E5B971`, in the same way: a sketch brought from another
+    design. In 539 designs (`.f3d` up to 12 MB) 71 sketches without a feature have a
+    `493A89BA` that exactly one `B1E5B971` refers to, 264 one of exactly one base feature
+    `D7015B81`, 6 one that neither refers to, and none one that both do. Proved by built
+    histories equal to their stored solids: the boards of `Eagle tutorial video v5.f3d` and
+    `Game Controller PCB v7.f3d` ("PCBExtrude and PCBHole").
   - **Its plane** is its frame `F47A46FB` (it has no placement `7B6C3C2D`; every sketch of
     the corpus has a frame, four have two).
   - The base feature stands in front of the extrude that uses the sketch in the feature list
@@ -3738,12 +3744,15 @@ is in a feature list; they are found in the timeline, by the item list they end 
   planes: the traces and pads); an s16 GUID; the tail. No count and no body in 496
   (`16-copper`, 461 bytes: a layer without copper, the component has no body). **No
   curve, point or sketch**: the copper's outlines are in the solids only.
-- **`369DDC0A`** (version 16, one for a design, in the root's item list; 173 in both
-  samples): references to the board's extrude and to the root's outline sketch feature,
-  f64 the board's thickness (0.157, 0.15 cm) and, in `Schematic practice`, f64 0.0035
-  (the copper's, 35 µm),
-  references to the board's PCBExtrudes, two equal s16 of a decimal number, a reference
-  to the feature list's `54F9ACE8`. The design's link to its PCB, by the look.
+- **`369DDC0A`** (version 16 in ten designs, 18 in `6516 GP8403`; one for a design, in the
+  root's item list; 173 in both samples), the design's link to its PCB, by the look. In
+  order: the reference to the board's extrude `DD405BC2` (absent in version 18), a byte, f64
+  the board's thickness (0.15, 0.157, 0.1067 cm), the reference to the root's outline sketch
+  feature `8DA771B7`, **f64 the copper's thickness** (0.0035 cm, 35 µm; 0 in `tutorial2` to
+  `tutorial5`, which have no plating), u32 3000 (`b8 0b 00 00`), **the reference to the
+  plating's PCBExtrude** (`00` for none), the one to the drill holes' PCBExtrude,
+  `01 01 01 01`, ..., two equal s16 of a decimal number, ..., a reference to the feature
+  list's `54F9ACE8`, ..., the copper's thickness again.
 - **PCBHole `3E2187AA`** (741 of `Schematic practice`, 518 bytes; a hole added to the 3D
   board): references to two `69EE2FA7` and one `F2A7590D` (u32 8, then f64 −9.5, −0.5, 0.15:
   the hole's centre on the board's face, cm; f64 0, 0, 1 the normal there, against the
@@ -3760,10 +3769,10 @@ is in a feature list; they are found in the timeline, by the item list they end 
   on whole cylinders along the board's normal whose outward normal points away from the
   axis: the drills, not the walls of holes. They have every hole's place and radius, pads
   and vias alike: 6 in tutorial4, 4 in tutorial2 and 5, 6 in tutorial3, 90 in
-  `Basic_Arduino`, 69 in `Tut_1`, 73, 29 and 42 in the others. The finished board stands in
+  `Basic_Arduino`, 59 in `Tut_1`, 73, 29 and 42 in the others. The finished board stands in
   the `.smbh`. The tool runs from z −200 to 200 mm in all ten. So the feature's input is in
-  the file, as a base feature's bodies are. `Tut_1` has 10 slots beside its round holes
-  (half cylinders and planes).
+  the file, as a base feature's bodies are. `Tut_1` has 10 slots beside its 49 round holes:
+  each tool two half cylinders that face away from each other, two sides and two flat ends.
   - A PCBHole of a board has its own there in the same way: one such cylinder with one of its
     operation ids, from its point along its depth (four each in `Schematic practice` radius
     3 mm, `Basic_Arduino` 1.5 mm, `tutorial2`, `3`, `5` 0.5 mm). In the last three it removes
@@ -3779,13 +3788,21 @@ is in a feature list; they are found in the timeline, by the item list they end 
 - **A board is its extrude, less the tool's bars, less its PCBHoles** (proved: SolidCraft
   builds the stored solid so in `tutorial2` to `tutorial5`, `Basic_Arduino`, and `Schematic
   practice`, which has PCBHoles only).
-- **Open**: the 8 bytes behind a copper layer's face copy. Lead for the plating: its rings
-  should follow from the drills' radius, the copper's thickness in `369DDC0A` and the
-  board's faces.
+- **The plating is one ring in every drill hole**, slots too, pads and vias alike: its outer
+  wall the hole's, its inner one smaller by the copper's thickness of `369DDC0A`, from one
+  face of the board to the other, each ring a body of its own. Proved: SolidCraft builds every
+  stored body of the board so in the five boards that have copper: `PCB Module 3D PCB` (29
+  rings), `6516 GP8403` (42), `Eagle tutorial video` (6), `Game Controller PCB` (73) and
+  `Tut_1` (59, ten of them slots).
+- **The board's outline can be a derived sketch**: in `Eagle tutorial video` and `Game
+  Controller PCB` the board's extrude takes its profile from a sketch `44A64366` (190) that
+  no sketch feature names; it refers to the `493A89BA` (188) of a DerivedBaseFeature
+  `B1E5B971` (184), which its `8ACBA2E5` (173) made ("A sketch drawn inside a base feature").
+- **Open**: the 8 bytes behind a copper layer's face copy; the rest of `369DDC0A`.
 - **What follows for an importer**: a PCBExtrude names what it makes or cuts but holds
   no profile: the layout it was made from is not in the file. The drill holes' places and
-  sizes come from the stored tool; copper and soldermask have no source but their stored
-  bodies.
+  sizes come from the stored tool, the plating from them and the copper's thickness; copper
+  layers and soldermask have no source but their stored bodies.
 
 #### Hole
 
