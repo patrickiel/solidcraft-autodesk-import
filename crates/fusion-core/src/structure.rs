@@ -604,10 +604,22 @@ fn flags_clear(d: &[u8], states: &BTreeSet<u64>, version: u32) -> bool {
     at.is_some_and(|p| p >= HEADER + 2 && d[p - 2..p] == [0, 0])
 }
 
-/// Whether the timeline item `d` is suppressed: the last two of the bytes in front of its
-/// reference to its state object are not both 0 ([`flags_clear`]). False when that is not found.
+/// Whether the timeline item `d` is not in effect ([`out_of_effect`]).
 pub(crate) fn suppressed(d: &[u8], states: &BTreeSet<u64>, version: u32) -> bool {
-    !references_at(d, states, version).is_empty() && !flags_clear(d, states, version)
+    out_of_effect(d, states, version).is_some()
+}
+
+/// Why the timeline item `d` is not in effect (docs/fusion/FORMAT.md "Suppressed and rolled
+/// back"), by the two bytes in front of its reference to its state object: `01 00` it is
+/// suppressed (false), the second one 1 it stands behind the timeline's marker (true). None
+/// for `00 00`, or when no such flags are found.
+pub(crate) fn out_of_effect(d: &[u8], states: &BTreeSet<u64>, version: u32) -> Option<bool> {
+    let at = references_at(d, states, version).last().map(|&(_, p)| p).filter(|p| *p >= HEADER + 2)?;
+    match d[at - 2..at] {
+        [1, 0] => Some(false),
+        [0 | 1, 1] => Some(true),
+        _ => None,
+    }
 }
 
 /// What a Remove feature removes: the reference that ends where its first text of 36 GUID

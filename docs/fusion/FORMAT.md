@@ -512,8 +512,8 @@ All of module `Fusion`. Only what decides which occurrences exist is decoded; 18
 - **Flags** of an item, in front of the reference to its state object: `00 00` (87-byte
   items, stream versions 3 to 5) or `01 00 00`. Not clear on 54 creation items (`01 01` 12,
   `01 01 00` 26, `01 01 01` 16), none of whose occurrences is listed, and on 4 Remove
-  features, whose occurrences are listed: the item is not in effect (suppressed, by the
-  look of it; what the third byte tells apart is not known). Samples:
+  features, whose occurrences are listed: the item is not in effect ("Suppressed and rolled
+  back" says it of the features). Samples:
   `out/fusion-extracted/946b88961450785ccaed/9.f3d` (occurrences 7995, 8176, 8182 beside
   their listed successors 25216, 25415, 25421), design 49 of `fc149a5a7d76ad524c1d` (a
   Remove with `01 01 01`, its occurrence 210 listed).
@@ -554,8 +554,8 @@ a history) are all listed. The exceptions, both open: design 5 of
 `out/fusion-extracted/968bf7af111cbf3b6328` (occurrences 25544 to 25550, of another design,
 in the root: clear creation items in the timeline, no Remove, not listed) and
 `VZ330-AluZ-BedWago.f3d` of `VzBoT3D__VzBoT-UserMods` (occurrences 4458 to 4473, listed,
-their creation items in no timeline). No design was found whose lists differ from the end
-of its timeline, so where a rolled-back timeline keeps its marker is not known.
+their creation items in no timeline). A rolled-back timeline shows in the flags of its items
+("Suppressed and rolled back").
 
 Of the 797 occurrences that are not read, a list names 700 and none names 97; these 97
 are not told apart yet.
@@ -709,20 +709,41 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   304 Extrude 372, 306 Thread 415, 310 the base feature 500 of the moved nut. A few entries
   name an object that is no feature or is gone; 27 of 666 moved bodies have an id the table
   lacks.
-- **Open: suppression and the marker.** Leads: of the 19 bytes after a sketch feature's
-  name (u64 number, u32 0 of the empty name, 7 bytes) the bytes 16 and 17 are 0 in nearly
-  all and 1 in a few (byte 16: objects 8888, 191446 of design 1 of `1ee532c776f0d6cff8ab`;
-  byte 17: 7639 of design 7 of `946b88961450785ccaed`, the folder whose creation items
-  showed "not in effect" flags; `kbd67-case-minimalist-v7.f3d` 372137); the item flags of
-  "The timeline" (`01 01`). The object `12D00AC0` of the owner (40 bytes: `00 00`, a u64,
-  a reference to the owner) holds 0 in 1259 designs and a large value in 579
-  (154618822666 = u32 10 and u32 36 in `Roof+Mounted+Solar+Panel+Array+IND.f3d` with 48
-  features): not a plain position. No design known to be rolled back is in the corpus;
-  one made on purpose (a feature suppressed, the marker moved) would settle both. A
-  case to start from: `PrintNC V4 Woodcutter V4.0.38.f3d`, component `YRollerBrace`: the
-  stored solid is the state after `Fillet1` (52407.876 mm³), and the pattern
-  `YBraceOvalHoles` and `Fillet2` behind it left no state and changed nothing, though their
-  records read like any other's.
+- **Suppressed and rolled back.** Of the bytes in front of the reference to the state object
+  ("Flags of an item") the last two say whether a feature is in effect; call them b1 b2.
+  Counted over the features of the feature lists (1583 designs of the files up to 60 MB):
+  - `00 00`: in effect.
+  - `01 00`: **suppressed**. 377 features of 54 files, single ones between others in effect
+    (`kbd67-case-minimalist-v7.f3d`, `Handregler_v132.f3d` 27, `Peloton.f3d`).
+  - `01 01`: **rolled back**, 408 features of 35 files, 388 of them the last run of the
+    feature list. In the timeline's order the items with b2 = 1 are exactly the timeline's
+    end in 37 of the 50 timelines that hold one (`4-4 Sample File.f3d` 48 of 58 items,
+    `MGB_3.f3z` 190 of 1092, `Monitor_5-Zoll.f3d` 168 of 1858): the marker stands in front of
+    them. In 13 items in effect follow (`TechCNC_AP4060_25052026.f3d`,
+    `BKHM12_BF12_Risers.f3d`, `umi_pen_end_effector.f3z`): not explained.
+  - `00 01`: 14 features of 9 files, sketches and extrudes, most of them at such an end
+    (`Storage Bin_Challenge Exercise_CAM.f3d`, `FlangeCutter.f3z`): as `01 01`.
+  - **No stored face knows such a feature.** The operations of a feature (table `5D89B935`)
+    against the tags of the faces of the `.smbh` blobs its design names, in the 104 designs
+    (78 files) that hold one that is not in effect: of the features with `00 00` 10,566 made
+    or trimmed a stored face, of the 799 others none. By kind, in effect against not:
+    Extrude 4196 of 4438 against 0 of 228, Fillet 1095 of 1256 against 0 of 63, Chamfer 789
+    of 798 against 0 of 21, RectangularPattern 523 of 541 against 0 of 29. (Only blobs the
+    design names: `Storage Bin_Challenge Exercise_CAM.f3d` has a second design,
+    `MfgWorkingModel`, with blobs of its own.)
+  - Seen in solids: `ESP32_TouchDown_Case.f3z`, component `Bottom_Battery`: with its
+    `Extrude17` (33867, `01 01`) the built history is short of the stored solid by just that
+    cut (four holes of radius 1.25 mm, 1.6 mm deep, 10π mm³). `PrintNC V4 Woodcutter
+    V4.0.38.f3d`, component `YRollerBrace`: the stored solid is the state after `Fillet1`
+    (52407.876 mm³); behind it stand the pattern `YBraceOvalHoles` (3889383) and `Fillet2`
+    (3889531), both `01 00`. `Powersports Water Pump
+    Assembly.f3d`: "A Move that the stored body does not show".
+  - A feature without a reference to a state object (658, nearly all groups `A917FE80`) has
+    no such bytes. 7 features have the digits of an object's header there
+    (`32 35 38`), a chance match: only 0 and 1 are flags.
+  - Not known: what the byte in front of the two says; the object `12D00AC0` of the owner (40
+    bytes: `00 00`, a u64, a reference to the owner), which holds 0 in 1259 designs and a
+    large value in 579 and is no plain position of the marker.
 - **Base feature** `D7015B81`: what a body that no feature computes hangs on (imports,
   direct edits). "Base features" below.
 
@@ -830,9 +851,8 @@ object the command made. Read on the 673 files up to 20 MB (32 of them no ZIP):
   RemoveBodies and base features, which another feature made: 173 components of 86 files.
 - **A copy without effect**: the three bytes in front of the reference to the state object
   `6CCF41D5` are `x 01 00` in 15 copies, and 12 of them name no body where their originals
-  do; `x 01 01` in 4, whose originals have the same. Read as: the second byte says that
-  the feature changes nothing here (inferred), the third that it is suppressed ("State of an item"). 22 originals
-  have the second byte while their copy does not.
+  do; `x 01 01` in 4, whose originals have the same ("Suppressed and rolled back"). 22
+  originals have the second byte while their copy does not.
 
 **The feature list's order and the timeline's are not the same.** The timeline `B65B5682`
 lists the same features with their parts. Of 467 designs whose timeline holds items, the
@@ -4446,7 +4466,7 @@ smallest file), `Prusawire.2026.R1_Modeled_Belts.f3z` design `19f3a655` (object 
   with `00 01` is object 6834: its body is still in the design, though the RemoveBody
   is in the feature list; near its end the byte triple between two references is `01 01 01`,
   not `00 00 00` or `01 00 00`. The triple is not the reason alone: `01 01 01` stands also in one
-  whose body is gone. Not read (a lead for suppression).
+  whose body is gone.
 - **The blob still lists and stores the body as it last was** (584 of 595 in the `.smbh`; 11
   body objects are in no named blob's list).
 - Later features seldom name a removed body: four extrudes of `Left Finger BioMech Prosthesis V2
@@ -4714,9 +4734,8 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   Water Pump Assembly.f3d` (and the one of `PWP-Housing/Challenge`), component `High Flow
   Water Pump v21`: sketch, symmetric extrude (record 282), Move 22200 by −0.254 cm in z,
   the same three as in `v27` above; but the stored body is the extrude's where it was
-  made (z −12.7 to 12.7 mm, not −15.24 to 10.16). What says so (a suppressed or failed
-  feature, the timeline's marker in front of it) was not found: a lead for the feature's
-  state objects.
+  made (z −12.7 to 12.7 mm, not −15.24 to 10.16). Its flags are `01 01`: it is rolled back
+  ("Suppressed and rolled back").
 - **No Move of the corpus makes a body**: no body record names a Move as its maker (0 of
   2525). A moved body keeps its record and its maker (the sample: record 1080, body
   1075, made by Extrude 1043; the matrix is a translation by (3.7, 0, −2.1) cm). A flag
@@ -5752,7 +5771,7 @@ header and profile, the revolve's header and axis, the fillet and the chamfer; t
 chamfer's distance when it has two or an angle (the stored solid shows it); an extrude's extents other than one distance and the symmetric one, its
 `a` = 3, a profile of faces or of lines that overlap in part; sketch points of class
 version 10, splines, ellipses, constraints, dimensions, construction geometry;
-suppression and the marker; of a base feature all but its bodies; joints. The other segments
+of a base feature all but its bodies; joints. The other segments
 (`FusionACTSegmentType1`, `FusionBrowserSegmentType1`, `ACT1`) have the same two streams and
 were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
 
@@ -5772,8 +5791,7 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    Inventor's `seitenteil`).
 3. The design streams, what is left of the structure (section 3 has each with its
    numbers): which occurrences and bodies are in the design as the user sees it
-   (visibility; a rolled-back timeline, of which no sample is known; the two exceptions of
-   "The timeline"; the 97 unread occurrences no list names); the fields of a component's
+   (visibility; the two exceptions of "The timeline"; the 97 unread occurrences no list names); the fields of a component's
    list of occurrences; a `.smb` with several bodies beyond its keys; a reader for a body's
    name and for a component's name where the backward search fails (447); the occurrences
    of another design in stream versions 2 to 4 (797 occurrences not read); a `BulkStream.dat` above 512 MiB (one design:
@@ -5802,8 +5820,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    3. A stale profile (design 3 of `33077559a6a90050cd05`) and design 24 of
       `641992bb91ff0366c027` ("Checked by volume"): until explained the check against the
       stored solid is what keeps a wrong history from the user.
-   4. Suppression and the marker (a design made on purpose settles them; without them a
-      history is given only when it equals the stored solids, which the check ensures).
+   4. Why features in effect follow ones with b2 = 1 in 13 timelines ("Suppressed and
+      rolled back").
    5. An extrude to or from an object where "The face a selection names" does not give
       one plane parallel to the sketch (its "Open"), the side an offset from a construction
       plane counts to, and the outline of a profile that is a face. Then what `c`, Q, m0 and
