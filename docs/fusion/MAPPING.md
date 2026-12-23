@@ -586,7 +586,7 @@ component stays its solids):
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
   (`joint-origins`: a place for a joint, no body), what brings a mesh in or changes one
   (`meshes`; the mesh bodies are the design's loss `body-mesh`; a Convert Mesh makes a solid
-  and is refused) and the Derive features ExternalDerived
+  and is imported, below) and the Derive features ExternalDerived
   and DerivedContext (`derive-links`: their bodies are those of their derived base
   features, below). They are counted with the component
   they stand in, a group with that of the first feature behind it, and the report's
@@ -668,6 +668,15 @@ component stays its solids):
   feature's. Confirmed by SolidCraft
   (exactly the stored solids): `5-3 Exercise File.f3d` (boxes, the Form, a Move),
   `7-4 Example File.f3d` (the Form a surface; a sketch and an extrude).
+- **A Convert Mesh is an import feature of the solid it made, at its place in the history**
+  (`Feature::Base`, `History::converted`; FORMAT.md "Mesh bodies"): the body its record names,
+  read from the `.smbh` as the step that made it left it (`fusion_core::as_made`), so the
+  features behind it change it as in Fusion. The mesh is not carried over: the loss
+  `meshes-converted` (degraded). A body that is no solid is left out as a base feature's.
+  Refused `convert-mesh: body not found`, when it names no body or several. A timeline of
+  converted meshes only, or base features beside them, is `base-features-only`. Confirmed by
+  SolidCraft (exactly the stored solids): `Drake 2` of `HapCompass.f3z` and `Gripper` of
+  `tangletron-3000.f3z` (two DeleteFaces, three extrudes and a Combine behind it).
 - **A timeline in which nothing but Forms makes bodies is no history to import**
   (`forms-only`; `history::nothing_rebuilt`). When every feature of the component is a
   Form, or a base feature or the RemoveBody of a base feature's body beside one, nothing

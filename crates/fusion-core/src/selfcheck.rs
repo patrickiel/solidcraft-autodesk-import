@@ -1477,6 +1477,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
+        "meshes-converted" => ("Convert Mesh as the solid it made", "feature", "degraded"),
         "combine-tools" => ("Body of a Combine as its exact solid", "body", "degraded"),
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
