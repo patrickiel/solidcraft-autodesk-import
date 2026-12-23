@@ -634,7 +634,9 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         wanted.retain(|b| *b != body);
     }
     let of_base = |why: String| (false, why);
-    for list in own.blobs.iter().filter(|l| !l.history) {
+    // a body moved into this component was imported in another one, whose blob lists it
+    let others = structure.components.iter().filter(|c| c.id != own.id);
+    for list in std::iter::once(own).chain(others).flat_map(|c| &c.blobs).filter(|l| !l.history) {
         // those the timeline took out later too: the history starts with them, and each body's
         // place in the blob is counted over all
         let listed = || list.bodies.iter().chain(&list.left_out).copied();

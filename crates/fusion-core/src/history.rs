@@ -2490,14 +2490,19 @@ fn through(bars: &[Bar], pads: &[V2], board: [f64; 2]) -> Result<[f64; 2], &'sta
     Ok([low, high])
 }
 
+/// Whether the base feature's own body `own` is the timeline's body `object`: one object, or
+/// each names the other.
+fn stands_for(design: &Design, own: u64, object: u64) -> bool {
+    own == object || design.refs_of(own, BODY).contains(&object) && design.refs_of(object, BODY).contains(&own)
+}
+
 /// Names the import feature whose body the body record of the object `object` stands for: the
 /// record names the timeline's body, the import feature is of the base feature's own body, and
 /// each of the two names the other (a Form's body is one object). Whether there is one.
 fn name_imported(features: &mut [Feature], design: &Design, object: u64, name: String) -> bool {
-    let own = |b: u64| b == object || design.refs_of(b, BODY).contains(&object) && design.refs_of(object, BODY).contains(&b);
     for feature in features {
         if let Feature::Base { body, named, .. } = feature {
-            if own(*body) {
+            if stands_for(design, *body, object) {
                 *named = Some(name);
                 return true;
             }
@@ -7578,8 +7583,6 @@ struct Changes {
     made: HashMap<u64, Vec<u64>>,
     /// The base features ComponentFromBodies filled, with the feature.
     filled: HashMap<u64, u64>,
-    /// The base features PasteBodies filled.
-    pasted: BTreeSet<u64>,
 }
 
 /// The feature list `list` with the features [`put_beside`] put among those of the components
@@ -7621,7 +7624,6 @@ fn changes(design: &Design, parts: &Split) -> Result<Changes, Refusal> {
         of: list.iter().map(|f| change(design, *f)).collect(),
         made,
         filled: of_kind(MOVER).flat_map(|m| design.refs_of(m, BASE_FEATURE).into_iter().map(move |b| (b, m))).collect(),
-        pasted: design.of(PASTE_BODIES).into_iter().flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect(),
         list,
     })
 }
@@ -7715,6 +7717,8 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     let mut from: BTreeSet<Option<u64>> = [component(end)].into();
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     let mut members: BTreeSet<usize> = BTreeSet::new();
+    // the base features that hold bodies of the chain, each with its component
+    let mut bases: BTreeMap<u64, u64> = BTreeMap::new();
     let mut next = vec![(body, end)];
     loop {
         while let Some((record, until)) = next.pop() {
@@ -7735,8 +7739,13 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
                 next.push((before, place));
                 continue;
             }
-            if changes.pasted.contains(&maker) {
-                return Err(no("body pasted from another place", "the body, or one that went into it, was pasted from another place"));
+            if is_base(design.group(maker)) {
+                if changes.place.get(&maker).is_some_and(|p| *p >= until) {
+                    return Err(third());
+                }
+                let home = components_of(design, &[maker]).first().copied().flatten().ok_or_else(third)?;
+                bases.insert(maker, home);
+                continue;
             }
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             if !copy && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
@@ -7763,7 +7772,11 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
         members.insert(place);
         next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
     }
-    if members.iter().any(|p| !from.contains(&component(*p))) {
+    if members.is_empty() && !bases.is_empty() {
+        // nothing changed the imported body: the component's own base feature holds it
+        return Ok(Brought { list: own.to_vec(), theirs: HashMap::new(), records: BTreeSet::new() });
+    }
+    if members.iter().map(|p| component(*p)).chain(bases.values().map(|c| Some(*c))).any(|c| !from.contains(&c)) {
         return Err(no("a feature of another component", "a feature of another component than the one it was taken from made or changed the body"));
     }
     // every other body the features make has to go into this one: the component has no other
@@ -7778,8 +7791,8 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
             _ => no(&format!("another body beside it, by {}", kind_of(maker)), &format!("{} among the features that made it leaves another body beside it, which the component does not have", kind_of(maker))),
         });
     }
-    let mut theirs: HashMap<u64, u64> = HashMap::new();
-    let mut list: Vec<u64> = Vec::new();
+    let mut list: Vec<u64> = bases.keys().copied().collect();
+    let mut theirs: HashMap<u64, u64> = bases.into_iter().collect();
     for &place in &members {
         let f = changes.list[place];
         let (Some(home), true) = (component(place), theirs.get(&f).is_none()) else { return Err(third()) };
@@ -8070,8 +8083,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     let pastes: BTreeSet<u64> = design.of(PASTE_BODIES).into_iter().flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect();
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
-        let borrowed = |mut history: History, (count, inside): (usize, usize)| {
-            let copies = features.iter().filter(|f| pastes.contains(f)).flat_map(|f| design.refs_of(*f, BODY)).filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
+        let borrowed = |mut history: History, list: &[u64], (count, inside): (usize, usize)| {
+            let copies = list.iter().filter(|f| pastes.contains(f)).flat_map(|f| design.refs_of(*f, BODY)).filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
             if copies > 0 {
                 history.losses.push(Loss {
                     code: "pasted-bodies",
@@ -8097,18 +8110,20 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         };
         let Some(&mover) = moved.get(component) else {
             let (list, count) = lent(&design, &shared.homes, &shared.order, *component, features);
-            return component_history(&design, &shared, *component, &list, neutral, rest, None, None).map(|h| borrowed(h, count));
+            return component_history(&design, &shared, *component, &list, neutral, rest, None, None).map(|h| borrowed(h, &list, count));
         };
         let all = changes.get_or_init(|| self::changes(&design, &parts)).as_ref().map_err(Refusal::clone)?;
         let from = brought(&design, all, &shared.homes, mover, features)?;
         let (list, count) = lent(&design, &shared.homes, &shared.order, *component, &from.list);
         let mut history = component_history(&design, &shared, *component, &list, neutral, rest, Some(&from), None)?;
-        history.losses.push(Loss {
-            code: "features-of-parent",
-            count: from.theirs.len(),
-            message: "the features that made and changed a body before it was moved into this component stand here, their sketches with them: in Fusion they are features of the component the body was taken from".into(),
-        });
-        Ok(borrowed(history, count))
+        if !from.theirs.is_empty() {
+            history.losses.push(Loss {
+                code: "features-of-parent",
+                count: from.theirs.len(),
+                message: "the features that made and changed a body before it was moved into this component stand here, their sketches with them: in Fusion they are features of the component the body was taken from".into(),
+            });
+        }
+        Ok(borrowed(history, &list, count))
     };
     for part in &parts {
         out.push((part.0, one(part, None)));
@@ -8587,7 +8602,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 },
                 false => design.refs_of(f, BODY),
             };
-            let own: Vec<u64> = held.into_iter().filter(|b| own_body(design.bytes(*b))).collect();
+            let mut own: Vec<u64> = held.into_iter().filter(|b| own_body(design.bytes(*b))).collect();
+            if let Some(records) = only {
+                // brought along for the bodies of the chain only
+                let objects: Vec<u64> = records.iter().filter_map(|r| body_record(design, *r)).filter(|b| b.1 == f).map(|b| b.0).collect();
+                own.retain(|b| objects.iter().any(|o| stands_for(design, *b, *o)));
+                if own.len() != objects.len() {
+                    return Err(refusal(MOVED, "ComponentFromBodies: imported body not found", format!("the body the base feature (object {f}) of another component holds is not found")));
+                }
+            }
             let name = named(d, if design.group(f) == DERIVED { "DerivedBaseFeature" } else { "BaseFeature" }, place);
             if own.is_empty() {
                 if design.of(BODY_RECORD).into_iter().any(|r| body_record(design, r).is_some_and(|b| b.1 == f)) {
@@ -13228,12 +13251,24 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_body_that_was_imported_takes_the_base_feature_along() {
+        const MOVED_IT: (&str, u64, u64, &[u64]) = (MOVER, 75, 31, &[120, 74]);
+        let import = (BASE_FEATURE, 62, 31, &[][..]);
+        // changed before it moved: the base feature that holds it in front, of two bodies one
+        let changed = chain(&[import, (FILLET, 63, 31, &[320]), MOVED_IT], &[(20, 62), (21, 62)]).unwrap();
+        assert_eq!((changed.list, changed.theirs, changed.records), (vec![62, 63, 77], [(62, 1), (63, 1)].into(), [20].into()));
+        // moved as it was: the component's own base feature holds that solid
+        let alone = chain(&[import, MOVED_IT, (FILLET, 63, 31, &[320])], &[(20, 62)]).unwrap();
+        assert_eq!((alone.list, alone.theirs.len()), (vec![74, 77], 0));
+    }
+
+    #[test]
     fn a_moved_body_whose_features_are_not_all_had_is_refused_by_name() {
         const MOVED_IT: (&str, u64, u64, &[u64]) = (MOVER, 75, 31, &[120, 74]);
         let refused = |list: &[(&str, u64, u64, &[u64])], records: &[(u64, u64)]| chain(list, records).unwrap_err();
         let extrude = (EXTRUDE, 61, 31, &[][..]);
-        assert_eq!(refused(&[(BASE_FEATURE, 62, 31, &[]), MOVED_IT], &[(20, 62)]), "ComponentFromBodies: body made by BaseFeature");
-        assert_eq!(refused(&[(PASTE_BODIES, 62, 31, &[73]), MOVED_IT], &[(20, 73)]), "ComponentFromBodies: body pasted from another place");
+        assert_eq!(refused(&[(BASE_FEATURE, 62, 33, &[]), (FILLET, 63, 31, &[320]), MOVED_IT], &[(20, 62)]), "ComponentFromBodies: a feature of another component");
+        assert_eq!(refused(&[MOVED_IT, (BASE_FEATURE, 62, 31, &[])], &[(20, 62)]), "ComponentFromBodies: body made in a third component");
         assert_eq!(refused(&[MOVED_IT, extrude], &[(20, 61)]), "ComponentFromBodies: body made in a third component");
         assert_eq!(refused(&[(EXTRUDE, 61, 33, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
         assert_eq!(refused(&[extrude, (FILLET, 62, 33, &[320]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
