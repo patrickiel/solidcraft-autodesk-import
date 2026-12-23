@@ -1807,7 +1807,8 @@ component stays its solids):
     the gap"). A spline face beside the plane is not enough: the end wall of a plate between a
     spline side and a flat one, or between two spline sides, with the plate's flat top and
     bottom beside it, is closed by extending the splines. A cylinder alone is not either:
-    `grow` takes the floor of a round hole. Over the corpus the rule meets two components, the
+    `grow` takes the floor of a round hole. Over the corpus (reading; not
+    `DECODE_Differential_Turret_Fusion360.f3z`, a TIMEOUT) the rule meets two components, the
     gears of `Claw2D2 v41.f3z`, neither of which had a history; the other DeleteFaces of a
     plane beside a spline face (4 components of `Left Finger BioMech Prosthesis V2 beta.f3d` and
     `Prusawire.2026.R1_Modeled_Belts.f3z`) are read as before.
