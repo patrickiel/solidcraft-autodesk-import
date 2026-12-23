@@ -680,8 +680,24 @@ pub enum Feature {
         /// The body as STEP; empty until the caller has read it from the blob
         /// ([`History::base_bodies`], [`History::set_base`]).
         step: String,
-        /// The name of the body, when a Move names it; else none.
+        /// The name of the body, when a later feature names it; else none.
         named: Option<String>,
+        /// Of a surface body, its open shells, each a body in SolidCraft, and their faces;
+        /// zeros for a solid ([`History::set_surface`]).
+        surfaces: [usize; 2],
+    },
+    /// A Thicken: a surface body given a thickness to one side, as a new body or joined to
+    /// one. The surface body stays.
+    Thicken {
+        name: String,
+        /// The surface body by the name its maker gives it.
+        surface: String,
+        /// `new_body` or `join`.
+        operation: &'static str,
+        /// The body it makes or joins.
+        body: String,
+        /// An expression, with its sign: along the faces' normals or against them.
+        thickness: String,
     },
     /// A tool of a Combine that no earlier feature of the component made, as the copy the
     /// component's model blob keeps of it: an import feature of exactly that solid, in
@@ -783,6 +799,7 @@ impl Feature {
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
+            Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
         }
@@ -877,6 +894,48 @@ impl History {
                 _ => {}
             }
         }
+    }
+
+    /// Gives the Form's body `body` its surface body as STEP, with its open shells and faces.
+    pub fn set_surface(&mut self, body: u64, text: String, size: [usize; 2]) {
+        for f in &mut self.features {
+            match f {
+                Feature::Base { body: b, step, surfaces, .. } if *b == body => (*step, *surfaces) = (text.clone(), size),
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether a later feature names the body `body` of a base feature or a Form.
+    pub fn names_base(&self, body: u64) -> bool {
+        self.features.iter().any(|f| matches!(f, Feature::Base { body: b, named: Some(_), .. } if *b == body))
+    }
+
+    /// Whether a later feature other than a Thicken of it or a Remove names the body `body`
+    /// of a Form: of a surface body only number and faces are compared, so nothing would tell
+    /// that such a feature built it differently.
+    pub fn reshapes(&self, body: u64) -> bool {
+        let of = self.features.iter().find_map(|f| match f {
+            Feature::Base { body: b, named, .. } if *b == body => named.clone(),
+            _ => None,
+        });
+        let Some(name) = of else { return false };
+        self.features.iter().any(|f| match f {
+            Feature::Base { .. } | Feature::Tool { .. } | Feature::Remove { .. } => false,
+            Feature::Thicken { body, .. } => *body == name,
+            _ => f.clone().body_names().into_iter().any(|n| *n == name),
+        })
+    }
+
+    /// How many surface bodies the design holds of this history, those it imports and does
+    /// not remove, and their faces.
+    pub fn surfaces(&self) -> [usize; 2] {
+        let removed = |name: &Option<String>| self.features.iter().any(|f| matches!(f, Feature::Remove { body, .. } if Some(body) == name.as_ref()));
+        let of = |f: &Feature| match f {
+            Feature::Base { surfaces, named, .. } if !removed(named) => *surfaces,
+            _ => [0; 2],
+        };
+        self.features.iter().map(of).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
     }
 
     /// Gives the base feature's or the Form's body `body` its solid as STEP; `None`: the
@@ -1056,7 +1115,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
-                Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Pipe { diameter, wall, .. } => {
                     *diameter = swapped(diameter);
                     if let Some(wall) = wall {
@@ -1274,6 +1333,14 @@ impl History {
                     let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
                     let mut feature = autodesk_core::design::import_feature(id, name, &file, step.clone(), component);
                     feature["body_names"] = json!([named]);
+                    feature
+                }
+                Feature::Thicken { name, surface, operation, body, thickness } => {
+                    let mut feature = json!({
+                        "type": "thicken", "id": id, "name": name, "bodies": [surface], "thickness": thickness,
+                        "symmetric": false, "operation": operation, "component": component,
+                    });
+                    feature[if *operation == "new_body" { "body_names" } else { "targets" }] = json!([body]);
                     feature
                 }
                 // as SolidCraft saves a move: lengths and the angle as text with their units
@@ -4709,12 +4776,11 @@ fn surface_maker(group: &str) -> &'static str {
     }
 }
 
-/// Why the Thicken of the record `record` is not written, as the refusal's code, its `what`
-/// and what the Thicken does; `thickness`: whether its parameter is read. None is written:
-/// each thickens a surface body, and a history holds none (docs/fusion/MAPPING.md
-/// "History").
-fn thicken_refused(design: &Design, record: &ThickenRecord, thickness: bool) -> (&'static str, String, String) {
-    let no = |code: &'static str, what: &str, why: &str| (code, what.to_string(), why.to_string());
+/// The record of the surface body the Thicken of the record `record` thickens, when its maker
+/// leaves one in a history, a Form; else the refusal's code, its `what` and what the Thicken
+/// does (docs/fusion/MAPPING.md "Thicken"). `thickness`: whether its parameter is read.
+fn thickened(design: &Design, record: &ThickenRecord, thickness: bool) -> Result<u64, (&'static str, String, String)> {
+    let no = |code: &'static str, what: &str, why: &str| Err((code, what.to_string(), why.to_string()));
     match record.operation {
         4 | 1 => {}
         // no sample file has one
@@ -4762,6 +4828,7 @@ fn thicken_refused(design: &Design, record: &ThickenRecord, thickness: bool) -> 
         };
     };
     let kind = match body_record(design, body) {
+        Some((_, maker, _)) if design.group(maker) == FORM => return Ok(body),
         Some((_, maker, _)) => surface_maker(design.group(maker)),
         None => return no("thicken-picked", "not read", "names a body whose record is not read"),
     };
@@ -4771,7 +4838,7 @@ fn thicken_refused(design: &Design, record: &ThickenRecord, thickness: bool) -> 
         (false, _) => "and joins it to a body",
         (true, _) => "to both sides and joins it to a body",
     };
-    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds no surface bodies yet"))
+    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds surface bodies of Forms only"))
 }
 
 /// A DeleteFace's record (docs/fusion/FORMAT.md "DeleteFace"): the body records it made and
@@ -10233,7 +10300,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
-/// a PCB layout; and a Thicken, whose record is read and which is refused by what it thickens.
+/// a PCB layout, or a Thicken.
 fn is_read(group: &str) -> bool {
     [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
@@ -10566,7 +10633,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // (the OffsetFaces, its distance)
     let mut face_moves: Vec<(usize, &Parameter)> = Vec::new();
     // (the Shell, its thickness)
-    let mut walls: Vec<(usize, &Parameter)> = Vec::new();
+    // whether the thickness is taken with its sign turned: a Thicken's second side
+    let mut walls: Vec<(usize, &Parameter, bool)> = Vec::new();
     // (the draft, its angle, whether it counts against the plane's normal)
     let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
     // (the revolve, its angle, its angle to the other side)
@@ -10742,7 +10810,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 empty_bases += 1;
             }
             for body in own {
-                out.features.push(Feature::Base { name: unique(name.clone()), body, kept: None, step: String::new(), named: None });
+                out.features.push(Feature::Base { name: unique(name.clone()), body, kept: None, step: String::new(), named: None, surfaces: [0; 2] });
             }
             continue;
         }
@@ -10771,7 +10839,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(kept) = shared.kept.get_or_init(|| kept_records(design)).get(&(home, *number)) else {
                 return Err(no("body not kept", "made a body the component's model blob keeps no record of"));
             };
-            out.features.push(Feature::Base { name: unique(name.clone()), body, kept: Some(kept.clone()), step: String::new(), named: None });
+            out.features.push(Feature::Base { name: unique(name.clone()), body, kept: Some(kept.clone()), step: String::new(), named: None, surfaces: [0; 2] });
             forms += 1;
             continue;
         }
@@ -11663,7 +11731,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 wanted.push(thickness);
             }
             for (body, faces) in parts {
-                walls.push((out.features.len(), thickness));
+                walls.push((out.features.len(), thickness, false));
                 out.features.push(Feature::Shell { name: unique(named(d, "Shell", place)), body, faces, thickness: String::new(), outside, chain: shell.chain });
             }
             continue;
@@ -11673,9 +11741,39 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(record) = thicken_record(design, f) else {
                 return Err(refusal("thicken-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
             };
-            let thickness = by_item.get(&record.thickness).is_some_and(|p| p.role == "Thickness" && p.value.is_finite() && p.value != 0.0 && LENGTHS.contains(&p.unit.as_str()));
-            let (code, what, why) = thicken_refused(design, &record, thickness);
-            return Err(refusal(code, &what, me(&why)));
+            let thickness = by_item.get(&record.thickness).copied().filter(|p| p.role == "Thickness" && p.value.is_finite() && p.value != 0.0 && LENGTHS.contains(&p.unit.as_str()));
+            let surface = thickened(design, &record, thickness.is_some()).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
+            let Some(thickness) = thickness else { continue };
+            // the body it joins: one, its holder's
+            let joined = match record.acts.holders.first() {
+                Some(holder) => match held_bodies(design, *holder).as_deref() {
+                    Some([body]) => Some(*body),
+                    _ => return Err(refusal("thicken-bodies", "not read", me("makes or joins bodies in a way that is not read"))),
+                },
+                None => None,
+            };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let mut one = |record: u64| known.named(design, &[record], &mut out.features).map_err(|(what, why)| refusal("thicken-bodies", &what, me(&why)));
+            let surface = one(surface)?.swap_remove(0);
+            let (operation, body) = match joined {
+                Some(body) => ("join", one(body)?.swap_remove(0)),
+                None => {
+                    makers.insert(f, out.features.len());
+                    ("new_body", format!("Body {}", record.acts.made[0]))
+                }
+            };
+            if !wanted.iter().any(|p| std::ptr::eq(*p, thickness)) {
+                wanted.push(thickness);
+            }
+            let name = named(d, "Thicken", place);
+            // to both sides: the whole thickness to each, the second joined to the first
+            // (SolidCraft's own `symmetric` fails on spline faces)
+            for back in [false, true].into_iter().take(1 + usize::from(record.symmetric)) {
+                walls.push((out.features.len(), thickness, back));
+                let operation = if back { "join" } else { operation };
+                out.features.push(Feature::Thicken { name: unique(name.clone()), surface: surface.clone(), operation, body: body.clone(), thickness: String::new() });
+            }
+            continue;
         }
         if design.group(f) == DELETE_FACE {
             let me = |what: &str| format!("the face deletion {} (object {f}) {what}", named(d, "DeleteFace", place));
@@ -13115,7 +13213,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thicken { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -13124,9 +13222,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             *distance = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
         }
     }
-    for (k, p) in walls {
-        if let Feature::Shell { thickness, .. } = &mut out.features[k] {
-            *thickness = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+    for (k, p, back) in walls {
+        if let Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } = &mut out.features[k] {
+            *thickness = match (written.contains(p.name.as_str()), back) {
+                (true, false) => p.name.clone(),
+                (true, true) => format!("-{}", p.name),
+                (false, false) => value_of(p).0,
+                (false, true) => format!("{} mm", num(-p.value * MM)),
+            };
         }
     }
     // SolidCraft turns a face's outward normal toward the pull, as Fusion toward the plane's
@@ -13278,7 +13381,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
-    lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
+    lose("forms", forms, "a Form's body is the solid or surface the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
     lose("features-failed", errors.len(), "features Fusion itself could not compute (it shows them with an error) changed nothing in the design and are left out");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
     lose("combine-tools", tools_brought, "a body of a Combine that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
@@ -15242,7 +15345,7 @@ mod tests {
 
     #[test]
     fn a_base_features_body_is_an_import_feature_at_its_place_and_no_solid_is_left_out() {
-        let base = |name: &str, body| Feature::Base { name: name.into(), body, kept: None, step: String::new(), named: None };
+        let base = |name: &str, body| Feature::Base { name: name.into(), body, kept: None, step: String::new(), named: None, surfaces: [0; 2] };
         let mut h = History {
             features: vec![
                 base("Base: 1", 7),
@@ -15266,7 +15369,7 @@ mod tests {
 
     #[test]
     fn a_forms_body_is_an_import_feature_of_the_record_its_blob_keeps() {
-        let form = |name: &str, body, record| Feature::Base { name: name.into(), body, kept: Some(("a.smb".into(), record)), step: String::new(), named: None };
+        let form = |name: &str, body, record| Feature::Base { name: name.into(), body, kept: Some(("a.smb".into(), record)), step: String::new(), named: None, surfaces: [0; 2] };
         let lost = |count| Loss { code: "forms", count, message: String::new() };
         let mut h = History { features: vec![form("Form1", 7, 2), form("Form2", 8, 1)], losses: vec![lost(2)], ..History::default() };
         assert_eq!(h.kept_bodies(), [(7, "a.smb".to_string(), 2), (8, "a.smb".to_string(), 1)]);
@@ -16931,23 +17034,25 @@ mod tests {
     }
 
     #[test]
-    fn no_thicken_is_written_and_each_says_whose_surface_it_thickens() {
-        let made = |made: &[u64]| thicken(1, 4, 30, &[40], [0, 1], 20, made, |design| thicken_refused(design, &thicken_record(design, 10).unwrap(), true));
-        let refused = |operation, picked: &[u64], bytes, thickness| thicken(1, operation, 30, picked, bytes, 20, &[62], |design| thicken_refused(design, &thicken_record(design, 10).unwrap(), thickness));
+    fn a_thicken_is_of_a_forms_surface_and_each_other_says_whose_it_thickens() {
+        let made = |made: &[u64]| thicken(1, 4, 30, &[40], [0, 1], 20, made, |design| thickened(design, &thicken_record(design, 10).unwrap(), true).unwrap_err());
+        let read = |operation, picked: &[u64], bytes, thickness| thicken(1, operation, 30, picked, bytes, 20, &[62], |design| thickened(design, &thicken_record(design, 10).unwrap(), thickness));
+        let refused = |operation, picked: &[u64], bytes, thickness| read(operation, picked, bytes, thickness).unwrap_err();
         let no = |code, what: &str| (code, what.to_string());
         let said = |operation, picked: &[u64], bytes, thickness| {
             let (code, what, _) = refused(operation, picked, bytes, thickness);
             (code, what)
         };
-        // a face, two faces and the body, the body alone: by the feature that made the body
-        assert_eq!(said(4, &[40], [0, 1], true), no("thicken-surface", "body made by Form"));
-        assert_eq!(said(4, &[40, 41, 42], [0, 1], true), no("thicken-surface", "body made by Form"));
-        assert_eq!(said(1, &[42], [1, 1], true), no("thicken-surface", "body made by Form"));
+        // a face, two faces and the body, the body alone: the Form's body; another's is refused
+        // by the feature that made it
+        assert_eq!(read(4, &[40], [0, 1], true).ok(), Some(60));
+        assert_eq!(read(4, &[40, 41, 42], [0, 1], true).ok(), Some(60));
+        assert_eq!(read(1, &[42], [1, 1], true).ok(), Some(60));
         assert_eq!(said(4, &[43], [0, 1], true), no("thicken-surface", "body made by SurfaceStitch"));
         assert_eq!(said(4, &[45], [0, 1], true), no("thicken-surface", "body made by Extrude"));
         assert_eq!(said(4, &[46], [0, 1], true), no("thicken-surface", "body made by a feature that is not read"));
-        assert!(refused(4, &[40], [0, 1], true).2.ends_with("made by Form into a new body: a history holds no surface bodies yet"));
-        assert!(refused(1, &[40], [1, 1], true).2.contains("to both sides and joins it to a body"));
+        assert!(refused(4, &[45], [0, 1], true).2.ends_with("made by Extrude into a new body: a history holds surface bodies of Forms only"));
+        assert!(refused(1, &[45], [1, 1], true).2.contains("to both sides and joins it to a body"));
         // faces of two bodies, nothing, what is no face and no body
         assert_eq!(said(4, &[40, 43], [0, 1], true), no("thicken-picked", "several bodies"));
         assert_eq!(said(4, &[], [0, 1], true), no("thicken-picked", "nothing"));
@@ -16962,6 +17067,42 @@ mod tests {
         // no new body, two
         assert_eq!((made(&[]).0, made(&[]).1), no("thicken-bodies", "0 new bodies"));
         assert_eq!((made(&[60, 62]).0, made(&[60, 62]).1), no("thicken-bodies", "2 new bodies"));
+    }
+
+    /// A Form's body 7 and a Thicken of it to both sides.
+    fn form_and_thicken() -> History {
+        let thicken = |name: &str, operation, thickness: &str| Feature::Thicken { name: name.into(), surface: "Body 7".into(), operation, body: "Body 9".into(), thickness: thickness.into() };
+        History {
+            features: vec![
+                Feature::Base { name: "Form1".into(), body: 7, kept: Some(("a.smb".into(), 1)), step: String::new(), named: Some("Body 7".into()), surfaces: [0; 2] },
+                thicken("Thicken1", "new_body", "d1"),
+                thicken("Thicken1 (2)", "join", "-d1"),
+            ],
+            losses: vec![Loss { code: "forms", count: 1, message: String::new() }],
+            ..History::default()
+        }
+    }
+
+    #[test]
+    fn a_thicken_is_written_on_the_surface_body_a_form_left() {
+        let mut h = form_and_thicken();
+        assert!(h.names_base(7) && !h.names_base(8));
+        h.set_surface(7, "STEP".into(), [1, 3]);
+        assert_eq!(h.surfaces(), [1, 3]);
+        assert_eq!(h.losses.iter().map(|l| l.code).collect::<Vec<_>>(), ["forms"]);
+        let written = h.written(10, 3);
+        assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("STEP"), &json!(["Body 7"])));
+        assert_eq!(written[1], json!({ "type": "thicken", "id": 11, "name": "Thicken1", "component": 3, "bodies": ["Body 7"], "thickness": "d1",
+            "symmetric": false, "operation": "new_body", "body_names": ["Body 9"] }));
+        assert_eq!(written[2], json!({ "type": "thicken", "id": 12, "name": "Thicken1 (2)", "component": 3, "bodies": ["Body 7"], "thickness": "-d1",
+            "symmetric": false, "operation": "join", "targets": ["Body 9"] }));
+        // the surface body removed later is not in the design
+        h.features.push(Feature::Remove { name: "Remove1".into(), body: "Body 7".into() });
+        assert_eq!(h.surfaces(), [0, 0]);
+        // a feature that changes it: nothing would tell how
+        assert!(!h.reshapes(7));
+        h.features.push(Feature::Shell { name: "Shell1".into(), body: Some("Body 7".into()), faces: vec![], thickness: "1".into(), outside: false, chain: false });
+        assert!(h.reshapes(7) && !h.reshapes(8));
     }
 
     #[test]
@@ -17238,7 +17379,7 @@ mod tests {
         let (meta, bulk) = streams(8, &objects, &[]);
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
-        let base = |body| Feature::Base { name: "Base".into(), body, kept: None, step: String::new(), named: None };
+        let base = |body| Feature::Base { name: "Base".into(), body, kept: None, step: String::new(), named: None, surfaces: [0; 2] };
         let named = |object: u64| {
             let mut features = vec![base(40), base(50)];
             let found = name_imported(&mut features, &design, object, "Body 7".into());
@@ -18392,7 +18533,7 @@ mod tests {
             angle: "360 deg".into(),
             skip: skip.to_vec(),
         };
-        let base = |body| Feature::Base { name: "BaseFeature1".into(), body, kept: None, step: String::new(), named: None };
+        let base = |body| Feature::Base { name: "BaseFeature1".into(), body, kept: None, step: String::new(), named: None, surfaces: [0; 2] };
         let mut h = History { features: vec![base(7), base(8), pattern(&[1], &[], &[], &[]), pattern(&[], &["Body 34"], &["Body 35", "", "Body 36"], &[3])], ..History::default() };
         let written = h.written(4, 2);
         assert_eq!(
