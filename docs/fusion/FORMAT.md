@@ -1456,8 +1456,9 @@ looked at. `SAMPLES` below is `github/tertiarycourses__TGS-2021005540-Product-De
   last is 4-4, whose body no blob lists. In the car (`Form Car Body Concept -
   Sample.f3d`) the body 13390 has 18 faces kept and 41 stored. SolidCraft builds the
   stored solids from the kept body as an import feature at the Form's place in 2-16 and
-  4-6 (the Form alone), 5-3 (two boxes, the Form, a Move of a box's body) and 7-4 (the
-  Form's body a surface, left out; a sketch and an extrude).
+  4-6 (the Form alone), 5-3 (two boxes, the Form, a Move of a box's body), 7-4 (the
+  Form's body a surface; a sketch and an extrude) and 7-5 (the surface, thickened:
+  "Thicken").
 - **Which copy is which body of a Form with several is not read.** All copies of such an
   edit name the same T-spline body through their `90055C05` (the Form's last one: the
   three copies 66, 67, 68 of the car name 12863; the two of the prosthesis 9306). By their
@@ -5254,7 +5255,9 @@ to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
   seven is the file's solid exactly: where the surface is a spline the offset face is an
   approximation in both programs (Fusion's own body of `7-5` has a tolerance of 0.019 mm),
   and only the planar and cylindrical ones (Motorcycle, Prusawire) agree to 2e-7 and 2e-6
-  of the volume. Not measured: `TheHelmet.f3z` 1279, the Drone's four, `Casing.f3z` 364784
+  of the volume. `7-5` and `7-6` give the same numbers with the surface taken from the
+  Form's kept record ("Form") and not from the step in front: it is the same body. Not
+  measured: `TheHelmet.f3z` 1279, the Drone's four, `Casing.f3z` 364784
   (both sides and a join) and 365279.
 - **Open**: the u8 behind "both sides" (1 in all); version 1's u8; the u32 in front of the
   name; why the first u8 is 0 in two; the 720 bytes of the Helmet's record in stream 3 (read
