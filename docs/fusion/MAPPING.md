@@ -1195,6 +1195,9 @@ component stays its solids):
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
+  SolidCraft 0.68.0 imports a body whose edges lie off their faces but refuses to move it
+  (`needs repair before it can be modelled`; `90065A113` of `Case_Revision 1 v19.f3d`, a base
+  feature and 14 Moves, up to 0.027 mm off): the component stays its exact solid.
 - **Split** of one body by one plane or one planar face into it and one new piece →
   `split` (FORMAT.md "Split"), in its place: `body` the body's name (named as for a Move),
   `body_names` one name, by the record the Split made, and `plane` `{"type": "custom",
