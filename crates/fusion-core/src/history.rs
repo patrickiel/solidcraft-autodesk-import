@@ -5530,10 +5530,20 @@ impl Known<'_> {
         }
         let there = |r: &u64| !self.gone.contains(r) && !self.taken.iter().any(|t| t.used.contains(r));
         let mut others = self.before.iter().filter_map(|m| self.records.get(m)).flatten().filter(|r| there(r) && !held.contains(r));
-        if held.is_empty() || others.next().is_none() {
+        if held.is_empty() || others.next().is_none() || held.iter().any(|r| self.parted(design, *r)) {
             return Vec::new();
         }
         self.named(design, &held, features).unwrap_or_default()
+    }
+
+    /// Whether an earlier cut parted the body `record`: it names that body and made one
+    /// itself, the other piece. Which piece SolidCraft leaves the name is not told.
+    fn parted(&self, design: &Design, record: u64) -> bool {
+        self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.is_empty())).any(|f| {
+            let Some((2, acts)) = sweep(design, *f) else { return false };
+            let holders = acts.map(|a| a.holders).unwrap_or_default();
+            holders.iter().flat_map(|h| selections(design, *h).unwrap_or_default()).any(|s| design.refs_of(s, BODY_RECORD).contains(&record))
+        })
     }
 
     /// The name of the one body the selections of `holders`, edges and faces a fillet or a
@@ -13261,6 +13271,26 @@ mod tests {
     /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44).
     fn joined(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> BTreeSet<u64> {
         both(kind, join, later, own, gone).0
+    }
+
+    /// `Iteration 1.f3z`, `1st stage planet carrier`: Extrude4 cuts the hub out of the body
+    /// and Extrude5, cutting the ring, names the body both came from.
+    #[test]
+    fn a_body_an_earlier_cut_parted_has_no_name_for_a_later_one() {
+        let parted = |operation, made: &[u64], before: &[u64], record| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, operation, &[&[], &[], &[15]], 0), &[], &[]);
+            let design = Design::new(&meta, &bulk).unwrap();
+            let (none, makers) = (BTreeSet::new(), HashMap::new());
+            let records = HashMap::from([(10, made.to_vec())]);
+            Known { before, gone: &none, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken: &[] }.parted(&design, record)
+        };
+        // the cut names 33 and made 34
+        assert!(parted(2, &[34], &[10], 33));
+        // a body it does not name, a cut that made none, a join, a cut that comes later
+        assert!(!parted(2, &[34], &[10], 32));
+        assert!(!parted(2, &[], &[10], 33));
+        assert!(!parted(1, &[34], &[10], 33));
+        assert!(!parted(2, &[34], &[], 33));
     }
 
     /// The same, and what [`taken_whole`] gives.

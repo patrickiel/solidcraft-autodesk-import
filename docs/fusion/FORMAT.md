@@ -2812,6 +2812,10 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   two of them still there at that step: a body and the pieces a feature split off it
   (`Slider_bottom.f3d` cut 868: 1032, 1027 and 307) or bodies joined since; which of them
   is meant is not read. 29 name none (`Monitor_5-Zoll.f3d` 960, `DUAL Encoder.f3d` 2629).
+- **A cut that parts a body** leaves one piece the body's record and makes a record for the
+  other, with the cut as its maker (`Iteration 1.f3z` Extrude4: the hub and the ring of
+  `1st stage planet carrier`). Which piece has which record is not read; a later cut that
+  names the old record alone cut the ring there (Extrude5, 16028).
 - A Box and a Cylinder have the same lists ("Box and Cylinder").
 - **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
   `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing

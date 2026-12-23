@@ -1195,6 +1195,9 @@ component stays its solids):
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
+  SolidCraft 0.68.0 imports a body whose edges lie off their faces but refuses to move it
+  (`needs repair before it can be modelled`; `90065A113` of `Case_Revision 1 v19.f3d`, a base
+  feature and 14 Moves, up to 0.027 mm off): the component stays its exact solid.
 - **Split** of one body by one plane or one planar face into it and one new piece →
   `split` (FORMAT.md "Split"), in its place: `body` the body's name (named as for a Move),
   `body_names` one name, by the record the Split made, and `plane` `{"type": "custom",
@@ -1721,7 +1724,11 @@ tried in SolidCraft.
    record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
-Written without names, where rule 2 would ask for them: a feature with no holder; a
+Written without names, where rule 2 would ask for them: a body an earlier cut parted, the
+cut naming that body and having made the other piece (`Known::parted`; which piece
+SolidCraft leaves the name is not told: in `1st stage planet carrier` of `Iteration 1.f3z`
+it is the hub, and the next cut, limited to that name, missed the ring; four files of the
+corpus have the case); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
 more of its bodies; one of the several bodies of one feature (which record is which lump is
