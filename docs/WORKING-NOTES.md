@@ -427,6 +427,15 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   size fits there" (the plane ends there in an arc of radius 1 tangent to the edge).
   `single chanel end bit (spring).f3d` (liangy10__APP2) Chamfer1, `2.00 mm`, on a circular
   edge our point names at its middle: built up to 1.113 mm only.
+- **A refused fillet or chamfer can take minutes**: SolidCraft tries smaller sizes (up to 22)
+  before it says "larger than the faces beside its edges allow", and no option turns that off.
+  `EnderWire-Open-Initial.f3z` on 0.68.0 with an empty data folder, 991 s: `LED Carrier`
+  Chamfer2 188 of its history's 207 s (eight edges; one alone 83 s, `tangent_chain` off the
+  same), the histories of `Pivot Arm` (Chamfer1, 71 edges) 52 s and of `Mount` (Chamfer2, 66
+  edges) 38 s, all refused. The three have three reasons (a face that narrows to a point; none of 22 sizes
+  builds; at most 0.2 mm fits), so no one rule from the geometry foresees them. The rest of the
+  time is 803 bodies measured alone (261 s) and the design opened with its 77 histories,
+  among themselves 95 s and whole 66 s.
 - **A join leaves faces on one cylinder apart** (it merges faces on one plane): two ring
   sectors joined keep two faces on each wall (`faces` 8, `kernel.faces` 10), with a
   tangent edge between them. A chamfer of two edges that meet at such a step is refused
