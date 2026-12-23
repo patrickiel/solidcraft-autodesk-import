@@ -1720,7 +1720,11 @@ tried in SolidCraft.
    record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
-Written without names, where rule 2 would ask for them: a feature with no holder; a
+Written without names, where rule 2 would ask for them: a body an earlier cut parted, the
+cut naming that body and having made the other piece (`Known::parted`; which piece
+SolidCraft leaves the name is not told: in `1st stage planet carrier` of `Iteration 1.f3z`
+it is the hub, and the next cut, limited to that name, missed the ring; four files of the
+corpus have the case); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
 more of its bodies; one of the several bodies of one feature (which record is which lump is
