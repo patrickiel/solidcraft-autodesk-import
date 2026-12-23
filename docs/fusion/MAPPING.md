@@ -506,10 +506,18 @@ component stays its solids):
   - **Sketches**: the sketch feature of each profile goes in front of the first feature that
     needs it, once, its numbers unchanged (no matrix). A sketch two components use stands in
     both. **Parameters** are the document's, each once.
-  - **The component the body left** keeps its own list and its exact solids: it has the
-    ComponentFromBodies in its list (`feature-kind`; taking a body away is no feature
-    SolidCraft's document has). It loses nothing by the copy. Every feature brought counts in
-    `features-of-parent` (degraded).
+  - **The component the body left** keeps its own list, with the RemoveBody the
+    ComponentFromBodies makes in its place (`parts_of`, `removed_by`): the body is SolidCraft's
+    `remove` there. Only where the mover takes one body and its one RemoveBody names the same
+    record; else it stays a kind that is not read (`feature-kind`). It loses nothing by the
+    copy. Every feature brought counts in `features-of-parent` (degraded).
+    Of the 79 files that named the kind, 8 components have no refusal left and the others give
+    their next one. SolidCraft builds `Gear Box`, `WRIST STEPPER HOLDER`, `X/Z Axis` and `Nut`
+    to exactly the stored solids; `Parametric Cable Chain v10` and `3D Printable Radial Engine
+    v6` have a joining extrude written without names that makes one body of several the file
+    keeps apart (`Extrude13`, `Extrude5`; "A join or cut names its bodies"), `drill jig` fails
+    at an OffsetFaces, `Wheels Drop Switch` (`Top_Assembly_112926.f3z`) is not checked: SolidCraft
+    needs more than 5 GB for that file, with or without this rule.
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `body made by BaseFeature` (an imported body; `... Split` and
     every maker that is no extrude, revolve, Box, Cylinder, Mirror or pattern), `body pasted from

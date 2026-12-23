@@ -7848,11 +7848,16 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
 
 /// The features of each component of the design: those of the feature list ([`split`])
 /// and, for a component that has none there, those only the timeline holds ([`unlisted`]);
-/// a PasteBodies is the base feature it makes.
+/// a PasteBodies is the base feature it makes, a ComponentFromBodies the RemoveBody it makes
+/// in the component the body left.
 fn parts_of(design: &Design) -> Result<(Split, HashMap<u64, u64>), Refusal> {
     let list = feature_list(design)?;
     let mut parts = split(design, &list)?;
     let moved = unlisted(design, &list, &mut parts);
+    for part in &mut parts {
+        let own = part.1.clone();
+        part.1.retain(|f| design.group(*f) != MOVER || !removed_by(design, *f).is_some_and(|r| own.contains(&r)));
+    }
     if parts.iter().any(|p| p.1.iter().any(|f| design.group(*f) == PASTE_BODIES)) {
         let mut made: HashMap<u64, usize> = HashMap::new();
         for r in design.of(BODY_RECORD) {
@@ -7867,6 +7872,14 @@ fn parts_of(design: &Design) -> Result<(Split, HashMap<u64, u64>), Refusal> {
         }
     }
     Ok((parts, moved))
+}
+
+/// The RemoveBody by which the one body the ComponentFromBodies `mover` takes leaves its
+/// component (docs/fusion/FORMAT.md "ComponentFromBodies").
+fn removed_by(design: &Design, mover: u64) -> Option<u64> {
+    let removes: BTreeSet<u64> = design.refs_of(mover, REMOVE_BODY).into_iter().collect();
+    let ([record], Some(&remove), 1) = (&moved_records(design, mover)[..], removes.first(), removes.len()) else { return None };
+    (removed_body(design, remove) == Some(*record)).then_some(remove)
 }
 
 /// The base feature that holds the bodies the PasteBodies `f` puts into its component
@@ -11177,6 +11190,56 @@ mod tests {
         // an own body too many, a body record too few: the paste stays, a kind that is not read
         assert_eq!(read(&[81], &[85, 86]), vec![vec![61, 62, 63]]);
         assert_eq!(read(&[81, 82], &[85, 86]), vec![vec![61, 62, 63]]);
+    }
+
+    #[test]
+    fn a_body_moved_into_a_new_component_leaves_its_own_by_the_remove_body() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, MOVER, REMOVE_BODY, TIMELINE, STATE, FEATURES, PROFILE, BODY_SELECTION, BODY_RECORD, BODY].map(class);
+        // the mover 62 takes the body of the holder 81, its RemoveBody 63 that of `removed`
+        let read = |removed: u64| {
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let refs = |ids: &[u64]| ids.iter().flat_map(|i| plain(*i, v)).collect::<Vec<u8>>();
+            let feature = |c: usize, id: u64, held: &[u64]| {
+                let parts = [vec![0; 3], 1u32.to_le_bytes().to_vec(), plain(id, v)].concat();
+                object(c, id, [vec![0, 0], s16("00000000-0000-0000-0000-000000000000"), parts, refs(held), vec![1, 0, 0], refs(&[50, 31])].concat())
+            };
+            let items = |ids: &[u64]| [(ids.len() as u32).to_le_bytes().to_vec(), refs(ids)].concat();
+            let holder = |id: u64| object(9, id, [vec![0, 0], items(&[id + 10])].concat());
+            let selection = |id: u64| object(10, id, [vec![0, 0], refs(&[id + 10])].concat());
+            let record = |id: u64| object(11, id, [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![1, 1], refs(&[id + 10, 61])].concat());
+            let objects = [
+                object(0, 1, vec![0, 0]),
+                object(1, 31, vec![0, 0]),
+                object(2, 41, [vec![0, 0], refs(&[31, 1])].concat()),
+                feature(3, 61, &[]),
+                feature(4, 62, &[81, 63]),
+                feature(5, 63, &[removed]),
+                object(6, 70, [vec![0, 0], plain(41, v), vec![1], items(&[61, 62, 63])].concat()),
+                object(7, 50, vec![0, 0]),
+                object(8, 71, [vec![0, 0, 0], items(&[61, 62])].concat()),
+                holder(81),
+                holder(82),
+                selection(91),
+                selection(92),
+                record(101),
+                record(102),
+                object(12, 111, vec![0, 0]),
+                object(12, 112, vec![0, 0]),
+            ];
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            for group in [EXTRUDE, MOVER, REMOVE_BODY] {
+                design.base.insert(group, FEATURE);
+            }
+            parts_of(&design).unwrap().0.into_iter().map(|p| p.1).collect::<Vec<_>>()
+        };
+        assert_eq!(read(81), vec![vec![61, 63]]);
+        // a RemoveBody of another body does not say how the moved one left
+        assert_eq!(read(82), vec![vec![61, 62, 63]]);
     }
 
     #[test]
