@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 use crate::closed::{closed_now, Side};
 use crate::structure::{self, Cursor, Loss, Meta, Ref};
 
+mod text;
+
 const FEATURES: &str = "2F4C1849";
 const PARAMETER: &str = "7A6A3D31";
 const ITEM: &str = "D91D429C";
@@ -2135,7 +2137,7 @@ fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 
     for &f in list.iter().filter(|f| [EXTRUDE, REVOLVE].contains(&design.group(**f))) {
         for holder in design.refs_of(f, PROFILE) {
             let Some(m) = transform(design, holder) else { continue };
-            for sketch in design.refs_of(holder, SELECTION).into_iter().filter_map(|s| selection_sketch(design.bytes(s))) {
+            for sketch in profile_sketches(design, holder) {
                 if !alike(seen.entry(sketch).or_insert(m), &m) {
                     return Err(refusal("profile-sketch", "sketch of another component, by two transforms", format!("the component takes the sketch {sketch} of another component from two places")));
                 }
@@ -2309,6 +2311,12 @@ fn selection_sketch(d: &[u8]) -> Option<u64> {
         }
     }
     None
+}
+
+/// The sketches whose regions or texts the profile holder `holder` names.
+fn profile_sketches(design: &Design, holder: u64) -> Vec<u64> {
+    let selections = [SELECTION, TEXT_SELECTION].into_iter().flat_map(|g| design.refs_of(holder, g));
+    selections.filter_map(|s| selection_sketch(design.bytes(s))).collect()
 }
 
 fn near(a: V2, b: V2, tol: f64) -> bool {
@@ -2844,9 +2852,13 @@ fn entry_loops(entries: &[Vec<(bool, Vec<Record>)>], newest: u64, sketch: &Sketc
 
 /// One point inside each region of the profile the pieces object `pieces` holds.
 fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
-    let loops = profile_loops(design, pieces, sketch)?;
-    let shapes: Vec<Shape> = sketch.curves.iter().map(|c| shape(&c.piece)).collect();
-    match regions::picks_and_slivers(&shapes, &loops) {
+    region_points(&sketch.curves, &profile_loops(design, pieces, sketch)?)
+}
+
+/// One point inside each region of the loops `loops` in a sketch of the curves `curves`.
+fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
+    let shapes: Vec<Shape> = curves.iter().map(|c| shape(&c.piece)).collect();
+    match regions::picks_and_slivers(&shapes, loops) {
         Ok((points, 0)) if !points.is_empty() => Ok(points.into_iter().map(|p| [num(p[0]), num(p[1])]).collect()),
         Ok(_) => Err(refusal("profile-regions", "", "a region of the profile is too thin to be told from its neighbours".into())),
         Err(why) => Err(refusal("profile-regions", "", format!("the profile's regions are not found: {why}"))),
@@ -4186,13 +4198,15 @@ pub struct StoredFace {
     /// where the edges are not told.
     pub alone: Option<Vec<NamedEdge>>,
     /// The edges around a cylinder, whatever else they bound: where along its axis the
-    /// face lies. None for other faces and where the edges are not told.
+    /// face lies. Those too of a flat face the body of an extrude starts with (tag "1"). None
+    /// for other faces and where the edges are not told.
     pub around: Option<Vec<NamedEdge>>,
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
     /// a cone). None where one of them does not read.
     pub borders: Option<Vec<[f64; 3]>>,
     /// Of the same edges, the points along each from end to end, mm, in the direction the
-    /// face's loop runs: seen against its outward normal the face is on their left.
+    /// face's loop runs: seen against its outward normal the face is on their left. Those too
+    /// of a flat face the body of an extrude starts with that has an arc as an edge.
     pub outline: Option<Vec<Vec<[f64; 3]>>>,
     /// Its blob, and the number of its record there.
     pub record: Option<(Rc<str>, usize)>,
@@ -9287,9 +9301,8 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
         let f = changes.list[place];
         let (Some(home), true) = (component(place), theirs.get(&f).is_none()) else { return Err(third()) };
         if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
-            for selection in design.refs_of(f, PROFILE).into_iter().flat_map(|p| design.refs_of(p, SELECTION)) {
-                let sketch = selection_sketch(design.bytes(selection)).and_then(|s| homes.get(&s));
-                let Some(&(at, feature)) = sketch.filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
+            for sketch in design.refs_of(f, PROFILE).into_iter().flat_map(|p| profile_sketches(design, p)) {
+                let Some(&(at, feature)) = homes.get(&sketch).filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
                 if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
                     list.push(feature);
                 }
@@ -9324,8 +9337,7 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     for &f in list {
         if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
             for profile in design.refs_of(f, PROFILE) {
-                for selection in design.refs_of(profile, SELECTION) {
-                    let Some(sketch) = selection_sketch(design.bytes(selection)) else { continue };
+                for sketch in profile_sketches(design, profile) {
                     let Some(&(home, feature)) = homes.get(&sketch) else { continue };
                     if is_base(design.group(feature)) {
                         if before(feature, f) && !out.contains(&sketch) {
@@ -10002,6 +10014,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut from_faces, mut to_faces) = (0, 0);
     // the extrudes whose profile is of several sketches
     let mut of_several = 0;
+    let mut texts_drawn = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
     let (mut rounds, mut rules) = (0, 0);
@@ -12151,19 +12164,58 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
         }
-        let Some(object) = wall.as_ref().map(|w| w.0).or(found.first().map(|x| x.0)) else {
+        // a sketch text: its outline as the faces the extrude made show it, a sketch of its own
+        // in the text's plane (docs/fusion/MAPPING.md "History", "An extrude of a sketch text")
+        let lettering: Vec<u64> = holders.iter().flat_map(|h| design.refs_of(*h, TEXT_SELECTION)).collect();
+        let mut lettered: Option<(u64, Vec<V2>)> = None;
+        if let (Some(key), None, true) = (lettering.first(), &wall, found.is_empty()) {
+            let no = |what: &str, why: &str| refusal("profile-sketch", &format!("a sketch text: {what}"), me(&format!("has a sketch text as its profile {why}")));
+            if holders.iter().any(|h| !design.refs_of(*h, PLANE_SELECTION).is_empty()) {
+                return Err(no("beside single sketch curves", "beside single sketch curves"));
+            }
+            if more.tapered && header.sides != 1 {
+                return Err(no("with a taper angle on two sides", "and a taper angle on two sides"));
+            }
+            let mut plane: Option<[[f64; 3]; 3]> = None;
+            for selection in &lettering {
+                let object = selection_sketch(design.bytes(*selection)).ok_or_else(|| no("its sketch not named", "whose sketch is not named"))?;
+                let Some(Feature::Sketch { plane: own, .. }) = sketches.get(&object).map(|s| &out.features[s.place]) else {
+                    let (what, why) = sketch_missing(design, shared, component, object);
+                    return Err(refusal("profile-sketch", what, me(&format!("has a text of the sketch {object} as its profile, which {why}"))));
+                };
+                let own = own.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+                let level = |p: [[f64; 3]; 3]| (p[0], cross(p[1], p[2]));
+                if !one_plane(level(*plane.get_or_insert(own)), level(own)) {
+                    return Err(no("of several sketches, not in one plane", "of several sketches that do not lie in one plane"));
+                }
+            }
+            let mut plane = plane.unwrap_or_default();
+            let made = operations(design, f).ok_or_else(|| no("its operations not read", "and its operations are not read"))?;
+            let stored = shared.stored.get_or_init(|| (shared.faces)());
+            // a text has a front of its own, which can be its sketch's back: the extrude runs
+            // along that one's normal, and so does its sketch here
+            if header.sides == 1 && text::way(stored, &made, cross(plane[1], plane[2])).is_some_and(|way| way * side(&header, false, distance.map(|p| p.value)) < 0.0) {
+                plane[1] = plane[1].map(|c| -c);
+            }
+            let outline = text::outline(stored, &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
+            let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: *key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 }).collect();
+            let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
+            out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Extrude", place))), plane: Some(plane), sketch: tables(&curves) });
+            sketches.insert(*key, Sketch { place: out.features.len() - 1, origin: plane[0], normal: cross(plane[1], plane[2]), curves, away: Vec::new(), others: Vec::new() });
+            lettered = Some((*key, points));
+            texts_drawn += lettering.len();
+        }
+        let Some(object) = wall.as_ref().map(|w| w.0).or(found.first().map(|x| x.0)).or(lettered.as_ref().map(|l| l.0)) else {
             // what its holders name instead (FORMAT.md "Extrude", "Profiles that are no regions")
             let held = |group: &str| design.refs_of(f, PROFILE).iter().any(|h| !ends.contains(&Some(*h)) && !design.refs_of(*h, group).is_empty());
-            return Err(if held(TEXT_SELECTION) {
-                refusal("profile-sketch", "a sketch text", me("has a sketch text as its profile"))
-            } else if held(PLANE_SELECTION) {
+            return Err(if held(PLANE_SELECTION) {
                 refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
             } else {
                 refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
             });
         };
-        if holders.iter().any(|h| !design.refs_of(*h, TEXT_SELECTION).is_empty()) {
-            return Err(refusal("profile-sketch", "a sketch text", me("has a sketch text beside sketch curves as its profile")));
+        if lettered.is_none() && !lettering.is_empty() {
+            return Err(refusal("profile-sketch", "a sketch text beside sketch curves", me("has a sketch text beside sketch curves as its profile")));
         }
         // of several sketches: one extrude for each. What is cut or joined by them one after
         // the other is what they cut or join together
@@ -12227,7 +12279,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     Some(out.features.len() - 1)
                 }
             };
-            let mut points: Vec<V2> = Vec::new();
+            let mut points: Vec<V2> = lettered.take().map_or(Vec::new(), |l| l.1);
             for (_, q) in found.iter().filter(|x| x.0 == object) {
                 let named = |mut r: Refusal| {
                     r.message = me(&format!("has a profile that is not read: {}", r.message));
@@ -12608,7 +12660,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("parameters-unread", unread_parameters, "parameter objects of a layout that is not read");
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
-    lose("sketch-texts", texts, "the texts of sketches are not imported; no feature of the component is made of one");
+    lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
+    lose("text-outlines", texts_drawn, "an extrude of a sketch text has the text's outline as plain curves, from the faces the extrude made in the file: it is no text any more and follows no change of its words, font or size");
     lose("sketch-curves-off-plane", tilted, "sketch curves that run in no plane parallel to their sketch's are left out; no profile names one");
     lose("sketch-heights", raised, "sketch curves above or below their sketch's plane stand in a sketch of their own, on the parallel plane at their height");
     lose("sketch-conics", conics, "a conic is drawn as the same curve, a spline with weights: SolidCraft's sketch has no conic");
@@ -12862,8 +12915,8 @@ fn stored_alone(data: &[u8]) -> KeptAlone {
 
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
 /// same order, the tagged ones under the name of the tag records. Where the two lists do
-/// not agree face by face, no face gets edges. `borders` reads edges of a face that stands alone.
-fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
+/// not agree face by face, no face gets edges. `borders_of` reads edges of one face.
+fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders_of: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
     let mut uses: HashMap<usize, usize> = HashMap::new();
     for e in all.faces.iter().flat_map(|f| &f.edges) {
         *uses.entry(*e).or_default() += 1;
@@ -12874,16 +12927,29 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
         let found = same.get(k).filter(|_| agree);
         let alone = found.filter(|f| !f.edges.is_empty() && f.edges.iter().all(|e| uses[e] == 1));
         let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
-        let around = found.filter(|f| !f.edges.is_empty() && matches!(face.surface, Some(Surface::Cone { .. }))).map(edges);
+        // a cone's edges, and those of a face an extrude's body starts with (tag "1"): the
+        // outline of a sketch text (`text::outline`)
+        let wanted = match face.surface {
+            Some(Surface::Cone { .. }) => true,
+            Some(Surface::Plane { .. }) => face.tags.iter().any(|t| t.0 == "1"),
+            _ => false,
+        };
+        let around = found.filter(|f| !f.edges.is_empty() && wanted).map(edges);
         let borders = alone.and_then(|f| {
-            let read = borders(&f.edges);
+            let read = borders_of(&f.edges);
             let at = |e: &usize| match read.get(e)? {
                 Border::Inner => Some(None),
                 Border::At(p, path) => Some(Some((*p, path.clone()))),
             };
             f.edges.iter().map(at).collect::<Option<Vec<_>>>().map(|b| b.into_iter().flatten().unzip::<_, _, Vec<_>, Vec<_>>())
         });
-        let (borders, outline) = borders.unzip();
+        let (borders, mut outline) = borders.unzip();
+        // which way round an arc between two points runs (`text::outline`)
+        let open = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { .. })) && e.ends.is_some_and(|(a, b)| a != b);
+        if let (None, Some(f), Some(Surface::Plane { .. }), true) = (&outline, found, &face.surface, around.iter().flatten().any(open)) {
+            let read = borders_of(&f.edges);
+            outline = f.edges.iter().map(|e| if let Border::At(_, path) = read.get(e)? { Some(path.clone()) } else { None }).collect();
+        }
         StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, outline, record: None }
     };
     tagged.into_iter().enumerate().map(stored).collect()
@@ -15662,24 +15728,28 @@ mod tests {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
-        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH_FEATURE].map(class);
+        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH_FEATURE, TEXT_SELECTION].map(class);
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         let names = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, &i| {
             d.extend(plain(i, v));
             d
         });
         let selection = |sketch: u64| [vec![0; 24], s16(&format!("1_{sketch}"))].concat();
-        // the extrudes 61, 62 and 63 with a profile of the sketches 70, 71 and of both
+        // the extrudes 61, 62 and 63 with a profile of the sketches 70, 71 and of both, 64 with
+        // a text of the sketch 70
         let (meta, bulk) = streams(
             v,
             &[
                 object(0, 61, names(&[11])),
                 object(0, 62, names(&[12])),
                 object(0, 63, names(&[11, 12])),
+                object(0, 64, names(&[13])),
                 object(1, 11, names(&[21])),
                 object(1, 12, names(&[22])),
+                object(1, 13, names(&[23])),
                 object(2, 21, selection(70)),
                 object(2, 22, selection(71)),
+                object(4, 23, [vec![0; 24], s16("70")].concat()),
                 object(3, 80, vec![0, 0]),
                 object(3, 81, vec![0, 0]),
             ],
@@ -15695,6 +15765,7 @@ mod tests {
         assert_eq!(lent(&design, &homes, &all, 4, &[61]), (vec![80, 61], (1, 0)));
         assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
         assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
+        assert_eq!(lent(&design, &homes, &order(&[80, 64]), 4, &[64]), (vec![80, 64], (1, 0)));
         // the component's own sketch is not lent, nor one that does not stand before the
         // extrude in the feature list
         assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], (0, 0)));

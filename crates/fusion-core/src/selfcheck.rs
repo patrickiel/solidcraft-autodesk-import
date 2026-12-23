@@ -1400,6 +1400,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-curves-without-length" => ("Sketch curve without a length", "curve", "dropped"),
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
+        "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "sketch-heights" => ("Sketch curves above or below the plane in a sketch of their own", "curve", "degraded"),
         "sketch-conics" => ("Conic drawn as a spline", "curve", "degraded"),
