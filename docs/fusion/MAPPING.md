@@ -1666,19 +1666,20 @@ component stays its solids):
     decide for all of them: the copies the `.smb` keeps alone under exactly those tags (as a
     profile's face, `kept_face`), as many different ones as the feature has selections of
     them (copies with the same edge middles are one).
-  - The point: of a plane a point well inside its outline (`inside_face`); of a cylinder
-    that is a whole band between two circles about its axis, half way along and away from
-    the seam; of a cylinder between two arcs about its axis and two lines along it, the
-    middle of the patch.
+  - The point (`deleted_point`, a DeleteFace's and a Draft's too): of a plane a point well
+    inside its outline (`inside_face`); of a cylinder that is a whole band between two circles
+    about its axis, half way along and away from the seam; of a cylinder between two arcs
+    about its axis and two lines along it, the middle of the patch; of any other cylinder, a
+    round cone, a torus, a sphere and a spline surface the point "DeleteFace" below tells;
+    of a whole sphere, which has no edge, any.
   - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
     or a distance that is no length parameter of role `distance`), `face not read` (a
     selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
     copies than faces`, `several copies of the face` (by the tags alone which is the picked one is not told;
     but when one selection has several copies in one plane, facing one way, a point well
     inside all of them is taken: it is on the face whichever it is),
-    `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
-    `cylinder of another outline` (where the face lies between such edges is not told), and
-    of a plane `face without edges`, `face with an edge not read`, `face with an edge off
+    `face on a surface of another form`, `face on a surface not read` and `no point found on
+    the face` (DeleteFace), and of a plane `face without edges`, `face with an edge not read`, `face with an edge off
     its plane`, `face with a spline edge`, `no point found inside the face`.
   - What SolidCraft builds, measured headless on real components: the moved faces stand
     where the stored solid has them, and the volume changes by area × distance. Two faces
@@ -1727,7 +1728,8 @@ component stays its solids):
     faces are on more than one body": `FlangeCutter.f3z` `X_CableChainTest v4`, `Cover`).
   - Refused, the component its exact solids (`shell`): `record not read` (or a thickness that
     is no positive length), `face not read`, `body not found`, the reasons of a named body
-    (RemoveBody) and of a point on a face (OffsetFaces), and `walls on both sides`:
+    (RemoveBody) and of a point on a face (OffsetFaces, but planes, whole bands and patches
+    only: `face neither plane nor cylinder`, `cylinder of another outline`), and `walls on both sides`:
     SolidCraft's `direction: both` puts half the thickness on each side (measured on a box:
     1 mm gives 0.5 mm out), so unequal walls have no form. Equal ones would be `both` with twice
     the thickness; the one Shell that has them (`Halo Controller v137.f3d` 6361) stands behind
@@ -1747,7 +1749,7 @@ component stays its solids):
     one feature on one body and without `body` takes the body its first point lies on.
   - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
     band or a patch, as there. Of any other cylinder, of a cone with a round cross-section,
-    of a torus whose tube is smaller than its circle, of a sphere and of a spline surface
+    of a torus whose tube is smaller than its circle, of a sphere cut by an edge and of a spline surface
     (`curved_point`; a spline surface in its own two parameters, `Chart`): from the middle of a border edge along the surface into the face, which lies on the left of
     its loop (FORMAT.md "DeleteFace"), half way to the next border met, to the cone's tip,
     to the sphere's pole, to the spline surface's end or once round; of up to 16 such points the one farthest from every

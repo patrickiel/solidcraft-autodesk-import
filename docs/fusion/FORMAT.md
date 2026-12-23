@@ -5064,8 +5064,9 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   (505 OffsetFaces with 993 selections in 81 files, 75 Shells with 108 in 47):
   - 1099 of the 1101 selections have one copy and its number leads to a tagged face record. No
     tag is used to get there, and 1067 of the faces have exactly the tags of the recipe's first
-    entry (all 108 of the Shells); 1065 stand alone, 2 on a larger body (`Orbiter Toolhead
-    Sensor Mount v3.f3d` 688, 10418). In 923 of them the tags find that one face too, in 142
+    entry (all 108 of the Shells); 1065 stand alone by their edges; `Orbiter
+    Toolhead Sensor Mount v3.f3d` 688 is a whole sphere of radius 3.5 mm, a face with no edge
+    at all, 10418 of that file a sphere too (its copy not looked at). In 923 of them the tags find that one face too, in 142
     (123 and 19) they find several.
   - **Selections of one feature with the same tags lead to different faces, each once**: in all
     31 groups of 18 files, 27 of them with as many copies as selections (`Device Stand.f3d` 16063:
@@ -5077,12 +5078,23 @@ versions 8: 538, 5: 291, 4: 240, 3: 129), 1173 in a feature list, 25 in a timeli
   - 11 have tags of the same text and other ids, one more or fewer (`vz200.f3d` 115605:
     `2:[1001, -1021]` picked, `2:[1001, -1021, -1025]` kept) or several others
     (`ba_drive_units.f3d` 364010): by the look the same face under the name of another time; not
-    proved.
+    proved. The picks of an OffsetFaces with such a copy in the whole corpus are in 8 components, one
+    feature each: the pick has an id more in `Casing.f3z` and `all together.f3z` 364609 (-721),
+    `Rover_Full.f3d` 17014 (-546) and `EnderWire-Open-Initial.f3z` 414530 (-15113), the copy
+    in `Direct Mount Mod v12.f3z` 138720 (-556) and `PrintNC-V3.0.f3d` 846630 (-8982); also
+    `Prusawire.2026.R1_Modeled_Belts.f3z` 95979.
   - 2 selections have no copy (`3-8 Sample File.f3d` 13243, 13257).
 - **Outlines of the picked cylinders** in those files (the copies alone, 222): two full
   circles about the axis 135; two arcs about the axis and two lines along it 63; the other
   24 hold more arcs and lines (a band with notches), ellipses that are no circles about the
   axis (cut at a slant) or splines.
+- **A chamfer beside a moved face that was not picked moves along**, as a tangent fillet does:
+  the bore of radius 49 mm of `TechCNC_AP4060_25052026.f3d`, `A64P корпус подсветки`
+  (`OffsetFaces1`, one selection, -0.1 mm) has a chamfer cone of 45 degrees at its rim. After
+  the feature the `.smbh` holds the bore with radius 48.9 and the cone with its tip 0.1 mm
+  farther along the axis, so the chamfer keeps its width and the plane beside it gets smaller.
+- **A face can vanish**: a fillet of radius 2 mm picked and moved by 2 mm onto its own spine
+  (`Robotito v3.f3z`, `WheelRight`, `CarasDesfase1`); the feature gave a solid all the same.
 - Samples: a plane, stream version 5 design 12 of `a1509ac8f21d558b353d`, 331 (-0.28 mm);
   version 8 design 96 of `4493bbb4944cdf004a2a`, 374 (+0.1 mm); version 3 design 51 of
   `a26a26d5165a618d0db8`, 548; an outer cylinder, design 4 of `09a07846423dc09621de`, 242
