@@ -1239,6 +1239,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
+        "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),

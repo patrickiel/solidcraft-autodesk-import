@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
-use autodesk_core::brep::{Border, Curve as EdgeCurve, NamedEdge, Surface, TaggedFace};
+use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, Surface, TaggedFace};
 use autodesk_core::curve::{Flat, Nurbs};
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
@@ -2690,6 +2690,81 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
         out.push((c.u64().ok_or(unread)?, c.u64().ok_or(unread)?));
     }
     Ok(out)
+}
+
+/// The edges a design's model blobs keep that bound no face: under (the blob, the number
+/// of the record) the edge, mm.
+type KeptEdges = HashMap<(String, usize), LoneEdge>;
+
+/// Whether the holder `holder` lists edges of a body as a sweep's path.
+fn path_of_edges(design: &Design, holder: u64) -> bool {
+    held(design, holder).is_some_and(|l| !l.is_empty() && l.iter().all(|s| design.group(*s) == FACES_PROFILE))
+}
+
+/// The edge of a body the holder `holder` lists as a sweep's path, as the component's
+/// model blob keeps it (FORMAT.md "Sweep", "Edges of a body"): the selection's one copy has
+/// a number, the blob's list has that number at the place of the edge's record. The
+/// refusal is (what, the sentence's end).
+fn path_edge<'a>(design: &Design, shared: &'a Shared, component: u64, holder: u64) -> Result<&'a LoneEdge, (&'static str, &'static str)> {
+    let unread = ("edge of a body not read", "runs along an edge of a body that is not read");
+    let [selection] = held(design, holder).ok_or(unread)?[..] else {
+        return Err(("several edges of a body", "runs along several edges of a body"));
+    };
+    let copy = match selection_copies(design, selection, true).ok_or(unread)?[..] {
+        [] => return Err(("edge of a body not stored", "runs along an edge of a body the file keeps no copy of")),
+        [copy] => copy,
+        _ => return Err(("edge of a body in several pieces", "runs along an edge of a body that is kept in several pieces")),
+    };
+    let d = design.bytes(copy);
+    let mut c = Cursor { d, p: structure::header(d, copy).ok_or(unread)?.1 };
+    if design.group(copy) != FACE_COPY || c.take(2) != Some(&[0, 0]) {
+        return Err(unread);
+    }
+    let number = c.u64().ok_or(unread)?;
+    let (blob, record) = shared.kept.get_or_init(|| kept_records(design)).get(&(component, number)).ok_or(unread)?;
+    shared.lone.get_or_init(|| (shared.edges)()).get(&(blob.clone(), *record)).ok_or(unread)
+}
+
+/// The part of the edge `edge` a sweep runs whose profile's sketch lies in the plane
+/// through `origin` with the normal `normal` (mm) and that goes the shares `against` and
+/// `along` of its path: the plane (origin, x, y) of the edge's circle and the arc there
+/// (its radius, the angle it starts at, the angle it turns by). Only the one form a stored
+/// solid proves is taken (FORMAT.md "Sweep", "The distances"): an open arc of a circle
+/// that the profile's plane crosses once, in its middle, and the same share to both
+/// sides, each of the half on its side. The refusal is (code, what, the sentence's end).
+fn edge_run(edge: &LoneEdge, origin: [f64; 3], normal: [f64; 3], against: f64, along: f64) -> Result<([[f64; 3]; 3], f64, f64, f64), (&'static str, &'static str, &'static str)> {
+    let (EdgeCurve::Ellipse { centre, normal: axis, major, radius, ratio }, Some((from, to))) = (&edge.curve, edge.range) else {
+        return Err(("sweep-path", "an edge of a body that is no arc of a circle", "runs along an edge of a body that is no arc of a circle"));
+    };
+    if (ratio - 1.0).abs() > 1e-12 || *radius < 1e-6 {
+        return Err(("sweep-path", "an edge of a body that is no arc of a circle", "runs along an edge of a body that is no arc of a circle"));
+    }
+    // an edge that runs against its curve is the same arc
+    let (from, turn) = (from.min(to), (to - from).abs());
+    if !(turn > 1e-9 && turn < TAU - 1e-9) {
+        return Err(("sweep-extent", "along a closed edge of a body", "runs along a closed edge of a body, which is not read yet"));
+    }
+    // where the circle meets the profile's plane: a cos t + b sin t + c = 0
+    let minor = cross(*axis, *major);
+    let (a, b) = (radius * dot(*major, normal), radius * dot(minor, normal));
+    let c = dot([0, 1, 2].map(|k| centre[k] - origin[k]), normal);
+    let long = a.hypot(b);
+    let apart = ("sweep-extent", "along an edge of a body the profile is not on", "runs along an edge of a body that does not cross its profile's plane once");
+    if long < 1e-9 || c.abs() > long - 1e-9 {
+        return Err(apart);
+    }
+    let (mid, off) = (b.atan2(a), (-c / long).acos());
+    // each crossing as an angle from the arc's start, within one turn
+    let crossings: Vec<f64> = [mid + off, mid - off].iter().map(|t| (t - from).rem_euclid(TAU)).filter(|t| *t <= turn + 1e-9 || *t >= TAU - 1e-9).collect();
+    let [at] = crossings[..] else { return Err(apart) };
+    if (at - turn / 2.0).abs() > 1e-6 {
+        return Err(("sweep-extent", "along an edge of a body from a profile not in its middle", "runs along an edge of a body from a profile that is not in its middle, which is not read yet"));
+    }
+    if (against - along).abs() > 1e-9 || !(against > 1e-9 && against <= 1.0 + 1e-9) {
+        return Err(("sweep-extent", "along an edge of a body, two shares", "runs two different shares of an edge of a body, which is not read yet"));
+    }
+    let half = turn / 2.0;
+    Ok(([*centre, *major, minor], *radius, from + half * (1.0 - against), half * (against + along)))
 }
 
 /// How far a sweep runs, from the shares of its path it goes against and along it: the
@@ -7043,6 +7118,9 @@ struct Shared<'a> {
     bodies: std::cell::OnceCell<Vec<StoredFace>>,
     /// What the model blobs keep for the copies, read when a feature names a face.
     kept: std::cell::OnceCell<Kept>,
+    /// The edges the model blobs keep that bound no face, asked for by a sweep along an edge.
+    edges: &'a dyn Fn() -> KeptEdges,
+    lone: std::cell::OnceCell<KeptEdges>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -7088,12 +7166,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, &Vec::new, None)
+    read_past(meta_stream, bulk, faces, &Vec::new, &HashMap::new, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, edges: &dyn Fn() -> KeptEdges, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -7144,6 +7222,8 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         body_faces,
         bodies: std::cell::OnceCell::new(),
         kept: std::cell::OnceCell::new(),
+        edges,
+        lone: std::cell::OnceCell::new(),
         all,
         unread_parameters,
         item_components,
@@ -7672,6 +7752,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters) = (0, 0);
     let mut sweep_parameters = 0;
+    let mut sweep_edges = 0;
     for (place, &f) in list.iter().enumerate() {
         if let Some(p) = past {
             if p.skip.contains(&f) || !is_read(design.group(f)) {
@@ -8968,6 +9049,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
+            // its path: a part of one edge of a body, drawn as an arc in a sketch of its own
+            if path_of_edges(design, path) {
+                let edge = path_edge(design, shared, component, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+                let ([centre, x, y], radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
+                let name = unique(named(d, "Sweep", place));
+                let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0 };
+                out.features.push(Feature::Sketch { name: unique(format!("{name} (path)")), plane: Some([centre, x, y].map(|v| v.map(num))), sketch: tables(&[arc]) });
+                let drawn = out.features.len() - 1;
+                let ids = curve_ids(&out.features[drawn]);
+                sweep_edges += 1;
+                if operation == "new_body" {
+                    makers.insert(f, out.features.len());
+                }
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+                let bodies = known.acted(design, f, false, &mut out.features);
+                out.features.push(Feature::Sweep { name, sketches: [sketch.place, drawn], points, path: ids, operation, bodies });
+                continue;
+            }
             // its path: curves of one sketch, each named once
             let picks = path_picks(design, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
             let along_sketch = picks[0].0;
@@ -9456,6 +9555,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
+    lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
     lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
@@ -9662,7 +9762,7 @@ pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     let mut out = Vec::new();
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), Some(&mut out))?;
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_edges(data), Some(&mut out))?;
     Ok(out)
 }
 
@@ -9672,7 +9772,7 @@ pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), None)
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_edges(data), None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -9687,6 +9787,19 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
             let faces = with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()));
             let name: Rc<str> = member.name.as_str().into();
             out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
+        }
+    }
+    out
+}
+
+/// The edges the model blobs (`.smb`) of the design in the archive `data` keep that bound no
+/// face, as far as they read: under (the blob, the number of the record).
+fn stored_edges(data: &[u8]) -> KeptEdges {
+    let mut out = HashMap::new();
+    for member in crate::blob_members(data).unwrap_or_default().iter().filter(|m| !m.history) {
+        let Ok(blob) = member.read(data) else { continue };
+        if let Ok((parsed, stream)) = crate::parsed(&blob) {
+            out.extend(autodesk_core::brep::lone_edges(&parsed, &stream).into_iter().map(|(record, edge)| ((member.name.clone(), record), edge)));
         }
     }
     out
@@ -14377,5 +14490,59 @@ mod tests {
         // the bodies a join acts on
         assert_eq!((&written[1]["participants"], written[1].get("body_names")), (&json!(["Body 3"]), None));
         assert_eq!(written[2].get("participants"), None);
+    }
+
+    /// `tests/fixtures/fusion/Plant Platform.f3d`: its model blob keeps edges that bound no
+    /// face among its first records; each is read with its ends.
+    #[test]
+    fn the_edges_a_model_blob_keeps_alone_are_read() {
+        let path = format!("{}/../../tests/fixtures/fusion/Plant Platform.f3d", env!("CARGO_MANIFEST_DIR"));
+        let edges = stored_edges(&std::fs::read(path).unwrap());
+        let mut records: Vec<usize> = edges.keys().map(|k| k.1).collect();
+        records.sort();
+        assert_eq!(records, vec![17, 18, 19, 20, 21, 22]);
+        for edge in edges.values() {
+            let (a, b) = edge.ends;
+            let long = dot([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| b[k] - a[k])).sqrt();
+            match (&edge.curve, edge.range) {
+                // a line through both ends
+                (EdgeCurve::Line { origin, direction }, None) => {
+                    let off = cross([0, 1, 2].map(|k| a[k] - origin[k]), *direction);
+                    assert!(dot(off, off).sqrt() < 1e-6 && (dot([0, 1, 2].map(|k| b[k] - a[k]), *direction).abs() - long).abs() < 1e-6);
+                }
+                (_, range) => assert!(range.is_some_and(|(from, to)| from != to) && long > 0.0),
+            }
+        }
+    }
+
+    /// The path of `8-2 Sample File.f3d` (FORMAT.md "Sweep", "Edges of a body"): an arc of
+    /// 50 mm about the Y axis, the profile's plane x = 0 through its middle, 0.75 each way.
+    #[test]
+    fn a_sweep_along_an_edge_runs_the_same_share_of_each_half_of_its_arc() {
+        let circle = |ratio: f64| EdgeCurve::Ellipse { centre: [0.0, -12.5, 0.0], normal: [0.0, -1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 50.0, ratio };
+        let start = 0.304692654;
+        let arc = |from: f64, to: f64| LoneEdge { curve: circle(1.0), range: Some((from, to)), ends: ([0.0; 3], [0.0; 3]) };
+        let edge = arc(start, PI - start);
+        let x = [1.0, 0.0, 0.0];
+        let (plane, radius, from, turn) = edge_run(&edge, [0.0; 3], x, 0.75, 0.75).unwrap();
+        assert_eq!((plane, radius), ([[0.0, -12.5, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 50.0));
+        // the stored solid ends the swept body 0.949577755 to each side of the profile
+        assert!((from - (PI / 2.0 - 0.949577755)).abs() < 1e-9 && (turn - 2.0 * 0.949577755).abs() < 1e-9, "{from} {turn}");
+        // the same arc when the edge runs against its curve, and the whole of it
+        assert_eq!(edge_run(&arc(PI - start, start), [0.0; 3], x, 0.75, 0.75).ok(), Some((plane, radius, from, turn)));
+        let (.., from, turn) = edge_run(&edge, [0.0; 3], x, 1.0, 1.0).unwrap();
+        assert!((from - start).abs() < 1e-12 && (turn - (PI - 2.0 * start)).abs() < 1e-12);
+        let what = |edge: &LoneEdge, origin: [f64; 3], against: f64, along: f64| edge_run(edge, origin, x, against, along).err().map(|e| (e.0, e.1));
+        assert_eq!(what(&edge, [0.0; 3], 0.75, 0.5), Some(("sweep-extent", "along an edge of a body, two shares")));
+        assert_eq!(what(&edge, [0.0; 3], 0.0, 0.0), Some(("sweep-extent", "along an edge of a body, two shares")));
+        assert_eq!(what(&edge, [10.0, 0.0, 0.0], 0.75, 0.75), Some(("sweep-extent", "along an edge of a body from a profile not in its middle")));
+        assert_eq!(what(&edge, [60.0, 0.0, 0.0], 0.75, 0.75), Some(("sweep-extent", "along an edge of a body the profile is not on")));
+        // the plane meets the circle twice within the arc
+        assert_eq!(what(&arc(-2.0, 2.0), [40.0, 0.0, 0.0], 0.75, 0.75), Some(("sweep-extent", "along an edge of a body the profile is not on")));
+        assert_eq!(what(&arc(0.0, TAU), [0.0; 3], 0.75, 0.75), Some(("sweep-extent", "along a closed edge of a body")));
+        let line = LoneEdge { curve: EdgeCurve::Line { origin: [0.0; 3], direction: x }, range: None, ends: ([0.0; 3], x) };
+        assert_eq!(what(&line, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
+        let ellipse = LoneEdge { curve: circle(0.5), ..edge.clone() };
+        assert_eq!(what(&ellipse, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
     }
 }

@@ -812,8 +812,9 @@ component stays its solids):
 - Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
   class version), the operation new body or join (`sweep-operation`; with `cut` for a cut,
   which no stored solid has shown yet) and carries a region of one sketch the whole way
-  along curves of one sketch. Only what a stored solid has proved is taken (FORMAT.md
-  "Sweep", "Checked by the solids"). Asked in this order:
+  along curves of one sketch, or a part of the way along one edge of a body. Only what a
+  stored solid has proved is taken (FORMAT.md "Sweep", "Checked by the solids"). Asked in
+  this order:
   - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
     kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
     `parallel to itself` for 1, not proved, else with the number).
@@ -829,8 +830,20 @@ component stays its solids):
     the profile's holder nor the path's has a transform that moves it (`profile-sketch`
     with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
     place a sketch for a sweep.
-  - The path: every selection of its holder picks a curve of a sketch (`sweep-path` with
-    `no path`, `path not read`, `edges of a body`, `no sketch curve`), all of one sketch
+  - A path of edges of a body (every selection of the holder is one,
+    `history::path_edge`, `edge_run`): one edge (`sweep-path` with `several edges of a
+    body`) whose selection keeps one copy (`edge of a body not stored`, `edge of a body in
+    several pieces`); the copy's number leads, in the list of the component's own model
+    blob, to an edge that stands alone and reads (`edge of a body not read`,
+    `brep::lone_edges`), an arc of a circle (`an edge of a body that is no arc of a
+    circle`). It is open (`sweep-extent` with `along a closed edge of a body`), the plane
+    of the profile's sketch crosses it once (`along an edge of a body the profile is not
+    on`), in its middle (`along an edge of a body from a profile not in its middle`), and
+    AgainstDistance and AlongDistance are the same share, above 0 and at most 1 (`along an
+    edge of a body, two shares`). The questions below are not asked of it.
+  - Else the path: every selection of its holder picks a curve of a sketch (`sweep-path`
+    with `no path`, `path not read`, `edges of a body` when edges stand among them, `no
+    sketch curve`), all of one sketch
     that is written (`of several sketches`, or what the sketch lacks), at one height of it
     (`at several heights of its sketch`, `curve not in its sketch's plane`), each the one
     curve with that number (`curve named twice`, `sketch not as written`).
@@ -1008,6 +1021,15 @@ component stays its solids):
   acts on as for an extrude. Its distances, taper and twist are not written: loss
   `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
   of `parameters-of-sketches`.
+- **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
+  and `path_edges` take whole edges, and the file runs a part of one. The importer draws
+  the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
+  its plane the circle's (origin the centre, x the curve's major axis, y the normal × x),
+  the arc about the origin from the edge's start + (1 − share) · half to its end − (1 −
+  share) · half, half being half the edge's angle (FORMAT.md "Sweep", "The distances").
+  The sweep takes that sketch as `path_sketch` and the arc as `path`. The path no longer
+  follows the body: loss `sweep-along-edge` (degraded), counted by sweeps, beside
+  `sweep-fixed`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
   drawn on may be another component's, and X carries it as it stood then, never the
   placements the file stores now.
