@@ -1318,6 +1318,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
+        "pcb-plating" => ("Plating of a PCB layout's holes as plain circles", "plated hole", "degraded"),
         "pcb-drills" => ("Drill holes of a PCB layout as plain circles", "drill hole", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
         "parameter-value" => ("Parameter expression replaced by its value", "parameter", "degraded"),

@@ -672,23 +672,32 @@ component stays its solids):
   them (an extrude, a base feature, a Form) leaves the component refused. All 24 such
   components of the corpus files up to 12 MB, in six files, are of this kind.
 - **The drill holes of a board** (FORMAT.md "PCBExtrude and PCBHole"; `history::drill_tool`,
-  `through`). The board's PCBExtrude is one sketch of circles, "NAME (drill holes)", and one
+  `slots`, `through`). The board's PCBExtrude is one sketch, "NAME (drill holes)", and one
   symmetric cut of the tool's length: a circle for each bar of the tool the model blob keeps
-  under the feature's number, never read from the finished board. Refused (`pcb-drills`):
-  `tool` (a slot or anything but round bars of one length along the board's normal; a pad
-  with no bar about its centre; bars that touch; a tool that does not end at least 1 mm
+  under the feature's number, two half circles and two lines for each slot, never read from
+  the finished board. Refused (`pcb-drills`):
+  `tool` (anything but round bars and slots of one length along the board's normal; a pad
+  with no hole about its centre; holes that touch; a tool that does not end at least 1 mm
   past the board on both sides, as the finished holes' walls would), `board` (the board is no
-  extrude from its sketch by a distance), `plating` (`CopperHoles` that makes a body),
+  extrude from its sketch by a distance), `plating` (below),
   `record not read`. Loss `pcb-drills` (degraded), counted by holes: the layout is not in the
   file, places and sizes are plain numbers. A component built so is a rebuilt history.
+  - **The plating** (`CopperHoles`; `history::copper_thickness`) is one sketch, "NAME
+    (plating)", on the plane the board is extruded from, and one new-body extrude: in every
+    hole of the board's other PCBExtrude a ring between the hole's outline and the one
+    smaller by the copper's thickness, which the design's link `369DDC0A` gives. Its distance
+    is the board's, the same parameter. Refused (`plating`): no PCBExtrude that drilled in
+    front of it, a thickness that is not read, a hole not wider than the copper, a record
+    that names points or several bodies. Loss `pcb-plating` (degraded), counted by holes. A
+    later feature that names a ring is refused: the rings are not told apart by name.
   - A PCBHole is a hole feature at its own point with its own diameter and depth (both stay
     parameters), when its own tool is exactly that bar; otherwise `pcb-hole`. One whose disc
     lies outside the profile of the board (`regions::clear_of`) removed nothing, and SolidCraft
     refuses such a hole: left out, loss `pcb-holes-empty` (dropped).
-- **A sketch drawn inside a base feature** (FORMAT.md, the same words; `history::drawn_inside`,
-  `lent`) is put in front of the first extrude or revolve that takes its profile from it, once
+- **A sketch drawn inside a base feature**, or one a DerivedBaseFeature brought from another
+  design (FORMAT.md, the same words; `history::drawn_inside`, `lent`), is put in front of the first extrude or revolve that takes its profile from it, once
   in each component that uses it, on its frame, named "NAME sketch" after the base feature.
-  Counted as `sketches-of-base-features` (degraded: in Fusion it belongs to the base feature).
+  Counted as `sketches-of-base-features` (degraded: in Fusion it belongs to that feature).
   The base feature has to stand before that feature.
 - **An extrude whose profile is of several sketches** is one extrude for each sketch, with the
   same parameters: what they cut or join one after the other is what they cut or join
