@@ -1731,21 +1731,21 @@ component stays its solids):
     (when they are many, after the histories stood without them), and when the placed
     bodies differ the
     component gives up its history as "When the history is the component" says.
-  - Measured (whole corpus, reading only): OffsetFaces was the only reason of 39 components
-    in 28 files and one of several in 247. Of the 97 files with one, the rule reads 14
-    components more in 13 files; of 13 checked, SolidCraft builds exactly the stored
-    solids from 2 (planes of a base feature's body, `Component` of `Claw2D2 v41.f3z`; a
-    plane beside a fillet, `4mm x 2mm Neodymium Magnet v2` of the OpenHornet design); 5
-    are offsets SolidCraft refuses, 6 stop at another feature. Not checked: `rulment_cum_folosim
-    v0` of `Sideswipe_V3_Fusion360.f3z`.
-  - By the number of the pick's copy, in the files up to 20 MB: `several copies of the face` no
-    longer refuses one of the 15 components (11 files) it did for an OffsetFaces (10) or a Shell
-    (5), and `face not stored` 5 where it was 16. SolidCraft builds exactly the stored solids
-    from the three with nothing else unread, each a Shell whose copies no point told apart
-    (`lowerJoint` of `BiomecanichalLegProsthesisPrototype.f3d`, `Case Top` of
-    `ESP32_TouchDown_Case.f3z`, `Case Grid Top` of `..._with_Grid.f3z`). What still refuses by an
-    OffsetFaces there, in components: neither plane nor cylinder 23, cylinder of another outline
-    12, face not stored 5, a spline edge 3, no point inside 2, two others 1 each.
+  - Also refused or built otherwise by SolidCraft: the "no certified bound" of a whole sphere
+    whose body other faces cut and of faces between fillets (`Ball` of `Device Stand.f3d`, three
+    components of `tangletron-3000.f3z`); "the surface of a face moved by 2 collapses onto its
+    spine", where Fusion lets the fillet's face vanish (`WheelRight` of `Robotito v3.f3z`). A
+    chamfer beside a moved face stays where it is in SolidCraft and moves along in Fusion
+    (`history-differs`: 30532.13 for 30518.37 mm³, the lamp housing of
+    `TechCNC_AP4060_25052026.f3d`); lead: the chamfer's face as a second offset by
+    distance × sin of its angle, not tried. A sphere standing alone is moved exactly
+    (radius 3.5 to 3.7 mm, the stored 179.594 and 212.175 mm³: `SteelBall` of `Orbiter Toolhead
+    Sensor Mount v3.f3d`, the feature alone; the file itself is TIMEOUT).
+  - Measured (whole corpus, reading only): OffsetFaces refuses 11 components of 10 files, none
+    held by it alone: `face not stored` 8, `no point found inside the face`, `face not read` and
+    `face on a surface of another form` 1 each. Of the 21 components last read
+    (curved faces and patches) SolidCraft gives none its history: 7 stop at the offset or after
+    it as above, the others at another feature or a body left out.
 - **Shell** → `shell` (FORMAT.md "Shell"), in its place, under its name (made unique):
   `faces` one point inside each removed face, found as an OffsetFaces' are, `thickness` the
   parameter's name (its value in mm when the parameter is not written), `direction: outside`
