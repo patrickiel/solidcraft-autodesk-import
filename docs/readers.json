@@ -1,0 +1,13 @@
+{
+ "inventor": {
+  "note": "full: the parts of the corpus that hold a solid (base) which the reader gives in the stored solid's shape, with its editable history when the part has one. A partial history beside an imported body does not count. Dutchman Convert 0.3.0 marks two of its exact parts 'editable history, unverified': its count is 6,805 without them and 6,807 with both.",
+  "readers": [
+   {"name": "Dutchman Convert", "version": "0.3.0", "date": "2026-11-28", "full": 6806, "base": 16948},
+   {"name": "cadmpeg", "version": "0.6.12", "date": "2026-11-28", "full": 4828, "base": 16948}
+  ]
+ },
+ "fusion": {
+  "note": "No other reader is measured on the Fusion corpus yet. A row is shown once it has full and base (files that hold a solid).",
+  "readers": []
+ }
+}
