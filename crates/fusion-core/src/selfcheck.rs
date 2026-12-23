@@ -671,28 +671,40 @@ fn failed_at(reply: &Value, features: usize) -> Option<usize> {
 /// nothing (docs/WORKING-NOTES.md "Reading our STEP").
 const SEAM_EDGES: &str = "seam edges added to faces that wind around their surface";
 
+/// What SolidCraft warns of a feature, note by note.
+fn notes(warning: &str) -> Vec<String> {
+    // the advice behind the words has a "; " of its own
+    let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
+    warning.split("; ").map(String::from).collect()
+}
+
 /// What SolidCraft warns of a cut, a hole or cut copies that meet no material: the feature
 /// stands and its bodies are as they were, which Fusion takes without a word
 /// (docs/fusion/MAPPING.md "Cuts that remove nothing").
-fn removes_nothing(warning: &str) -> bool {
-    // the advice behind the words has a "; " of its own
-    let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
-    warning.split("; ").all(|n| n.ends_with(" remove no material") || n.ends_with(" removes no material"))
+fn removes_nothing(note: &str) -> bool {
+    note.ends_with(" remove no material") || note.ends_with(" removes no material")
 }
 
-/// The features of the timeline of `reply` that [`removes_nothing`] holds for, each with
-/// SolidCraft's words.
+/// What SolidCraft warns of a pattern whose source is a pattern or mirror alone: it repeats the
+/// copies and not what they are copies of. Fusion's does the same (docs/fusion/FORMAT.md
+/// "A Mirror or pattern of a Mirror or pattern").
+fn copies_alone(note: &str) -> bool {
+    note.starts_with("copies only the copies `")
+}
+
+/// The features of the timeline of `reply` that SolidCraft built and says of that they remove
+/// nothing ([`removes_nothing`]), each with its words.
 fn without_effect(reply: &Value) -> Vec<String> {
     let of = |f: &Value| {
-        let warning = f["warning"].as_str().filter(|w| !w.is_empty() && removes_nothing(w))?;
-        let words = warning.split(';').next().unwrap_or(warning);
-        Some(format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
+        let words = notes(f["warning"].as_str()?).into_iter().find(|n| removes_nothing(n))?;
+        said(f).is_none().then(|| format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
     };
     reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
 }
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
-/// That it removes nothing is not against it: the bodies are compared.
+/// That it removes nothing, or repeats the copies of its source alone, is not against it: the
+/// bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -706,7 +718,8 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    (!solid && !removes_nothing(warning)).then_some(warning)
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n));
+    (!solid && !meant).then_some(warning)
 }
 
 /// What SolidCraft said of a history it opened, when it does not stand as built: a feature
@@ -2128,6 +2141,21 @@ mod tests {
             assert_eq!(refused(&r), Some("history-rebuild"));
         }
         assert!(without_effect(&reply(None, "")).is_empty());
+    }
+
+    #[test]
+    fn a_pattern_of_copies_alone_stands_without_a_word() {
+        let copies = "copies only the copies `P1` made, not `Cut1` itself: add `Cut1` to repeat it too";
+        let reply = |error: Option<&str>, warning: &str| json!({ "parameters": [], "timeline": [{ "name": "P2", "type": "RectangularPatternFeature", "error": error, "warning": warning }] });
+        let refused = |r: &Value| not_built(r, &[], usize::MAX).map(|n| n.0);
+        let both = format!("{copies}; 1 of 2 cut copies remove no material");
+        assert_eq!((refused(&reply(None, copies)), refused(&reply(None, &both))), (None, None));
+        assert!(without_effect(&reply(None, copies)).is_empty());
+        assert_eq!(without_effect(&reply(None, &both)), ["P2: 1 of 2 cut copies remove no material"]);
+        for r in [reply(None, &format!("{copies}; needs repair")), reply(Some("no body"), copies)] {
+            assert_eq!(refused(&r), Some("history-rebuild"));
+            assert!(without_effect(&r).is_empty());
+        }
     }
 
     #[test]

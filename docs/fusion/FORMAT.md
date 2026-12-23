@@ -1851,7 +1851,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
      sketch's normal", below).
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
-     symmetric extrude by a distance the AlongDistance item a second time); the **first
+     symmetric extrude by a distance the AlongDistance item a second time, or null as in
+     `Micro Class Drone.f3d` 64732 and 83744; its component `Motor Guard`, cut 1 mm to each
+     side, gives the stored solids); the **first
      side's AlongDistance** item (null when that side has no distance); `0897AF07`; the
      holder `2CA5A1CD` of the object the second side goes to; the **TaperAngle** item
      (null in 11); the holder of the object the first side goes to.
@@ -2067,7 +2069,10 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 
     "The way it runs" is refuted by the 15 of 30 looked at one by one where that is not the
     outward side. `BKHM12_BF12_Risers.f3d` 37694: start face at −30 facing down, offset −1,
-    distance 20: planes at −29 and −9. `ba_pulley_align_Tool.f3d` 2493: from the face at
+    distance 20: planes at −29 and −9. A curved face the same, the surface itself moved:
+    `Powersports Water Pump Assembly.f3d` Extrude4 cuts down to a cylinder of 762 mm that
+    faces up, offset −0.508: a stored cylinder of 761.492 mm on the same axis carries its
+    operations; Extrude5 runs up to that one with −3.175: 758.317. `ba_pulley_align_Tool.f3d` 2493: from the face at
     7.50014 facing up with 0.1 to the face at 14.50014 facing down with 0.1: planes at
     7.6001 and 14.4001. `vz200.f3d` 77743, two sides from the face at −3 facing down with
     6.43, along −2.29, against 0: planes at −9.43 and −11.72.
@@ -2086,9 +2091,29 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
     extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
     152567 and 458, `prop_v2.f3d` 55307 and 55510). Which way an offset from it counts was not
-    seen (0 in all). A `5A1BF548` without a frame (`Annelise.f3z` 28453, `prop_v1.f3d` 27140,
-    `prop_v2.f3d` 582, 1301 and 3371, `3d-printable-radial-engine-final-f3d.f3d` 595) names
-    something else: not looked at, a point by the look.
+    seen (0 in all).
+  - **An object that is a point** ("The point a selection names"), a sketch's (`5A1BF548`
+    without a frame) or a body's vertex: the extrude starts or ends in the plane through the
+    point parallel to its sketch. Histories with such extrudes that give exactly the stored
+    solids: `EnderWire-Open-Initial.f3z` `Pin`, `Ceramic Body`, `Bushing`, `FR4 Bracket`,
+    `Mask`, `Clamp Block`, `Probe Dock`, `Bearing Block`, `Y Tensioner` (sketch points and
+    vertices); `PrintNC-V3.0.f3d` `BF12 Block`, `BF15 Mount` and their copies, `Parametric
+    Cable Drag Chain.f3d` `End Inner` (vertices).
+    **An offset from a point counts along the sketch's normal** whichever way the extrude
+    runs, for a start and for the first side's end; **for the second side's end against it**.
+    The stored planes in 8 of 8 that tell (the other way in none): `EnderWire` `Cover`
+    Extrude1 (start), `Left Skirt` Extrude6 (start at 400 with −3, a distance against the normal: 397), `Pivot Arm`
+    Extrude1 (first side to −21 with 1, second to 21 with 1: −20 and 20) and Extrude12 (P = 1),
+    `Servo Box` Extrude27 and Extrude28 (P = 1), `PrintNC-V3.0.f3d` `BK12 Block (1)` Extrude5
+    (P = 1).
+  - **One of two sides may go to the plane it starts in**: it adds nothing, the other side is
+    the extrude. `PrintNC V4 Metalcutter V4.0.39-B1.f3d` 117789 (a cut, both sides to faces, the
+    first in the sketch's plane): `XRollers`, 31 features, gives the stored solid.
+  - **Symmetric from an object** (start = 2 with three sides): its distance lies about the
+    object's plane. `EnderWire` `B Motor Mount` Extrude17: 2.8 mm from −16.6, planes at −18.0
+    and −15.2; with `XZ Block Left` Extrude19 the two bodies are 1.8 and 0.02 mm³ off the
+    stored ones (SolidCraft refuses two of the fillets), without it 60 and 39, with it to one
+    side 6.6 and 0.02. Symmetric to an object: not seen.
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
@@ -2105,8 +2130,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   it makes, uses up and acts on ("The bodies an extrude or a revolve acts on"), an s16
   GUID, three bytes 0, the list of its parts, the name, states and times. An extrude that
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
-  Extrusion1, records 251 and 327); which record is which lump is not read (a lead: "The
-  bodies an extrude or a revolve acts on", the join of an extrude's own bodies).
+  Extrusion1, records 251 and 327); "Which record is which lump" says which is which.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
   (2211) stands in for or beside it when the profile is not sketch curves (faces): "A
   profile of faces" below. The extrude names the holders of its start
@@ -2778,17 +2802,32 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   cut's 321, 28 with the chamfer's 305. So where a
   join takes every other body of an extrude into one of them, which record was which lump
   no longer matters for what follows.
-- **A lead for which record is which lump**, from the same file, one case and not counted:
-  list 1 of extrude 940 is 978, 1189, and its pieces 1174 have two entries, entry 0 between
-  the lines 270 (to (−11.27, 38.38)) and 1114 (to (−16.62, 36.39)), entry 1 between the
-  lines 918 (to (5.69, 39.59)) and 259 (to (0, 40)), both between the circles 229 and 243.
-  The body stored for 1189 is the lump of entry 1: list 1 stands in the order of the
-  pieces' entries. To be tried where the blob stores each body of such an extrude (a
-  record a join or a Combine used up is stored as it was then). A second lead: the texts of
-  the faces' tags of one operation (a number each); the faces on the two circles both
-  regions share have the same text in both lumps (3 and 5), those on the lines differ (6
-  and 9 in 1189's lump; 8 in the other for the one that is left). The rule from the text
-  to the sketch curve is not looked for.
+- **Which record is which lump**, of an extrude that makes new bodies, one for each entry of
+  its pieces `0D57BD2F`: list 1 stands in the order of the entries put through a fixed
+  shuffle. Take the entries from the last to the first; twice in a row, take every second
+  one of the row and then the ones left out from the back; turn the row round. For each place
+  of list 1 the entry is then, for 2 bodies 0 1, for 3 0 1 2, for 4 1 2 0 3, for 5
+  2 1 3 0 4, for 10 7 3 0 4 8 6 2 1 5 9, for 13 10 6 2 1 5 9 11 7 3 0 4 8 12.
+  **Runs**: ids made in one go rise by the same step (mostly 5). Where they rise by another
+  one, the bodies behind were added by an edit: each run is shuffled by itself, over entries
+  that go on counting (`Air_Quality_Sensor_Assembly.f3z` 18822: 18875, 18880, 18885, 18890 |
+  18911; `CNC-Router v34.f3z` 34926: four and four, the ids 58610 apart). Ids that do not rise
+  from first to last are one run (15 extrudes; `DIY_Electronics_Cabinet_v68.f3d` 143947: 7
+  bodies, all 7 agree).
+  **Evidence**: the box each stored body has in the plane of the sketch against the box of each entry,
+  told where one entry fits it alone (over 0.9 of both, the next one 0.02 worse). Over the 213
+  different extrudes with as many entries as bodies: 540 bodies agree, 5 do not, among them
+  one extrude with 45 bodies, one with 13 and 12 of them told, six with 10. The five: `vz200.f3d` 52661
+  and `hitbox_shell` 4462 (one of 10 each), `Rover_Full` 31089, `Air_Quality_Sensor_Assembly`
+  15549 and `CNC-Router v34` 217 (one of 2 each); in the last four another body has the same
+  place, so the body is probably one that was changed or moved later. Not looked into further.
+  In `Plant Platform.f3d` (above) 1189 is entry 1, as the rule says.
+  **Not covered**: pieces with more or fewer entries than bodies (`tangletron-3000.f3z` 24227:
+  3 entries, 2 bodies), a profile of several pieces objects, a revolve, the pieces a cut or a
+  join leaves, a pattern. A lead for those: the texts of the faces' tags of one operation (a
+  number each); in `Plant Platform.f3d` the faces on the two circles both regions share have the
+  same text in both lumps (3 and 5), those on the lines differ (6 and 9 in 1189's lump; 8 in the
+  other for the one that is left). The rule from the text to the sketch curve is not looked for.
 - **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
   123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
   listed, two solids).
@@ -3480,9 +3519,9 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | surfaces of several kinds | 6 | | | |
 | no face with the tags stored | 35 | 44 | | 17 |
 | not looked for, a blob over 25 MB | 3 | | | 309 |
-| a vertex's recipe | 48 | 3 | | 3 |
+| a vertex's recipe ("The point a selection names") | 48 | 3 | | 3 |
 | an edge's recipe | 1 | | | 1 |
-| a selection of class `5A1BF548` (not read) | 118 | 71 | 5 | 541 |
+| a selection of class `5A1BF548` (a plane or a sketch's point) | 118 | 71 | 5 | 541 |
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
@@ -3499,12 +3538,32 @@ another face. The 7 left are cuts and joins whose end leaves no plane or lies in
 (`Annelise.f3z` 51226: starts at −5.205 between its ends −7.355 and 5.9); `MOD_JOINT.f3z`
 81083 and 158729 are not explained. Of the 1101 faces so found for a
 start or an end, whatever they are, 1006 are planes, 58 cylinders, 26 splines, 9 spheres
-and 2 tori. A vertex's recipe (7) leads to no kept face, a body (9) has no number.
+and 2 tori. A vertex's recipe (7) leads to no kept face but to a vertex (below), a body (9) has
+no number.
 
-**Open**: what a recipe's second list says; a selection `5A1BF548` without a frame; the topology numbers
+**Open**: what a recipe's second list says; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
-construction plane's or of another component: not looked at); an object that is a
-vertex (the extent goes to the plane through it by the look).
+construction plane's or of another component: not looked at).
+
+#### The point a selection names
+
+- **A point of a sketch**: a selection `5A1BF548` whose pick is not a frame `CC54ECAD` but a
+  `D95DBAC0`, beside it a copy `994C518A`, as a sketch line's are `E2CEFD18` and `50AEE8B4`.
+  - The pick `D95DBAC0` (37 bytes): the head (15), `00 00 00 00 00 00`, a u64 at 21 = the
+    sketch `44A64366`, a u64 at 29 = the point's number in it.
+  - The copy `994C518A` (57 or 185 bytes): the head (15), six zero bytes, three f64 at 21 =
+    **the point in the component's coordinates, cm**; a u8 at 45: 1 = no placement (57 bytes),
+    0 = the sketch's placement follows, a 4 × 4 matrix of f64 in rows (185 bytes); a
+    reference to `CB4F4CC2`.
+  - In more than 70 picks of `EnderWire-Open-Initial.f3z` the point lies in the plane of the
+    matrix. A hole's points are picked by the same pair (250 selections of `1C037A07`).
+- **A vertex of a body**: a selection `5662F619` as a face's, with a recipe `7ACC2A03`
+  named `vertex_recipe_data` and a copy `C46D3EEB` of 200 bytes (a face's has 190): `00 00`,
+  a u64 number, two GUID texts, u32 2, zeros, a reference to `4B31DA1B` (33 bytes, not read).
+  The number leads through the list `E55D0457` as a face's does, to a `vertex` record of the
+  component's `.smb`: the vertex as it was picked. `Parametric Cable Drag Chain.f3d` 27584
+  (selection 27928, copy 27937), `EnderWire-Open-Initial.f3z` 4002, 4082 and 4353.
+- What such extrudes do with the point: "Extrude", "An object that is a point".
 
 **Evidence**
 
@@ -4147,7 +4206,8 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
   extrudes with one record 432, base features of other components 412.
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
-  record (leads: "The bodies an extrude or a revolve acts on"); the second byte of a body record; the pairs' numbers and `2E3AC990`; the
+  record where its profile has not one entry for each body ("Which record is which lump"),
+  and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
 
@@ -4962,13 +5022,24 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   `ESP32_TouchDown_Case.f3z` component `Bottom`, `mira_assembly.f3z` component `Suporte
   Jetson`; of a Cylinder, `Cardan Joint v1.f3d` component `Yoke`; **of a Mirror** (the
   selection names the earlier Mirror's object id as any feature's), `Advance Design 1
-  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2; shown with a build that took
-  it: the importer refuses a Mirror in a Mirror, see MAPPING.md). So the selections' u64 is
+  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2). So the selections' u64 is
   the feature and the frame the plane, for a mirror of features as for one of bodies.
   Not equal: `Basic Designs/Design 21 v1.f3d` (9 extrudes, 11 fillets, two circular
   patterns and the Mirror: volume, area and centre differ; which step is not known) and
   `Bottom_Battery` of `ESP32_TouchDown_Case.f3z` (the same component of
   `ESP32_TouchDown_Case_with_Grid.f3z` is equal).
+- **A Mirror or pattern of a Mirror or pattern** stands for the copies the inner one made and
+  not for the features they are copies of: whoever wants those too selects them beside it
+  (`Base` above: Hole2 and Mirror2). SolidCraft's does the same, so the ids are written as
+  they are selected. Whole histories equal to the stored solids that way: a Mirror of a
+  CircularPattern, component `Heim Joint` of `Flip Chip/Motorcycle Suspension Linkage.f3d`
+  and of its left and right hand files; of a RectangularPattern, `Bottom` of `Storage
+  Bin.f3d` and `Basic Designs/Design 14 v1.f3d`; of a Mirror, `Design 13 v1.f3d` and `Jaw 6`
+  of `Six Axial Cobot.f3d`; a CircularPattern of a Mirror, `Base` of the same file; a
+  RectangularPattern of a RectangularPattern without the first one's source, `ice cube tray
+  v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3). One that
+  repeats a Mirror or pattern of whole bodies is not seen in a file that shows what its
+  copies are.
 - Open: **a Mirror whose frame is not where it mirrored**: in `PrintNC-V3.0.f3d` component
   `M6x12 Dome (Y Roller > Carriage)` the selection names the origin plane YZ with a frame
   through the origin, and the stored copies lie mirrored about x = 598.5 mm (bodies x -58.25 to

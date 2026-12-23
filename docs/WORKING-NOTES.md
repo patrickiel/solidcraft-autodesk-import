@@ -152,18 +152,31 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   point and the extrude takes it. `body` must be there ("missing field `body`") but any text
   does, also the name of no body. With `"auto_face": true` in the link (as saved) nothing is
   projected again: the curves written are taken as they are, none gives "has no closed
-  profiles". The direction counts along the normal of the plane written (x × y), not the
+  profiles". The projection can refuse a face it finds ("projected face boundaries cross, touch
+  or have ambiguous topology", then "has no closed profiles"): of the four faces that are turned
+  copies of one another at z = 5 of `Final gear box for robotic arm shoulder v2` (`Iteration 1.f3z`,
+  Extrude12) it takes two and refuses two. The direction counts along the normal of the plane written (x × y), not the
   face's.
 - `solid.extrude` `to` takes one point and decides by itself what it is: on a face (also 0.1 mm
   off it) the extrude ends on that face and is trimmed by it, curved or slanted; away from every
   face it ends in the plane through the point parallel to the sketch.
-- `to` on a face the extrude can meet twice (cylinder, cone, sphere) ends at the first place
-  **along the sketch's own normal**, and looks the other way only when there is none there;
-  `direction` and the side of the point do not count. A point is therefore given only when that
-  place is the one the file has (MAPPING.md "Where the walls end in the file").
+- `to` on a face the extrude can meet twice ends at the meeting **the point lies on** (0.68.0,
+  a cylinder: from inside a ring either side, from outside a rod the near or the far one);
+  `direction` does not count. Inventor's rule still takes a point only where the first place
+  along the sketch's normal is the file's (`docs/inventor/MAPPING.md` "Where the walls end in
+  the file"), as SolidCraft did before: it can be loosened.
+- `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
+  cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
+  inside and outside alike.
+- `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
+  its edges, so a profile wider than the face ends on it; without it "the To face does not lie
+  over the whole profile". The volume is the same where the face covers the profile. Refused
+  with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
+- `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
+  ("the second side's To Object on a curved face or a face not parallel to the sketch").
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
-  the To face" (no extension of the face, unlike Inventor), "nothing lies between the profile and
+  the To face" (without `extend_to_face`), "nothing lies between the profile and
   the To object", "the To object is where the extrude starts".
 - `from` with `distance`: starts in the plane through the point and runs `distance` along
   `direction`, `distance2` the other way; saved as `"from"` beside `"distance"` in `extent`.
@@ -313,15 +326,19 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
-  `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
-  or patterns. `solid.pattern.rectangular {skip}` numbers the second direction first and saves
+  `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches; the command
+  refuses mirrors and patterns, a document may hold them (below). `solid.pattern.rectangular {skip}` numbers the second direction first and saves
   `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
-  both equal to their stored solids); patterns inside it are not tried. The importer
-  refuses a mirror in a mirror all the same (MAPPING.md "History").
+  both equal to their stored solids). **A mirror or pattern inside another** stands for its
+  copies alone, not their source: six designs of a plate with holes, mirrors and patterns in
+  each other, gave the volume and centre of mass worked out by hand. A document may hold it;
+  the commands `solid.mirror` and `solid.pattern.*` refuse one in `features`. When the source
+  is not listed beside it the feature carries the warning "copies only the copies `P` made,
+  not `F` itself: add `F` to repeat it too", and stands.
   A mirror of holes can fail for a body of another component built before it: "Mirror1 ...
   SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
   `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
@@ -458,7 +475,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   two named bodies keeps the first one's name, in a document's `participants` too; a document's
   join without `participants` keeps the name of the first body the earlier feature made (its
   first `body_names`). The `body_names` of a `new` extrude of several regions go to the
-  bodies in the order of its profile's points, not by where the regions lie. A join with `targets: [NAME]` whose piece does
+  bodies in the order of its profile's points, not by where the regions lie; a body of
+  several touching regions has the place of the first point in it (points in the bodies B A B
+  A: the first name is B's). A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
   ..."). `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
   of its own; with `targets: ["*"]` the copies join.

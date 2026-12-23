@@ -96,7 +96,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 |---|---|---|---|---|---|
 | 1. Profiles of faces | medium | 9 | 189 | 264 | 146 / 60 / 9 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
-| 3. Mirrors of features, mirrors about a face | medium | 6 | 205 | 282 | 36 / 30 / 5 |
+| 3. Mirror of a Thread, pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read) | medium | 1 | 205 | 282 | |
 | 4. Extents and starts at an object | medium | 5 | 210 | 289 | 197 / 76 / 4 |
 | 5. DeleteFace of a face on a spline surface ~ | small | 2 | 212 | 291 | 40 / 32 / 2 |
 | 6. PCB drill holes ~: plating, board, tool | small | 4 | 216 | 295 | |
@@ -171,7 +171,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   before. A body cut and pasted elsewhere is no longer imported a second time where it was: 158
   bodies in 38 components of 28 files; 3 components with history held that one body only
   (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. **Next** of these: MoveBody `74479086` (32 components of
-  `Reciprocating Motion.f3d`), a RemoveBody of one of an extrude's several bodies.
+  `Reciprocating Motion.f3d`), one of a revolve's several bodies.
 - Read since: extrudes from or to a face with an offset from it, to a face from a start offset, two
   sides with an end at a face, a construction plane as the object, and the face by its copy's
   number, not its tags (`docs/fusion/FORMAT.md` "Extrude"). 8 components gained (`BKHM15 Riser`, `Button`,

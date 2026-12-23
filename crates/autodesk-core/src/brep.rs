@@ -5128,6 +5128,22 @@ pub fn lone_edges(parsed: &Parsed, node: &[u8]) -> HashMap<usize, LoneEdge> {
         .collect()
 }
 
+/// The vertices of `node` (split as `parsed`) by the numbers of their records, mm; one that
+/// does not read is left out. A model blob keeps the vertex a feature picked as it keeps an
+/// edge (docs/fusion/FORMAT.md "The point a selection names").
+pub fn vertices(parsed: &Parsed, node: &[u8]) -> HashMap<usize, V3> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    let vertices = |n: &usize| matches!(&*reader.stream.records[*n].name, "vertex" | "tvertex-vertex");
+    let numbers: Vec<usize> = (0..reader.stream.records.len()).filter(vertices).collect();
+    numbers
+        .into_iter()
+        .filter_map(|n| {
+            let at = reader.vertex(n).ok()?;
+            Some((n, reader.out.points[at]))
+        })
+        .collect()
+}
+
 impl Reader<'_> {
     fn border_sense(&mut self, number: usize) -> Option<bool> {
         let coedge = self
