@@ -54,7 +54,7 @@ impl Verdict {
 /// The reader's reasons that say a body is no solid body at all (a surface, a wire, an empty
 /// body): it is left out and named, and does not count against the design's solids.
 const NOT_A_SOLID: &[&str] = &[
-    "solid body is not closed",
+    autodesk_core::brep::NOT_CLOSED,
     "wire",
     "shell without face",
     "body without lump",
