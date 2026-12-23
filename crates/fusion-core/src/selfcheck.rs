@@ -1277,6 +1277,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
+        "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
