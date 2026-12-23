@@ -658,5 +658,62 @@
    "error": 0
   },
   "seconds": 26061
+ },
+ {
+  "run": 15,
+  "date": "2026-12-23",
+  "time": "01:41",
+  "commit": "681eccf",
+  "change": "histories of more forms: revolves, Split, extrudes of faces, chamfers of two sizes, Combine of base features and Forms, PCB boards",
+  "designs": 2433,
+  "files": 694,
+  "solids": 2208,
+  "incomplete": 24,
+  "no_reference": 87,
+  "no_solid": 98,
+  "timeout": 15,
+  "error": 1,
+  "bodies": 43151,
+  "not_solids": 2576,
+  "solidcraft": "0.68.0-349712-1797650619",
+  "opened": {
+   "files": 694,
+   "exact": 555,
+   "incomplete": 102,
+   "differs": 0,
+   "no_reference": 8,
+   "no_solid": 7,
+   "timeout": 21,
+   "error": 1,
+   "bodies": {
+    "distinct": 30723,
+    "places": 52099
+   },
+   "occurrences": {
+    "read": 30206,
+    "placed": 28745
+   }
+  },
+  "history": {
+   "whole": 149,
+   "partly": 139,
+   "components": 3837,
+   "kept": 1699,
+   "base_only": 3737,
+   "no_history": 2806
+  },
+  "plugin": {
+   "files": 694,
+   "exact": 554,
+   "incomplete": 98,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 7,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 27,
+   "error": 0
+  },
+  "seconds": 6967
  }
 ]

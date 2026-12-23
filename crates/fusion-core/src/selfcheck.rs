@@ -605,7 +605,7 @@ fn many_others(solids: &Value, kept: &[(u64, &History)], most: &Batch) -> bool {
 /// meet a body of another component.
 fn names_nothing(kept: &[(u64, &History)]) -> bool {
     let nothing = |f: &Feature| match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Base { .. } => true,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Base { .. } => true,
         Feature::Extrude { from, face, .. } => from.is_none() && !face,
         _ => false,
     };
@@ -671,7 +671,28 @@ fn failed_at(reply: &Value, features: usize) -> Option<usize> {
 /// nothing (docs/WORKING-NOTES.md "Reading our STEP").
 const SEAM_EDGES: &str = "seam edges added to faces that wind around their surface";
 
+/// What SolidCraft warns of a cut, a hole or cut copies that meet no material: the feature
+/// stands and its bodies are as they were, which Fusion takes without a word
+/// (docs/fusion/MAPPING.md "Cuts that remove nothing").
+fn removes_nothing(warning: &str) -> bool {
+    // the advice behind the words has a "; " of its own
+    let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
+    warning.split("; ").all(|n| n.ends_with(" remove no material") || n.ends_with(" removes no material"))
+}
+
+/// The features of the timeline of `reply` that [`removes_nothing`] holds for, each with
+/// SolidCraft's words.
+fn without_effect(reply: &Value) -> Vec<String> {
+    let of = |f: &Value| {
+        let warning = f["warning"].as_str().filter(|w| !w.is_empty() && removes_nothing(w))?;
+        let words = warning.split(';').next().unwrap_or(warning);
+        Some(format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
+    };
+    reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
+}
+
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
+/// That it removes nothing is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -685,7 +706,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    (!solid).then_some(warning)
+    (!solid && !removes_nothing(warning)).then_some(warning)
 }
 
 /// What SolidCraft said of a history it opened, when it does not stand as built: a feature
@@ -762,7 +783,7 @@ fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, 
 /// design it may be on a body of another component that stands at the same numbers.
 fn names_geometry(f: &Feature) -> bool {
     match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
         Feature::Extrude { from, face, .. } => from.is_some() || *face,
         _ => true,
     }
@@ -857,12 +878,13 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     }
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
     let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let sweeps = h.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
     let primitives = h.features.iter().filter(|f| matches!(f, Feature::Primitive { .. })).count();
     let fillets = h.features.iter().filter(|f| matches!(f, Feature::Fillet { .. })).count();
     let chamfers = h.features.iter().filter(|f| matches!(f, Feature::Chamfer { .. })).count();
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
-    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    for (key, value) in [("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
@@ -896,6 +918,11 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
             out.about["used_up"] = json!(joined.len());
             out.without = joined.iter().map(|j| j.0).collect();
         }
+    }
+    let idle = without_effect(&reply);
+    if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
+                          "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
     }
     out.about["built"] = json!(built.len());
     out.built = Some(built);
@@ -992,6 +1019,10 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     // the histories stood among themselves, without the many solids of the other
     // components: from then on the design is opened whole
     let mut among = false;
+    // the components written before the others once, because their bodies were not as built
+    // alone behind them; and the order of the report
+    let mut moved: BTreeSet<u64> = BTreeSet::new();
+    let order: Vec<u64> = all.iter().map(|d| d.component).collect();
     loop {
         if let Some((these, code, what, why)) = again.take() {
             for k in these {
@@ -1064,6 +1095,15 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         let picks = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(|f| matches!(f, Feature::Offset { .. } | Feature::Shell { .. } | Feature::Delete { .. } | Feature::Thread { .. })));
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
                         const BESIDE: &str = "the history, in the design beside the others, does not give the bodies it gives alone, where the file has them";
+                        // what a feature finds or repeats can depend on the bodies built before
+                        // it: such components are written first, the last of them foremost, and
+                        // the design is asked again; each once, then its history gives way
+                        let first: Vec<u64> = astray.iter().map(|&k| all[k].component).collect();
+                        if !keep && kept > 1 && !finders.is_empty() && first.iter().any(|c| !moved.contains(c)) {
+                            let first: Vec<u64> = first.into_iter().filter(|c| moved.insert(*c)).collect();
+                            all.sort_by_key(|d| first.iter().rev().position(|c| *c == d.component).unwrap_or(first.len()));
+                            continue;
+                        }
                         match (differs, all.iter().rposition(picks)) {
                             (Some((what, _)), _) if !keep && !finders.is_empty() && finders.len() < kept => again = Some((finders, "history-differs", what, BESIDE.into())),
                             (Some((what, why)), Some(k)) if !keep && kept > 1 => again = Some((vec![k], "history-differs", what, why.into())),
@@ -1101,6 +1141,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
             d.refuse(false, "history-not-written", "", "the design's history could not be written".into(), false);
         }
     }
+    all.sort_by_key(|d| order.iter().position(|c| *c == d.component));
     let kept: Vec<&Decided> = all.iter().filter(|d| d.history.is_some()).collect();
     let sum = |key: &str| kept.iter().map(|d| d.about[key].as_u64().unwrap_or(0)).sum::<u64>();
     let mut loss: Vec<Value> = Vec::new();
@@ -1127,7 +1168,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_base": base,
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
-        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
+        "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
         "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"),
         "loss": loss,
         "timelines_without_solid": idle,
@@ -1236,10 +1277,16 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
+        "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
+        "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
+        "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box or cylinder at a fixed place", "box or cylinder", "degraded"),
+        "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
+        "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
+        "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
         "pcb-drills" => ("Drill holes of a PCB layout as plain circles", "drill hole", "degraded"),
         "parameters-of-sketches" => ("Parameters of sketch dimensions not imported", "parameter", "dropped"),
@@ -1394,7 +1441,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
+        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }
@@ -2049,6 +2096,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_that_removes_nothing_stands_and_is_named() {
+        let cut = "the cut removes no material; check where its profile lies, the direction and the distance";
+        let reply = |error: Option<&str>, warning: &str| json!({ "parameters": [], "timeline": [{ "name": "F1", "type": "Any", "error": error, "warning": warning }] });
+        let refused = |r: &Value| not_built(r, &[], usize::MAX).map(|n| n.0);
+        for (warning, words) in [(cut, "the cut removes no material"), ("1 of 2 cut copies remove no material", "1 of 2 cut copies remove no material"), ("2 of 2 holes remove no material", "2 of 2 holes remove no material")] {
+            let r = reply(None, warning);
+            assert_eq!(refused(&r), None);
+            assert_eq!(without_effect(&r), [format!("F1: {words}")]);
+        }
+        // beside other words, or with an error, it is not built
+        for r in [reply(None, &format!("{cut}; the sketch is open")), reply(None, "needs repair"), reply(Some("no body"), cut)] {
+            assert_eq!(refused(&r), Some("history-rebuild"));
+        }
+        assert!(without_effect(&reply(None, "")).is_empty());
+    }
+
+    #[test]
     fn a_design_is_its_history_only_when_solidcraft_builds_the_stored_solids_from_it() {
         let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
             { "type": "import", "id": 7, "name": "body-0", "component": 1, "step": "ISO" },
@@ -2312,10 +2376,11 @@ mod tests {
         let (history_, placed_) = (("history".to_string(), String::new()), ("solids".to_string(), "placed bodies".to_string()));
         // the chamfer of `c` found its edge on the body of `b`, which stands at the same
         // numbers: neither body is as built. `c` keeps its solids, `b` its history, and the
-        // design was opened again without the history of `c` (each alone, then twice)
+        // design was opened again with `c` before `b`, then without the history of `c`
+        // (each alone, then three times)
         let met = json!([built(7.5, [1.0; 3]), built(8.2, [1.0; 3]), built(27.0, [5.0; 3])]);
         let got = ask(&chamfered, met.clone(), false);
-        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 4));
+        assert_eq!((&got.0, &got.1, got.2), (&history_, &placed_, 5));
         let kinds: Vec<(&str, u64)> = got.3.iter().map(|(t, c)| (t.as_str(), *c)).collect();
         assert_eq!(kinds, [("sketch", 5), ("extrude", 5), ("import", 4), ("import", 6)]);
         // one body elsewhere and no feature that finds anything: its component alone
@@ -2333,12 +2398,35 @@ mod tests {
         // gives way is found without them, and the history left names nothing, so that
         // opening is the last; with few solids the design is whole each time
         let small = Batch { bytes: 2, bodies: 500 };
-        for (most, solids_opened) in [(small, vec![0, 0]), (Batch::DESIGN, vec![1, 2])] {
+        for (most, solids_opened) in [(small, vec![0, 0, 0]), (Batch::DESIGN, vec![1, 1, 2])] {
             let mut host = Meets { beside: met.clone(), asked: 0, solids: Vec::new() };
             let got = history_within(all(&chamfered), &solids, Some(&mut host), false, &most);
             assert_eq!((&got.report["components"][1]["outcome"], &got.report["components"][2]["what"]), (&json!("history"), &json!("placed bodies")));
             assert_eq!(host.solids, solids_opened);
         }
+        // a history that is as built alone only when it is written before the other: both
+        // are kept, in that order, and the report has the components in the file's order
+        struct First(Meets);
+        impl Host for First {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut written = Vec::new();
+                design(&mut written).map_err(|e| e.to_string())?;
+                let d: Value = serde_json::from_slice(&written).map_err(|e| e.to_string())?;
+                let mut reply = self.0.look(&mut |out| out.write_all(&written))?;
+                let at = |c: u64| d["features"].as_array().unwrap().iter().position(|f| f["component"] == c && f["type"] == "extrude");
+                if at(6) < at(5) && at(6).is_some() {
+                    reply["bodies"] = json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(27.0, [5.0; 3])]);
+                }
+                Ok(reply)
+            }
+        }
+        let mut host = First(Meets { beside: met.clone(), asked: 0, solids: Vec::new() });
+        let got = history(all(&chamfered), &solids, Some(&mut host), false);
+        assert_eq!((&got.report["components_history"], host.0.asked), (&json!(2), 4));
+        let order: Vec<&Value> = got.report["components"].as_array().unwrap().iter().map(|c| &c["component"]).collect();
+        assert_eq!(order, [4, 5, 6]);
+        let written: Vec<u64> = got.document.unwrap()["features"].as_array().unwrap().iter().map(|f| f["component"].as_u64().unwrap()).collect();
+        assert_eq!(written, [6, 6, 6, 5, 5, 4]);
         // histories that stand among themselves, one with a chamfer: once without the
         // solids, then once whole, as the design is handed over
         let mut host = Meets { beside: json!([built(8.0, [1.0; 3]), built(8.0, [1.0; 3]), built(27.0, [5.0; 3])]), asked: 0, solids: Vec::new() };

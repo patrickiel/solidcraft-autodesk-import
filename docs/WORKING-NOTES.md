@@ -271,6 +271,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Controlador-sonido.ipt` `Empalme2`, "SmBSplineCurve::Test #11 Bad SpeedPt"; own repro: a
     0.4 mm wall between two quadratic splines, r 0.5 where a boss meets it; report draft not
     sent).
+- A mirror of holes loses a copy, without a remark, when a body of another component was built
+  before it (`Storage Bin.f3d`: `Mirror1` of `Back` with `Front` imported before it, 5 of 6;
+  with `Front` after it all 6, but then the mirror of `Front` loses 2). `participants` or
+  `targets` on the holes or on the mirror change nothing. Not reported to SolidCraft.
+- **A pattern of many joined copies can be refused after minutes** ("SMLib export: shell arrays",
+  `resolution_test_plate_increasing_feature_size v6.f3d`: three patterns of ten extrudes, 19, 37
+  and 74 instances). The refusal is not to be known from the file: the last pattern alone builds
+  all 74 in 41 s, and all three build with 3 instances each. The design is the exact solid then.
 - A fillet or chamfer edge point where edges of two bodies lie: the command refuses ("... lies
   on edges of 2 bodies, Body1 and Body2: name the one to chamfer with `body`"), a document
   feature takes the first body without a remark (`6807-outer.ipt` `Chamfer2`).
@@ -302,8 +310,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches, mirrors
-  or patterns. Only Fusion's circular pattern uses it yet: Inventor's patterns and Fusion's
-  rectangular one still refuse or lose such copies.
+  or patterns. `solid.pattern.rectangular {skip}` numbers the second direction first and saves
+  `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
@@ -354,7 +362,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   profile's plane at a slant it builds another body than Inventor (`Chip block.ipt`), so the
   importer carries such a sweep over on a straight path only. It refuses ("SMLib sweep: SMLib
   failed (status 1001)") a profile at a corner of its path with one leg in the profile's plane
-  (`Frame TP-150.ipt`).
+  (`Frame TP-150.ipt`). It has no parameter for a part of a path, and `path_body` with
+  `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
+  sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
+  the profile in its middle).
 - `solid.loft`: sections are sketch profiles (`{sketch, profiles}`) or an apex (`{sketch,
   point}`), 2 to 50; no end conditions, no closed loop, no centre line, no point mapping
   (`surface.loft` has `continuity`, a surface only); `rails` 1 to 16 (`rail_fit` only with one
@@ -785,10 +796,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - **A reply of `evaluate.run` holds at most 1 MiB** (`PluginError::LimitExceeded("evaluate.run
     result exceeds 1 MiB")`). `inspect.measure` of the whole `EnderWire-Open-Initial.f3z`
     (2474 bodies) is 1.62 MB, of the design without the solids (123 bodies) 69 kB;
-    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So in the plugin the
-    whole design with its histories has no answer and every history goes
-    (`history-not-checked`): exact solids, 161 to 173 s, where the command line keeps 39
-    histories. Open: a measure of the whole design in parts, or of the histories' bodies only.
+    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So the plugin asks
+    for the bodies 1000 at a time (`limit`, `offset`, until `truncated` is false:
+    `measure_bodies`), about 650 bytes each. EnderWire keeps its 68 histories so, in 315 s on a loaded
+    machine (286 s without them).
   - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a
