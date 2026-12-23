@@ -5059,7 +5059,100 @@ pub fn borders(
         .collect()
 }
 
+/// The point of an ellipse or a spline at its parameter `t`, mm; none for a line.
+fn point_at(curve: &Curve, t: f64) -> Option<V3> {
+    match curve {
+        Curve::Line { .. } => None,
+        Curve::Ellipse {
+            centre,
+            normal,
+            major,
+            radius,
+            ratio,
+        } => {
+            let (sin, cos) = t.sin_cos();
+            let minor = crate::geom::cross(*normal, *major);
+            let along = crate::geom::add(mul(*major, cos), mul(minor, sin * ratio));
+            Some(crate::geom::add(*centre, mul(along, *radius)))
+        }
+        Curve::Spline { knots, closed, .. } => {
+            let (first, last) = (knots[0], knots[knots.len() - 1]);
+            let t = if *closed {
+                first + (t - first).rem_euclid(last - first)
+            } else {
+                t
+            };
+            curve.spline_point(t)
+        }
+    }
+}
+
+/// An edge that bounds no face: the copy a model blob keeps of an edge a feature picked
+/// (docs/fusion/FORMAT.md "Sweep", "Edges of a body"). mm.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoneEdge {
+    pub curve: Curve,
+    /// The curve's own parameters where the edge starts and ends: on a circle or an ellipse
+    /// the angle from its major axis. On a line they are not given: its ends say it all.
+    pub range: Option<(f64, f64)>,
+    /// Where it starts and ends.
+    pub ends: (V3, V3),
+}
+
+/// The edges of `node` (split as `parsed`) that no coedge names, by the numbers of their
+/// records; one that does not read, or whose ends are not on its curve at its parameters,
+/// is left out.
+pub fn lone_edges(parsed: &Parsed, node: &[u8]) -> HashMap<usize, LoneEdge> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    let edges = |n: &usize| reader.stream.records[*n].name == "edge";
+    let numbers: Vec<usize> = (0..reader.stream.records.len()).filter(edges).collect();
+    numbers
+        .into_iter()
+        .filter_map(|n| Some((n, reader.lone_edge(n)?)))
+        .collect()
+}
+
 impl Reader<'_> {
+    fn lone_edge(&mut self, number: usize) -> Option<LoneEdge> {
+        let (start, from, end, to, coedge, curve, reversed) = self
+            .decode(number, "edge", |f| {
+                let start = f.reference()?.ok_or(())?;
+                let from = f.float()?;
+                let end = f.reference()?.ok_or(())?;
+                let to = f.float()?;
+                let coedge = f.reference()?;
+                let curve = f.reference()?.ok_or(())?;
+                let reversed = f.flag()?;
+                f.at = f.end;
+                Ok((start, from, end, to, coedge, curve, reversed))
+            })
+            .ok()?;
+        if coedge.is_some() {
+            return None;
+        }
+        let (a, b) = (self.vertex(start).ok()?, self.vertex(end).ok()?);
+        let ends = (self.out.points[a], self.out.points[b]);
+        let curve = self.curve(curve).ok()?;
+        let curve = self.out.curves[curve].clone();
+        if matches!(curve, Curve::Line { .. }) {
+            return Some(LoneEdge {
+                curve,
+                range: None,
+                ends,
+            });
+        }
+        // as a border's: a curve that runs against the edge has the parameters negated
+        let (from, to) = if reversed { (-from, -to) } else { (from, to) };
+        let near = |t: f64, q: V3| {
+            point_at(&curve, t).is_some_and(|p| dot(sub(p, q), sub(p, q)) < 1e-4)
+        };
+        (near(from, ends.0) && near(to, ends.1)).then_some(LoneEdge {
+            curve,
+            range: Some((from, to)),
+            ends,
+        })
+    }
+
     fn border(&mut self, number: usize) -> Option<Border> {
         let (start, from, end, to, coedge, curve, reversed) = self
             .decode_either(number, "edge", "tedge-edge", |f, _| {
@@ -5091,33 +5184,7 @@ impl Reader<'_> {
         let curve = self.curve(curve).ok()?;
         let curve = &self.out.curves[curve];
         // the parameters run along the edge: a curve that runs against it has them negated
-        let at = |t: f64| -> Option<V3> {
-            let t = if reversed { -t } else { t };
-            match curve {
-                Curve::Line { .. } => None,
-                Curve::Ellipse {
-                    centre,
-                    normal,
-                    major,
-                    radius,
-                    ratio,
-                } => {
-                    let (sin, cos) = t.sin_cos();
-                    let minor = crate::geom::cross(*normal, *major);
-                    let along = crate::geom::add(mul(*major, cos), mul(minor, sin * ratio));
-                    Some(crate::geom::add(*centre, mul(along, *radius)))
-                }
-                Curve::Spline { knots, closed, .. } => {
-                    let (first, last) = (knots[0], knots[knots.len() - 1]);
-                    let t = if *closed {
-                        first + (t - first).rem_euclid(last - first)
-                    } else {
-                        t
-                    };
-                    curve.spline_point(t)
-                }
-            }
-        };
+        let at = |t: f64| point_at(curve, if reversed { -t } else { t });
         if matches!(curve, Curve::Line { .. }) {
             return Some(Border::At(mul(crate::geom::add(a, b), 0.5), vec![a, b]));
         }

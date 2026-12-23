@@ -362,7 +362,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   profile's plane at a slant it builds another body than Inventor (`Chip block.ipt`), so the
   importer carries such a sweep over on a straight path only. It refuses ("SMLib sweep: SMLib
   failed (status 1001)") a profile at a corner of its path with one leg in the profile's plane
-  (`Frame TP-150.ipt`).
+  (`Frame TP-150.ipt`). It has no parameter for a part of a path, and `path_body` with
+  `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
+  sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
+  the profile in its middle).
 - `solid.loft`: sections are sketch profiles (`{sketch, profiles}`) or an apex (`{sketch,
   point}`), 2 to 50; no end conditions, no closed loop, no centre line, no point mapping
   (`surface.loft` has `continuity`, a surface only); `rails` 1 to 16 (`rail_fit` only with one
