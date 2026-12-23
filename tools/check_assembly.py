@@ -35,6 +35,15 @@ part's box.
 What is not imported yet (constraints, assembly features, the parts' history) is a loss code of
 the report, not a verdict.
 
+Beside the verdict stands what a user gets of the assembly (the row's `imported`, `imported_by`),
+in the parts' three groups: "full" (ASSEMBLY EXACT, and the plugin gives each part it places with
+its history, or the part was only a solid in its file), "shape" (ASSEMBLY EXACT, but a placed
+part's history is lost, or a feature or weld of the assembly is there only as its solid), "not
+yet" (the rest), "unknown" (ASSEMBLY EXACT, nothing known to be lost, and a placed part has no
+answer; counted in "not yet"), and "nothing to place" (no occurrence, or none whose part holds a
+solid: outside the count, as a part without a solid is). The parts' answers are the parts'
+check's (tools/check.py `placed_answers`).
+
 With `plugin` (tools/check.py --plugin) each assembly is also imported as the plugin does it
 (`autodesk2sc X.iam --as-plugin`: only the files below the assembly's folder,
 checked by the plugin's own code) and that design is checked the same way: the row's
@@ -1048,6 +1057,7 @@ def _check(row, path, root, folder, checker, clock, plan, after_write, as_plugin
         dr, dt = far(got)
         if dr > 1e-6 or dt > COM_MM: diffs.append('%s: the document places it %.4g mm, %.2g off the expected placement' % (ins['path'], dt, dr))
     if not rep['instances']:
+        if not rep.get('bead_instances') and set(row['left_out']) <= {'part-no-solid'}: row['nothing_to_place'] = True
         row.update(result='NO REFERENCE', differences=['nothing placed'] + ['%d left out: %s' % (v, k) for k, v in sorted(row['left_out'].items())]); return
     # the bodies measured in the design: the cheapest first, as many as the limit allows, reckoned
     # from the assembly alone (each body's cost from its part's kept measure time, the document's
@@ -1167,13 +1177,92 @@ def _check(row, path, root, folder, checker, clock, plan, after_write, as_plugin
                              ['%d placed bodies not compared: SolidCraft could not measure them where they stand, the part alone it measures (%s)' % (v, k) for k, v in unmeasurable.items()] + \
                              (['%d placed bodies not compared: their part\'s feature history builds another number of bodies than its stored solid has '
                                '(equal for the part alone, not body by body)' % other_bodies] if other_bodies else []) + by_feature
-    else: row['result'] = 'ASSEMBLY EXACT'
+    else:
+        row['result'] = 'ASSEMBLY EXACT'
+        if not as_plugin: row.update(what_it_places(rep, root, path))
     if row['result'] != 'ASSEMBLY DIFFERS' and within:
         row.setdefault('notes', []).append('%d bodies equal to their part\'s only within its stored solid\'s tolerance (approximated faces: SolidCraft measures '
                                            'such a solid a little differently where it stands)' % len(within))
     if row['result'] != 'ASSEMBLY DIFFERS' and row['bodies']['placement_only']:
         row.setdefault('notes', []).append('%d of %d bodies measured, %d placement only (their parts are slow to measure)'
                                            % (len(chosen), len(known), len(known) - len(chosen)))
+
+
+# --- fully imported, shape only, not yet ---
+
+AS_SOLID = ('assembly-feature-as-solid', 'assembly-weld-as-solid', 'assembly-feature-not-imported')
+GIVES_ALL, GIVES_SHAPE = ('history', 'import only'), ('exact body', 'history unchecked')      # check.py PLUGIN
+ALONE = 'placed as its solid: '      # the history is kept only when the part is opened alone
+ALONE_WHY = {'part-history-differs': 'body count', 'part-history-bodies': 'its features name bodies'}
+
+
+def what_it_places(rep, root, path):
+    """Of an ASSEMBLY EXACT's report, what decides whether it is fully imported: `placed_parts` (the
+    part files it places as their files hold them, from the assembly's folder), `as_solid` (what
+    the file makes in the assembly and the design holds as a solid, or not at all: loss codes; a
+    cosmetic weld, said as info, has no body and is none) and `features_unread` (whether the
+    assembly has features is not known)."""
+    lost = [l['code'] for l in rep.get('loss', []) if l.get('severity') != 'info']
+    solid = {c for c in lost if c in AS_SOLID}
+    if any(i.get('changed') is not None for i in rep['instances']): solid.add(AS_SOLID[0])
+    if rep.get('bead_instances'): solid.add(AS_SOLID[1])
+    own = {rep['parts'][i['part']]['file'] for i in rep['instances'] if i.get('placed_as') is None}
+    out = {'placed_parts': sorted(os.path.relpath(os.path.join(root, f), os.path.dirname(path)) for f in own)}
+    if solid: out['as_solid'] = sorted(solid)
+    if 'assembly-features' in lost: out['features_unread'] = True
+    return out
+
+
+def placed_files(row):
+    """The part files of an ASSEMBLY EXACT's row (`placed_parts`), each by its real path."""
+    return [os.path.realpath(os.path.join(os.path.dirname(row['file']), p)) for p in row.get('placed_parts') or []]
+
+
+def placed_gives(p):
+    """What an assembly gets of a part whose own answer is `p` (NAME.plugin.json): its `gives`, or
+    ALONE and why, where the importer says that it places the part as its solid (`in_assembly`,
+    assembly_history::only_alone)."""
+    code = (p.get('in_assembly') or {}).get('code')
+    return ALONE + ALONE_WHY.get(code, code) if code else p['gives']
+
+
+def imported(row, answers):
+    """(group, why) of an assembly's row; `answers`: {real path of a part file: what an
+    assembly gets of it (placed_gives)}. What is known to be lost decides before what is not known."""
+    if row.get('nothing_to_place'): return 'nothing to place', None
+    if row['result'] != 'ASSEMBLY EXACT': return 'not yet', row['result']
+    if row.get('as_solid'): return 'shape', ', '.join(row['as_solid'])
+    files = placed_files(row)
+    shape = next((f for f in files if (answers.get(f) or '').startswith(GIVES_SHAPE + (ALONE,))), None)
+    if shape: return 'shape', '%s: %s' % (os.path.basename(shape), answers[shape])
+    if row.get('features_unread'): return 'unknown', 'the features of the assembly were not read'
+    if not files: return 'unknown', 'the parts it places are not recorded'
+    f = next((f for f in files if answers.get(f) not in GIVES_ALL), None)
+    return ('unknown', '%s: %s' % (os.path.basename(f), answers.get(f) or 'not checked')) if f else ('full', None)
+
+
+def undecided_parts(rows, answers):
+    """The part files without an answer on which it hangs whether an assembly is fully imported."""
+    return sorted({f for r in rows if imported(r, answers)[0] == 'unknown' for f in placed_files(r) if f not in answers})
+
+
+def split_imported(rows, answers):
+    """Writes each row's group (`imported`, `imported_by`) and gives the counts: {full, shape,
+    not_yet, unknown (in not_yet), nothing_to_place (in none of them)}."""
+    for r in rows:
+        r['imported'], why = imported(r, answers)
+        r.pop('imported_by', None)
+        if why: r['imported_by'] = why
+    c = collections.Counter(r['imported'] for r in rows)
+    return {'full': c['full'], 'shape': c['shape'], 'not_yet': c['not yet'] + c['unknown'], 'unknown': c['unknown'], 'nothing_to_place': c['nothing to place']}
+
+
+def imported_line(s):
+    """The counts of split_imported in one line ('' when the run did not ask for them)."""
+    if not s: return ''
+    return ('Of the %d assemblies that hold something to place: %d fully imported, %d shape only, %d not yet%s (%d hold nothing to place)'
+            % (s['full'] + s['shape'] + s['not_yet'], s['full'], s['shape'], s['not_yet'],
+               ', %d of them exact with a part whose answer is not known' % s['unknown'] if s['unknown'] else '', s['nothing_to_place']))
 
 
 # --- the report ---
@@ -1248,9 +1337,9 @@ def work_line(work, jobs, wall):
     return 'where the time went: ' + ', '.join(parts) + ('; the %g slots were busy %.0f %% of %d s' % (jobs, 100 * busy / (jobs * wall), wall) if wall > 0 and jobs else '')
 
 
-def markdown(rows, timeout):
+def markdown(rows, timeout, split=None):
     codes, left = blockers(rows)
-    lines = ['## Assemblies (.iam)', '', summary(rows), '', times(rows) + ' (limit %g s)' % timeout, '',
+    lines = ['## Assemblies (.iam)', '', summary(rows), ''] + ([imported_line(split) + '.', ''] if split else []) + [times(rows) + ' (limit %g s)' % timeout, '',
              'ASSEMBLY EXACT: every occurrence of the file placed, every body where its part and placement put it (volume and area '
              'of the part\'s stored solid, centre of mass at R·c + t; boxes "bbox only"). ASSEMBLY INCOMPLETE: what is placed is right, '
              'occurrences are left out (suppressed ones are not counted) or a feature of the assembly changed a placed part (counted apart below). Bodies of parts that are slow to measure are checked from the '
@@ -1302,14 +1391,14 @@ def markdown(rows, timeout):
     return lines
 
 
-def page(rows, timeout):
+def page(rows, timeout, split=None):
     """The section of check-report.html."""
     import html
     e = html.escape
     kind = {'ASSEMBLY EXACT': 'v-exact', 'ASSEMBLY INCOMPLETE': 'v-differs', 'ASSEMBLY DIFFERS': 'v-wrong', 'NO REFERENCE': 'v-noref', 'TIMEOUT': 'v-failed', 'ERROR': 'v-failed'}      # check.VCLASS
     codes, left = blockers(rows)
-    out = ['<h2 id="assemblies">Assemblies (.iam)</h2><p class="sub">%s. %s%s (limit %g s). Counted apart from the parts.</p>'
-           % (e(summary(rows)), e(plugin_summary(rows) + '. ' if plugin_summary(rows) else ''), e(times(rows)), timeout)]
+    out = ['<h2 id="assemblies">Assemblies (.iam)</h2><p class="sub">%s. %s%s%s (limit %g s). Counted apart from the parts.</p>'
+           % (e(summary(rows)), e(imported_line(split) + '. ' if split else ''), e(plugin_summary(rows) + '. ' if plugin_summary(rows) else ''), e(times(rows)), timeout)]
     for r in sorted(rows, key=lambda r: (VERDICTS.index(r['result']), r['assembly'])):
         b = r.get('bodies') or {}
         out.append('<details class="part"><summary><span class="name"><span class="dir">%s</span>%s</span><span class="meta">%s · %s of %s occurrences placed · %.0f s</span><span class="badge %s">%s</span></summary><div class="body">'

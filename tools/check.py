@@ -111,8 +111,13 @@ REFERENCE, TIMEOUT, ERROR are counted apart and never in the parts' numbers), ea
 one summary line per kind, "Parts (.ipt)" and "Assemblies (.iam)", then a section for each;
 check-report.json stays the parts' list, check-assemblies.json is the assemblies' (with
 check-assemblies.md, .html, .log and .run.json: the importer's hash, the SolidCraft build,
-whether --plugin was measured, the time). The parts' reports are written before the assemblies
-start and again with them at the end. --no-assemblies leaves them out, --only-assemblies checks
+whether --plugin was measured, the time). check-assemblies.md also says how many assemblies are
+fully imported, shape only and not yet (check_assembly.imported): each placed part's answer is
+the plugin column of the parts' report of the same importer and SolidCraft build, and the parts
+that report does not cover are asked once after the assemblies (placed_answers;
+check-assemblies.parts.json), apart from every count of the parts; not with --no-document. The
+parts' reports are written before the assemblies start and again with them at the end.
+--no-assemblies leaves them out, --only-assemblies checks
 nothing else (the parts' reports stay as they are), --assembly-sample N takes the same N
 assemblies every time, --keep-assemblies keeps their designs and STEP files (else only their
 reports stay). --only-timeouts also checks again the assemblies of the last report that ran out
@@ -459,7 +464,7 @@ def plugin_gives(path, folder, row, left, timeout, cache=None):
     name = os.path.splitext(os.path.basename(path))[0]
     try: r = json.load(open(os.path.join(folder, name + '.plugin.json'), encoding='utf-8'))
     except (OSError, ValueError): return unknown(autodesk2sc._last_line(run[2], run[1])[:200])
-    keys = ('gives', 'reason', 'verdict', 'differences', 'notes', 'lost_features', 'lost_that_count', 'failed_features', 'unmeasured_bodies', 'left_out', 'fillet_ways', 'stopped', 'blocked', 'not_measured', 'document')
+    keys = ('gives', 'reason', 'verdict', 'differences', 'notes', 'lost_features', 'lost_that_count', 'failed_features', 'unmeasured_bodies', 'left_out', 'fillet_ways', 'stopped', 'blocked', 'not_measured', 'document', 'in_assembly')
     return {k: r[k] for k in keys if r.get(k) not in (None, [])}
 
 
@@ -481,16 +486,78 @@ def check_one(n, path, tops, out, pictures, timeout=TIMEOUT, cache=None, documen
         elif retry: ca.unmark_kept(mark)
     row['seconds'] = round(time.time() - start, 2)
     if document:
-        began = time.time()
-        mark = ca.kept_mark(marks, 'file', path, 'plugin')
-        why = (why if not_started(row) else None) or ca.kept_why(mark, timeout, retry)      # a part not started is started on no route
-        if why: row['plugin'] = {'gives': 'not known', 'reason': str(why) if isinstance(why, ca.Ended) else 'timeout: %s' % why}
-        else:
-            row['plugin'] = plugin_gives(path, os.path.join(out, 'parts', '%05d' % n), row, timeout - (began - start), timeout, cache)
-            if plugin_timed_out(row['plugin']): ca.mark_kept(mark, timeout, ca.is_ended(row['plugin']['reason']))
-            elif retry: ca.unmark_kept(mark)
-        row['plugin']['seconds'] = round(time.time() - began, 2)
+        row['plugin'] = plugin_route(path, os.path.join(out, 'parts', '%05d' % n), row, timeout - (time.time() - start), timeout, cache, retry, marks,
+                                     why if not_started(row) else None)      # a part not started is started on no route
     return row
+
+
+def plugin_route(path, folder, row, left, timeout, cache, retry, marks, why=None):
+    """plugin_gives with the rule of the kept timeouts: the route is not started when it is kept
+    (or for `why`), and kept when it has no result."""
+    ca, began = check_assembly, time.time()
+    mark = ca.kept_mark(marks, 'file', path, 'plugin')
+    why = why or ca.kept_why(mark, timeout, retry)
+    if why: p = {'gives': 'not known', 'reason': str(why) if isinstance(why, ca.Ended) else 'timeout: %s' % why}
+    else:
+        p = plugin_gives(path, folder, row, left, timeout, cache)
+        if plugin_timed_out(p): ca.mark_kept(mark, timeout, ca.is_ended(p['reason']))
+        elif retry: ca.unmark_kept(mark)
+    p['seconds'] = round(time.time() - began, 2)
+    return p
+
+
+def sha256(path):
+    import hashlib
+    with open(path, 'rb') as f: return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def parts_answers(base, run):
+    """{real path: what an assembly gets of the part (check_assembly.placed_gives)} of the parts' report `base`.json, when its record names
+    the same importer and SolidCraft build as `run` and the plugin's column was measured; else {}."""
+    try:
+        was = json.load(open(base + '.run.json', encoding='utf-8'))
+        if not was.get('document') or any(was.get(k) != run[k] for k in ('importer', 'solidcraft')): return {}
+        return {os.path.realpath(r['file']): check_assembly.placed_gives(r['plugin']) for r in json.load(open(base + '.json', encoding='utf-8')) if r.get('plugin')}
+    except (OSError, ValueError, KeyError): return {}
+
+
+def placed_answers(rows, answers, out, opt, cache, control, say, before=None):
+    """Adds to `answers` (parts_answers) what the plugin gives for the parts that the exact
+    assemblies of `rows` place and the parts' check does not cover (project_only: the thinned
+    GitHub projects; a sample's other parts), where an assembly hangs on it: a file of a covered
+    part's very content has its answer; each other content is asked once, on the plugin's route
+    alone, with the parts' cache, limit and kept timeouts. Never in the parts' counts. `before`:
+    the answers of the run that --only-timeouts goes on with. The record: {files, contents,
+    seconds, answers: {file: {gives, reason}}} of the parts not covered."""
+    retry = opt.get('retry', False) and not opt.get('new')      # --only-new-timeouts: the kept ones stay kept
+    started, found = time.time(), {f: a for f, a in (before or {}).items() if not (retry and plugin_timed_out(a))}
+    answers.update({f: a['gives'] for f, a in found.items() if f not in answers})
+    todo = check_assembly.undecided_parts(rows, answers)
+    size = lambda f: os.path.getsize(f) if os.path.isfile(f) else None
+    wanted, known = {size(f) for f in todo}, {}
+    for f in [f for f in answers if size(f) in wanted]:      # only a file of the same size can be the same content
+        if answers[f] != 'not known': known[sha256(f)] = answers[f]
+    of = collections.defaultdict(list)
+    for f in todo:
+        if size(f) is not None: of[sha256(f)].append(f)
+        else: found[f] = {'gives': 'not known', 'reason': 'no such file'}
+    for h in [h for h in of if h in known]:
+        for f in of.pop(h): found[f] = {'gives': known[h], 'reason': 'the answer of a checked part of the same content'}
+    if of: say('# placed parts: %d files that the parts\' check does not cover, each content once: %d' % (len(todo), len(of)))
+    folder = os.path.join(out, 'placed'); shutil.rmtree(folder, ignore_errors=True)
+
+    def one(item):
+        n, files = item
+        at = os.path.join(folder, '%05d' % n)
+        try: p = plugin_route(files[0], at, {'result': None}, opt['timeout'], opt['timeout'], cache, retry, cache)
+        except Exception as e: p = {'gives': 'not known', 'reason': '%s: %s' % (type(e).__name__, str(e)[:160])}
+        shutil.rmtree(at, ignore_errors=True)      # the designs are large; the answer is kept
+        return p
+    with control.pool() as pool: got = pool.map(one, list(enumerate(of.values())), control.files)
+    for files, p in zip(of.values(), got):
+        for f in files: found[f] = {'gives': check_assembly.placed_gives(p), 'reason': p.get('reason', '')}
+    answers.update({f: a['gives'] for f, a in found.items()})
+    return {'files': len(found), 'contents': len(of), 'seconds': round(time.time() - started), 'answers': found}
 
 
 def times(rows, timeout):
@@ -856,7 +923,7 @@ def run_checks(argv, control):
     only = only or opt['new']
     no_asm, only_asm, keep_asm = '--no-assemblies' in args, '--only-assemblies' in args, '--keep-assemblies' in args
     opt['plugin'] = 'history' if '--plugin-history' in args else '--plugin' in args
-    opt['recheck'], opt['retry'], opt['only'] = '--recheck' in args, retry or only, only
+    opt['recheck'], opt['retry'], opt['only'], opt['document'] = '--recheck' in args, retry or only, only, document
     args = [a for a in args if a not in ('--no-cache', '--retry-timeouts', '--no-document', '--only-timeouts', '--only-new-timeouts', '--no-assemblies', '--only-assemblies', '--keep-assemblies', '--plugin', '--plugin-history', '--recheck')]
     if any(a.startswith('-') for a in args): sys.exit(__doc__)
     tops = args or [os.path.join(ROOT, 'tests', 'fixtures')]
@@ -1058,16 +1125,26 @@ def check_assemblies(asm, tops, top, opt, cache, keep, control, old=None):
         record = dict(old[1], marks=record['marks'] or old[1].get('marks', False),
                       retries=old[1].get('retries', []) + [{'assemblies': len(again), 'timeout': opt['timeout'], 'still': still,
                                                             'started': record['started'], 'seconds': record['seconds']}])
+    # what a user gets of each: only with the plugin's answers for the parts (not with --no-document)
+    split = None
+    if opt.get('document', True):
+        answers = parts_answers(os.path.join(top, 'check-report'), record)
+        try: before = json.load(open(base + '.parts.json', encoding='utf-8'))['answers'] if old else None
+        except (OSError, ValueError, KeyError): before = None
+        placed = placed_answers(rows, answers, out, opt, cache, control, tell, before)
+        json.dump(placed, open(base + '.parts.json', 'w', encoding='utf-8'), indent=1)
+        split = check_assembly.split_imported(rows, answers)
+        record.update(imported=split, placed_parts={k: placed[k] for k in ('files', 'contents', 'seconds')})
     found = new_timeouts(rows, base, 'assembly')
     record.update(new_timeouts=found, not_started=sum(not_started(r) for r in rows))
     new = new_lines(found, 'assemblies')
-    md, section = check_assembly.markdown(rows, opt['timeout']), check_assembly.page(rows, opt['timeout'])
+    md, section = check_assembly.markdown(rows, opt['timeout'], split), check_assembly.page(rows, opt['timeout'], split)
     open(base + '.md', 'w', encoding='utf-8').write('# Assembly check\n\n' + '\n'.join(new + [''] + md[2:]) + '\n')
     json.dump(rows, open(base + '.json', 'w', encoding='utf-8'), indent=1)
     json.dump(dict(record, assemblies=len(rows), sample=opt.get('assembly-sampled', False)), open(base + '.run.json', 'w', encoding='utf-8'), indent=1)
     open(base + '.html', 'w', encoding='utf-8').write('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                                                       '%s<title>Assembly check</title><style>%s</style><main>%s</main></html>' % (FAVICON, CSS, section))
-    tell('\n' + KIND['assemblies']['title'] + ': ' + check_assembly.summary(rows) + ('\n' + check_assembly.plugin_summary(rows) if check_assembly.plugin_summary(rows) else '') + '\n' + check_assembly.times(rows)
+    tell('\n' + KIND['assemblies']['title'] + ': ' + check_assembly.summary(rows) + ('\n' + check_assembly.imported_line(split) if split else '') + ('\n' + check_assembly.plugin_summary(rows) if check_assembly.plugin_summary(rows) else '') + '\n' + check_assembly.times(rows)
          + held_line(rows) + retried + ('\nSolidCraft was asked for %d new part measures' % asked if cache else '') + '\n' + '\n'.join(new) + ('\n' + where if where else '') + '\nreport: %s.html, %s.md' % (base, base), last=True)
     return ([''] + md, section), rows, new
 

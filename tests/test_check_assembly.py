@@ -75,6 +75,9 @@ class AssemblyCheck(unittest.TestCase):
         for code in ('assembly-constraints', 'assembly-parts-as-solids', 'occurrence-suppressed'):
             self.assertIn(code, r['loss_codes'])
         self.assertNotIn('by_features', r)
+        self.assertEqual(sorted(os.path.basename(p) for p in r['placed_parts']), ['bar.ipt', 'seitenteil.ipt', 'verbinder.ipt'])      # each file once
+        self.assertEqual(check_assembly.placed_files(r)[0], os.path.realpath(os.path.join(FIX, 'bar.ipt')))
+        self.assertNotIn('as_solid', r)
 
     def test_a_process_ended_by_a_signal_is_no_result(self):
         """A solidcraft-cli the kernel ends (here: itself, by SIGKILL) gave no answer: the assembly is
@@ -466,6 +469,107 @@ class AssemblyCheck(unittest.TestCase):
         self.assertIn('| Assembly | Set | Result | Plugin would give | Differences or reasons | Seconds |', md)
         self.assertIn('| ASSEMBLY INCOMPLETE; 1 part-no-solid |', md)
         self.assertIn('the plugin would give: Assembly incomplete; 1 part-no-solid', check_assembly.page(rows, 300))
+
+
+class Imported(unittest.TestCase):
+    """Fully imported, shape only or not yet: the verdict joined with what the plugin gives for each placed part."""
+    GIVES = {'/a/h.ipt': 'history', '/a/i.ipt': 'import only', '/a/x.ipt': 'exact body', '/a/u.ipt': 'history unchecked', '/a/n.ipt': 'not known',
+             '/a/b.ipt': 'placed as its solid: body count'}
+
+    def row(self, *parts, result='ASSEMBLY EXACT', **more):
+        return dict({'file': '/a/top.iam', 'result': result, 'placed_parts': [p + '.ipt' for p in parts]}, **more)
+
+    def of(self, *parts, **more): return check_assembly.imported(self.row(*parts, **more), self.GIVES)
+
+    def test_the_rule(self):
+        self.assertEqual(self.of('h', 'i'), ('full', None))
+        self.assertEqual(self.of('h', 'x'), ('shape', 'x.ipt: exact body'))
+        self.assertEqual(self.of('h', 'u'), ('shape', 'u.ipt: history unchecked'))
+        self.assertEqual(self.of('h', 'b'), ('shape', 'b.ipt: placed as its solid: body count'))
+        self.assertEqual(self.of('h', 'n'), ('unknown', 'n.ipt: not known'))
+        self.assertEqual(self.of('h', 'other'), ('unknown', 'other.ipt: not checked'))
+        self.assertEqual(self.of('n', 'x')[0], 'shape')      # what is known to be lost decides first
+        self.assertEqual(self.of('h', as_solid=['assembly-feature-as-solid']), ('shape', 'assembly-feature-as-solid'))
+        self.assertEqual(self.of('h', as_solid=['assembly-weld-as-solid'])[0], 'shape')
+        self.assertEqual(self.of('h', features_unread=True)[0], 'unknown')
+        self.assertEqual(self.of()[0], 'unknown')
+        self.assertEqual(self.of('h', result='ASSEMBLY INCOMPLETE'), ('not yet', 'ASSEMBLY INCOMPLETE'))
+        self.assertEqual(self.of(result='NO REFERENCE', nothing_to_place=True)[0], 'nothing to place')
+        self.assertEqual(self.of(result='NO REFERENCE')[0], 'not yet')
+
+    def test_a_history_kept_only_when_the_part_is_opened_alone(self):
+        gives = lambda code: check_assembly.placed_gives({'gives': 'history', 'in_assembly': {'code': code, 'why': 'w'}})
+        self.assertEqual(check_assembly.placed_gives({'gives': 'history'}), 'history')
+        self.assertEqual(gives('part-history-differs'), 'placed as its solid: body count')
+        self.assertEqual(gives('part-history-bodies'), 'placed as its solid: its features name bodies')
+        with open(os.path.join(ROOT, 'crates', 'inventor-core', 'src', 'assembly_design.rs'), encoding='utf-8') as f: codes = f.read()
+        for code in check_assembly.ALONE_WHY: self.assertIn('("%s", "dropped"' % code, codes)
+
+    def test_the_counts(self):
+        rows = [self.row('h'), self.row('x'), self.row('n'), self.row('h', result='TIMEOUT'), self.row(result='NO REFERENCE', nothing_to_place=True)]
+        s = check_assembly.split_imported(rows, self.GIVES)
+        self.assertEqual(s, {'full': 1, 'shape': 1, 'not_yet': 2, 'unknown': 1, 'nothing_to_place': 1})
+        self.assertEqual([r['imported'] for r in rows], ['full', 'shape', 'unknown', 'not yet', 'nothing to place'])
+        self.assertEqual(check_assembly.imported_line(s), 'Of the 4 assemblies that hold something to place: 1 fully imported, 1 shape only, '
+                         '2 not yet, 1 of them exact with a part whose answer is not known (1 hold nothing to place)')
+
+    def test_what_the_report_says_it_places(self):
+        parts = [{'file': 'p/a.ipt'}, {'file': 'b.ipt'}]
+        rep = {'parts': parts, 'instances': [{'part': 0}, {'part': 0}, {'part': 1}], 'loss': [{'code': 'assembly-constraints', 'severity': 'degraded'}]}
+        of = lambda **more: check_assembly.what_it_places(dict(rep, **more), '/s', '/s/p/top.iam')
+        self.assertEqual(of(), {'placed_parts': ['../b.ipt', 'a.ipt']})
+        self.assertEqual(of(loss=[{'code': 'assembly-weld-as-solid', 'severity': 'degraded'}])['as_solid'], ['assembly-weld-as-solid'])
+        self.assertNotIn('as_solid', of(loss=[{'code': 'assembly-weld-as-solid', 'severity': 'info'}]))      # a cosmetic weld
+        self.assertEqual(of(bead_instances=[{}])['as_solid'], ['assembly-weld-as-solid'])
+        changed = of(instances=[{'part': 0}, {'part': 1, 'changed': 0, 'placed_as': 'x'}])
+        self.assertEqual(changed, {'placed_parts': ['a.ipt'], 'as_solid': ['assembly-feature-as-solid']})
+        self.assertTrue(of(loss=[{'code': 'assembly-features', 'severity': 'dropped'}])['features_unread'])
+
+    def test_the_parts_the_parts_check_does_not_cover(self):
+        import check, run_control
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            for name, text in (('covered', 'one'), ('same', 'one'), ('new', 'two'), ('again', 'two'), ('else', 'six'), ('idle', 'four')):
+                with open(os.path.join(d, name + '.ipt'), 'w') as f: f.write(text)
+            at = lambda n: os.path.join(d, n + '.ipt')
+            row = lambda *parts, **more: dict(self.row(*parts, **more), file=os.path.join(d, 'top.iam'))
+            rows = [row('covered', 'same'), row('new', 'again'), row('else', 'gone'), row('idle', as_solid=['assembly-weld-as-solid']), row('idle', result='TIMEOUT')]
+            asked, alone = [], {}
+            def route(path, *a):
+                asked.append(os.path.basename(path))
+                return {'gives': 'exact body', 'reason': 'x'} if 'else' in path else {'gives': 'history', **alone}
+            control = run_control.Run(); control.begin(d, 'inventor', 2, 2, ['assemblies']); control.stage('assemblies')
+            answers = {at('covered'): 'import only'}
+            try:
+                with unittest.mock.patch.object(check, 'plugin_route', route):
+                    r = check.placed_answers(rows, answers, d, {'timeout': 9}, None, control, lambda s: None)
+                    self.assertEqual(sorted(asked), ['again.ipt', 'else.ipt'])      # each content once; not where nothing hangs on it
+                    self.assertEqual((r['files'], r['contents']), (5, 2))
+                    self.assertEqual((answers[at('same')], answers[at('again')], answers[at('gone')]), ('import only', 'history', 'not known'))
+                    self.assertEqual(check_assembly.split_imported(rows, answers), {'full': 2, 'shape': 2, 'not_yet': 1, 'unknown': 0, 'nothing_to_place': 0})
+                    asked.clear()      # a run that goes on with the answers of the run before asks nothing again
+                    check.placed_answers(rows, {at('covered'): 'import only'}, d, {'timeout': 9}, None, control, lambda s: None, r['answers'])
+                    self.assertEqual(asked, [])
+                    alone['in_assembly'] = {'code': 'part-history-differs', 'why': 'w'}      # kept alone, a solid in the assembly
+                    answers = {at('covered'): 'import only'}
+                    r = check.placed_answers(rows, answers, d, {'timeout': 9}, None, control, lambda s: None)
+                    self.assertEqual(r['answers'][at('new')]['gives'], 'placed as its solid: body count')
+                    self.assertEqual(check_assembly.split_imported(rows, answers)['full'], 1)
+                    self.assertEqual(rows[1]['imported_by'], 'new.ipt: placed as its solid: body count')
+            finally: control.__exit__(None, None, None)
+
+    def test_the_parts_answers_are_of_the_same_importer_and_build(self):
+        import check
+        with tempfile.TemporaryDirectory() as d:
+            base, run = os.path.join(d, 'check-report'), {'importer': 'h', 'solidcraft': 'b'}
+            with open(base + '.json', 'w') as f: json.dump([{'file': '/a/h.ipt', 'plugin': {'gives': 'history'}}, {'file': '/a/z.ipt'},
+                                                                           {'file': '/a/b.ipt', 'plugin': {'gives': 'history', 'in_assembly': {'code': 'part-history-differs'}}}], f)
+            def of(**was):
+                with open(base + '.run.json', 'w') as f: json.dump(was, f)
+                return check.parts_answers(base, run)
+            self.assertEqual(of(importer='h', solidcraft='b', document=True), {'/a/h.ipt': 'history', '/a/b.ipt': 'placed as its solid: body count'})
+            self.assertEqual(of(importer='other', solidcraft='b', document=True), {})
+            self.assertEqual(of(importer='h', solidcraft='b', document=False), {})
 
 
 if __name__ == '__main__':

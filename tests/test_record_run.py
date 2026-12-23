@@ -97,7 +97,7 @@ class Overview(unittest.TestCase):
     def test_the_split_of_a_run(self):
         self.assertEqual(record_run.split('inventor', INVENTOR), {'base': 20, 'full': 15, 'shape': 4, 'not_yet': 1})
         self.assertEqual(record_run.split('fusion', FUSION), {'base': 10, 'full': 3, 'shape': 5, 'not_yet': 2})
-        self.assertIsNone(record_run.split('assemblies', INVENTOR))       # no run records theirs yet
+        self.assertIsNone(record_run.split('assemblies', INVENTOR))       # a run before the assemblies' was recorded
         self.assertEqual(record_run.split('assemblies', {'assemblies': {'imported': {'full': 1, 'shape': 2, 'not_yet': 1}}}),
                          {'base': 4, 'full': 1, 'shape': 2, 'not_yet': 1})
 
@@ -273,6 +273,7 @@ class Kinds(unittest.TestCase):
 
     def test_the_assemblies_block(self):
         b = record_run.beside(self.report)['assemblies']
+        self.assertNotIn('imported', b)
         self.assertEqual((b['assemblies'], b['exact'], b['incomplete'], b['no_reference'], b['timeout'], b['differs']), (4, 1, 1, 1, 1, 0))
         self.assertEqual(b['percent']['exact'], 25.0)
         self.assertEqual(b['occurrences'], {'read': 16, 'placed': 6, 'suppressed': 4, 'left_out': 6, 'left_out_by_reason': {'part-no-solid': 4, 'part-not-found': 2}})
@@ -281,6 +282,15 @@ class Kinds(unittest.TestCase):
         self.assertNotIn('plugin', b)
         self.assertEqual(b['seconds'], 70)
         self.assertEqual(record_run.sampled(self.report, {'assemblies': b}), [])
+
+    def test_the_fully_imported_assemblies(self):
+        split = {'full': 1, 'shape': 0, 'not_yet': 2, 'unknown': 1, 'nothing_to_place': 1}
+        b = record_run.measure_assemblies(ASSEMBLIES, {'imported': split})
+        self.assertEqual(b['imported'], split)
+        self.assertEqual(record_run.split('assemblies', {'assemblies': b}), {'base': 3, 'full': 1, 'shape': 0, 'not_yet': 2})
+        text = self.render([dict(record_run.measure(self.report), run=1, date='2026-11-20', commit='abc', change='x', assemblies=b)])
+        self.assertIn('Fully imported (every part in place and itself fully imported): 1 of the 3 that hold a solid', text)
+        self.assertIn('(of them 1 exact with a part whose answer is not known)', text)
 
     def test_what_the_plugin_would_give_is_counted_when_measured(self):
         rows = [dict(r, plugin={'result': 'ASSEMBLY EXACT', 'totals': {'placed': 2}}) for r in ASSEMBLIES]

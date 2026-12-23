@@ -190,6 +190,7 @@ def measure_assemblies(rows, record):
         b["plugin"] = {k: sum(1 for s in subs if s["result"] == v) for k, v in ASSEMBLY_VERDICTS}
         b["plugin"]["placed"] = total("placed", rs=subs)
         b["percent"]["plugin_exact"] = pct(b["plugin"]["exact"], n)
+    if record.get("imported"): b["imported"] = record["imported"]      # what split() takes; `unknown` is part of not_yet
     if record.get("seconds") is not None: b["seconds"] = record["seconds"]
     ran_out = late(record.get("new_timeouts"))
     if ran_out: b["new_timeouts"] = ran_out
@@ -389,6 +390,10 @@ def latest_assemblies(runs):
         f"{o['left_out']} left out; the most by reason: {reasons}.\n\n",
         f"Placed bodies: {bd['expected']}; {bd['measured']} measured, {bd['placement_only']} placement only, {bd['not_compared']} not compared.\n\n",
         f"Constraints: {c['read']} read, {c['written']} written, {c['refused']} refused by SolidCraft, {c['not_imported']} not imported.\n"]
+    s = split("assemblies", a)
+    if s:
+        out.append(f"\nFully imported (every part in place and itself fully imported): {s['full']} of the {s['base']} that hold a solid ({share(s['full'], s['base'])}); "
+                   f"shape only {s['shape']}, not yet {s['not_yet']} (of them {b['imported'].get('unknown', 0)} exact with a part whose answer is not known).\n")
     if "plugin" in b:
         p = b["plugin"]
         out.append(f"\nThe plugin would give: {p['exact']} exact ({share(p['exact'], n)}), {p['incomplete']} incomplete, {p['differs']} differ, "
@@ -474,7 +479,8 @@ def split(kind, run):
     files; assemblies), or None when the run did not record it. The base is every file that holds a
     solid. Full: the exact shape with its whole history, or a solid that was only a solid in the
     file. Shape: the exact solid of a file whose history, or a part of it, is lost. Not yet: the
-    rest. The assemblies' is their block's `imported` ({full, shape, not_yet}); no run records one yet."""
+    rest. The assemblies' is their block's `imported` (check_assembly.imported): full with every part in
+    place and itself fully imported; those without any solid are outside the base, as such parts are."""
     if kind == "inventor":
         p = run.get("plugin") or {}
         if "no_solid" not in run or not all(k in p for k in ("history", "import_only", "exact_body")): return None
@@ -580,7 +586,9 @@ def readme_block(runs, fruns):
     out = [f"Measured on {' and '.join(said)} that hold a solid."] if said else []
     a = next((r["assemblies"] for r in reversed(runs) if "assemblies" in r), None)
     if a and a["assemblies"]:
-        out.append(f"Of {a['assemblies']:,} real Inventor assemblies, {whole(a['exact'], a['assemblies'])} open with every part in its place.")
+        s = split("assemblies", {"assemblies": a})
+        out.append(f"Of {a['assemblies']:,} real Inventor assemblies, {whole(a['exact'], a['assemblies'])} open with every part in its place"
+                   + (f"; of the {s['base']:,} that hold a solid, {whole(s['full'], s['base'])} are fully imported, every part included." if s else "."))
     for key, _ in SYSTEMS:
         those = [f"{r['name']} {r['version']} ({day(r['date'])})" for r in readers(key)]
         if those:

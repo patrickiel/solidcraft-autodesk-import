@@ -337,6 +337,33 @@ pub fn other_bodies(got: usize, want: usize) -> Option<String> {
     (got != want).then(|| format!("its history builds {got} bodies, the stored solid has {want}: equal for the part alone, not body by body as an assembly needs"))
 }
 
+/// Why a part that keeps its history when it is opened alone is its stored solid in an assembly
+/// (code, words), by the rules of [`read`] that look at the part alone: none when the history
+/// goes into the assembly too, or is not kept alone. What the assembled design adds
+/// ([`COMBINED`]) only its opening says.
+pub fn only_alone(checked: &selfcheck::Checked) -> Option<(&'static str, String)> {
+    if !matches!(
+        checked.given(),
+        Given::HistoryExact | Given::HistoryWithinTolerance
+    ) || checked.part.import_only()
+    {
+        return None;
+    }
+    let names = || Some((BODIES, words(BODIES).to_string()));
+    if !checked.part.bodies.is_empty() {
+        return names();
+    }
+    if let (selfcheck::Compared::Solid { want, .. }, Some(got)) =
+        (&checked.compared, &checked.history)
+    {
+        if let Some(why) = other_bodies(got.bodies, want.bodies) {
+            return Some((DIFFERS, why));
+        }
+    }
+    let features = checked.document["features"].as_array()?;
+    features.iter().any(names_bodies).then(names).flatten()
+}
+
 /// Whether a feature names the bodies it makes or works on (a part of several bodies, a
 /// split): body names are the design's, not the part's.
 fn names_bodies(feature: &Value) -> bool {
@@ -984,6 +1011,50 @@ mod tests {
             .is_some_and(|w| w.starts_with("its history builds 1 bodies, the stored solid has 2")));
         assert!(other_bodies(3, 1).is_some());
         assert_eq!(other_bodies(2, 2), None);
+    }
+
+    #[test]
+    fn a_history_kept_only_alone_says_so() {
+        let mut part = crate::document::tests::with_work();
+        part.bodies.clear();
+        let of = |built: usize| {
+            crate::oracle::Measure::from_reply(
+                &json!({ "bodies": vec![body(20.0 / built as f64, 0.0); built] }),
+            )
+        };
+        let alone = |verdict, got: usize, feature: Value| {
+            only_alone(&selfcheck::Checked {
+                part: part.clone(),
+                document: json!({ "features": [feature] }),
+                losses: Vec::new(),
+                compared: selfcheck::Compared::Solid {
+                    want: of(1).unwrap(),
+                    got: of(got),
+                    verdict,
+                    differences: Vec::new(),
+                    note: None,
+                },
+                history: of(got),
+                stored: of(1),
+                tolerance_mm: 0.0,
+                edge_gap_mm: 0.0,
+                left_out: Vec::new(),
+                ways: Vec::new(),
+                failed: Vec::new(),
+                unmeasured: Vec::new(),
+                looked_at: true,
+                stopped: None,
+                spent: Default::default(),
+            })
+            .map(|w| w.0)
+        };
+        use crate::oracle::Verdict;
+        assert_eq!(alone(Verdict::Exact, 1, json!({})), None);
+        assert_eq!(alone(Verdict::Exact, 2, json!({})), Some(DIFFERS));
+        let split = json!({ "body": "Solid1" });
+        assert_eq!(alone(Verdict::Exact, 1, split), Some(BODIES));
+        // not kept alone either: nothing more is lost in an assembly
+        assert_eq!(alone(Verdict::Differs, 2, json!({})), None);
     }
 
     #[test]
