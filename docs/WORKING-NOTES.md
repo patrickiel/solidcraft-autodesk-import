@@ -333,9 +333,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     SolidCraft's own edge** (a tilted cylinder's end face is first up to 28°, the wall from 30°;
     the crossing computes to 29.9°). Where the edge is picked makes no difference.
   - No tolerance: a box turned by 1e-8° (z differs by 2e-10) is decided by that difference.
-  - Equal z (two upright faces): the same face is first with and without `flip`, so the other
-    cannot be asked for; on the four upright edges of `solid.box` it is the face whose boundary
-    runs downwards along the edge. Nothing outside the kernel tells it.
+  - Equal z (two upright faces): the same face is first with and without `flip`; the other is
+    asked for with the two sizes swapped. It is the face whose boundary runs downwards along the
+    edge: measured on the four upright edges of `solid.box` and of a rectangle extruded up and
+    down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
     from the seam. An extruded sketch circle starts on the sketch's x direction from its centre
     (XY and XZ have x = X, YZ has x = Y; free planes their `x_dir`). `solid.cylinder` and the
@@ -361,7 +362,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   profile's plane at a slant it builds another body than Inventor (`Chip block.ipt`), so the
   importer carries such a sweep over on a straight path only. It refuses ("SMLib sweep: SMLib
   failed (status 1001)") a profile at a corner of its path with one leg in the profile's plane
-  (`Frame TP-150.ipt`).
+  (`Frame TP-150.ipt`). It has no parameter for a part of a path, and `path_body` with
+  `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
+  sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
+  the profile in its middle).
 - `solid.loft`: sections are sketch profiles (`{sketch, profiles}`) or an apex (`{sketch,
   point}`), 2 to 50; no end conditions, no closed loop, no centre line, no point mapping
   (`surface.loft` has `continuity`, a surface only); `rails` 1 to 16 (`rail_fit` only with one
@@ -774,10 +778,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - **A reply of `evaluate.run` holds at most 1 MiB** (`PluginError::LimitExceeded("evaluate.run
     result exceeds 1 MiB")`). `inspect.measure` of the whole `EnderWire-Open-Initial.f3z`
     (2474 bodies) is 1.62 MB, of the design without the solids (123 bodies) 69 kB;
-    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So in the plugin the
-    whole design with its histories has no answer and every history goes
-    (`history-not-checked`): exact solids, 161 to 173 s, where the command line keeps 39
-    histories. Open: a measure of the whole design in parts, or of the histories' bodies only.
+    `document.inspect` without bodies and sketches is 322 kB and 59 kB. So the plugin asks
+    for the bodies 1000 at a time (`limit`, `offset`, until `truncated` is false:
+    `measure_bodies`), about 650 bytes each. EnderWire keeps its 68 histories so, in 315 s on a loaded
+    machine (286 s without them).
   - `RUST_LOG=info` makes `solidcraft-cli` print what a plugin logs.
 - **Where the time and the memory go**: the wasm part is small in time; the time is
   SolidCraft's: 1.1 to 1.9 times Σ `timeline[].ms` for a design, 0.3 to 2.8 s per MB for a

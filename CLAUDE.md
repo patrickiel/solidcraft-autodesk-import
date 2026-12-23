@@ -219,7 +219,9 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
   many rounds, and a new one starts from them. Progress is read from `python3
   tools/progress.py`, `git log` and `docs/results.json`, not asked of a running session.
 - **Small tests on every change:** `cargo test` and `python3 tools/run_tests.py` (the Python tests,
-  six at a time: under two minutes).
+  six at a time: under two minutes). Build with `cargo build --profile fast` while developing
+  and point the tools at it (`docs/TASK-BRIEF.md`): the same output, much sooner. A release and
+  every recorded run take `--release`.
 - **Stop when the task's goal is met** and report. Do not widen the scope or re-verify what the
   tests already cover.
 

@@ -327,6 +327,26 @@ fn run(command: &str, args: &str) -> Result<Value, String> {
     }
 }
 
+/// The most bodies asked for in one reply: a body is about 650 bytes, and the host gives no
+/// reply over 1 MiB (WORKING-NOTES).
+const MEASURED_AT_ONCE: usize = 1000;
+
+/// `inspect.measure` of every body of the staged design, page by page.
+fn measure_bodies() -> Result<Vec<Value>, String> {
+    let mut bodies = Vec::new();
+    for page in 0.. {
+        let args = json!({ "limit": MEASURED_AT_ONCE, "offset": page * MEASURED_AT_ONCE });
+        let mut reply = run("inspect.measure", &args.to_string())?;
+        if let Value::Array(some) = reply["bodies"].take() {
+            bodies.extend(some);
+        }
+        if reply["truncated"] != true {
+            break;
+        }
+    }
+    Ok(bodies)
+}
+
 fn stage(bytes: &[u8]) -> Result<(), String> {
     for chunk in bytes.chunks(CHUNK) {
         evaluate::stage(chunk).map_err(|e| format!("{e:?}"))?;

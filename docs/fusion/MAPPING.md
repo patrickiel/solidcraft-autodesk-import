@@ -745,9 +745,9 @@ component stays its solids):
       face not matched).
     - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
       DeleteFace beside other reasons.
-- Every feature of the feature list is a sketch, an extrude, a revolve, a Box, a Cylinder, a
+- Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell or a base feature, and one is an extrude, a revolve, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -809,6 +809,53 @@ component stays its solids):
 
   Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
   the profile is `profile-faces` with `a revolve's`.
+- Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
+  class version), the operation new body or join (`sweep-operation`; with `cut` for a cut,
+  which no stored solid has shown yet) and carries a region of one sketch the whole way
+  along curves of one sketch, or a part of the way along one edge of a body. Only what a
+  stored solid has proved is taken (FORMAT.md "Sweep", "Checked by the solids"). Asked in
+  this order:
+  - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
+    kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
+    `parallel to itself` for 1, not proved, else with the number).
+  - A solid with the flags every proved sweep has: b = `01 01 01` (`sweep-surface` for
+    `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00`
+    (`sweep-orientation` for `00 00 00`, which the bytes do not explain; `sweep-flags`
+    else). K is not asked.
+  - No taper and no twist: each item null or 0 (`sweep-taper`, `sweep-twist`; with `not
+    read` when the item is no such parameter).
+  - The profile, as an extrude's regions, of one sketch that is written
+    (`profile-sketch` with `sketch not named`, `single sketch curves`, `no profile`, `of
+    several sketches` or what the sketch lacks; `profile-faces` with `a sweep's`). Neither
+    the profile's holder nor the path's has a transform that moves it (`profile-sketch`
+    with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
+    place a sketch for a sweep.
+  - A path of edges of a body (every selection of the holder is one,
+    `history::path_edge`, `edge_run`): one edge (`sweep-path` with `several edges of a
+    body`) whose selection keeps one copy (`edge of a body not stored`, `edge of a body in
+    several pieces`); the copy's number leads, in the list of the component's own model
+    blob, to an edge that stands alone and reads (`edge of a body not read`,
+    `brep::lone_edges`), an arc of a circle (`an edge of a body that is no arc of a
+    circle`). It is open (`sweep-extent` with `along a closed edge of a body`), the plane
+    of the profile's sketch crosses it once (`along an edge of a body the profile is not
+    on`), in its middle (`along an edge of a body from a profile not in its middle`), and
+    AgainstDistance and AlongDistance are the same share, above 0 and at most 1 (`along an
+    edge of a body, two shares`). The questions below are not asked of it.
+  - Else the path: every selection of its holder picks a curve of a sketch (`sweep-path`
+    with `no path`, `path not read`, `edges of a body` when edges stand among them, `no
+    sketch curve`), all of one sketch
+    that is written (`of several sketches`, or what the sketch lacks), at one height of it
+    (`at several heights of its sketch`, `curve not in its sketch's plane`), each the one
+    curve with that number (`curve named twice`, `sketch not as written`).
+  - It runs the whole path (`history::whole_path`): of AgainstDistance and
+    AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
+    of the profile's sketch. `sweep-extent` with `distances not read`, `both ways` (both
+    1), `a part of the path` (every other pair of values), `a closed path` or `one way
+    from a profile that is at no end of the path`: none of them proved.
+
+  A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
+  `circular-feature` with `Sweep`), and its sketches are not
+  lent to or brought from another component.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -895,7 +942,7 @@ component stays its solids):
   sizes of its kind, each above 0 (`chamfer-kind` with `other parameters` or `no distance`),
   their parameters read under the roles of FORMAT.md "Chamfer" (`chamfer-set`), and where two
   sizes differ the face of the first told ("**Chamfer**" below; `chamfer-kind` with `face of the
-  first distance not found`, `faces of equal height` or `edges of both kinds`), with B
+  first distance not found` or `faces of equal height`), with B
   and L 0 or 1 where the layout has them (`chamfer-chain` with `chamfer` or `set`), with edges, picked faces or both (`chamfer-selection` with `no
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
@@ -967,6 +1014,24 @@ component stays its solids):
   points (FORMAT.md "Revolve", "The side of the angle"). The axis no longer follows the
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
+- **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
+  as an extrude's (the region's points), `path_sketch` the path's sketch and `path` the
+  ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
+  profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
+  whole path whatever the order of its curves and wherever on it the profile stands,
+  which is why only a sweep of its whole path is taken. Body names and the bodies a join
+  acts on as for an extrude. Its distances, taper and twist are not written: loss
+  `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
+  of `parameters-of-sketches`.
+- **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
+  and `path_edges` take whole edges, and the file runs a part of one. The importer draws
+  the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
+  its plane the circle's (origin the centre, x the curve's major axis, y the normal × x),
+  the arc about the origin from the edge's start + (1 − share) · half to its end − (1 −
+  share) · half, half being half the edge's angle (FORMAT.md "Sweep", "The distances").
+  The sweep takes that sketch as `path_sketch` and the arc as `path`. The path no longer
+  follows the body: loss `sweep-along-edge` (degraded), counted by sweeps, beside
+  `sweep-fixed`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
   drawn on may be another component's, and X carries it as it stood then, never the
   placements the file stores now.
@@ -1109,20 +1174,31 @@ component stays its solids):
   the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
-- **Chamfer** → one chamfer for each set (FORMAT.md "Chamfer"), placed and named as a
+- **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
   `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
   when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another
-  size may come out on the other face). Otherwise every edge is straight between two planes, and
-  the first distance is on the face for which the chamfer's plane, computed from the edge and
-  its faces, is a plane of a stored solid of the design (neither or both: refused). SolidCraft
-  takes as first the face with the larger z of its outward normal
-  (`docs/WORKING-NOTES.md`): that one on every edge → no `flip`, the other on every edge → `flip:
-  true`, some of each → `edges of both kinds`, equal z → `faces of equal height`. The faces of
-  an edge are the stored planes and round cylinders that hold the edge, among those the
-  recipe's entries name, or among all when these are not two.
-  Of a picked face's edges, straight or circular, all stored faces are looked at.
+  size may come out on the other face). Otherwise the first distance is on the face to the left
+  of the edge (FORMAT.md "Chamfer").
+  - The faces of an edge are the stored planes, round cylinders and round cones that hold the
+    edge, first among those the recipe's entries name, then among all; for either the `.smb`'s
+    faces, then those of the bodies kept with a history (`.smbh`). Of a picked face's edges
+    all are looked at.
+  - The chamfer's own face, a plane or a cone among the stored ones, says whether the corner is an
+    outer or an inner one and has to agree with the rule. Where none is stored the corner is
+    taken as an outer one; an edge whose faces are not told, or where the stored face disagrees,
+    is taken as the others of its set when these are all alike. Both: loss `chamfer-face-assumed`
+    (degraded, counted by sets); the comparison with the stored solid decides. No edge told, or
+    others that are not alike: refused, `face of the first distance not found`.
+  - SolidCraft takes as first the face with the larger z of its outward normal
+    (`docs/WORKING-NOTES.md`): that one → no `flip`, the other → `flip: true`. With equal z its first
+    is the face whose boundary runs downwards along the edge; the other gets the sizes in each
+    other's place (`distance` and `distance2` swapped; an angle a, only between faces at right
+    angles, `distance` = d * tan(a), `distance2` = d). A level edge between such faces, or an angle
+    between others: refused, `faces of equal height`.
+  - A set whose edges need different ones is several chamfers, one for each way, with the same
+    parameters (`Chamfer1`, `Chamfer1_2`).
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
@@ -1681,11 +1757,14 @@ doc when its first rule is written.
 #### More forms of fillets and chamfers (not implemented)
 
 The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
-for a feature, so each set stays one feature, in the sets' order (with the two sets of
+for a feature, so each set stays a feature of its own, in the sets' order (with the two sets of
 `[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-without `Radius` (`no radius`, `fillet-set`), a fillet without sets (`fillet-header`), a
+without `Radius` (`no radius`: a full round or a rule fillet by the look, SolidCraft has
+neither; `fillet-set`), a fillet without sets (`fillet-header`), a
 chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
 no edge (`edge not stored`).
+SolidCraft has a counterpart for two of them, `type: chord` and `type: variable` (`radius2`, `mid`);
+no component has either as its only blocker, so no solid would check the reading.

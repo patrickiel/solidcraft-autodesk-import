@@ -13,7 +13,7 @@ use crate::assembly::{memory_now, Pieces};
 use crate::craft::plugin::types::PluginError;
 use crate::craft::plugin::{control, design, evaluate, log};
 use crate::exports::craft::plugin::importer::FileInfo;
-use crate::{beyond_memory, read_file, refuse, run};
+use crate::{beyond_memory, measure_bodies, read_file, refuse, run};
 
 /// The host's `evaluate` interface as the check's host: the bodies' design is staged in
 /// pieces and opened once, its features and its bodies are asked.
@@ -29,8 +29,8 @@ impl selfcheck::Host for Evaluate {
         design(&mut pieces).map_err(|e| e.to_string())?;
         pieces.end()?;
         let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#)?;
-        let mut measured = run("inspect.measure", "{}")?;
-        Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": measured["bodies"].take() }))
+        let bodies = measure_bodies()?;
+        Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies }))
     }
 
     fn cancelled(&mut self) -> bool {
