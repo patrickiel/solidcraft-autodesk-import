@@ -68,6 +68,8 @@ const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
+/// A Move whose motion lays a point, a line and a plane of its bodies on others.
+const ALIGN: &str = "359F7902";
 const SPLIT: &str = "65CA3206";
 const REMOVE_BODY: &str = "4A782808";
 const SHELL: &str = "E8063467";
@@ -5419,9 +5421,9 @@ fn body_record(design: &Design, id: u64) -> Option<(u64, u64, bool)> {
 #[derive(Debug, PartialEq)]
 struct MoveRecord {
     /// How the motion was given: 0 by distances, 1 by an angle about an axis, 2 from a
-    /// point to a point, 5 freely.
+    /// point to a point, 4 by an Align, 5 freely.
     kind: u32,
-    /// The motion, rows of four, lengths in cm; none: the object stores none.
+    /// The motion, rows of four, lengths in cm; none: the bodies stay where they are.
     matrix: Option<[f64; 16]>,
     /// The holder of the selections of its bodies.
     holder: u64,
@@ -5431,7 +5433,9 @@ struct MoveRecord {
 
 fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
     let [transform] = design.refs_of(id, TRANSFORM)[..] else { return None };
-    let [holder] = design.refs_of(id, PROFILE)[..] else { return None };
+    // an Align names the holders of the geometry it lays its bodies on behind the one of its bodies
+    let holders = design.refs_of(id, PROFILE);
+    let holder = *holders.first().filter(|_| holders.len() == 1 || design.group(id) == ALIGN)?;
     // the motion ends seven bytes in front of the transform's reference to the Move; the
     // byte in front of it says 1 when there is none
     let d = design.bytes(transform);
@@ -5449,7 +5453,7 @@ fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
         (at.checked_sub(4)?, Some(f64s::<16>(&mut c)?))
     };
     let kind = Cursor { d, p: kind_at }.u32()?;
-    if !matches!(kind, 0 | 1 | 2 | 5) {
+    if (kind == 4) != (design.group(id) == ALIGN) || !matches!(kind, 0 | 1 | 2 | 4 | 5) {
         return None;
     }
     let parameters = design.refs_of(transform, ITEM).len();
@@ -9162,7 +9166,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
 /// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, DRAFT, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -9529,7 +9533,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | ALIGN | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -9592,7 +9596,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // where each feature of the file starts in the history
     let mut starts: Vec<(u64, usize)> = Vec::new();
     // the Moves that parameters place, and those parameters
-    let (mut moves_by_parameters, mut move_parameters) = (0, 0);
+    let (mut moves_by_parameters, mut move_parameters, mut aligns) = (0, 0, 0);
     let mut sweep_parameters = 0;
     let mut sweep_edges = 0;
     // the bodies the features of other components leave beside the one they were brought for
@@ -9796,14 +9800,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if design.group(f) == MOVE {
-            let me = |what: &str| format!("the Move {} (object {f}) {what}", named(d, "Move", place));
+        if matches!(design.group(f), MOVE | ALIGN) {
+            let word = if design.group(f) == ALIGN { "Align" } else { "Move" };
+            let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, word, place));
             let Some(m) = move_record(design, f).filter(|_| design.class_version(f) == 0) else {
                 return Err(refusal("move-kind", "record not read", me("has a record that is not read")));
             };
-            let Some((axis, angle, translate)) = m.matrix.as_ref().and_then(motion) else {
-                let what = if m.matrix.is_some() { "not a rigid motion" } else { "no motion stored" };
-                return Err(refusal("move-kind", what, me(&format!("has {what}"))));
+            // none stored: the bodies stay where they are
+            let Some((axis, angle, translate)) = m.matrix.as_ref().map_or(Some(([0.0, 0.0, 1.0], 0.0, [0.0; 3])), motion) else {
+                return Err(refusal("move-kind", "not a rigid motion", me("has no rigid motion")));
             };
             let ours = |held: Vec<u64>| held.into_iter().filter(|r| only.is_none_or(|o| o.contains(r))).collect::<Vec<u64>>();
             let Some(held) = held_bodies(design, m.holder).map(ours).filter(|h| !h.is_empty()) else {
@@ -9843,9 +9848,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 bodies.push(body(record));
             }
+            aligns += usize::from(word == "Align");
             moves_by_parameters += usize::from(m.parameters > 0);
             move_parameters += m.parameters;
-            out.features.push(Feature::Move { name: unique(named(d, "Move", place)), bodies, axis, angle, translate });
+            out.features.push(Feature::Move { name: unique(named(d, word, place)), bodies, axis, angle, translate });
             continue;
         }
         if design.group(f) == SPLIT {
@@ -11918,6 +11924,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("primitive-fixed", standing, "a box or a cylinder stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
+    lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies as far as the file says: it no longer follows its parameters");
     lose("split-fixed", splits, "a Split by planes, faces or straight sketch lines cuts along planes as the file has them: it no longer follows the plane, the face or the line");
     lose("split-sides-assumed", split_sides, "which piece of a Split keeps the body's name, or the order of its new pieces, follows the rule seen in other files: nothing in this one shows it");
@@ -16646,6 +16653,54 @@ mod tests {
         // a mirror and a scale are no motion
         assert_eq!(motion(&[-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]), None);
         assert_eq!(motion(&[2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0]), None);
+    }
+
+    #[test]
+    fn an_align_is_a_move_by_its_own_kind_and_one_without_a_motion_moves_nothing() {
+        use crate::structure::tests::{plain, streams};
+        let shift = [1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, -2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        for version in [8, 3] {
+            let feature = |transform: u64, holders: &[u64]| {
+                let mut out = [vec![0, 0], plain(transform, version)].concat();
+                holders.iter().for_each(|h| out.extend(plain(*h, version)));
+                out
+            };
+            let transform = |kind: u32, matrix: Option<[f64; 16]>, of: u64| {
+                let mut out = [vec![0; 12], kind.to_le_bytes().to_vec(), vec![u8::from(matrix.is_none())]].concat();
+                matrix.iter().flatten().for_each(|x| out.extend(x.to_le_bytes()));
+                out.extend([0, 0, 1, 0, 0, 0, 0]);
+                out.extend(plain(of, version));
+                out
+            };
+            let (meta, bulk) = streams(
+                version,
+                &[
+                    ("359F7902-0000-0000-0000-000000000000", 10, "", feature(20, &[30, 31])),
+                    ("359F7902-0000-0000-0000-000000000000", 11, "", feature(21, &[30])),
+                    ("359F7902-0000-0000-0000-000000000000", 12, "", feature(22, &[30])),
+                    ("64E40C8E-0000-0000-0000-000000000000", 13, "", feature(23, &[30])),
+                    ("64E40C8E-0000-0000-0000-000000000000", 14, "", feature(24, &[30, 31])),
+                    ("64E40C8E-0000-0000-0000-000000000000", 15, "", feature(25, &[30])),
+                    ("84E6245F-0000-0000-0000-000000000000", 20, "", transform(4, Some(shift), 10)),
+                    ("84E6245F-0000-0000-0000-000000000000", 21, "", transform(4, None, 11)),
+                    ("84E6245F-0000-0000-0000-000000000000", 22, "", transform(5, None, 12)),
+                    ("84E6245F-0000-0000-0000-000000000000", 23, "", transform(5, None, 13)),
+                    ("84E6245F-0000-0000-0000-000000000000", 24, "", transform(5, Some(shift), 14)),
+                    ("84E6245F-0000-0000-0000-000000000000", 25, "", transform(4, Some(shift), 15)),
+                    ("2CA5A1CD-0000-0000-0000-000000000000", 30, "", vec![0, 0]),
+                    ("2CA5A1CD-0000-0000-0000-000000000000", 31, "", vec![0, 0]),
+                ],
+                &[],
+            );
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            let read = |kind, matrix| Some(MoveRecord { kind, matrix, holder: 30, parameters: 0 });
+            // the holder of an Align's bodies is its first
+            assert_eq!(move_record(&design, 10), read(4, Some(shift)));
+            assert_eq!([11, 13].map(|id| move_record(&design, id)), [read(4, None), read(5, None)]);
+            // the kinds of one are not the other's, and a Move has one holder
+            assert_eq!([12, 14, 15].map(|id| move_record(&design, id)), [None, None, None]);
+        }
     }
 
     #[test]

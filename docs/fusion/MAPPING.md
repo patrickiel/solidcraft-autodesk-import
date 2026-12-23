@@ -580,7 +580,7 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies, and PasteBodies, which is read; and Arrange and PCB, which are not
+  Align, ComponentFromBodies and PasteBodies, which are read; and Arrange and PCB, which are not
   decided. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
@@ -1288,10 +1288,12 @@ component stays its solids):
   feature's body (its record names the timeline's body, the import feature holds the own
   body that names it). A Move given by distances or by an angle no longer follows its
   parameters (loss `move-fixed`, degraded; its parameters are not written and not counted
-  as `parameters-of-sketches`). Refused: a record that is not read, a Move without a
-  stored motion, a matrix that is no rotation with a translation, and selections that
+  as `parameters-of-sketches`). A Move without a stored motion moves nothing and is written
+  so. An **Align** is written the same way under its own name, and no longer follows what it
+  laid on each other (loss `align-fixed`, degraded). Refused: a record that is not read, a
+  matrix that is no rotation with a translation, and selections that
   name anything but one body record each (faces, sketch objects, components; `move-kind`
-  with `record not read`, `no motion stored`, `not a rigid motion`, `of other than whole
+  with `record not read`, `not a rigid motion`, `of other than whole
   bodies`); a body whose record is not read, that a Combine used up, that no earlier
   feature of the component made, a base feature's body that is not among its own, one of
   the several bodies of one extrude that are not told apart ("Several bodies of one
