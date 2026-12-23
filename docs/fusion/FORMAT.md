@@ -3931,8 +3931,11 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   bytes, u32 1, the holder. The zero bytes are zero in every hole: **no kind of extent
   stands there**. The last holder names the bodies (its selections are `9716F783`, in
   some `23FD...`). The optional one is there in every hole without a depth and in 144 of
-  those of version 5 with one (where b2 is 1); it names a face (`9716F783` over a copy
-  `C46D3EEB`) or a selection `5662F619`, or is empty.
+  those of version 5 with one (where b2 is 1); it names a selection `9716F783`
+  over a copy `C46D3EEB` or a selection `5662F619`, or is empty. With b2 = 1 (98 of the 210 holes of
+  version 5 in 680 files, each with this holder; no other but 8 has it) what it names is a
+  **body** (its recipe is a body's), no face the hole ends at; most likely the body the hole is
+  drilled in (not compared).
 - an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
   (the name as for an extrude).
 
@@ -4052,14 +4055,26 @@ where, is **not known** (the optional holder and b2 are the leads).
   −30 mm up): the stored solid has the cone from the circle of radius 3 at z = −30 to one of
   radius 0.5 at z = −25.670, (3 − 0.5) / tan 30° = 4.330 mm, and a plane there. One hole; no
   other of the 30 countersunk ones looked at is so shallow.
-- **Open: from where a depth counts on a curved face.** Hole 2722 of `Advance Design 2 v1.f3d`
-  (component `Pin`; one distance from a face): diameter 50 mm, depth 237.37 mm, flat, from (120,
-  0, 1418.119) on a cylinder of radius 120 mm along its radius. From that point the hole ends at
-  x = −117.37, where the far wall is as wide as the hole (√(120² − 25²) = 117.367), and leaves a
-  lens of 3879 mm³ (15 368 836.9 mm³). The stored solid is cut right through (15 364 958.77 mm³;
-  by hand 15 364 958.2). A depth counted from x = 117.367, where the drill first cuts its full
-  width, would end at −120.003, outside: one hole, not proved. Until then such a hole differs in
-  the check and the component keeps its exact solid.
+- **A hole can go through though its depth ends inside the body; the wall the file keeps
+  says so.** Three holes of the corpus, all of version 5 and placement 2, flat, with an end on
+  a curved far side; the stored solid is cut right through at each:
+
+  | Hole | diameter, depth | the far side lies |
+  | --- | --- | --- |
+  | 2722 of `Advance Design 2 v1.f3d` (`Pin`) | 50, 237.37 mm | 237.367 to 240 mm from the point |
+  | 2307 of the same (`Slider`) | 120, 181.9 mm | 178.119 to 185.740 mm |
+  | 1302 of `Cardan Joint v1.f3d` (`Pin`) | 10, 16 mm | 18.660 to 20 mm |
+
+  For each the file keeps a cylinder of the hole's radius on its axis that starts with a flat
+  circle at the hole's point and ends on that curved far side, past the depth. No other hole
+  has a wall longer than its depth with such an end (996 walls on the axis of a hole that has a
+  depth looked at in 115 files; two more end curved, both before the depth: 154025 and 556981
+  of `FlangeCutter.f3z`). Written without a depth, SolidCraft builds the three stored solids. What
+  makes Fusion go on is not found: the bytes of the hole, its depth item, its plane and its
+  point are laid out as those of holes that end at their depth (842 of `Design 12 v1.f3d`, 607 of
+  `Design 8 v1.f3d`). Ruled out: a depth counted from where the drill first cuts its full width
+  (1302 would still end inside), and "it goes on when it breaks through in part" (1302 does
+  not reach the far side).
 - **Open**, design 57 of `d1d000b9f9f6258756fb` (counterbored holes with a depth of 20 mm
   through profiles 20 mm thick, tip angle 118°, b2 = 1): `2020 Top Cross Member` builds
   with the stored volume (51 551.48995 against 51 551.48995 mm³) but 0.034 mm² less area
@@ -4230,10 +4245,34 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   targets `00 01` 630, `01 01` 539, `00 00` 46, `01 00` 32 (a kept tool or a target with 1:
   used up or removed by a later feature, not checked one by one). The second byte is not
   understood (visibility is a lead).
-- **Bodies of another component**: the GUID is not zero and the list in front holds
-  entries in 125 Combines of no new component (GUID alone 11); with a new component 7
-  and 4, neither 4. Counted by the bodies' makers: in 437 of the 1264 a tool or the target
-  was made by no earlier feature of the Combine's component. Not read.
+- **Bodies of another component** (680 files up to 80 MB: 326 Combines in 74 files name
+  one, 11 of them with a new component). It is always a **tool, never the target**.
+  - Its place: the holder's transform `2DF7DA30` is the way from the tool's component into
+    the Combine's (491 moved, 489 the identity; the Combine's own bodies have the
+    identity), as for a sketch of another component. The direction by the stored solids of
+    kept tools: a cylinder of `Axle v1` lies on the target's of the Combine 14101 of `Form Car
+    Body Concept - Sample.f3d`, one of `M5 1mm Spacer` on the `Stepper` parts of the Combine
+    355755 of `ba_drive_units.f3d` (both turned and shifted), by the transform only, not by
+    its inverse and not unmoved.
+  - Tools kept: the GUID is zero and the list in front empty (195 of 197); the tool's
+    record says it is there (`00 01` 214, `01 01` 6, `00 00` 3).
+  - Tools not kept: the GUID is set and the list in front holds **one RemoveBody for each
+    tool** (118 Combines, 757 tools, every record `01 01`). That RemoveBody belongs to the
+    *tool's* component, is in no feature list, stands in the timeline directly behind the
+    Combine and names the tool's record: object 3624 at place 139 behind 3599 at 138 in
+    `single chanel middle bit.f3d`, 921 at 119 behind 896 in `torch extender.f3d`, 65829 in
+    `Yesoul S3.f3d`. A null entry goes with a tool whose holder names no record (896 of
+    `single chanel middle bit.f3d`).
+  - By (operation, tools kept): (1,1) 188, (0,0) 78, (1,0) 40, (0,1) 9. Tools of one
+    Combine: one 248, two 28, up to 24. Their makers: `D7015B81` 520, an extrude 241,
+    a Mirror 120, a pattern `AE12AD3F` 32, a Combine 23, `F193B033` 14. One Combine can name
+    the same body once for each occurrence of its component, each holder with its own
+    transform (18735 of `quadruped-v2-may-2026.f3z`: 309 tools, 195 places).
+  - 75 more have the GUID or the list in front and no such body found: 60 with a tool that
+    names no record, 10 one that names two, 5 with bodies of their own only.
+  - By the solids, built exactly: `Pin` of `Cardan Joint v1.f3d` (cut, tool kept, identity) and
+    `Spur Gear (26 teeth)` of `Case_Revision 1 v14.f3d` (4435: cut, tool used up, turned by 35°
+    and shifted).
 - **Who made the bodies** (where a record is named): targets by an extrude of the
   component with one record 576, with two or more 89, by a base feature outside the list
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
@@ -4241,8 +4280,7 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
   record where its profile has not one entry for each body ("Which record is which lump"),
   and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
-  selections `5A1BF548` and those that name no record; what the GUID and the list in front
-  say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
+  selections `5A1BF548` and those that name no record (`docs/TEST-FILES-WANTED.md` 15).
 
 #### RemoveBody
 
@@ -5631,8 +5669,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       optional holder are the leads; the two tapped holes of `TerminalBlock v3` in
       `FlangeCutter.f3z` have no depth and end inside the body: 5.2 mm³ each where through
       all takes 6.8 and cuts the pins behind off), b0 and b1, a point of kind 12
-      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), from where a
-      depth counts on a curved face (2722 of `Advance Design 2 v1.f3d`), what the second
+      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), why a
+      hole goes through past its depth (the table under "Hole"), what the second
       reference of placement 1 names and a second point off the hole's axis, fewer points than picks, the two
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).

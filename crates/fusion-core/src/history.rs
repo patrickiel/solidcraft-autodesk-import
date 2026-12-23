@@ -627,6 +627,20 @@ pub enum Feature {
         /// The name of the body, when a Move names it; else none.
         named: Option<String>,
     },
+    /// The body of another component that a Combine takes as a tool, as its component's
+    /// model blob last has it: an import feature of exactly that solid, in front of the
+    /// Combine (docs/fusion/MAPPING.md "Combine").
+    Tool {
+        name: String,
+        /// The body object its body record names: a model blob of the other component
+        /// lists it.
+        body: u64,
+        /// The body as STEP, in the coordinates of its own component; empty until the
+        /// caller has read it from the blob ([`History::tools`], [`History::set_tool`]).
+        step: String,
+        /// The body's name here.
+        named: String,
+    },
     /// A Move of whole bodies by a rigid motion.
     Move {
         name: String,
@@ -711,7 +725,7 @@ impl Feature {
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
-            Feature::Remove { body, .. } | Feature::Coil { body, .. } => vec![body],
+            Feature::Remove { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
         }
@@ -786,6 +800,26 @@ impl History {
             _ => None,
         };
         self.features.iter().filter_map(body).collect()
+    }
+
+    /// The bodies of other components its Combines take as tools, by their body objects.
+    pub fn tools(&self) -> BTreeSet<u64> {
+        let body = |f: &Feature| match f {
+            Feature::Tool { body, .. } => Some(*body),
+            _ => None,
+        };
+        self.features.iter().filter_map(body).collect()
+    }
+
+    /// Gives every tool that is the body `body` of another component its solid as STEP.
+    pub fn set_tool(&mut self, body: u64, text: &str) {
+        for f in &mut self.features {
+            if let Feature::Tool { body: b, step, .. } = f {
+                if *b == body {
+                    *step = text.to_string();
+                }
+            }
+        }
     }
 
     /// Gives the base feature's or the Form's body `body` its solid as STEP; `None`: the
@@ -966,7 +1000,7 @@ impl History {
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Draft { angle, .. } => *angle = swapped(angle),
-                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
+                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -1140,6 +1174,12 @@ impl History {
                     if let Some(named) = named {
                         feature["body_names"] = json!([named]);
                     }
+                    feature
+                }
+                Feature::Tool { name, step, named, .. } => {
+                    let file = format!("{} {id}.step", autodesk_core::design::file_stem(name));
+                    let mut feature = autodesk_core::design::import_feature(id, name, &file, step.clone(), component);
+                    feature["body_names"] = json!([named]);
                     feature
                 }
                 // as SolidCraft saves a move: lengths and the angle as text with their units
@@ -8061,6 +8101,23 @@ fn bar(face: &StoredFace) -> Option<Bar> {
     whole_band(face)
 }
 
+/// Whether `face` is the wall of a hole of the radius `radius` that starts at `from`, flat and
+/// round, and runs along `way` (unit) to an end that is not flat and lies past `depth`; all mm
+/// (docs/fusion/FORMAT.md "Hole").
+fn runs_past(face: &StoredFace, from: [f64; 3], way: [f64; 3], radius: f64, depth: f64) -> bool {
+    let Some(Surface::Cone { axis, radius: own, ratio, sine, .. }) = face.face.surface else { return false };
+    if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || (own - radius).abs() > 1e-5 || dot(axis, way).abs() < 1.0 - 1e-9 {
+        return false;
+    }
+    let Some([a, b]) = face.around.as_deref() else { return false };
+    let starts = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { centre, ratio, .. }) if (ratio - 1.0).abs() < 1e-12 && (0..3).all(|k| (centre[k] - from[k]).abs() < 1e-4));
+    let ends = |e: &NamedEdge| match &e.curve {
+        Some(curve @ EdgeCurve::Spline { knots, .. }) => knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| dot([0, 1, 2].map(|k| p[k] - from[k]), way) > depth + 1e-3),
+        _ => false,
+    };
+    starts(a) && ends(b) || starts(b) && ends(a)
+}
+
 /// As [`bar`], wherever its material is.
 fn whole_band(face: &StoredFace) -> Option<Bar> {
     let Some(Surface::Cone { radius, ratio, sine, .. }) = face.face.surface else { return None };
@@ -9407,6 +9464,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut threads, mut threads_left) = (0, 0);
     let mut thread_left: Option<String> = None;
     let mut tapped_holes = 0;
+    let mut holes_past = 0;
     let mut grooves = 0;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
@@ -9446,6 +9504,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Forms whose bodies are import features, and those that hold no body
     let (mut forms, mut empty_forms) = (0, 0);
     let mut derived = 0;
+    let mut tools_brought = 0;
     // the bodies Mirrors and Splits made: each has its name from its Mirror or Split
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     let mut splits = 0;
@@ -9594,10 +9653,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if c.component {
                 return Err(refusal("combine-component", "new component", me("puts its result into a new component")));
             }
-            if c.foreign {
-                return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component")));
-            }
+            let body = |record: u64| format!("Body {record}");
             let mut used = Vec::with_capacity(c.tools.len() + 1);
+            // the tools of other components: their names here
+            let mut foreign: Vec<String> = Vec::new();
             for holder in std::iter::once(c.target).chain(c.tools.iter().copied()) {
                 let Some(record) = held_body(design, holder) else {
                     return Err(refusal("combine-body", "body not found", me("names a body that is not found (a body an earlier feature changed or moved)")));
@@ -9605,11 +9664,32 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let Some((object, maker, _)) = body_record(design, record) else {
                     return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
                 };
+                if !list[..place].contains(&maker) {
+                    let [here, there] = components_of(design, &[f, maker])[..] else { unreachable!("two were asked") };
+                    if here.is_none() || there.is_none() || here == there {
+                        return Err(refusal("combine-component", "body made by no earlier feature", me("names a body no earlier feature of its component made")));
+                    }
+                    if holder == c.target {
+                        return Err(refusal("combine-component", "target of another component", me("changes a body of another component")));
+                    }
+                    let Some((axis, angle, translate)) = transform(design, holder).as_ref().and_then(motion) else {
+                        return Err(refusal("combine-component", "tool not placed by a rigid motion", me("names a body of another component whose place here is not read")));
+                    };
+                    // a name of its own: another Combine can take the same body again, and this
+                    // one the same body of each occurrence of its component
+                    let again = foreign.iter().filter(|t| t.split(" of ").next() == Some(&body(record))).count();
+                    let title = unique(format!("{} (tool)", named(d, "Combine", place)));
+                    let tool = format!("{} of {f}{}", body(record), if again > 0 { format!(" ({})", again + 1) } else { String::new() });
+                    out.features.push(Feature::Tool { name: title.clone(), body: object, step: String::new(), named: tool.clone() });
+                    if angle != 0.0 || translate != [0.0; 3] {
+                        out.features.push(Feature::Move { name: unique(format!("{title} place")), bodies: vec![tool.clone()], axis, angle, translate });
+                    }
+                    foreign.push(tool);
+                    tools_brought += 1;
+                    continue;
+                }
                 if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
                     return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
-                }
-                if !list[..place].contains(&maker) {
-                    return Err(refusal("combine-component", "bodies of another component", me("names a body no earlier feature of its component made")));
                 }
                 if is_imported(design.group(maker)) {
                     if !name_imported(&mut out.features, design, object, format!("Body {record}")) {
@@ -9621,7 +9701,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 used.push((record, maker));
             }
-            let body = |record: u64| format!("Body {record}");
+            if c.foreign && foreign.is_empty() {
+                return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component that are not found")));
+            }
             for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !is_imported(design.group(u.1))) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // of several bodies not told apart: right only when a join takes them all
@@ -9642,13 +9724,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let (Some([piece]), "cut") = (records.get(&f).map(Vec::as_slice), operation) {
                 pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
             }
+            // kept are the component's own tools: a body of another component stays there
+            let keep = c.keep && used.len() > 1;
             out.features.push(Feature::Combine {
                 name: unique(named(d, "Combine", place)),
                 operation,
                 target: body(used[0].0),
-                tools: used[1..].iter().map(|u| body(u.0)).collect(),
-                keep: c.keep,
+                tools: used[1..].iter().map(|u| body(u.0)).chain(foreign.iter().cloned()).collect(),
+                keep,
             });
+            if keep {
+                out.features.extend(foreign.into_iter().map(|body| Feature::Remove { name: unique("Remove".into()), body }));
+            }
             continue;
         }
         if design.group(f) == MOVE {
@@ -10731,6 +10818,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(refusal("hole-size", "countersink", me("has a countersink whose sizes are not read"))),
                 },
             };
+            // the wall the file keeps of it runs past its depth: it goes through all
+            let past = depth.is_some_and(|depth| {
+                let way = h.plane.and_then(|plane| hole_normal(design, plane)).map(|n| if h.along { n } else { n.map(|c| -c) });
+                let radius = tapped.unwrap_or(diameter.value) * MM / 2.0;
+                way.is_some_and(|way| {
+                    h.points.iter().all(|t| {
+                        let from = hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM));
+                        from.is_some_and(|from| shared.stored.get_or_init(|| (shared.faces)()).iter().any(|face| runs_past(face, from, way, radius, depth.value * MM)))
+                    })
+                })
+            });
+            if past {
+                holes_past += 1;
+            }
+            let depth = depth.filter(|_| !past);
             // a hole shallower than its countersink is the whole cone, with a flat end
             let cone = match (depth, &sizes[..]) {
                 (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, tapped.unwrap_or(diameter.value), angle.value)).filter(|cone| depth.value < cone - 1e-7),
@@ -11594,7 +11696,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -11737,6 +11839,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
+    lose("combine-tools", tools_brought, "a body of another component that a Combine joins or cuts with stands here as its exact solid: it no longer follows its component");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
@@ -11766,6 +11869,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
     lose("thread-groove", grooves, "a modelled thread is its groove cut out along its axis, right-handed and with the sizes the file has: it carries no designation and no longer follows the thread's size or length");
     lose("hole-tapped-fixed", tapped_holes, "a tapped hole is drilled to its thread's minor diameter as the file has it: it no longer follows the hole's own diameter or the thread's size");
+    lose("hole-through", holes_past, "a hole whose wall the file has longer than the hole's depth goes through all: it no longer follows its depth");
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets + sweep_parameters), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
@@ -15408,6 +15512,62 @@ mod tests {
         // an extrude no Combine names leaves the names to SolidCraft
         assert_eq!(written[1].get("body_names"), None);
         assert_eq!(written[2], json!({ "type": "combine", "id": 6, "name": "Combine1", "operation": "cut", "target": "Body 34", "tools": ["Body 32", "Body 33"], "keep_tools": true, "component": 2 }));
+    }
+
+    #[test]
+    fn a_tool_of_another_component_is_an_import_feature_in_front_of_its_combine() {
+        let tool = |body, named: &str| Feature::Tool { name: "Combine1 (tool)".into(), body, step: String::new(), named: named.into() };
+        let mut h = History {
+            features: vec![
+                tool(43, "Body 33 of 10"),
+                Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 34".into(), tools: vec!["Body 33 of 10".into()], keep: false },
+                tool(43, "Body 33 of 11"),
+            ],
+            ..History::default()
+        };
+        // the same body for two Combines: one solid to read, given to both
+        assert_eq!(h.tools(), BTreeSet::from([43]));
+        h.set_tool(43, "ISO");
+        let written = h.written(4, 2);
+        assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Body 33 of 10"])));
+        assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!("ISO"), &json!(["Body 33 of 11"])));
+        assert_eq!(written[1]["tools"], json!(["Body 33 of 10"]));
+    }
+
+    #[test]
+    fn a_hole_whose_wall_is_longer_than_its_depth_goes_through() {
+        // a drill of 5 mm radius from (0, -10, 0) along y into a shaft of 10 mm radius about z:
+        // its wall ends on the far side between y = 8.66 and y = 10
+        let circle = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, -10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
+        let far = |y: [f64; 3]| NamedEdge {
+            curve: Some(EdgeCurve::Spline { degree: 1, knots: vec![0.0, 1.0, 2.0], multiplicities: vec![2, 1, 2], points: vec![[5.0, y[0], 0.0], [0.0, y[1], 5.0], [5.0, y[2], 0.0]], weights: None, closed: true, tolerance: 0.0 }),
+            ends: None,
+        };
+        let wall = |edges: Vec<NamedEdge>| StoredFace {
+            record: None,
+            borders: None,
+            outline: None,
+            face: TaggedFace {
+                tags: Vec::new(),
+                surface: Some(Surface::Cone { centre: [0.0; 3], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: 0.0, cosine: 1.0 }),
+            },
+            forward: false,
+            alone: None,
+            around: Some(edges),
+        };
+        let face = wall(vec![far([8.66, 10.0, 8.66]), circle.clone()]);
+        let past = |face: &StoredFace, depth| runs_past(face, [0.0, -10.0, 0.0], [0.0, 1.0, 0.0], 5.0, depth);
+        assert!(past(&face, 16.0));
+        // the depth ends in the far side: through too; behind it the depth says what it did
+        assert!(past(&face, 19.0));
+        assert!(!past(&face, 25.0));
+        // of another size, from another point, the other way
+        assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, 1.0, 0.0], 4.0, 16.0));
+        assert!(!runs_past(&face, [0.0, -9.0, 0.0], [0.0, 1.0, 0.0], 5.0, 16.0));
+        assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, -1.0, 0.0], 5.0, 16.0));
+        // a flat end says nothing: another hole on the axis may have made it
+        let flat = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, 10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
+        assert!(!past(&wall(vec![circle, flat]), 16.0));
     }
 
     /// A Split 10 by the objects `tools` select (each its class, its id and what it refers
