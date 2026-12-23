@@ -3694,14 +3694,17 @@ byte 19:
   Threads` 58, `ANSI Metric M Profile` 2, `GB Metric profile` 1.
 - u8 **full length**: 1 in 374, 0 in 27. In class version 2 the two items below are null
   with 1 and set with 0; in the later versions they are always set.
-- u32 1 (137) or 2 (264); every thread of a tapped hole has 2. Not understood.
+- u32 1 (137) or 2 (264); every thread of a tapped hole has 2: **which end** of its face a
+  thread over a part of the length is at, 2 the start (the end the stored cylinder's axis
+  points away from), 1 the far end ("A modelled thread cuts its groove" below).
 - f64 **major diameter**, f64 **minor diameter** (cm); u8 **modelled** (1 in 46, 0 in
   355); f64 **pitch**, f64 pitch diameter (cm; minor < pitch diameter < major in all
   401). `Caliper Bracket.f3d`, thread 439: `3/8-16 UNC`, `3B`, 0.9525, 0.794004, cosmetic,
   0.15875 (1/16 in), 0.854964. The diameters are the class's limits, not the nominal size:
   `M6x1` `6H` has 0.6147 and 0.5035, `M6x1` `6g` 0.5884 and 0.47435.
 - a reference to the tapped hole `1C037A07` (68; null in the others), two references to
-  items `D91D429C` (presumably length and offset; their parameters were not read).
+  items `D91D429C`: the parameters with the roles `ThreadLength` and `ThreadOffset` (cm; the
+  offset is 0 in every modelled thread looked at).
 - u8 1 and 40 zero bytes (all 401).
 - u32 count and that many references to holders `2CA5A1CD`, one for each **face**: 1 in
   158, 2 in 73, 4 in 65, 6 in 44, 5 in 30, 7 in 12, 9 in 12, 14 in 6, 3 in 1. A holder
@@ -3741,7 +3744,29 @@ major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved 
 whole face all the same**: `Pen Cap` of `CAM Turning Pen Assembly.f3d` (`Thread1`, length
 0.5 in from an offset of 0): in the state after the revolve the bore has radius 5.7531 mm,
 in the state after the thread 5.36829 mm, both from y -45.688 to -96.7 mm ("The history
-behind the model"). A modelled thread's helical faces were not followed.
+behind the model").
+
+**A modelled thread cuts its groove into that face.** The face is first set to its size as
+a cosmetic thread's: a shaft's to the major diameter, a bore's to the minor one, over its
+whole length. The groove is right-handed in every solid looked at (where a left hand would be
+kept is not known), its section a trapezoid with flanks at 30 degrees, exactly half a pitch
+wide at the stored pitch diameter and from the minor to the major diameter: `boltP1` of
+`nut-bolt assembly v4.f3d` built so has the area 310.938152 mm² and the volume 154.0695 mm³,
+stored are 310.938156 and 154.069476. Its place: at the end of the face that the stored
+cylinder's axis points away from (the start) the middle of the groove lies, seen from the
+axis, along -(axis × major) on a shaft and +(axis × major) in a bore, `major` being the
+stored cylinder's reference direction. The start is that of the face as it is once it has the
+thread's size: at a chamfer the size moves its end (`M3x8 SHCS` below: from 7.7 to 7.7365 mm).
+Most files keep no copy of the face at that size, only the one before the thread.
+A thread over a part of the face covers `ThreadLength` at the end the u32 names: with 2
+`bolt` of `nut+bolt v1.f3d`, 0 to 30 of 70 mm; with 1 `Thread2` of `butane torch v2.f3z`
+(object 1955), 36 to 40 of 40 mm, and `M3x40 SHCS`. The groove's angle follows from the
+face's start in both cases, not from the end the thread is at.
+**The groove ends flat**, on a plane across the axis, at both ends of what the thread covers,
+also where the solid goes on: the screw `M3x8 SHCS` of `Prusawire.2026.R1_Modeled_Belts.f3z`
+has helix ends on z 0 (under the head) and z 7.7365, where its tip's chamfer begins, and the
+chamfer's cone is whole; `M3x40 SHCS` there has them at 21.7365 and 39.7365 for a length of
+18 mm.
 
 **Not found**: the hand (no field that differs was seen: the corpus may hold no
 left-handed thread), the u32 1 / 2, the 16-byte entries, the roles of the two items.
