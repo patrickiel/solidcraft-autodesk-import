@@ -2280,7 +2280,10 @@ loop".
   (`docs/fusion/FORMAT.md` "The history behind the model") and names the first that departs.
   Components pair with the file's steps by name, so one whose name stands twice, or differs in
   the structure, has none; the bodies of one import, written one by one, depart falsely between
-  them.
+  them, and so does a join whose joined body the file keeps among that step's bodies
+  beside the one it grew. It takes `target/release` or `target/debug` only, not
+  `AUTODESK2SC`. `autodesk2sc FILE --keep-history -o DIR` writes no `NAME.history.json`
+  for a component whose stored solids are left out.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

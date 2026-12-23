@@ -3193,6 +3193,20 @@ record of the stream, the header being 0).
   (Extrude33, counter 5174): (`6`, 397) against root face #82 with (`10`, 395), (`4`,
   334), (`6`, 397), a face of 1722.64 mm², while the one face that carries (`6`, 397)
   alone is a face of 418 mm² of a 6-face body.
+- **A root face that shares only texts with its selection's tags can lie elsewhere than
+  the body it was picked on is built.** `Duct_Printed_Mount_Adapter.f3d` Extrude1 (new
+  body `5 mm`, direction (1.4e-16, 1.2e-16, −1), the first feature behind a Base
+  Feature `D7015B81`): root face #18 is a plane at y = −20 mm with the outward normal
+  −y, across the extrude's direction, while the body the extrude makes lies between z =
+  418.85 and 423.85 mm (its Chamfer1 has an edge through (241.1286, −252.9414, 418.85)).
+  `case bottom - F3Z.f3z` component `case bottom v6`, Extrude9 (new body): the root
+  face lies at z = 127.825 mm, outward +z, a strip through (1.5258, 0.7339, 127.825),
+  while every sketch and face of the features before it lies at z ≤ 0. Written from
+  those faces SolidCraft finds no face at the point (`has no closed profiles`) in both.
+  So a root face is the picked face in place only where it shares a whole tag, text
+  and ids, with the selection's (the 25 and 8 of the count above are not).
+  Inferred, not shown: the face is kept as its body was before a transform (the
+  direction's rounding in the first is a product's).
 - **The stored solids bear it out.** The test: an extrude of one side by a distance
   from the profile's plane; its face moved by that distance along its normal ("The
   direction and the side"); a planar face of the `.smb` in that plane with the same
@@ -3302,15 +3316,43 @@ took it away, or a cut ran out of the body): they decide nothing.
   `arm.f3d` has none anywhere that turns −z into −x (its only ones: the `F47A46FB` 562
   and 598, a turn about z).
 - Not shown: an extent through all (one extrude of faces in the corpus), where only
-  the header's byte P could tell the side; an offset start and a second side, which
-  count along the same normal by inference only.
-- **Faces and sketch curves in one profile follow another rule**, not found: `Cable
-  Chain Guide for Centre Gantry v9.f3d` extrude 523 (join `-7 mm`, direction the face's
-  outward normal −z): the end face #391 lies 7 mm outward. `TinyEngineer.f3d`
-  (`github/jamro__tiny-engineer/3d_models/cad/`) Extrude2 (3685392, join `2.5 mm`,
-  direction against the outward normal): end face inward. `TinyEngineerHalloween.f3d`
-  Extrude11 (5106824, join, positive, direction the outward normal): outward. The
-  sketch's normal was not compared.
+  the header's byte P could tell the side.
+- **A start at an object or at an offset, an extent to an object and a second side are
+  a sketch profile's** ("The extrude", the same header fields and parameters), counted
+  along the faces' outward normal where a sketch's are counted along its normal. Shown
+  for the extent to an object: `corner_panel_clip_3mm_x12.f3d`
+  (`github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/`) Extrude4
+  (object 1061, join, extent 2 to the holder 1080, `Side1Offset` `0.00 mm`, byte P 1,
+  direction (0, 1, 0)): its profile is a face at y = 3.2 mm, outward +y, and the face it
+  goes to lies 4.4 mm against that normal; the body after it, built so, has 2614.8357
+  mm³, the volume of the body the file keeps of that step, and 2380.1149 mm³ after the
+  Chamfer3 behind it, the file's again (`autodesk2sc --history-steps`). Borne out by
+  the build, the history with such an extrude giving exactly the component's stored
+  solids in SolidCraft: one face to an object in `Two Button.f3d` (`Case`), `macro
+  keyboard v2.f3z` (`horizontall knob`, two such extrudes, and `push button swich`),
+  `the-circuit-graver-ii v42.f3z` (`gantry`) and `New assembly.f3z` (`New x carriage`,
+  two); several faces to an object in `TinyEngineerLcdCabinet.f3d` (`CabinetBody`). The
+  other three by inference only: no component with one is confirmed by its stored
+  solids yet (each has another feature that is not read or that SolidCraft does not
+  build). Counted over
+  the 61 of 65 files with a refused face profile that read within 15 minutes, by
+  components: one face to an object 95 (35 files), several faces to an object 13 (11),
+  several faces from an object 7 (7), one face from an object 2 (1), one face at an
+  offset 2 (2), several faces at an offset 1, one face symmetric 2 (1; the distance each
+  side's), one face to two objects on two sides 1.
+- **Faces and sketch curves in one profile run as the sketch's regions do**: along the
+  sketch's normal by the distance's sign, whatever the faces' outward normal is. The
+  faces lie in the sketch's plane. `Cable Chain Guide for Centre Gantry v9.f3d` extrude
+  523 (join `-7 mm`, direction (0, 0, −1), the face's outward normal; profile holder
+  with the face selection and the pieces 1857 of sketch 239, whose placement is the
+  identity: normal +z): the end face #391 lies 7 mm outward, at −z. `TinyEngineer.f3d`
+  (`github/jamro__tiny-engineer/3d_models/cad/`) component `Mug`, Extrude2 (3685392,
+  join `2.5 mm`, sketch `Sketch1` in z = 0 with the normal +z, the face's outward normal
+  −z): end face inward, at +z. `TinyEngineerHalloween.f3d` component `LampBase`,
+  Extrude11 (5106824, join, positive, sketch `Sketch5` in z = 26 mm with the normal +z,
+  the face outward +z): outward. The last two are borne out by the build: the faces
+  extruded as the sketch's regions give exactly the stored solids of `Mug` and
+  `LampBase` in SolidCraft, and of `SkeletonSideBearingSup` in `MOD_JOINT.f3z`. Counted: 10 components in 9 files have such an extrude.
 
 **Counts**: the 524 extrudes with such a holder in the 557 `.f3d` files of the corpus up
 to 20 MB (92 files have one). By the Python study reader, whose surface and loop reading
@@ -3383,6 +3425,19 @@ vertices:
   mm². Every point of the face lies inside the circles of the four large arcs. Extrude
   744 (cut): selection 755, first entry (`2`, 308), kept face #2 (body #31) at x = 266.7
   mm.
+- Edges off the plane. The sampled points of a kept planar face's edges lie off the
+  face's own plane by more than a nanometre in some files, largest distance for each
+  such face, mm: `Robotito v3.f3z` component `Body1` 1.16e-4; `Arms_Body v1.f3d` 1.5e-4
+  (two faces), 1.3e-3, 1.85e-2; `ESP32 Time Server enclosure.f3z` 7.2e-5 (two); `Left
+  Finger BioMech Prosthesis V2 beta.f3d` 1.25e-6 (two), 1.98e-5, 1.28e-4, 2.76e-4,
+  3.8e-3. Two groups: below a micrometre (ten faces) and from 1.3e-3 mm up (three). No
+  component with such a face is confirmed by its stored solids (each has features that
+  are not read).
+- A long narrow face. `plate - F3D.f3d` (`plate v3`): the profile is a face of 379.16
+  by 1.5 mm, the side of a plate; the best point of a grid of 40 by 40 lies 0.733875 mm
+  from the outline, less than two thousandths of the face's size. With that point
+  SolidCraft takes the face and the component builds exactly its stored solids; so
+  does `gethin PLATE 2 v4` of `Final Assembly - Gethin75.f3z`, refused for the same.
 
 **Open.**
 
@@ -3397,7 +3452,8 @@ vertices:
   were not run against the list or the side.
 - Why the header's direction is against the face's normal or across it, and where a
   matrix for it is, if anywhere.
-- The side of a profile of faces and sketch curves, and of an extent through all.
+- The side of an extent through all. A start at an object or an offset and a second
+  side of a profile of faces against a stored solid.
 
 #### The face a selection names
 
