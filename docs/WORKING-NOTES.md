@@ -440,17 +440,18 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - **A point up to 2 mm beside a face takes the nearest face without an error**; 3.9 mm
     beside: "no face of Body1 at [45, 35, 5]". A point must lie on its face; only the
     comparison with the stored solid catches one that does not.
-  - **It can take minutes before it refuses**: `DeleteFace1` of the two spur gears of `Claw2D2
-    v41.f3z` (an imported body of 482 faces, 384 of them splines) is refused after 430 s ("ends
-    in face 162, the corner of a round made after it"), so the file opens in 7 minutes on the
-    command line and 16 through the plugin, with the same result as without that history. A
-    second open takes 1 s: SolidCraft keeps opened designs in its data folder
+  - **It can take minutes before it refuses**: a plane among spline faces on an imported body
+    of 482 faces, 384 of them splines, 430 s ("ends in face 162, the corner of a round made
+    after it"). The importer does not write that one (`docs/fusion/MAPPING.md` "DeleteFace", "A
+    plane among curved faces").
+  - **A second open takes 1 s**: SolidCraft keeps opened designs in its data folder
     (`solidcraft/imports/opened-designs`), so a time is measured with an empty `XDG_DATA_HOME`.
   - Without `body` it takes the body its first point lies on, and wants every face on that
     body: points on two bodies in one feature are "no face of A at [...]". One feature for
     each body.
-  - It closes a gap with planes only, and takes a round only with its whole tangent chain:
-    a plane beside a cylinder or a spline face, a countersink's cone over its hole and a
+  - It needs planes beside a gap to close it (it extends a spline face to them, 2 to 4 s on a
+    plate), and takes a round only with its whole tangent chain: a plane among cylinders or
+    spline faces, a countersink's cone over its hole and a
     cylinder beside a cone are refused, each with a message that names the two faces
     (`docs/fusion/MAPPING.md` "DeleteFace": 13 of 26 Fusion components checked).
 - **`draft`** (command `solid.draft`: `faces`, `angle`, `neutral`, `pull`, `body`; the
