@@ -104,7 +104,7 @@ files it alone holds back.
 | 8. Modelled threads: read since this count (cut as their own groove; `nut`, `bottom plate`, `key`, `boltP1`, `boltP2`, `Slider v4`, `butane torch v1` exact) | medium | 4 | 223 | 300 | 74 / 30 / 3 |
 | 9. Profile regions (what is left) | medium | 4 | 227 | 308 | 104 / 73 / 1 |
 | 10. Loft | large | 7 | 234 | 316 | 46 / 34 / 5 |
-| 11. PasteBodies | large | 7 | 241 | 323 | 338 / 76 / 3 |
+| 11. PasteBodies: read since this count as the base feature it makes (180 components have no refusal left; of 49 checked 37 exact; `Hopper Mockup.f3d` whole) | large | 7 | 241 | 323 | 338 / 76 / 3 |
 | 12. Moves and Combines with bodies of another component | large | 7 | 248 | 336 | 154 / 62 / 1 |
 | 13. OffsetFaces of other faces | medium | 3 | 251 | 339 | 57 / 37 / 0 |
 | 14. Record classes ~: `BCE0AD0E`, `Align`, a base mesh feature, `73615646` | medium each | 3 each | | | 15 / 15 / 2, 28 / 18 / 0, 15 / 14 / 3, 27 / 17 / 2 |
