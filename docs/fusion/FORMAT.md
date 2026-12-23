@@ -607,6 +607,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | other copies a selection holds | `C46D3EEB` (a face), `CD57BC48`, `E03784ED` (not read) | |
 | timeline group | `A917FE80` | `CB844AB6` |
 | Shell | `E8063467` ("Shell") | |
+| Thicken | `BCE0AD0E` ("Thicken") | `2EDC2536` |
 | base feature | `D7015B81` | `2FCB0587` |
 
 #### The features in order
@@ -662,7 +663,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   `73615646` Pipe 69/24; `6C90740C` Form 66/32; `359F7902` Align 65/22; `803DEC43` WorkAxis
   54/31; `5F40832C` WorkPoint 47/15; `D0F69AAA` GeometricRelationship 44/10; `B0EEF272` PCB
   40/36; `7C5886AE` SplitFace 37/8; `85B1FC69` CircularComponentPattern 36/13; `29098FE8`
-  MotionLink 30/16. Rarer (26 and fewer), by their name text: `1589BC73` SurfaceOffset,
+  MotionLink 30/16. Rarer (26 and fewer), by their name text: `BCE0AD0E` Thicken ("Thicken"),
+  `16722593` SurfaceStitch, `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `13BE0EF0` Torus,
   `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
@@ -5043,6 +5045,98 @@ A feature `E8063467` (class versions 2 and 3): 133 in 80 designs, all in a featu
 - **Open**: version 3's second u8; what the empty lists hold; both sides with other values.
 - Smallest: `glass bottle v1.f3d` 663 (2 mm, face `3:[302]`). The copy of that face has its
   circle at z = 240.0000035762787 mm and its plane at 240.
+
+#### Thicken
+
+A feature `BCE0AD0E` (base `2EDC2536`, module Fusion; its name text is `Thicken`, `Verdicken`
+in a German file): a surface body, or faces of one, given a thickness and so made a solid.
+25 objects in 16 designs of 16 files, all in a feature list; without the copies of a design
+19 in 13. Class version 0 in the streams 3, 4 and 5 (14 objects: 720 bytes in stream 3, 320
+to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
+
+- **The record**, all 25 read so (from offset 19): `00`; a u8 and, when it is 1, a u32 number
+  of named values (0 in all; the u8 is 0 in `7-5 Example File.f3d` 5408 and `TheHelmet.f3z`
+  1279); **in version 1 one more u8**, always 0; a u32, **the operation** (4 a new body: 22;
+  1 a join: 3; no other value occurs); a u32 count and references to its **holders
+  `2CA5A1CD`** (one in 24, two in the Vase); **a u8, both sides** (1 in three, see below); a
+  u8, 1 in all 25 (not explained); a reference to the parameter item `D91D429C` of **the
+  thickness** (role `Thickness`); lists of bodies, each a u32 count and references (three in
+  version 0, four in version 1, whose first is empty); an s16 GUID (zeros); `00 00 00`; the
+  list of its parts (3 in `7-5`: the holder, its selection, the item; 6 in the Vase); a u32
+  (0x29f in `7-5`, 0x21 Vase, 0x65 Turbine, 0x0b `Design 16`: not explained); the name
+  (`Thicken`), a u64 number, the user's name (empty) and the common end of a feature.
+- **The lists of bodies** are the ones of an extrude ("The bodies an extrude or a revolve
+  acts on"). A new body: the list of bodies made holds one body record `D26351F0` whose
+  maker is the Thicken, the others are empty. A join: the lists of bodies made and used are
+  empty and the last holds one holder `2CA5A1CD` with one selection `9716F783` of the body
+  joined (`Casing.f3z` 364784: the body Thicken 364693 made; `Prusawire` 1713: the body of
+  an extrude).
+- **What is thickened** is what the holders list: selections `5662F619` of faces (lead u32
+  `00000001`, recipe `bounded_face_recipe_data`, a copy `C46D3EEB`) or `9716F783` of a body
+  (lead `00000100`, recipe `body_recipe_data`), each with the body record of its body. In
+  every file all of them name one surface body:
+
+  | Picked | Thickens | The surface body is made by |
+  |---|---|---|
+  | one face | `Turbine.f3d` 390 | an extrude of single sketch curves (347) |
+  | | `Micro Class Drone.f3d` 65903, 68053, 70191, 72448 (four components) | a Form |
+  | | `Design 16 v1.f3d` 722 | a Loft (531) |
+  | | `7-5 Example File.f3d`, `7-6 Example File.f3d`, `7-7 End File.f3d`, `7-7 Example File.f3d` 5408 (one Thicken, four files) | a Form (4083) |
+  | | `FlangeCutter.f3z` 173037 (component `Stub`) | an extrude (172817) |
+  | | `Casing.f3z` and `all together.f3z` 364693, 364784, 365279 (one design, two files) | a SurfaceOffset `1589BC73` each |
+  | five faces | `Prusawire.2026.R1_Modeled_Belts.f3z` 1713 (`M3 hex nut T-Nut 3030 v3`) | an extrude (806); the body has these five faces |
+  | two faces in one holder, the body in a second (lead `00000200`) | `DecorativeVase.f3d` 9005 (`PracticeSession1`) | a SurfaceStitch `16722593`; the body has these two faces |
+  | the body | `Motorcycle Suspension Linkage.f3d` 12008 (three files) | a SurfaceOffset (9060) |
+  | | `TheHelmet.f3z` 1279 (stream 3) | a Revolve (1010) |
+  | | `Casing.f3z` and `all together.f3z` 365452 | a SurfaceOffset |
+
+  Where the stored solids were looked at (below) the faces picked are all the faces of
+  their body; a Thicken of some faces of a body was not found.
+- **The thickness** is the item's value in cm with its sign: +1 mm (Turbine), -0.2 mm (the
+  Drone's four), 0.5 cm (`Design 16`), -5 mm (`7-5`), 1.2 mm (Vase), -2 mm (Helmet), -0.14 in
+  (FlangeCutter), -0.125 in (Motorcycle), -1, -2, -1 and -2 mm (Casing), -1 mm (Prusawire).
+  **The sign is the side**, counted along the face's outward normal as the stored surface
+  body has it (the sense the STEP writer gives its faces): proved by the solids below, each
+  with the sign of the file, the other sign giving the body on the other side.
+- **Both sides** (the u8 in front of the item) is 1 in `Design 16 v1.f3d` 722 (0.5 cm),
+  `Casing.f3z` 364784 (-2 mm, the join) and 365452 (-2 mm). The body is then the thickness
+  to each side: `Design 16`'s has the box of its surface and 167170.636 mm³ = its surface's
+  16737.203 mm² × 9.988 mm; 365452's 868.192 mm³ = 217.089 mm² × 3.999 mm.
+- **Checked by the solids.** The bodies the file keeps after each step
+  (`--history-steps`, with the shared reader let through for open bodies: WORKING-NOTES
+  "Fusion: a feature on a surface body") give the surface body in front of the Thicken and
+  the solid behind it. SolidCraft 0.68.0's `surface.thicken` of that surface body alone,
+  with the thickness and sign of the file, against the file's solid:
+
+  | Thicken | Surface | The file's body | SolidCraft's |
+  |---|---|---|---|
+  | `7-5 Example File.f3d` 5408, -5 mm | a Form's, 1 face, 8945.82 mm² | 43051.598 mm³, 19337.148 mm², 6 faces (`tolerance_mm` 0.01935) | 42997.113 mm³ (-0.127 %), 19337.582 mm² (+0.0022 %), the same box, 6 faces |
+  | `Turbine.f3d` 390, +1 mm | an extruded spline, 1 face, 9924.014 mm² | 9912.511 mm³, 20235.539 mm², 6 faces | 9917.786 mm³ (+0.053 %), +0.0021 % area, the same box |
+  | `Motorcycle Suspension Linkage.f3d` 12008, -3.175 mm, the body | 3 faces, 275.500 mm² | 866.786981 mm³, 1009.206317 mm², 16 faces | 866.786795 mm³ (-0.00002 %), +0.00023 % area, the same box, 16 faces |
+  | `Prusawire` 1713, -1 mm, a join | 5 faces | the joined body 763.927573 mm³, 681.965 mm², 37 faces | 763.929408 mm³ (+0.00024 %), +0.00083 % area, the same box, 37 faces |
+  | `Casing.f3z` 364693, -1 mm | an offset spline face, 1212.830 mm² | 1217.391 mm³, 2886.343 mm², 10 faces | 1216.284 mm³ (-0.091 %), +0.077 % area, the same box, 10 faces |
+  | `Design 16 v1.f3d` 722, 0.5 cm to both sides | a Loft's, 1 face, 16737.203 mm² | 167170.636 mm³, 40065.974 mm², 6 faces | `symmetric` fails (5 and 10 mm: `ApproximateSurface ... above the tolerance 2.5e-6`); +5 mm as a new body, then -5 mm joined: 167242.700 mm³ (+0.043 %), +0.020 % area, the same box, 8 faces |
+  | `Casing.f3z` 365452, -2 mm to both sides, the body | 1 face, 217.089 mm² | 868.192 mm³, 6 faces | `symmetric` fails the same way; +2 mm, then -2 mm joined: 868.339 mm³ (+0.017 %), +0.31 % area, the box within 0.001 mm, 10 faces |
+  | `DecorativeVase.f3d` 9005, +1.2 mm | a stitched body, 2 faces, 21457.180 mm² | 25065.823 mm³, 5 faces | fails to either side: the wall is thicker than the face curves (it names 0.6 and 0.28 mm as the most) |
+  | `FlangeCutter.f3z` 173037, -3.556 mm | 1 face, 49634.752 mm² | 172971.156 mm³, 6 faces | fails to either side: "SMLib's result is not a closed solid" |
+
+  So the side and the thickness are read rightly in all seven that build, and none of the
+  seven is the file's solid exactly: where the surface is a spline the offset face is an
+  approximation in both programs (Fusion's own body of `7-5` has a tolerance of 0.019 mm),
+  and only the planar and cylindrical ones (Motorcycle, Prusawire) agree to 2e-7 and 2e-6
+  of the volume. Not measured: `TheHelmet.f3z` 1279, the Drone's four, `Casing.f3z` 364784
+  (both sides and a join) and 365279.
+- **Open**: the u8 behind "both sides" (1 in all); version 1's u8; the u32 in front of the
+  name; why the first u8 is 0 in two; the 720 bytes of the Helmet's record in stream 3 (read
+  by the same fields; its holder has 393 bytes and its selection 618); a cut or an intersect
+  (operation 2 and 3: no file has one); faces that are not the whole body; a Thicken of a
+  solid's face (none: every one names a surface body).
+- **Ruled out**: a direction field (the side is the sign of the thickness); a second
+  thickness for the other side (both sides have one item, counted once to each side); a
+  flag that tells faces from a body (the holder's selections do, by their class).
+- Smallest: `7-5 Example File.f3d` 5408 (320 bytes; the Thicken is the one thing its
+  history waits for, as in `7-6 Example File.f3d`). A join: `Casing.f3z` 364784. Both
+  sides: `Design 16 v1.f3d` 722 (220 KB).
 
 #### Split
 
