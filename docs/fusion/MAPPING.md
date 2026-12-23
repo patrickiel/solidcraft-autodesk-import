@@ -1587,7 +1587,11 @@ component stays its solids):
   tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
   as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
-  the maker. When only some of a feature's faces were picked the check decides.
+  the maker. When the faces picked are only some of the holes of one cut, only these are
+  repeated, as faces no feature made are, each with the size a thread set it to since
+  (`history::held_faces`; R-Pattern3 of `YFrame`, `PrintNC V4 Metalcutter V4.0.39-B1.f3d`:
+  one of the holes of `Extrude4`). With only some of another feature's faces the check
+  decides.
   **Faces no feature made** (an imported body's; FORMAT.md "The faces of a pattern"), when they
   are the walls, steps and floors of round holes: a sketch and a revolved cut of the hole's
   shape at each (`history::bores`), which removes nothing there, and the pattern or Mirror of
@@ -1922,7 +1926,8 @@ component stays its solids):
   `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
   `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder
   whose copies (the stored faces with its recipe's tags; one another feature trimmed, or
-  whose edges are not read, is set aside beside a whole one) are whole bands on one axis,
+  whose edges are not read, is set aside beside a whole one, but its circles bound where the
+  point may lie: `XRoller Bottom` of the same file, a hole through a hollow profile) are whole bands on one axis,
   circles at both ends and at most a seam, of the thread's radius (half the minor diameter
   in a bore, half the major on a shaft, within 0.001 mm) or of one other radius. The thread
   itself is written only when it also runs over the whole length, its list of 16-byte
@@ -1937,7 +1942,7 @@ component stays its solids):
   itself (a modelled one is refused: `modelled Thread`). A rectangular pattern whose copies do
   not all stand in the stored body with the thread's size (a hole that leaves the body)
   repeats that size in a pattern of its own, `NAME (size)`, which leaves those out
-  (`split_sizes`: `YFrame` of `PrintNC V4 Metalcutter V4.0.39-B1.f3d`); a size no copy of
+  (`split_sizes`, against the faces of every stored state); a size no copy of
   which is stored stays with the others. Circular patterns and Mirrors do not do so yet.
   Each thread written is the loss
   `thread-fixed`: the hand is not read (right-handed), and the offset is a number.

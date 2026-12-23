@@ -8578,6 +8578,17 @@ struct Resized {
 }
 
 impl Resized {
+    /// The radius the thread gave the face where it had the radius `radius` about the point
+    /// `on` of its axis. None: that is not this face.
+    fn size(&self, on: [f64; 3], radius: f64) -> Option<f64> {
+        const NEAR: f64 = 1e-4;
+        let off = [0, 1, 2].map(|k| on[k] - self.base[k]);
+        let h = dot(off, self.along);
+        let aside = [0, 1, 2].map(|k| off[k] - h * self.along[k]);
+        let there = dot(aside, aside).sqrt() < NEAR && h > self.ends[0] - NEAR && h < self.ends[1] + NEAR;
+        (there && (radius - self.radius[0]).abs() < NEAR).then_some(self.radius[1])
+    }
+
     /// Where the point `at` is once the face has its size: a later feature keeps the face it
     /// picked as it was before the thread. None: it is not on the face as it was.
     fn carried(&self, at: [f64; 3]) -> Option<[f64; 3]> {
@@ -8673,6 +8684,7 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     let mut set = (f64::INFINITY, f64::NEG_INFINITY);
     let mut other: Option<f64> = None;
     let mut trimmed: Option<&'static str> = None;
+    let mut shorter: Vec<Vec<[f64; 3]>> = Vec::new();
     let mut reference: Option<[f64; 3]> = None;
     let mut agree = true;
     for face in faces.iter().filter(|f| same(&f.face.tags)) {
@@ -8727,6 +8739,12 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
         }
         if !whole {
             trimmed = Some("face no whole cylinder");
+            // where the body leaves the face: a cut's own copy runs on through a hollow
+            let about = |e: &NamedEdge| match &e.curve {
+                Some(EdgeCurve::Ellipse { centre: at, .. }) if long(across(add(*at, *centre, -1.0))) < 1e-6 => Some(*at),
+                _ => None,
+            };
+            shorter.push(edges.iter().filter_map(about).collect());
             continue;
         }
         match reference {
@@ -8751,6 +8769,14 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     };
     if !(high - low > 1e-6) {
         return Err("face no whole cylinder");
+    }
+    for ends in shorter {
+        let ends: Vec<f64> = ends.iter().map(|at| dot(add(*at, base, -1.0), along)).collect();
+        let from = ends.iter().copied().fold(f64::INFINITY, f64::min).max(low);
+        let to = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max).min(high);
+        if to - from > 1e-6 {
+            (low, high) = (from, to);
+        }
     }
     let on = |r: f64| add(add(base, along, (low + high) / 2.0), out, r);
     // a bore's outward normal points to its axis
@@ -9284,7 +9310,7 @@ struct Bore {
 /// pick (docs/fusion/FORMAT.md "The faces of a pattern"). Every face must be a wall, a whole
 /// cylinder or cone with its material outside, or a flat step or floor across the axis of
 /// one.
-fn bores(faces: &[&StoredFace], picks: &[Tags]) -> Result<Vec<Bore>, &'static str> {
+fn bores(faces: &[&StoredFace], picks: &[Tags], resized: &[(usize, Resized)]) -> Result<Vec<Bore>, &'static str> {
     let near = |a: [f64; 3], b: [f64; 3], within: f64| (0..3).all(|k| (a[k] - b[k]).abs() < within);
     let mut walls: Vec<([f64; 3], [f64; 3], [V2; 2])> = Vec::new();
     let mut flat: Vec<([f64; 3], [f64; 3])> = Vec::new();
@@ -9317,6 +9343,11 @@ fn bores(faces: &[&StoredFace], picks: &[Tags]) -> Result<Vec<Bore>, &'static st
                         Some([a]) if sine.abs() > 1e-9 => [*a, [-radius * cosine / sine, 0.0]],
                         _ => return Err("a face that is no whole wall of a round hole"),
                     };
+                    // a copy from before a thread set the wall to its size
+                    let wall = wall.map(|[h, r]| {
+                        let on = [0, 1, 2].map(|k| centre[k] + h * axis[k]);
+                        [h, resized.iter().find_map(|(_, w)| w.size(on, r)).unwrap_or(r)]
+                    });
                     walls.push((centre, axis, wall));
                 }
                 _ => return Err("a face that is no wall of a round hole"),
@@ -9430,7 +9461,7 @@ fn model_blobs(design: &Design, component: u64) -> BTreeSet<String> {
 
 /// The holes whose faces the holder `holder` of a pattern or a Mirror of the component
 /// `component` lists.
-fn held_bores(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<Bore>, &'static str> {
+fn held_bores(design: &Design, shared: &Shared, component: u64, holder: u64, resized: &[(usize, Resized)]) -> Result<Vec<Bore>, &'static str> {
     let tags = |s: &u64| match design.refs_of(*s, RECIPE)[..] {
         [recipe] if design.group(*s) == FACES_PROFILE => recipe_face(design, recipe).or_else(|| recipe_whole_face(design, recipe)),
         _ => None,
@@ -9438,7 +9469,45 @@ fn held_bores(design: &Design, shared: &Shared, component: u64, holder: u64) -> 
     let picks: Vec<Tags> = listed(design, holder).unwrap_or_default().iter().map(tags).collect::<Option<_>>().ok_or("a face whose recipe is not read")?;
     let blobs = model_blobs(design, component);
     let faces: Vec<&StoredFace> = shared.stored.get_or_init(|| (shared.faces)()).iter().filter(|s| s.record.as_ref().is_some_and(|(blob, _)| blobs.contains(&**blob))).collect();
-    bores(&faces, &picks)
+    bores(&faces, &picks, resized)
+}
+
+/// What a pattern or a Mirror of faces repeats: the features that made the faces the holder
+/// `holder` lists, or the holes whose walls they are (docs/fusion/MAPPING.md
+/// "RectangularPattern") where no feature made them, or where they are some of the holes of
+/// one cut. `own`: the places a feature has among the written `features`. Else the sentence's
+/// end.
+#[allow(clippy::too_many_arguments)]
+fn held_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], holder: Option<u64>, resized: &[(usize, Resized)], own: &dyn Fn(u64) -> std::ops::Range<usize>, features: &[Feature]) -> Result<(Vec<u64>, Vec<Bore>), String> {
+    let holder = holder.ok_or("has no list of faces")?;
+    let bores = || held_bores(design, shared, component, holder, resized);
+    match face_makers(design, list, holder) {
+        Ok(makers) if makers.iter().any(|m| own(*m).any(|at| cuts_several(features, at))) => match bores() {
+            Ok(bores) if makers.iter().any(|m| own(*m).any(|at| cuts_beside(features, at, &bores))) => Ok((Vec::new(), bores)),
+            _ => Ok((makers, Vec::new())),
+        },
+        Ok(makers) => Ok((makers, Vec::new())),
+        Err(why) => bores().map(|bores| (Vec::new(), bores)).map_err(|also| format!("has {why}, and {also}")),
+    }
+}
+
+/// Whether the feature at `at` cuts with more than one region of its sketch.
+fn cuts_several(features: &[Feature], at: usize) -> bool {
+    matches!(features.get(at), Some(Feature::Extrude { points, operation: "cut", .. }) if points.len() > 1)
+}
+
+/// Whether the cut at `at` has a region that is in none of the holes `bores`.
+fn cuts_beside(features: &[Feature], at: usize, bores: &[Bore]) -> bool {
+    let Some(Feature::Extrude { points, sketch, operation: "cut", .. }) = features.get(at) else { return false };
+    let Some(Feature::Sketch { plane, .. }) = features.get(*sketch) else { return false };
+    let [origin, x, y] = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+    points.iter().any(|p| {
+        let on = [0, 1, 2].map(|k| origin[k] + p[0] * x[k] + p[1] * y[k]);
+        !bores.iter().any(|bore| {
+            let off = cross([0, 1, 2].map(|k| on[k] - bore.origin[k]), bore.axis);
+            bore.walls.iter().flatten().any(|end| dot(off, off).sqrt() < end[1] + 1e-6)
+        })
+    })
 }
 
 /// The tool the PCBExtrude or PCBHole `f` of a board cut with: the model blob keeps it, apart
@@ -10829,6 +10898,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         remove_beside!(place);
         starts.push((f, out.features.len()));
+        // the places of an earlier feature among the written ones
+        let own = |g: u64| match starts.iter().position(|s| s.0 == g) {
+            Some(k) if k + 1 < starts.len() => starts[k].1..starts[k + 1].1,
+            _ => 0..0,
+        };
         if errors.contains(&f) {
             continue;
         }
@@ -11152,19 +11226,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let no = |code: &'static str, what: &str, why: &str| Err(refusal(code, what, me(why)));
                 let mut cuts = Vec::new();
                 let held = if of_faces {
-                    match face_makers(design, &list[..place], m.objects) {
-                        Ok(makers) => {
-                            faces_repeated += 1;
+                    match held_faces(design, shared, component, &list[..place], Some(m.objects), &resized, &own, &out.features) {
+                        Ok((makers, bores)) => {
+                            faces_repeated += usize::from(!makers.is_empty());
+                            holes_cut += bores.len();
+                            cuts = bores;
                             makers
                         }
-                        Err(why) => match held_bores(design, shared, component, m.objects) {
-                            Ok(bores) => {
-                                holes_cut += bores.len();
-                                cuts = bores;
-                                Vec::new()
-                            }
-                            Err(also) => return no("mirror-kind", "of faces", &format!("is a Mirror of faces and has {why}, and {also}")),
-                        },
+                        Err(why) => return no("mirror-kind", "of faces", &format!("is a Mirror of faces and {why}")),
                     }
                 } else {
                     let Some(held) = held_features(design, m.objects).filter(|h| !h.is_empty()) else {
@@ -11245,17 +11314,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if p.kind == 1 || of_faces {
                 let mut cuts = Vec::new();
                 let repeats = if of_faces {
-                    match p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)) {
-                        Ok(makers) => {
-                            faces_repeated += 1;
-                            makers
-                        }
-                        Err(why) => {
-                            cuts = held_bores(design, shared, component, p.objects.unwrap_or_default()).map_err(|also| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and has {why}, and {also}"))))?;
-                            holes_cut += cuts.len();
-                            Vec::new()
-                        }
-                    }
+                    let (makers, bores) = held_faces(design, shared, component, &list[..place], p.objects, &resized, &own, &out.features)
+                        .map_err(|why| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and {why}"))))?;
+                    faces_repeated += usize::from(!makers.is_empty());
+                    holes_cut += bores.len();
+                    cuts = bores;
+                    makers
                 } else {
                     let Some(repeats) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
                         return Err(refusal("pattern-feature", "feature not found", me("names a feature that is not found")));
@@ -11395,8 +11459,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     .filter(|at| *at != [0, 0] && !skip.contains(at))
                     .map(|at| (at, [0, 1, 2].map(|k| step(0, at[0])[k] + step(1, at[1])[k])))
                     .collect();
-                let blobs = model_blobs(design, component);
-                let faces: Vec<&StoredFace> = shared.stored.get_or_init(|| (shared.faces)()).iter().filter(|s| s.record.as_ref().is_some_and(|(blob, _)| blobs.contains(&**blob))).collect();
+                let faces: Vec<&StoredFace> = shared.stored.get_or_init(|| (shared.faces)()).iter().collect();
                 (features, later) = split_sizes(features, &out.features, &resized, &faces, &steps);
             }
             let name = named(d, "R-Pattern", place);
@@ -11453,19 +11516,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 0 | 1 => {
                     let mut cuts = Vec::new();
                     let held = if p.kind == 0 {
-                        match p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)) {
-                            Ok(makers) => {
-                                faces_repeated += 1;
+                        match held_faces(design, shared, component, &list[..place], p.objects, &resized, &own, &out.features) {
+                            Ok((makers, bores)) => {
+                                faces_repeated += usize::from(!makers.is_empty());
+                                holes_cut += bores.len();
+                                cuts = bores;
                                 makers
                             }
-                            Err(why) => match held_bores(design, shared, component, p.objects.unwrap_or_default()) {
-                                Ok(bores) => {
-                                    holes_cut += bores.len();
-                                    cuts = bores;
-                                    Vec::new()
-                                }
-                                Err(also) => return no("circular-kind", "of faces", &format!("is a pattern of faces and has {why}, and {also}")),
-                            },
+                            Err(why) => return no("circular-kind", "of faces", &format!("is a pattern of faces and {why}")),
                         }
                     } else {
                         let Some(held) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
@@ -14642,13 +14700,24 @@ mod tests {
         let large = wall("4", 18.0, 5.0, 0.0, vec![circle(9.5, 5.0), circle(17.0, 5.0)]);
         let slope = wall("5", 17.5, 5.5, 0.5f64.sqrt(), vec![circle(17.0, 5.0), circle(18.0, 6.0)]);
         let all = [large.clone(), step.clone(), small.clone(), slope, small.clone()];
-        let of = |faces: &[StoredFace], picks: &[&str]| bores(&faces.iter().collect::<Vec<_>>(), &picks.iter().map(|t| tag(t)).collect::<Vec<_>>());
+        let of = |faces: &[StoredFace], picks: &[&str]| bores(&faces.iter().collect::<Vec<_>>(), &picks.iter().map(|t| tag(t)).collect::<Vec<_>>(), &[]);
         let [bore] = &of(&all, &["3", "2", "4", "5"]).unwrap()[..] else { panic!("one hole") };
         let heights: Vec<[f64; 4]> = bore.walls.iter().map(|[a, b]| [bore.origin[1] + a[0], a[1], bore.origin[1] + b[0], b[1]].map(num)).collect();
         assert_eq!(heights, [[0.0, 3.0, 9.5, 3.0], [9.5, 5.0, 17.0, 5.0], [17.0, 5.0, 18.0, 6.0]]);
         let [Feature::Sketch { plane: Some([origin, x, y]), sketch, .. }, Feature::Revolve { points, operation: "cut", direction, .. }] = &bore.cut(9, 4, ["a".into(), "b".into()]) else { panic!("a sketch and a cut") };
         assert_eq!((origin, x, direction, dot(*x, *y)), (&bore.origin, &[0.0, 1.0, 0.0], &[0.0, 1.0, 0.0], 0.0));
         assert_eq!((sketch["curves"].as_array().map(Vec::len), points), (Some(7), &vec![[4.75, 1.5]]));
+        // a wall a thread set to its size since
+        let sized = Resized { base: [36.0, 0.0, -8.0], along: [0.0, 1.0, 0.0], ends: [0.0, 9.5], radius: [3.0, 2.5] };
+        let [thin] = &bores(&[&small], &[tag("3")], &[(0, sized)]).unwrap()[..] else { panic!("one hole") };
+        assert_eq!(thin.walls.iter().flatten().map(|w| num(w[1])).collect::<Vec<_>>(), [2.5, 2.5]);
+        // a cut with this hole and another one, and with this one alone
+        let sketch = Feature::Sketch { name: String::new(), plane: Some([[0.0, 0.0, -8.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]), sketch: Value::Null };
+        let cut = |points| Feature::Extrude { name: String::new(), sketch: 0, points, distance: String::new(), positive: true, operation: "cut", symmetric: None, all: true, offset: None, from: None, bodies: vec![], face: false, more: Sides::default() };
+        let written = [sketch, cut(vec![[36.0, 0.0], [80.0, 0.0]]), cut(vec![[36.0, 0.0], [37.0, 1.0]])];
+        let hole = of(&[small.clone()], &["3"]).unwrap();
+        assert!(cuts_several(&written, 1) && cuts_beside(&written, 1, &hole));
+        assert!(!cuts_beside(&written, 2, &hole) && !cuts_several(&written, 0));
         // two holes, in the order of their faces
         let mut beside = small.clone();
         if let Some(Surface::Cone { centre, .. }) = &mut beside.face.surface {
@@ -14767,6 +14836,11 @@ mod tests {
         };
         let written = h.written(7, 2);
         assert_eq!((&written[0]["body"], &written[1]["target_bodies"]), (&json!("Body 34"), &json!(["Body 34"])));
+        // a copy a hollow cuts in pieces: the point is on what the body has of the face
+        let whole = band("a", 10.0, 2.5, Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)]));
+        let arc = NamedEdge { ends: Some(([12.5, 20.0, 2.0], [12.5, 20.0, 4.0])), curve: None, ..circle(2.0, 2.5) };
+        let pieces = band("a", 10.0, 2.5, Some(vec![circle(2.0, 2.5), circle(4.0, 2.5), arc]));
+        assert_eq!(placed(&[whole, pieces], &tag("a"), 2.5, true), Ok((None, [10.0, 22.5, 3.0])));
         // a later pick of the face as it was before the thread: at its new radius, not a
         // point past its ends or on another radius
         let was = thread_face(&faces, &tag("a"), 2.0, true).unwrap().was.unwrap();
