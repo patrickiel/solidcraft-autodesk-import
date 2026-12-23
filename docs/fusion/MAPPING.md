@@ -872,11 +872,12 @@ component stays its solids):
   is the copy the selection's number leads to, else the bodies' faces with exactly the recipe's
   tags, which must lie on one surface (`face stored in several places`). An offset is
   `to_offset`, the item's value turned from the face's outward normal to the way the extrude
-  runs; where the normal is not told (a torus, a sphere, a spline surface) it is refused (`with
-  an offset, side of the face not told`). A face that runs along the extrude at that point is
+  runs; where the normal is not told it is refused (`with an offset, side of the face not
+  told`). A face that runs along the extrude at that point is
   refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
-  beside it), as is one no point is found on (`face on a spline surface`, `face with an edge
-  not read`, `face without edges`). A start on such a face, and an end of one of two sides, which
+  beside it), as is one no point is found on (`no point found on the face`; `face with an edge
+  not read`, also of a curved face kept only in a body, whose borders are not collected: 10
+  components of 7 files, none held by it alone; `face without edges`). A start on such a face, and an end of one of two sides, which
   SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
@@ -1535,16 +1536,17 @@ component stays its solids):
     one feature on one body and without `body` takes the body its first point lies on.
   - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
     band or a patch, as there. Of any other cylinder, of a cone with a round cross-section,
-    of a torus whose tube is smaller than its circle and of a sphere (`turned_point`): from
-    the middle of a border edge along the surface into the face, which lies on the left of
+    of a torus whose tube is smaller than its circle, of a sphere and of a spline surface
+    (`curved_point`; a spline surface in its own two parameters, `Chart`): from the middle of a border edge along the surface into the face, which lies on the left of
     its loop (FORMAT.md "DeleteFace"), half way to the next border met, to the cone's tip,
-    to the sphere's pole or once round; of up to 16 such points the one farthest from every
-    border, more than 1e-3 mm. On a cylinder and a cone a point counts only when the borders
-    between it and the far end along the axis are odd in number.
+    to the sphere's pole, to the spline surface's end or once round; of up to 16 such points the one farthest from every
+    border, more than 1e-3 mm. On a cylinder, a cone and a spline surface that is open one way
+    a point counts only when the borders between it and the far end along the axis, or that
+    way, are odd in number.
   - Refused, the component its exact solids (`delete-face`): `record not read`, `makes
     bodies` (faces that parted a body: which body is which is not read), `no holder`, `face
     not read` (no list of selections), the reasons of a picked face and of a point in a
-    plane (OffsetFaces), `face on a spline surface`, `face on a surface not read`, `face on
+    plane (OffsetFaces), `face on a surface not read`, `face on
     a surface of another form` (a cone whose cross-section is no circle, a torus whose tube
     is not smaller than its circle), `no point found on the face`.
   - What SolidCraft builds: holes, bosses, rounds and chamfers of own solids
@@ -1557,7 +1559,8 @@ component stays its solids):
     cone), borders face 40, a cylinder: to remove a tangent chain of rounds, select all the
     round faces" (`BF15` of `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`, `[a]_XY_Right_D2F`
     of `xy_joints.f3d`; a cylinder beside a spline face: `OpenEarable ExG Earplugs.f3d`),
-    "the neighbouring faces do not close the gap" (`CameraHold v0` of `entire assembly
+    "face 142 (a free-form (spline) face) ends in face 1, the corner of a round made after it"
+    (`M5 Heat Set` of `xy_joints.f3d`), "the neighbouring faces do not close the gap" (`CameraHold v0` of `entire assembly
     v5.f3z`), "the gap left by face 30 cannot close: no neighbouring plane extends across
     it" (`BF15`), "a corner of face 89 touches a face that cannot move" (`HM15-57` of the
     BKHM15 file).
@@ -1565,7 +1568,7 @@ component stays its solids):
     history, as for an OffsetFaces.
   - Measured on the 86 files with a DeleteFace (225 components with one; reading only): 40
     components of 27 files have no reason left; 60 are refused by a DeleteFace (6 by it
-    alone), in components: a spline surface 40, a surface of another form 11, a surface not
+    alone), in components: a spline surface 40 (its point is found since: below), a surface of another form 11, a surface not
     read 8, an edge off its plane 8, no point inside 4, no point on the face 3, makes bodies
     3, face not stored 3, face not read 2, a spline edge 1, record not read 1; 125 by other
     features alone. Checked, 26 of the 40 in 17 files: SolidCraft builds exactly the stored
@@ -1581,6 +1584,12 @@ component stays its solids):
     checked, 14 components: `MPX_Electronics_Cabinet_v29.f3d` and `RCM_f360_archive.f3z`
     (SolidCraft's process ended at the check's cap of 4 GB), five more PrintNC V4 files with
     the same `Z 1204 Ballscrew`, and three files of 166 to 354 MB.
+  - The point on a spline surface, measured on the 56 files of up to 60 MB with a refusal by
+    such a face or by no point (reading only): the 32 components with a DeleteFace and the 12 with an extrude's end
+    refused for it are refused for it no more, 5 components are newly read, none is lost.
+    SolidCraft builds two of those DeleteFaces (`DeleteFace3` and `DeleteFace4` of `Flip Chip
+    Tabs.f3d`) and none of the 5 components whole: each has another DeleteFace it refuses as
+    above.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
