@@ -772,7 +772,7 @@ component stays its solids):
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
   Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
-  `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
+  `no-features`, `feature-list`; a Thicken is read and refused by its own rule below). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
 - Every sketch is found by its feature and holds only lines, circles, arcs, splines, conics,
@@ -934,6 +934,36 @@ component stays its solids):
   and `Robotito v3.f3z`: the refusal for a body left beside comes behind the last feature,
   and with every feature stepped over it is taken for a check of the sketches' curves and
   asked again.
+- No Thicken (FORMAT.md "Thicken"): its record is read and every one is refused, by what
+  it thickens. All 25 of the corpus thicken a surface body, and a history holds none: the
+  shared reader carries over closed bodies only, and the features that make the surface
+  (an extrude of single curves, a Loft or a Revolve as a surface, a SurfaceOffset, a
+  SurfaceStitch, a Form whose body is a surface) are refused or leave it out. The refusal
+  names the feature that made the surface (`thicken-surface` with `body made by KIND`:
+  Form 8, SurfaceOffset 11, Extrude 3, Loft, Revolve and SurfaceStitch 1 each), so that
+  the list of blockers counts it as following where that feature is not read. In front of
+  it, each by its own name: a record that is not read (`thicken-header` with its class
+  version), an operation other than new body and join (`thicken-operation` with `cut` or
+  `intersect`; no file has one), the byte behind "both sides" not 1 (`thicken-flags` with
+  it), a thickness that is no length or zero (`thicken-thickness`), not one new body or
+  one body joined (`thicken-bodies`), faces or bodies that are not read, none, or of
+  several bodies (`thicken-picked` with `not read`, `nothing`, `several bodies`).
+
+  What SolidCraft 0.68.0 would build (FORMAT.md "Thicken", "Checked by the solids"; measured
+  on the surface bodies the file keeps, not through a history): `surface.thicken` of the
+  whole surface body with the file's thickness and its sign (`thickness` negative is
+  against the normal, as in the file) gives Fusion's body within 0.13 % of the volume on
+  five of the nine measured (to 2e-7 where the faces are planes and cylinders), a join
+  included; `symmetric: true` fails on both that have it, and two thickens, one to each
+  side, the second joined, give the body within 0.05 % with more faces; two fail outright
+  (the Vase: the wall is thicker than the face curves; `FlangeCutter.f3z` `Stub`: no closed
+  solid). So a Thicken would be `surface.thicken`, decided by the check, mostly WITHIN
+  TOLERANCE where the stored solid has one. The step in front of it is surface bodies in
+  a history: open bodies through the shared reader and the STEP writer (a Form's surface
+  as an import feature is all `7-5 Example File.f3d` and `7-6 Example File.f3d` wait for;
+  whether the check takes their 0.13 % by the stored solid's tolerance of 0.019 mm was not
+  tried), then the features that make surfaces. `surface.thicken` takes
+  whole surface bodies; a Thicken of some faces of a body was not found.
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
