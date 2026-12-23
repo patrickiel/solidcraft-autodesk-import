@@ -8101,6 +8101,23 @@ fn bar(face: &StoredFace) -> Option<Bar> {
     whole_band(face)
 }
 
+/// Whether `face` is the wall of a hole of the radius `radius` that starts at `from`, flat and
+/// round, and runs along `way` (unit) to an end that is not flat and lies past `depth`; all mm
+/// (docs/fusion/FORMAT.md "Hole").
+fn runs_past(face: &StoredFace, from: [f64; 3], way: [f64; 3], radius: f64, depth: f64) -> bool {
+    let Some(Surface::Cone { axis, radius: own, ratio, sine, .. }) = face.face.surface else { return false };
+    if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || (own - radius).abs() > 1e-5 || dot(axis, way).abs() < 1.0 - 1e-9 {
+        return false;
+    }
+    let Some([a, b]) = face.around.as_deref() else { return false };
+    let starts = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { centre, ratio, .. }) if (ratio - 1.0).abs() < 1e-12 && (0..3).all(|k| (centre[k] - from[k]).abs() < 1e-4));
+    let ends = |e: &NamedEdge| match &e.curve {
+        Some(curve @ EdgeCurve::Spline { knots, .. }) => knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| dot([0, 1, 2].map(|k| p[k] - from[k]), way) > depth + 1e-3),
+        _ => false,
+    };
+    starts(a) && ends(b) || starts(b) && ends(a)
+}
+
 /// As [`bar`], wherever its material is.
 fn whole_band(face: &StoredFace) -> Option<Bar> {
     let Some(Surface::Cone { radius, ratio, sine, .. }) = face.face.surface else { return None };
@@ -9447,6 +9464,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut threads, mut threads_left) = (0, 0);
     let mut thread_left: Option<String> = None;
     let mut tapped_holes = 0;
+    let mut holes_past = 0;
     let mut grooves = 0;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
@@ -10800,6 +10818,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(refusal("hole-size", "countersink", me("has a countersink whose sizes are not read"))),
                 },
             };
+            // the wall the file keeps of it runs past its depth: it goes through all
+            let past = depth.is_some_and(|depth| {
+                let way = h.plane.and_then(|plane| hole_normal(design, plane)).map(|n| if h.along { n } else { n.map(|c| -c) });
+                let radius = tapped.unwrap_or(diameter.value) * MM / 2.0;
+                way.is_some_and(|way| {
+                    h.points.iter().all(|t| {
+                        let from = hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM));
+                        from.is_some_and(|from| shared.stored.get_or_init(|| (shared.faces)()).iter().any(|face| runs_past(face, from, way, radius, depth.value * MM)))
+                    })
+                })
+            });
+            if past {
+                holes_past += 1;
+            }
+            let depth = depth.filter(|_| !past);
             // a hole shallower than its countersink is the whole cone, with a flat end
             let cone = match (depth, &sizes[..]) {
                 (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, tapped.unwrap_or(diameter.value), angle.value)).filter(|cone| depth.value < cone - 1e-7),
@@ -11836,6 +11869,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
     lose("thread-groove", grooves, "a modelled thread is its groove cut out along its axis, right-handed and with the sizes the file has: it carries no designation and no longer follows the thread's size or length");
     lose("hole-tapped-fixed", tapped_holes, "a tapped hole is drilled to its thread's minor diameter as the file has it: it no longer follows the hole's own diameter or the thread's size");
+    lose("hole-through", holes_past, "a hole whose wall the file has longer than the hole's depth goes through all: it no longer follows its depth");
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets + sweep_parameters), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
@@ -15498,6 +15532,42 @@ mod tests {
         assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Body 33 of 10"])));
         assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!("ISO"), &json!(["Body 33 of 11"])));
         assert_eq!(written[1]["tools"], json!(["Body 33 of 10"]));
+    }
+
+    #[test]
+    fn a_hole_whose_wall_is_longer_than_its_depth_goes_through() {
+        // a drill of 5 mm radius from (0, -10, 0) along y into a shaft of 10 mm radius about z:
+        // its wall ends on the far side between y = 8.66 and y = 10
+        let circle = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, -10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
+        let far = |y: [f64; 3]| NamedEdge {
+            curve: Some(EdgeCurve::Spline { degree: 1, knots: vec![0.0, 1.0, 2.0], multiplicities: vec![2, 1, 2], points: vec![[5.0, y[0], 0.0], [0.0, y[1], 5.0], [5.0, y[2], 0.0]], weights: None, closed: true, tolerance: 0.0 }),
+            ends: None,
+        };
+        let wall = |edges: Vec<NamedEdge>| StoredFace {
+            record: None,
+            borders: None,
+            outline: None,
+            face: TaggedFace {
+                tags: Vec::new(),
+                surface: Some(Surface::Cone { centre: [0.0; 3], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: 0.0, cosine: 1.0 }),
+            },
+            forward: false,
+            alone: None,
+            around: Some(edges),
+        };
+        let face = wall(vec![far([8.66, 10.0, 8.66]), circle.clone()]);
+        let past = |face: &StoredFace, depth| runs_past(face, [0.0, -10.0, 0.0], [0.0, 1.0, 0.0], 5.0, depth);
+        assert!(past(&face, 16.0));
+        // the depth ends in the far side: through too; behind it the depth says what it did
+        assert!(past(&face, 19.0));
+        assert!(!past(&face, 25.0));
+        // of another size, from another point, the other way
+        assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, 1.0, 0.0], 4.0, 16.0));
+        assert!(!runs_past(&face, [0.0, -9.0, 0.0], [0.0, 1.0, 0.0], 5.0, 16.0));
+        assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, -1.0, 0.0], 5.0, 16.0));
+        // a flat end says nothing: another hole on the axis may have made it
+        let flat = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, 10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
+        assert!(!past(&wall(vec![circle, flat]), 16.0));
     }
 
     /// A Split 10 by the objects `tools` select (each its class, its id and what it refers

@@ -3931,8 +3931,11 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   bytes, u32 1, the holder. The zero bytes are zero in every hole: **no kind of extent
   stands there**. The last holder names the bodies (its selections are `9716F783`, in
   some `23FD...`). The optional one is there in every hole without a depth and in 144 of
-  those of version 5 with one (where b2 is 1); it names a face (`9716F783` over a copy
-  `C46D3EEB`) or a selection `5662F619`, or is empty.
+  those of version 5 with one (where b2 is 1); it names a selection `9716F783`
+  over a copy `C46D3EEB` or a selection `5662F619`, or is empty. With b2 = 1 (98 of the 210 holes of
+  version 5 in 680 files, each with this holder; no other but 8 has it) what it names is a
+  **body** (its recipe is a body's), no face the hole ends at; most likely the body the hole is
+  drilled in (not compared).
 - an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
   (the name as for an extrude).
 
@@ -4052,14 +4055,26 @@ where, is **not known** (the optional holder and b2 are the leads).
   −30 mm up): the stored solid has the cone from the circle of radius 3 at z = −30 to one of
   radius 0.5 at z = −25.670, (3 − 0.5) / tan 30° = 4.330 mm, and a plane there. One hole; no
   other of the 30 countersunk ones looked at is so shallow.
-- **Open: from where a depth counts on a curved face.** Hole 2722 of `Advance Design 2 v1.f3d`
-  (component `Pin`; one distance from a face): diameter 50 mm, depth 237.37 mm, flat, from (120,
-  0, 1418.119) on a cylinder of radius 120 mm along its radius. From that point the hole ends at
-  x = −117.37, where the far wall is as wide as the hole (√(120² − 25²) = 117.367), and leaves a
-  lens of 3879 mm³ (15 368 836.9 mm³). The stored solid is cut right through (15 364 958.77 mm³;
-  by hand 15 364 958.2). A depth counted from x = 117.367, where the drill first cuts its full
-  width, would end at −120.003, outside: one hole, not proved. Until then such a hole differs in
-  the check and the component keeps its exact solid.
+- **A hole can go through though its depth ends inside the body; the wall the file keeps
+  says so.** Three holes of the corpus, all of version 5 and placement 2, flat, with an end on
+  a curved far side; the stored solid is cut right through at each:
+
+  | Hole | diameter, depth | the far side lies |
+  | --- | --- | --- |
+  | 2722 of `Advance Design 2 v1.f3d` (`Pin`) | 50, 237.37 mm | 237.367 to 240 mm from the point |
+  | 2307 of the same (`Slider`) | 120, 181.9 mm | 178.119 to 185.740 mm |
+  | 1302 of `Cardan Joint v1.f3d` (`Pin`) | 10, 16 mm | 18.660 to 20 mm |
+
+  For each the file keeps a cylinder of the hole's radius on its axis that starts with a flat
+  circle at the hole's point and ends on that curved far side, past the depth. No other hole
+  has a wall longer than its depth with such an end (996 walls on the axis of a hole that has a
+  depth looked at in 115 files; two more end curved, both before the depth: 154025 and 556981
+  of `FlangeCutter.f3z`). Written without a depth, SolidCraft builds the three stored solids. What
+  makes Fusion go on is not found: the bytes of the hole, its depth item, its plane and its
+  point are laid out as those of holes that end at their depth (842 of `Design 12 v1.f3d`, 607 of
+  `Design 8 v1.f3d`). Ruled out: a depth counted from where the drill first cuts its full width
+  (1302 would still end inside), and "it goes on when it breaks through in part" (1302 does
+  not reach the far side).
 - **Open**, design 57 of `d1d000b9f9f6258756fb` (counterbored holes with a depth of 20 mm
   through profiles 20 mm thick, tip angle 118°, b2 = 1): `2020 Top Cross Member` builds
   with the stored volume (51 551.48995 against 51 551.48995 mm³) but 0.034 mm² less area
@@ -5652,8 +5667,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       optional holder are the leads; the two tapped holes of `TerminalBlock v3` in
       `FlangeCutter.f3z` have no depth and end inside the body: 5.2 mm³ each where through
       all takes 6.8 and cuts the pins behind off), b0 and b1, a point of kind 12
-      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), from where a
-      depth counts on a curved face (2722 of `Advance Design 2 v1.f3d`), what the second
+      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), why a
+      hole goes through past its depth (the table under "Hole"), what the second
       reference of placement 1 names and a second point off the hole's axis, fewer points than picks, the two
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).

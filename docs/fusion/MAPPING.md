@@ -1468,8 +1468,10 @@ component stays its solids):
   without a depth item no `depth`: through all. With a depth or a counterbore
   `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
   the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
-  otherwise from where the axis enters the body. Whether such a hole ends at an object
-  instead is not read, and the check decides. The form: shape 0 → `simple`, or `drilled`
+  otherwise from where the axis enters the body. A hole whose wall the file keeps longer than
+  its depth, with an end that is not flat (FORMAT.md "Hole", the table), is written without
+  one: through all (loss `hole-through`, degraded; it no longer follows its depth). The check
+  decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
   `cs_angle` (both with `tip_angle` under the same condition). A hole shallower than its
