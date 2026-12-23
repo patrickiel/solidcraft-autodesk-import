@@ -20,9 +20,6 @@ undo. An item leaves when it is answered.
 
 Nothing is open.
 
-Answered, still to do: at the next release a comment on issues 18 and 16 with what changed
-(owner, 2026-12-22).
-
 ## Where it stands
 
 | | Files | Result |
