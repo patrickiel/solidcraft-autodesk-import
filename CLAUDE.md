@@ -202,7 +202,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - **One task, one blocker, one fresh agent** (`docs/TASK-BRIEF.md`). A task is "add holes" or
   "decode cone faces", not "improve the importer". The agent writes its findings into the docs,
   so the next one starts from them and not from a long conversation.
-- **Model choice.** A session runs on Opus (`.claude/settings.json`) and starts every agent with
+- **Model choice.** A session runs on Opus 5.6 at medium effort (`.claude/settings.json`) and starts every agent with
   its model named; the hook `tools/agent_model.py` refuses a task agent without one. `fable`:
   decoding a new record family from bytes and rules that span sketch, feature and stored solid,
   one such task at a time. `opus`: everything else, the smaller tasks with one question, the

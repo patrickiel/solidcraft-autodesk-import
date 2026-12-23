@@ -5384,6 +5384,39 @@ fn deleted_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static 
     }
 }
 
+/// The entries of the selection `s`: the picked face's tags, then those of its neighbours.
+fn recipe_faces(design: &Design, s: u64) -> Option<Vec<Tags>> {
+    let &[recipe] = &design.refs_of(s, RECIPE)[..] else { return None };
+    let d = design.bytes(recipe);
+    recipe_entries(d, structure::header(d, recipe)?.1).map(|(entries, _)| entries)
+}
+
+/// Whether a DeleteFace of `picks` (each a face's tags, then its neighbours') takes a plane
+/// that borders a spline surface and surely no plane, and no other picked face: SolidCraft
+/// never closes such a gap, and on a body of many spline faces says so only after minutes
+/// (docs/fusion/MAPPING.md "DeleteFace"). A neighbour is one of `stored` by exactly its tags; a
+/// face merged of several has no such copy and lies on the surface of each that shares a tag
+/// with it. One that is not found may be a plane.
+fn no_plane_closes(stored: &[StoredFace], picks: &[Vec<Tags>]) -> bool {
+    let same = |a: &Tags, b: &Tags| a.len() == b.len() && a.iter().all(|t| b.contains(t));
+    let surfaces = |tags: &Tags| -> Vec<Option<&Surface>> {
+        let of = |on: &dyn Fn(&Tags) -> bool| stored.iter().filter(|f| on(&f.face.tags)).map(|f| f.face.surface.as_ref()).collect::<Vec<_>>();
+        let exact = of(&|t| same(t, tags));
+        if exact.is_empty() { of(&|t| t.iter().any(|t| tags.contains(t))) } else { exact }
+    };
+    let all = |tags: &Tags, is: fn(&Surface) -> bool| {
+        let found = surfaces(tags);
+        !found.is_empty() && found.iter().all(|s| s.is_some_and(is))
+    };
+    picks.iter().any(|pick| {
+        let Some((face, around)) = pick.split_first() else { return false };
+        all(face, |s| matches!(s, Surface::Plane { .. }))
+            && !around.iter().any(|n| picks.iter().any(|p| p.first().is_some_and(|p| same(p, n))))
+            && around.iter().all(|n| all(n, |s| !matches!(s, Surface::Plane { .. })))
+            && around.iter().any(|n| all(n, |s| matches!(s, Surface::Spline(_))))
+    })
+}
+
 /// A surface made by turning a line or a circle about an axis, with the two numbers that
 /// name a point on it: the angle about the axis from `e1` towards `e2`, and the height along
 /// the axis (cylinder, cone) or the angle about the tube's centre line (torus) or above the
@@ -11927,6 +11960,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut parts: Vec<(Option<String>, Vec<[f64; 3]>)> = Vec::new();
             for (body, faces) in by_body {
                 let points = selected_faces_by(&design, shared, home, &faces, deleted_point).map_err(|(what, why)| refusal("delete-face", what, me(why)))?;
+                let picks: Vec<Vec<Tags>> = faces.iter().filter_map(|&s| recipe_faces(&design, s)).collect();
+                if no_plane_closes(shared.stored.get_or_init(|| (shared.faces)()), &picks) {
+                    return Err(refusal("delete-face", "plane among curved faces", me("takes a flat face that borders spline faces and no flat one, a gap SolidCraft does not close")));
+                }
                 // the body is named where it can be: a point alone may lie on a body of
                 // another component too. Without a name SolidCraft takes the body its first
                 // point lies on
@@ -15715,6 +15752,39 @@ mod tests {
         assert_eq!(onto(0.0, None), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "extend_to_face": true }));
         assert_eq!(onto(-0.5, None), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "to_offset": "-0.5 mm", "extend_to_face": true }));
         assert_eq!(onto(0.0, Some("2 deg")).get("extend_to_face"), None);
+    }
+
+    /// MAPPING.md "DeleteFace": the plane among curved faces.
+    #[test]
+    fn a_plane_among_spline_faces_with_no_plane_beside_it_is_not_deleted() {
+        let tags = |t: &[&str]| -> Tags { t.iter().map(|t| (t.to_string(), vec![7])).collect() };
+        let plane = Surface::Plane { origin: [0.0; 3], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] };
+        let face = |t: &[&str], surface| StoredFace { face: TaggedFace { tags: tags(t), surface }, ..turned_face(plane.clone(), true, vec![]) };
+        let cylinder = Surface::Cone { centre: [0.0; 3], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 16.0, ratio: 1.0, sine: 0.0, cosine: 1.0 };
+        let spline = Surface::Spline(SplineSurface {
+            degree: [1, 1], knots: [vec![0.0, 1.0], vec![0.0, 1.0]], multiplicities: [vec![2, 2], vec![2, 2]], count: [2, 2], points: vec![[0.0; 3]; 4], weights: None, closed: [false; 2], forward: true, tolerance: 0.0, search: [0, 0],
+        });
+        let stored = [
+            face(&["wall"], Some(plane.clone())),
+            face(&["end"], Some(plane.clone())),
+            face(&["flank"], Some(spline)),
+            face(&["root"], Some(cylinder)),
+            face(&["odd"], None),
+        ];
+        let refused = |picks: &[&[&[&str]]]| no_plane_closes(&stored, &picks.iter().map(|p| p.iter().map(|t| tags(t)).collect()).collect::<Vec<Vec<Tags>>>());
+        assert!(refused(&[&[&["wall"], &["flank"], &["root"]]]));
+        // a merged face lies on the surface of the faces that went into it
+        assert!(refused(&[&[&["wall"], &["flank"], &["root", "other"]]]));
+        assert!(!refused(&[&[&["wall"], &["flank"], &["end", "other"]]]));
+        // a plane beside it can close the gap: SolidCraft extends the spline faces to it
+        assert!(!refused(&[&[&["wall"], &["flank"], &["end"]]]));
+        // no spline face, a face not found or not read, another face picked with it
+        assert!(!refused(&[&[&["wall"], &["root"]]]));
+        assert!(!refused(&[&[&["wall"], &["flank"], &["lost"]]]));
+        assert!(!refused(&[&[&["wall"], &["flank"], &["odd"]]]));
+        assert!(!refused(&[&[&["wall"], &["flank"], &["root"]], &[&["flank"], &["wall"]]]));
+        // the picked face is no plane
+        assert!(!refused(&[&[&["root"], &["flank"]]]));
     }
 
     /// MAPPING.md "DeleteFace": the point on a spline surface.

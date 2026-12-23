@@ -5450,6 +5450,17 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   (`DIY_Electronics_Cabinet_v68.f3d`, 181959: 16 cylinders picked, 24 surfaces gone;
   design 24 of `a26a26d5165a618d0db8`, 226: 1 picked, 4 gone). In 2 the picks of a second feature are
   not found in the base body (`MPX_Electronics_Cabinet_v29.f3d`, 136563).
+- **The neighbours' surfaces are known before the build**: a neighbour's entry has exactly the
+  tags of a stored face, or it is a face merged of several, whose entry lists the tags of all
+  of them; it has no copy with those tags and lies on the surface of each stored face that
+  shares one. Evidence: the two spur gears of `Claw2D2 v41.f3z` (design 7, components 6500 and its
+  mirror 7811; imported bodies of 482 faces, 384 splines). Their first two DeleteFaces take
+  one plane each, the cut end of a tooth, through the gear's axis. 6500 `DeleteFace1` (32139):
+  beside it four spline faces (tags 341 to 344) and a face of 27 tags; every stored face
+  that shares one is a cylinder of radius 16.5885, the root cylinder, and so is the
+  neighbour in the solid. 7811 `DeleteFace2` (29419): four spline faces, a cylinder of radius
+  18.2292, the root cylinder. The other two (32152, 29406) have the gear's two end planes
+  beside them too.
 - **On which side of a border the kept face lies** is told by its loop, as in a solid
   (docs/inventor/FORMAT.md section 6, "Loop": seen against the outward normal the face is
   on the loop's left). A coedge of a kept copy has no partner and names its edge; its sense
