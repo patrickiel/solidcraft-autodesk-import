@@ -7437,7 +7437,7 @@ fn changes(design: &Design, parts: &Split) -> Result<Changes, Refusal> {
         of: list.iter().map(|f| change(design, *f)).collect(),
         made,
         filled: of_kind(MOVER).flat_map(|m| design.refs_of(m, BASE_FEATURE).into_iter().map(move |b| (b, m))).collect(),
-        pasted: of_kind(PASTE_BODIES).flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect(),
+        pasted: design.of(PASTE_BODIES).into_iter().flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect(),
         list,
     })
 }
@@ -7663,12 +7663,42 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
 }
 
 /// The features of each component of the design: those of the feature list ([`split`])
-/// and, for a component that has none there, those only the timeline holds ([`unlisted`]).
+/// and, for a component that has none there, those only the timeline holds ([`unlisted`]);
+/// a PasteBodies is the base feature it makes.
 fn parts_of(design: &Design) -> Result<(Split, HashMap<u64, u64>), Refusal> {
     let list = feature_list(design)?;
     let mut parts = split(design, &list)?;
     let moved = unlisted(design, &list, &mut parts);
+    if parts.iter().any(|p| p.1.iter().any(|f| design.group(*f) == PASTE_BODIES)) {
+        let mut made: HashMap<u64, usize> = HashMap::new();
+        for r in design.of(BODY_RECORD) {
+            if let Some((_, maker, _)) = body_record(design, r) {
+                *made.entry(maker).or_default() += 1;
+            }
+        }
+        for part in &mut parts {
+            let own = std::mem::take(&mut part.1);
+            let stays = |k: usize| !own.get(k + 1).is_some_and(|next| pasted_as(design, own[k], &made) == Some(*next));
+            part.1 = own.iter().enumerate().filter(|(k, _)| stays(*k)).map(|(_, f)| *f).collect();
+        }
+    }
     Ok((parts, moved))
+}
+
+/// The base feature that holds the bodies the PasteBodies `f` puts into its component
+/// (docs/fusion/FORMAT.md "PasteBodies"); none when `f` is another feature, or when the base
+/// feature does not hold one body for each body taken. `made`: how many body records name
+/// each feature as their maker.
+fn pasted_as(design: &Design, f: u64, made: &HashMap<u64, usize>) -> Option<u64> {
+    if design.group(f) != PASTE_BODIES {
+        return None;
+    }
+    let distinct = |group| design.refs_of(f, group).into_iter().collect::<BTreeSet<u64>>();
+    let base = distinct(BASE_FEATURE);
+    let base = *base.first().filter(|_| base.len() == 1)?;
+    let taken = distinct(PROFILE).len();
+    let own = design.refs_of(base, BODY).into_iter().filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
+    (taken > 0 && own == taken && made.get(&base) == Some(&taken)).then_some(base)
 }
 
 /// What the components of a design share.
@@ -7840,9 +7870,18 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     }
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
     let changes: std::cell::OnceCell<Result<Changes, Refusal>> = std::cell::OnceCell::new();
+    let pastes: BTreeSet<u64> = design.of(PASTE_BODIES).into_iter().flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect();
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
         let borrowed = |mut history: History, (count, inside): (usize, usize)| {
+            let copies = features.iter().filter(|f| pastes.contains(f)).flat_map(|f| design.refs_of(*f, BODY)).filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
+            if copies > 0 {
+                history.losses.push(Loss {
+                    code: "pasted-bodies",
+                    count: copies,
+                    message: "a pasted body stands here as the solid that was pasted: it no longer follows the body it was copied from".into(),
+                });
+            }
             if inside > 0 {
                 history.losses.push(Loss {
                     code: "sketches-of-base-features",
@@ -10844,6 +10883,53 @@ mod tests {
         // one with no effect, a suppressed one and a ReparentDecal change no body
         let (parts, whole) = beside(&[61, 71, 73], &[61, 71, 72, 74, 76, 73], &[], &[(72, [1, 0]), (74, [0, 1])]);
         assert_eq!((parts, whole), (vec![vec![61], vec![71, 73]], vec![61, 71, 73]));
+    }
+
+    #[test]
+    fn a_paste_is_the_base_feature_behind_it_when_that_holds_one_body_for_each_taken() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let classes = [COMPONENT, ITEM_LIST, OWNER, EXTRUDE, PASTE_BODIES, BASE_FEATURE, TIMELINE, STATE, FEATURES, PROFILE, BODY_RECORD, BODY].map(class);
+        // the paste 62 takes the bodies of `holders`; its base feature 63 holds the own bodies `own`
+        let read = |holders: &[u64], own: &[u64]| {
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let refs = |ids: &[u64]| ids.iter().flat_map(|i| plain(*i, v)).collect::<Vec<u8>>();
+            let feature = |c: usize, id: u64, held: Vec<u8>| {
+                let parts = [vec![0; 3], 1u32.to_le_bytes().to_vec(), plain(id, v)].concat();
+                object(c, id, [vec![0, 0], s16("00000000-0000-0000-0000-000000000000"), parts, held, vec![1, 0, 0], refs(&[50, 31])].concat())
+            };
+            let items = |ids: &[u64]| [(ids.len() as u32).to_le_bytes().to_vec(), refs(ids)].concat();
+            let own_body = |id: u64| object(11, id, [vec![0, 0], b"BASEFEAT_PM_BODY_REF".to_vec()].concat());
+            let objects = [
+                object(0, 1, vec![0, 0]),
+                object(1, 31, vec![0, 0]),
+                object(2, 41, [vec![0, 0], refs(&[31, 1])].concat()),
+                feature(3, 61, vec![]),
+                feature(4, 62, refs(&[holders, &[63]].concat())),
+                feature(5, 63, refs(own)),
+                object(6, 90, [vec![0, 0], plain(41, v), vec![1], items(&[61, 62, 63])].concat()),
+                object(7, 50, vec![0, 0]),
+                object(8, 91, [vec![0, 0, 0], items(&[61, 62])].concat()),
+                object(9, 81, vec![0, 0]),
+                object(9, 82, vec![0, 0]),
+                object(10, 83, [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![0, 1], refs(&[84, 63])].concat()),
+                object(11, 84, vec![0, 0]),
+                own_body(85),
+                own_body(86),
+            ];
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            for group in [EXTRUDE, PASTE_BODIES, BASE_FEATURE] {
+                design.base.insert(group, FEATURE);
+            }
+            parts_of(&design).unwrap().0.into_iter().map(|p| p.1).collect::<Vec<_>>()
+        };
+        assert_eq!(read(&[81], &[85]), vec![vec![61, 63]]);
+        // an own body too many, a body record too few: the paste stays, a kind that is not read
+        assert_eq!(read(&[81], &[85, 86]), vec![vec![61, 62, 63]]);
+        assert_eq!(read(&[81, 82], &[85, 86]), vec![vec![61, 62, 63]]);
     }
 
     #[test]

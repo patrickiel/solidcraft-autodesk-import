@@ -545,7 +545,7 @@ component stays its solids):
   `left_out` names them by kind. An entry belongs to the component whose item list it ends
   with, not to those whose occurrences it selects: a joint of the root between two parts
   stands in the root's history only. Not passed over, because they change or move bodies:
-  Align, ComponentFromBodies, PasteBodies; and Arrange and PCB, which are not
+  Align, ComponentFromBodies, and PasteBodies, which is read; and Arrange and PCB, which are not
   decided. That the entries passed over change no solid is the self-check's to
   confirm, component by component: a history that needed one does not give the stored
   solids.
@@ -687,30 +687,19 @@ component stays its solids):
     alone holds too, in the timeline's order (`history::unlisted`): the base feature that made
     its bodies is left out of the list. Base features and RemoveBodies of their bodies alone are
     `base-features-only`: the bodies that are left are as they are stored.
-- **Not implemented, proposed: a PasteBodies is the base feature it makes** (FORMAT.md
-  "PasteBodies"), an import feature at the paste's place by the rule above: one for each own
-  body in the component's `.smb`, which is the solid as pasted, in the component's own
-  coordinates, so no matrix is applied. Features behind it that name the pasted body find its
-  maker. Today they are refused as `bodies of another component`. Loss
-  `pasted-bodies`: the copy no longer follows its source. Refused, the component its exact
-  solids: `paste-bodies` with `record not read`, `no base feature`, or `another number of
-  bodies` (own bodies, body records and holders not equal in number: six pastes), and `base-feature-body` as for every base feature;
-  a body that is no closed solid is refused too, not left out. A component of pastes and base
-  features only is `base-features-only`. The component a cut body left has
-  its RemoveBody ("A component with listed features has the unlisted ones"). In the code
-  (`crates/fusion-core/src/history.rs`): `parts_of` puts the base feature in the paste's
-  place in the component's list, `is_read` and `KINDS` follow, `component_history` takes the
-  loss and the refusals; `open_base_blob` stays as it is.
-  What it would give: of the 350 components with solids that hold a PasteBodies it is the only
-  reason in 52, and 49 of those hold only pastes and base features, so 3 gain a history. With
-  the refusals of the features behind the paste that it lifts, 121 components of 13 files have
-  no reason left: 108 are the same 18 components in six files of one design (PrintNC V4), and
-  75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
-  230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
-  (not looked at). The 121 are an upper bound: the self-check has not run on them.
+- **A PasteBodies is the base feature it makes** (FORMAT.md "PasteBodies"): `parts_of` leaves
+  the paste out of its component's features and the base feature behind it stands in its place
+  by the rule above, one import feature for each own body in the component's `.smb`. That is
+  the solid as pasted, in the component's own coordinates, so no matrix is applied. Features
+  behind it that name the pasted body find its maker. Loss `pasted-bodies` (degraded): the copy
+  no longer follows the body it was copied from. A paste whose own bodies, body records and
+  holders are not equal in number stays a kind that is not read (`feature-kind`:
+  `PasteBodies`). A component of pastes and base features only is `base-features-only`. The
+  component a cut body left has its RemoveBody ("A component with listed features has the
+  unlisted ones").
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell, a DeleteFace or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).

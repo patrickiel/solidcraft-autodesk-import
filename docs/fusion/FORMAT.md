@@ -119,7 +119,7 @@ flat patterns). Counted on 2026-12-18 over the 1617 designs of the files up to 1
   SolidCraft builds to exactly the stored solid. Of the 35 files of the corpus that hold
   such a design 23 hold a history: 13 of their 84 components come in with it, checked, 7
   files whole; the others are refused for the reasons any design is (`DeleteFace`,
-  `PasteBodies`, a revolve about a face's axis, bodies of a `ComponentFromBodies`, a
+  a revolve about a face's axis, bodies of a `ComponentFromBodies`, a
   history that builds other solids). All 319 blobs of the 35 lie in
   `FusionAssetName/Breps.BlobParts`, and with the structure read only the bodies the
   components list are the design's (576 placed bodies where every body of every blob
