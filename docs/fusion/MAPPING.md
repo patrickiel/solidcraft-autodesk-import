@@ -1700,19 +1700,20 @@ component stays its solids):
     decide for all of them: the copies the `.smb` keeps alone under exactly those tags (as a
     profile's face, `kept_face`), as many different ones as the feature has selections of
     them (copies with the same edge middles are one).
-  - The point: of a plane a point well inside its outline (`inside_face`); of a cylinder
-    that is a whole band between two circles about its axis, half way along and away from
-    the seam; of a cylinder between two arcs about its axis and two lines along it, the
-    middle of the patch.
+  - The point (`deleted_point`, a DeleteFace's and a Draft's too): of a plane a point well
+    inside its outline (`inside_face`); of a cylinder that is a whole band between two circles
+    about its axis, half way along and away from the seam; of a cylinder between two arcs
+    about its axis and two lines along it, the middle of the patch; of any other cylinder, a
+    round cone, a torus, a sphere and a spline surface the point "DeleteFace" below tells;
+    of a whole sphere, which has no edge, any.
   - Refused, the component its exact solids (`offset-faces`): `record not read` (the record,
     or a distance that is no length parameter of role `distance`), `face not read` (a
     selection without a recipe), `face not stored`, `no copy of the face alone`, `fewer
     copies than faces`, `several copies of the face` (by the tags alone which is the picked one is not told;
     but when one selection has several copies in one plane, facing one way, a point well
     inside all of them is taken: it is on the face whichever it is),
-    `face neither plane nor cylinder` (cone, sphere, torus: few proved; spline: none),
-    `cylinder of another outline` (where the face lies between such edges is not told), and
-    of a plane `face without edges`, `face with an edge not read`, `face with an edge off
+    `face on a surface of another form`, `face on a surface not read` and `no point found on
+    the face` (DeleteFace), and of a plane `face without edges`, `face with an edge not read`, `face with an edge off
     its plane`, `face with a spline edge`, `no point found inside the face`.
   - What SolidCraft builds, measured headless on real components: the moved faces stand
     where the stored solid has them, and the volume changes by area × distance. Two faces
@@ -1734,21 +1735,21 @@ component stays its solids):
     (when they are many, after the histories stood without them), and when the placed
     bodies differ the
     component gives up its history as "When the history is the component" says.
-  - Measured (whole corpus, reading only): OffsetFaces was the only reason of 39 components
-    in 28 files and one of several in 247. Of the 97 files with one, the rule reads 14
-    components more in 13 files; of 13 checked, SolidCraft builds exactly the stored
-    solids from 2 (planes of a base feature's body, `Component` of `Claw2D2 v41.f3z`; a
-    plane beside a fillet, `4mm x 2mm Neodymium Magnet v2` of the OpenHornet design); 5
-    are offsets SolidCraft refuses, 6 stop at another feature. Not checked: `rulment_cum_folosim
-    v0` of `Sideswipe_V3_Fusion360.f3z`.
-  - By the number of the pick's copy, in the files up to 20 MB: `several copies of the face` no
-    longer refuses one of the 15 components (11 files) it did for an OffsetFaces (10) or a Shell
-    (5), and `face not stored` 5 where it was 16. SolidCraft builds exactly the stored solids
-    from the three with nothing else unread, each a Shell whose copies no point told apart
-    (`lowerJoint` of `BiomecanichalLegProsthesisPrototype.f3d`, `Case Top` of
-    `ESP32_TouchDown_Case.f3z`, `Case Grid Top` of `..._with_Grid.f3z`). What still refuses by an
-    OffsetFaces there, in components: neither plane nor cylinder 23, cylinder of another outline
-    12, face not stored 5, a spline edge 3, no point inside 2, two others 1 each.
+  - Also refused or built otherwise by SolidCraft: the "no certified bound" of a whole sphere
+    whose body other faces cut and of faces between fillets (`Ball` of `Device Stand.f3d`, three
+    components of `tangletron-3000.f3z`); "the surface of a face moved by 2 collapses onto its
+    spine", where Fusion lets the fillet's face vanish (`WheelRight` of `Robotito v3.f3z`). A
+    chamfer beside a moved face stays where it is in SolidCraft and moves along in Fusion
+    (`history-differs`: 30532.13 for 30518.37 mm³, the lamp housing of
+    `TechCNC_AP4060_25052026.f3d`); lead: the chamfer's face as a second offset by
+    distance × sin of its angle, not tried. A sphere standing alone is moved exactly
+    (radius 3.5 to 3.7 mm, the stored 179.594 and 212.175 mm³: `SteelBall` of `Orbiter Toolhead
+    Sensor Mount v3.f3d`, the feature alone; the file itself is TIMEOUT).
+  - Measured (whole corpus, reading only): OffsetFaces refuses 11 components of 10 files, none
+    held by it alone: `face not stored` 8, `no point found inside the face`, `face not read` and
+    `face on a surface of another form` 1 each. Of the 21 components last read
+    (curved faces and patches) SolidCraft gives none its history: 7 stop at the offset or after
+    it as above, the others at another feature or a body left out.
 - **Shell** → `shell` (FORMAT.md "Shell"), in its place, under its name (made unique):
   `faces` one point inside each removed face, found as an OffsetFaces' are, `thickness` the
   parameter's name (its value in mm when the parameter is not written), `direction: outside`
@@ -1761,7 +1762,8 @@ component stays its solids):
     faces are on more than one body": `FlangeCutter.f3z` `X_CableChainTest v4`, `Cover`).
   - Refused, the component its exact solids (`shell`): `record not read` (or a thickness that
     is no positive length), `face not read`, `body not found`, the reasons of a named body
-    (RemoveBody) and of a point on a face (OffsetFaces), and `walls on both sides`:
+    (RemoveBody) and of a point on a face (OffsetFaces, but planes, whole bands and patches
+    only: `face neither plane nor cylinder`, `cylinder of another outline`), and `walls on both sides`:
     SolidCraft's `direction: both` puts half the thickness on each side (measured on a box:
     1 mm gives 0.5 mm out), so unequal walls have no form. Equal ones would be `both` with twice
     the thickness; the one Shell that has them (`Halo Controller v137.f3d` 6361) stands behind
@@ -1781,7 +1783,7 @@ component stays its solids):
     one feature on one body and without `body` takes the body its first point lies on.
   - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
     band or a patch, as there. Of any other cylinder, of a cone with a round cross-section,
-    of a torus whose tube is smaller than its circle, of a sphere and of a spline surface
+    of a torus whose tube is smaller than its circle, of a sphere cut by an edge and of a spline surface
     (`curved_point`; a spline surface in its own two parameters, `Chart`): from the middle of a border edge along the surface into the face, which lies on the left of
     its loop (FORMAT.md "DeleteFace"), half way to the next border met, to the cone's tip,
     to the sphere's pole, to the spline surface's end or once round; of up to 16 such points the one farthest from every

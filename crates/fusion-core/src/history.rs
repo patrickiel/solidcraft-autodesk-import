@@ -4214,8 +4214,8 @@ pub struct StoredFace {
     /// The outward normal is the surface's (or its opposite).
     pub forward: bool,
     /// The edges around it when they bound no other face of the blob: a body of this one
-    /// face, the copy kept of a face that was picked. None for a face of a larger body and
-    /// where the edges are not told.
+    /// face, the copy kept of a face that was picked; a whole sphere has none. None for a
+    /// face of a larger body and where the edges are not told.
     pub alone: Option<Vec<NamedEdge>>,
     /// The edges around a cylinder, whatever else they bound: where along its axis the
     /// face lies. Those too of a flat face the body of an extrude starts with (tag "1"). None
@@ -4974,13 +4974,14 @@ fn pulls(faces: &[&StoredFace], points: &[[f64; 3]], m: [f64; 3]) -> Result<Vec<
 }
 
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
-/// was picked; else (what, the sentence's end).
+/// was picked ([`deleted_point`]); else (what, the sentence's end).
 fn offset_faces(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
-    selected_faces(design, shared, component, &list)
+    selected_faces_by(design, shared, component, &list, deleted_point)
 }
 
-/// As [`offset_faces`], of the selections `list` of a feature of the component `component`:
+/// A point on each face the selections `list` of a feature of the component `component` name,
+/// a plane or a cylinder:
 /// the face each selection's copy keeps ([`kept_copies`]); only where one is not found, those
 /// the tags find ([`offset_points`]).
 fn selected_faces(design: &Design, shared: &Shared, component: u64, list: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
@@ -5340,7 +5341,7 @@ fn cylinder_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static
     Ok(add(add(*centre, *axis, (low + high) / 2.0), out, radius / long(out)))
 }
 
-/// A point inside the face `face` a DeleteFace takes, mm: as [`point_on`], and by
+/// A point inside the face `face` a DeleteFace, a Draft or an OffsetFaces takes, mm: as [`point_on`], and by
 /// [`curved_point`] of a cylinder of another outline, a round cone, a torus, a sphere and a
 /// spline surface.
 fn deleted_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
@@ -5580,7 +5581,8 @@ impl<'a> Chart<'a> {
 /// the spline surface, or once round; the point is half way, of the borders tried the one
 /// farthest from every border. On a cylinder, a cone and a spline surface that is open one
 /// way a second ray from that point along the axis or that way must cross the borders an odd
-/// number of times. Else (what, the sentence's end).
+/// number of times. Of a whole sphere, which has no border, any point. Else (what, the
+/// sentence's end).
 fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
     const NO: (&str, &str) = ("no point found on the face", "names a face no point is found well inside of");
     let Some(chart) = face.face.surface.as_ref().and_then(Chart::of) else {
@@ -5590,7 +5592,10 @@ fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
         return Err(("face with an edge not read", "names a face with an edge that is not read"));
     };
     if middles.is_empty() {
-        return Err(("face without edges", "names a face without edges"));
+        return match &chart {
+            Chart::Turned(turned @ Turned { form: TurnedForm::Sphere { .. }, .. }) => Ok(turned.at([0.0; 2])),
+            _ => Err(("face without edges", "names a face without edges")),
+        };
     }
     let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
     // each border with its middle among its points, and where
@@ -5646,7 +5651,8 @@ fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
                         continue;
                     }
                     let (t, s) = ((a[0] * along[1] - a[1] * along[0]) / size, (a[0] * d[1] - a[1] * d[0]) / size);
-                    if t > 1e-9 && (0.0..1.0).contains(&s) {
+                    // a border's two ends can stand a rounding apart: a ray between them meets it
+                    if t > 1e-9 && (-1e-9..=1.0 + 1e-9).contains(&s) {
                         found.push(t);
                     }
                 }
@@ -13558,7 +13564,9 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
     let agree = same.len() == tagged.len() && same.iter().zip(&tagged).all(|(a, b)| a.surface == b.surface);
     let stored = |(k, face): (usize, TaggedFace)| {
         let found = same.get(k).filter(|_| agree);
-        let alone = found.filter(|f| !f.edges.is_empty() && f.edges.iter().all(|e| uses[e] == 1));
+        // a whole sphere ends at no edge
+        let ends = |f: &autodesk_core::brep::NamedFace| !f.edges.is_empty() || matches!(face.surface, Some(Surface::Sphere { .. }));
+        let alone = found.filter(|f| ends(f) && f.edges.iter().all(|e| uses[e] == 1));
         let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
         // a cone's edges, and those of a face an extrude's body starts with (tag "1"): the
         // outline of a sketch text (`text::outline`)
@@ -18839,6 +18847,19 @@ mod tests {
         assert_eq!(picked(&[104], &[tag("p")]), None);
         assert_eq!(picked(&[107], &[tag("k")]), Some(Err("face neither plane nor cylinder")));
         assert_eq!(picked(&[108], &[tag("o")]), Some(Err("cylinder of another outline")));
+        // by the rule of an OffsetFaces: a whole sphere, which has no edge
+        let whole = StoredFace {
+            face: TaggedFace { tags: tag("s"), surface: Some(Surface::Sphere { centre: [80.0, 0.0, 0.0], pole: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], radius: 3.0, outward: true }) },
+            alone: Some(vec![]),
+            borders: Some(vec![]),
+            outline: Some(vec![]),
+            ..faces[0].clone()
+        };
+        assert_eq!(offset_points_by(std::slice::from_ref(&whole), &[tag("s")], deleted_point), Ok(vec![[83.0, 0.0, 0.0]]));
+        assert_eq!(offset_points(std::slice::from_ref(&whole), &[tag("s")]).unwrap_err().0, "face neither plane nor cylinder");
+        // of a larger body
+        let part = StoredFace { alone: None, borders: None, outline: None, ..whole };
+        assert_eq!(offset_points_by(&[part], &[tag("s")], deleted_point).unwrap_err().0, "no copy of the face alone");
         let h = History {
             features: vec![Feature::Offset { name: "OffsetFaces1".into(), faces: points[3..].to_vec(), distance: "-d3".into() }],
             ..History::default()
@@ -19640,6 +19661,13 @@ mod tests {
             assert!(close(curved_point(&inner), [-(10.0 - root), 0.0, -root]));
         }
         assert!(close(curved_point(&turned_face(torus(false), false, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)])), [-(10.0 + root), 0.0, root]));
+        // two borders that each end a rounding short of where they start, there where a ray from
+        // the middle of the other one meets them
+        let short = |radius: f64, z: f64, from: f64, side: f64| -> Vec<[f64; 3]> {
+            (0..=64).map(|k| from + side * (1e-13 + f64::from(k) * (TAU - 2e-13) / 64.0)).map(|a| [radius * a.cos(), radius * a.sin(), z]).collect()
+        };
+        let found = curved_point(&turned_face(torus(true), true, vec![short(12.0, 0.0, 0.0, 1.0), short(10.0, 2.0, PI, -1.0)])).unwrap();
+        assert!((found[0].abs() - (10.0 + root)).abs() < 1e-9 && found[1].abs() < 1e-9 && (found[2] - root).abs() < 1e-9, "{found:?}");
         // a torus that cuts itself, a border that is not read, no border
         let apple = Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 1.0, minor: 2.0, outward: true };
         assert_eq!(curved_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
@@ -19679,7 +19707,7 @@ mod tests {
         let cone = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: -1.0 / root, cosine: 2.0 / root };
         assert!(close(curved_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
         assert!(close(deleted_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
-        assert_eq!(curved_point(&turned_face(cone, true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
+        assert_eq!(curved_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
         let oval = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.5, sine: 0.0, cosine: 1.0 };
         assert_eq!(deleted_point(&turned_face(oval, true, vec![ring(5.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
         // a sphere cut at 30 degrees above its equator: the cap up to the pole, or the rest
@@ -19687,6 +19715,10 @@ mod tests {
         let (far, high) = (5.0 * (PI / 6.0).cos(), 2.5);
         assert!(close(curved_point(&turned_face(sphere.clone(), true, vec![ring(far, high, false)])), [-2.5, 0.0, far]));
         assert!(close(curved_point(&turned_face(sphere, true, vec![ring(far, high, true)])), [-far, 0.0, -2.5]));
+        // a whole sphere has no border: any point; another face without one is not told
+        let ball = Surface::Sphere { centre: [1.0, 2.0, 3.0], pole: up, u: [1.0, 0.0, 0.0], radius: 5.0, outward: true };
+        assert!(close(deleted_point(&turned_face(ball, true, vec![])), [6.0, 2.0, 3.0]));
+        assert_eq!(curved_point(&turned_face(cone.clone(), true, vec![])).unwrap_err().0, "face without edges");
         // a face without a surface
         let mut bare = half(false);
         bare.face.surface = None;

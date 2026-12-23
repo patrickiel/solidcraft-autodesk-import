@@ -62,7 +62,7 @@ The milestone "Fusion designs (.f3d, .f3z)" of `docs/roadmap.json`: a design ope
 exact solids, and a component as its feature history when SolidCraft builds exactly its stored
 solids from it (sketches with lines, arcs, circles, splines and ellipses; extrudes, also of two
 sides, with a taper, from and to a planar face; boxes, cylinders, fillets, chamfers, revolves,
-holes, Combines, OffsetFaces of planes and simple cylinders, circular patterns, cosmetic
+holes, Combines, OffsetFaces, circular patterns, cosmetic
 threads, a Form as the solid it made: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
 as it is handed over.
 
@@ -105,7 +105,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
 | 9. Thicken (`BCE0AD0E`), all of it: its record is read, and every one thickens a surface body, which a history does not hold (refused by the feature that made the surface: a Form 8, a SurfaceOffset 11, an extrude 3, a Loft, a Revolve, a SurfaceStitch). First surface bodies in a history: open bodies through the shared reader and the STEP writer, a Form's surface as an import feature (all that `7-5` and `7-6 Example File.f3d` wait for), then the features that make surfaces. SolidCraft's `surface.thicken` gives Fusion's body within 0.13 % of the volume on 5 of 9 measured, both sides only as two thickens, 2 not at all | large | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
-| 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
+| 11. OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces") | medium | 3 | 243 | 335 | 57 / 37 / 0 |
 | 12. Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read); Convert Mesh; the other Pipes (a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
 | 13. MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file) | medium | | | | 139 / 45 / 1 |
 
@@ -124,14 +124,10 @@ What the first rounds left, by components that name the reason (alone or beside 
   curve of a loop left 50, loop closed the other way round 13. The pieces name curves the
   sketch no longer holds, and no table from old to new ids is in the stream
   (`docs/fusion/FORMAT.md`).
-- OffsetFaces 105 in 61 files: several copies of the face 35, face neither plane nor cylinder
-  26, cylinder of another outline 20, face not stored 20, face with a spline edge 15, no point
-  inside the face 8, three others 1 each. The first is answered since, for a Shell too (the
-  number of the pick's copy; files up to 20 MB: none of 15 components left, 3 of them now
-  their history, `face not stored` 5 where it was 16); the 12 others wait for Split, a face
-  that is a profile kept several times, unread kinds (`BF77AE1A`, PasteBodies, Align). Where it
-  is read SolidCraft may still refuse the offset ("no certified bound", "a blend on a moved
-  face could not be taken off").
+- OffsetFaces 11 in 10 files, none alone: a face not stored 8 (its copy stands under other ids,
+  `docs/fusion/FORMAT.md` "OffsetFaces"), three others 1 each. Where it is read SolidCraft may
+  still refuse the offset ("no certified bound", "a blend on a moved face could not be taken
+  off", "collapses onto its spine").
 - ContourFlange is the first reason of 35 components of issue 16's file
   (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
 
