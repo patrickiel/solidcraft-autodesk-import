@@ -247,6 +247,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A new `solid.fillet` without `turn` is `turn: "auto"` (the command list still says mitre); a
     document's fillet without `turn` is built mitred. The script writes `turn: "mitre"` (MAPPING
     "Fillet").
+  - SolidCraft has no full round, but a fillet of both edges of a flat face with the radius that
+    touches the sides too is one: accepted as one fillet and as two, one cylinder, the face gone
+    (own bars, volumes as calculated: sides at right angles, 135° both, one of each). It has no
+    tangency weight either.
   - "no edge at …" on a fillet was in every case looked at a body that already differed (a
     degraded extent, a lost or refused feature), not a wrong pick.
   - A fillet can leave an empty body and report no error (`VE-151 LegPatchPlate.ipt` `Fillet1`,

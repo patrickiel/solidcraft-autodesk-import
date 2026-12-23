@@ -916,8 +916,10 @@ component stays its solids):
   not planar`, the four of the outline, `no point found inside a face`), and `fewer
   copies than faces` and `in several planes`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
-  above 0 with a tangency weight of 1 (`fillet-header`; `fillet-kind` with `variable
-  radius`, `chord length`, `no radius`, `tangency weight` or `other parameters`), of a
+  above 0 with a tangency weight of 1, a full round between flat faces with parallel edges or a
+  rule fillet (`fillet-header`; `fillet-kind` with `variable
+  radius`, `chord length`, `no radius`, `tangency weight`, `other parameters`, `full round, faces
+  not found` or `full round of other faces`), of a
   layout that is read (`fillet-set`) (F is 0 or 1, else the layout is not read), with edges, picked faces or both where the layout has them
   (`fillet-selection` with `no edges` or `another object`), each edge a selection with a copy
   (`fillet-selection` with `edge not stored`) whose copies are straight or circular edges or
@@ -1162,13 +1164,20 @@ component stays its solids):
   the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
+  **A full round** (FORMAT.md "Fillet") is a fillet of the two edges between its middle face and
+  the sides, with the radius that touches all three as a number: w / (cot(a/2) + cot(b/2)).
+  SolidCraft makes both rounds one cylinder and the middle face goes. Loss `full-round-fixed` (degraded).
+  Refused: a face that is not flat, edges that are not two parallel lines, a side above the
+  middle face (`full round of other faces`), a face of the pick that is not found.
+  **A rule fillet** is a fillet of the copies its pick keeps, with its item's parameter as the
+  radius, whether it has a set or not; loss `rule-fillet-edges` (degraded).
 - **Chamfer** → one chamfer for each set, seldom more (below) (FORMAT.md "Chamfer"), placed and named as a
   fillet's sets are: `edges` and `body` as for a fillet, `distance` as the parameter's name (a length
   in mm when the parameter is not written), the tangent chain SolidCraft's default. Kind 2 adds
   `distance2`, kind 3 `angle`. No face is needed when the two distances are equal, and at 45°
   when the two faces of every edge are at right angles: loss `chamfer-either-face` (degraded: another
   size may come out on the other face). Otherwise the first distance is on the face to the left
-  of the edge (FORMAT.md "Chamfer").
+  of the edge, on the other one where the set's byte X is 1 (FORMAT.md "Chamfer").
   - The faces of an edge are the stored planes, round cylinders and round cones that hold the
     edge, first among those the recipe's entries name, then among all; for either the `.smb`'s
     faces, then those of the bodies kept with a history (`.smbh`). Of a picked face's edges
@@ -1178,7 +1187,11 @@ component stays its solids):
     taken as an outer one; an edge whose faces are not told, or where the stored face disagrees,
     is taken as the others of its set when these are all alike. Both: loss `chamfer-face-assumed`
     (degraded, counted by sets); the comparison with the stored solid decides. No edge told, or
-    others that are not alike: refused, `face of the first distance not found`.
+    others that are not alike: refused, `face of the first distance not found`; at 45° such an
+    edge is written with no `flip` instead, with the same loss.
+  - Where the stored copies of a face do not agree on its outward side, or the chamfer's own face
+    does not fit the normals so told, the signs are the ones that put that face's outward normal between
+    the two; none or several that fit: the edge is not told.
   - SolidCraft takes as first the face with the larger z of its outward normal
     (`docs/WORKING-NOTES.md`): that one → no `flip`, the other → `flip: true`. With equal z its first
     is the face whose boundary runs downwards along the edge; the other gets the sizes in each
@@ -1884,8 +1897,7 @@ parallel to the sketch ("The face an extrude starts from or goes to"), the taper
 not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
 to an object or with a setting not proved, a profile of faces with sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
-dimensions, splines, ellipses and points of class version 10, a fillet of a variable
-radius or a chord length, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
+dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split by a body, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
 pattern of an imported body's faces or with directions that are not proved, a
 circular pattern over a part of a turn or of a feature kind not named above,
@@ -1906,9 +1918,11 @@ for a feature, so each set stays a feature of its own, in the sets' order (with 
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-without `Radius` (`no radius`: a full round or a rule fillet by the look, SolidCraft has
-neither; `fillet-set`), a fillet without sets (`fillet-header`), a
+or a fillet that names no size (`no radius`, `fillet-header`), a full round of other than flat faces with parallel edges, a
 chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
 no edge (`edge not stored`).
-SolidCraft has a counterpart for two of them, `type: chord` and `type: variable` (`radius2`, `mid`);
-no component has either as its only blocker, so no solid would check the reading.
+SolidCraft has a counterpart for two of them, `type: chord` and `type: variable` (`radius2`, `mid`),
+and none for the tangency weight. No solid checks a reading of either: both chord lengths have a tangency weight
+beside them, and the one component a variable radius alone holds back (`Flip Chip` of `Motorcycle
+Suspension Linkage.f3d`, three copies of the file) has a Split SolidCraft does not make in front of it. Nor does one for the
+header's 2 and 3: each of the three components has other blockers.

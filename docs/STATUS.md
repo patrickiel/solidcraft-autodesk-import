@@ -95,7 +95,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
 | 1. Profiles of faces | medium | 9 | 189 | 264 | 146 / 60 / 9 |
-| 2. Chamfers of two distances or an angle, other fillet kinds: in work | small | 3 | 199 | 276 | 58 / 27 / 1 |
+| 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
 | 3. Mirrors of features, mirrors about a face | medium | 6 | 205 | 282 | 36 / 30 / 5 |
 | 4. Extents and starts at an object | medium | 5 | 210 | 289 | 197 / 76 / 4 |
 | 5. DeleteFace of a face on a spline surface ~ | small | 2 | 212 | 291 | 40 / 32 / 2 |

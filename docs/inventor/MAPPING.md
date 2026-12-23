@@ -2144,7 +2144,8 @@ a rolled design, the STEP file for a body. It writes `NAME.plugin.json`: `gives`
 `verdict`, `differences`, `lost_features` (every lost feature), `lost_that_count` (those
 that stand in the way of the history; the others are proven to have left the solid as it
 was), the keys of the helps (`left_out`, `fillet_ways`, `stopped`, ...), `document` and
-`stored` (the measures). `NAME.document.json` is left as the design the plugin would hold.
+`stored` (the measures), `in_assembly` (`code`, `why`: the history is kept here, but an assembly
+places the part as its solid). `NAME.document.json` is left as the design the plugin would hold.
 `NAME.report.json` of every route lists the lost features with the finding as
 `not_carried_over` (`name`, `reason`, `solid`, `history`, `finding`), and the feature's
 `dropped` loss ends with the finding in words ("...; it did not change the solid: in the
@@ -3540,6 +3541,20 @@ mixes rows only of the same) and `check-assemblies.log` (each kind has its own l
 (.iam)") and have a section for each. `check-report.json` stays the parts' list.
 `tools/record_run.py` records the assemblies as the block `assemblies` of the run (never added
 to the parts' counts); `tools/check.py` `KINDS` lists the kinds, so drawings will be one more.
+
+**Fully imported, shape only, not yet** (`check_assembly.imported`; the row's `imported` and
+`imported_by`, beside the verdict): full = ASSEMBLY EXACT and the parts' check says `history` or
+`import only` of every part it places; shape = ASSEMBLY EXACT with a part `exact body` or
+`history unchecked`, or a feature or weld of the assembly there as a solid or only named
+(`assembly-feature-as-solid`, `assembly-weld-as-solid`, `assembly-feature-not-imported`; a cosmetic
+weld is none). Constraints do not count. A part whose history is kept only when it is opened alone
+(`in_assembly` of its `NAME.plugin.json`: `part-history-differs` for another number of bodies,
+`part-history-bodies`; `assembly_history::only_alone`) makes the assembly shape only, "placed as
+its solid: body count". A part without an answer makes it unknown, counted in not
+yet and named. Outside the count: an assembly without occurrences, or whose parts all hold no solid.
+A part the parts' check does not cover (`project` of `corpus/inventor/github.json`, a sample's
+others) is asked once per content on the plugin's route, where an assembly hangs on it
+(`check.placed_answers`, `check-assemblies.parts.json`), never in the parts' counts.
 
 **What the plugin would give** (`tools/check.py --plugin`): each assembly is imported a second
 time with `autodesk2sc X.iam --as-plugin` (the plugin's code: its reach, its check; next

@@ -96,7 +96,9 @@ counted.
   design, kept for some of its components only.
 - **Not yet**: incomplete, not opened, or not checkable because the stored solid cannot be read yet.
 
-The share of assemblies is counted apart: those with every part placed, each where the file has it.
+The share of assemblies is counted apart: those with every part placed, each where the file has
+it. An assembly is fully imported when, besides, every part it places is; it is shape only when
+a part's history is lost, or a feature or weld made in the assembly is there as its solid only.
 
 Every run, with the detailed counts, is recorded in [RESULTS.md](RESULTS.md); the current
 priorities are in [STATUS.md](STATUS.md).
