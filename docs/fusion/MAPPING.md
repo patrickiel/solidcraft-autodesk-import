@@ -873,8 +873,9 @@ component stays its solids):
   tags, which must lie on one surface (`face stored in several places`). An offset is
   `to_offset`, the item's value turned from the face's outward normal to the way the extrude
   runs; where the normal is not told (a torus, a sphere, a spline surface) it is refused (`with
-  an offset, side of the face not told`). A face the extrude never meets is refused (`face along
-  the extrude`), as is one no point is found on (`face on a spline surface`, `face with an edge
+  an offset, side of the face not told`). A face that runs along the extrude at that point is
+  refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
+  beside it), as is one no point is found on (`face on a spline surface`, `face with an edge
   not read`, `face without edges`). A start on such a face, and an end of one of two sides, which
   SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with

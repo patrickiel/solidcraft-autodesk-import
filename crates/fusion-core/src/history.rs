@@ -4964,7 +4964,7 @@ fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64
     }
     let normal = normal_at(face, point);
     if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
-        return Err(("face along the extrude", "names a face that runs along it"));
+        return Err(("face along the extrude", "names a face that runs along it at the point taken"));
     }
     Ok(match &stood {
         Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n))),
