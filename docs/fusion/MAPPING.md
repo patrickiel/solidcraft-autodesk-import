@@ -484,7 +484,8 @@ component stays its solids):
   `suppressed` (degraded), counted for its component, one item for the suppressed ones
   (`01 00`) and one for those rolled back (`01 01`, `00 01`). It is no lost feature: a
   component whose history gives its stored solids without it is whole, as an Inventor part
-  is. SolidCraft could keep it as a suppressed feature; that is not done, as for Inventor.
+  is. A component left with base features only is its exact solid and its reason names the
+  count. SolidCraft could keep it as a suppressed feature; that is not done, as for Inventor.
   What a later feature in effect takes from one that is left out (its sketch, a face it made,
   the feature a pattern repeats) is missing for it, so that one refuses the component by
   its own reason.

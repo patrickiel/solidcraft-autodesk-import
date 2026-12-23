@@ -1584,6 +1584,16 @@ fn set_aside(design: &Design) -> HashMap<u64, [usize; 2]> {
     out
 }
 
+/// The refusal of a component with nothing to rebuild ([`nothing_to_rebuild`]) with the
+/// features [`set_aside`] counts for it: no history is there to carry their loss.
+fn naming(mut r: Refusal, aside: Option<&[usize; 2]>) -> Refusal {
+    let count = aside.map_or(0, |a| a[0] + a[1]);
+    if count > 0 && nothing_to_rebuild(r.code) {
+        r.message.push_str(&format!("; features left out as suppressed or rolled back: {count}"));
+    }
+    r
+}
+
 /// The entries of the feature list in order: the one list that holds any; none when every
 /// list is empty (the features are then those the timeline alone holds, [`unlisted`]). A
 /// design whose class table names nothing of a history is [`NO_HISTORY`].
@@ -9356,7 +9366,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
             let copies = list.iter().filter(|f| pastes.contains(f)).flat_map(|f| design.refs_of(*f, BODY)).filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
             let words = [
                 "suppressed features are left out: they change nothing in the file's solids either",
-                "features behind the timeline's marker (rolled back) are left out: the file's solids are without them too",
+                "features marked as rolled back are left out: the file's solids are without them too",
             ];
             for (&count, message) in aside.get(component).into_iter().flatten().zip(words).filter(|x| *x.0 > 0) {
                 history.losses.push(Loss { code: "suppressed", count, message: message.into() });
@@ -9402,7 +9412,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         Ok(borrowed(history, &list, count))
     };
     for part in &parts {
-        out.push((part.0, one(part, None)));
+        out.push((part.0, one(part, None).map_err(|r| naming(r, aside.get(&part.0)))));
         if let (Some(all), Some((_, Err(first)))) = (blockers.as_deref_mut(), out.last()) {
             let from = moved.get(&part.0).and_then(|mover| brought(&design, changes.get()?.as_ref().ok()?, &shared.homes, *mover, &part.1).ok());
             let list = match moved.contains_key(&part.0) {
@@ -12873,6 +12883,13 @@ mod tests {
         // one the timeline alone holds counts too, the ReparentDecal, which loses nothing, does not
         let (parts, _, aside) = beside_and_aside(&[61, 71], &[61, 71, 72, 76], &[], &[(72, [1, 0]), (76, [1, 0])]);
         assert_eq!((parts, aside), (vec![vec![61], vec![71]], vec![(2, [1, 0])]));
+    }
+
+    #[test]
+    fn a_component_with_nothing_to_rebuild_names_its_features_not_in_effect() {
+        let said = |code: &'static str, aside: Option<&[usize; 2]>| naming(refusal(code, "", "why".into()), aside).message;
+        assert_eq!(said(BASE_ONLY, Some(&[1, 2])), "why; features left out as suppressed or rolled back: 3");
+        assert_eq!((said(BASE_ONLY, None), said("fillet-header", Some(&[1, 0]))), ("why".into(), "why".into()));
     }
 
     #[test]
