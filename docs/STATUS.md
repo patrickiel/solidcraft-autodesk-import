@@ -281,9 +281,6 @@ Read the current lists at the top of `out/check-report.md`; Inventor's counts ar
   checked 104, DeleteFace 74, PasteBodies 69, a feature SolidCraft does not build 54,
   ComponentFromBodies 46, MoveFace 40, Sweep 34, Loft 33, a Combine with bodies of another
   component 27, a solid that differs in volume, area and centre 25, Draft 21, a sketch text 21.
-  To look into: `1st stage planet carrier` of `Iteration 1.f3z` and `90065A113` of
-  `Case_Revision 1 v19.f3d` (plugin) had their history in run 14 and SolidCraft's rebuild
-  refuses it now.
 - **Time and memory**: no result in 300 s for 57 assemblies and 19 parts (run 77), 15 Fusion
   designs, 21 files opened as designs and 27 through the plugin (run 15). The 13 new ones are
   all the plugin's: files whose histories are read now and take longer to check (the three
