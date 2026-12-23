@@ -660,7 +660,7 @@ fn many_others(solids: &Value, kept: &[(u64, &History)], most: &Batch) -> bool {
 /// meet a body of another component.
 fn names_nothing(kept: &[(u64, &History)]) -> bool {
     let nothing = |f: &Feature| match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Base { .. } => true,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } => true,
         Feature::Extrude { from, face, .. } => from.is_none() && !face,
         _ => false,
     };
@@ -888,7 +888,7 @@ fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, 
 /// design it may be on a body of another component that stands at the same numbers.
 fn names_geometry(f: &Feature) -> bool {
     match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
         Feature::Extrude { from, face, .. } => from.is_some() || *face,
         _ => true,
     }
@@ -1470,6 +1470,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
+        "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),
         "sketch-heights" => ("Sketch curves above or below the plane in a sketch of their own", "curve", "degraded"),
         "sketch-conics" => ("Conic drawn as a spline", "curve", "degraded"),
         "sketch-ellipse-pieces" => ("Piece of an ellipse drawn as a spline", "curve", "degraded"),
