@@ -1304,13 +1304,12 @@ component stays its solids):
   the features written for those it selects (their sketches left out), `bodies` empty,
   neither `combine` nor `body_names`: SolidCraft replays each step, a cut cuts, a join
   joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
-  fillets, chamfers and holes. Refused: `mirror-feature` with `feature not
-  found`, `of another component` (a feature that is not one before it in its component)
-  or the kind of another feature (patterns: SolidCraft's mirror is not shown to take
-  them; Thread, Draft, Sweep, Loft, OffsetFaces; a Mirror: SolidCraft builds it, but in
-  the one file where it is the last reason the history then meets the fillet of another
-  component, which loses its own: FORMAT.md "Mirror", docs/WORKING-NOTES.md on a fillet's
-  edge point). The bodies its copies of new-body
+  fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
+  copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
+  found`, `of another component` (a feature that is not one before it in its component),
+  `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
+  proved) or the kind of another feature (Thread, Draft, Sweep, Loft, OffsetFaces). The
+  bodies its copies of new-body
   steps are get no name: a later Combine, Move or Mirror that names one is refused
   (`body made by Mirror`).
   Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
@@ -1377,8 +1376,10 @@ component stays its solids):
   cut (or some of whose copies) meets no material and warns ("the cut removes no material",
   "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no
   history: the bodies are compared as always, and the features are named with SolidCraft's
-  words (loss `cuts-without-effect`; `selfcheck::removes_nothing`). Any other warning beside
-  it still refuses.
+  words (loss `cuts-without-effect`; `selfcheck::removes_nothing`). Nor does the remark on a
+  pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
+  `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
+  refuses.
 - **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
@@ -1391,8 +1392,8 @@ component stays its solids):
   `record not read`, `parameters not read`, `count not read`, `count and instances differ`
   (fewer keys than instances, or other keys), `part of a turn`, `of faces`, `of selections that
   are not read`; `circular-axis` with `axis not read`; `circular-feature` with `feature not
-  found`, `of another component`, or the kind when a feature is not an extrude, revolve, fillet,
-  chamfer or hole; `circular-body` with `another number of bodies made than copies` and a body as a
+  found`, `of another component`, `copies of whole bodies`, or the kind when a feature is none
+  that a Mirror takes (above); `circular-body` with `another number of bodies made than copies` and a body as a
   rectangular pattern refuses it. A later Combine, Move or Mirror of a body that a pattern of
   features made is refused (`body made by CircularPattern`). The option is not understood and
   not refused, and an axis taken from another component can be in that component's coordinates:

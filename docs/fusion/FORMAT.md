@@ -4921,13 +4921,24 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   `ESP32_TouchDown_Case.f3z` component `Bottom`, `mira_assembly.f3z` component `Suporte
   Jetson`; of a Cylinder, `Cardan Joint v1.f3d` component `Yoke`; **of a Mirror** (the
   selection names the earlier Mirror's object id as any feature's), `Advance Design 1
-  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2; shown with a build that took
-  it: the importer refuses a Mirror in a Mirror, see MAPPING.md). So the selections' u64 is
+  v1.f3d` component `Base` (Mirror3 of Hole2 and Mirror2). So the selections' u64 is
   the feature and the frame the plane, for a mirror of features as for one of bodies.
   Not equal: `Basic Designs/Design 21 v1.f3d` (9 extrudes, 11 fillets, two circular
   patterns and the Mirror: volume, area and centre differ; which step is not known) and
   `Bottom_Battery` of `ESP32_TouchDown_Case.f3z` (the same component of
   `ESP32_TouchDown_Case_with_Grid.f3z` is equal).
+- **A Mirror or pattern of a Mirror or pattern** stands for the copies the inner one made and
+  not for the features they are copies of: whoever wants those too selects them beside it
+  (`Base` above: Hole2 and Mirror2). SolidCraft's does the same, so the ids are written as
+  they are selected. Whole histories equal to the stored solids that way: a Mirror of a
+  CircularPattern, component `Heim Joint` of `Flip Chip/Motorcycle Suspension Linkage.f3d`
+  and of its left and right hand files; of a RectangularPattern, `Bottom` of `Storage
+  Bin.f3d` and `Basic Designs/Design 14 v1.f3d`; of a Mirror, `Design 13 v1.f3d` and `Jaw 6`
+  of `Six Axial Cobot.f3d`; a CircularPattern of a Mirror, `Base` of the same file; a
+  RectangularPattern of a RectangularPattern without the first one's source, `ice cube tray
+  v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3). One that
+  repeats a Mirror or pattern of whole bodies is not seen in a file that shows what its
+  copies are.
 - Open: **a Mirror whose frame is not where it mirrored**: in `PrintNC-V3.0.f3d` component
   `M6x12 Dome (Y Roller > Carriage)` the selection names the origin plane YZ with a frame
   through the origin, and the stored copies lie mirrored about x = 598.5 mm (bodies x -58.25 to
