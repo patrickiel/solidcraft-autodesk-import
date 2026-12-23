@@ -100,8 +100,9 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
-| 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles, a sketch text (206 / 39 / 7, not begun) (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
+| 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft | large | 7 | 227 | 311 | 46 / 34 / 5 |
+| 8b. Extrude of a sketch text: its outlines taken from the faces the extrude made in the stored solid (or a kept step body), written as sketch curves; the loss names the text that is no longer one | large | 7 | | | 206 / 39 / 7 |
 | 9. Record class `BCE0AD0E` ~ | medium | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: Combines into a new component, the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, and those Fusion only kept a copy of, are read as their exact solids: 51 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
@@ -109,8 +110,9 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 13. MoveFace | large | 6 | 258 | 353 | 139 / 45 / 1 |
 
 The tool's own second row, profiles of a sketch text, of single curves and of several sketches
-(270 / 77 / 7, 7 files, counted in "so far" from row 2 on), is not in the order: what is left
-there is mostly sketch texts, whose outlines the file does not hold. "So far" is approximate
+(270 / 77 / 7, 7 files, counted in "so far" from row 2 on), is by now mostly sketch texts, row
+8b: the file does not hold their outlines, the stored solid does (FORMAT.md "Extrude", "A
+sketch text"). "So far" is approximate
 where rows were put together. Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
 or pattern 3. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
 lumps (`endstop` of `uniDelta.f3z`), a body as tool.
