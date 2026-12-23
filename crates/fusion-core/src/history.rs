@@ -4894,10 +4894,12 @@ fn moved_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], m
         Some(copies) => copies,
         None => stored.iter().filter(|f| f.alone.is_some() && picks.iter().any(|p| same(p, &f.face.tags))).collect(),
     };
+    // each face's point once: a selection can hold hundreds of faces
+    let known: Vec<([f64; 3], &StoredFace)> = faces.into_iter().filter_map(|f| deleted_point(f).ok().map(|p| (p, f))).collect();
     let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
     let mut of = Vec::with_capacity(points.len());
     for at in points {
-        let face = faces.iter().find(|f| deleted_point(f).is_ok_and(|p| near(&p, &at))).ok_or(("face not found again", "moves a face its point is not found on again"))?;
+        let face = known.iter().find(|(p, _)| near(p, &at)).map(|(_, f)| *f).ok_or(("face not found again", "moves a face its point is not found on again"))?;
         let surface = face.face.surface.as_ref().ok_or(("face on a surface not read", "names a face on a surface that is not read"))?;
         of.push((at, surface, face.outline.as_deref().unwrap_or_default()));
     }
