@@ -880,13 +880,19 @@ def history_of(about):
     """What a row keeps of the importer's `history` (fusion_core::selfcheck::history)."""
     keys = ('outcome', 'checked', 'reason', 'what', 'message', 'sketches', 'extrudes', 'revolves', 'sweeps', 'pipes', 'primitives', 'fillets', 'chamfers', 'holes', 'combines', 'params', 'stored', 'built', 'used_up')
     out = {k: about[k] for k in keys if about.get(k) not in (None, '')}
-    parts = [{k: c[k] for k in ('name',) + keys[:4] if c.get(k) not in (None, '')} for c in about.get('components') or []]
+    parts = [{k: c[k] for k in ('name',) + keys[:4] + ('within_tolerance', 'tolerance_mm') if c.get(k) not in (None, '')} for c in about.get('components') or []]
     if parts: out['components'] = parts
     return out
 
 
 def checked_history(h):
     return bool(h) and h.get('outcome') == 'history' and h.get('checked') is True and not h.get('reason')
+
+
+def within_components(h):
+    """The components of a file whose checked history gives a stored solid only within that solid's
+    tolerance (approximated faces), not exactly: said apart from the exact ones."""
+    return [c for c in (h or {}).get('components') or [] if checked_history(c) and c.get('within_tolerance')]
 
 
 # the reasons of a timeline that holds nothing to rebuild: base features only, or Forms only
@@ -984,9 +990,13 @@ def history_summary(rows):
                      '(%d of their %d components with solid bodies hold their history)' % (c[0], c[1], c[2], c[0] - c[1] - c[2], c[4], c[3])
                      + ('; %d more components are of base features only and have no history to import (%d files are nothing else)' % (c[6], c[5]) if c[6] else '')
                      + ('; %d more components are in designs that store no history (%d files are nothing else)' % (c[8], c[7]) if c[8] else ''))
-    text = 'Fusion files with their feature history: ' + say(history_counts(rows))
+    def near(of):
+        parts = [within_components(of(r.get('opened') or {})) for r in rows]
+        n = sum(map(len, parts))
+        return '; %d of these components (in %d files) equal a stored solid only within its tolerance, not exactly' % (n, sum(map(bool, parts))) if n else ''
+    text = 'Fusion files with their feature history: ' + say(history_counts(rows)) + near(lambda o: o.get('history'))
     plugin = history_counts(rows, plugin_history)
-    if plugin[0]: text += '; through the plugin: ' + say(plugin)
+    if plugin[0]: text += '; through the plugin: ' + say(plugin) + near(plugin_history)
     return text
 
 
@@ -998,7 +1008,8 @@ def history_markdown(rows):
     if not history_counts(rows)[0]: return []
     out = ['## Feature history', '', history_summary(rows), '']
     out += ['A component with solid bodies comes in as its feature history (parameters, sketches, extrudes, revolves, sweeps, pipes, boxes, cylinders, fillets, chamfers, holes, Combines) only when SolidCraft built that history and it '
-            'gives exactly the solids the file stores for it: body count, volume, area, bounding box and centre of mass; every other component comes in as '
+            'gives exactly the solids the file stores for it: body count, volume, area, bounding box and centre of mass (a solid with approximated faces: '
+            'within its own tolerance, listed apart below); every other component comes in as '
             'its exact solids, with the first reason the importer found. A file is counted as checked history when every such component of it is. '
             'This part changes no verdict above.', '']
     found = history_blockers(rows)
@@ -1010,6 +1021,11 @@ def history_markdown(rows):
     if got:
         out += ['### Files that come in as checked history (%d)' % len(got), '']
         out += ['- `%s`: %s sketches, %s extrudes, %s revolves, %s sweeps, %s pipes, %s boxes and cylinders, %s fillets, %s chamfers, %s holes, %s Combines, %s parameters' % ((r['file'],) + tuple(r['opened']['history'].get(k, 0) for k in ('sketches', 'extrudes', 'revolves', 'sweeps', 'pipes', 'primitives', 'fillets', 'chamfers', 'holes', 'combines', 'params'))) for r in got] + ['']
+    near = sorted(((r, within_components((r.get('opened') or {}).get('history'))) for r in rows), key=lambda x: key(x[0]))
+    near = [(r, parts) for r, parts in near if parts]
+    if near:
+        out += ['### Files whose history equals a stored solid only within its tolerance (%d)' % len(near), '']
+        out += ['- `%s`: %s' % (r['file'], '; '.join('%s (%d solids, at most %.4f mm)' % (c.get('name'), c['within_tolerance'], c.get('tolerance_mm') or 0) for c in parts)) for r, parts in near] + ['']
     some = sorted((r for r in rows if is_partly((r.get('opened') or {}).get('history'))), key=key)
     if some:
         out += ['### Files with the checked history of some components (%d)' % len(some), '']

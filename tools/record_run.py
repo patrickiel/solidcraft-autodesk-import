@@ -246,6 +246,8 @@ def measure_fusion(report):
             run["history"] = {"whole": h[1], "partly": h[2], "components": h[3], "kept": h[4]}
             if len(h) > 8 and (h[6] or h[8]):  # components with no history to import: counted apart from "components"
                 run["history"].update({"base_only": h[6], "no_history": h[8]})
+            near = sum(len(check_fusion.within_components(x.get("history"))) for x in opened)
+            if near: run["history"]["within_tolerance"] = near      # of "kept": components that equal a stored solid only within its tolerance
     through = [x["plugin"] for x in opened if x.get("plugin")]
     if through:                               # the run imported each file through the plugin (--plugin)
         run["plugin"] = dict({"files": len(through)}, **{key: sum(1 for x in through if x["result"] == verdict) for key, verdict in FUSION_PLUGIN})
@@ -296,6 +298,7 @@ def fusion_section(runs):
                        f"({h['kept']:,} of {h['components']:,} components with solid bodies"
                        + (f"; {h['base_only']:,} more components are of base features only and {h['no_history']:,} in designs that store no history"
                           if "no_history" in h else "")
+                       + (f"; {h['within_tolerance']:,} of those kept equal an approximated stored solid within its tolerance, not exactly" if h.get("within_tolerance") else "")
                        + "); the other files open as their exact solids.\n")
         out.append("\n- **Exact**: every body and occurrence of the file is in the design, each body where its chain of occurrences has it "
                    "(volume, area and centre of mass of its stored solid).\n"

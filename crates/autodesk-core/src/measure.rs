@@ -1,7 +1,8 @@
 //! What SolidCraft measures of a design or of a stored solid's STEP ([`Measure`]), whether its
 //! reading of that STEP can be the reference ([`unusable`]) and how far the stored solid may be
-//! from the true shape ([`Tolerance`]). The same for every system: the reference is the solid
-//! stored in the file (CLAUDE.md).
+//! from the true shape ([`Tolerance`]), and the one rule by which a rebuild equals it
+//! ([`verdict`]). The same for every system: the reference is the solid stored in the file
+//! (CLAUDE.md).
 
 use serde_json::{json, Value};
 
@@ -306,4 +307,276 @@ pub fn edge_gap(want: &Measure, tolerance: &Tolerance) -> f64 {
 /// reader's, or the gap between `want`'s edges and faces ([`edge_gap`]) when that is larger.
 pub fn tolerance_mm(want: &Measure, tolerance: &Tolerance) -> f64 {
     tolerance.mm.max(edge_gap(want, tolerance))
+}
+
+/// Relative tolerance for volume and area.
+pub const REL: f64 = 1e-5;
+/// Tolerance (mm) for the bounding box and the centre of mass.
+pub const ABS: f64 = 1e-3;
+
+/// How far each number of a rebuild may be from the stored solid's (absolute: mm³, mm², mm).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Limits {
+    pub volume: f64,
+    pub area: f64,
+    pub bbox: f64,
+    pub com: f64,
+}
+
+impl Limits {
+    /// The limits of an exact match: volume and area [`REL`] relative (at least [`REL`]
+    /// absolute), bounding box and centre of mass [`ABS`] mm.
+    pub fn exact(want: &Measure) -> Limits {
+        Limits {
+            volume: REL * want.volume.abs().max(1.0),
+            area: REL * want.area.abs().max(1.0),
+            bbox: ABS,
+            com: ABS,
+        }
+    }
+
+    /// The limits widened for a stored solid that may be off the true part
+    /// (docs/inventor/MAPPING.md "Approximated faces"). The volume between the stored and the true faces
+    /// is at most S = min(t·A, approximated + gap·A) (t the largest tolerance, A the area of
+    /// the body); for a uniform offset of a convex body the relative change of area stays
+    /// below that of the volume (ball 2/3, cylinder 1/2, slab 0), so area gets the same
+    /// relative limit S/V; that material lies within the box diagonal D of the centre, so the
+    /// centre of mass moves by at most S·D/V; the box by t. Never tighter than
+    /// [`Limits::exact`]; with t = 0 these are the exact limits.
+    /// The gap SolidCraft reports between the stored body's edges and faces widens the area
+    /// only ([`Limits::with_edge_gap`]).
+    pub fn widened(want: &Measure, tolerance: &Tolerance) -> Limits {
+        let exact = Limits::exact(want);
+        let t = tolerance.mm.max(0.0);
+        if t == 0.0 {
+            return exact;
+        }
+        let a = want.area.abs();
+        let shell =
+            (t * a).min(tolerance.approximated_mm3.max(0.0) + tolerance.gap_mm.max(0.0) * a);
+        let rel = if want.volume.abs() > 0.0 {
+            shell / want.volume.abs()
+        } else {
+            0.0
+        };
+        let d: f64 = (0..3)
+            .map(|i| (want.max[i] - want.min[i]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        let com = if d.is_finite() { rel * d } else { 0.0 };
+        Limits {
+            volume: exact.volume.max(shell),
+            area: exact.area.max(rel * a),
+            bbox: exact.bbox.max(t),
+            com: exact.com.max(com),
+        }
+    }
+}
+
+impl Limits {
+    /// The limits with the area widened by the gap `gap` (mm) SolidCraft reports between the
+    /// stored body's edges and their faces ([`reported_gap`]): its faces are exact surfaces
+    /// trimmed by edges up to `gap` off them, so what SolidCraft measures of their area is off,
+    /// the material they bound is not (the parts that show it have volume, bounding box and
+    /// centre of mass equal, docs/inventor/MAPPING.md "The gap SolidCraft finds"). The area gets the
+    /// relative limit the reader's gaps give it in [`Limits::widened`], gap·A/V; volume, box
+    /// and centre of mass stay as they are.
+    pub fn with_edge_gap(self, want: &Measure, gap: f64) -> Limits {
+        if !(gap > 0.0) || want.volume.abs() == 0.0 {
+            return self;
+        }
+        let a = want.area.abs();
+        Limits {
+            area: self.area.max(gap * a / want.volume.abs() * a),
+            ..self
+        }
+    }
+}
+
+/// The result of comparing a rebuild with the stored solid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Equal within [`Limits::exact`].
+    Exact,
+    /// Not exact, but equal within the limits widened by the stored solid's tolerance: the
+    /// stored solid is an approximation and the rebuild agrees with it as far as that goes.
+    WithinTolerance,
+    Differs,
+}
+
+impl Verdict {
+    /// As written in the reports: `exact`, `within tolerance`, `differs`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Verdict::Exact => "exact",
+            Verdict::WithinTolerance => "within tolerance",
+            Verdict::Differs => "differs",
+        }
+    }
+}
+
+/// Compares the rebuild `got` with the stored solid `want`, which may be off the true part by
+/// `tolerance` (`Reference::tolerance`; all 0 when exact).
+/// The differences are those beyond the exact limits for [`Verdict::WithinTolerance`] (what
+/// needed the wider limits) and beyond the widened limits for [`Verdict::Differs`].
+/// A rebuild with fewer bodies than the stored solid counts as equal when everything else is
+/// (owner's decision, 2026-11-20): a join that touches nothing gives one SolidCraft body in
+/// several pieces, the STEP one body per piece. So does one with more bodies when the stored
+/// solid's pieces account for them (owner's decision, 2026-11-21): a stored body whose pieces
+/// touch only along an edge or at a point is one body in the STEP, the rebuild a body per
+/// piece ([`in_stored_pieces`]). [`note`] says so in the report.
+/// The area limit is widened besides by the gap SolidCraft reports between the stored body's
+/// edges and faces ([`Limits::with_edge_gap`]); [`gap_note`] says when that gap made the
+/// verdict.
+pub fn verdict(
+    want: &Measure,
+    got: Option<&Measure>,
+    tolerance: &Tolerance,
+) -> (Verdict, Vec<String>) {
+    verdict_within(want, got, tolerance, edge_gap(want, tolerance))
+}
+
+/// What the report says beside a verdict within tolerance that only the gap SolidCraft
+/// reports between the stored body's edges and faces made one (with the reader's
+/// `tolerance` alone it differs); `None` otherwise.
+pub fn gap_note(want: &Measure, got: Option<&Measure>, tolerance: &Tolerance) -> Option<String> {
+    let gap = edge_gap(want, tolerance);
+    (verdict(want, got, tolerance).0 == Verdict::WithinTolerance && verdict_within(want, got, tolerance, 0.0).0 == Verdict::Differs).then(|| {
+        format!("the area is compared within the gap of up to {gap} mm between the stored body's edges and their faces (its intersection curves are approximations)")
+    })
+}
+
+fn verdict_within(
+    want: &Measure,
+    got: Option<&Measure>,
+    tolerance: &Tolerance,
+    gap: f64,
+) -> (Verdict, Vec<String>) {
+    let strict = differences(want, got);
+    if strict.is_empty() {
+        return (Verdict::Exact, strict);
+    }
+    if tolerance.mm <= 0.0 && !(gap > 0.0) {
+        return (Verdict::Differs, strict);
+    }
+    let reader = (tolerance.mm > 0.0)
+        .then(|| differences_within(want, got, &Limits::widened(want, tolerance)));
+    // the gap explains an area that is off and nothing else: it widens the exact limits of
+    // the area only, never on top of the reader's tolerance
+    let gapped = || {
+        gap > 0.0
+            && differences_within(want, got, &Limits::exact(want).with_edge_gap(want, gap))
+                .is_empty()
+    };
+    let wide = match reader {
+        Some(wide) if wide.is_empty() => wide,
+        _ if gapped() => Vec::new(),
+        Some(wide) => wide,
+        None => strict.clone(),
+    };
+    if wide.is_empty() {
+        // what needed the wider limits; a body count in pieces did not ([`note`])
+        let count = got.map(|g| bodies_line(want, g));
+        let strict = strict
+            .into_iter()
+            .filter(|d| Some(d) != count.as_ref())
+            .collect();
+        (Verdict::WithinTolerance, strict)
+    } else {
+        (Verdict::Differs, wide)
+    }
+}
+
+/// Whether `got` may be the stored solid's bodies in fewer bodies of several pieces: fewer
+/// bodies, and the same number of kernel shells (pieces and voids) when both sides give it.
+/// SolidCraft does not tell the pieces of a body apart from its voids, so this is no proof on
+/// its own: [`differences_within`] takes it only when every other number is equal.
+fn in_pieces(want: &Measure, got: &Measure) -> bool {
+    got.bodies < want.bodies
+        && match (want.shells, got.shells) {
+            (Some(w), Some(g)) => w == g,
+            _ => true,
+        }
+}
+
+/// Whether `got` may be the stored solid's bodies with each of their pieces a body of its own:
+/// more bodies, no more than the stored solid has pieces ([`Measure::pieces`], from the
+/// reader; without it this is never taken), and one kernel shell more for each piece beyond
+/// the first of a stored body (pieces and voids) when both sides give the shells. As
+/// [`in_pieces`], [`differences_within`] takes it only when every other number is equal.
+fn in_stored_pieces(want: &Measure, got: &Measure) -> bool {
+    let Some(pieces) = want.pieces else {
+        return false;
+    };
+    got.bodies > want.bodies
+        && got.bodies <= pieces
+        && match (want.shells, got.shells) {
+            (Some(w), Some(g)) => g as usize + want.bodies == w as usize + pieces,
+            _ => true,
+        }
+}
+
+/// What the report says beside a verdict that is not [`Verdict::Differs`] although the body
+/// counts differ: "bodies 1, stored solid has 2: one body in several pieces", or for more
+/// bodies than stored "bodies 2, stored solid has 1: one stored body in several pieces".
+pub fn note(want: &Measure, got: Option<&Measure>, verdict: Verdict) -> Option<String> {
+    let got = got?;
+    (verdict != Verdict::Differs && got.bodies != want.bodies).then(|| {
+        let which = if got.bodies > want.bodies {
+            "one stored body"
+        } else {
+            "one body"
+        };
+        format!("{}: {which} in several pieces", bodies_line(want, got))
+    })
+}
+
+/// How the rebuild `got` differs from the stored solid `want`: body count, volume and area
+/// (relative [`REL`]), bounding box and centre of mass ([`ABS`] mm). Empty when it is exact.
+pub fn differences(want: &Measure, got: Option<&Measure>) -> Vec<String> {
+    differences_within(want, got, &Limits::exact(want))
+}
+
+/// Like [`differences`] with the given limits. The body count must be equal, except that fewer
+/// bodies of the same shells ([`in_pieces`]), or more bodies that the stored solid's pieces
+/// account for ([`in_stored_pieces`]), are no difference when nothing else differs.
+pub fn differences_within(want: &Measure, got: Option<&Measure>, limits: &Limits) -> Vec<String> {
+    let Some(got) = got else {
+        return vec!["no body was built".into()];
+    };
+    let mut d = Vec::new();
+    for (name, w, g, limit) in [
+        ("volume", want.volume, got.volume, limits.volume),
+        ("area", want.area, got.area, limits.area),
+    ] {
+        if (w - g).abs() > limit {
+            let rel = if w != 0.0 {
+                format!("{:+.4}%", 100.0 * (g - w) / w)
+            } else {
+                format!("{g:.4} instead of 0")
+            };
+            d.push(format!("{name} {rel}"));
+        }
+    }
+    let far = |a: &V3, b: &V3| (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f64::max);
+    let off = far(&want.min, &got.min).max(far(&want.max, &got.max));
+    if off > limits.bbox {
+        d.push(format!("bounding box off by {off:.4} mm"));
+    }
+    match (&want.com, &got.com) {
+        (Some(a), Some(b)) if far(a, b) > limits.com => {
+            d.push(format!("centre of mass off by {:.4} mm", far(a, b)))
+        }
+        _ => {}
+    }
+    if want.bodies != got.bodies
+        && !(d.is_empty() && (in_pieces(want, got) || in_stored_pieces(want, got)))
+    {
+        d.insert(0, bodies_line(want, got));
+    }
+    d
+}
+
+fn bodies_line(want: &Measure, got: &Measure) -> String {
+    format!("bodies {}, stored solid has {}", got.bodies, want.bodies)
 }

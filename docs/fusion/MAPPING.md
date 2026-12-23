@@ -251,7 +251,9 @@ and in brackets the solids when bodies of several pieces make them more: the num
 bodies SolidCraft shows; components, occurrences placed; whether SolidCraft confirmed them; how much is left out);
 then the items: `solids-unchecked` first when it holds; `exact-solids` (what was imported,
 and why the timeline's features are not: the reason of "History"), or in its place
-`history-checked` with one item for each loss of the history, and `base-features` (info,
+`history-checked` with one item for each loss of the history, `history-within-tolerance`
+(info, beside it or in its place) for the components whose history equals an approximated
+stored solid only within its tolerance, and `base-features` (info,
 no loss) for the components of base features only, with `derived-bodies` (info) for
 those of them whose bodies are derived, by what from, `forms-only` (degraded: the shape
 cannot be edited) for the components of Forms only, and `no-history` (info, once) for
@@ -380,7 +382,8 @@ command line's only while it places the same ones. The bodies of a component tha
 checked history in the plugin's report (`details.history.components`, tied to the command
 line's bodies by the component's id in the document: `component_id` of the report's
 `parts`) are built by SolidCraft from the features: they are held to the limits that kept
-the history ("History", step 5: `check_assembly.history_limits`, as a part's history in an
+the history ("History", step 5: `check_assembly.history_limits`, and the widened limits of
+an approximated solid, as a part's history in an
 Inventor assembly), counted in `bodies.by_history`; every other body is the stored solid
 itself (1e-6). The second stage opens the exact solids only, so this stage is the one that
 sees a built body in the design.
@@ -422,7 +425,8 @@ choice of bodies and occurrences against Fusion: no export from Fusion stands be
 
 `fusion_core::history` reads it, `fusion_core::selfcheck::history` decides, the same code on
 both routes. The rule above all is Inventor's: a component is its history only when
-SolidCraft builds from it exactly the solids the file stores for it; otherwise it is its
+SolidCraft builds from it exactly the solids the file stores for it (one the file stores
+with approximated faces: within its own tolerance, said apart); otherwise it is its
 exact solids, and the report says why. Each component with solid bodies is decided alone,
 as an Inventor assembly keeps a part's history only when the part alone would keep it.
 
@@ -1774,7 +1778,20 @@ bodies the first that fails is its reason in the report):
 4. Each parameter has the file's value in SolidCraft (`history-parameter`).
 5. The bodies are the stored ones: as many, and each stored body equal to one built body in
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)
-   (`history-differs`, with what differs).
+   (`history-differs`, with what differs). A stored body left without one, whose solid holds
+   approximated faces (`tolerance_mm` > 0), may be equal to a built body within that solid's
+   own tolerance, by the rule all systems share (`autodesk_core::measure::verdict`,
+   docs/inventor/MAPPING.md "Approximated faces"): the history builds the true faces, the
+   file stores an approximation of them. Such a component holds its checked history and is
+   named apart from an exact one: `within_tolerance` (how many stored bodies) and
+   `tolerance_mm` in the report, the item `history-within-tolerance`, the command line's line
+   "within tolerance, not exact", a list of its own in the check's report. The fixed limits
+   alone hold for a solid without approximated faces, also when SolidCraft says that its
+   edges lie off their faces (Inventor's rule widens the area by that gap, this one does not
+   yet), and for a solid of several pieces, whose one tolerance says nothing of one piece.
+   Kept by it: `Wire` of `3-9 Sample File.f3d`, `Robot Assembly v7` of `Robot Assembly.f3z`
+   (one of its two bodies), `BellyJoint` of `TinyEngineer.f3d`. Not: `IntroCube v2` (10.2 mm³
+   too little where the approximated faces allow 7.7), `Design 21 v0` (2.3 of 0.19).
 
 Then the design as it is handed over, the histories that passed with the exact solids of
 the other components, is opened once: every feature of the histories builds (what SolidCraft says of an import
