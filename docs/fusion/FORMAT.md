@@ -4997,6 +4997,34 @@ face of theirs lies on another: 62 in the 28 components that list one.
   `Z_Alignment_Tool_Rear` and the panel clip.
 - Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
 
+#### MoveFace
+
+A feature `21B67709` (class version 0; named `MoveFace`) moves picked faces of a body by a
+rigid motion and extends their neighbours to meet them. 397 in 96 designs; the 234 of 35
+files read below.
+
+- **The record is a Move's** ("Move"), field for field: the reference to its **transform
+  object `84E6245F`** (class version 2 in all 234), the **holder `2CA5A1CD`**, the parts, the
+  name and the common end. The matrix stands where a Move has it, in cm, and its kinds are the
+  same: 5, a free move, 230; 0, by the distances along X, Y and Z (three parameter items), 3
+  (`umbilical_mount_front.f3d` object 7075, `ba_drive_units.f3d` 311955). One of the 234 is
+  not read: its holder names eight further holders with one selection each in place of the
+  selections (`z_carriage_rear.f3d` object 118537).
+- **The holder names the faces** as an OffsetFaces' does: selections `5662F619`, a recipe
+  each and the body's record. 1 to 245 faces. The copy kept of each face is the face before it
+  moved; found for all faces of 226, for none of 7.
+- **The motion is a plain shift in 223**, a turn in 10 (20 degrees in 4 of them:
+  `PrintNC_Logo.f3d`). Many of the listed faces do not change by it: a plane shifted in
+  itself, a cylinder shifted along its axis.
+- **What the shift changes**, by features: one plane 62, two planes 33, one cylinder (a hole
+  moved sideways) 22, **a plane and a cone 21**, four planes and more 21, sets of holes,
+  cones and planes the rest. The plane and the cone are the end of a screw and its chamfer,
+  moved along the screw's axis: the screw made shorter (`front_idler.f3d` 31447, `M3x40 SHCS`
+  by 10 mm; `z_mounts_front.f3d` 58430, by 4 mm) or longer (`PrintNC V4 Metalcutter
+  V4.0.39-B4.f3d` 3047069, by 8 mm). `M3x40 SHCS` and `M3x16 SHCS`, built so, are exactly
+  the stored solids. The chamfer is one of 45 degrees, or of 55 (`M3x8 SHCS` of
+  `ba_drive_units.f3d`, 4 mm shorter).
+
 #### OffsetFaces
 
 A feature `D087EFE5` (class version 0; named `OffsetFaces`, `Flächen versetzen` in 152,

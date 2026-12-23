@@ -4868,11 +4868,23 @@ pub struct FaceMotion {
     pub translate: [f64; 3],
 }
 
+/// One step of a MoveFace.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum FaceStep {
+    Move(FaceMotion),
+    /// A chamfer that moved along with its face, made again: a point on each edge, its size, and
+    /// the size on SolidCraft's second face where that is another.
+    Chamfer { edges: Vec<[f64; 3]>, distance: f64, second: Option<f64> },
+}
+
+/// A face to move: the point on it, its surface and the points along each of its borders.
+type FaceToMove<'a> = ([f64; 3], &'a Surface, &'a [Vec<[f64; 3]>]);
+
 /// The faces the selections `list` of a MoveFace of the component `component` name, each as it
 /// was when it was picked, with the part of the motion `matrix` (lengths in cm) that changes
 /// it, the foremost along the motion first (docs/fusion/MAPPING.md "History", MoveFace); a
 /// face the motion leaves where it is is not among them. Else (what, the sentence's end).
-fn moved_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], matrix: &[f64; 16]) -> Result<Vec<FaceMotion>, (&'static str, &'static str)> {
+fn moved_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], matrix: &[f64; 16]) -> Result<Vec<FaceStep>, (&'static str, &'static str)> {
     let points = selected_faces_by(design, shared, component, list, deleted_point)?;
     // the faces the points were taken on
     let picks: Vec<Tags> = list.iter().filter_map(|s| design.refs_of(*s, RECIPE).first().and_then(|r| recipe_face(design, *r))).collect();
@@ -4886,23 +4898,111 @@ fn moved_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], m
     let mut of = Vec::with_capacity(points.len());
     for at in points {
         let face = faces.iter().find(|f| deleted_point(f).is_ok_and(|p| near(&p, &at))).ok_or(("face not found again", "moves a face its point is not found on again"))?;
-        of.push((at, face.face.surface.as_ref().ok_or(("face on a surface not read", "names a face on a surface that is not read"))?));
+        let surface = face.face.surface.as_ref().ok_or(("face on a surface not read", "names a face on a surface that is not read"))?;
+        of.push((at, surface, face.outline.as_deref().unwrap_or_default()));
     }
     face_motions(&of, matrix).ok_or(("not a rigid motion", "has no rigid motion"))
 }
 
-/// As [`moved_faces`], of the points and surfaces `faces`; None: the motion is not rigid.
-fn face_motions(faces: &[([f64; 3], &Surface)], matrix: &[f64; 16]) -> Option<Vec<FaceMotion>> {
+/// The chamfers between a plane and a cylinder that a shift along their axis moves together with
+/// their plane: for each such plane (its place in `faces`) those of its
+/// cones, and the plane's steps. One face at a time cannot do it: where the shift is longer
+/// than the chamfer, the first of the two no longer meets the other. The plane alone, moved
+/// into the material past the chamfer, takes it along; at its new place it is made again. Not
+/// one of another angle than 45 degrees where the axis is nearer level than upright: which of
+/// its two sizes SolidCraft takes first hangs there on where its edge starts (`asked`).
+fn moved_chamfers(faces: &[FaceToMove], shift: [f64; 3]) -> BTreeMap<usize, (Vec<usize>, Vec<FaceStep>)> {
+    const NEAR: f64 = 1e-4;
+    let long = |v: [f64; 3]| dot(v, v).sqrt();
+    let from = |p: [f64; 3], c: [f64; 3], a: [f64; 3]| dot([0, 1, 2].map(|k| p[k] - c[k]), a);
+    // for each plane its cones: which, how deep into the material each reaches, its new edge, its sizes
+    let mut cones: BTreeMap<usize, Vec<(usize, [f64; 3], [f64; 3], (f64, Option<f64>))>> = BTreeMap::new();
+    for (i, (_, surface, borders)) in faces.iter().enumerate() {
+        let Surface::Cone { centre, axis: a, major, radius, ratio, sine, cosine } = surface else { continue };
+        let along = dot(shift, *a);
+        let aside = [0, 1, 2].map(|k| shift[k] - along * a[k]);
+        if *ratio != 1.0 || cosine.abs() < 1e-6 || along.abs() < 1e-6 || long(aside) > 1e-6 {
+            continue;
+        }
+        let heights: Vec<f64> = borders.iter().flatten().map(|p| from(*p, *centre, *a)).collect();
+        let (low, high) = heights.iter().fold((f64::MAX, f64::MIN), |(l, h), &x| (l.min(x), h.max(x)));
+        if high - low < NEAR || heights.iter().any(|h| h - low > NEAR && high - h > NEAR) {
+            continue;
+        }
+        let plane = faces.iter().enumerate().find_map(|(j, (at, s, _))| {
+            let Surface::Plane { normal, .. } = s else { return None };
+            let height = from(*at, *centre, *a);
+            let far = if (height - low).abs() < NEAR { high } else { low };
+            ((height - low).abs().min((height - high).abs()) < NEAR && dot(*normal, *a).abs() > 1.0 - 1e-9).then_some((j, height, far))
+        });
+        if let Some((j, height, far)) = plane {
+            let wide = (radius + far * sine / cosine).abs();
+            let edge = [0, 1, 2].map(|k| centre[k] + (height + along) * a[k] + wide * major[k]);
+            let depth = a.map(|c| (far - height) * c);
+            let (deep, across) = (num((far - height).abs()), num(((far - height) * sine / cosine).abs()));
+            // the plane faces away from the material, the wall square to it
+            let sizes = match depth[2] / long(depth) {
+                _ if (deep - across).abs() < 1e-6 => (deep, None),
+                z if z < -0.7072 => (across, Some(deep)),
+                z if z > 0.7072 => (deep, Some(across)),
+                _ => continue,
+            };
+            cones.entry(j).or_default().push((i, depth, edge, sizes));
+        }
+    }
+    let mut found = BTreeMap::new();
+    for (j, of) in cones {
+        let deepest = of.iter().map(|c| c.1).max_by(|x, y| long(*x).total_cmp(&long(*y))).unwrap_or_default();
+        // chamfers on both sides of the plane: it cannot go past them all
+        if of.iter().any(|c| dot(c.1, deepest) <= 0.0) {
+            continue;
+        }
+        let step = |face: [f64; 3], by: [f64; 3]| FaceStep::Move(FaceMotion { face: face.map(num), axis: [0.0, 0.0, 1.0], angle: 0.0, translate: by.map(num) });
+        let at = faces[j].0;
+        let mut steps = Vec::new();
+        if dot(shift, deepest) / dot(deepest, deepest) > 1.0 + 1e-3 {
+            steps.push(step(at, shift));
+        } else {
+            let past = deepest.map(|c| 1.25 * c);
+            steps.push(step(at, past));
+            steps.push(step([0, 1, 2].map(|k| at[k] + past[k]), [0, 1, 2].map(|k| shift[k] - past[k])));
+        }
+        for (_, _, edge, (size, other)) in &of {
+            let same = steps.iter_mut().find_map(|s| match s {
+                FaceStep::Chamfer { edges, distance, second } if distance == size && second == other => Some(edges),
+                _ => None,
+            });
+            match same {
+                Some(edges) => edges.push(edge.map(num)),
+                None => steps.push(FaceStep::Chamfer { edges: vec![edge.map(num)], distance: *size, second: *other }),
+            }
+        }
+        found.insert(j, (of.iter().map(|c| c.0).collect(), steps));
+    }
+    found
+}
+
+/// As [`moved_faces`], of the faces `faces`; None: the motion is not rigid.
+fn face_motions(faces: &[FaceToMove], matrix: &[f64; 16]) -> Option<Vec<FaceStep>> {
     let (axis, angle, shift) = motion(matrix)?;
     let turn = |v: [f64; 3]| [0, 1, 2].map(|r| (0..3).map(|k| matrix[4 * r + k] * v[k]).sum::<f64>());
     let less = |v: [f64; 3], n: [f64; 3]| { let along = dot(v, n); [0, 1, 2].map(|k| v[k] - along * n[k]) };
     let long = |v: [f64; 3]| dot(v, v).sqrt();
     let turns = |v: [f64; 3]| angle != 0.0 && long(cross(v, turn(v))) > 1e-9;
     let way = |at: [f64; 3]| { let to = turn(at); [0, 1, 2].map(|k| to[k] + shift[k] - at[k]) };
-    let sum = faces.iter().map(|(at, _)| way(*at)).fold([0.0; 3], |a, b| [0, 1, 2].map(|k| a[k] + b[k]));
+    let sum = faces.iter().map(|(at, ..)| way(*at)).fold([0.0; 3], |a, b| [0, 1, 2].map(|k| a[k] + b[k]));
     let ahead = if long(sum) > 1e-9 { sum.map(|c| c / long(sum)) } else { [0.0; 3] };
-    let mut moved: Vec<(f64, FaceMotion)> = Vec::with_capacity(faces.len());
-    for &(at, surface) in faces {
+    let mut chamfers = if angle == 0.0 { moved_chamfers(faces, shift) } else { BTreeMap::new() };
+    let along: BTreeSet<usize> = chamfers.values().flat_map(|c| c.0.iter().copied()).collect();
+    let mut moved: Vec<(f64, Vec<FaceStep>)> = Vec::with_capacity(faces.len());
+    for (k, &(at, surface, _)) in faces.iter().enumerate() {
+        if along.contains(&k) {
+            continue;
+        }
+        if let Some((_, steps)) = chamfers.remove(&k) {
+            moved.push((dot(at, ahead), steps));
+            continue;
+        }
         let (translate, turned, front) = match surface {
             // a plane is the same plane when it is shifted in itself or turned about its normal
             Surface::Plane { normal, .. } => {
@@ -4920,11 +5020,11 @@ fn face_motions(faces: &[([f64; 3], &Surface)], matrix: &[f64; 16]) -> Option<Ve
         };
         if turned || long(translate) > 1e-6 {
             let (axis, angle) = if turned { (axis, angle) } else { ([0.0, 0.0, 1.0], 0.0) };
-            moved.push((front, FaceMotion { face: at, axis: axis.map(num), angle, translate: translate.map(num) }));
+            moved.push((front, vec![FaceStep::Move(FaceMotion { face: at, axis: axis.map(num), angle, translate: translate.map(num) })]));
         }
     }
     moved.sort_by(|a, b| b.0.total_cmp(&a.0));
-    Some(moved.into_iter().map(|m| m.1).collect())
+    Some(moved.into_iter().flat_map(|m| m.1).collect())
 }
 
 /// The rule that gives a point inside a face that stands alone, or (what, the sentence's end).
@@ -10205,7 +10305,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut starts: Vec<(u64, usize)> = Vec::new();
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters, mut aligns) = (0, 0, 0);
-    let mut faces_one_by_one = 0;
+    let (mut faces_one_by_one, mut chamfers_again) = (0, 0);
     let mut sweep_parameters = 0;
     // (the pipe, its size, its wall, whether the feature after it cuts its bore)
     let mut pipes: Vec<(usize, &Parameter, Option<&Parameter>, bool)> = Vec::new();
@@ -11084,25 +11184,33 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
-            let mut parts: Vec<(String, FaceMotion)> = Vec::new();
+            let mut parts: Vec<(String, FaceStep)> = Vec::new();
             for (body, faces) in by_body {
                 let faces = moved_faces(design, shared, home, &faces, &matrix).map_err(|(what, why)| refusal("move-faces", what, me(why)))?;
                 let names = known.named(design, &body, &mut out.features).unwrap_or_default();
                 let [name] = &names[..] else {
                     return Err(refusal("move-faces", "body not found", me("moves faces of a body that is not found")));
                 };
-                parts.extend(faces.into_iter().map(|moved| (name.clone(), moved)));
+                parts.extend(faces.into_iter().map(|step| (name.clone(), step)));
             }
             if parts.is_empty() {
                 return Err(refusal("move-faces", "no face changed", me("moves its faces only along themselves")));
             }
             moves_by_parameters += usize::from(m.0 > 0);
             move_parameters += m.0;
-            faces_one_by_one += usize::from(parts.len() > 1);
+            let again = parts.iter().any(|p| matches!(p.1, FaceStep::Chamfer { .. }));
+            chamfers_again += usize::from(again);
+            faces_one_by_one += usize::from(parts.len() > 1 && !again);
             let (name, several) = (named(d, "MoveFace", place), parts.len() > 1);
-            for (k, (body, moved)) in parts.into_iter().enumerate() {
-                let name = if several { format!("{name} ({})", k + 1) } else { name.clone() };
-                out.features.push(Feature::MoveFace { name: unique(name), body, moved });
+            for (k, (body, step)) in parts.into_iter().enumerate() {
+                let name = unique(if several { format!("{name} ({})", k + 1) } else { name.clone() });
+                out.features.push(match step {
+                    FaceStep::Move(moved) => Feature::MoveFace { name, body, moved },
+                    FaceStep::Chamfer { edges, distance, second } => {
+                        let second = second.map(|s| ("distance2", format!("{s} mm")));
+                        Feature::Chamfer { name, edges, distance: format!("{distance} mm"), second, flip: false, body: Some(body) }
+                    }
+                });
             }
             continue;
         }
@@ -12794,6 +12902,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies or faces as far as the file says: it no longer follows its parameters");
     lose("faces-one-by-one", faces_one_by_one, "a MoveFace of several faces stands here as one feature for each face it changes, the foremost first");
+    lose("chamfers-made-again", chamfers_again, "a MoveFace that takes a chamfer along with its face stands here as the face moved past the chamfer, which removes it, and to its place, and the chamfer made there again");
     lose("split-fixed", splits, "a Split by planes, faces or straight sketch lines cuts along planes as the file has them: it no longer follows the plane, the face or the line");
     lose("split-sides-assumed", split_sides, "which piece of a Split keeps the body's name, or the order of its new pieces, follows the rule seen in other files: nothing in this one shows it");
     lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
@@ -18764,32 +18873,71 @@ mod tests {
         assert!(pulls(&[&upright, &upright], &[[5.0, 2.0, 0.0], [5.0, -1.0, 4.0]], up).is_ok_and(|found| found.len() == 2));
     }
 
+    fn motion_of(step: &FaceStep) -> &FaceMotion {
+        match step {
+            FaceStep::Move(m) => m,
+            FaceStep::Chamfer { .. } => panic!("a chamfer"),
+        }
+    }
+
+    #[test]
+    fn a_chamfer_that_moves_with_its_face_is_taken_off_and_made_again() {
+        // the end of a bolt of radius 2 at z = 10, its chamfer of 0.5 from z = 9.5
+        let end = Surface::Plane { origin: [0.0, 0.0, 10.0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] };
+        let slope = |sine: f64| Surface::Cone { centre: [0.0, 0.0, 9.5], axis: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.0, ratio: 1.0, sine: -sine, cosine: (1.0 - sine * sine).sqrt() };
+        let (cone, steep) = (slope(0.5f64.sqrt()), slope(0.5));
+        let borders = [ring(2.0, 9.5, false), ring(1.5, 10.0, true)];
+        let faces = |cone| -> [FaceToMove; 2] { [([1.75, 0.0, 9.75], cone, &borders), ([0.1, 0.0, 10.0], &end, &[])] };
+        let up = |z: f64| [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0];
+        let go = |z: f64, by: f64| FaceStep::Move(FaceMotion { face: [0.1, 0.0, z], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, by] });
+        let chamfer = |z: f64| FaceStep::Chamfer { edges: vec![[2.0, 0.0, z]], distance: 0.5, second: None };
+        // shorter by more than the chamfer: the end goes past it by itself
+        assert_eq!(face_motions(&faces(&cone), &up(-0.4)).unwrap(), [go(10.0, -4.0), chamfer(6.0)]);
+        // longer, or shorter by less: past it first
+        assert_eq!(face_motions(&faces(&cone), &up(0.7)).unwrap(), [go(10.0, -0.625), go(9.375, 7.625), chamfer(17.0)]);
+        assert_eq!(face_motions(&faces(&cone), &up(-0.03)).unwrap(), [go(10.0, -0.625), go(9.375, 0.325), chamfer(9.7)]);
+        // of another angle: the size on the end first where that looks up, the depth where it looks down
+        let across = num(0.5 * 0.5 / 0.75f64.sqrt());
+        assert_eq!(face_motions(&faces(&steep), &up(-0.4)).unwrap()[1], FaceStep::Chamfer { edges: vec![[2.0, 0.0, 6.0]], distance: across, second: Some(0.5) });
+        let over = |s: &Surface| match s {
+            Surface::Plane { u, .. } => Surface::Plane { origin: [0.0, 0.0, -10.0], normal: [0.0, 0.0, -1.0], u: *u },
+            Surface::Cone { major, sine, cosine, .. } => Surface::Cone { centre: [0.0, 0.0, -9.5], axis: [0.0, 0.0, -1.0], major: *major, radius: 2.0, ratio: 1.0, sine: *sine, cosine: *cosine },
+            _ => unreachable!(),
+        };
+        let (low, below, rings) = (over(&end), over(&steep), [ring(2.0, -9.5, false), ring(1.5, -10.0, true)]);
+        let upside = face_motions(&[([1.75, 0.0, -9.75], &below, &rings), ([0.1, 0.0, -10.0], &low, &[])], &up(0.4)).unwrap();
+        assert_eq!(upside[1], FaceStep::Chamfer { edges: vec![[2.0, 0.0, -6.0]], distance: 0.5, second: Some(across) });
+        // sideways: the cone by itself
+        let aside = [1.0, 0.0, 0.0, 0.4, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        assert_eq!(face_motions(&faces(&cone), &aside).unwrap().iter().map(|m| motion_of(m).face[0]).collect::<Vec<_>>(), [1.75]);
+    }
+
     #[test]
     fn a_moved_face_goes_as_far_as_the_motion_changes_it_the_foremost_first() {
         let plane = |normal| Surface::Plane { origin: [0.0; 3], normal, u: [0.0; 3] };
         let round = |centre, sine: f64| Surface::Cone { centre, axis: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.0, ratio: 1.0, sine, cosine: (1.0 - sine * sine).sqrt() };
         let shift = |x: f64, y: f64, z: f64| [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z, 0.0, 0.0, 0.0, 1.0];
-        let still = |face, translate| FaceMotion { face, axis: [0.0, 0.0, 1.0], angle: 0.0, translate };
+        let still = |face, translate| FaceStep::Move(FaceMotion { face, axis: [0.0, 0.0, 1.0], angle: 0.0, translate });
         let (x, y, back) = (plane([1.0, 0.0, 0.0]), plane([0.0, 1.0, 0.0]), plane([-1.0, 0.0, 0.0]));
         // a plane by the part along its normal, cm to mm; one shifted in itself is left out
-        let found = face_motions(&[([5.0, 1.0, 1.0], &x), ([1.0, 9.0, 1.0], &y)], &shift(0.3, 0.0, 0.2)).unwrap();
+        let found = face_motions(&[([5.0, 1.0, 1.0], &x, &[]), ([1.0, 9.0, 1.0], &y, &[])], &shift(0.3, 0.0, 0.2)).unwrap();
         assert_eq!(found, [still([5.0, 1.0, 1.0], [3.0, 0.0, 0.0])]);
         // the two walls of a slot: the one ahead goes first, whichever is listed first
-        let walls = [([1.0, 0.0, 0.0], &x), ([4.0, 0.0, 0.0], &back)];
-        let order = |by: f64| face_motions(&walls, &shift(by, 0.0, 0.0)).unwrap().iter().map(|m| m.face[0]).collect::<Vec<_>>();
+        let walls: [FaceToMove; 2] = [([1.0, 0.0, 0.0], &x, &[]), ([4.0, 0.0, 0.0], &back, &[])];
+        let order = |by: f64| face_motions(&walls, &shift(by, 0.0, 0.0)).unwrap().iter().map(|m| motion_of(m).face[0]).collect::<Vec<_>>();
         assert_eq!((order(0.5), order(-0.5)), (vec![4.0, 1.0], vec![1.0, 4.0]));
         // a hole goes sideways, not along its axis; a cone goes both ways
         let (hole, cone) = (round([0.0; 3], 0.0), round([0.0; 3], 0.5));
-        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &hole)], &shift(0.1, 0.0, 0.4)).unwrap(), [still([2.0, 0.0, 5.0], [1.0, 0.0, 0.0])]);
-        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &hole)], &shift(0.0, 0.0, 0.4)).unwrap(), []);
-        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &cone)], &shift(0.0, 0.0, 0.4)).unwrap(), [still([2.0, 0.0, 5.0], [0.0, 0.0, 4.0])]);
+        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &hole, &[])], &shift(0.1, 0.0, 0.4)).unwrap(), [still([2.0, 0.0, 5.0], [1.0, 0.0, 0.0])]);
+        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &hole, &[])], &shift(0.0, 0.0, 0.4)).unwrap(), []);
+        assert_eq!(face_motions(&[([2.0, 0.0, 5.0], &cone, &[])], &shift(0.0, 0.0, 0.4)).unwrap(), [still([2.0, 0.0, 5.0], [0.0, 0.0, 4.0])]);
         // a quarter turn about Z: the plane square to the axis stays; the other one turns about
         // its point and goes on along its new normal; the hole goes where its axis goes
         let quarter = [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         let top = plane([0.0, 0.0, 1.0]);
         let away = round([10.0, 0.0, 0.0], 0.0);
-        let found = face_motions(&[([3.0, 3.0, 7.0], &top), ([5.0, 1.0, 0.0], &x), ([12.0, 0.0, 5.0], &away)], &quarter).unwrap();
-        let by = |at: f64| found.iter().find(|m| m.face[0] == at).unwrap();
+        let found = face_motions(&[([3.0, 3.0, 7.0], &top, &[]), ([5.0, 1.0, 0.0], &x, &[]), ([12.0, 0.0, 5.0], &away, &[])], &quarter).unwrap();
+        let by = |at: f64| found.iter().map(motion_of).find(|m| m.face[0] == at).unwrap();
         assert_eq!(found.len(), 2);
         assert!((by(5.0).angle - PI / 2.0).abs() < 1e-12 && by(5.0).axis == [0.0, 0.0, 1.0]);
         assert_eq!(by(5.0).translate, [0.0, 4.0, 0.0]);

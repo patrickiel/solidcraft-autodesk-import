@@ -1414,6 +1414,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
         "faces-one-by-one" => ("MoveFace as one feature for each face", "move_face", "degraded"),
+        "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
         "mirror-fixed" => ("Mirror about a fixed plane", "mirror", "degraded"),
         "pattern-fixed" => ("Pattern along fixed directions", "pattern", "degraded"),
         "circular-pattern-fixed" => ("Circular pattern about a fixed axis", "pattern", "degraded"),
