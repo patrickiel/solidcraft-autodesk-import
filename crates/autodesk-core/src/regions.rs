@@ -485,7 +485,8 @@ fn inside(pieces: &[Piece], p: V2) -> bool {
     votes >= 3
 }
 
-fn loop_area(pieces: &[Piece]) -> f64 {
+/// The signed area a closed loop goes around, positive counter-clockwise.
+pub fn loop_area(pieces: &[Piece]) -> f64 {
     pieces.iter().map(Piece::area).sum()
 }
 
