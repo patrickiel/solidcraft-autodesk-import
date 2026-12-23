@@ -710,7 +710,7 @@ component stays its solids):
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell, a DeleteFace, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -1506,6 +1506,63 @@ component stays its solids):
     checked, 14 components: `MPX_Electronics_Cabinet_v29.f3d` and `RCM_f360_archive.f3z`
     (SolidCraft's process ended at the check's cap of 4 GB), five more PrintNC V4 files with
     the same `Z 1204 Ballscrew`, and three files of 166 to 354 MB.
+- **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
+  `faces` one point on each picked face as it was before the feature, found as a
+  DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
+  with its normal m; `pull`; `component`; and `body`, the body's name as a RemoveBody finds
+  it, where it is found.
+  - **m**: of a planar face its outward normal, read from the copy the selection keeps of
+    the face (moved by the holder's transform when that is not the identity); with no copy
+    the face as a Mirror's plane finds it, its side that of the stored faces that carry its
+    tags. Of a construction or origin plane its frame's u × v.
+  - **The pull is not m.** Fusion turns a face's outward normal n by the angle toward m
+    about the line the face meets the plane in. SolidCraft turns it toward the pull about
+    the same line, and wants the pull along every drafted plane and along a drafted
+    cylinder's or cone's axis. So the pull written is m laid into the face, the unit of
+    m − (m·n)·n, the same turn for a face that stands on the plane and for one that leans;
+    for a round cylinder or cone whose axis is along m it is m.
+  - **The angle**: the parameter's name, `-NAME` where the record flips it (the angle in
+    degrees with that sign when the parameter is not written). Roles `Angle1` and `Draft`,
+    not zero, below 90°.
+  - One `draft` for each body and, of a body's faces, for each pull: walls that stand on
+    the plane share m, a wall that leans has its own. The points of all of them are taken
+    before the feature; a face a draft before it moved off its point is caught by the
+    comparison only.
+  - Refused, the component its exact solids (`draft`): `record not read` (the record, a
+    setting of the sides other than 1 or 3, an angle's parameter of another role or unit, 0
+    or 90° and more), `two angles` (sides 3: what the second angle turns is not proved on a
+    solid), `plane not read` (no selection, several, or of another class), `plane: ...`
+    with the reason of a Mirror's plane or `face stored with either side outward`, `face
+    not read` (no list of selections; a selection of the older form without a recipe), the
+    reasons of a picked face and of its point (DeleteFace), `face along the plane` (no line
+    to turn about), `axis not along the plane's normal`, `face neither plane, cylinder nor
+    cone`, `face told two ways` (a point on two picked faces that turn toward two
+    directions), `face not found again`.
+  - Not read: the tangent chain (FORMAT.md "Draft", the byte that is 0 once; SolidCraft's
+    draft has no chain, each face is picked), a Draft inside a Mirror or a pattern
+    (`mirror-feature: Draft`, `circular-feature: Draft`).
+  - What SolidCraft builds differs nowhere it builds: it refuses a plane the pull is not
+    along ("a drafted plane is not parallel to the pull"), a cylinder or cone across it ("a
+    drafted cone or cylinder's axis is not along the pull"), a cone that would close ("a
+    drafted cone would close within the face") and the face of a fillet picked alone
+    (docs/WORKING-NOTES.md "Features").
+  - A face is named by a point: the solids of the other components are opened with such a
+    history, as for an OffsetFaces.
+  - Measured on the 18 files with a Draft up to 20 MB and `Assembly_2.f3z` (27 components
+    with one), command line and plugin alike: 9 components have no reason left, and
+    SolidCraft builds exactly the stored solids from 7 (`258 1200mAh lipo.f3d`, a Draft
+    of 45° flipped and one of −45°; `5-2 Exercise file.f3d`; the screws `Raised Cheese
+    Head Screw DIN 7985` of `Empty.f3z` and, three times, of `Main.f3z`, four faces about
+    a construction plane; `Cheese Head Screw BS EN ISO 7048` of `Assembly_2.f3z`), the
+    first three files whole. In `z_joint_upper_x4.f3d` and
+    `z_joint_upper_hall_effect.f3d` both Drafts give the bodies of the file's own steps
+    and a fillet behind them is refused ("the fillet is larger than the faces beside its
+    edges allow"). 8 are refused by a Draft: `face not read` 3 (`3-8 Sample File.f3d`,
+    `324 NEMA-17 Stepper Motor.f3d`), `two angles` 2 (`Voron_Design_Cube_v7.f3d`), a Draft
+    in a Mirror 2 (`6114 USB Solar Charger Case.f3z`) and in a pattern 1 (`Tapered Impeller
+    - Challenge.f3d`); 10 by other features alone. `End Cap` of
+    `EnderWire-Open-Initial.f3z` is read too and meets the same refusal of a fillet (its
+    Draft was not compared with the file's steps).
 - **Thread**, modelled (FORMAT.md "Thread") → for each of its faces the size as for a
   cosmetic one (`NAME (size)`) and then its groove as a body of its own, cut out of the
   thread's body: a `coil` `NAME groove` of the groove's section, a pitch longer at each end;
@@ -1614,9 +1671,9 @@ opened again without their histories, so that one history costs no other compone
    built before it; the pin 588.44 → 588.74 mm³, the pad 23.84 → 23.59 mm³, and the one
    check cost 49 components their histories). The body it changed is as built again once
    that history is gone, and its component keeps its own.
-2. The last component whose history holds a thread, a face offset, a Shell or a DeleteFace
-   (`New assembly.f3z`, where the point on the `420mm t8 leadscrew` is on the `500mm smooth
-   rod` too).
+2. The last component whose history holds a thread, a face offset, a Shell, a DeleteFace or
+   a Draft (`New assembly.f3z`, where the point on the `420mm t8 leadscrew` is on the `500mm
+   smooth rod` too).
 3. The components whose built bodies are missing, whatever their features.
 
 Every component keeps its solids when none applies, or when it would take the history of

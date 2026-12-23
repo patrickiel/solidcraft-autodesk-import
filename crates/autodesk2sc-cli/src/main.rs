@@ -55,8 +55,8 @@ const USAGE: &str =
               cylinder's axis in it, sweeps of a region along the whole of a path of sketch
               curves, boxes and cylinders, fillets of one radius and chamfers of one distance on
               straight and circular edges, holes (simple, counterbore, countersink; by a
-              depth or through all), deleted faces, and splits of one body in two by a
-              plane or a planar face whose history gives exactly
+              depth or through all), deleted faces, faces drafted about a plane, and splits
+              of one body in two by a plane or a planar face whose history gives exactly
               those solids in SolidCraft gets NAME.sc with that history, written as
               NAME.history.json too; the report's history says which it is and why
               (docs/fusion/MAPPING.md \"History\").

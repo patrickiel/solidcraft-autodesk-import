@@ -422,6 +422,25 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     a plane beside a cylinder or a spline face, a countersink's cone over its hole and a
     cylinder beside a cone are refused, each with a message that names the two faces
     (`docs/fusion/MAPPING.md` "DeleteFace": 13 of 26 Fusion components checked).
+- **`draft`** (command `solid.draft`: `faces`, `angle`, `neutral`, `pull`, `body`; the
+  document's feature `{"type": "draft", "faces": [points], "angle": "expr", "neutral":
+  {"type": "custom", "plane": {"origin", "x_dir", "y_dir"}}, "pull": [x, y, z], "body",
+  "component"}`). Measured on a box's walls and on a boss and a hole of radius 5 in it,
+  each volume as calculated:
+  - A positive angle turns a face's outward normal toward `+pull` about the line the face
+    meets the neutral plane in, also where that line lies beside the face (a plane above
+    it). The pull left out is the neutral plane's normal. A cylinder along the pull becomes
+    a cone that keeps its radius in the plane: a boss narrows along the pull, a hole widens.
+  - **The pull has to lie along every drafted plane**: "a drafted plane is not parallel to
+    the pull" for a face that leans, also for one a draft before made lean. With the pull
+    laid into the face (the neutral normal less its part along the face's normal) it turns
+    by the angle as it should, 10° and 10° more.
+  - Refused: a cylinder or cone across the pull ("a drafted cone or cylinder's axis is not
+    along the pull"), a cone that would reach its tip ("a drafted cone would close within
+    the face"), and a fillet's face picked alone ("SMLib draft: operation: the offset is
+    refused at face 1: a gap in its offset's loops cannot be bridged within tolerance");
+    a wall beside the fillet alone, and wall, fillet and wall together, build. There is no
+    tangent chain: each face is picked.
 
 ### Bodies
 
