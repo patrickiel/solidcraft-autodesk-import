@@ -3624,7 +3624,9 @@ where, is **not known** (the optional holder and b2 are the leads).
 - **A tapped hole's cylinder is not its diameter parameter but its thread's minor
   diameter**: hole 616 there has `HoleDiameter` 0.202 in (5.1308 mm), the stored cylinder
   a radius of 2.55905 mm (5.1181 mm), and its thread 663 (`1/4-20 UNC`, `1B`) the minor
-  diameter 0.51181 cm ("Thread"). Seen on this one hole.
+  diameter 0.51181 cm ("Thread"). By the solids: with that diameter SolidCraft builds the
+  stored solid of `rail_mgn05_115mm` and `block_mgn05h` of `the-circuit-graver-ii v42.f3z`
+  and of 15 components of `FlangeCutter.f3z` (`X-MotorMount`, `LegUpright`, `Yoke`, ...).
 - **By the solids, built by SolidCraft from the history and equal to the stored ones**:
   `Design 9 v1.f3d` (two holes of placement 1 with a depth and a flat bottom),
   `Design 8 v1.f3d` and `Design 11 v1.f3d` (placement 2), the component `PCB` of design 2
@@ -3712,7 +3714,9 @@ byte 19:
   feature.
 
 Where they stand: 244 in a feature list (203 cosmetic, 40 modelled, the one not read), 68
-a tapped hole's and in no list (62 cosmetic, 6 modelled), 90 neither (all cosmetic). 42
+a tapped hole's and in no list (62 cosmetic, 6 modelled), 90 neither (all cosmetic). A
+component's timeline holds a tapped hole's thread all the same, behind the hole (all 88
+tapped holes that were read in 24 files). 42
 files hold cosmetic threads only, 23 a modelled one.
 
 **Evidence for the modelled byte**: of the 63 files up to 60 MB, the 20 with a thread
@@ -4990,8 +4994,9 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
    9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
-      optional holder are the leads), b0 and b1, the diameter
-      of a tapped hole (its thread's minor diameter, seen on one hole), a point of kind 12
+      optional holder are the leads; the two tapped holes of `TerminalBlock v3` in
+      `FlangeCutter.f3z` have no depth and end inside the body: 5.2 mm³ each where through
+      all takes 6.8 and cuts the pins behind off), b0 and b1, a point of kind 12
       whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), from where a
       depth counts on a curved face (2722 of `Advance Design 2 v1.f3d`), what the second
       reference of placement 1 names and a second point off the hole's axis, fewer points than picks, the two
