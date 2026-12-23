@@ -1539,16 +1539,20 @@ component stays its solids):
   stored in several places`, ...).
   Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
   the features written for those it selects (their sketches left out), `bodies` empty,
-  neither `combine` nor `body_names`: SolidCraft replays each step, a cut cuts, a join
+  no `combine`: SolidCraft replays each step, a cut cuts, a join
   joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
   fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),
   `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
   proved) or the kind of another feature (Thread, Draft, Sweep, Loft, OffsetFaces). The
-  bodies its copies of new-body
-  steps are get no name: a later Combine, Move or Mirror that names one is refused
-  (`body made by Mirror`).
+  body its copy of a new-body step is has a name (`body_names`) when the features it selects
+  made one body between them, as a new body, and the Mirror lists one record
+  (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
+  body is which is not proved, and a later Combine, Move or Mirror that names one is refused
+  (`body made by Mirror`). A copy of a join that touches nothing is a body of its own in
+  Fusion and a lump of the joined body in SolidCraft: no name (Mirror 966 of `Gripper v0`,
+  `Robot Assemble.f3z`).
   Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
   the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
@@ -1628,7 +1632,7 @@ component stays its solids):
   pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses.
-- **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
+- **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
   by body and instance by instance, an empty name for one left out; or `features` the
@@ -1638,12 +1642,14 @@ component stays its solids):
   angle the parameters' names (the value when a parameter is not written), and `skip`:
   `[[[0, k - 1, 0]], ...]` for the suppressed keys k within the count. Refused: `circular-kind` with
   `record not read`, `parameters not read`, `count not read`, `count and instances differ`
-  (fewer keys than instances, or other keys), `part of a turn`, `of faces`, `of selections that
+  (fewer keys than instances, or other keys), `part of a turn` (three instances or more; of two the second stands the
+  whole angle on, in SolidCraft too), `of faces`, `of selections that
   are not read`; `circular-axis` with `axis not read`; `circular-feature` with `feature not
   found`, `of another component`, `copies of whole bodies`, or the kind when a feature is none
   that a Mirror takes (above); `circular-body` with `another number of bodies made than copies` and a body as a
   rectangular pattern refuses it. A later Combine, Move or Mirror of a body that a pattern of
-  features made is refused (`body made by CircularPattern`). The option is not understood and
+  features made is refused (`body made by CircularPattern`) unless the copies have names
+  (Mirror, above). The option is not understood and
   not refused, and an axis taken from another component can be in that component's coordinates:
   the check decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
@@ -2233,7 +2239,7 @@ face the design keeps no copy of alone or more copies of than faces picked (`pro
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split by a body, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
 pattern of an imported body's faces or with directions that are not proved, a
-circular pattern over a part of a turn or of a feature kind not named above,
+circular pattern of three instances or more over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
