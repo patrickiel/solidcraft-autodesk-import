@@ -119,7 +119,7 @@ flat patterns). Counted on 2026-12-18 over the 1617 designs of the files up to 1
   SolidCraft builds to exactly the stored solid. Of the 35 files of the corpus that hold
   such a design 23 hold a history: 13 of their 84 components come in with it, checked, 7
   files whole; the others are refused for the reasons any design is (`DeleteFace`,
-  `PasteBodies`, a revolve about a face's axis, bodies of a `ComponentFromBodies`, a
+  a revolve about a face's axis, bodies of a `ComponentFromBodies`, a
   history that builds other solids). All 319 blobs of the 35 lie in
   `FusionAssetName/Breps.BlobParts`, and with the structure read only the bodies the
   components list are the design's (576 placed bodies where every body of every blob
@@ -4737,6 +4737,12 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   patterns and the Mirror: volume, area and centre differ; which step is not known) and
   `Bottom_Battery` of `ESP32_TouchDown_Case.f3z` (the same component of
   `ESP32_TouchDown_Case_with_Grid.f3z` is equal).
+- Open: **a Mirror whose frame is not where it mirrored**: in `PrintNC-V3.0.f3d` component
+  `M6x12 Dome (Y Roller > Carriage)` the selection names the origin plane YZ with a frame
+  through the origin, and the stored copies lie mirrored about x = 598.5 mm (bodies x -58.25 to
+  5.25, with the copies to 1255.25). `Y Axis (1)` and three more components of the file differ
+  in the same numbers (box and centre of mass); whether for this reason was not looked at.
+  Lead, not checked: the plane is one of another component, placed elsewhere.
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
