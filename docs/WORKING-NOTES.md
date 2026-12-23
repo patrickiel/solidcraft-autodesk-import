@@ -310,7 +310,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   blended; name the one to blend with `body`"). A `body` key on the document's fillet
   with the body's name does it: `Advance Design 1 v1.f3d` with the histories of `Base` and
   `Roller`, `"body": "Body2"` on `Roller`'s `Fillet1`: no remark, both bodies as stored.
-  The importer writes it (MAPPING.md "Fillet"). A name must be the only one of its kind: of
+  The importer writes it (MAPPING.md "Fillet"). An `offset_face` takes `body` too and a
+  `thread` `target_bodies` (two cylinders in one place: without it the offset meets the
+  first built, with it the named one). A name must be the only one of its kind: of
   two bodies made as `Body 3` the second is called `Body1`, and a feature that names it says
   "none of the selected edges exist any more"; a name no body has: "unknown body".
   The histories are written in front of the import features, and the design as handed

@@ -1912,7 +1912,12 @@ component stays its solids):
   face with another radius too, an `offset_face` named `NAME (size)` stands in front of the
   thread, on the face as it was, by the difference of the radii (a bore's outward normal
   points to its axis). The point is on the axis' side away from a seam, half way along what
-  the copies of the face share. The designation as the file has it, a numbered Unified size
+  the copies of the face share. Both name the body of the thread's selection (`body`; the
+  thread `target_bodies`), where its maker is told: a point alone is looked for among the
+  bodies of every component, the first built taken. A later MoveFace without a turn,
+  DeleteFace, Shell or Draft that picks the face keeps it as it was before the thread: its
+  point is moved to the new radius (`Resized`; MoveFace2 of `2Z Tram Plate`,
+  `PrintNC V4 Metalcutter V4.0.39-B1.f3d`). The designation as the file has it, a numbered Unified size
   with `#` in front (`#10-32 UNF`); the series `unc`, `unf`, `unef` by its text,
   `iso_metric_coarse` for a metric size with its coarse pitch (ISO 261) and
   `iso_metric_fine` for any other pitch. The faces are read when every one is a cylinder

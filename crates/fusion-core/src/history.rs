@@ -593,6 +593,8 @@ pub enum Feature {
     /// sets to its size.
     Offset {
         name: String,
+        /// The body by the name its maker gives it, where it is told.
+        body: Option<String>,
         /// A point on each face, the component's coordinates in mm.
         faces: Vec<[f64; 3]>,
         /// An expression, a length; negative: inwards.
@@ -642,6 +644,8 @@ pub enum Feature {
     /// of the file on several faces is one of these for each.
     Thread {
         name: String,
+        /// As an offset's.
+        body: Option<String>,
         /// A point on the face, the component's coordinates in mm.
         face: [f64; 3],
         /// The size as SolidCraft reads it (`M6x1`, `1/4-20 UNC`, `#10-32 UNF`).
@@ -780,11 +784,23 @@ impl Feature {
         match self {
             Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Loft { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
-            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
+            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Offset { body, .. } | Feature::Thread { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
-            Feature::Sketch { .. } | Feature::Hole { .. } | Feature::Offset { .. } | Feature::Thread { .. } => Vec::new(),
+            Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
+        }
+    }
+}
+
+impl Feature {
+    /// The points by which it picks faces of bodies built before it. Not those a MoveFace turns
+    /// about.
+    fn face_points(&mut self) -> &mut [[f64; 3]] {
+        match self {
+            Feature::MoveFace { moved, .. } if moved.angle == 0.0 => std::slice::from_mut(&mut moved.face),
+            Feature::Shell { faces, .. } | Feature::Delete { faces, .. } | Feature::Draft { faces, .. } => faces,
+            _ => &mut [],
         }
     }
 }
@@ -1435,9 +1451,15 @@ impl History {
                     }
                     feature
                 }
-                Feature::Offset { name, faces, distance } => json!({
-                    "type": "offset_face", "id": id, "name": name, "faces": faces, "distance": distance, "component": component,
-                }),
+                Feature::Offset { name, body, faces, distance } => {
+                    let mut feature = json!({
+                        "type": "offset_face", "id": id, "name": name, "faces": faces, "distance": distance, "component": component,
+                    });
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
+                    }
+                    feature
+                }
                 Feature::Shell { name, body, faces, thickness, outside, chain } => {
                     let mut feature = json!({ "type": "shell", "id": id, "name": name, "faces": faces, "thickness": thickness, "component": component });
                     if let Some(body) = body {
@@ -1472,10 +1494,16 @@ impl History {
                 }
                 // as SolidCraft saves a cosmetic thread: without an extent it runs over the
                 // whole face
-                Feature::Thread { name, face, designation, class, series } => json!({
-                    "type": "thread", "id": id, "name": name, "face": face, "designation": designation, "series": series, "class": class,
-                    "continuous_flanks": true, "cone_tip": true, "component": component,
-                }),
+                Feature::Thread { name, body, face, designation, class, series } => {
+                    let mut feature = json!({
+                        "type": "thread", "id": id, "name": name, "face": face, "designation": designation, "series": series, "class": class,
+                        "continuous_flanks": true, "cone_tip": true, "component": component,
+                    });
+                    if let Some(body) = body {
+                        feature["target_bodies"] = json!([body]);
+                    }
+                    feature
+                }
                 Feature::Coil { name, body, sketch, base, axis, pitch, turns } => json!({
                     "type": "coil", "id": id, "name": name, "sketch": first + *sketch as u64, "base": base, "axis": axis,
                     "pitch": pitch.to_string(), "turns": turns.to_string(), "section": "circular", "operation": "new_body", "body_names": [body], "component": component,
@@ -8517,10 +8545,34 @@ fn thread_designation(text: &str) -> Option<(String, &'static str)> {
 #[derive(Debug, Clone, PartialEq)]
 struct ThreadFace {
     before: Option<([f64; 3], f64)>,
+    was: Option<Resized>,
     at: [f64; 3],
     turn: Option<ThreadTurn>,
     /// The body records its selection names.
     bodies: Vec<u64>,
+}
+
+/// A whole cylinder a thread set to its size: a point of its axis and the axis' direction, how
+/// far along it the face reaches, and its radius before and after, mm.
+#[derive(Debug, Clone, PartialEq)]
+struct Resized {
+    base: [f64; 3],
+    along: [f64; 3],
+    ends: [f64; 2],
+    radius: [f64; 2],
+}
+
+impl Resized {
+    /// Where the point `at` is once the face has its size: a later feature keeps the face it
+    /// picked as it was before the thread. None: it is not on the face as it was.
+    fn carried(&self, at: [f64; 3]) -> Option<[f64; 3]> {
+        const NEAR: f64 = 1e-4;
+        let off = [0, 1, 2].map(|k| at[k] - self.base[k]);
+        let h = dot(off, self.along);
+        let out = [0, 1, 2].map(|k| off[k] - h * self.along[k]);
+        let far = dot(out, out).sqrt();
+        ((far - self.radius[0]).abs() < NEAR && h > self.ends[0] - NEAR && h < self.ends[1] + NEAR).then(|| [0, 1, 2].map(|k| at[k] + out[k] / far * (self.radius[1] - far)))
+    }
 }
 
 /// Where the groove of a modelled thread runs: as the first stored copy of its face lies.
@@ -8633,7 +8685,8 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
         set = (end(low), end(high));
     }
     let turn = reference.filter(|_| agree && set.1 - set.0 > 1e-6).map(|major| ThreadTurn { start: add(base, along, set.0), axis: along, ahead: cross(along, major), length: set.1 - set.0 });
-    Ok(ThreadFace { before, at: on(radius), turn, bodies: Vec::new() })
+    let was = other.map(|r| Resized { base, along, ends: [low, high], radius: [r, radius] });
+    Ok(ThreadFace { before, was, at: on(radius), turn, bodies: Vec::new() })
 }
 
 /// Where the end `at` (height along the axis through `base`, radius) of a cylinder is once the
@@ -10530,6 +10583,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut walls: Vec<(usize, &Parameter)> = Vec::new();
     // (the draft, its angle, whether it counts against the plane's normal)
     let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
+    // the faces threads set to their size, each with the place of its offset
+    let mut resized: Vec<(usize, Resized)> = Vec::new();
     // (the revolve, its angle, its angle to the other side)
     let mut angles: Vec<(usize, &Parameter, Option<&Parameter>)> = Vec::new();
     // the boxes and cylinders, and the offsets of boxes that are a plain zero
@@ -11574,7 +11629,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 wanted.push(distance);
             }
             face_moves.push((out.features.len(), distance));
-            out.features.push(Feature::Offset { name: unique(named(d, "OffsetFaces", place)), faces, distance: String::new() });
+            out.features.push(Feature::Offset { name: unique(named(d, "OffsetFaces", place)), body: None, faces, distance: String::new() });
             continue;
         }
         if design.group(f) == SHELL {
@@ -11747,12 +11802,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let name = named(d, "Thread", place);
                 let turned = thread_faces(&design, shared, only, &t).map_err(no)?;
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
-                for ThreadFace { bodies, before, turn, .. } in turned {
+                for ThreadFace { bodies, before, turn, was, .. } in turned {
                     let body = known.named(&design, &bodies, &mut out.features).map_err(|(what, _)| no(&what))?;
                     let [body] = &body[..] else { return Err(no("body not found")) };
                     let Some(turn) = turn else { return Err(no("face stored in several ways")) };
                     if let Some((face, distance)) = before {
-                        out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), faces: vec![face], distance: format!("{} mm", num(distance)) });
+                        resized.extend(was.map(|w| (out.features.len(), w)));
+                        out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), body: Some(body.clone()), faces: vec![face], distance: format!("{} mm", num(distance)) });
                     }
                     let length = covered.map_or(turn.length, |l| l.min(turn.length));
                     let from = if t.far { turn.length - length } else { 0.0 };
@@ -11793,12 +11849,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 Ok(faces) => (faces, thread_of(&t)),
                 Err(why) => (Vec::new(), Err(why)),
             };
-            for ThreadFace { before, at, .. } in faces {
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            for ThreadFace { before, at, bodies, was, .. } in faces {
+                // SolidCraft looks for a point among the bodies of every component
+                let body = known.named(&design, &bodies, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
                 if let Some((face, distance)) = before {
-                    out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), faces: vec![face], distance: format!("{} mm", num(distance)) });
+                    resized.extend(was.map(|w| (out.features.len(), w)));
+                    out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), body: body.clone(), faces: vec![face], distance: format!("{} mm", num(distance)) });
                 }
                 if let Ok((designation, series)) = &own {
-                    out.features.push(Feature::Thread { name: unique(name.clone()), face: at, designation: designation.clone(), class: t.class.clone(), series });
+                    out.features.push(Feature::Thread { name: unique(name.clone()), body, face: at, designation: designation.clone(), class: t.class.clone(), series });
                 }
             }
             match own {
@@ -13073,6 +13133,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } => {}
+        }
+    }
+    for (k, was) in &resized {
+        for feature in &mut out.features[k + 1..] {
+            for point in feature.face_points() {
+                if let Some(at) = was.carried(*point) {
+                    *point = at.map(num);
+                }
+            }
         }
     }
     // with its sign: both programs count along the outward normal
@@ -14525,18 +14594,35 @@ mod tests {
         assert_eq!(placed(&faces, &tag("x"), 2.5, true), Err("face not stored"));
 
         let h = History {
-            features: vec![Feature::Offset { name: "Thread1 (size)".into(), faces: vec![[10.0, 22.5, 5.0]], distance: "0.5 mm".into() }],
+            features: vec![Feature::Offset { name: "Thread1 (size)".into(), body: None, faces: vec![[10.0, 22.5, 5.0]], distance: "0.5 mm".into() }],
             ..History::default()
         };
         assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "Thread1 (size)", "faces": [[10.0, 22.5, 5.0]], "distance": "0.5 mm", "component": 2 }));
         let h = History {
-            features: vec![Feature::Thread { name: "Thread1".into(), face: [10.0, 22.5, 5.0], designation: "M6x1".into(), class: "6H".into(), series: "iso_metric_coarse" }],
+            features: vec![Feature::Thread { name: "Thread1".into(), body: None, face: [10.0, 22.5, 5.0], designation: "M6x1".into(), class: "6H".into(), series: "iso_metric_coarse" }],
             ..History::default()
         };
         assert_eq!(h.written(7, 2)[0], json!({
             "type": "thread", "id": 7, "name": "Thread1", "face": [10.0, 22.5, 5.0], "designation": "M6x1", "series": "iso_metric_coarse", "class": "6H",
             "continuous_flanks": true, "cone_tip": true, "component": 2,
         }));
+        // both by the body whose face it is, where it is told
+        let body = Some("Body 34".to_string());
+        let h = History {
+            features: vec![
+                Feature::Offset { name: "Thread1 (size)".into(), body: body.clone(), faces: vec![[10.0, 22.5, 5.0]], distance: "0.5 mm".into() },
+                Feature::Thread { name: "Thread1".into(), body, face: [10.0, 22.0, 5.0], designation: "M5x0.8".into(), class: "6H".into(), series: "iso_metric_coarse" },
+            ],
+            ..History::default()
+        };
+        let written = h.written(7, 2);
+        assert_eq!((&written[0]["body"], &written[1]["target_bodies"]), (&json!("Body 34"), &json!(["Body 34"])));
+        // a later pick of the face as it was before the thread: at its new radius, not a
+        // point past its ends or on another radius
+        let was = thread_face(&faces, &tag("a"), 2.0, true).unwrap().was.unwrap();
+        assert_eq!(was.carried([12.5, 20.0, 8.0]), Some([12.0, 20.0, 8.0]));
+        assert_eq!((was.carried([12.5, 20.0, 9.0]), was.carried([12.0, 20.0, 5.0])), (None, None));
+        assert_eq!(thread_face(&faces, &tag("a"), 2.5, true).unwrap().was, None);
         // where a groove runs: from the end the axis points away from, a quarter turn ahead
         // of the reference direction
         let turn = thread_face(&faces, &tag("a"), 2.5, true).unwrap().turn.unwrap();
@@ -18840,7 +18926,7 @@ mod tests {
         assert_eq!(picked(&[107], &[tag("k")]), Some(Err("face neither plane nor cylinder")));
         assert_eq!(picked(&[108], &[tag("o")]), Some(Err("cylinder of another outline")));
         let h = History {
-            features: vec![Feature::Offset { name: "OffsetFaces1".into(), faces: points[3..].to_vec(), distance: "-d3".into() }],
+            features: vec![Feature::Offset { name: "OffsetFaces1".into(), body: None, faces: points[3..].to_vec(), distance: "-d3".into() }],
             ..History::default()
         };
         assert_eq!(h.written(7, 2)[0], json!({ "type": "offset_face", "id": 7, "name": "OffsetFaces1", "faces": [points[3], points[4]], "distance": "-d3", "component": 2 }));
