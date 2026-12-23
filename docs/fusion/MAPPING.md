@@ -1858,8 +1858,8 @@ one of them: a Combine, Move, Mirror, pattern, Split, RemoveBody, Shell, a join 
 feature that names one of them and not all is refused.
 Of the 24 files that named the reason one keeps it (`tangletron-3000.f3z` `Rotating Platform`: 3
 entries, 2 bodies). SolidCraft builds `BooleanIntersectDouble.f3d`, `Strap` of `Shifter Cover.f3d`,
-`Ground Platform` of `tangletron-3000.f3z` and `Stepper Crossbar` of `Case_Revision 1` to exactly
-the stored solids. Not built: `Shifter Cover v2` (SolidCraft's Draft refuses), `single claw
+`Ground Platform` of `tangletron-3000.f3z`, `Smooth Rod R` of `RCM_f360_archive.f3z` and `Stepper
+Crossbar` of `Case_Revision 1` to exactly the stored solids. Not built: `Shifter Cover v2` (SolidCraft's Draft refuses), `single claw
 v1` of `entire assembly v5.f3z` (a fillet larger than its faces) and the gear box of `Iteration
 1.f3z` (docs/WORKING-NOTES.md "An extrude of a face").
 
