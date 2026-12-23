@@ -1851,7 +1851,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
      sketch's normal", below).
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
-     symmetric extrude by a distance the AlongDistance item a second time); the **first
+     symmetric extrude by a distance the AlongDistance item a second time, or null as in
+     `Micro Class Drone.f3d` 64732 and 83744; its component `Motor Guard`, cut 1 mm to each
+     side, gives the stored solids); the **first
      side's AlongDistance** item (null when that side has no distance); `0897AF07`; the
      holder `2CA5A1CD` of the object the second side goes to; the **TaperAngle** item
      (null in 11); the holder of the object the first side goes to.
@@ -2086,9 +2088,29 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
     extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,
     152567 and 458, `prop_v2.f3d` 55307 and 55510). Which way an offset from it counts was not
-    seen (0 in all). A `5A1BF548` without a frame (`Annelise.f3z` 28453, `prop_v1.f3d` 27140,
-    `prop_v2.f3d` 582, 1301 and 3371, `3d-printable-radial-engine-final-f3d.f3d` 595) names
-    something else: not looked at, a point by the look.
+    seen (0 in all).
+  - **An object that is a point** ("The point a selection names"), a sketch's (`5A1BF548`
+    without a frame) or a body's vertex: the extrude starts or ends in the plane through the
+    point parallel to its sketch. Histories with such extrudes that give exactly the stored
+    solids: `EnderWire-Open-Initial.f3z` `Pin`, `Ceramic Body`, `Bushing`, `FR4 Bracket`,
+    `Mask`, `Clamp Block`, `Probe Dock`, `Bearing Block`, `Y Tensioner` (sketch points and
+    vertices); `PrintNC-V3.0.f3d` `BF12 Block`, `BF15 Mount` and their copies, `Parametric
+    Cable Drag Chain.f3d` `End Inner` (vertices).
+    **An offset from a point counts along the sketch's normal** whichever way the extrude
+    runs, for a start and for the first side's end; **for the second side's end against it**.
+    The stored planes in 8 of 8 that tell (the other way in none): `EnderWire` `Cover`
+    Extrude1 (start), `Left Skirt` Extrude6 (start at 400 with −3, a distance against the normal: 397), `Pivot Arm`
+    Extrude1 (first side to −21 with 1, second to 21 with 1: −20 and 20) and Extrude12 (P = 1),
+    `Servo Box` Extrude27 and Extrude28 (P = 1), `PrintNC-V3.0.f3d` `BK12 Block (1)` Extrude5
+    (P = 1).
+  - **One of two sides may go to the plane it starts in**: it adds nothing, the other side is
+    the extrude. `PrintNC V4 Metalcutter V4.0.39-B1.f3d` 117789 (a cut, both sides to faces, the
+    first in the sketch's plane): `XRollers`, 31 features, gives the stored solid.
+  - **Symmetric from an object** (start = 2 with three sides): its distance lies about the
+    object's plane. `EnderWire` `B Motor Mount` Extrude17: 2.8 mm from −16.6, planes at −18.0
+    and −15.2; with `XZ Block Left` Extrude19 the two bodies are 1.8 and 0.02 mm³ off the
+    stored ones (SolidCraft refuses two of the fillets), without it 60 and 39, with it to one
+    side 6.6 and 0.02. Symmetric to an object: not seen.
 - **Roles of an extrude's parameters**, over all: AlongDistance + TaperAngle 12793;
   Side1Offset + TaperAngle 1306 (an extent to an object, with an offset); AlongDistance +
   ProfileOffset + TaperAngle 952 (start offset); AgainstDistance + AlongDistance +
@@ -3438,9 +3460,9 @@ extrude, by what the tags find in the `.smb` (a surface is found for every face)
 | surfaces of several kinds | 6 | | | |
 | no face with the tags stored | 35 | 44 | | 17 |
 | not looked for, a blob over 25 MB | 3 | | | 309 |
-| a vertex's recipe | 48 | 3 | | 3 |
+| a vertex's recipe ("The point a selection names") | 48 | 3 | | 3 |
 | an edge's recipe | 1 | | | 1 |
-| a selection of class `5A1BF548` (not read) | 118 | 71 | 5 | 541 |
+| a selection of class `5A1BF548` (a plane or a sketch's point) | 118 | 71 | 5 | 541 |
 | a selection of a body `9716F783` | 336 | | 51 | 12556 |
 | no body record | 30 | | 1 | 64 |
 
@@ -3457,12 +3479,32 @@ another face. The 7 left are cuts and joins whose end leaves no plane or lies in
 (`Annelise.f3z` 51226: starts at −5.205 between its ends −7.355 and 5.9); `MOD_JOINT.f3z`
 81083 and 158729 are not explained. Of the 1101 faces so found for a
 start or an end, whatever they are, 1006 are planes, 58 cylinders, 26 splines, 9 spheres
-and 2 tori. A vertex's recipe (7) leads to no kept face, a body (9) has no number.
+and 2 tori. A vertex's recipe (7) leads to no kept face but to a vertex (below), a body (9) has
+no number.
 
-**Open**: what a recipe's second list says; a selection `5A1BF548` without a frame; the topology numbers
+**Open**: what a recipe's second list says; the topology numbers
 after a recipe's name; why 79 picked faces of "to" and "from" are in no blob (the face may be a
-construction plane's or of another component: not looked at); an object that is a
-vertex (the extent goes to the plane through it by the look).
+construction plane's or of another component: not looked at).
+
+#### The point a selection names
+
+- **A point of a sketch**: a selection `5A1BF548` whose pick is not a frame `CC54ECAD` but a
+  `D95DBAC0`, beside it a copy `994C518A`, as a sketch line's are `E2CEFD18` and `50AEE8B4`.
+  - The pick `D95DBAC0` (37 bytes): the head (15), `00 00 00 00 00 00`, a u64 at 21 = the
+    sketch `44A64366`, a u64 at 29 = the point's number in it.
+  - The copy `994C518A` (57 or 185 bytes): the head (15), six zero bytes, three f64 at 21 =
+    **the point in the component's coordinates, cm**; a u8 at 45: 1 = no placement (57 bytes),
+    0 = the sketch's placement follows, a 4 × 4 matrix of f64 in rows (185 bytes); a
+    reference to `CB4F4CC2`.
+  - In more than 70 picks of `EnderWire-Open-Initial.f3z` the point lies in the plane of the
+    matrix. A hole's points are picked by the same pair (250 selections of `1C037A07`).
+- **A vertex of a body**: a selection `5662F619` as a face's, with a recipe `7ACC2A03`
+  named `vertex_recipe_data` and a copy `C46D3EEB` of 200 bytes (a face's has 190): `00 00`,
+  a u64 number, two GUID texts, u32 2, zeros, a reference to `4B31DA1B` (33 bytes, not read).
+  The number leads through the list `E55D0457` as a face's does, to a `vertex` record of the
+  component's `.smb`: the vertex as it was picked. `Parametric Cable Drag Chain.f3d` 27584
+  (selection 27928, copy 27937), `EnderWire-Open-Initial.f3z` 4002, 4082 and 4353.
+- What such extrudes do with the point: "Extrude", "An object that is a point".
 
 **Evidence**
 
