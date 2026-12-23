@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
-use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, Surface, TaggedFace};
+use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, SplineSurface, Surface, SurfaceGrid, TaggedFace};
 use autodesk_core::curve::{Flat, Nurbs};
 use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
@@ -4449,16 +4449,16 @@ fn cylinder_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static
 }
 
 /// A point inside the face `face` a DeleteFace takes, mm: as [`point_on`], and by
-/// [`turned_point`] of a cylinder of another outline, a round cone, a torus and a sphere.
+/// [`curved_point`] of a cylinder of another outline, a round cone, a torus, a sphere and a
+/// spline surface.
 fn deleted_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
     match &face.face.surface {
         Some(Surface::Plane { .. }) => point_on(face),
         Some(Surface::Cone { sine, ratio, .. }) if sine.abs() <= 1e-12 && *ratio == 1.0 => match cylinder_point(face) {
-            Err(("cylinder of another outline", _)) => turned_point(face),
+            Err(("cylinder of another outline", _)) => curved_point(face),
             found => found,
         },
-        Some(Surface::Cone { .. } | Surface::Torus { .. } | Surface::Sphere { .. }) => turned_point(face),
-        Some(Surface::Spline(_)) => Err(("face on a spline surface", "names a face on a spline surface")),
+        Some(Surface::Cone { .. } | Surface::Torus { .. } | Surface::Sphere { .. } | Surface::Spline(_)) => curved_point(face),
         None => Err(("face on a surface not read", "names a face on a surface that is not read")),
     }
 }
@@ -4579,17 +4579,119 @@ impl Turned {
     }
 }
 
+/// A curved surface with the two numbers that name a point on it: [`Turned`]'s, or the
+/// parameters of a spline surface.
+enum Chart<'a> {
+    Turned(Turned),
+    Spline(&'a SplineSurface, Box<SurfaceGrid>),
+}
+
+impl<'a> Chart<'a> {
+    fn of(surface: &'a Surface) -> Option<Chart<'a>> {
+        match surface {
+            Surface::Spline(net) => Some(Chart::Spline(net, Box::new(net.grid()?))),
+            _ => Turned::of(surface).map(Chart::Turned),
+        }
+    }
+
+    /// The first and the last value of the parameter `d` of the spline surface `net`.
+    fn range(net: &SplineSurface, d: usize) -> [f64; 2] {
+        [net.knots[d][0], net.knots[d][net.knots[d].len() - 1]]
+    }
+
+    /// After how much each number comes round to the same point.
+    fn rounds(&self) -> [Option<f64>; 2] {
+        match self {
+            Chart::Turned(turned) => [Some(TAU), turned.ring().then_some(TAU)],
+            Chart::Spline(net, _) => [0, 1].map(|d| net.closed[d].then(|| Chart::range(net, d)).map(|[low, high]| high - low)),
+        }
+    }
+
+    /// The point the numbers `q` name on a spline surface, and how it moves with each.
+    fn spline(net: &SplineSurface, grid: &SurfaceGrid, mut q: [f64; 2]) -> [[f64; 3]; 3] {
+        for d in (0..2).filter(|d| net.closed[*d]) {
+            let [low, high] = Chart::range(net, d);
+            q[d] = low + (q[d] - low).rem_euclid(high - low);
+        }
+        net.point(grid, q[0], q[1])
+    }
+
+    fn at(&self, q: [f64; 2]) -> [f64; 3] {
+        match self {
+            Chart::Turned(turned) => turned.at(q),
+            Chart::Spline(net, grid) => Chart::spline(net, grid, q)[0],
+        }
+    }
+
+    fn numbers(&self, p: [f64; 3]) -> Option<[f64; 2]> {
+        match self {
+            Chart::Turned(turned) => turned.numbers(p),
+            Chart::Spline(net, grid) => {
+                let (off, q) = net.nearest(grid, p);
+                (off < 1e-2).then_some(q)
+            }
+        }
+    }
+
+    /// The surface's unit normal at `q`; none where a spline surface runs together.
+    fn normal(&self, q: [f64; 2]) -> Option<[f64; 3]> {
+        match self {
+            Chart::Turned(turned) => Some(turned.normal(q).0),
+            Chart::Spline(net, grid) => {
+                let [_, along, across] = Chart::spline(net, grid, q);
+                let n = cross(along, across);
+                let long = dot(n, n).sqrt() * if net.forward { 1.0 } else { -1.0 };
+                (long.abs() > 1e-12).then(|| n.map(|c| c / long))
+            }
+        }
+    }
+
+    fn step(&self, q: [f64; 2], v: [f64; 3]) -> Option<[f64; 2]> {
+        match self {
+            Chart::Turned(turned) => turned.step(q, v),
+            Chart::Spline(net, grid) => {
+                let [_, along, across] = Chart::spline(net, grid, q);
+                let (a, b, c) = (dot(along, along), dot(along, across), dot(across, across));
+                let (x, y, size) = (dot(along, v), dot(across, v), a * c - b * b);
+                (size > 1e-12 * a * c && size > 0.0).then(|| [(x * c - y * b) / size, (y * a - x * b) / size])
+            }
+        }
+    }
+
+    /// How far the ray from `q` by the steps `d` runs before the surface ends.
+    fn end(&self, q: [f64; 2], d: [f64; 2]) -> f64 {
+        match self {
+            Chart::Turned(turned) => turned.end(q, d),
+            Chart::Spline(net, _) => (0..2)
+                .filter(|k| !net.closed[*k])
+                .flat_map(|k| Chart::range(net, k).map(|at| if (at - q[k]) * d[k] > 0.0 { (at - q[k]) / d[k] } else { f64::INFINITY }))
+                .fold(f64::INFINITY, f64::min),
+        }
+    }
+
+    /// The number along which a line from a point of a face to the surface's end crosses the
+    /// face's borders an odd number of times, and the way from `q` that ends.
+    fn open(&self, q: [f64; 2]) -> Option<(usize, f64)> {
+        match self {
+            Chart::Turned(Turned { form: TurnedForm::Cone { radius, slope, .. }, .. }) => Some((1, if *slope == 0.0 || q[1] > -radius / slope { 1.0 } else { -1.0 })),
+            Chart::Turned(_) => None,
+            Chart::Spline(net, _) => [1, 0].into_iter().find(|d| !net.closed[*d]).map(|d| (d, 1.0)),
+        }
+    }
+}
+
 /// A point inside the face `face` that stands alone on a round cylinder or cone, a torus that
-/// does not cut itself or a sphere, mm. Its borders are the lines through the points along
+/// does not cut itself, a sphere or a spline surface, mm. Its borders are the lines through the points along
 /// them, in the surface's two numbers; they run as the face's loops do, the face on their
 /// left seen against its outward normal. From the middle of a border a ray goes into the
-/// face at right angles to it, up to the first border it meets, a tip, a pole, or once
-/// round; the point is half way, of the borders tried the one farthest from every border. On
-/// a cylinder and a cone a second ray from that point along the axis must cross the borders
-/// an odd number of times. Else (what, the sentence's end).
-fn turned_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
+/// face at right angles to it, up to the first border it meets, a tip, a pole, the end of
+/// the spline surface, or once round; the point is half way, of the borders tried the one
+/// farthest from every border. On a cylinder, a cone and a spline surface that is open one
+/// way a second ray from that point along the axis or that way must cross the borders an odd
+/// number of times. Else (what, the sentence's end).
+fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
     const NO: (&str, &str) = ("no point found on the face", "names a face no point is found well inside of");
-    let Some(turned) = face.face.surface.as_ref().and_then(Turned::of) else {
+    let Some(chart) = face.face.surface.as_ref().and_then(Chart::of) else {
         return Err(("face on a surface of another form", "names a face on an elliptical cone or a torus that cuts itself"));
     };
     let (Some(middles), Some(outline)) = (&face.borders, &face.outline) else {
@@ -4619,22 +4721,23 @@ fn turned_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
         paths.push((path, at));
     }
     // the borders in the surface's numbers, each without a jump
+    let round = chart.rounds();
     let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
     for (path, _) in &paths {
         let mut line: Vec<[f64; 2]> = Vec::with_capacity(path.len());
         for p in path {
-            let mut q = turned.numbers(*p).ok_or(NO)?;
+            let mut q = chart.numbers(*p).ok_or(NO)?;
             if let Some(last) = line.last() {
-                q[0] += ((last[0] - q[0]) / TAU).round() * TAU;
-                if turned.ring() {
-                    q[1] += ((last[1] - q[1]) / TAU).round() * TAU;
+                for k in 0..2 {
+                    q[k] += round[k].map_or(0.0, |r| ((last[k] - q[k]) / r).round() * r);
                 }
             }
             line.push(q);
         }
         lines.push(line);
     }
-    let rounds: Vec<[f64; 2]> = (-3..=3).flat_map(|a| (if turned.ring() { -3..=3 } else { 0..=0 }).map(move |b| [f64::from(a) * TAU, f64::from(b) * TAU])).collect();
+    let [firsts, seconds] = round.map(|r| r.map_or(vec![0.0], |r| (-3..=3).map(|k| f64::from(k) * r).collect::<Vec<f64>>()));
+    let rounds: Vec<[f64; 2]> = firsts.iter().flat_map(|a| seconds.iter().map(move |b| [*a, *b])).collect();
     // how far along the ray from `from` by `d` each border is met, but for the two pieces at `own`
     let met = |from: [f64; 2], d: [f64; 2], own: Option<(usize, usize)>| {
         let mut found: Vec<f64> = Vec::new();
@@ -4662,7 +4765,7 @@ fn turned_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
     let mut best: Option<(f64, [f64; 3])> = None;
     for (k, (path, at)) in paths.iter().enumerate().take(16) {
         let (from, here) = (lines[k][*at], path[*at]);
-        let (normal, _) = turned.normal(from);
+        let Some(normal) = chart.normal(from) else { continue };
         let normal = if face.forward { normal } else { normal.map(|c| -c) };
         let (a, b) = (path[*at - 1], path[*at + 1]);
         let into = cross(normal, [0, 1, 2].map(|k| b[k] - a[k]));
@@ -4670,19 +4773,19 @@ fn turned_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
         if !(long > 1e-9) {
             continue;
         }
-        let Some(d) = turned.step(from, into.map(|c| c / long)) else { continue };
-        let once = [d[0], if turned.ring() { d[1] } else { 0.0 }].into_iter().filter(|c| c.abs() > 1e-12).map(|c| TAU / c.abs()).fold(f64::INFINITY, f64::min);
-        let end = met(from, d, Some((k, *at))).into_iter().fold(turned.end(from, d).min(once), f64::min);
+        let Some(d) = chart.step(from, into.map(|c| c / long)) else { continue };
+        let once = (0..2).filter(|k| d[*k].abs() > 1e-12).filter_map(|k| Some(round[k]? / d[k].abs())).fold(f64::INFINITY, f64::min);
+        let end = met(from, d, Some((k, *at))).into_iter().fold(chart.end(from, d).min(once), f64::min);
         if !end.is_finite() {
             continue;
         }
         let q = [from[0] + d[0] * end / 2.0, from[1] + d[1] * end / 2.0];
-        let point = turned.at(q);
-        // an odd number of borders between it and the far end of a cylinder or a cone
-        if let TurnedForm::Cone { radius, slope, .. } = turned.form {
-            let up = if slope == 0.0 || q[1] > -radius / slope { 1.0 } else { -1.0 };
-            let crossed = lines.iter().flat_map(|l| l.windows(2)).flat_map(|piece| rounds.iter().map(move |r| (piece[0][0] + r[0], piece[0][1], piece[1][0] + r[0], piece[1][1])));
-            let above = crossed.filter(|(a, ha, b, hb)| (*a <= q[0]) != (*b <= q[0]) && (ha + (hb - ha) * (q[0] - a) / (b - a) - q[1]) * up > 0.0).count();
+        let point = chart.at(q);
+        // an odd number of borders between it and the surface's end
+        if let Some((up, way)) = chart.open(q) {
+            let side = 1 - up;
+            let crossed = lines.iter().flat_map(|l| l.windows(2)).flat_map(|piece| rounds.iter().map(move |r| (piece[0][side] + r[side], piece[0][up], piece[1][side] + r[side], piece[1][up])));
+            let above = crossed.filter(|(a, ha, b, hb)| (*a <= q[side]) != (*b <= q[side]) && (ha + (hb - ha) * (q[side] - a) / (b - a) - q[up]) * way > 0.0).count();
             if above % 2 == 0 {
                 continue;
             }
@@ -4962,7 +5065,12 @@ fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64
     if !found.iter().all(|(_, p)| on_surface(face.face.surface.as_ref(), *p)) {
         return Err(("face stored in several places", "names a face the design stores in several places"));
     }
-    let normal = normal_at(face, point);
+    // the outward normal, of a surface `normal_at` does not take from its chart
+    let normal = normal_at(face, point).or_else(|| {
+        let chart = Chart::of(face.face.surface.as_ref()?)?;
+        let normal = chart.normal(chart.numbers(point)?)?;
+        Some(if face.forward { normal } else { normal.map(|c| -c) })
+    });
     if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
         return Err(("face along the extrude", "names a face that runs along it at the point taken"));
     }
@@ -4991,11 +5099,11 @@ fn end_point(face: &StoredFace, from: [f64; 3], way: [f64; 3]) -> Result<[f64; 3
     deleted_point(face)
 }
 
-/// Whether `p` (mm) lies on `surface`, a plane or one [`Turned`] reads.
+/// Whether `p` (mm) lies on `surface`, a plane or one [`Chart`] reads.
 fn on_surface(surface: Option<&Surface>, p: [f64; 3]) -> bool {
     match surface {
         Some(Surface::Plane { origin, normal, .. }) => dot([0, 1, 2].map(|k| p[k] - origin[k]), *normal).abs() < 1e-5,
-        Some(surface) => Turned::of(surface).is_some_and(|t| t.numbers(p).is_some_and(|q| t.at(q).iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-5))),
+        Some(surface) => Chart::of(surface).is_some_and(|t| t.numbers(p).is_some_and(|q| t.at(q).iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-5))),
         None => false,
     }
 }
@@ -13265,6 +13373,37 @@ mod tests {
         assert_eq!(onto(0.0, Some("2 deg")).get("extend_to_face"), None);
     }
 
+    /// MAPPING.md "DeleteFace": the point on a spline surface.
+    #[test]
+    fn a_point_on_a_spline_surface_lies_half_way_across_its_face() {
+        let net = |degree: [usize; 2], knots: [Vec<f64>; 2], multiplicities, count, points, closed| Surface::Spline(SplineSurface {
+            degree, knots, multiplicities, count, points, weights: None, closed, forward: true, tolerance: 0.0, search: [0, 0],
+        });
+        // an arch over 20 mm, 5 mm high, 30 mm long
+        let points = [[0.0, 0.0], [10.0, 10.0], [20.0, 0.0]].iter().flat_map(|[x, z]| [[*x, 0.0, *z], [*x, 30.0, *z]]).collect();
+        let arch = net([2, 1], [vec![0.0, 1.0], vec![0.0, 1.0]], [vec![3, 3], vec![2, 2]], [3, 2], points, [false; 2]);
+        let over = |y: f64, back: bool| (0..=16).map(|k| f64::from(if back { 16 - k } else { k }) / 16.0).map(|u| [20.0 * u, y, 20.0 * u * (1.0 - u)]).collect::<Vec<[f64; 3]>>();
+        let along = |x: f64, back: bool| [0.0, 15.0, 30.0].map(|y| [x, if back { 30.0 - y } else { y }, 0.0]).to_vec();
+        let whole = vec![over(0.0, false), along(20.0, false), over(30.0, true), along(0.0, true)];
+        assert!(close(deleted_point(&turned_face(arch.clone(), true, whole.clone())), [10.0, 15.0, 5.0]));
+        // the borders the other way round: the face would be the rest of the surface
+        let other = whole.iter().map(|path| path.iter().rev().copied().collect()).collect();
+        assert_eq!(deleted_point(&turned_face(arch.clone(), true, other)).unwrap_err().0, "no point found on the face");
+        assert!(on_surface(Some(&arch), [10.0, 7.0, 5.0]) && !on_surface(Some(&arch), [10.0, 7.0, 6.0]));
+        // a square tube, which comes round to its start
+        let corners = [[10.0, 10.0], [-10.0, 10.0], [-10.0, -10.0], [10.0, -10.0], [10.0, 10.0]];
+        let points = corners.iter().flat_map(|[x, y]| [[*x, *y, 0.0], [*x, *y, 10.0]]).collect();
+        let tube = net([1, 1], [vec![0.0, 1.0, 2.0, 3.0, 4.0], vec![0.0, 1.0]], [vec![2, 1, 1, 1, 2], vec![2, 2]], [5, 2], points, [true, false]);
+        let round = |z: f64, back: bool| {
+            let mut path = [[0.0, 10.0], [-10.0, 10.0], [-10.0, 0.0], [-10.0, -10.0], [0.0, -10.0], [10.0, -10.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]].map(|[x, y]| [x, y, z]).to_vec();
+            if back {
+                path.reverse();
+            }
+            path
+        };
+        assert!(close(deleted_point(&turned_face(tube, true, vec![round(0.0, false), round(10.0, true)])), [0.0, -10.0, 5.0]));
+    }
+
     /// MAPPING.md "History", "An end on a curved or slanted face".
     #[test]
     fn an_extrude_meets_a_whole_cylinder_on_the_side_it_comes_to() {
@@ -16961,24 +17100,24 @@ mod tests {
         let root = 2f64.sqrt();
         // the quarter of the tube between its outer equator and its top, seen from outside
         let quarter = turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)]);
-        assert!(close(turned_point(&quarter), [-(10.0 + root), 0.0, root]));
+        assert!(close(curved_point(&quarter), [-(10.0 + root), 0.0, root]));
         assert!(close(deleted_point(&quarter), [-(10.0 + root), 0.0, root]));
         // the loops the other way round: the three quarters beside it
         let rest = turned_face(torus(true), true, vec![ring(12.0, 0.0, true), ring(10.0, 2.0, false)]);
-        assert!(close(turned_point(&rest), [-(10.0 - root), 0.0, -root]));
+        assert!(close(curved_point(&rest), [-(10.0 - root), 0.0, -root]));
         // and so with the normal to the other side, by the surface or by the face
         for (outward, forward) in [(false, true), (true, false)] {
             let inner = turned_face(torus(outward), forward, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)]);
-            assert!(close(turned_point(&inner), [-(10.0 - root), 0.0, -root]));
+            assert!(close(curved_point(&inner), [-(10.0 - root), 0.0, -root]));
         }
-        assert!(close(turned_point(&turned_face(torus(false), false, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)])), [-(10.0 + root), 0.0, root]));
+        assert!(close(curved_point(&turned_face(torus(false), false, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)])), [-(10.0 + root), 0.0, root]));
         // a torus that cuts itself, a border that is not read, no border
         let apple = Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 1.0, minor: 2.0, outward: true };
-        assert_eq!(turned_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
-        assert_eq!(turned_point(&StoredFace { borders: None, outline: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
-        assert_eq!(turned_point(&turned_face(torus(true), true, vec![])).unwrap_err().0, "face without edges");
+        assert_eq!(curved_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
+        assert_eq!(curved_point(&StoredFace { borders: None, outline: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
+        assert_eq!(curved_point(&turned_face(torus(true), true, vec![])).unwrap_err().0, "face without edges");
         // a border off the surface
-        assert_eq!(turned_point(&turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.5, true)])).unwrap_err().0, "no point found on the face");
+        assert_eq!(curved_point(&turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.5, true)])).unwrap_err().0, "no point found on the face");
     }
 
     #[test]
@@ -17002,23 +17141,23 @@ mod tests {
             face.borders = Some(vec![[0.0, 5.0, 0.0], [-5.0, 0.0, 5.0], [0.0, 5.0, 10.0], [5.0, 0.0, 5.0]]);
             face
         };
-        assert!(close(turned_point(&half(false)), [0.0, 5.0, 5.0]));
+        assert!(close(curved_point(&half(false)), [0.0, 5.0, 5.0]));
         // loops that say the face is the rest of the cylinder: no point there has an odd
         // number of borders above it
-        assert_eq!(turned_point(&half(true)).unwrap_err().0, "no point found on the face");
+        assert_eq!(curved_point(&half(true)).unwrap_err().0, "no point found on the face");
         // a cone with its tip at z = 10 above its base circle: half way up
         let root = 5f64.sqrt();
         let cone = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: -1.0 / root, cosine: 2.0 / root };
-        assert!(close(turned_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
+        assert!(close(curved_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
         assert!(close(deleted_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
-        assert_eq!(turned_point(&turned_face(cone, true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
+        assert_eq!(curved_point(&turned_face(cone, true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
         let oval = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.5, sine: 0.0, cosine: 1.0 };
         assert_eq!(deleted_point(&turned_face(oval, true, vec![ring(5.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
         // a sphere cut at 30 degrees above its equator: the cap up to the pole, or the rest
         let sphere = Surface::Sphere { centre: [0.0; 3], pole: up, u: [1.0, 0.0, 0.0], radius: 5.0, outward: true };
         let (far, high) = (5.0 * (PI / 6.0).cos(), 2.5);
-        assert!(close(turned_point(&turned_face(sphere.clone(), true, vec![ring(far, high, false)])), [-2.5, 0.0, far]));
-        assert!(close(turned_point(&turned_face(sphere, true, vec![ring(far, high, true)])), [-far, 0.0, -2.5]));
+        assert!(close(curved_point(&turned_face(sphere.clone(), true, vec![ring(far, high, false)])), [-2.5, 0.0, far]));
+        assert!(close(curved_point(&turned_face(sphere, true, vec![ring(far, high, true)])), [-far, 0.0, -2.5]));
         // a face without a surface
         let mut bare = half(false);
         bare.face.surface = None;
