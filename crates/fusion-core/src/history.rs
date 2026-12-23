@@ -67,6 +67,7 @@ const MOVE: &str = "64E40C8E";
 const SPLIT: &str = "65CA3206";
 const REMOVE_BODY: &str = "4A782808";
 const SHELL: &str = "E8063467";
+const DELETE_FACE: &str = "29EF07D3";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -217,7 +218,7 @@ const KINDS: [(&str, &str); 66] = [
     ("428B5C6E", "component inserted from another design"),
     ("8EE00B00", "Position snapshot"),
     ("64E40C8E", "Move"),
-    ("29EF07D3", "DeleteFace"),
+    (DELETE_FACE, "DeleteFace"),
     ("D869265F", "WorkPlane"),
     ("2A94257F", "Combine"),
     ("AA8B3D40", "As-built joint"),
@@ -509,6 +510,14 @@ pub enum Feature {
         /// The faces that go on smoothly from the picked ones are opened too.
         chain: bool,
     },
+    /// Faces taken off one body, the faces around them closing the gap: a DeleteFace.
+    Delete {
+        name: String,
+        /// The body by the name its maker gives it, where it is told.
+        body: Option<String>,
+        /// A point on each face, the component's coordinates in mm.
+        faces: Vec<[f64; 3]>,
+    },
     /// A cosmetic thread on one cylindrical face, over the face's whole length: a thread
     /// of the file on several faces is one of these for each.
     Thread {
@@ -638,7 +647,7 @@ impl Feature {
         match self {
             Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
-            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
+            Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::Coil { body, .. } => vec![body],
             Feature::Split { body, piece, .. } => vec![body, piece],
@@ -881,7 +890,7 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } => *thickness = swapped(thickness),
-                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } => {}
+                Feature::Sweep { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -1191,6 +1200,14 @@ impl History {
                     }
                     if *chain {
                         feature["tangent_chain"] = json!(true);
+                    }
+                    feature
+                }
+                // `grow` as SolidCraft's command has it: what lost its place goes too
+                Feature::Delete { name, body, faces } => {
+                    let mut feature = json!({ "type": "delete_face", "id": id, "name": name, "faces": faces, "grow": true, "component": component });
+                    if let Some(body) = body {
+                        feature["body"] = json!(body);
                     }
                     feature
                 }
@@ -3465,7 +3482,8 @@ pub struct StoredFace {
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
     /// a cone). None where one of them does not read.
     pub borders: Option<Vec<[f64; 3]>>,
-    /// Of the same edges, the points along each from end to end, mm.
+    /// Of the same edges, the points along each from end to end, mm, in the direction the
+    /// face's loop runs: seen against its outward normal the face is on their left.
     pub outline: Option<Vec<Vec<[f64; 3]>>>,
     /// Its blob, and the number of its record there.
     pub record: Option<(Rc<str>, usize)>,
@@ -3876,6 +3894,48 @@ fn shell_record(design: &Design, id: u64) -> Option<ShellRecord> {
     None
 }
 
+/// A DeleteFace's record (docs/fusion/FORMAT.md "DeleteFace"): the body records it made and
+/// the holder of the selections of its faces, when it has one.
+fn delete_face_record(design: &Design, id: u64) -> Option<(Vec<u64>, Option<u64>)> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    // lists up to the GUID: an empty one, the records of the bodies it made, an empty one or
+    // none, its holder
+    let mut lists: Vec<Vec<Option<u64>>> = Vec::new();
+    loop {
+        let at = d.get(c.p..c.p + 22)?;
+        if at[..4] == 36u32.to_le_bytes() && at[4] > 1 && at[5] == 0 && at[20] == b'-' {
+            c.s16()?;
+            break;
+        }
+        let n = c.count(1)?;
+        lists.push((0..n).map(|_| Some(design.reference(&mut c)?.id())).collect::<Option<Vec<_>>>()?);
+        if lists.len() > 4 {
+            return None;
+        }
+    }
+    let (made, holder) = match &lists[..] {
+        [first, made, holder] if first.is_empty() => (made, holder),
+        [first, made, none, holder] if first.is_empty() && none.is_empty() => (made, holder),
+        _ => return None,
+    };
+    let made = made.iter().map(|r| r.filter(|r| design.group(*r) == BODY_RECORD)).collect::<Option<Vec<u64>>>()?;
+    let holder = match holder[..] {
+        [] => None,
+        [holder] => Some(holder.filter(|h| design.group(*h) == PROFILE)?),
+        _ => return None,
+    };
+    (c.take(3)? == [0, 0, 0]).then_some((made, holder))
+}
+
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
 /// was picked; else (what, the sentence's end).
 fn offset_faces(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
@@ -3887,6 +3947,14 @@ fn offset_faces(design: &Design, shared: &Shared, component: u64, holder: u64) -
 /// the face each selection's copy keeps ([`kept_copies`]); only where one is not found, those
 /// the tags find ([`offset_points`]).
 fn selected_faces(design: &Design, shared: &Shared, component: u64, list: &[u64]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    selected_faces_by(design, shared, component, list, point_on)
+}
+
+/// The rule that gives a point inside a face that stands alone, or (what, the sentence's end).
+type PointOn = fn(&StoredFace) -> Result<[f64; 3], (&'static str, &'static str)>;
+
+/// As [`selected_faces`], the points by the rule `point`.
+fn selected_faces_by(design: &Design, shared: &Shared, component: u64, list: &[u64], point: PointOn) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let mut picks = Vec::with_capacity(list.len());
     for &s in list {
         let tags = match design.refs_of(s, RECIPE)[..] {
@@ -3896,13 +3964,19 @@ fn selected_faces(design: &Design, shared: &Shared, component: u64, list: &[u64]
         picks.push(tags.ok_or(("face not read", "names a face whose recipe is not read"))?);
     }
     match copies_of(design, shared, component, list, &picks) {
-        Some(copies) => kept_points(&copies),
-        None => offset_points(shared.stored.get_or_init(|| (shared.faces)()), &picks),
+        Some(copies) => kept_points_by(&copies, point),
+        None => offset_points_by(shared.stored.get_or_init(|| (shared.faces)()), &picks, point),
     }
 }
 
 /// A point on each of the faces `copies`, each point once.
+#[cfg(test)]
 fn kept_points(copies: &[&StoredFace]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    kept_points_by(copies, point_on)
+}
+
+/// As [`kept_points`], the points by the rule `point_on`.
+fn kept_points_by(copies: &[&StoredFace], point_on: PointOn) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
     let mut points: Vec<[f64; 3]> = Vec::new();
     for face in copies {
@@ -3932,7 +4006,13 @@ fn point_on(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)>
 /// A point on each face picked by its tags `picks`, of the copies kept alone among `faces`:
 /// planes and cylinders. As many copies are wanted as picks name the same tags: which is
 /// whose does not matter then, as all are moved.
+#[cfg(test)]
 fn offset_points(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    offset_points_by(faces, picks, point_on)
+}
+
+/// As [`offset_points`], the points by the rule `point_on`.
+fn offset_points_by(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>], point_on: PointOn) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
     let same = |a: &[(String, Vec<i32>)], b: &[(String, Vec<i32>)]| a.len() == b.len() && a.iter().all(|t| b.contains(t));
     let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
     // the same face kept twice is one copy: the same middles of the same edges
@@ -4048,6 +4128,253 @@ fn cylinder_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static
         return Err(NO);
     }
     Ok(add(add(*centre, *axis, (low + high) / 2.0), out, radius / long(out)))
+}
+
+/// A point inside the face `face` a DeleteFace takes, mm: as [`point_on`], and by
+/// [`turned_point`] of a cylinder of another outline, a round cone, a torus and a sphere.
+fn deleted_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
+    match &face.face.surface {
+        Some(Surface::Plane { .. }) => point_on(face),
+        Some(Surface::Cone { sine, ratio, .. }) if sine.abs() <= 1e-12 && *ratio == 1.0 => match cylinder_point(face) {
+            Err(("cylinder of another outline", _)) => turned_point(face),
+            found => found,
+        },
+        Some(Surface::Cone { .. } | Surface::Torus { .. } | Surface::Sphere { .. }) => turned_point(face),
+        Some(Surface::Spline(_)) => Err(("face on a spline surface", "names a face on a spline surface")),
+        None => Err(("face on a surface not read", "names a face on a surface that is not read")),
+    }
+}
+
+/// A surface made by turning a line or a circle about an axis, with the two numbers that
+/// name a point on it: the angle about the axis from `e1` towards `e2`, and the height along
+/// the axis (cylinder, cone) or the angle about the tube's centre line (torus) or above the
+/// equator (sphere).
+struct Turned {
+    centre: [f64; 3],
+    axis: [f64; 3],
+    e1: [f64; 3],
+    e2: [f64; 3],
+    form: TurnedForm,
+}
+
+enum TurnedForm {
+    /// The radius at the centre, and how much it grows with the height; the two numbers of
+    /// its normal.
+    Cone { radius: f64, slope: f64, sine: f64, cosine: f64 },
+    Torus { major: f64, minor: f64, outward: bool },
+    Sphere { radius: f64, outward: bool },
+}
+
+impl Turned {
+    /// Of a round cylinder or cone, a torus that does not cut itself and a sphere.
+    fn of(surface: &Surface) -> Option<Turned> {
+        let long = |v: [f64; 3]| dot(v, v).sqrt();
+        let frame = |centre: [f64; 3], axis: [f64; 3], u: [f64; 3], form: TurnedForm| {
+            let axis = axis.map(|c| c / long(axis));
+            let across = dot(u, axis);
+            let e1 = [0, 1, 2].map(|k| u[k] - across * axis[k]);
+            (long(e1) > 1e-9 && long(axis).is_finite()).then(|| {
+                let e1 = e1.map(|c| c / long(e1));
+                Turned { centre, axis, e1, e2: cross(axis, e1), form }
+            })
+        };
+        match *surface {
+            Surface::Cone { centre, axis, major, radius, ratio, sine, cosine } if ratio == 1.0 && radius > 1e-9 && cosine.abs() > 1e-9 => {
+                frame(centre, axis, major, TurnedForm::Cone { radius, slope: sine / cosine, sine, cosine })
+            }
+            Surface::Torus { centre, axis, u, major, minor, outward } if minor > 1e-9 && major > minor + 1e-9 => frame(centre, axis, u, TurnedForm::Torus { major, minor, outward }),
+            Surface::Sphere { centre, pole, u, radius, outward } if radius > 1e-9 => frame(centre, pole, u, TurnedForm::Sphere { radius, outward }),
+            _ => None,
+        }
+    }
+
+    /// Whether the second number comes round as the first does.
+    fn ring(&self) -> bool {
+        matches!(self.form, TurnedForm::Torus { .. })
+    }
+
+    /// The direction away from the axis at the angle `angle`, and the one the angle grows in.
+    fn out(&self, angle: f64) -> ([f64; 3], [f64; 3]) {
+        let (s, c) = angle.sin_cos();
+        ([0, 1, 2].map(|k| c * self.e1[k] + s * self.e2[k]), [0, 1, 2].map(|k| c * self.e2[k] - s * self.e1[k]))
+    }
+
+    /// How far from the axis the point `q` lies, and how far along it from the centre.
+    fn place(&self, q: [f64; 2]) -> (f64, f64) {
+        match self.form {
+            TurnedForm::Cone { radius, slope, .. } => (radius + q[1] * slope, q[1]),
+            TurnedForm::Torus { major, minor, .. } => (major + minor * q[1].cos(), minor * q[1].sin()),
+            TurnedForm::Sphere { radius, .. } => (radius * q[1].cos(), radius * q[1].sin()),
+        }
+    }
+
+    /// The point the numbers `q` name.
+    fn at(&self, q: [f64; 2]) -> [f64; 3] {
+        let ((out, _), (far, high)) = (self.out(q[0]), self.place(q));
+        [0, 1, 2].map(|k| self.centre[k] + far * out[k] + high * self.axis[k])
+    }
+
+    /// The numbers of the point `p`, when it lies on the surface away from a tip or a pole.
+    fn numbers(&self, p: [f64; 3]) -> Option<[f64; 2]> {
+        let v = [0, 1, 2].map(|k| p[k] - self.centre[k]);
+        let (x, y, high) = (dot(v, self.e1), dot(v, self.e2), dot(v, self.axis));
+        let far = x.hypot(y);
+        let q = [y.atan2(x), match self.form {
+            TurnedForm::Cone { .. } => high,
+            TurnedForm::Torus { major, .. } => high.atan2(far - major),
+            TurnedForm::Sphere { .. } => high.atan2(far),
+        }];
+        let back = self.at(q);
+        // an edge two curved faces meet in lies as near as it was fitted
+        (far > 1e-6 && (0..3).all(|k| (back[k] - p[k]).abs() < 1e-2)).then_some(q)
+    }
+
+    /// The surface's normal at `q`, and the direction in it the second number grows in with
+    /// the length it has for one unit of that number.
+    fn normal(&self, q: [f64; 2]) -> ([f64; 3], [f64; 3]) {
+        let (out, _) = self.out(q[0]);
+        let mix = |a: f64, b: f64| [0, 1, 2].map(|k| a * out[k] + b * self.axis[k]);
+        match self.form {
+            TurnedForm::Cone { slope, sine, cosine, .. } => (mix(cosine, -sine), mix(slope, 1.0)),
+            TurnedForm::Torus { minor, outward, .. } | TurnedForm::Sphere { radius: minor, outward } => {
+                let (s, c) = q[1].sin_cos();
+                let side = if outward { 1.0 } else { -1.0 };
+                (mix(side * c, side * s), mix(-minor * s, minor * c))
+            }
+        }
+    }
+
+    /// The step of the numbers at `q` that moves a point by `v`, a direction in the surface.
+    fn step(&self, q: [f64; 2], v: [f64; 3]) -> Option<[f64; 2]> {
+        let ((_, round), (far, _), (_, up)) = (self.out(q[0]), self.place(q), self.normal(q));
+        (far > 1e-9).then(|| [dot(v, round) / far, dot(v, up) / dot(up, up)])
+    }
+
+    /// How far the ray from `q` by the steps `d` runs before a tip or a pole ends it.
+    fn end(&self, q: [f64; 2], d: [f64; 2]) -> f64 {
+        let to = |at: f64| if (at - q[1]) * d[1] > 0.0 { (at - q[1]) / d[1] } else { f64::INFINITY };
+        match self.form {
+            TurnedForm::Cone { radius, slope, .. } if slope != 0.0 => to(-radius / slope),
+            TurnedForm::Sphere { .. } => to(PI / 2.0).min(to(-PI / 2.0)),
+            _ => f64::INFINITY,
+        }
+    }
+}
+
+/// A point inside the face `face` that stands alone on a round cylinder or cone, a torus that
+/// does not cut itself or a sphere, mm. Its borders are the lines through the points along
+/// them, in the surface's two numbers; they run as the face's loops do, the face on their
+/// left seen against its outward normal. From the middle of a border a ray goes into the
+/// face at right angles to it, up to the first border it meets, a tip, a pole, or once
+/// round; the point is half way, of the borders tried the one farthest from every border. On
+/// a cylinder and a cone a second ray from that point along the axis must cross the borders
+/// an odd number of times. Else (what, the sentence's end).
+fn turned_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
+    const NO: (&str, &str) = ("no point found on the face", "names a face no point is found well inside of");
+    let Some(turned) = face.face.surface.as_ref().and_then(Turned::of) else {
+        return Err(("face on a surface of another form", "names a face on an elliptical cone or a torus that cuts itself"));
+    };
+    let (Some(middles), Some(outline)) = (&face.borders, &face.outline) else {
+        return Err(("face with an edge not read", "names a face with an edge that is not read"));
+    };
+    if middles.is_empty() {
+        return Err(("face without edges", "names a face without edges"));
+    }
+    let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+    // each border with its middle among its points, and where
+    let mut paths: Vec<(Vec<[f64; 3]>, usize)> = Vec::new();
+    for (middle, path) in middles.iter().zip(outline) {
+        if path.len() < 2 {
+            return Err(NO);
+        }
+        let mut path = path.clone();
+        let nearest = (0..path.len()).min_by(|a, b| far(path[*a], *middle).total_cmp(&far(path[*b], *middle))).unwrap_or(0);
+        let at = if far(path[nearest], *middle) < 1e-9 && nearest > 0 && nearest + 1 < path.len() {
+            nearest
+        } else {
+            // between the two of its neighbours it lies nearer to
+            let before = nearest > 0 && (nearest + 1 == path.len() || far(path[nearest - 1], *middle) < far(path[nearest + 1], *middle));
+            let at = if before { nearest } else { nearest + 1 };
+            path.insert(at, *middle);
+            at
+        };
+        paths.push((path, at));
+    }
+    // the borders in the surface's numbers, each without a jump
+    let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
+    for (path, _) in &paths {
+        let mut line: Vec<[f64; 2]> = Vec::with_capacity(path.len());
+        for p in path {
+            let mut q = turned.numbers(*p).ok_or(NO)?;
+            if let Some(last) = line.last() {
+                q[0] += ((last[0] - q[0]) / TAU).round() * TAU;
+                if turned.ring() {
+                    q[1] += ((last[1] - q[1]) / TAU).round() * TAU;
+                }
+            }
+            line.push(q);
+        }
+        lines.push(line);
+    }
+    let rounds: Vec<[f64; 2]> = (-3..=3).flat_map(|a| (if turned.ring() { -3..=3 } else { 0..=0 }).map(move |b| [f64::from(a) * TAU, f64::from(b) * TAU])).collect();
+    // how far along the ray from `from` by `d` each border is met, but for the two pieces at `own`
+    let met = |from: [f64; 2], d: [f64; 2], own: Option<(usize, usize)>| {
+        let mut found: Vec<f64> = Vec::new();
+        for (k, line) in lines.iter().enumerate() {
+            for (j, piece) in line.windows(2).enumerate() {
+                for round in &rounds {
+                    if *round == [0.0; 2] && own.is_some_and(|(e, at)| e == k && (j + 1 == at || j == at)) {
+                        continue;
+                    }
+                    let a = [piece[0][0] + round[0] - from[0], piece[0][1] + round[1] - from[1]];
+                    let along = [piece[1][0] - piece[0][0], piece[1][1] - piece[0][1]];
+                    let size = d[0] * along[1] - d[1] * along[0];
+                    if size.abs() < 1e-15 {
+                        continue;
+                    }
+                    let (t, s) = ((a[0] * along[1] - a[1] * along[0]) / size, (a[0] * d[1] - a[1] * d[0]) / size);
+                    if t > 1e-9 && (0.0..1.0).contains(&s) {
+                        found.push(t);
+                    }
+                }
+            }
+        }
+        found
+    };
+    let mut best: Option<(f64, [f64; 3])> = None;
+    for (k, (path, at)) in paths.iter().enumerate().take(16) {
+        let (from, here) = (lines[k][*at], path[*at]);
+        let (normal, _) = turned.normal(from);
+        let normal = if face.forward { normal } else { normal.map(|c| -c) };
+        let (a, b) = (path[*at - 1], path[*at + 1]);
+        let into = cross(normal, [0, 1, 2].map(|k| b[k] - a[k]));
+        let long = dot(into, into).sqrt();
+        if !(long > 1e-9) {
+            continue;
+        }
+        let Some(d) = turned.step(from, into.map(|c| c / long)) else { continue };
+        let once = [d[0], if turned.ring() { d[1] } else { 0.0 }].into_iter().filter(|c| c.abs() > 1e-12).map(|c| TAU / c.abs()).fold(f64::INFINITY, f64::min);
+        let end = met(from, d, Some((k, *at))).into_iter().fold(turned.end(from, d).min(once), f64::min);
+        if !end.is_finite() {
+            continue;
+        }
+        let q = [from[0] + d[0] * end / 2.0, from[1] + d[1] * end / 2.0];
+        let point = turned.at(q);
+        // an odd number of borders between it and the far end of a cylinder or a cone
+        if let TurnedForm::Cone { radius, slope, .. } = turned.form {
+            let up = if slope == 0.0 || q[1] > -radius / slope { 1.0 } else { -1.0 };
+            let crossed = lines.iter().flat_map(|l| l.windows(2)).flat_map(|piece| rounds.iter().map(move |r| (piece[0][0] + r[0], piece[0][1], piece[1][0] + r[0], piece[1][1])));
+            let above = crossed.filter(|(a, ha, b, hb)| (*a <= q[0]) != (*b <= q[0]) && (ha + (hb - ha) * (q[0] - a) / (b - a) - q[1]) * up > 0.0).count();
+            if above % 2 == 0 {
+                continue;
+            }
+        }
+        let clear = paths.iter().flat_map(|(path, _)| path).map(|p| far(*p, point)).fold(f64::INFINITY, f64::min);
+        if clear > 1e-3 && best.is_none_or(|(most, _)| clear > most) && far(here, point) > 1e-3 {
+            best = Some((clear, point));
+        }
+    }
+    best.map(|(_, point)| point).ok_or(NO)
 }
 
 /// As [`picked_face`], of the stored faces `faces` by the tags `tags`.
@@ -7567,10 +7894,10 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
-/// OffsetFaces, a Shell, a RemoveBody, a base feature, a Form, or the drill holes of a board of
+/// OffsetFaces, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, or the drill holes of a board of
 /// a PCB layout.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, DELETE_FACE, FORM, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -7930,7 +8257,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | FILLET | CHAMFER | THREAD))
+    if list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -8789,6 +9116,45 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             for (body, faces) in parts {
                 walls.push((out.features.len(), thickness));
                 out.features.push(Feature::Shell { name: unique(named(d, "Shell", place)), body, faces, thickness: String::new(), outside, chain: shell.chain });
+            }
+            continue;
+        }
+        if design.group(f) == DELETE_FACE {
+            let me = |what: &str| format!("the face deletion {} (object {f}) {what}", named(d, "DeleteFace", place));
+            let Some((made, holder)) = delete_face_record(&design, f) else {
+                return Err(refusal("delete-face", "record not read", me("has a record that is not read")));
+            };
+            // faces that parted lumps: which body is which is not read
+            if !made.is_empty() {
+                return Err(refusal("delete-face", "makes bodies", me("made new bodies")));
+            }
+            let Some(holder) = holder else {
+                return Err(refusal("delete-face", "no holder", me("names no faces")));
+            };
+            let Some(faces) = held(&design, holder).filter(|l| !l.is_empty()) else {
+                return Err(refusal("delete-face", "face not read", me("has a list of faces that is not read")));
+            };
+            // one deletion for each body it takes faces off
+            let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
+            for &s in &faces {
+                let body = design.refs_of(s, BODY_RECORD);
+                match by_body.iter_mut().find(|b| b.0 == body) {
+                    Some(b) => b.1.push(s),
+                    None => by_body.push((body, vec![s])),
+                }
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken };
+            let mut parts: Vec<(Option<String>, Vec<[f64; 3]>)> = Vec::new();
+            for (body, faces) in by_body {
+                let points = selected_faces_by(&design, shared, home, &faces, deleted_point).map_err(|(what, why)| refusal("delete-face", what, me(why)))?;
+                // the body is named where it can be: a point alone may lie on a body of
+                // another component too. Without a name SolidCraft takes the body its first
+                // point lies on
+                let name = known.named(&design, &body, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
+                parts.push((name, points));
+            }
+            for (body, faces) in parts {
+                out.features.push(Feature::Delete { name: unique(named(d, "DeleteFace", place)), body, faces });
             }
             continue;
         }
@@ -9763,7 +10129,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } => {}
+            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
         }
     }
     // with its sign: both programs count along the outward normal
@@ -10128,12 +10494,28 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
         let Ok(blob) = member.read(data) else { continue };
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
             let (records, tagged): (Vec<usize>, Vec<TaggedFace>) = autodesk_core::brep::tagged_faces(&parsed, &stream).into_iter().unzip();
-            let faces = with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()));
+            let faces = with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| along_loops(autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()), &autodesk_core::brep::border_senses(&parsed, &stream, edges.iter().copied())));
             let name: Rc<str> = member.name.as_str().into();
             out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
     }
     out
+}
+
+/// The borders `borders` with the points along each in the direction its face's loop runs:
+/// turned round where `against` says the loop runs against the edge. A border whose sense is
+/// not told is left out, as one that does not read.
+fn along_loops(borders: HashMap<usize, Border>, against: &HashMap<usize, bool>) -> HashMap<usize, Border> {
+    let turned = |(edge, border): (usize, Border)| match border {
+        Border::Inner => Some((edge, Border::Inner)),
+        Border::At(middle, mut path) => {
+            if *against.get(&edge)? {
+                path.reverse();
+            }
+            Some((edge, Border::At(middle, path)))
+        }
+    };
+    borders.into_iter().filter_map(turned).collect()
 }
 
 /// The edges the model blobs (`.smb`) of the design in the archive `data` keep that bound no
@@ -14851,6 +15233,151 @@ mod tests {
         let mut two = lines(&CUT);
         two.curves.push(Curve { object: 300, primary: Some(8), secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: 1.0, from: 0.0, sweep: std::f64::consts::FRAC_PI_2 }, ellipse: None, elliptic: false, height: 0.0 });
         assert_eq!(loop_of(&four, &two).unwrap_err().code, "profile-open");
+    }
+
+    #[test]
+    fn a_face_deletion_says_the_bodies_it_made_and_its_holder() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let read = |lead: &[u8], lists: &[&[u64]], tail: [u8; 3]| {
+            let mut fields = lead.to_vec();
+            for list in lists {
+                fields.extend((list.len() as u32).to_le_bytes());
+                list.iter().for_each(|id| fields.extend(plain(*id, v)));
+            }
+            fields.extend(s16("0f3ad1c4-7f0e-4d0c-9f1c-2b8a5c6d7e8f"));
+            fields.extend(tail);
+            let classes = [DELETE_FACE, PROFILE, BODY_RECORD].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let (meta, bulk) = streams(v, &[object(0, 10, fields), object(1, 30, vec![0, 0]), object(2, 40, vec![0, 0])], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            delete_face_record(&design, 10)
+        };
+        // three lists or four, the second byte 0 or 1 with a zero behind it
+        assert_eq!(read(&[0, 0], &[&[], &[], &[30]], [0; 3]), Some((vec![], Some(30))));
+        assert_eq!(read(&[0, 1, 0, 0, 0, 0], &[&[], &[], &[], &[30]], [0; 3]), Some((vec![], Some(30))));
+        assert_eq!(read(&[0, 0], &[&[], &[40], &[], &[30]], [0; 3]), Some((vec![40], Some(30))));
+        assert_eq!(read(&[0, 0], &[&[], &[], &[]], [0; 3]), Some((vec![], None)));
+        // a first byte or a number not seen, a first or a third list that is not empty, a
+        // holder or a body of another class, two holders, other bytes behind the GUID
+        assert_eq!(read(&[1, 0], &[&[], &[], &[30]], [0; 3]), None);
+        assert_eq!(read(&[0, 1, 1, 0, 0, 0], &[&[], &[], &[30]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[40], &[], &[30]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[], &[40], &[30]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[], &[40]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[30], &[30]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[], &[30, 30]], [0; 3]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[], &[30]], [0, 1, 0]), None);
+        assert_eq!(read(&[0, 0], &[&[], &[30]], [0; 3]), None);
+    }
+
+    #[test]
+    fn a_face_deletion_is_written_with_its_faces_and_its_body() {
+        let written = |body: Option<&str>| {
+            let h = History { features: vec![Feature::Delete { name: "DeleteFace1".into(), body: body.map(Into::into), faces: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]] }], ..History::default() };
+            h.written(7, 2)[0].clone()
+        };
+        assert_eq!(written(None), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2 }));
+        assert_eq!(written(Some("Body1")), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2, "body": "Body1" }));
+    }
+
+    /// A face that stands alone on `surface`, its borders `borders` each with its points in
+    /// the direction of its loop and its middle half way along them.
+    fn turned_face(surface: Surface, forward: bool, borders: Vec<Vec<[f64; 3]>>) -> StoredFace {
+        let middles = borders.iter().map(|path| path[path.len() / 2]).collect();
+        StoredFace { face: TaggedFace { tags: vec![], surface: Some(surface) }, forward, alone: Some(vec![]), around: None, borders: Some(middles), outline: Some(borders), record: None }
+    }
+
+    /// The circle of radius `radius` about the z axis at the height `z`, from the angle 0
+    /// counter-clockwise seen from above, or clockwise.
+    fn ring(radius: f64, z: f64, clockwise: bool) -> Vec<[f64; 3]> {
+        let side = if clockwise { -1.0 } else { 1.0 };
+        (0..=64).map(|k| f64::from(k) * TAU / 64.0).map(|a| [radius * a.cos(), side * radius * a.sin(), z]).collect()
+    }
+
+    fn close(found: Result<[f64; 3], (&'static str, &'static str)>, wanted: [f64; 3]) -> bool {
+        found.is_ok_and(|p| (0..3).all(|k| (p[k] - wanted[k]).abs() < 1e-9))
+    }
+
+    #[test]
+    fn a_point_on_a_torus_lies_on_the_side_its_loops_have_on_their_left() {
+        let torus = |outward| Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 10.0, minor: 2.0, outward };
+        let root = 2f64.sqrt();
+        // the quarter of the tube between its outer equator and its top, seen from outside
+        let quarter = turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)]);
+        assert!(close(turned_point(&quarter), [-(10.0 + root), 0.0, root]));
+        assert!(close(deleted_point(&quarter), [-(10.0 + root), 0.0, root]));
+        // the loops the other way round: the three quarters beside it
+        let rest = turned_face(torus(true), true, vec![ring(12.0, 0.0, true), ring(10.0, 2.0, false)]);
+        assert!(close(turned_point(&rest), [-(10.0 - root), 0.0, -root]));
+        // and so with the normal to the other side, by the surface or by the face
+        for (outward, forward) in [(false, true), (true, false)] {
+            let inner = turned_face(torus(outward), forward, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)]);
+            assert!(close(turned_point(&inner), [-(10.0 - root), 0.0, -root]));
+        }
+        assert!(close(turned_point(&turned_face(torus(false), false, vec![ring(12.0, 0.0, false), ring(10.0, 2.0, true)])), [-(10.0 + root), 0.0, root]));
+        // a torus that cuts itself, a border that is not read, no border
+        let apple = Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 1.0, minor: 2.0, outward: true };
+        assert_eq!(turned_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
+        assert_eq!(turned_point(&StoredFace { borders: None, outline: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
+        assert_eq!(turned_point(&turned_face(torus(true), true, vec![])).unwrap_err().0, "face without edges");
+        // a border off the surface
+        assert_eq!(turned_point(&turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.5, true)])).unwrap_err().0, "no point found on the face");
+    }
+
+    #[test]
+    fn a_point_on_a_cylinder_a_cone_and_a_sphere_of_any_outline() {
+        let up = [0.0, 0.0, 1.0];
+        let cylinder = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: 0.0, cosine: 1.0 };
+        // half a turn between z = 0 and z = 10: two arcs and two lines, counter-clockwise seen from outside
+        let arc = |z: f64, back: bool| -> Vec<[f64; 3]> {
+            let mut points: Vec<[f64; 3]> = (0..=32).map(|k| f64::from(k) * PI / 32.0).map(|a| [5.0 * a.cos(), 5.0 * a.sin(), z]).collect();
+            if back {
+                points.reverse();
+            }
+            points
+        };
+        let half = |turned: bool| {
+            let mut borders = vec![arc(0.0, false), vec![[-5.0, 0.0, 0.0], [-5.0, 0.0, 10.0]], arc(10.0, true), vec![[5.0, 0.0, 10.0], [5.0, 0.0, 0.0]]];
+            if turned {
+                borders.iter_mut().for_each(|b| b.reverse());
+            }
+            let mut face = turned_face(cylinder.clone(), true, borders);
+            face.borders = Some(vec![[0.0, 5.0, 0.0], [-5.0, 0.0, 5.0], [0.0, 5.0, 10.0], [5.0, 0.0, 5.0]]);
+            face
+        };
+        assert!(close(turned_point(&half(false)), [0.0, 5.0, 5.0]));
+        // loops that say the face is the rest of the cylinder: no point there has an odd
+        // number of borders above it
+        assert_eq!(turned_point(&half(true)).unwrap_err().0, "no point found on the face");
+        // a cone with its tip at z = 10 above its base circle: half way up
+        let root = 5f64.sqrt();
+        let cone = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: -1.0 / root, cosine: 2.0 / root };
+        assert!(close(turned_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
+        assert!(close(deleted_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
+        assert_eq!(turned_point(&turned_face(cone, true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
+        let oval = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.5, sine: 0.0, cosine: 1.0 };
+        assert_eq!(deleted_point(&turned_face(oval, true, vec![ring(5.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
+        // a sphere cut at 30 degrees above its equator: the cap up to the pole, or the rest
+        let sphere = Surface::Sphere { centre: [0.0; 3], pole: up, u: [1.0, 0.0, 0.0], radius: 5.0, outward: true };
+        let (far, high) = (5.0 * (PI / 6.0).cos(), 2.5);
+        assert!(close(turned_point(&turned_face(sphere.clone(), true, vec![ring(far, high, false)])), [-2.5, 0.0, far]));
+        assert!(close(turned_point(&turned_face(sphere, true, vec![ring(far, high, true)])), [-far, 0.0, -2.5]));
+        // a face without a surface
+        let mut bare = half(false);
+        bare.face.surface = None;
+        assert_eq!(deleted_point(&bare).unwrap_err().0, "face on a surface not read");
+    }
+
+    #[test]
+    fn the_points_along_a_border_run_as_its_loop_does() {
+        let path = vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+        let borders = || HashMap::from([(1, Border::At(path[1], path.clone())), (2, Border::At(path[1], path.clone())), (3, Border::Inner), (4, Border::At(path[1], path.clone()))]);
+        let found = along_loops(borders(), &HashMap::from([(1, false), (2, true)]));
+        let back: Vec<[f64; 3]> = path.iter().rev().copied().collect();
+        // with the edge, against it, an edge inside the face, a sense that is not told
+        assert_eq!(found, HashMap::from([(1, Border::At(path[1], path.clone())), (2, Border::At(path[1], back)), (3, Border::Inner)]));
     }
 
     /// A sweep 10 of the class version `class` (its items 40 to 45; the holder 12 of its

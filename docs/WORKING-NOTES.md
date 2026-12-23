@@ -404,6 +404,24 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   where the same solid from one extrude and a cut builds it, and a chamfer's tangent chain
   runs down the seam; a concave edge between two convex ones at a step on a cylinder is
   refused either way, between planes it builds (`docs/fusion/REFUSALS.md` case 5).
+- **`delete_face`** (command `face.delete`: `faces`, `body`, `heal` and `grow`, both true
+  when left out; the document's feature `{"type": "delete_face", "faces": [points], "grow":
+  true, "body", "component"}`). Measured on a box 40 × 30 × 10 mm, 12 000 mm³ again each
+  time: a fillet's face, a chamfer's face, the wall of a through hole; the wall of a blind
+  hole or of a boss alone, where `grow` takes the floor or the top with it (`grow: false`:
+  "face 6 would lose its boundary"). One side of the box: "the gap left by face 4 cannot
+  close: no neighbouring plane extends across it". It refuses, it never gives another
+  solid.
+  - **A point up to 2 mm beside a face takes the nearest face without an error**; 3.9 mm
+    beside: "no face of Body1 at [45, 35, 5]". A point must lie on its face; only the
+    comparison with the stored solid catches one that does not.
+  - Without `body` it takes the body its first point lies on, and wants every face on that
+    body: points on two bodies in one feature are "no face of A at [...]". One feature for
+    each body.
+  - It closes a gap with planes only, and takes a round only with its whole tangent chain:
+    a plane beside a cylinder or a spline face, a countersink's cone over its hole and a
+    cylinder beside a cone are refused, each with a message that names the two faces
+    (`docs/fusion/MAPPING.md` "DeleteFace": 13 of 26 Fusion components checked).
 
 ### Bodies
 

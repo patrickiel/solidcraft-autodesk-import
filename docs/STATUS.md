@@ -126,7 +126,7 @@ today: components / files / files it alone holds back.
 | 23. Moves and Combines with bodies of another component | large | 9 | 260 | 324 | 413 / 101 / 1 |
 | 24. OffsetFaces of other faces | medium | 4 | 264 | 329 | 99 / 60 / 0 |
 | 25. Read since run 15 (drilled to the thread's minor diameter: about 18 components confirmed in 6 files): tapped holes | small | 2 | 266 | 332 | 47 / 11 / 0 |
-| 26. DeleteFace | large | 7 | 273 | 341 | 200 / 81 / 2 |
+| 26. Read since run 15 (on 31 files with one: components with history 173 before, 180 now, 1 file whole: `Pen Tip Add Features.f3d`, none lost; SolidCraft refuses 13 of the 26 components checked, most by neighbours it does not extend; left: faces on spline surfaces 40; 14 components in large files not checked): DeleteFace | large | 7 | 273 | 341 | 200 / 81 / 2 |
 
 After the table: Loft, MoveFace and PasteBodies (large, 7 files each), what is left of Sweep (read since
 run 15: a region along sketch curves or an arc edge, 2 files whole: `safety pin v2.f3d`,

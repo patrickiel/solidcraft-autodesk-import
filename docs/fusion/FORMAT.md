@@ -4597,6 +4597,32 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   (`DIY_Electronics_Cabinet_v68.f3d`, 181959: 16 cylinders picked, 24 surfaces gone;
   design 24 of `a26a26d5165a618d0db8`, 226: 1 picked, 4 gone). In 2 the picks of a second feature are
   not found in the base body (`MPX_Electronics_Cabinet_v29.f3d`, 136563).
+- **On which side of a border the kept face lies** is told by its loop, as in a solid
+  (docs/inventor/FORMAT.md section 6, "Loop": seen against the outward normal the face is
+  on the loop's left). A coedge of a kept copy has no partner and names its edge; its sense
+  says whether the loop runs against the edge. Without it a face on a closed surface is not
+  told from the rest of that surface: a torus face between two circles, a cylinder between
+  two closed curves that are no circles about its axis. Evidence: the four tori of `Pen Tip
+  Add Features.f3d` (each between two circles, the point taken on the loop's left:
+  SolidCraft's `delete_face` at those points gives exactly the stored solid), and on
+  cylinders and cones a count that needs no loop direction: from a point on the face along
+  the axis to the far end, the borders crossed are odd in number. Of 42 505 points taken on
+  the loops' left on the picked cylinders and cones of 86 files with a DeleteFace (up to 16
+  on a face), 42 389 are odd: 35 193 of 35 249 on cylinders, 7196 of 7256 on cones (the 116
+  others not looked at: cylinders of 3, 5 or 6 edges, cones of 2 or 4).
+- **The edges of a kept face lie on its surface only as near as they were fitted.** An edge
+  between two curved faces is a spline 1.4e-4 to 5e-4 mm off a picked cylinder (`OpenEarable
+  ExG Earplugs.f3d`, component `Earplugs v5`; `Flip Chip Tabs.f3d`); lines, circles and
+  ellipses are on it to 1e-9.
+- **Forms among the picked surfaces**: a cone record with a cross-section that is no circle,
+  ratio 0.6428 (`deck_wire_covers.f3d`, `z_chain_lower.f3d`), 0.7071, 0.9063
+  (`Prusawire.2026.R1_Modeled_Belts.f3z`), 0.2774 and 0.9392 (`OpenHornet Canopy Bow.f3z`),
+  and cylinders that are circular only nearly: ratio 0.9999954885 at radius 2.0000090231
+  (`Iteration 1.f3z`, 9 picks), 0.9999999273 at 3.0000002180 (`ESP32 Time Server
+  enclosure.f3z`). Tori whose tube is not smaller than its circle: 0.35 on 0.05
+  (`VZ330-AluZ-BedWago.f3d`), 5 on 5 (`Full Kit Rev2 Assembly.f3z`), 0.5 on 0.5, 17 on 8.669
+  (`Prusawire...`). A picked face whose surface the shared reader does not give:
+  `PrintNC_Logo.f3d` (components `Regular (1)`, `Regular (2)`), 8 components of 6 files.
 - Samples: a cone, `PrintNC V4 Metalcutter V4.0.38.f3d`, 619456; tori, `Pen Tip Add
   Features.f3d`, 475 to 514 (four features); 30 planes and 30 cylinders,
   `MPX_Electronics_Cabinet_v29.f3d`, 155756; planes, then cones, `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`,

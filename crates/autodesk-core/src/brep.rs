@@ -5059,6 +5059,22 @@ pub fn borders(
         .collect()
 }
 
+/// Of the edges `edges` (keys of [`Named::edges`]) of faces that stand alone, by the same
+/// keys: whether the face's loop runs against the edge, from its end to its start. Seen
+/// against the face's outward normal the loop has the face on its left. One that does not
+/// read, and one the face meets on both sides, is left out.
+pub fn border_senses(
+    parsed: &Parsed,
+    node: &[u8],
+    edges: impl IntoIterator<Item = usize>,
+) -> HashMap<usize, bool> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    edges
+        .into_iter()
+        .filter_map(|e| Some((e, reader.border_sense(e)?)))
+        .collect()
+}
+
 /// The point of an ellipse or a spline at its parameter `t`, mm; none for a line.
 fn point_at(curve: &Curve, t: f64) -> Option<V3> {
     match curve {
@@ -5113,6 +5129,23 @@ pub fn lone_edges(parsed: &Parsed, node: &[u8]) -> HashMap<usize, LoneEdge> {
 }
 
 impl Reader<'_> {
+    fn border_sense(&mut self, number: usize) -> Option<bool> {
+        let coedge = self
+            .decode_either(number, "edge", "tedge-edge", |f, _| {
+                f.reference()?;
+                f.float()?;
+                f.reference()?;
+                f.float()?;
+                let coedge = f.reference()?;
+                f.at = f.end;
+                Ok(coedge)
+            })
+            .ok()??;
+        let found = self.coedge(coedge).ok()?;
+        (found.edge == number && found.partner.is_none_or(|p| p == coedge))
+            .then_some(found.reversed)
+    }
+
     fn lone_edge(&mut self, number: usize) -> Option<LoneEdge> {
         let (start, from, end, to, coedge, curve, reversed) = self
             .decode(number, "edge", |f| {
@@ -6690,7 +6723,11 @@ mod tests {
                 (&["point"], point(ends[1])),
                 (&["ellipse", "curve"], circle),
             ]);
-            borders(&Parsed::of(&node).unwrap(), &node, [1]).remove(&1)
+            let parsed = Parsed::of(&node).unwrap();
+            // the loop runs with the edge
+            let sense = border_senses(&parsed, &node, [1]).remove(&1);
+            assert_eq!(sense, (partner == -1).then_some(false));
+            borders(&parsed, &node, [1]).remove(&1)
         };
         let (a, b) = ([1.0, 0.0, 5.0], [-1.0, 0.0, 5.0]);
         let at = |found: Option<Border>, p: V3| {

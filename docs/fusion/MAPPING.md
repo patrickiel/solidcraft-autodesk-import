@@ -708,46 +708,9 @@ component stays its solids):
   75 are only pastes and Moves. All 121 have the pasted bodies' own bodies stored; 14 of their
   230 bodies, in two components of `PrintNC-V3.0.f3d`, have an edge not used by two faces
   (not looked at). The 121 are an upper bound: the self-check has not run on them.
-- **Not implemented, proposed: a DeleteFace is SolidCraft's `delete_face`** (FORMAT.md
-  "DeleteFace"), which closes the gap by extending the neighbours too, but **not every gap
-  Fusion closes**: `{"type": "delete_face", "faces": [a point on each picked face], "component"}`
-  under the feature's name, with no `heal` (`false` leaves an open surface body). What it cannot
-  close it refuses with an error, never with another solid; the self-check decides the rest.
-  - The points come from the faces' copies in the `.smb`, found as for OffsetFaces. **A point
-    beside the face takes the nearest face without an error**, so it must lie on the face;
-    cones, tori and splines need a rule for one that `inside_face` and `thread_face` do not have.
-  - What SolidCraft (0.62.0) closes: on own solids with hand-calculated volumes holes, pockets,
-    bosses, steps, rounds and chamfers picked whole. Refused: faces whose neighbours are not planar
-    ("healing this selection requires planar neighbours"), one wall of a pocket, a counterbore's
-    step. `grow` (the command's default) takes a blind hole's floor with its wall.
-  - Refused by name, the component its exact solids: `delete-face` with `record not read`,
-    `several bodies`, `makes bodies`, `no holder`, `face not read`, `no copy of the face alone`,
-    `several copies of the face`, `face without a point`.
-  - In the code (`crates/fusion-core/src/history.rs`): `is_read` and `KINDS` take the kind,
-    `component_history` reads the record, `kept_face` gives every copy, a new
-    `Feature::DeleteFace` with its writer, and a `Step` for it in `inventor-core`'s `document.rs`.
-  - What it would give: DeleteFace is the only reason in 25 components of 18 files, 18 different
-    parts by name; every face of all 25 has its copy. **All start from an imported solid**; 8
-    hold another modelling feature, 2 a sketch. Tried in SolidCraft on the base bodies before
-    the change (the 25, each distinct body once):
-    - **3 give exactly the stored solid** (volume and faces): `Pen Tip Add Features.f3d` (4
-      tori), the cover of `DIY_Electronics_Cabinet_v68.f3d`, `DM542T Driver` of
-      `MPX_Electronics_Cabinet_v29.f3d` (60 faces). All are the import with DeleteFaces only.
-    - 3 build, but other features around them were not built and nothing was compared:
-      `Case_Undermount_Gripper` (`CENTERSTAGE_Off_Season_Fusion360.f3z`) and
-      `Steering_HexAdapterFrontWheel` (`Full Kit Rev2 Assembly.f3z`), the two with a sketch, and
-      `coax_mini_support_plate` (`DECODE_Differential_Turret_Fusion360.f3z`).
-    - 9 are refused by SolidCraft: `Z 1204 Ballscrew` in six PrintNC V4 files (a cone beside a
-      cylinder), `BF15`, `150W Power Supply Clip`, `right_hood_support_arm`. 3 more are refused on the base body, where an
-      extrude in front of them was left out: `left_hood_support_arm`, `spool_top_mount_plate`, `other_side`.
-    - 7 not told: the three `BF12` and the two of `TechCNC_AP4060_25052026.f3d` (solids with
-      open edges), `Claw_D` (SolidCraft reads its base body as not closed), `M5 Heat Set` (a
-      face not matched).
-    - So **6 components of 6 files are what can be expected, 3 of them proved**. Another 192 components have
-      DeleteFace beside other reasons.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Box, a Cylinder, a
   fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
-  Shell or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
+  Shell, a DeleteFace or a base feature, and one is an extrude, a revolve, a sweep, a Box or a Cylinder (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
   reference nor a null, is not read (`feature-list`).
@@ -1484,18 +1447,75 @@ component stays its solids):
     `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
     not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
     `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
+- **DeleteFace** → `delete_face` (FORMAT.md "DeleteFace"), in its place, under its name
+  (made unique): `faces` one point on each picked face as it was before the feature, `grow:
+  true`, `component`, and `body`, the body's name as a RemoveBody finds it, where it is
+  found. SolidCraft closes the gap with the neighbours as Fusion does (no `heal: false`,
+  which leaves an open surface body), and `grow` takes with a picked wall the rest of a hole
+  or a boss that loses its place, as Fusion does. The record holds no option.
+  - Faces of several bodies: one `delete_face` for each body. SolidCraft wants the faces of
+    one feature on one body and without `body` takes the body its first point lies on.
+  - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
+    band or a patch, as there. Of any other cylinder, of a cone with a round cross-section,
+    of a torus whose tube is smaller than its circle and of a sphere (`turned_point`): from
+    the middle of a border edge along the surface into the face, which lies on the left of
+    its loop (FORMAT.md "DeleteFace"), half way to the next border met, to the cone's tip,
+    to the sphere's pole or once round; of up to 16 such points the one farthest from every
+    border, more than 1e-3 mm. On a cylinder and a cone a point counts only when the borders
+    between it and the far end along the axis are odd in number.
+  - Refused, the component its exact solids (`delete-face`): `record not read`, `makes
+    bodies` (faces that parted a body: which body is which is not read), `no holder`, `face
+    not read` (no list of selections), the reasons of a picked face and of a point in a
+    plane (OffsetFaces), `face on a spline surface`, `face on a surface not read`, `face on
+    a surface of another form` (a cone whose cross-section is no circle, a torus whose tube
+    is not smaller than its circle), `no point found on the face`.
+  - What SolidCraft builds: holes, bosses, rounds and chamfers of own solids
+    (docs/WORKING-NOTES.md "Features"), and `Pen Tip Add Features.f3d`, four features of
+    one torus each on a derived base feature's body, exactly the stored solid.
+  - **SolidCraft closes fewer gaps than Fusion**, a rebuild error each, so the exact solids:
+    "face 2 (a plane), borders face 1, a cylinder [or: a free-form (spline) face]: healing
+    this selection requires planar neighbours to close the gap" (`Sun gear`, `Planet carrier`
+    of `Final gear box for robotic arm base.f3z`; `TechCNC_AP4060_25052026.f3d`), "face 38 (a
+    cone), borders face 40, a cylinder: to remove a tangent chain of rounds, select all the
+    round faces" (`BF15` of `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`, `[a]_XY_Right_D2F`
+    of `xy_joints.f3d`; a cylinder beside a spline face: `OpenEarable ExG Earplugs.f3d`),
+    "the neighbouring faces do not close the gap" (`CameraHold v0` of `entire assembly
+    v5.f3z`), "the gap left by face 30 cannot close: no neighbouring plane extends across
+    it" (`BF15`), "a corner of face 89 touches a face that cannot move" (`HM15-57` of the
+    BKHM15 file).
+  - A face is named by a point: the solids of the other components are opened with such a
+    history, as for an OffsetFaces.
+  - Measured on the 86 files with a DeleteFace (225 components with one; reading only): 40
+    components of 27 files have no reason left; 60 are refused by a DeleteFace (6 by it
+    alone), in components: a spline surface 40, a surface of another form 11, a surface not
+    read 8, an edge off its plane 8, no point inside 4, no point on the face 3, makes bodies
+    3, face not stored 3, face not read 2, a spline edge 1, record not read 1; 125 by other
+    features alone. Checked, 26 of the 40 in 17 files: SolidCraft builds exactly the stored
+    solids from 7 (`Pen Tip`; `Soft Jaw Float Blank` of `Caliper - Back - Setup.f3d`; `DC
+    Keystone & Screw Terminals Cover` and `Solid KO Filler` of
+    `DIY_Electronics_Cabinet_v68.f3d`; `TramPlate` and `Centre Line Marker` of
+    `PrintNC-V3.0.f3d`; `Steering_HexAdapterFrontWheel(6mmx12mmhex) v8` of `Full Kit Rev2
+    Assembly.f3z`); 14 it does not build, 13 of them for a DeleteFace it refuses as above
+    (also `X-SlidePlate` and `POT` of `FlangeCutter.f3z`, `Z Motor Mount` of
+    `PrintNC-V3.0.f3d`, `Z 1204 Ballscrew` of `PrintNC V4 Metalcutter V4.0.39-B3.f3d`, a
+    cone beside a cylinder), `Z_Stepper_Right` of `z_mounts_front.f3d` for fillets and
+    chamfers; 5 have a stored solid SolidCraft does not confirm (three are `BF12`). Not
+    checked, 14 components: `MPX_Electronics_Cabinet_v29.f3d` and `RCM_f360_archive.f3z`
+    (SolidCraft's process ended at the check's cap of 4 GB), five more PrintNC V4 files with
+    the same `Z 1204 Ballscrew`, and three files of 166 to 354 MB.
 - **Thread**, modelled (FORMAT.md "Thread") → for each of its faces the size as for a
   cosmetic one (`NAME (size)`) and then its groove as a body of its own, cut out of the
   thread's body: a `coil` `NAME groove` of the groove's section, a pitch longer at each end;
   a ring `NAME length` (extrude) over what the thread covers, at the end of the face it
-  names; their intersection
-  (`NAME (ends)`), which gives the groove its flat ends; the cut, under the thread's name.
+  names; their intersection (`NAME (ends)`), which gives the groove its flat ends; the cut,
+  under the thread's name.
   The face's ends are those of a stored copy of the thread's size, else those before the
   thread, each moved along a stored cone it borders on (a chamfer) to the new radius.
   The section reaches a twentieth of the pitch out of the material. Numbers, no designation
   (loss `thread-groove`). The screws of `Prusawire.2026.R1_Modeled_Belts.f3z` hold alone, but
-  the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's own modelled thread (`thread` with `modeled`): its
-  groove is 0.7 to 1.6 % of the pitch narrower at the pitch diameter than the file's.
+  the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's
+  own modelled thread (`thread` with `modeled`): its groove is 0.7 to 1.6 % of the pitch
+  narrower at the pitch diameter than the file's.
 - **Thread**, cosmetic (FORMAT.md "Thread") → for each of its faces SolidCraft's cosmetic
   thread (`thread`: `face` a point on the cylinder, `designation`, `series`, `class`; no
   extent: the whole face), under the thread's name (made unique). Fusion sets the face to
@@ -1590,8 +1610,9 @@ opened again without their histories, so that one history costs no other compone
    built before it; the pin 588.44 → 588.74 mm³, the pad 23.84 → 23.59 mm³, and the one
    check cost 49 components their histories). The body it changed is as built again once
    that history is gone, and its component keeps its own.
-2. The last component whose history holds a thread or a face offset (`New assembly.f3z`,
-   where the point on the `420mm t8 leadscrew` is on the `500mm smooth rod` too).
+2. The last component whose history holds a thread, a face offset, a Shell or a DeleteFace
+   (`New assembly.f3z`, where the point on the `420mm t8 leadscrew` is on the `500mm smooth
+   rod` too).
 3. The components whose built bodies are missing, whatever their features.
 
 Every component keeps its solids when none applies, or when it would take the history of
