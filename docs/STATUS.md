@@ -107,7 +107,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces of other faces | medium | 3 | 243 | 335 | 57 / 37 / 0 |
 | 12. Other pattern forms; Convert Mesh; the other Pipes (a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
-| 13. MoveFace | large | 6 | 258 | 353 | 139 / 45 / 1 |
+| 13. MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file) | medium | | | | 139 / 45 / 1 |
 
 The tool's own second row, profiles of a sketch text, of single curves and of several sketches
 (270 / 77 / 7, 7 files, counted in "so far" from row 2 on), was mostly sketch texts, row 8b,
