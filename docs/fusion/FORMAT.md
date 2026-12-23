@@ -359,6 +359,8 @@ In this order; all 2346 parse to the last byte this way.
   `ResolutionTime`, `SelfGated`).
 
 **References.** A null reference is one byte `00`. Otherwise, by the stream's version:
+Whoever looks for references by their byte 1 passes over the object's own id where a
+part repeats it: `2c 01 17 00…` (`PrintNC` B1, object 1507628) reads as one to the object 23.
 
 | Form | Bytes | Seen |
 |---|---|---|
@@ -5662,12 +5664,13 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   v1.f3d` (R-Pattern2 of R-Pattern1 alone; Extrude2 is repeated by R-Pattern3). One that
   repeats a Mirror or pattern of whole bodies is not seen in a file that shows what its
   copies are.
-- Open: **a Mirror whose frame is not where it mirrored**: in `PrintNC-V3.0.f3d` component
-  `M6x12 Dome (Y Roller > Carriage)` the selection names the origin plane YZ with a frame
-  through the origin, and the stored copies lie mirrored about x = 598.5 mm (bodies x -58.25 to
-  5.25, with the copies to 1255.25). `Y Axis (1)` and three more components of the file differ
-  in the same numbers (box and centre of mass); whether for this reason was not looked at.
-  Lead, not checked: the plane is one of another component, placed elsewhere.
+- **The plane's transform**: the plane's holder names one `2DF7DA30`, which takes the frame
+  from the coordinates of the component that has the plane to the Mirror's. It is not
+  the identity in 9 of the 31 Mirrors of `PrintNC-V3.0.f3d` and in none of the other `.f3d`
+  up to 40 MB. Object 1712766 of it (component `X Rails`): the frame at z = −34.5 mm, the
+  transform −102.11 mm along z, the stored bodies mirrored about −136.61 mm. SolidCraft builds exactly
+  the stored bodies with the plane so carried: `X Rails`, `M6x12 Dome (Y Roller > Carriage)` (its
+  copies lie about x = 598.5 mm, its frame goes through the origin), `Y Axis (1)`.
 - Open: the u32 in front of the kind; the parameter item; which copy is which body
   record when a Mirror copies several bodies (the result map would say); the Mirrors
   that made more records than they have selections; kind 0 with the type 8.
@@ -5729,7 +5732,14 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   (12 over −3.8 mm, an extent), `RGB Matrix` object 77789 (2 × 2 over −126.62 and 65).
 - **The bodies made** (a pattern of bodies): sources × (instances − 1 − suppressed);
   `MPX` object 130166 (9 × 1) made 16 records from 2 bodies. No byte that joins the
-  copies was found. Which record is which instance is not read.
+  copies was found.
+- **Which record is which copy**: the records stand body by body, for each body **row by
+  row of the second direction, and in both directions from the lowest place to the
+  highest**, along the direction once turned (not by the instances' keys). By the centres
+  of the stored boxes, the step between any two copies: so in 278 of 297 patterns, by key
+  in 243, with the second direction fastest in 81. The 19 others hold copies a later
+  feature moved or changed (`Engine _ Piston & Crank Shaft v1.f3d` object 2737, `MPX`
+  147141, `PrintNC` B1 1506730) or records made anew later.
 - **A direction's object** `F2A7590D` (the class of a plane's object; class versions 1
   and 4): two bytes; a u32 kind, **8 a piece of a line** (a point, then end − start)
   or **16 a line** (a point, a unit direction); the point and the vector as six f64;
@@ -5769,9 +5779,12 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     all (`Metalcutter V4.0.39-B1` object 1507316: 3 × 2, the object the Z axis, turned
     −Y, the copies 2.4 mm apart along −Y; 103379: the Y axis, turned −Z, one row over
     −8.5 mm, the copy at +8.5 mm along Z; 2373010: the X axis, turned Z, the copy along Z);
-  - **symmetric with an extent**, the one case: `CNC-Router v34` object 19770, count
-    3, 24 mm: the copies stand at −24 and +24 mm, so the extent is not the whole
-    length there;
+  - **symmetric with an extent**: the extent is that of each side. `CNC-Router v34`
+    object 19770, count 3, 24 mm: the copies stand at −24 and +24 mm; `PrintNC` B1 object
+    1506730, 3 over 32 mm: at −32 and +32 mm;
+  - **symmetric with an even count**: one copy more on the side the turned direction points
+    to, as the keys say (1, 3, 5 ... on that side). `PrintNC-V3.0.f3d` object 1712819, 18 by
+    60 mm: 9 copies along −X, 8 along +X, the object the X direction turned to −X;
   - the other 7 were not looked into further; 4 of them stand along the first
     direction but off the places (`Carrot_Patch` object 16667: every copy 0.975 mm
     aside; `CNC-Router v34` object 1473: 1 mm for a spacing of 2), as bodies changed
@@ -5786,10 +5799,21 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   (`Cable_Chain_Mounts_15mm.f3d` 15187: (`18`, 383), (`9`, 385)). `1739 Pizero Large.f3d`
   and `Design 4 v1.f3d` rebuild exactly with those features repeated. A face of an imported
   body has only numbers no feature has, or a base feature's.
-- Open: the option; what says four or eight zero bytes; which body record is which
-  instance; the definition in stream version 3;
-  what "symmetric" gives with an even count and what an extent spans with it, and which keys its
-  instances have (the features a pattern selects are read as a circular
+- **The faces of a pattern** that no feature made: their selections keep no copy (the count of
+  copies is 0), yet the component's model blob holds each picked face alone, a root before its
+  bodies, with exactly the tags of the recipe's first entry. In 8 of the 12 patterns and
+  Mirrors looked at they are the walls and steps of round holes of an imported body: a cylinder
+  (`2Z Tram Plate`, object 3401435 of `PrintNC V4 Metalcutter V4.0.39-B1.f3d`), a counterbore of
+  two cylinders and the flat step (`X-LinearRail` of `FlangeCutter.f3z`, 84395: radius 3.75 and
+  2.25; `1Z 300mm ZPlate`, 1479962), the same with a chamfer cone at its mouth (`Y HGR20`,
+  18140). The 4 others: `BottomPlate_Bottomplate v44` of `Full Kit Rev2 Assembly.f3z` (7843), two
+  parts of cylinders of radius 5 whose edges are not whole circles; with a face that is no
+  wall of a round hole the Mirrors 115682 and 135729 of `MPX_Electronics_Cabinet_v29.f3d`
+  and C-Pattern2 (19800) of `ESP32 Time Server enclosure.f3z`.
+- **A count that is not whole**: a formula gives 10.5 in `PrintNC-V3.0.f3d` (objects 29969
+  and 30014, component `HGR20`); its stored solid has 11, so a half rounds up. Below a half: no sample.
+- Open: the option; what says four or eight zero bytes; the definition in stream version 3;
+  what an extent spans when symmetric with an even count (the features a pattern selects are read as a circular
   one's, "CircularPattern": `Lego.f3d` and the `Side` and `Front` of `Storage Bin.f3d` rebuild
   exactly so); 55 records whose first references a first survey misread.
 

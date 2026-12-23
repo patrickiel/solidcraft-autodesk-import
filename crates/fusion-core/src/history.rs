@@ -1202,7 +1202,7 @@ impl History {
                         feature["angle2"] = json!(angle2);
                     }
                     if !bodies.is_empty() {
-                        feature["body_names"] = json!(bodies);
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
                     feature
                 }
@@ -1253,7 +1253,7 @@ impl History {
                         feature[*key] = json!(size);
                     }
                     if !bodies.is_empty() {
-                        feature["body_names"] = json!(bodies);
+                        feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
                     feature
                 }
@@ -1335,10 +1335,12 @@ impl History {
                         pattern[key("dir")] = json!(along.direction);
                         pattern[key("count")] = json!(along.count);
                         if along.extent {
-                            pattern[key("distance")] = json!("count_extent");
-                            pattern[key("extent")] = json!(along.distance);
+                            // Fusion's extent on both sides is that of each side
+                            let extent = if along.symmetric { format!("2 * ({})", along.distance) } else { along.distance.clone() };
                             // the document needs the spacing all the same
-                            pattern[key("spacing")] = json!(format!("({}) / (({}) - 1)", along.distance, along.count));
+                            pattern[key("spacing")] = json!(format!("({extent}) / (({}) - 1)", along.count));
+                            pattern[key("distance")] = json!("count_extent");
+                            pattern[key("extent")] = json!(extent);
                         } else {
                             pattern[key("spacing")] = json!(along.distance);
                         }
@@ -6400,6 +6402,13 @@ fn pattern_head(design: &Design, id: u64, group: &str) -> Option<(u64, Vec<u64>)
     Some((definition, list(0).or_else(|| list(4))?))
 }
 
+/// The instances a pattern makes for the count `value`: a formula can give a part of one, and a
+/// half rounds up (docs/fusion/FORMAT.md "RectangularPattern").
+fn whole_count(value: f64) -> f64 {
+    let n = value.round();
+    if (value - n).abs() <= 1e-9 { value } else { n }
+}
+
 fn pattern_record(design: &Design, id: u64) -> Option<PatternRecord> {
     let (definition, made) = pattern_head(design, id, PATTERN_DEFINITION)?;
     // nothing in the definition says how many zero bytes its newest layouts have behind
@@ -6528,6 +6537,21 @@ impl Repeated<'_> {
         out.sort_unstable();
         Ok(out)
     }
+}
+
+/// The instances `at` a rectangular pattern makes, without those left out, as its body records
+/// stand (docs/fusion/FORMAT.md "RectangularPattern"): row by row of the second direction,
+/// and in each direction from the lowest place to the highest.
+fn copies_in_order(at: &[[u32; 2]], skip: &[[u32; 2]], symmetric: [bool; 2]) -> Vec<[u32; 2]> {
+    // on both sides the instances stand at 0, 1, -1, 2, -2 ... steps
+    let place = |k: usize, n: u32| match n as i64 {
+        n if !symmetric[k] => n,
+        n if n % 2 == 1 => (n + 1) / 2,
+        n => -n / 2,
+    };
+    let mut order: Vec<[u32; 2]> = at.iter().filter(|at| !skip.contains(at)).copied().collect();
+    order.sort_by_key(|at| (place(1, at[1]), place(0, at[0])));
+    order
 }
 
 /// The transform a pattern's direction object names: its numbers are in the coordinates of
@@ -6676,7 +6700,14 @@ fn held_feature(design: &Design, selection: u64) -> Option<u64> {
 /// directions in it, and the origin plane it is when the selection names one.
 fn mirror_plane(design: &Design, holder: u64) -> Option<([[f64; 3]; 3], Option<&'static str>)> {
     let [selection] = listed(design, holder)?[..] else { return None };
-    selection_plane(design, selection)
+    let ([point, u, v], origin) = selection_plane(design, selection)?;
+    // the plane is in the coordinates of the component that has it
+    let to = direction_transform(design, holder)?;
+    if alike(&to, &IDENTITY) {
+        return Some(([point, u, v], origin));
+    }
+    let point = carried(&to, point.map(|x| x / MM)).map(|x| x * MM);
+    Some(([point, turned(&to, u), turned(&to, v)], None))
 }
 
 /// The plane the selection `selection` names, as [`mirror_plane`] gives it.
@@ -7222,18 +7253,15 @@ impl Known<'_> {
                 if !name_imported(features, design, object, body(record)) {
                     return Err(no("body of a base feature not found", "names a body of a base feature that is not one of its own bodies"));
                 }
-            } else if self.makers.contains_key(&maker) || self.patterned.contains(&record) {
+            } else if let Some(&at) = self.makers.get(&maker) {
                 let made = self.records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // of several bodies not told apart: right only when the feature takes them all
-                let taken = if self.makers.contains_key(&maker) { self.taken } else { &[] };
-                if !self.told.contains(&maker) && one_of_several(made, taken, record, held) {
-                    let what = if self.patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
+                if !self.told.contains(&maker) && one_of_several(made, self.taken, record, held) {
+                    let what = "one of an extrude's several bodies";
                     return Err(no(what, &format!("names {what}, which are not told apart")));
                 }
-                if let Some(&at) = self.makers.get(&maker) {
-                    name_made(features, at, made, self.taken);
-                }
-            } else if !self.mirrored.contains(&record) {
+                name_made(features, at, made, self.taken);
+            } else if !self.mirrored.contains(&record) && !self.patterned.contains(&record) {
                 let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                 return Err(no(&format!("body made by {kind}"), &format!("names a body made by {kind}, which gives its bodies no name here")));
             }
@@ -9083,19 +9111,186 @@ fn slots(mut ends: Vec<RoundEnd>) -> Option<Vec<Bar>> {
     Some(out)
 }
 
-/// The tool the PCBExtrude or PCBHole `f` of a board cut with: the model blob keeps it, apart
-/// from the finished board, as one bar for each hole, a slot's among them. Empty: it keeps
-/// none. Every face of it is a bar's side or one of its two flat ends, or one of the two round
-/// ends, two sides and two flat ends of a slot, or it is not understood.
-fn drill_tool(design: &Design, faces: &[StoredFace], component: u64, f: u64) -> Result<Vec<Bar>, &'static str> {
-    let Some(numbers) = operations(design, f) else { return Err("has operations that are not read") };
-    let mut blobs: BTreeSet<String> = BTreeSet::new();
+/// A round hole as its walls tell it: about an axis, from step to step.
+#[derive(Debug, Clone, PartialEq)]
+struct Bore {
+    /// A point on the axis, mm, and the axis, a unit vector: the heights count along it.
+    origin: [f64; 3],
+    axis: [f64; 3],
+    /// Each wall, a cylinder or a cone, from its lower end to its upper one: (height, radius).
+    /// Each starts at the height the one before it ends at.
+    walls: Vec<[V2; 2]>,
+}
+
+/// The holes the faces `picks` name by their tags are the walls and steps of: each face as it
+/// was when it was picked, the one face among `faces` that stands alone and has a tag of the
+/// pick (docs/fusion/FORMAT.md "The faces of a pattern"). Every face must be a wall, a whole
+/// cylinder or cone with its material outside, or a flat step or floor across the axis of
+/// one.
+fn bores(faces: &[&StoredFace], picks: &[Tags]) -> Result<Vec<Bore>, &'static str> {
+    let near = |a: [f64; 3], b: [f64; 3], within: f64| (0..3).all(|k| (a[k] - b[k]).abs() < within);
+    let mut walls: Vec<([f64; 3], [f64; 3], [V2; 2])> = Vec::new();
+    let mut flat: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    for tags in picks {
+        let mut found = faces.iter().filter(|s| s.alone.is_some() && s.face.tags.iter().any(|t| tags.contains(t))).peekable();
+        if found.peek().is_none() {
+            return Err("a face the design stores no copy of");
+        }
+        for face in found {
+            match face.face.surface {
+                Some(Surface::Plane { origin, normal, .. }) => flat.push((origin, normal)),
+                Some(Surface::Cone { centre, axis, radius, ratio, sine, cosine, .. }) => {
+                    // the material outside: the outward normal points to the axis
+                    if (ratio - 1.0).abs() > 1e-12 || radius <= 0.0 || face.forward == (cosine > 0.0) {
+                        return Err("a face that is no wall of a round hole");
+                    }
+                    let circle = |e: &NamedEdge| match e.curve {
+                        Some(EdgeCurve::Ellipse { centre: c, radius: r, ratio, .. }) => {
+                            let whole = e.ends.is_none_or(|(from, to)| near(from, to, 1e-6));
+                            let height = dot([0, 1, 2].map(|k| c[k] - centre[k]), axis);
+                            let on = near(c, [0, 1, 2].map(|k| centre[k] + height * axis[k]), 1e-6);
+                            (whole && on && (ratio - 1.0).abs() < 1e-12).then_some([height, r.abs()])
+                        }
+                        _ => None,
+                    };
+                    let ends: Option<Vec<V2>> = face.alone.iter().flatten().map(circle).collect();
+                    let wall = match ends.as_deref() {
+                        Some([a, b]) => [*a, *b],
+                        // to the tip of a cone
+                        Some([a]) if sine.abs() > 1e-9 => [*a, [-radius * cosine / sine, 0.0]],
+                        _ => return Err("a face that is no whole wall of a round hole"),
+                    };
+                    walls.push((centre, axis, wall));
+                }
+                _ => return Err("a face that is no wall of a round hole"),
+            }
+        }
+    }
+    let mut out: Vec<Bore> = Vec::new();
+    for (centre, axis, wall) in walls {
+        let same = |b: &Bore| {
+            let off = cross([0, 1, 2].map(|k| centre[k] - b.origin[k]), b.axis);
+            dot(axis, b.axis).abs() > 1.0 - 1e-9 && dot(off, off).sqrt() < 1e-5
+        };
+        let at = out.iter().position(same).unwrap_or_else(|| {
+            out.push(Bore { origin: centre, axis, walls: Vec::new() });
+            out.len() - 1
+        });
+        let bore = &mut out[at];
+        let (from, turned) = (dot([0, 1, 2].map(|k| centre[k] - bore.origin[k]), bore.axis), dot(axis, bore.axis));
+        let mut wall = wall.map(|[h, r]| [from + h * turned.signum(), r]);
+        wall.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        if wall[1][0] - wall[0][0] < 1e-6 {
+            return Err("a face that is no wall of a round hole");
+        }
+        // the same face stored again
+        if !bore.walls.iter().any(|w| (0..2).all(|k| (0..2).all(|n| (w[k][n] - wall[k][n]).abs() < 1e-5))) {
+            bore.walls.push(wall);
+        }
+    }
+    for bore in &mut out {
+        bore.walls.sort_by(|a, b| a[0][0].total_cmp(&b[0][0]));
+        if bore.walls.windows(2).any(|w| (w[0][1][0] - w[1][0][0]).abs() > 1e-5) {
+            return Err("walls that do not follow each other");
+        }
+    }
+    let of_a_bore = |(at, normal): &([f64; 3], [f64; 3])| {
+        out.iter().any(|b| {
+            let height = dot([0, 1, 2].map(|k| at[k] - b.origin[k]), b.axis);
+            dot(*normal, b.axis).abs() > 1.0 - 1e-9 && b.walls.iter().flatten().any(|end| (end[0] - height).abs() < 1e-5)
+        })
+    };
+    if out.is_empty() || !flat.iter().all(of_a_bore) {
+        return Err("a flat face that is no step of a round hole");
+    }
+    Ok(out)
+}
+
+impl Bore {
+    /// The sketch and the cut, a whole turn about the axis, that make this hole.
+    fn cut(&self, f: u64, sketch: usize, names: [String; 2]) -> [Feature; 2] {
+        // the sketch's x runs along the axis, its y away from it
+        let least = (0..3).min_by(|a, b| self.axis[*a].abs().total_cmp(&self.axis[*b].abs())).unwrap_or(0);
+        let mut aside = [0.0; 3];
+        aside[least] = 1.0;
+        let y = cross(self.axis, aside);
+        let length = dot(y, y).sqrt();
+        let y = y.map(|c| c / length);
+        let (low, high) = (self.walls[0][0][0], self.walls[self.walls.len() - 1][1][0]);
+        let mut corners: Vec<V2> = vec![[low, 0.0]];
+        for end in self.walls.iter().flatten().copied().chain([[high, 0.0]]) {
+            if corners.last().is_none_or(|c| !near(*c, end, 1e-5)) {
+                corners.push(end);
+            }
+        }
+        let next = corners.iter().cycle().skip(1);
+        let curves: Vec<Curve> = corners.iter().zip(next).map(|(a, b)| Curve { object: f, primary: None, secondary: None, piece: Piece::Line(*a, *b), ellipse: None, elliptic: false, height: 0.0 }).collect();
+        // under the first wall, near the axis
+        let [a, b] = self.walls[0];
+        let inside = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 4.0].map(num);
+        let [drawn, name] = names;
+        [
+            Feature::Sketch { name: drawn, plane: Some([self.origin.map(num), self.axis, y]), sketch: tables(&curves) },
+            Feature::Revolve {
+                name,
+                sketch,
+                points: vec![inside],
+                origin: self.origin.map(num),
+                direction: self.axis,
+                angle: "360 deg".into(),
+                symmetric: false,
+                angle2: None,
+                operation: "cut",
+                bodies: Vec::new(),
+            },
+        ]
+    }
+}
+
+/// Adds the cuts that make the holes `bores` to `features`, named after the pattern or Mirror
+/// `name` with the object id `f`; gives their places.
+fn cut_bores(bores: &[Bore], f: u64, name: &str, unique: &mut dyn FnMut(String) -> String, features: &mut Vec<Feature>) -> Vec<usize> {
+    let mut places = Vec::with_capacity(bores.len());
+    for bore in bores {
+        let names = [unique(format!("{name} (hole sketch)")), unique(format!("{name} (hole)"))];
+        features.extend(bore.cut(f, features.len(), names));
+        places.push(features.len() - 1);
+    }
+    places
+}
+
+/// The names of the model blobs of the component `component`.
+fn model_blobs(design: &Design, component: u64) -> BTreeSet<String> {
+    let mut blobs = BTreeSet::new();
     for blob in design.of(BLOB_MODEL) {
         let Some((name, _, container)) = structure::blob_object(design.bytes(blob), blob, true, design.version) else { continue };
         if container.id().and_then(|c| design.owner(c)) == Some(component) {
             blobs.insert(name);
         }
     }
+    blobs
+}
+
+/// The holes whose faces the holder `holder` of a pattern or a Mirror of the component
+/// `component` lists.
+fn held_bores(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<Bore>, &'static str> {
+    let tags = |s: &u64| match design.refs_of(*s, RECIPE)[..] {
+        [recipe] if design.group(*s) == FACES_PROFILE => recipe_face(design, recipe).or_else(|| recipe_whole_face(design, recipe)),
+        _ => None,
+    };
+    let picks: Vec<Tags> = listed(design, holder).unwrap_or_default().iter().map(tags).collect::<Option<_>>().ok_or("a face whose recipe is not read")?;
+    let blobs = model_blobs(design, component);
+    let faces: Vec<&StoredFace> = shared.stored.get_or_init(|| (shared.faces)()).iter().filter(|s| s.record.as_ref().is_some_and(|(blob, _)| blobs.contains(&**blob))).collect();
+    bores(&faces, &picks)
+}
+
+/// The tool the PCBExtrude or PCBHole `f` of a board cut with: the model blob keeps it, apart
+/// from the finished board, as one bar for each hole, a slot's among them. Empty: it keeps
+/// none. Every face of it is a bar's side or one of its two flat ends, or one of the two round
+/// ends, two sides and two flat ends of a slot, or it is not understood.
+fn drill_tool(design: &Design, faces: &[StoredFace], component: u64, f: u64) -> Result<Vec<Bar>, &'static str> {
+    let Some(numbers) = operations(design, f) else { return Err("has operations that are not read") };
+    let blobs = model_blobs(design, component);
     let made = |s: &&StoredFace| {
         s.record.as_ref().is_some_and(|(blob, _)| blobs.contains(&**blob))
             && s.face.tags.iter().flat_map(|t| &t.1).any(|n| u64::try_from(*n).is_ok_and(|n| numbers.contains(&n)))
@@ -10417,6 +10612,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the Mirrors about a plane that is no origin plane
     let mut mirrors_fixed = 0;
     let mut faces_repeated = 0;
+    let mut holes_cut = 0;
     // the patterns of one instance, left out
     let mut of_one: Vec<String> = Vec::new();
     // the bodies patterns made: each has its name from its pattern, and which copy is
@@ -10620,13 +10816,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if c.foreign && foreign.is_empty() {
                 return Err(refusal("combine-component", "bodies of another component", me("names bodies of another component that are not found")));
             }
-            for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !is_imported(design.group(u.1))) {
+            for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !patterned.contains(&u.0) && !is_imported(design.group(u.1))) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
                 // of several bodies not told apart: right only when a join takes them all
-                let lumps = if makers.contains_key(&maker) { apart(made, &taken) } else { made.to_vec() };
+                let lumps = apart(made, &taken);
                 let all = lumps.len() > 1 && lumps.iter().all(|r| used.iter().any(|u| u.0 == *r));
                 if !told.contains(&maker) && made.len() > 1 && lumps[..] != [record] && !(operation == "join" && !c.keep && all) {
-                    let what = if patterned.contains(&record) { "one of a pattern's several bodies" } else { "one of an extrude's several bodies" };
+                    let what = "one of an extrude's several bodies";
                     return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
                 if let Some(&at) = makers.get(&maker) {
@@ -10697,12 +10893,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         return Err(refusal("move-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
                     name_made(&mut out.features, at, made, &taken);
-                } else if patterned.contains(&record) {
-                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
-                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
-                        return Err(refusal("move-body", "one of a pattern's several bodies", me("names one of the several bodies a pattern made, which are not told apart")));
-                    }
-                } else if !mirrored.contains(&record) {
+                } else if !mirrored.contains(&record) && !patterned.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("move-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
@@ -10799,11 +10990,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let of_faces = m.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
             if m.kind == 1 || of_faces {
                 let no = |code: &'static str, what: &str, why: &str| Err(refusal(code, what, me(why)));
+                let mut cuts = Vec::new();
                 let held = if of_faces {
-                    faces_repeated += 1;
                     match face_makers(design, &list[..place], m.objects) {
-                        Ok(makers) => makers,
-                        Err(why) => return no("mirror-kind", "of faces", &format!("is a Mirror of faces and has {why}")),
+                        Ok(makers) => {
+                            faces_repeated += 1;
+                            makers
+                        }
+                        Err(why) => match held_bores(design, shared, component, m.objects) {
+                            Ok(bores) => {
+                                holes_cut += bores.len();
+                                cuts = bores;
+                                Vec::new()
+                            }
+                            Err(also) => return no("mirror-kind", "of faces", &format!("is a Mirror of faces and has {why}, and {also}")),
+                        },
                     }
                 } else {
                     let Some(held) = held_features(design, m.objects).filter(|h| !h.is_empty()) else {
@@ -10812,7 +11013,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     held
                 };
                 let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
-                let features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("mirror-feature", what, me(&why)))?;
+                let mut features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("mirror-feature", what, me(&why)))?;
+                features.extend(cut_bores(&cuts, f, &named(d, "Mirror", place), &mut unique, &mut out.features));
                 let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
                 mirrors_fixed += usize::from(origin.is_none());
                 // the bodies its copies of new-body steps are get no name: a later feature
@@ -10858,12 +11060,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         return Err(refusal("mirror-body", "one of an extrude's several bodies", me("names one of the several bodies an extrude made, which are not told apart")));
                     }
                     name_made(&mut out.features, at, made, &taken);
-                } else if patterned.contains(&record) {
-                    let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
-                    if made.len() > 1 && !made.iter().all(|r| held.contains(r)) {
-                        return Err(refusal("mirror-body", "one of a pattern's several bodies", me("names one of the several bodies a pattern made, which are not told apart")));
-                    }
-                } else if !mirrored.contains(&record) {
+                } else if !mirrored.contains(&record) && !patterned.contains(&record) {
                     let kind = KINDS.iter().find(|k| k.0 == design.group(maker)).map_or("a feature that is not read", |k| k.1);
                     return Err(refusal("mirror-body", &format!("body made by {kind}"), me(&format!("names a body made by {kind}, which gives its bodies no name here"))));
                 }
@@ -10886,9 +11083,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut held = Vec::new();
             let of_faces = p.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
             if p.kind == 1 || of_faces {
+                let mut cuts = Vec::new();
                 let repeats = if of_faces {
-                    faces_repeated += 1;
-                    p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)).map_err(|why| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and has {why}"))))?
+                    match p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)) {
+                        Ok(makers) => {
+                            faces_repeated += 1;
+                            makers
+                        }
+                        Err(why) => {
+                            cuts = held_bores(design, shared, component, p.objects.unwrap_or_default()).map_err(|also| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and has {why}, and {also}"))))?;
+                            holes_cut += cuts.len();
+                            Vec::new()
+                        }
+                    }
                 } else {
                     let Some(repeats) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
                         return Err(refusal("pattern-feature", "feature not found", me("names a feature that is not found")));
@@ -10897,6 +11104,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 };
                 let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
                 features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
+                features.extend(cut_bores(&cuts, f, &named(d, "R-Pattern", place), &mut unique, &mut out.features));
             } else if let Some(bodies) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) {
                 held = bodies;
             } else {
@@ -10915,8 +11123,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let (Some(&count), Some(&distance)) = (by_item.get(&p.counts[k]), by_item.get(&p.distances[k])) else {
                     return Err(refusal("pattern-kind", "parameters not read", me("has a count or a distance whose parameter is not read")));
                 };
-                let n = count.value.round();
-                if !count.unit.is_empty() || (count.value - n).abs() > 1e-9 || !(1.0..=1e6).contains(&n) {
+                let n = whole_count(count.value);
+                if !count.unit.is_empty() || !(1.0..=1e6).contains(&n) {
                     return Err(refusal("pattern-kind", "count not read", me(&format!("has the count {} {}", count.value, count.unit))));
                 }
                 if !wanted.iter().any(|w| std::ptr::eq(*w, count)) {
@@ -10931,11 +11139,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 instances *= n as usize;
                 counts[k] = n as u32;
-                if p.symmetric[k] && n as usize % 2 == 0 {
-                    return Err(refusal("pattern-kind", "symmetric with an even count", me("stands on both sides of its bodies with an even count: where the instance without a partner stands is not proved")));
-                }
-                if p.symmetric[k] && p.extent {
-                    return Err(refusal("pattern-kind", "symmetric with an extent", me("stands on both sides of its bodies over an extent: what the extent spans there is not proved")));
+                if p.symmetric[k] && p.extent && n as usize % 2 == 0 {
+                    return Err(refusal("pattern-kind", "symmetric with an extent and an even count", me("stands on both sides of its bodies over an extent with an even count: what the extent spans there is not proved")));
                 }
                 if distance.value.abs() * MM <= 1e-7 {
                     return Err(refusal("pattern-kind", "no distance", me("has no distance")));
@@ -10982,9 +11187,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             // keys past the counts stay from a time when they were larger
             let mut skip: Vec<[u32; 2]> = left.into_iter().filter(|at| at[0] < counts[0] && at[1] < counts[1]).collect();
-            if !skip.is_empty() && p.symmetric.iter().any(|s| *s) {
-                return Err(refusal("pattern-kind", "instances left out on both sides", me("leaves instances out and stands on both sides of what it repeats: which they are is not proved")));
-            }
             if counts[0] == 1 {
                 // the second direction is written as the only one
                 skip.iter_mut().for_each(|at| at.swap(0, 1));
@@ -11005,12 +11207,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if !held.is_empty() {
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
-                // the names as the records stand, body by body, a left-out copy's empty
-                let mut records = p.made.iter();
-                for _ in &bodies {
-                    for at in (0..counts[0]).flat_map(|i| (0..counts[1]).map(move |j| [i, j])).skip(1) {
-                        made.push(if skip.contains(&at) { String::new() } else { records.next().map_or(String::new(), |r| format!("Body {r}")) });
-                    }
+                // the names body by body, a left-out copy's empty
+                let at: Vec<[u32; 2]> = (0..counts[0]).flat_map(|i| (0..counts[1]).map(move |j| [i, j])).skip(1).collect();
+                let symmetric = |k: usize| along.get(k).is_some_and(|a| a.0.symmetric);
+                let order = copies_in_order(&at, &skip, [symmetric(0), symmetric(1)]);
+                for of_body in p.made.chunks(copies) {
+                    made.extend(at.iter().map(|at| match order.iter().position(|o| o == at) {
+                        Some(nth) => format!("Body {}", of_body[nth]),
+                        None => String::new(),
+                    }));
                 }
                 patterned.extend(p.made.iter().copied());
             }
@@ -11055,11 +11260,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut bodies = Vec::new();
             match p.kind {
                 0 | 1 => {
+                    let mut cuts = Vec::new();
                     let held = if p.kind == 0 {
-                        faces_repeated += 1;
                         match p.objects.ok_or("no list of faces").and_then(|o| face_makers(design, &list[..place], o)) {
-                            Ok(makers) => makers,
-                            Err(why) => return no("circular-kind", "of faces", &format!("is a pattern of faces and has {why}")),
+                            Ok(makers) => {
+                                faces_repeated += 1;
+                                makers
+                            }
+                            Err(why) => match held_bores(design, shared, component, p.objects.unwrap_or_default()) {
+                                Ok(bores) => {
+                                    holes_cut += bores.len();
+                                    cuts = bores;
+                                    Vec::new()
+                                }
+                                Err(also) => return no("circular-kind", "of faces", &format!("is a pattern of faces and has {why}, and {also}")),
+                            },
                         }
                     } else {
                         let Some(held) = p.objects.and_then(|o| held_features(design, o)).filter(|h| !h.is_empty()) else {
@@ -11069,6 +11284,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
                     features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("circular-feature", what, me(&why)))?;
+                    features.extend(cut_bores(&cuts, f, &named(d, "C-Pattern", place), &mut unique, &mut out.features));
                 }
                 2 if classes.iter().all(|c| *c == BODY_SELECTION) => {
                     let Some(held) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| !h.is_empty()) else {
@@ -11087,8 +11303,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     wanted.push(p);
                 }
             }
-            // the names as the records stand, body by body and instance by instance; a later
-            // feature still takes them all or none, as a rectangular pattern's
+            // the names as the records stand, body by body and instance by instance
             let mut made = Vec::new();
             if !bodies.is_empty() {
                 let mut records = p.made.iter();
@@ -12953,7 +13168,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let Feature::Pattern { first, second: other, .. } = &mut out.features[k] else { continue };
         let Some(along) = (if second { other.as_mut() } else { Some(first) }) else { continue };
         let named = |p: &Parameter| written.contains(p.name.as_str());
-        along.count = if named(count) { count.name.clone() } else { value_of(count).0 };
+        let whole = whole_count(count.value);
+        along.count = match (named(count), whole == count.value) {
+            (true, true) => count.name.clone(),
+            (true, false) => format!("round({})", count.name),
+            (false, _) => num(whole).to_string(),
+        };
         along.distance = match (named(distance), turned) {
             (true, false) => distance.name.clone(),
             (true, true) => format!("-{}", distance.name),
@@ -13053,6 +13273,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("split-fixed", splits, "a Split by planes, faces or straight sketch lines cuts along planes as the file has them: it no longer follows the plane, the face or the line");
     lose("split-sides-assumed", split_sides, "which piece of a Split keeps the body's name, or the order of its new pieces, follows the rule seen in other files: nothing in this one shows it");
     lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
+    lose("faces-cut-again", holes_cut, "a pattern or a Mirror repeats the faces of a hole that no feature made, as in an imported body: a cut of the hole's shape is added at it, which removes nothing there, and that cut is repeated");
     lose("pattern-of-one", of_one.len(), &format!("a pattern of one instance makes no copy and is left out ({})", of_one.join(", ")));
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
@@ -14185,6 +14406,64 @@ mod tests {
         for other in ["", "M6", "Mx1", "M6x", "M6.x1", "Tr 20x4", "1/2-14 NPT", "1 1/2-6 UNC", "3/8-16", "G 1/4"] {
             assert_eq!(thread_designation(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn the_faces_of_a_hole_give_the_cut_that_makes_it() {
+        // a hole along y through a plate, from y 0: radius 3 to 9.5, radius 5 from there to
+        // 17, a chamfer to radius 6 at 18
+        let tag = |t: &str| vec![(t.to_string(), vec![-300])];
+        let circle = |y: f64, radius: f64| NamedEdge {
+            curve: Some(EdgeCurve::Ellipse { centre: [36.0, y, -8.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius, ratio: 1.0 }),
+            ends: None,
+        };
+        let wall = |t: &str, y: f64, radius: f64, sine: f64, edges: Vec<NamedEdge>| StoredFace {
+            record: None,
+            face: TaggedFace {
+                tags: tag(t),
+                surface: Some(Surface::Cone { centre: [36.0, y, -8.0], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius, ratio: 1.0, sine, cosine: (1.0 - sine * sine).sqrt() }),
+            },
+            forward: false,
+            alone: Some(edges),
+            around: None,
+            borders: None, outline: None,
+        };
+        let step = StoredFace {
+            face: TaggedFace { tags: tag("2"), surface: Some(Surface::Plane { origin: [40.0, 9.5, -8.0], normal: [0.0, 1.0, 0.0], u: [1.0, 0.0, 0.0] }) },
+            forward: true,
+            ..wall("2", 0.0, 1.0, 0.0, Vec::new())
+        };
+        let small = wall("3", 0.0, 3.0, 0.0, vec![circle(9.5, 3.0), circle(0.0, 3.0)]);
+        let large = wall("4", 18.0, 5.0, 0.0, vec![circle(9.5, 5.0), circle(17.0, 5.0)]);
+        let slope = wall("5", 17.5, 5.5, 0.5f64.sqrt(), vec![circle(17.0, 5.0), circle(18.0, 6.0)]);
+        let all = [large.clone(), step.clone(), small.clone(), slope, small.clone()];
+        let of = |faces: &[StoredFace], picks: &[&str]| bores(&faces.iter().collect::<Vec<_>>(), &picks.iter().map(|t| tag(t)).collect::<Vec<_>>());
+        let [bore] = &of(&all, &["3", "2", "4", "5"]).unwrap()[..] else { panic!("one hole") };
+        let heights: Vec<[f64; 4]> = bore.walls.iter().map(|[a, b]| [bore.origin[1] + a[0], a[1], bore.origin[1] + b[0], b[1]].map(num)).collect();
+        assert_eq!(heights, [[0.0, 3.0, 9.5, 3.0], [9.5, 5.0, 17.0, 5.0], [17.0, 5.0, 18.0, 6.0]]);
+        let [Feature::Sketch { plane: Some([origin, x, y]), sketch, .. }, Feature::Revolve { points, operation: "cut", direction, .. }] = &bore.cut(9, 4, ["a".into(), "b".into()]) else { panic!("a sketch and a cut") };
+        assert_eq!((origin, x, direction, dot(*x, *y)), (&bore.origin, &[0.0, 1.0, 0.0], &[0.0, 1.0, 0.0], 0.0));
+        assert_eq!((sketch["curves"].as_array().map(Vec::len), points), (Some(7), &vec![[4.75, 1.5]]));
+        // two holes, in the order of their faces
+        let mut beside = small.clone();
+        if let Some(Surface::Cone { centre, .. }) = &mut beside.face.surface {
+            centre[0] = 60.0;
+        }
+        beside.face.tags = tag("6");
+        for e in beside.alone.iter_mut().flatten() {
+            if let Some(EdgeCurve::Ellipse { centre, .. }) = &mut e.curve {
+                centre[0] = 60.0;
+            }
+        }
+        assert_eq!(of(&[small.clone(), beside], &["3", "6"]).unwrap().len(), 2);
+        // a pin, a wall that is not whole, a gap between walls, a flat face elsewhere, no copy
+        let half = StoredFace { alone: Some(vec![NamedEdge { ends: Some(([39.0, 0.0, -8.0], [33.0, 0.0, -8.0])), ..circle(0.0, 3.0) }, circle(9.5, 3.0)]), ..small.clone() };
+        let apart = wall("4", 18.0, 5.0, 0.0, vec![circle(12.0, 5.0), circle(17.0, 5.0)]);
+        assert!(of(&[StoredFace { forward: true, ..small.clone() }], &["3"]).is_err());
+        assert!(of(&[half], &["3"]).is_err());
+        assert!(of(&[small.clone(), apart], &["3", "4"]).is_err());
+        assert!(of(&[wall("3", 0.0, 3.0, 0.0, vec![circle(1.0, 3.0), circle(0.0, 3.0)]), step], &["3", "2"]).is_err());
+        assert!(of(&[small], &["3", "4"]).is_err());
     }
 
     #[test]
@@ -15498,7 +15777,7 @@ mod tests {
         let mut h = History {
             features: vec![
                 Feature::Primitive { name: "Box1".into(), at: [json!("12.0 mm - d4"), json!(0.0), json!(3.0)], axis: None, sizes: vec![("length", "-d1".into()), ("width", "d2".into()), ("height", "5 mm".into())], operation: "new_body", bodies: vec!["Body 34".into()] },
-                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec![] },
+                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec!["Body 34".into()] },
                 Feature::Sketch { name: "Box2 (base)".into(), plane: None, sketch: box_outline([(20.0, Some("d1")), (10.0, None)]) },
             ],
             params: ["d1", "d4"].map(|n| json!({ "name": n, "expr": "20 mm", "unit": "mm" })).to_vec(),
@@ -15511,7 +15790,7 @@ mod tests {
         }));
         assert_eq!(written[1], json!({
             "type": "cylinder", "id": 5, "name": "Cylinder1", "base": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0], "radius": "(d1) / 2", "height": "d2",
-            "operation": "cut", "component": 2,
+            "operation": "cut", "component": 2, "participants": ["Body 34"],
         }));
         let lengths = |v: &Value| v["sketch"]["constraints"].as_array().unwrap()[4..].to_vec();
         assert_eq!(written[2]["sketch"]["points"][2]["pos"], json!([20.0, 10.0]));
@@ -15529,7 +15808,7 @@ mod tests {
         let revolve = |operation, bodies: Vec<String>| Feature::Revolve {
             name: "Revolve1".into(), sketch: 0, points: vec![[1.0, 2.0]], origin: [100.0, 0.0, 125.0], direction: [-1.0, 0.0, 0.0], angle: "d26".into(), symmetric: false, angle2: None, operation, bodies,
         };
-        let h = History { features: vec![revolve("new_body", vec!["Body 34".into()]), revolve("cut", vec![])], ..History::default() };
+        let h = History { features: vec![revolve("new_body", vec!["Body 34".into()]), revolve("cut", vec![]), revolve("cut", vec!["Body 34".into()])], ..History::default() };
         let written = h.written(4, 2);
         assert_eq!(
             written[0],
@@ -15541,6 +15820,8 @@ mod tests {
         );
         assert_eq!(written[1]["operation"], json!("cut"));
         assert_eq!(written[1].get("body_names"), None);
+        // a cut names the bodies it acts on, it makes none
+        assert_eq!((written[2].get("body_names"), &written[2]["participants"]), (None, &json!(["Body 34"])));
     }
 
     #[test]
@@ -17524,6 +17805,25 @@ mod tests {
     }
 
     #[test]
+    fn a_patterns_bodies_stand_row_by_row_from_the_lowest_place() {
+        let at = |n: [u32; 2]| (0..n[0]).flat_map(|i| (0..n[1]).map(move |j| [i, j])).skip(1).collect::<Vec<_>>();
+        // on one side: the first direction runs fastest
+        assert_eq!(copies_in_order(&at([2, 2]), &[], [false; 2]), [[1, 0], [0, 1], [1, 1]]);
+        // on both sides of the first: -2, -1, 1, 2 steps
+        assert_eq!(copies_in_order(&at([5, 1]), &[], [true, false]), [[4, 0], [2, 0], [1, 0], [3, 0]]);
+        // an even count has one more on the side the direction points to
+        assert_eq!(copies_in_order(&at([4, 1]), &[], [true, false]), [[2, 0], [1, 0], [3, 0]]);
+        // the corners alone, as PrintNC V4 has them
+        let corners = copies_in_order(&at([3, 3]), &[[0, 1], [0, 2], [1, 0], [2, 0]], [true; 2]);
+        assert_eq!(corners, [[2, 2], [1, 2], [2, 1], [1, 1]]);
+    }
+
+    #[test]
+    fn a_count_that_is_not_whole_rounds_a_half_up() {
+        assert_eq!([10.5, 10.0, 2.4].map(whole_count), [11.0, 10.0, 2.0]);
+    }
+
+    #[test]
     fn a_mirror_gives_its_bodies_its_plane_and_whether_the_copies_join() {
         let read = |join, kind, origin, old| {
             let (meta, bulk) = mirror_streams(join, kind, origin, old);
@@ -17874,6 +18174,34 @@ mod tests {
         assert_eq!([71, 72].map(|o| circular_axis(&design, o)), [Some(([1.0, 2.0, 3.0], [1.0, 0.0, 0.0])); 2]);
         // a transform that is not read is no direction
         assert_eq!(pattern_direction(&design, 73), None);
+    }
+
+    #[test]
+    fn a_mirrors_plane_is_carried_from_the_component_that_has_it() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let holder = |moved: u64| [vec![0, 0], 1u32.to_le_bytes().to_vec(), plain(22, v), plain(moved, v)].concat();
+        let numbers = |lead: usize, x: &[f64]| [vec![0; lead], x.iter().flat_map(|x| x.to_le_bytes()).collect()].concat();
+        // the plane z = 1 cm; a half turn about x and 5 cm along z
+        let frame = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let turn = [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 5.0, 0.0, 0.0, 0.0, 1.0];
+        let (meta, bulk) = streams(
+            v,
+            &[
+                (&id(PROFILE), 12, "", holder(80)),
+                (&id(PROFILE), 13, "", holder(81)),
+                (&id(PLANE_SELECTION), 22, "", [vec![0, 0], plain(26, v)].concat()),
+                (&id(FRAME), 26, "", numbers(3, &frame)),
+                (&id(HOLDER_TRANSFORM), 80, "", numbers(22, &turn)),
+                (&id(HOLDER_TRANSFORM), 81, "", vec![0; 5]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(mirror_plane(&design, 12), Some(([[0.0, 0.0, 40.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]], None)));
+        assert_eq!(mirror_plane(&design, 13), Some(([[0.0, 0.0, 10.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], None)));
     }
 
     /// A circular pattern 10 with its definition 11 (laid out with `gap` zero bytes behind

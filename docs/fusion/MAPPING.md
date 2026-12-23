@@ -545,8 +545,7 @@ component stays its solids):
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
     feature brought, in front of the component's own. Features that change only such a body do
     not come along. One without a name is refused: `another body beside it: ` and why
-    (`one of an extrude's several bodies` where they are not told apart, `one of a pattern's
-    several bodies`, ...). A body a
+    (`one of an extrude's several bodies` where they are not told apart, ...). A body a
     Split made brings the Split and what made the body it cut.
     29 components (23 files) have no refusal left by this. SolidCraft builds `Bottom` of the
     six inch wallets (`Minimalist Wallet`), `Side (1)` of three `Storage Bin` and a nut each of
@@ -738,13 +737,11 @@ component stays its solids):
   it, as for a Move or a pattern (`Known::named`). From then on the body counts as gone: a
   later feature that names it is refused. The history is compared with the stored solids
   without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
-  record does not say it is gone), `one of an extrude's several bodies` or `one of a
-  pattern's several bodies` (where they are not told apart, "Several bodies of one extrude";
+  record does not say it is gone), `one of an extrude's several bodies` (where they are not told apart, "Several bodies of one extrude";
   the one body a join made of all of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
   that is not read, or a Combine that cut its target in more than two pieces), `body of a
   base feature not found`, `bodies of another component`, `body used up`. Samples of the first
-  open ones: `exhaust_filter_grill.f3d` (one of a pattern's bodies, the component's only reason
-  left), `Monitor_5-Zoll.f3d` (one of an extrude's), `SMBeeHive1.2.f3z` (`L2`: the body's
+  open ones: `Monitor_5-Zoll.f3d` (one of an extrude's), `SMBeeHive1.2.f3z` (`L2`: the body's
   maker is not among the features listed for the component).
   - **The second piece of a Combine's target**: when a cutting Combine made one body, its
     target is in two pieces, and SolidCraft calls them `NAME` and `NAME (1)`. The removed one
@@ -1568,19 +1565,19 @@ component stays its solids):
   positive along the direction turned round (`-name` when it is a parameter's name).
   Symmetric along a direction: `"alignment": "center"` (the first), `"alignment2":
   "center"` (the second), which sets the copies on alternating sides as Fusion does;
-  only with an odd count and a spacing. The directions are numbers (loss `pattern-fixed`, degraded:
+  with an even count one more on the side of the direction, in both. Fusion's symmetric extent is
+  that of one side, SolidCraft's the whole: `2 * (extent)`. A count that is not whole is
+  `round(count)`: SolidCraft refuses a part of an instance. The directions are numbers (loss `pattern-fixed`, degraded:
   they no longer follow the edge or axis). The copies stay bodies of their own; nothing
   in the file joins them. Refused: `pattern-kind` with `record not read`, `of faces`, `of selections that are not read`, `of a body that is not found`,
-  `instances left out on both sides` (with a symmetric direction), `no copy left`, `parameters not read`, `count not read`, `symmetric with an even count`, `symmetric with an extent` (the one
-  case stored spans twice the extent), `no
-  distance`; `pattern-direction` with `direction not read`, `no
+  `no copy left`, `parameters not read`, `count not read`, `symmetric with an extent and an even
+  count` (no sample says what the extent spans), `no distance`; `pattern-direction` with `direction not read`, `no
   second direction` (a second count above 1 and a zero vector), `second direction not
   along its object` (the vector is neither the second object's direction nor its
   opposite: the first cannot be trusted then), `second direction not across the first`; `pattern-body` with `another
-  number of bodies made than copies` and a body as a Move refuses it. Which body record
-  is which copy is not read: a later Combine, Move or Mirror that names one copy of
-  several is refused (`one of a pattern's several bodies`), one that takes them all is
-  written. The feature's form is confirmed by SolidCraft opening
+  number of bodies made than copies` and a body as a Move refuses it. Each copy
+  has the name of its own body record (FORMAT.md "Which record is which copy"; a circular
+  pattern's stand by key), so a later feature can name one copy of several. The feature's form is confirmed by SolidCraft opening
   it after a box (the centre of every body's box and the body count): one direction
   with a spacing, also a negative one; two directions; an extent, a negative one
   turned, two extents; `alignment` and `alignment2` with an odd count. Not confirmed
@@ -1589,14 +1586,21 @@ component stays its solids):
   made the faces, for each face the last one before the pattern that an operation in its
   tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
-  as `of faces` when a face's recipe is not read or no feature before the pattern made it
-  (an imported body's face), and as a pattern of features when SolidCraft's does not take
-  the maker. When only some of a feature's faces were picked the check decides. The option is not
+  as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
+  the maker. When only some of a feature's faces were picked the check decides.
+  **Faces no feature made** (an imported body's; FORMAT.md "The faces of a pattern"), when they
+  are the walls, steps and floors of round holes: a sketch and a revolved cut of the hole's
+  shape at each (`history::bores`), which removes nothing there, and the pattern or Mirror of
+  those cuts; SolidCraft repeats features and bodies, not faces (loss `faces-cut-again`,
+  degraded). Refused as `of faces` when a face is not stored alone, is no whole wall with its
+  material outside, or the walls about an axis do not follow each other. `X-LinearRail` of
+  `FlangeCutter.f3z` rebuilds exactly so. The option is not
   understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
   steps along the written directions, from its key (FORMAT.md), and an empty name in
   `body_names`, where the second direction advances first; keys past the counts stand for
-  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); no part of
-  the corpus confirms the instances yet, each is held back by something else as well.
+  nothing. The form is SolidCraft's own (`solid.pattern.rectangular {skip}` saved); `M6x12` and
+  `M6x12 (4)` of `PrintNC V4 Metalcutter V4.0.39-B1.f3d` rebuild exactly with it (3 × 3, both
+  directions symmetric).
   Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
   one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
   refused as `of one instance` when it made bodies all the same.

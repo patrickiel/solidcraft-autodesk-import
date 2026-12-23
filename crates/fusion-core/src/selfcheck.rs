@@ -1412,6 +1412,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "rule-fillet-edges" => ("Rule fillet on fixed edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
+        "faces-cut-again" => ("Pattern or mirror of faces repeats a cut of the same hole", "pattern", "degraded"),
         "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
