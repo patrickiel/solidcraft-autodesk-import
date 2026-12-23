@@ -3541,6 +3541,17 @@ mixes rows only of the same) and `check-assemblies.log` (each kind has its own l
 `tools/record_run.py` records the assemblies as the block `assemblies` of the run (never added
 to the parts' counts); `tools/check.py` `KINDS` lists the kinds, so drawings will be one more.
 
+**Fully imported, shape only, not yet** (`check_assembly.imported`; the row's `imported` and
+`imported_by`, beside the verdict): full = ASSEMBLY EXACT and the parts' check says `history` or
+`import only` of every part it places; shape = ASSEMBLY EXACT with a part `exact body` or
+`history unchecked`, or a feature or weld of the assembly there as a solid or only named
+(`assembly-feature-as-solid`, `assembly-weld-as-solid`, `assembly-feature-not-imported`; a cosmetic
+weld is none). Constraints do not count. A part without an answer makes it unknown, counted in not
+yet and named. Outside the count: an assembly without occurrences, or whose parts all hold no solid.
+A part the parts' check does not cover (`project` of `corpus/inventor/github.json`, a sample's
+others) is asked once per content on the plugin's route, where an assembly hangs on it
+(`check.placed_answers`, `check-assemblies.parts.json`), never in the parts' counts.
+
 **What the plugin would give** (`tools/check.py --plugin`): each assembly is imported a second
 time with `autodesk2sc X.iam --as-plugin` (the plugin's code: its reach, its check; next
 section) and that design is checked by steps 2 to 6 with a time limit of its own. The row gets
