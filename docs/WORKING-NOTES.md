@@ -152,7 +152,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   point and the extrude takes it. `body` must be there ("missing field `body`") but any text
   does, also the name of no body. With `"auto_face": true` in the link (as saved) nothing is
   projected again: the curves written are taken as they are, none gives "has no closed
-  profiles". The direction counts along the normal of the plane written (x × y), not the
+  profiles". The projection can refuse a face it finds ("projected face boundaries cross, touch
+  or have ambiguous topology", then "has no closed profiles"): of the four faces that are turned
+  copies of one another at z = 5 of `Final gear box for robotic arm shoulder v2` (`Iteration 1.f3z`,
+  Extrude12) it takes two and refuses two. The direction counts along the normal of the plane written (x × y), not the
   face's.
 - `solid.extrude` `to` takes one point and decides by itself what it is: on a face (also 0.1 mm
   off it) the extrude ends on that face and is trimmed by it, curved or slanted; away from every
@@ -458,7 +461,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   two named bodies keeps the first one's name, in a document's `participants` too; a document's
   join without `participants` keeps the name of the first body the earlier feature made (its
   first `body_names`). The `body_names` of a `new` extrude of several regions go to the
-  bodies in the order of its profile's points, not by where the regions lie. A join with `targets: [NAME]` whose piece does
+  bodies in the order of its profile's points, not by where the regions lie; a body of
+  several touching regions has the place of the first point in it (points in the bodies B A B
+  A: the first name is B's). A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
   ..."). `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
   of its own; with `targets: ["*"]` the copies join.
