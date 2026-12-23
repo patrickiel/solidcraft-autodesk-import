@@ -94,8 +94,8 @@ files it alone holds back.
 
 | Step | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Draft (in work) | medium | 5 | 188 | 261 | 40 / 22 / 5 |
-| 2. The other forms of Split ~: several tools, several pieces, a face that is not planar, a sketch curve as tool, several bodies, body not found | medium | 9 | 197 | 270 | several pieces 31 / 19 / 2, sketch curve 28 / 20 / 0, face not planar 15 / 15 / 1 |
+| 1. Draft: read since this count (whole now `258 1200mAh lipo.f3d`, `5-2 Exercise file.f3d`, `Empty.f3z`; left: `face not read` 3, `two angles` 2, inside a Mirror or pattern 3) | medium | 5 | 188 | 261 | 40 / 22 / 5 |
+| 2. The other forms of Split (in work) ~: several tools, several pieces, a face that is not planar, a sketch curve as tool, several bodies, body not found | medium | 9 | 197 | 270 | several pieces 31 / 19 / 2, sketch curve 28 / 20 / 0, face not planar 15 / 15 / 1 |
 | 3. Chamfers of two distances or an angle, other fillet kinds (what is left) | small | 3 | 200 | 273 | 58 / 27 / 1 |
 | 4. Profiles of faces (what is left) | medium | 5 | 205 | 279 | 146 / 60 / 5 |
 | 5. Extents and starts at an object (what is left) | medium | 5 | 210 | 285 | 197 / 76 / 3 |

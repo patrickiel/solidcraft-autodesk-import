@@ -4557,9 +4557,67 @@ decoded).
 - **Each lump is a body of its own**: one plane makes two or three new bodies of one body in 8
   Splits (`macro keyboard v2.f3z`, 649: one piece below, two above). Which lump gets which
   record is not known; the body split can itself be cut into lumps on its own side
-  (`EnderWire-Open-Initial.f3z`, 717: two of three new bodies on the negative side).
-- Not looked at: which piece keeps the record for curves, bodies and curved faces (cone 16,
-  spline 3 of the faces whose copy was found; 23 have no copy in a blob).
+  (`EnderWire-Open-Initial.f3z`, 717: two of three new bodies on the negative side; `Robotito
+  v3.f3z`, 24360: 24397 on the negative side, 24402 on the other).
+- **Several planes or faces: the body split keeps the cell that is negative to all of them,
+  and the list of made records is in lexicographic order of the signs, the first tool the most
+  significant, negative first** (sign = the side by u × v, or by the outward normal). Vertices
+  of the pieces in the `.smbh` against the planes:
+
+  | Split | Tools | Body split | Made, in the list's order |
+  |---|---|---|---|
+  | `2307 MicroServo MG923B.f3d`, 1390 | z = −3 looking up, z = −19.8 looking down | the middle (−, −) | 1428 (−, +), 1433 (+, −) |
+  | `DecorativeVase.f3d`, 826 | z = 77.5 and z = 3.5, both up | below both (−, −) | 869 (−, +), 864 (+, +) |
+  | `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans v5.f3d`, 3451 | x = −21.7 and −41.7, both along −x | (−, −) | 3495 (+, −), 3500 (+, +) |
+
+  In DecorativeVase the ids run against the list, so the list is what is in order. All three
+  have parallel tools; no sample with tools that cross. Nozzle Brush 1536 (two planes, three
+  pieces) agrees for the body split only; `Top_Assembly_081426a.f3z`, 669 (two faces) does not
+  contradict.
+- **The bodies the file keeps of a step (`--history-steps`) show the sides without the ids**:
+  the body split keeps its place in the step's list, the pieces follow. Seen so for the bent
+  open run of `Design 19 v1.f3d`, 364 too (the small piece, 189569 mm³, keeps the record).
+- **One plane that leaves more than two lumps: the list of made records is in the order of the
+  step's bodies.** `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans v5.f3d`, component `Purge
+  Bucket--Large Vertical`, Split2: step 9 keeps 10445.92, 5177.19 and 12137.85 mm³, and the
+  Combine behind it takes 1111, the second record, and gives 22583.77 = 12137.85 + 10445.92;
+  Split3 the same (2628 is the 1720.55 that Split4 cuts). `uniDelta.f3z`, `endstop`, Split1:
+  records 127880, 127885, 127890, step 7 keeps after the body 84.94 (at x 169), 4065.51, 84.94
+  (x 188), and Extrude5 cuts 127885, the big one. SolidCraft makes 12137.85 before 5177.19 and
+  84.94 (x 188), 84.94 (x 169), 4065.51, by no rule found, so both components fail the check.
+  A lead: name the lumps after a trial build, by the volumes of that step. With several planes
+  the step's order is another one (`MicroServo` 1390: 1433 before 1428).
+- **Several bodies: each is cut into itself and one new piece, and the made records stand in
+  the order of the bodies split**: `mira_propellers_guard.f3d`, 7083 (2651 gives 7124, 7076
+  gives 7119); `Rover_Full.f3d`, 60725 and 61406 (five bodies and five pieces each).
+- **Sketch curves** cut along the sketch's normal. The selection is `90055C05` with a pick
+  `E2CEFD18` whose last two fields are the sketch and the curve's number, as for a sweep's
+  path. Which side keeps the record, by the vertices (left and right as seen against the
+  sketch's normal, n × direction is left):
+  - **A closed run (circle, slot, polygon; about 40 Splits): the inside**; the new piece is
+    outside, whichever way the curves run (`Motorcycle Suspension Linkage.f3d`, 14377; many
+    of `Micro Class Drone.f3d`; there 38952 has two pieces outside, 39037 and 39039).
+  - **One open line: the left of its direction**, in all with a verdict: `torch extender.f3d`,
+    2286; `Carrot_Patch_V1.1 2.5kg version.f3d`, 16621 and 19834; `Arms_Body v1.f3d`, 48819;
+    `Annelise.f3z`, 31441; `FlangeCutter.f3z`, 3499; `Micro Class Drone.f3d`, 74057, 76364,
+    78716, 81113. One spline: left too (`Annelise.f3z`, 109437); `SMBeeHive1.2.f3z`, 104436,
+    no verdict.
+  - **An open run of several curves is not settled.** Right of the first curve listed:
+    `Design 19 v1.f3d`, 364; `plate - F3D.f3d`, 13944, and `case bottom - F3Z.f3z`, 8484 (two
+    lines one behind the other, both starting in the point between them); `Annelise.f3z`,
+    28593; `Raspberry Pi 5 Case.f3z`, 31518. Left of it: `Robotito v3.f3z`, 2666, and
+    `Micro Class Drone.f3d`, 64970, 67120, 69258, 71515. Ruled out as the cause: the last
+    curve's own direction, the lowest number, the turn at the first corner (28593
+    contradicts), the byte that is probably "extend".
+  - **Curves that do not join**: `FlangeCutter.f3z`, 10348 (two parallel lines): the body split
+    is left of both, 10398 right of both, 10403 left of the first and right of the second,
+    which is not the order of the planes; 170948 (three lines): the body split (+, +, −), made
+    177668 (+, +, +), 170998 (+, −, −), 171003 (−, −, −), + the left; probably edited since.
+- **No body holder** (7): `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574, names no body and made no
+  piece; what it cut is not known.
+- Not looked at: which piece keeps the record for bodies and curved faces (cone 16, spline 3 of
+  the faces whose copy was found; 23 have no copy in a blob). The one file a curved face alone
+  holds back is `4-4 Sample File.f3d`, 2006 (a spline face).
 - Samples: plane `round_hydrogel_mould_smaller v5.f3d`, 2029 (stream version 5), `7.000 HS
   Shaft.f3d`, 356 (8), `3777 TT Motor.f3d`, 1612 (3), `Voron_Design_Cube_v7.f3d`, 1889 to 2211
   (4; eight in a chain); face `4-4 Sample File.f3d`, 2006; body `HapCompass.f3z`, 23719; circle
