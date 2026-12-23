@@ -1357,6 +1357,7 @@ fn title(code: &str) -> (&'static str, &'static str) {
 fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
     match code {
         "sketch-fixed" => ("Sketches without constraints and dimensions", "sketch", "degraded"),
+        "suppressed" => ("Suppressed or rolled-back features left out", "feature", "degraded"),
         "features-of-parent" => ("Features of the component a body was moved out of", "feature", "degraded"),
         "pasted-bodies" => ("Pasted bodies written as solids", "feature", "degraded"),
         "sketches-of-base-features" => ("Sketches of a base feature copied", "sketch", "degraded"),

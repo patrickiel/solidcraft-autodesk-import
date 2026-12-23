@@ -1533,10 +1533,39 @@ fn f64s<const N: usize>(c: &mut Cursor) -> Option<[f64; N]> {
     out.iter().all(|v| v.is_finite()).then_some(out)
 }
 
-/// The features in order: the one list that holds any; none when every list is empty (the
-/// features are then those the timeline alone holds, [`unlisted`]). A design whose class
-/// table names nothing of a history is [`NO_HISTORY`].
+/// The features in effect in order: [`entries`] without those that are suppressed or stand
+/// behind the timeline's marker (docs/fusion/FORMAT.md "Suppressed and rolled back"): no
+/// stored solid shows them.
 fn feature_list(design: &Design) -> Result<Vec<u64>, Refusal> {
+    let mut list = entries(design)?;
+    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
+    list.retain(|f| !structure::suppressed(design.bytes(*f), &states, design.version));
+    Ok(list)
+}
+
+/// By component, how many features of the feature list and of the timeline are suppressed and
+/// how many stand behind the timeline's marker ([`feature_list`]); the entries of
+/// [`NEUTRAL`] that lose nothing are not counted.
+fn set_aside(design: &Design) -> HashMap<u64, [usize; 2]> {
+    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
+    let items = design.of(TIMELINE).into_iter().flat_map(|t| structure::timeline_items(design.bytes(t), t, design.version).unwrap_or_default());
+    let all: BTreeSet<u64> = entries(design).unwrap_or_default().into_iter().chain(items).collect();
+    let counts = |f: &u64| design.is_feature(*f) && !NEUTRAL.contains(&(design.group(*f), ""));
+    let off = |f: u64| structure::out_of_effect(design.bytes(f), &states, design.version).map(|rolled_back| (f, rolled_back));
+    let (features, rolled_back): (Vec<u64>, Vec<bool>) = all.into_iter().filter(counts).filter_map(off).unzip();
+    let mut out: HashMap<u64, [usize; 2]> = HashMap::new();
+    for (component, rolled_back) in components_of(design, &features).into_iter().zip(rolled_back) {
+        if let Some(component) = component {
+            out.entry(component).or_default()[usize::from(rolled_back)] += 1;
+        }
+    }
+    out
+}
+
+/// The entries of the feature list in order: the one list that holds any; none when every
+/// list is empty (the features are then those the timeline alone holds, [`unlisted`]). A
+/// design whose class table names nothing of a history is [`NO_HISTORY`].
+fn entries(design: &Design) -> Result<Vec<u64>, Refusal> {
     if !design.stores_history() {
         return Err(refusal(NO_HISTORY, "", "the Fusion design stores no feature history: its bodies are the exact solids".into()));
     }
@@ -8580,8 +8609,8 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
 }
 
 /// Gives each component that holds no feature of the feature list `list` that makes or
-/// changes a body the features of its item list that only the timeline holds, in the
-/// timeline's order (FORMAT.md "Features the feature list leaves out"). One that holds
+/// changes a body the features of its item list that only the timeline holds and that are in
+/// effect, in the timeline's order (FORMAT.md "Features the feature list leaves out"). One that holds
 /// RemoveBodies there and nothing else has both, as the timeline orders them: what made the
 /// removed bodies is left out of the list. A component with listed features gets those the
 /// list leaves out at their place among them (FORMAT.md "One command, one feature in each
@@ -8603,8 +8632,10 @@ fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u6
             listed.remove(&f);
         }
     }
+    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
+    let off = |f: u64| structure::suppressed(design.bytes(f), &states, design.version);
     for all in timelines {
-        items.extend(all.into_iter().filter(|i| !listed.contains(i) && design.is_feature(*i) && seen.insert(*i)));
+        items.extend(all.into_iter().filter(|i| !listed.contains(i) && design.is_feature(*i) && !off(*i) && seen.insert(*i)));
     }
     let full: BTreeSet<u64> = parts.iter().filter(|p| !p.1.is_empty()).map(|p| p.0).collect();
     let mut bases: HashMap<u64, u64> = HashMap::new();
@@ -8643,15 +8674,13 @@ fn unlisted(design: &Design, list: &[u64], parts: &mut Split) -> HashMap<u64, u6
 
 /// Puts the features `beside` (component, feature; as the timeline orders them), which the
 /// feature list `list` leaves out, among the listed ones of their components. The entries of
-/// [`NEUTRAL`] and suppressed features change no body and are passed over.
+/// [`NEUTRAL`] change no body and are passed over.
 fn put_beside(design: &Design, list: &[u64], timeline: &HashMap<u64, usize>, beside: &[(u64, u64)], parts: &mut Split) {
     let originals = commands(design, list);
     // where each feature stands in the list; one put in counts with the one it stands behind
     let mut stands: HashMap<u64, usize> = list.iter().enumerate().map(|(k, f)| (*f, k)).collect();
-    let states: BTreeSet<u64> = design.of(STATE).into_iter().collect();
     for &(component, f) in beside {
-        let neutral = NEUTRAL.iter().any(|n| n.0 == design.group(f));
-        if neutral || structure::suppressed(design.bytes(f), &states, design.version) {
+        if NEUTRAL.iter().any(|n| n.0 == design.group(f)) {
             continue;
         }
         let Some(own) = parts.iter_mut().find(|p| p.0 == component).map(|p| &mut p.1) else { continue };
@@ -9246,10 +9275,18 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     let mut out: Vec<(u64, Result<History, Refusal>)> = Vec::with_capacity(parts.len());
     let changes: std::cell::OnceCell<Result<Changes, Refusal>> = std::cell::OnceCell::new();
     let pastes: BTreeSet<u64> = design.of(PASTE_BODIES).into_iter().flat_map(|p| design.refs_of(p, BASE_FEATURE)).collect();
+    let aside = set_aside(&design);
     let one = |part: &(u64, Vec<u64>, [usize; NEUTRAL.len()]), rest: Option<&BTreeSet<&str>>| {
         let (component, features, neutral) = part;
         let borrowed = |mut history: History, list: &[u64], (count, inside): (usize, usize)| {
             let copies = list.iter().filter(|f| pastes.contains(f)).flat_map(|f| design.refs_of(*f, BODY)).filter(|b| own_body(design.bytes(*b))).collect::<BTreeSet<u64>>().len();
+            let words = [
+                "suppressed features are left out: they change nothing in the file's solids either",
+                "features behind the timeline's marker (rolled back) are left out: the file's solids are without them too",
+            ];
+            for (&count, message) in aside.get(component).into_iter().flatten().zip(words).filter(|x| *x.0 > 0) {
+                history.losses.push(Loss { code: "suppressed", count, message: message.into() });
+            }
             if copies > 0 {
                 history.losses.push(Loss {
                     code: "pasted-bodies",
@@ -12295,7 +12332,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
 /// design ([`JOINTS`]).
 pub(crate) fn joints(meta: &Meta, bulk: &[u8]) -> usize {
     let Ok(design) = Design::new(meta, bulk) else { return 0 };
-    let list = feature_list(&design).unwrap_or_default();
+    let list = entries(&design).unwrap_or_default();
     list.iter().filter(|f| JOINTS.contains(&design.group(**f))).count()
 }
 
@@ -12637,6 +12674,12 @@ mod tests {
     /// Two components: the first holds the features 61 to 64, the second 71 to 76. `texts`:
     /// the command of a feature; `effect`: the last two bytes in front of its state.
     fn beside(list: &[u64], timeline: &[u64], texts: &[(u64, &str)], effect: &[(u64, [u8; 2])]) -> (Vec<Vec<u64>>, Vec<u64>) {
+        let (parts, whole, _) = beside_and_aside(list, timeline, texts, effect);
+        (parts, whole)
+    }
+
+    /// As [`beside`], with [`set_aside`] in the order of the components.
+    fn beside_and_aside(list: &[u64], timeline: &[u64], texts: &[(u64, &str)], effect: &[(u64, [u8; 2])]) -> (Vec<Vec<u64>>, Vec<u64>, Vec<(u64, [usize; 2])>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
@@ -12681,7 +12724,24 @@ mod tests {
             design.base.insert(group, FEATURE);
         }
         let (parts, _) = parts_of(&design).unwrap();
-        (parts.iter().map(|p| p.1.clone()).collect(), whole_list(&design, &feature_list(&design).unwrap(), &parts))
+        let aside = set_aside(&design).into_iter().collect::<std::collections::BTreeMap<_, _>>().into_iter().collect();
+        (parts.iter().map(|p| p.1.clone()).collect(), whole_list(&design, &feature_list(&design).unwrap(), &parts), aside)
+    }
+
+    #[test]
+    fn a_listed_feature_that_is_suppressed_or_rolled_back_is_passed_over_and_counted() {
+        let all = [61, 71, 62, 72, 73, 74];
+        let read = |effect: &[(u64, [u8; 2])]| beside_and_aside(&all, &all, &[], effect);
+        assert_eq!(read(&[]), (vec![vec![61, 62], vec![71, 72, 73, 74]], all.to_vec(), vec![]));
+        // 71 suppressed; 73 and 74 behind the marker
+        let (parts, whole, aside) = read(&[(71, [1, 0]), (73, [0, 1]), (74, [1, 1])]);
+        assert_eq!((parts, whole), (vec![vec![61, 62], vec![72]], vec![61, 62, 72]));
+        assert_eq!(aside, [(2, [1, 2])]);
+        // bytes that are no flags say nothing
+        assert_eq!(read(&[(71, [0x35, 0x38])]).2, []);
+        // one the timeline alone holds counts too, the ReparentDecal, which loses nothing, does not
+        let (parts, _, aside) = beside_and_aside(&[61, 71], &[61, 71, 72, 76], &[], &[(72, [1, 0]), (76, [1, 0])]);
+        assert_eq!((parts, aside), (vec![vec![61], vec![71]], vec![(2, [1, 0])]));
     }
 
     #[test]

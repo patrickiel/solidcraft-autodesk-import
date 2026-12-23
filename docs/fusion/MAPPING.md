@@ -474,11 +474,20 @@ component stays its solids):
   - **Where**: a copy of a listed feature (same class, same GUID) stands where that one stands
     in the feature list; any other behind the last feature of the component that the
     timeline has in front of it; a RemoveBody never in front of what made its body.
-  - Passed over: the entries that change no body (`NEUTRAL`, with ReparentDecal), and those whose flags
-    say that they are suppressed or change nothing here (`structure::suppressed`). The
-    self-check would refuse the history if one of these did change a body.
+  - Passed over: the entries that change no body (`NEUTRAL`, with ReparentDecal), and those
+    not in effect (next).
   - A body moved out of the component takes the unlisted features that act on it along
     (`history::whole_list`), but no RemoveBody and no base feature: those are the mover's own.
+- **A feature that is not in effect is left out** (`history::feature_list`,
+  `structure::out_of_effect`; FORMAT.md "Suppressed and rolled back"), listed or in the
+  timeline alone, a sketch as well as a feature of a solid: no stored solid shows it. Loss
+  `suppressed` (degraded), counted for its component, one item for the suppressed ones
+  (`01 00`) and one for those rolled back (`01 01`, `00 01`). It is no lost feature: a
+  component whose history gives its stored solids without it is whole, as an Inventor part
+  is. SolidCraft could keep it as a suppressed feature; that is not done, as for Inventor.
+  What a later feature in effect takes from one that is left out (its sketch, a face it made,
+  the feature a pattern repeats) is missing for it, so that one refuses the component by
+  its own reason.
 - **A design that stores no history has none to import** (`no-history`; FORMAT.md
   "Designs without a history"): the class table of its `MetaStream.dat` names no feature
   list, no timeline and no feature class. Its components are their exact solids, and
