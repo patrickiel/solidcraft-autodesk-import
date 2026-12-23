@@ -520,10 +520,10 @@ fn read_designs(
             });
             // base features, Forms or a PCB layer only: said so only when the stored bodies are exactly theirs
             let history = match history {
-                // a Combine's tools of other components: their bodies as they last were
+                // a Combine's tools that stand as the copies the file keeps
                 Ok(mut h) if !h.tools().is_empty() => match tool_steps(&designs[d].1, own.map(|x| x.0), &mut h) {
                     Ok(()) => Ok(h),
-                    Err(why) => refuse("combine-body", "tool of another component not read", &format!("a body of another component that a Combine takes is not read ({why})")),
+                    Err(why) => refuse("combine-body", "tool not read", &format!("a body that a Combine takes is not read ({why})")),
                 },
                 h => h,
             };
@@ -611,35 +611,28 @@ fn read_designs(
     Ok(out)
 }
 
-/// Gives each tool of the history `h` that is a body of another component its solid, as the
-/// model blob of that component last has it (docs/fusion/FORMAT.md "Combine").
+/// Gives each tool of the history `h` that stands as a copy its solid, from the record of
+/// the model blob that keeps it (docs/fusion/FORMAT.md "Combine").
 fn tool_steps(data: &[u8], structure: Option<&Structure>, h: &mut History) -> Result<(), String> {
     let structure = structure.ok_or("the design's components are not read")?;
     let members = crate::blob_members(data).map_err(|e| e.to_string())?;
-    let mut wanted = h.tools();
-    for component in &structure.components {
-        for list in component.body_blobs() {
-            let here: Vec<(u64, u64)> = list.bodies.iter().chain(&list.left_out).copied().filter(|b| wanted.contains(&b.1)).collect();
-            if here.is_empty() {
-                continue;
+    let mut wanted: BTreeMap<String, Vec<(u64, usize)>> = BTreeMap::new();
+    for (holder, blob, record) in h.tools() {
+        wanted.entry(blob).or_default().push((holder, record));
+    }
+    for (name, tools) in wanted {
+        let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == name);
+        let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
+        let open = crate::open_blob(&blob, None, 0).map_err(|e| e.to_string())?;
+        for (holder, record) in tools {
+            if !open.asked.iter().any(|a| a.1 == record) {
+                return Err("the copy its blob keeps is no body".into());
             }
-            let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
-            let blob = member.ok_or("its blob is not in the file")?.read(data).map_err(|e| e.to_string())?;
-            let keys: Vec<u64> = here.iter().map(|b| b.0).collect();
-            let left_out = list.bodies.len() + list.left_out.len() - here.len();
-            let open = crate::open_blob(&blob, Some(&keys), left_out).map_err(|e| e.to_string())?;
-            for (key, body) in here {
-                let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or(crate::NOT_IN_BLOB)?.1;
-                let solid = open.body(record).map_err(|e| e.to_string())?;
-                h.set_tool(body, &step::write(&solid, component.name.as_deref().unwrap_or("Tool")));
-                wanted.remove(&body);
-            }
+            let solid = open.body(record).map_err(|e| e.to_string())?;
+            h.set_tool(holder, step::write(&solid, "Tool"));
         }
     }
-    match wanted.is_empty() {
-        true => Ok(()),
-        false => Err("no model blob lists it".into()),
-    }
+    Ok(())
 }
 
 /// Gives each base feature's body of the history `h` its solid, read from the model blob

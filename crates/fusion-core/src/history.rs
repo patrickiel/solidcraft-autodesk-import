@@ -127,6 +127,8 @@ const GROUP: &str = "A917FE80";
 const TIMELINE: &str = "B65B5682";
 /// The state of a timeline item.
 const STATE: &str = "6CCF41D5";
+/// The messages Fusion shows on an object, and how grave they are.
+const MESSAGES: &str = "5FBE538E";
 /// The class every feature derives from (FORMAT.md "Features the feature list leaves out").
 const FEATURE: &str = "A2052F46";
 /// The feature that brings bodies made in another component into a new one, as a base
@@ -641,14 +643,15 @@ pub enum Feature {
         /// The name of the body, when a Move names it; else none.
         named: Option<String>,
     },
-    /// The body of another component that a Combine takes as a tool, as its component's
-    /// model blob last has it: an import feature of exactly that solid, in front of the
-    /// Combine (docs/fusion/MAPPING.md "Combine").
+    /// A tool of a Combine that no earlier feature of the component made, as the copy the
+    /// component's model blob keeps of it: an import feature of exactly that solid, in
+    /// front of the Combine (docs/fusion/MAPPING.md "Combine").
     Tool {
         name: String,
-        /// The body object its body record names: a model blob of the other component
-        /// lists it.
-        body: u64,
+        /// The Combine's holder that names it.
+        holder: u64,
+        /// The blob that keeps the copy, and its record there.
+        kept: (String, usize),
         /// The body as STEP, in the coordinates of its own component; empty until the
         /// caller has read it from the blob ([`History::tools`], [`History::set_tool`]).
         step: String,
@@ -816,22 +819,22 @@ impl History {
         self.features.iter().filter_map(body).collect()
     }
 
-    /// The bodies of other components its Combines take as tools, by their body objects.
-    pub fn tools(&self) -> BTreeSet<u64> {
-        let body = |f: &Feature| match f {
-            Feature::Tool { body, .. } => Some(*body),
+    /// The copies its Combines take as tools, by their holders: each with the model blob
+    /// that keeps it and its record there.
+    pub fn tools(&self) -> Vec<(u64, String, usize)> {
+        let tool = |f: &Feature| match f {
+            Feature::Tool { holder, kept: (blob, record), .. } => Some((*holder, blob.clone(), *record)),
             _ => None,
         };
-        self.features.iter().filter_map(body).collect()
+        self.features.iter().filter_map(tool).collect()
     }
 
-    /// Gives every tool that is the body `body` of another component its solid as STEP.
-    pub fn set_tool(&mut self, body: u64, text: &str) {
+    /// Gives the tool of the holder `holder` its solid as STEP.
+    pub fn set_tool(&mut self, holder: u64, text: String) {
         for f in &mut self.features {
-            if let Feature::Tool { body: b, step, .. } = f {
-                if *b == body {
-                    *step = text.to_string();
-                }
+            match f {
+                Feature::Tool { holder: h, step, .. } if *h == holder => return *step = text,
+                _ => {}
             }
         }
     }
@@ -3972,13 +3975,24 @@ fn kept_numbers(design: &Design, id: u64) -> Option<Vec<u64>> {
 /// The numbers of the copies the selection `id` keeps of the face it names; None when it
 /// keeps none or something else.
 fn face_copies(design: &Design, id: u64) -> Option<Vec<u64>> {
-    let number = |copy: u64| {
-        let d = design.bytes(copy);
-        let mut c = Cursor { d, p: structure::header(d, copy)?.1 };
-        (design.group(copy) == FACE_COPY && c.take(2)? == [0, 0]).then(|| c.u64())?
-    };
     let copies = selection_copies(design, id, false).filter(|c| !c.is_empty())?;
-    copies.into_iter().map(number).collect()
+    copies.into_iter().map(|c| copy_number(design, c)).collect()
+}
+
+/// The number of the copy `id` of a face or a body.
+fn copy_number(design: &Design, id: u64) -> Option<u64> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    (design.group(id) == FACE_COPY && c.take(2)? == [0, 0]).then(|| c.u64())?
+}
+
+/// The copy the model blob of the component `component` keeps of the one body the holder
+/// `holder` of a Combine names: the blob and the record (docs/fusion/FORMAT.md "Combine").
+fn kept_tool(design: &Design, kept: &Kept, component: u64, holder: u64) -> Option<(String, usize)> {
+    let [selection] = listed(design, holder)?[..] else { return None };
+    let [copy] = design.refs_of(selection, FACE_COPY)[..] else { return None };
+    let number = copy_number(design, copy)?;
+    kept.get(&(component, number)).cloned()
 }
 
 /// The faces the copies with the numbers `numbers` of a selection keep, whatever their tags:
@@ -6338,6 +6352,41 @@ fn held_body(design: &Design, holder: u64) -> Option<u64> {
     (records.len() == 1).then(|| records[0])
 }
 
+/// Whether Fusion could not compute the feature `f`: its message object says so
+/// (docs/fusion/FORMAT.md "A feature's message"). Such a feature left every body as it was.
+fn failed(design: &Design, f: u64) -> bool {
+    ![SKETCH_FEATURE, SKETCH].contains(&design.group(f)) && !is_imported(design.group(f)) && in_error(design, f)
+}
+
+/// Whether a message object of `id` says that something could not be computed.
+fn in_error(design: &Design, id: u64) -> bool {
+    const ERROR: u32 = 3;
+    design.refs_of(id, MESSAGES).iter().any(|m| messages(design, *m).is_some_and(|(of, level)| of > 0 && level == ERROR))
+}
+
+/// Whether the selection `id` says that Fusion lost the body it names.
+fn lost(design: &Design, id: u64) -> bool {
+    in_error(design, id) && design.refs_of(id, FACE_COPY).is_empty()
+}
+
+/// The message object `id`: how many messages it lists and its level.
+fn messages(design: &Design, id: u64) -> Option<(usize, u32)> {
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    if c.take(6)? != [0, 1, 0, 0, 0, 0] {
+        return None;
+    }
+    let n = c.count(1)?;
+    for _ in 0..n {
+        design.reference(&mut c)?;
+    }
+    if n == 0 {
+        return Some((0, 0));
+    }
+    Some((n, c.u32()?))
+}
+
 /// The one body record a RemoveBody names (docs/fusion/FORMAT.md "RemoveBody").
 fn removed_body(design: &Design, f: u64) -> Option<u64> {
     let [holder] = design.refs_of(f, PROFILE)[..] else { return None };
@@ -6360,7 +6409,7 @@ fn held_bodies(design: &Design, holder: u64) -> Option<Vec<u64>> {
     let mut out = Vec::new();
     for selection in selections(design, holder)? {
         // beside the record: its recipe, its state, and the feature and item list it is of
-        let known = |r: &u64| matches!(design.group(*r), RECIPE | "5FBE538E" | STATE | ITEM_LIST) || design.is_feature(*r);
+        let known = |r: &u64| matches!(design.group(*r), RECIPE | MESSAGES | STATE | ITEM_LIST) || design.is_feature(*r);
         let named: Vec<u64> = design.refs(selection).into_iter().filter(|r| !known(r)).collect();
         match named[..] {
             [record] if design.group(record) == BODY_RECORD && !out.contains(&record) => out.push(record),
@@ -9370,7 +9419,7 @@ fn every(design: &Design, shared: &Shared, component: u64, list: Option<&[u64]>,
         }
         None => out.push(Blocker { features: usize::from(feature), ..b }),
     };
-    for &f in list.iter().filter(|f| !is_read(design.group(**f))) {
+    for &f in list.iter().filter(|f| !is_read(design.group(**f)) && !failed(design, **f)) {
         let kind = if kind_of(f).is_empty() { "an object of no class" } else { kind_of(f) };
         add(Blocker { code: "feature-kind", what: kind.to_string(), features: 0, follows: false, message: String::new() }, true);
     }
@@ -9451,7 +9500,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     // every feature of a kind that is read
     let mut others: Vec<String> = Vec::new();
-    for &f in list {
+    let mut errors: BTreeSet<u64> = list.iter().copied().filter(|f| failed(design, *f)).collect();
+    for &f in list.iter().filter(|f| !errors.contains(f)) {
         let group = design.group(f);
         if !is_read(group) {
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
@@ -9646,6 +9696,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         remove_beside!(place);
         starts.push((f, out.features.len()));
+        if errors.contains(&f) {
+            continue;
+        }
         // the component the feature is of, and the bodies it counts for here
         let (home, only) = match brought.and_then(|b| Some((*b.theirs.get(&f)?, &b.records))) {
             Some((home, records)) => (home, Some(records)),
@@ -9731,38 +9784,43 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let body = |record: u64| format!("Body {record}");
             let mut used = Vec::with_capacity(c.tools.len() + 1);
-            // the tools of other components: their names here
+            // the tools that stand as their copies: their names here
             let mut foreign: Vec<String> = Vec::new();
+            // without its target Fusion left the Combine undone
+            if held_body(design, c.target).is_none() && listed(design, c.target).is_some_and(|s| s.iter().any(|s| lost(design, *s))) {
+                errors.insert(f);
+                continue;
+            }
             for holder in std::iter::once(c.target).chain(c.tools.iter().copied()) {
-                let Some(record) = held_body(design, holder) else {
-                    return Err(refusal("combine-body", "body not found", me("names a body that is not found (a body an earlier feature changed or moved)")));
-                };
-                let Some((object, maker, _)) = body_record(design, record) else {
-                    return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
-                };
-                if !list[..place].contains(&maker) {
-                    let [here, there] = components_of(design, &[f, maker])[..] else { unreachable!("two were asked") };
-                    if here.is_none() || there.is_none() || here == there {
-                        return Err(refusal("combine-component", "body made by no earlier feature", me("names a body no earlier feature of its component made")));
-                    }
+                let known = held_body(design, holder).and_then(|record| Some((record, body_record(design, record)?)));
+                let here = |maker: u64, record: u64| list[..place].contains(&maker) && !gone.contains(&record);
+                let Some((record, (object, maker, _))) = known.filter(|(record, b)| holder == c.target || here(b.1, *record)) else {
                     if holder == c.target {
-                        return Err(refusal("combine-component", "target of another component", me("changes a body of another component")));
+                        return Err(refusal("combine-body", "body not found", me("changes a body that is not found")));
                     }
+                    // what this component did not make, or no longer has: the copy its blob keeps
+                    let Some(kept) = kept_tool(design, shared.kept.get_or_init(|| kept_records(design)), home, holder) else {
+                        return Err(refusal("combine-body", "body not found", me("names a body that is not found, and no copy of it")));
+                    };
                     let Some((axis, angle, translate)) = transform(design, holder).as_ref().and_then(motion) else {
                         return Err(refusal("combine-component", "tool not placed by a rigid motion", me("names a body of another component whose place here is not read")));
                     };
-                    // a name of its own: another Combine can take the same body again, and this
-                    // one the same body of each occurrence of its component
-                    let again = foreign.iter().filter(|t| t.split(" of ").next() == Some(&body(record))).count();
-                    let title = unique(format!("{} (tool)", named(d, "Combine", place)));
-                    let tool = format!("{} of {f}{}", body(record), if again > 0 { format!(" ({})", again + 1) } else { String::new() });
-                    out.features.push(Feature::Tool { name: title.clone(), body: object, step: String::new(), named: tool.clone() });
+                    let named = format!("Tool {holder}");
+                    let name = unique(format!("{} (tool)", self::named(d, "Combine", place)));
+                    out.features.push(Feature::Tool { name: name.clone(), holder, kept, step: String::new(), named: named.clone() });
                     if angle != 0.0 || translate != [0.0; 3] {
-                        out.features.push(Feature::Move { name: unique(format!("{title} place")), bodies: vec![tool.clone()], axis, angle, translate });
+                        out.features.push(Feature::Move { name: unique(format!("{name} place")), bodies: vec![named.clone()], axis, angle, translate });
                     }
-                    foreign.push(tool);
+                    foreign.push(named);
                     tools_brought += 1;
                     continue;
+                };
+                if !list[..place].contains(&maker) {
+                    let other = matches!(components_of(design, &[f, maker])[..], [Some(here), Some(there)] if here != there);
+                    return Err(match other {
+                        true => refusal("combine-component", "target of another component", me("changes a body of another component")),
+                        false => refusal("combine-component", "body made by no earlier feature", me("names a body no earlier feature of its component made")),
+                    });
                 }
                 if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
                     return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
@@ -9800,7 +9858,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let (Some([piece]), "cut") = (records.get(&f).map(Vec::as_slice), operation) {
                 pieces.insert(*piece, format!("{} (1)", body(used[0].0)));
             }
-            // kept are the component's own tools: a body of another component stays there
+            // kept are the component's own tools: a copy goes
             let keep = c.keep && used.len() > 1;
             out.features.push(Feature::Combine {
                 name: unique(named(d, "Combine", place)),
@@ -11969,8 +12027,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("forms", forms, "a Form's body is the solid the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
+    lose("features-failed", errors.len(), "features Fusion itself could not compute (it shows them with an error) changed nothing in the design and are left out");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
-    lose("combine-tools", tools_brought, "a body of another component that a Combine joins or cuts with stands here as its exact solid: it no longer follows its component");
+    lose("combine-tools", tools_brought, "a body a Combine joins or cuts with that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
@@ -15668,23 +15727,99 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_of_another_component_is_an_import_feature_in_front_of_its_combine() {
-        let tool = |body, named: &str| Feature::Tool { name: "Combine1 (tool)".into(), body, step: String::new(), named: named.into() };
+    fn a_tool_that_stands_as_its_copy_is_an_import_feature_in_front_of_its_combine() {
+        let tool = |holder, named: &str| Feature::Tool { name: "Combine1 (tool)".into(), holder, kept: ("BREP.b.smb".into(), 3), step: String::new(), named: named.into() };
         let mut h = History {
             features: vec![
-                tool(43, "Body 33 of 10"),
-                Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 34".into(), tools: vec!["Body 33 of 10".into()], keep: false },
-                tool(43, "Body 33 of 11"),
+                tool(12, "Tool 12"),
+                Feature::Combine { name: "Combine1".into(), operation: "cut", target: "Body 34".into(), tools: vec!["Tool 12".into()], keep: false },
+                tool(13, "Tool 13"),
             ],
             ..History::default()
         };
-        // the same body for two Combines: one solid to read, given to both
-        assert_eq!(h.tools(), BTreeSet::from([43]));
-        h.set_tool(43, "ISO");
+        assert_eq!(h.tools(), [(12, "BREP.b.smb".to_string(), 3), (13, "BREP.b.smb".to_string(), 3)]);
+        h.set_tool(12, "ISO".into());
         let written = h.written(4, 2);
-        assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Body 33 of 10"])));
-        assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!("ISO"), &json!(["Body 33 of 11"])));
-        assert_eq!(written[1]["tools"], json!(["Body 33 of 10"]));
+        assert_eq!((&written[0]["type"], &written[0]["step"], &written[0]["body_names"]), (&json!("import"), &json!("ISO"), &json!(["Tool 12"])));
+        assert_eq!((&written[2]["step"], &written[2]["body_names"]), (&json!(""), &json!(["Tool 13"])));
+        assert_eq!(written[1]["tools"], json!(["Tool 12"]));
+    }
+
+    #[test]
+    fn a_combines_tool_is_the_record_its_copys_number_stands_at() {
+        use crate::structure::tests::{blob, container, plain, streams};
+        let version = 8;
+        let list = |ids: &[u64]| [(ids.len() as u32).to_le_bytes().to_vec(), ids.iter().flat_map(|id| plain(*id, version)).collect()].concat();
+        let copy = |number: u64| [&[0, 0], &number.to_le_bytes()[..], &plain(20, version)].concat();
+        let mut numbers = vec![0, 0];
+        numbers.extend(2u32.to_le_bytes());
+        (0..=2u64).for_each(|k| numbers.extend((7 << 40 | k).to_le_bytes()));
+        numbers.extend([0, 0]);
+        numbers.extend(2u32.to_le_bytes());
+        [90u64, 80].iter().for_each(|id| numbers.extend(id.to_le_bytes()));
+        let (meta, bulk) = streams(
+            version,
+            &[
+                ("CD57BC48-50EC-47DC-975A-FB6DEA72F4DA", 31, "", container(41, 20, version)),
+                ("40DCC3F41D-E94F-B3B1-3E95-9B6ABE572C", 41, "", blob("BREP.b.smb", &[(0, 52)], 31, version)),
+                ("E55D0457-0000-0000-0000-000000000000", 900, "", numbers),
+                // three holders, each of one selection: of a copy the blob keeps, of one it
+                // does not, and of none
+                ("2CA5A1CD-0000-0000-0000-000000000000", 12, "", [vec![0, 0], list(&[22])].concat()),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 13, "", [vec![0, 0], list(&[23])].concat()),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 14, "", [vec![0, 0], list(&[24])].concat()),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 15, "", [vec![0, 0], list(&[22, 23])].concat()),
+                ("5A1BF548-0000-0000-0000-000000000000", 22, "", [vec![0, 0], plain(60, version)].concat()),
+                ("9716F783-0000-0000-0000-000000000000", 23, "", [vec![0, 0], plain(61, version)].concat()),
+                ("9716F783-0000-0000-0000-000000000000", 24, "", vec![0, 0]),
+                ("C46D3EEB-0000-0000-0000-000000000000", 60, "", copy(80)),
+                ("C46D3EEB-0000-0000-0000-000000000000", 61, "", copy(70)),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let of = |component, holder| kept_tool(&design, &kept_records(&design), component, holder);
+        assert_eq!(of(20, 12), Some(("BREP.b.smb".to_string(), 2)));
+        assert_eq!((of(20, 13), of(20, 14), of(20, 15)), (None, None, None));
+        // a number is one of its component only
+        assert_eq!(of(21, 12), None);
+    }
+
+    #[test]
+    fn a_feature_with_a_message_of_the_level_error_failed() {
+        use crate::structure::tests::{plain, streams};
+        let version = 8;
+        let message = |refs: &[u64], level: u32| {
+            let mut out = vec![0, 1, 0, 0, 0, 0];
+            out.extend((refs.len() as u32).to_le_bytes());
+            refs.iter().for_each(|id| out.extend(plain(*id, version)));
+            if !refs.is_empty() {
+                out.extend(level.to_le_bytes());
+            }
+            out
+        };
+        let feature = |message: u64| [vec![0, 0], plain(message, version)].concat();
+        let (meta, bulk) = streams(
+            version,
+            &[
+                ("DD405BC2-0000-0000-0000-000000000000", 10, "", feature(20)),
+                ("DD405BC2-0000-0000-0000-000000000000", 11, "", feature(21)),
+                ("DD405BC2-0000-0000-0000-000000000000", 12, "", feature(22)),
+                ("DD405BC2-0000-0000-0000-000000000000", 13, "", feature(23)),
+                ("5FBE538E-0000-0000-0000-000000000000", 20, "", message(&[], 0)),
+                ("5FBE538E-0000-0000-0000-000000000000", 21, "", message(&[30], 2)),
+                ("5FBE538E-0000-0000-0000-000000000000", 22, "", message(&[30], 3)),
+                ("5FBE538E-0000-0000-0000-000000000000", 23, "", message(&[30, 31], 3)),
+                ("1ABFB679-0000-0000-0000-000000000000", 30, "", vec![0, 0]),
+                ("1ABFB679-0000-0000-0000-000000000000", 31, "", vec![0, 0]),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!([20, 21, 22, 23].map(|id| messages(&design, id)), [Some((0, 0)), Some((1, 2)), Some((1, 3)), Some((2, 3))]);
+        assert_eq!([10, 11, 12, 13].map(|id| in_error(&design, id)), [false, false, true, true]);
     }
 
     #[test]

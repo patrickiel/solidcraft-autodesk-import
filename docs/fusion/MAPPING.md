@@ -1268,21 +1268,21 @@ component stays its solids):
     parameters (`Chamfer1`, `Chamfer1_2`).
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
-  A **tool of another component** (its record's maker is of one) stands in front of the
-  Combine as an import feature with the solid the file stores for that body (`NAME
-  (tool)`, its body `Body N of F` after its record and the Combine; the same body of a second
-  occurrence `Body N of F (2)`), moved by the holder's
+  A **tool no earlier feature of the component made** (its record's maker is of another
+  component, an earlier feature used it up, or its holder names no record) stands in front
+  of the Combine as an import feature with the copy the component's `.smb` keeps of it (`NAME
+  (tool)`, its body `Tool N` after its holder), moved by the holder's
   transform where that is not the identity (`NAME (tool) place`); loss `combine-tools`,
-  degraded: it no longer follows its component. So a component holds all it needs and is
+  degraded: it no longer follows what made it. So a component holds all it needs and is
   checked alone; SolidCraft 0.68.0 also combines across components, but refuses to use up a
   tool whose component is placed more than once. With tools kept the Combine keeps its own
   and a `remove` behind it takes out the foreign copies, which stand in their own component;
   a tool used up goes there by the RemoveBody the Combine names (FORMAT.md "Combine").
   Refused: a header that is not read and the operation 2 (`combine-kind`); a new component,
-  a body of the component that no earlier feature made, a target of another component, a tool
+  a target no earlier feature of the component made, a tool
   whose transform is no rotation with a translation, a GUID or a list in front without such a
-  tool found (`combine-component`); a foreign tool whose solid is not read (`combine-body`); a holder that does not name one selection
-  `9716F783` of one body record, a body named twice or used up by an earlier Combine, a
+  tool found (`combine-component`); a tool without a copy or whose copy is not read, a target that does not
+  name one selection `9716F783` of one body record (`combine-body`); a body named twice or a target used up by an earlier Combine, a
   body whose maker gives it no name here (`body made by KIND`; an extrude, a revolve, a
   primitive, a Mirror, a pattern and an import feature do: a base feature's or a Form's body
   is named as for a Move, `history::name_imported`; confirmed: `Y 1610 Ballscrew` of `PrintNC V4
@@ -1291,6 +1291,10 @@ component stays its solids):
   (`combine-body`, with what). The bodies of one feature that a joining extrude made one
   count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
   ("Bodies of a join or cut", rule 2).
+- **A feature Fusion could not compute** (FORMAT.md "A feature's message", level 3; no sketch
+  and no base feature) is left out, of whatever kind, read or not: it changed nothing. So is a
+  Combine whose target Fusion lost. Loss `features-failed`; the check against the stored
+  solids decides as for every history.
 - **Move** of whole bodies → `move` (FORMAT.md "Move"), in its place: `bodies` the names
   of the bodies its selections' records name, and the stored motion (the matrix, whatever
   the kind) as a rotation about an axis through the component's origin (`origin` 0,
