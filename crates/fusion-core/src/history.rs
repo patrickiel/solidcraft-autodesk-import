@@ -5269,9 +5269,9 @@ fn instance(key: u32) -> Option<[u32; 2]> {
     Some([(s - j) as u32, j as u32])
 }
 
-/// What a pattern of features needs to find those it repeats.
+/// What a pattern or a Mirror of features needs to find those it repeats.
 struct Repeated<'k> {
-    /// The component's features and the pattern's place among them.
+    /// The component's features and the place of the pattern or Mirror among them.
     list: &'k [u64],
     place: usize,
     /// Where the written features of each one begin, the pattern's own last.
@@ -5282,13 +5282,15 @@ struct Repeated<'k> {
 
 impl Repeated<'_> {
     /// The places among the written `features` of those that stand for the `held` ones, their
-    /// sketches left aside. Else (what, the sentence's end).
+    /// sketches left aside. A Mirror or pattern among them stands for its copies, not for what it
+    /// copied, in Fusion as in SolidCraft (docs/fusion/FORMAT.md "Mirror", "A Mirror or pattern
+    /// of a Mirror or pattern"). Else (what, the sentence's end).
     fn places(&self, design: &Design, held: &[u64], features: &[Feature]) -> Result<Vec<usize>, (&'static str, String)> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | FILLET | CHAMFER | HOLE) {
-                return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft's pattern does not take")));
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | FILLET | CHAMFER | HOLE | MIRROR | PATTERN | CIRCULAR) {
+                return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
                 if self.past && self.list[..self.place].contains(&g) {
@@ -5298,6 +5300,10 @@ impl Repeated<'_> {
                 return Err(("of another component", "repeats a feature that is not one before it in its component".into()));
             };
             let own = self.starts[k].1..self.starts[k + 1].1;
+            let of_bodies = |at: usize| matches!(&features[at], Feature::Mirror { bodies, .. } | Feature::Pattern { bodies, .. } | Feature::Circular { bodies, .. } if !bodies.is_empty());
+            if own.clone().any(of_bodies) {
+                return Err(("copies of whole bodies", format!("repeats the feature {g} ({kind}), which copies whole bodies: what its copies are is not proved")));
+            }
             out.extend(own.filter(|at| !matches!(features[*at], Feature::Sketch { .. })));
         }
         out.sort_unstable();
@@ -9318,23 +9324,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     held
                 };
-                let mut features = Vec::new();
-                for g in held {
-                    let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-                    if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | FILLET | CHAMFER | HOLE) {
-                        return no("mirror-feature", kind, &format!("repeats the feature {g} ({kind}), which SolidCraft's mirror does not take"));
-                    }
-                    let Some(k) = starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < starts.len()) else {
-                        if past.is_some() && list[..place].contains(&g) {
-                            // reading on past a refusal: the feature was stepped over
-                            continue;
-                        }
-                        return no("mirror-feature", "of another component", "repeats a feature that is not one before it in its component");
-                    };
-                    let own = starts[k].1..starts[k + 1].1;
-                    features.extend(own.filter(|at| !matches!(out.features[*at], Feature::Sketch { .. })));
-                }
-                features.sort_unstable();
+                let repeated = Repeated { list, place, starts: &starts, past: past.is_some() };
+                let features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("mirror-feature", what, me(&why)))?;
                 let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
                 mirrors_fixed += usize::from(origin.is_none());
                 // the bodies its copies of new-body steps are get no name: a later feature
@@ -15281,8 +15272,8 @@ mod tests {
     fn a_pattern_of_features_names_those_it_repeats_without_their_sketches() {
         use crate::structure::tests::streams;
         let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
-        let (cut, bent) = (id(EXTRUDE), id(MIRROR));
-        let (meta, bulk) = streams(8, &[(&cut, 50, "", vec![0, 0]), (&cut, 51, "", vec![0, 0]), (&bent, 52, "", vec![0, 0])], &[]);
+        let (cut, bent, mirror) = (id(EXTRUDE), id(THREAD), id(MIRROR));
+        let (meta, bulk) = streams(8, &[(&cut, 50, "", vec![0, 0]), (&cut, 51, "", vec![0, 0]), (&bent, 52, "", vec![0, 0]), (&mirror, 53, "", vec![0, 0])], &[]);
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
         let sketch = || Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: json!({}) };
@@ -15294,7 +15285,12 @@ mod tests {
         let (list, starts) = ([50, 51, 52, 60], [(50, 0), (51, 3), (52, 4), (60, 4)]);
         let find = |past, held: &[u64], features: &[Feature]| Repeated { list: &list, place: 3, starts: &starts, past }.places(&design, held, features).map_err(|e| e.0);
         assert_eq!(find(false, &[51, 50], &features), Ok(vec![0, 2, 3]));
-        assert_eq!(find(false, &[52], &features), Err("Mirror"));
+        assert_eq!(find(false, &[52], &features), Err("Thread"));
+        // a Mirror of features is repeated as any feature, one of whole bodies is not
+        let mirrored = |of: Vec<usize>, bodies: Vec<String>| Feature::Mirror { name: "Mirror1".into(), features: of, bodies, made: Vec::new(), plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let nested = |mirror| Repeated { list: &[50, 53, 60], place: 2, starts: &[(50, 0), (53, 1), (60, 2)], past: false }.places(&design, &[53, 50], &[gone(), mirror]).map_err(|e| e.0);
+        assert_eq!(nested(mirrored(vec![0], Vec::new())), Ok(vec![0, 1]));
+        assert_eq!(nested(mirrored(Vec::new(), vec!["Body 1".into()])), Err("copies of whole bodies"));
         // one not before it, and one stepped over
         let early = |past| Repeated { list: &list, place: 3, starts: &starts[1..], past }.places(&design, &[50], &features).map_err(|e| e.0);
         assert_eq!([early(false), early(true)], [Err("of another component"), Ok(vec![])]);
