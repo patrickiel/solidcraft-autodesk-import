@@ -2601,24 +2601,82 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     bytes: `00 00`, a reference to a second recipe `7ACC2A03` of the same size, `00`). **Its
     number, the u64 at byte 21, stands in the list `E55D0457` of the component's `.smb` as
     a face copy's does**: 115 of copy 4773 is the third of the 23 numbers of list 26, so
-    the edge as it was picked would be record #3 of that blob. That record is no face (the
-    tagged faces of the blob are its records 10, 11, 20 and from 116 on) and no edge around
-    a face; what it holds was not read, so **the edge's geometry is not read** and such a
-    path is refused. Eight copies of `8-2 Sample File.f3d` have the 200 bytes (numbers 26
-    to 29, 31, 56, 100, 115), one of them a sweep's.
+    the edge as it was picked is record #3 of that blob. Eight copies of `8-2 Sample
+    File.f3d` have the 200 bytes (numbers 26 to 29, 31, 56, 100, 115), one of them a
+    sweep's; the ten of `Halo Controller v137.f3d` 357142 have 240 (numbers 94577 to
+    94586, not looked at).
+    - **The record is an `edge` that stands alone**: the fields of an edge of the stored
+      solid's stream (an attribute, an integer, a null; then the start vertex, the start
+      parameter, the end vertex, the end parameter, the coedge, the curve, the sense, a
+      text), **the coedge null**: no face and no loop refers to it, only its two `vertex`
+      records and its curve belong to it. `8-2 Sample File.f3d`, `.smb` record #3: `edge:
+      $-1 2 $-1 $28 0.304692654 $29 2.8369 $-1 $30 F 'unknown'`, the curve #30
+      `ellipse-curve: (0 -1.25 0) (-0 -1 -0) (5 0 0) 1` (cm): the arc of the circle of 50 mm
+      about the Y axis in the plane y = −12.5 mm from 0.304692654 to 2.8369 rad, its ends
+      at z = 15 mm. **It is an open arc, not a closed edge**, and so in all four files
+      that wait for it: `8-3 Sample File.f3d` the same record; `6-12 Example File.f3d` and
+      `6-12 END File.f3d` (Sweep 2610, selection 2628, copy 2661, number 96, record #3 of
+      34) `edge: $-1 2 $-1 $39 -2.25273649 $40 -0 $-1 $41 F` on `ellipse-curve:
+      (0 -2.5 -2.68431748) (-0 -1 -0) (-5.63693785 0 2.68431748) 1`, a circle of
+      62.4344686 mm.
+    - Looked at in every sweep along edges whose blob was read (56 selections in 11
+      sweeps of 9 files): each number leads to such an `edge` with a null coedge and the
+      sense forward, none with the same vertex at both ends. The curves: `straight-curve`
+      (`z_tensioner_bracket_a_x2.f3d` 3655, five; 14 of the 28 of `Annelise.f3z` 31795),
+      `ellipse-curve` (12 of those 28, the four files), `intcurve-curve`
+      (`screw_handle.f3d` 504 and `Adjust_screw.f3d` 714, two each, from (5, 0, 0) to
+      (0, 5, 12) mm and beside it). A number can stand in the lists of several blobs of a
+      file (`the-circuit-graver-ii v42.f3z` 179472 and 179619, numbers 172 to 179: six of
+      the eight stand in the lists of two or three blobs, and what the other list keeps
+      at that place is another `edge`, a `face` (174) or a `body` (179)); the list of the
+      blob of the sweep's own component is the one to ask.
+    - The other sweeps along edges, by what holds them back besides: `the-circuit-graver-ii
+      v42.f3z` 179472 (a cut, 1 and 1, four edges) and 179619 (a join, 0 and 1, four
+      edges, behind that cut), `screw_handle.f3d` 504 and `Adjust_screw.f3d` 714 (cuts
+      with a rail), `Annelise.f3z` 31795 (a cut, 0.18 and 0.18, 28 edges) and 47769 (a cut,
+      0 and 1, seven edges), `Halo Controller v137.f3d` 357142 (a new body, 0 and 1, ten
+      edges, in a component other features hold back), `z_tensioner_bracket_a_x2.f3d` 3655
+      (a cut, 1 and 0). **No sweep of a whole path of edges is in a component that
+      could be checked**, and none of several edges that is no cut.
 - **The distances**: AgainstDistance and AlongDistance are parameter items `D91D429C`
   without a unit, **each the share of the path the profile is carried, against and along
   the path's direction, from where it stands.** Along 1 with Against 0 in 57, both 1 in
   12, Against 1 with Along 0 in 15; others: 0.75 and 0.75 (`8-2`, `8-3 Sample File.f3d`,
-  `6-12 Example File.f3d`, `6-12 END File.f3d`: one closed edge), 0 and 0.5 (the six of
+  `6-12 Example File.f3d`, `6-12 END File.f3d`: one open arc, the profile in its middle),
+  0 and 0.5 (the six of
   `MGB_3.f3z`), 0 and 1.03 (2), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
   are 1 in every object that has them. **Proved by the stored solids for one form**
   ("Checked by the solids" below): with the profile at one end of an open path, 1 and 0
   as well as 0 and 1 give the whole path (`safety pin v2.f3d` has Against 1,
   `Teaching+Wall+IND (1).f3z` 28853 Along 1): the one that points off the path carries
-  nothing. Not proved: both 1 (12; by the name the whole path with the profile anywhere on
-  it), a closed path, a profile that stands at no end, a share between 0 and 1. Not
-  settled: which way along the path "along" is.
+  nothing. **With the profile between the path's ends, each share is of the part of the
+  path on its side of the profile**, proved for the profile in the middle of one arc and
+  two equal shares:
+  - `8-2 Sample File.f3d`: the plane of the profile's sketch (x = 0) crosses the arc at
+    π/2, its middle; half the arc is π/2 − 0.304692654 = 1.266103673 rad, and 0.75 of it
+    is 0.949577755. **The blob with the history (`.smbh`) keeps the path as the sweep ran
+    it, as two edges that stand alone** (null coedge, each with an attribute
+    `sketch_attrib_def`), records #7 and #8: `edge: $27 -1 $-1 $28 0 $29 0.949577755 $-1
+    $30 F` on `ellipse-curve: (0 -1.25 0) (0 1 -0) (0 0 5) 1 T 0 T 0.949577755` and the
+    same about the other normal `(0 -1 0)`: from the profile's place (0, −12.5, 50) mm
+    by 0.949577755 rad each way. The swept body's own edges run −0.949577755 to
+    0.949577755 (the model blob's #429, #666, #683 and others), and its end faces are the
+    planes with the normals (0.582026499, 0, ∓0.813169819) = (cos, 0, ∓sin) of that angle
+    (`.smbh` #749, #1321).
+  - `6-12 Example File.f3d`: the arc turns 2.25273649 rad, the profile's plane crosses
+    its middle, 0.75 of the half is 0.844776184; `.smbh` #8 and #9 are the two lone edges
+    `0 … 0.844776182` on the circle's two normals, each curve's major axis (0, 0,
+    6.24344686) cm: from the point of the circle straight above its centre.
+  - Both are confirmed by the build ("Checked by the solids").
+
+  Not proved: both 1 (12; by the name the whole path with the profile anywhere on it), a
+  closed path, a profile that stands at no end and not in the middle, two shares that
+  differ (the middle and equal shares do not tell "of the part on its side" from "of half
+  the path", nor which way is along), a whole path of edges. Not settled: which way along
+  the path "along" is. A lead: the two lone edges of the `.smbh` could give the path as
+  run for any share and any curve, without the rule; which records belong to which sweep
+  was not worked out (in both samples they follow the kept records of the top directly
+  and carry `sketch_attrib_def`).
 - **Checked by the solids** (the history built by SolidCraft 0.68.0, `solid.sweep` with
   the profile's region, the path's curves in the file's order and its defaults: the whole
   path, the profile square to it; compared with the stored solids):
@@ -2637,14 +2695,23 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     without the sweep in another design of the file differs as much); PKCell 1200mAh
     Battery v1 of `Air_Quality_Sensor_Assembly.f3z` (1095 and 1459; SolidCraft does not
     build its Fillet1).
+  - **Along an edge of a body, a part of it** (`solid.sweep` has no parameter for a part
+    of a path, so the path is an arc drawn in a sketch of its own in the circle's plane:
+    the edge's arc cut to the shares, "The distances"): `6-12 Example File.f3d` (Sweep1 a
+    join, 0.75 and 0.75) gives exactly its stored solid, the whole history with it. In
+    `8-2 Sample File.f3d` the bodies after Sweep1 are those the file keeps of that step
+    (28656.9725 mm³, 14360.5587 mm², `tools/fusion_depart.py`); SolidCraft does not build
+    the fillets that follow (Fillet1 of six edges: "Unable to Process Rollover"), so the
+    component stays its exact solid, as do `8-3 Sample File.f3d` (the same) and `6-12 END
+    File.f3d` (its `Fillet1 (2)` and Fillet4 are not built).
   - **No cut is checked**: the 29 are in components that other features hold back, or
     have a path of edges (Tool_DCET0702V3L-SN v0 of `the-circuit-graver-ii v42.f3z`, held
     back by that alone).
 - **Open**: what a0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
   end of the path Along counts to; a share between 0 and 1 (no sample opens: all six
-  sweeps of `MGB_3.f3z` have a rail); the record of the `.smb` a path's edge is kept in
-  (`8-2`, `8-3 Sample File.f3d`, `6-12 Example File.f3d` and `6-12 END File.f3d` wait for
-  that alone: a join along one closed edge, 0.75 and 0.75); the vector when
+  sweeps of `MGB_3.f3z` have a rail) but two equal ones from the middle of an arc; a path
+  of several edges, of an edge that is no arc of a circle, of a whole edge or a closed
+  one (no sample that could be checked); the copies of 240 bytes; the vector when
   it is not the sketch's normal; why `5906 Proto Doubler PiCowBell` 5785 is in no feature
   list. A lead that was compared and not used as a source: issue 20 of this project's
   repository describes the same header on a sample of its own (a u32 0 or 3 where K
