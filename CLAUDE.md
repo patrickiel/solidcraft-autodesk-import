@@ -269,7 +269,7 @@ two must agree) and on hand-calculated volumes (`seitenteil` 257026.85 mm³, `ve
 - SolidCraft's answers are kept in `out/cache/`, so a run after a small change is short; the
   results are the same either way (`--no-cache` asks everything again).
 - After every full run: `python3 tools/record_run.py "what changed"` (writes
-  `docs/results.json`, `docs/RESULTS.md` and the pictures `docs/img/status-*.svg`; commit
+  `docs/results.json`, `docs/RESULTS.md` and the picture `docs/img/overview.svg`; commit
   them all), then replace `docs/STATUS.md`. The owner's page `out/progress.html` keeps itself current.
 
 ## Improving the importer

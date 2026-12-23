@@ -48,7 +48,7 @@ import argparse, collections, datetime, html, http.server, json, os, re, secrets
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_control
 import process                             # who works now, from Claude Code's own files
-import record_run                          # the verdict groups and the share format
+import record_run                          # the headline's groups (split), the runs and the share format
 import svgpng                              # the PNG beside each chart of docs/img
 from check import VERDICTS, KIND, anchor, copy_button, COPY_JS, COPY_CSS, THEME, FAVICON
 
@@ -58,8 +58,7 @@ OUT = os.path.join(ROOT, 'out')
 ROADMAP = os.path.join(ROOT, 'docs', 'roadmap.json')
 REFRESH = 30
 STATES = {'done': 'done', 'started': 'in progress', 'todo': 'not started'}
-GROUP = {key: verdicts for key, _name, verdicts, *_ in record_run.GROUPS}
-CORRECT = GROUP['good']
+CORRECT = record_run.CORRECT
 FAILED = ('REBUILD FAILED', 'TIMEOUT', 'ERROR')
 RANK = {'EXACT': 0, 'WITHIN TOLERANCE': 1, 'IMPORT ONLY': 1, 'NO SOLID': 1, 'DIFFERS': 2, 'NO REFERENCE': 3,
         'REBUILD FAILED': 4, 'TIMEOUT': 4, 'ERROR': 4}
@@ -295,7 +294,7 @@ def milestone_state(milestone):
     return 'in progress' if any(s != 'not started' for s in states) else 'not started'
 
 
-GOOD = '#0ca30c'                            # the green of docs/img/status-*.svg and compare-inventor.svg
+GOOD = '#0ca30c'                            # done, in docs/img/roadmap.svg
 
 
 def wrap(text, width):
@@ -334,7 +333,7 @@ def summary_text(rm):
 def roadmap_svg(rm):
     """The roadmap for the README, drawn from docs/roadmap.json alone: one node per milestone
     in order (its "short" name, else its title), done / in progress (with the share of its steps
-    done) / next / later; the look of docs/img/status-inventor.svg."""
+    done) / next / later; the look of docs/img/overview.svg."""
     ms = rm['milestones']
     W, PAD, R, top = 760, 24, 13, 36
     col = (W - 2 * PAD) / max(len(ms), 1)
@@ -533,6 +532,22 @@ def kpi(title, big, what, segs, n, noun, facts):
             f'<div class="bar">{bar}</div><ul class="legend">{legend}</ul><dl class="facts">{dl}</dl></section>')
 
 
+def imported(kind, runs, last, noun):
+    """What a tile's headline says, the README's picture in its words and numbers
+    (record_run.split): the big number, the line under it, and the facts of the other two groups.
+    From the latest run that recorded the split, named when it is not `last`; None with no such run."""
+    r, s = record_run.last_split(kind, runs)
+    if not s:
+        return None
+    names = record_run.NAMES
+    facts = [(names[k], f'{share(s[k], s["base"])} <span class="dim aside">{s[k]:,} {noun}</span>') for k in ('shape', 'not_yet')]
+    return (share(s['full'], s['base']), f'{names["full"].lower()}: {s["full"]:,} of {s["base"]:,} {noun} that hold a solid'
+            + ('' if r is last else f', run {r["run"]}'), facts)
+
+
+NOT_SPLIT = ('–', f'{record_run.NAMES["full"].lower()}: not counted by a recorded run yet', [])
+
+
 REFUSED = {'feature-refused', 'constraint-refused', 'sketch-refused'}
 NOBODY, IMPORTER, HOST = 'Nobody: the file', 'The importer', 'SolidCraft, or what the importer hands it'
 GROUPS = [('Improve this plugin', ('The importer', 'The importer, or nobody'), 'the importer does not read or write it yet'),
@@ -627,15 +642,15 @@ def who_card(out=OUT, kind='parts'):
 
 
 def headline(runs):
-    last = runs[-1]; n = last['parts']; c = count(last, CORRECT)
+    last = runs[-1]; n = last['parts']
     segs = segments(last, SEGMENTS)
     x = last.get('exact', 0)
     facts = [('Run', f'{last["run"]} <span class="dim aside">{last["date"]}</span>'),
              ('History exact', f'{share(x, n)} <span class="dim aside">{x:,} parts</span>')]
     if 'plugin' in last:
         facts.append(('Plugin gives the history', share(last['plugin']['history'], n)))
-    # the big number counts as Fusion's does: the part opens as the solid the file stores, with its history or without
-    return kpi('Inventor ' + KIND['parts']['title'].lower(), share(c, n), f'open correctly, solid or history: {c:,} of {n:,} parts', segs, n, 'parts', facts)
+    big, what, groups = imported('inventor', runs, last, 'parts') or NOT_SPLIT
+    return kpi('Inventor ' + KIND['parts']['title'].lower(), big, what, segs, n, 'parts', groups + facts)
 
 
 def assemblies_headline(runs):
@@ -652,8 +667,10 @@ def assemblies_headline(runs):
              ('Occurrences placed', f'{o["placed"]:,} <span class="dim">of {o["read"]:,}</span>')]
     if 'plugin' in b:
         facts.append(('Plugin exact', share(b['plugin']['exact'], n)))
-    return kpi('Inventor ' + KIND['assemblies']['title'].lower(), share(b['exact'], n), f'exact, every part in place: {b["exact"]:,} of {n:,} assemblies',
-               segs, n, 'assemblies', facts)
+    # until a run records which assemblies have every part fully imported, the headline is the places alone
+    big, what, groups = (imported('assemblies', runs, last, 'assemblies')
+                         or (share(b['exact'], n), f'exact, every part in place: {b["exact"]:,} of {n:,} assemblies', []))
+    return kpi('Inventor ' + KIND['assemblies']['title'].lower(), big, what, segs, n, 'assemblies', groups + facts)
 
 
 FUSION_FILES = os.path.join(ROOT, 'corpus', 'fusion', 'files')
@@ -806,8 +823,8 @@ WHO['fusion'] = ('fusion/check-fusion.json', ('SOLIDS',), who_fusion, 'Fusion de
 
 
 def fusion_headline(rm, files=FUSION_FILES):
-    """Fusion's two tiles, as Inventor's parts and assemblies: the files (the share that opens
-    exact, every body in place, from the latest recorded run that opened them) and the designs
+    """Fusion's two tiles, as Inventor's parts and assemblies: the files (the share
+    fully imported, imported(); the bar: the files opened as designs) and the designs
     (the share whose solids are all read and read by SolidCraft as written, latest run of
     docs/results-fusion.json). Where the roadmap's milestone stands goes with the files. A dash
     in each before the first run."""
@@ -841,8 +858,8 @@ def fusion_headline(rm, files=FUSION_FILES):
             n = h['history']['whole'] + h['history']['partly']
             facts.append(('With history', f'{share(n, h["opened"]["files"])} <span class="dim aside">{n:,} files, {h["history"]["whole"]:,} of them whole'
                                           f'{"" if h is o else ", run %d" % h["run"]}</span>'))
-        files_tile = kpi(files_title, share(o['opened']['exact'], f), f'open correctly, solids or history: {o["opened"]["exact"]:,} of {f:,} files',
-                         segs, f, 'files', facts + road)
+        big, what, groups = imported('fusion', runs, o, 'files') or NOT_SPLIT
+        files_tile = kpi(files_title, big, what, segs, f, 'files', groups + facts + road)
     else:
         files_tile = empty(files_title, 'not opened by a recorded run yet: the designs\' solids are read, they do not open yet', road)
     facts = [run, ('Solid bodies', f'{r["bodies"]:,}')]
