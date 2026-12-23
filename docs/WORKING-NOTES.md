@@ -485,11 +485,28 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     piece) chooses the piece that keeps the name. The answer has `created_bodies`, `changed_bodies`,
     `removed_bodies`. A plane that misses or only touches: "the tool does not split the body". A
     body SolidCraft's own check fails cannot be split.
+  - Other tools of a split (0.68.0): `trim_planes` (several planes at once); `sketch` (the sketch
+    feature's id) with `line` and `curves`, swept along the sketch's normal through the body;
+    `tool: {body, point}` (a face; not tried). One body per split always.
+  - Several planes: the name stays with the cell on the normals' side of all of them, the other
+    cells follow in the order of the signs, that side first, the first plane the most
+    significant (++, +−, −+, −−).
+  - Curves must join end to end into one run ("the sketch curves must join end to end into one
+    chain"); open ends go on along their tangents (`extend`: false refuses a short one). **The
+    name stays to the right of the curve given as `line`**, in its own direction, whatever the
+    order and the directions of the others; a circle or an arc counts counterclockwise
+    however it is stored, so the outside keeps the name. The lumps on the name's side come
+    before those of the other in `body_names`.
+  - `keep_name_at` outside every piece is refused ("choose a point on the piece that should keep
+    the name"). Without a point the names are exchanged by calling the body by the other name
+    from its maker on.
   - `solid.remove {bodies: [names], name}` takes bodies out from there on. No command trims: a
     trim is a split and a remove.
   - Document: `{"type": "split", "name", "body", "body_names": ["piece"], "plane": {"type":
     "custom", "plane": {origin, x_dir, y_dir}}}` (normal x_dir × y_dir) and `{"type": "remove",
-    "name", "bodies"}`. A split that misses fails the remove after it ("unknown body `X`").
+    "name", "bodies"}`. Several planes: `"plane": {"type": "origin", "name": "XY"}` (not looked
+    at) with `"plane_trim": {"planes": [custom planes]}`. Curves: the same `plane` with
+    `"sketch": id, "line": "l1", "curves": ["l2"], "whole_curves": true`. A split that misses fails the remove after it ("unknown body `X`").
   - A refused feature counts as lost, so a split that the file shows to have cut nothing off must
     not be written (MAPPING.md "Split").
 - `file.insert_step` takes a path, not the STEP text, and puts the body into a new component
