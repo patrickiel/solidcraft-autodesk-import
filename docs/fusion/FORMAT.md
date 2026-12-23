@@ -1003,7 +1003,7 @@ extrudes, fillets and chamfers).
   `RightLeg` (2 bodies). The others are not confirmed on a stored solid: the one component
   whose history is read beside a Scale and a Modify, the root of `OneRing_v2.f3d`, differs by
   0.18 mm² of 1353 (6 faces, stored 10; not looked into). **Convert Mesh** `62B85DC3` is
-  none of them: it makes a solid.
+  none of them: it makes a solid ("Mesh bodies").
 - **JointOrigin** `02E8AA49`: a place for a joint, in the item list of its component. No
   body record names one (0 of 7808 objects in 111 files). It refers to `5662F619`, to
   the selections of a hole's point and plane `69EE2FA7` / `F2A7590D`, a placement
@@ -6153,8 +6153,18 @@ designs hold `.paramesh` files, 122 of them, and 113 mesh bodies.
   GUIDs and the text `fusion_uuid`; the rest looks compressed. Not decoded, so no mesh is
   carried over.
 
-Open: a Convert Mesh refers to the body record `D26351F0` of its solid, which the file
-stores; its history could begin with that solid as a base feature's does.
+- **Convert Mesh** `62B85DC3` (321 or 322 bytes, 6): header; flags; a reference to `D6FB6F05`;
+  u32 FFFFFFFF; at the head's end u32 1 and a reference to the **body record `D26351F0` of the
+  solid it made** (its maker is the Convert Mesh), eight 0 bytes, u32 36 and the zero GUID as
+  text, as a Form's head ends; u32 2 and references to a `22975A91` and a `1AA9CC7B`, which
+  names the mesh body it converted; its name; its state. No copy `C46D3EEB` of the solid is
+  named, so no `.smb` keeps it as it was made, unlike a Form's.
+- **The solid as it was made is in the `.smbh`**: the model after the step that made its
+  `body` record ("The history behind the model"). `Drake 2` of `HapCompass.f3z`: step 2, 1048
+  faces, nothing changes it later. `Gripper` of `tangletron-3000.f3z`: step 2 has 830 faces,
+  its two DeleteFaces leave 796 and 742. `ForearmLeft` of `TinyEngineer.f3d`: step 8 adds it
+  (1368 faces) beside the extruded body. `GPS_Bottom_Thingy.f3d`: the converted body is an
+  open one, no solid.
 
 ### The display scene
 
