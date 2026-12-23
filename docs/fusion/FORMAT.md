@@ -2105,8 +2105,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   it makes, uses up and acts on ("The bodies an extrude or a revolve acts on"), an s16
   GUID, three bytes 0, the list of its parts, the name, states and times. An extrude that
   makes several bodies has one body record for each (`out/fusion-extracted/968bf7af111cbf3b6328/46.f3d`:
-  Extrusion1, records 251 and 327); which record is which lump is not read (a lead: "The
-  bodies an extrude or a revolve acts on", the join of an extrude's own bodies).
+  Extrusion1, records 251 and 327); "Which record is which lump" says which is which.
 - **Profile**: `2CA5A1CD` → the selection `4BD53E5A` → the pieces `0D57BD2F`. `5662F619`
   (2211) stands in for or beside it when the profile is not sketch curves (faces): "A
   profile of faces" below. The extrude names the holders of its start
@@ -2778,17 +2777,32 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   cut's 321, 28 with the chamfer's 305. So where a
   join takes every other body of an extrude into one of them, which record was which lump
   no longer matters for what follows.
-- **A lead for which record is which lump**, from the same file, one case and not counted:
-  list 1 of extrude 940 is 978, 1189, and its pieces 1174 have two entries, entry 0 between
-  the lines 270 (to (−11.27, 38.38)) and 1114 (to (−16.62, 36.39)), entry 1 between the
-  lines 918 (to (5.69, 39.59)) and 259 (to (0, 40)), both between the circles 229 and 243.
-  The body stored for 1189 is the lump of entry 1: list 1 stands in the order of the
-  pieces' entries. To be tried where the blob stores each body of such an extrude (a
-  record a join or a Combine used up is stored as it was then). A second lead: the texts of
-  the faces' tags of one operation (a number each); the faces on the two circles both
-  regions share have the same text in both lumps (3 and 5), those on the lines differ (6
-  and 9 in 1189's lump; 8 in the other for the one that is left). The rule from the text
-  to the sketch curve is not looked for.
+- **Which record is which lump**, of an extrude that makes new bodies, one for each entry of
+  its pieces `0D57BD2F`: list 1 stands in the order of the entries put through a fixed
+  shuffle. Take the entries from the last to the first; twice in a row, take every second
+  one of the row and then the ones left out from the back; turn the row round. For each place
+  of list 1 the entry is then, for 2 bodies 0 1, for 3 0 1 2, for 4 1 2 0 3, for 5
+  2 1 3 0 4, for 10 7 3 0 4 8 6 2 1 5 9, for 13 10 6 2 1 5 9 11 7 3 0 4 8 12.
+  **Runs**: ids made in one go rise by the same step (mostly 5). Where they rise by another
+  one, the bodies behind were added by an edit: each run is shuffled by itself, over entries
+  that go on counting (`Air_Quality_Sensor_Assembly.f3z` 18822: 18875, 18880, 18885, 18890 |
+  18911; `CNC-Router v34.f3z` 34926: four and four, the ids 58610 apart). Ids that do not rise
+  from first to last are one run (15 extrudes; `DIY_Electronics_Cabinet_v68.f3d` 143947: 7
+  bodies, all 7 agree).
+  **Evidence**: the box each stored body has in the plane of the sketch against the box of each entry,
+  told where one entry fits it alone (over 0.9 of both, the next one 0.02 worse). Over the 213
+  different extrudes with as many entries as bodies: 540 bodies agree, 5 do not, among them
+  one extrude with 45 bodies, one with 13 and 12 of them told, six with 10. The five: `vz200.f3d` 52661
+  and `hitbox_shell` 4462 (one of 10 each), `Rover_Full` 31089, `Air_Quality_Sensor_Assembly`
+  15549 and `CNC-Router v34` 217 (one of 2 each); in the last four another body has the same
+  place, so the body is probably one that was changed or moved later. Not looked into further.
+  In `Plant Platform.f3d` (above) 1189 is entry 1, as the rule says.
+  **Not covered**: pieces with more or fewer entries than bodies (`tangletron-3000.f3z` 24227:
+  3 entries, 2 bodies), a profile of several pieces objects, a revolve, the pieces a cut or a
+  join leaves, a pattern. A lead for those: the texts of the faces' tags of one operation (a
+  number each); in `Plant Platform.f3d` the faces on the two circles both regions share have the
+  same text in both lumps (3 and 5), those on the lines differ (6 and 9 in 1189's lump; 8 in the
+  other for the one that is left). The rule from the text to the sketch curve is not looked for.
 - **The blob still lists those bodies**, as it does a Combine's tools: 494 of the 497, in
   123 designs of 91 files. Not every one is a solid (`Slider_bottom.f3d`: three bodies
   listed, two solids).
@@ -4054,7 +4068,8 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   157; tools mostly by patterns (`AE12AD3F`, `11F1A5CE`), `B1E5B971` outside the list 815,
   extrudes with one record 432, base features of other components 412.
 - Open: the operation 2; which lump of an extrude that makes several bodies has which
-  record (leads: "The bodies an extrude or a revolve acts on"); the second byte of a body record; the pairs' numbers and `2E3AC990`; the
+  record where its profile has not one entry for each body ("Which record is which lump"),
+  and the same for a revolve and for the pieces of a cut; the second byte of a body record; the pairs' numbers and `2E3AC990`; the
   selections `5A1BF548` and those that name no record; what the GUID and the list in front
   say beyond "another component" (`docs/TEST-FILES-WANTED.md` 15).
 

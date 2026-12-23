@@ -8039,7 +8039,7 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     let beside: BTreeSet<u64> = made.chain(records.keys()).copied().filter(|r| *r != body && !gone.contains(r)).collect();
     if let Some((_, own, _)) = body_record(design, body).filter(|r| design.group(r.1) == REVOLVE) {
         if beside.iter().any(|r| body_record(design, *r).is_some_and(|r| r.1 == own)) {
-            return Err(no("one of an extrude's several bodies", "the body is one of the several an extrude made, which are not told apart"));
+            return Err(no("one of a revolve's several bodies", "the body is one of the several a revolve made, which are not told apart"));
         }
     }
     let mut list: Vec<u64> = bases.keys().copied().collect();
@@ -13681,7 +13681,7 @@ mod tests {
         assert_eq!(refused(&[(EXTRUDE, 61, 33, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
         assert_eq!(refused(&[extrude, (FILLET, 62, 33, &[320]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
         assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
-        assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of an extrude's several bodies");
+        assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of a revolve's several bodies");
         // the other body of an extrude stands beside it: whether it can be named is told later
         assert_eq!(chain(&[extrude, MOVED_IT], &[(20, 61), (21, 61)]).unwrap().beside, [21]);
         // of the two pieces of a cut the second goes, then the first

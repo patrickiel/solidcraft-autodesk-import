@@ -522,15 +522,16 @@ component stays its solids):
     bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
     record), `body made by Combine` (and every maker that is no base feature, extrude, revolve,
     Box, Cylinder, Split, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
-    coordinates may be that component's), `one of an extrude's several bodies` (or a revolve's:
-    which is which is not known), `a piece of another body` (the feature that made it cut it off a
+    coordinates may be that component's), `one of a revolve's several bodies` (which is
+    which is not known; an extrude's: "Several bodies of one extrude"), `a piece of another body` (the feature that made it cut it off a
     body that was there).
   - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
     moved one, which the component does not have: the other piece of a Split or a cut, the source of a
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
     feature brought, in front of the component's own. Features that change only such a body do
     not come along. One without a name is refused: `another body beside it: ` and why
-    (`one of an extrude's several bodies`, `one of a pattern's several bodies`, ...). A body a
+    (`one of an extrude's several bodies` where they are not told apart, `one of a pattern's
+    several bodies`, ...). A body a
     Split made brings the Split and what made the body it cut.
     29 components (23 files) have no refusal left by this. SolidCraft builds `Bottom` of the
     six inch wallets (`Minimalist Wallet`), `Side (1)` of three `Storage Bin` and a nut each of
@@ -702,8 +703,8 @@ component stays its solids):
   later feature that names it is refused. The history is compared with the stored solids
   without the removed body. Refused (`remove-body`): `body not found`, `body still there` (its
   record does not say it is gone), `one of an extrude's several bodies` or `one of a
-  pattern's several bodies` (which of them is not told apart; the one body a join made of all
-  of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
+  pattern's several bodies` (where they are not told apart, "Several bodies of one extrude";
+  the one body a join made of all of an extrude's is named, "Bodies of a join or cut", rule 2), `body made by KIND` (a feature
   that is not read, or a Combine that cut its target in more than two pieces), `body of a
   base feature not found`, `bodies of another component`, `body used up`. Samples of the first
   open ones: `exhaust_filter_grill.f3d` (one of a pattern's bodies, the component's only reason
@@ -1215,7 +1216,8 @@ component stays its solids):
   with `record not read`, `no motion stored`, `not a rigid motion`, `of other than whole
   bodies`); a body whose record is not read, that a Combine used up, that no earlier
   feature of the component made, a base feature's body that is not among its own, one of
-  the several bodies of one extrude unless the Move takes them all, and a body made by
+  the several bodies of one extrude that are not told apart ("Several bodies of one
+  extrude") unless the Move takes them all, and a body made by
   anything but an extrude with the operation new body or a base feature (`move-body`,
   with what). No Move of the corpus copies a body; a copy is not known in the bytes, and
   the check decides as for every history.
@@ -1811,14 +1813,15 @@ tried in SolidCraft.
    extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
    pattern, RemoveBody or Shell names the survivor, that body is no longer one of the feature's several, and
    what would be refused as naming one of several is written. Which record is which lump
-   stays unread and does not matter there: the joined body is the same whichever lump had
+   does not matter there: the joined body is the same whichever lump had
    the survivor's name, and `participants` gives it that name (tried both ways on
    `issue-18-plant-platform/Plant Platform.f3d`: the pattern and the Combine behind build
    the same body). Refused as before: a feature between the two that names one of the
    bodies; one that names a body the join took in; a join of some of a feature's bodies
    only (its `participants` would name bodies that are not told apart); the copies of a
    pattern; a join whose profile is of several sketches (it is written as several joins, and
-   which of them takes a body in is not known). The join must be read without doubt: one survivor, every selection one
+   which of them takes a body in is not known); all of this only where the bodies are not told
+   apart (below). The join must be read without doubt: one survivor, every selection one
    record, every body of list 2 named by list 3 and gone.
 3. A body of list 2 is used up for every later feature that names one.
 
@@ -1829,8 +1832,23 @@ it is the hub, and the next cut, limited to that name, missed the ring; four fil
 corpus have the case); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
-more of its bodies; one of the several bodies of one feature (which record is which lump is
-not known), unless the feature takes them all.
+more of its bodies; one of the several bodies of one feature that are not told apart (below),
+unless the feature takes them all.
+
+**Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is
+which lump"): an extrude that makes new bodies, with a profile of one sketch and one pieces object that
+has as many entries as the extrude has bodies, has its bodies told apart. Its `body_names` then
+stand in the order in which SolidCraft gives them out: a body's place is that of the first point
+of `profiles` that lies in it (docs/WORKING-NOTES.md "Bodies by name"). Any later feature can name
+one of them: a Combine, Move, Mirror, pattern, Split, RemoveBody, Shell, a join or cut by its
+`participants`. Every other extrude with several bodies, and every revolve, is as before: a
+feature that names one of them and not all is refused.
+Of the 24 files that named the reason one keeps it (`tangletron-3000.f3z` `Rotating Platform`: 3
+entries, 2 bodies). SolidCraft builds `BooleanIntersectDouble.f3d`, `Strap` of `Shifter Cover.f3d`,
+`Ground Platform` of `tangletron-3000.f3z` and `Stepper Crossbar` of `Case_Revision 1` to exactly
+the stored solids. Not built: `Shifter Cover v2` (SolidCraft's Draft refuses), `single claw
+v1` of `entire assembly v5.f3z` (a fillet larger than its faces) and the gear box of `Iteration
+1.f3z` (docs/WORKING-NOTES.md "An extrude of a face").
 
 Rule 1 leaves out 37 listed bodies in 24 files, 32 of them solids in 19 files; each of the
 32 lies wholly in one remaining body of its component (measured in SolidCraft), and no
