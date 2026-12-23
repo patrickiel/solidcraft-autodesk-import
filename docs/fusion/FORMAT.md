@@ -4265,7 +4265,9 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
     `single chanel middle bit.f3d`).
   - By (operation, tools kept): (1,1) 188, (0,0) 78, (1,0) 40, (0,1) 9. Tools of one
     Combine: one 248, two 28, up to 24. Their makers: `D7015B81` 520, an extrude 241,
-    a Mirror 120, a pattern `AE12AD3F` 32, a Combine 23, `F193B033` 14.
+    a Mirror 120, a pattern `AE12AD3F` 32, a Combine 23, `F193B033` 14. One Combine can name
+    the same body once for each occurrence of its component, each holder with its own
+    transform (18735 of `quadruped-v2-may-2026.f3z`: 309 tools, 195 places).
   - 75 more have the GUID or the list in front and no such body found: 60 with a tool that
     names no record, 10 one that names two, 5 with bodies of their own only.
   - By the solids, built exactly: `Pin` of `Cardan Joint v1.f3d` (cut, tool kept, identity) and

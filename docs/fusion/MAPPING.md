@@ -1254,7 +1254,8 @@ component stays its solids):
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   A **tool of another component** (its record's maker is of one) stands in front of the
   Combine as an import feature with the solid the file stores for that body (`NAME
-  (tool)`, its body `Body N of F` after its record and the Combine), moved by the holder's
+  (tool)`, its body `Body N of F` after its record and the Combine; the same body of a second
+  occurrence `Body N of F (2)`), moved by the holder's
   transform where that is not the identity (`NAME (tool) place`); loss `combine-tools`,
   degraded: it no longer follows its component. So a component holds all it needs and is
   checked alone; SolidCraft 0.68.0 also combines across components, but refuses to use up a

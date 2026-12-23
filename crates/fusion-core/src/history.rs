@@ -9664,9 +9664,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let Some((object, maker, _)) = body_record(design, record) else {
                     return Err(refusal("combine-body", "body not found", me("names a body whose record is not read")));
                 };
-                if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
-                    return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
-                }
                 if !list[..place].contains(&maker) {
                     let [here, there] = components_of(design, &[f, maker])[..] else { unreachable!("two were asked") };
                     if here.is_none() || there.is_none() || here == there {
@@ -9678,18 +9675,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let Some((axis, angle, translate)) = transform(design, holder).as_ref().and_then(motion) else {
                         return Err(refusal("combine-component", "tool not placed by a rigid motion", me("names a body of another component whose place here is not read")));
                     };
-                    // a name of its own: another Combine can take the same body again
-                    let (title, tool) = (unique(format!("{} (tool)", named(d, "Combine", place))), format!("{} of {f}", body(record)));
+                    // a name of its own: another Combine can take the same body again, and this
+                    // one the same body of each occurrence of its component
+                    let again = foreign.iter().filter(|t| t.split(" of ").next() == Some(&body(record))).count();
+                    let title = unique(format!("{} (tool)", named(d, "Combine", place)));
+                    let tool = format!("{} of {f}{}", body(record), if again > 0 { format!(" ({})", again + 1) } else { String::new() });
                     out.features.push(Feature::Tool { name: title.clone(), body: object, step: String::new(), named: tool.clone() });
                     if angle != 0.0 || translate != [0.0; 3] {
                         out.features.push(Feature::Move { name: unique(format!("{title} place")), bodies: vec![tool.clone()], axis, angle, translate });
                     }
                     foreign.push(tool);
                     tools_brought += 1;
-                    if !c.keep {
-                        gone.insert(record);
-                    }
                     continue;
+                }
+                if used.iter().any(|u: &(u64, u64)| u.0 == record) || gone.contains(&record) {
+                    return Err(refusal("combine-body", "body used twice", me("names a body twice, or one an earlier Combine used up or a RemoveBody removed")));
                 }
                 if is_imported(design.group(maker)) {
                     if !name_imported(&mut out.features, design, object, format!("Body {record}")) {
