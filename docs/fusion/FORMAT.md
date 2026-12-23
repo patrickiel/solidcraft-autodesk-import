@@ -3540,6 +3540,11 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   the left one: 1493 (0.1 mm), 1738 and 2292 (2 mm, 60°) and 7221 (2 mm, 65°) of
   `Prusawire.2026.R1_Modeled_Belts.f3z`, 98719 (0.6 mm, 70°) and 24471 (0.75 mm, 35°) of
   `EnderWire-Open-Initial.f3z`.
+  98719 (Chamfer1 of `Probe Guard`) is three stored cones round the holes' walls, 0.6 mm high and
+  1.648 mm (0.6 · tan 70°) wide. No whole component confirms X = 1 yet: SolidCraft's body after
+  that Chamfer1 (three sets) has 1054.0297 mm³ where the file's step has 1054.3459, in each order of
+  the sets that makes all three; the cones cross the 0.4 mm chamfers of the second set there, and
+  the difference is not explained further.
 - **The sign of the normals.** Where bodies touch at the edge, or a face is kept as it was, the
   stored copies of a face do not agree on which way is out. The chamfer's own face settles
   it: its outward normal lies between those of the two faces, at an outer and at an inner corner
