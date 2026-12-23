@@ -1586,9 +1586,15 @@ component stays its solids):
   made the faces, for each face the last one before the pattern that an operation in its
   tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
-  as `of faces` when a face's recipe is not read or no feature before the pattern made it
-  (an imported body's face), and as a pattern of features when SolidCraft's does not take
-  the maker. When only some of a feature's faces were picked the check decides. The option is not
+  as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
+  the maker. When only some of a feature's faces were picked the check decides.
+  **Faces no feature made** (an imported body's; FORMAT.md "The faces of a pattern"), when they
+  are the walls, steps and floors of round holes: a sketch and a revolved cut of the hole's
+  shape at each (`history::bores`), which removes nothing there, and the pattern or Mirror of
+  those cuts; SolidCraft repeats features and bodies, not faces (loss `faces-cut-again`,
+  degraded). Refused as `of faces` when a face is not stored alone, is no whole wall with its
+  material outside, or the walls about an axis do not follow each other. `X-LinearRail` of
+  `FlangeCutter.f3z` rebuilds exactly so. The option is not
   understood and not refused. An instance left out is `skip`: `[[[0, i, j]], ...]`, i and j the
   steps along the written directions, from its key (FORMAT.md), and an empty name in
   `body_names`, where the second direction advances first; keys past the counts stand for

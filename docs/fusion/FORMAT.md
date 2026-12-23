@@ -5787,6 +5787,17 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   (`Cable_Chain_Mounts_15mm.f3d` 15187: (`18`, 383), (`9`, 385)). `1739 Pizero Large.f3d`
   and `Design 4 v1.f3d` rebuild exactly with those features repeated. A face of an imported
   body has only numbers no feature has, or a base feature's.
+- **The faces of a pattern** that no feature made: their selections keep no copy (the count of
+  copies is 0), yet the component's model blob holds each picked face alone, a root before its
+  bodies, with exactly the tags of the recipe's first entry. In 8 of the 12 patterns and
+  Mirrors looked at they are the walls and steps of round holes of an imported body: a cylinder
+  (`2Z Tram Plate`, object 3401435 of `PrintNC V4 Metalcutter V4.0.39-B1.f3d`), a counterbore of
+  two cylinders and the flat step (`X-LinearRail` of `FlangeCutter.f3z`, 84395: radius 3.75 and
+  2.25; `1Z 300mm ZPlate`, 1479962), the same with a chamfer cone at its mouth (`Y HGR20`,
+  18140). The 4 others: `BottomPlate_Bottomplate v44` of `Full Kit Rev2 Assembly.f3z` (7843), two
+  parts of cylinders of radius 5 whose edges are not whole circles; with a face that is no
+  wall of a round hole the Mirrors 115682 and 135729 of `MPX_Electronics_Cabinet_v29.f3d`
+  and C-Pattern2 (19800) of `ESP32 Time Server enclosure.f3z`.
 - **A count that is not whole**: a formula gives 10.5 in `PrintNC-V3.0.f3d` (objects 29969
   and 30014, component `HGR20`); its stored solid has 11, so a half rounds up. Below a half: no sample.
 - Open: the option; what says four or eight zero bytes; the definition in stream version 3;
