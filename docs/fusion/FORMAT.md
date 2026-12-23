@@ -4439,6 +4439,19 @@ or null, a u64 number); then lists (u32 count, references) up to an s16 GUID; th
   targets `00 01` 630, `01 01` 539, `00 00` 46, `01 00` 32 (a kept tool or a target with 1:
   used up or removed by a later feature, not checked one by one). The second byte is not
   understood (visibility is a lead).
+- **A Combine that is not in effect uses up nothing**; its own flags say so ("Suppressed and
+  rolled back"), not the byte of its tools. 23 of 346 Combines of the 78 files with a feature
+  not in effect, read in 7 files:
+  - 10 suppressed, all in `the-circuit-graver-ii v42.f3z` (8763, 9290, 237693, ...): their 120
+    tools have the byte 1, but no blob stores one of them. Each was made by a feature that is
+    itself suppressed (115 of `11F1A5CE`, 5 of `DD405BC2`): never made, not used up. The target
+    of the five cuts has the byte 0 and is stored.
+  - 13 rolled back: the tools that are stored have the byte 0, also those of Combines that keep
+    no tools (9 of 9, `umi_pen_end_effector.f3z` 3262, `Minolta 2006-3309-2 v9.f3d` 1843), but
+    one that a Combine keeping its tools names; the 4 others with the byte 1 are not stored.
+  - Against that the tools of the Combines in effect in those files: 263 of 263 with the byte 1
+    and stored as they last were.
+  - No sample: a suppressed Combine whose tools were made by features in effect.
 - **Bodies of another component** (680 files up to 80 MB: 326 Combines in 74 files name
   one, 11 of them with a new component). It is always a **tool, never the target**.
   - Its place: the holder's transform `2DF7DA30` is the way from the tool's component into
