@@ -1642,6 +1642,11 @@ component stays its solids):
     `chamfers-made-again`, degraded, in the place of `faces-one-by-one`). At another angle than
     45 degrees it has two sizes, the first on the face whose normal has the larger z (Chamfer):
     told only for an axis nearer to Z than 45 degrees, else each face goes by itself.
+  - **A body an earlier cut parted**: SolidCraft leaves one piece the name and calls the other
+    `NAME (1)`, and the file does not say which. When SolidCraft finds no face at the point on
+    `NAME`, the design is asked for once more with these faces on `NAME (1)`, and that is kept
+    only when all of it builds (`selfcheck`, `on_the_other_piece`; `70-1174 v5` of
+    `Micro Class Drone.f3d`).
   - A MoveFace by distances no longer follows them (`move-fixed`).
   - Refused, `move-faces`: `record not read`, `not a rigid motion`, `face not read`, `face not
     found again`, `face on a surface not read`, `body not found`, `no face changed`.
