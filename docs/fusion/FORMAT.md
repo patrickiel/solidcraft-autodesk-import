@@ -1851,7 +1851,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
      sketch's normal", below).
   8. Seven references: the **ProfileOffset** item (present exactly when the start is not
      0); the **second side's distance** item (AgainstDistance for two sides; for a
-     symmetric extrude by a distance the AlongDistance item a second time); the **first
+     symmetric extrude by a distance the AlongDistance item a second time, or null as in
+     `Micro Class Drone.f3d` 64732 and 83744; its component `Motor Guard`, cut 1 mm to each
+     side, gives the stored solids); the **first
      side's AlongDistance** item (null when that side has no distance); `0897AF07`; the
      holder `2CA5A1CD` of the object the second side goes to; the **TaperAngle** item
      (null in 11); the holder of the object the first side goes to.
@@ -2101,6 +2103,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     Extrude1 (first side to −21 with 1, second to 21 with 1: −20 and 20) and Extrude12 (P = 1),
     `Servo Box` Extrude27 and Extrude28 (P = 1), `PrintNC-V3.0.f3d` `BK12 Block (1)` Extrude5
     (P = 1).
+  - **One of two sides may go to the plane it starts in**: it adds nothing, the other side is
+    the extrude. `PrintNC V4 Metalcutter V4.0.39-B1.f3d` 117789 (a cut, both sides to faces, the
+    first in the sketch's plane): `XRollers`, 31 features, gives the stored solid.
   - **Symmetric from an object** (start = 2 with three sides): its distance lies about the
     object's plane. `EnderWire` `B Motor Mount` Extrude17: 2.8 mm from −16.6, planes at −18.0
     and −15.2; with `XZ Block Left` Extrude19 the two bodies are 1.8 and 0.02 mm³ off the

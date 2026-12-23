@@ -4871,6 +4871,17 @@ fn reach(start: f64, (face, end): (f64, f64)) -> Result<f64, &'static str> {
     Ok(end - start)
 }
 
+/// The lengths of an extrude's sides to objects as they are written and whether they are two
+/// (docs/fusion/MAPPING.md "History", "Two sides"): a side that ends where it starts leaves
+/// the other as the only one when `single` allows it; `None` when none is left.
+fn sides_with_length(first: Option<f64>, second: Option<f64>, single: bool) -> Option<(Option<f64>, Option<f64>, bool)> {
+    match (first, second) {
+        (Some(a), Some(b)) if single && (a == 0.0) != (b == 0.0) => Some((Some(if a == 0.0 { -b } else { a }), None, false)),
+        (Some(0.0), _) | (_, Some(0.0)) => None,
+        _ => Some((first, second, true)),
+    }
+}
+
 /// The one face, plane or point the object `holder` of an extrude of the component `component`
 /// lists (docs/fusion/MAPPING.md "History", "The face an extrude starts from or goes to").
 fn held_goal(design: &Design, shared: &Shared, component: u64, holder: Option<u64>) -> Result<Goal, (&'static str, &'static str)> {
@@ -10773,7 +10784,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let all = header.extent == 4;
         let second = match header.sides {
             2 => header.against,
-            3 if !all => header.along,
+            // a symmetric one names its distance a second time or leaves that place empty
+            3 if !all => header.against.and(header.along),
             _ => None,
         };
         if offset.is_some() != (header.start == 1 || header.start == 2) || distance.is_some() != (header.extent == 1) || (header.against_direction && header.sides != 2 && !((all || to.is_some()) && header.sides == 1)) || header.against != second || taper.is_none() {
@@ -10954,12 +10966,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // the way along the normal from its start to its end at a face
             let end_at = |goal: Option<Goal>, past: f64, way: f64| -> Result<Option<f64>, Refusal> {
                 let Some(end) = level(goal, past, way, "extrude-extent", "to")? else { return Ok(None) };
+                // one of two sides may end where it starts
+                if more.two && [end.0, end.1].iter().all(|e| (e - start).abs() < 1e-7) {
+                    return Ok(Some(0.0));
+                }
                 reach(start, end).map(Some).map_err(|why| refusal("extrude-extent", "no length", me(why)))
             };
             let length = end_at(to, past, 1.0)?;
             // the second side counts against the normal
             let second_length = end_at(second_to, second_past, -1.0)?.map(|l| -l);
-            if more.two && (length.is_some() || second_length.is_some()) {
+            let Some((length, second_length, two)) = sides_with_length(length, second_length, more.two && !more.tapered) else {
+                return Err(refusal("extrude-extent", "no length", me("goes to the face it starts in")));
+            };
+            let two = two && more.two;
+            if two && (length.is_some() || second_length.is_some()) {
                 let value = |key: &str| more.values.iter().find(|v| v.0 == key).map(|v| v.1.value * MM);
                 if let (Some(a), Some(b)) = (length.or(value("distance")), second_length.or(value("distance2"))) {
                     if (a + b).abs() < 1e-7 {
@@ -10988,10 +11008,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 sketch: sketch.place,
                 points,
                 // of two sides with its sign, else the side is the direction's
-                distance: length.map_or(String::new(), |l| format!("{} mm", num(if more.two { l } else { l.abs() }))),
+                distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
                 // along the sketch's normal; the face's place says the side of an extent to one
-                positive: length.filter(|_| !more.two).unwrap_or(side(&header, more.two, distance.map(|d| d.value))) > 0.0,
+                positive: length.filter(|_| !two).unwrap_or(side(&header, two, distance.map(|d| d.value))) > 0.0,
                 operation,
                 symmetric,
                 all,
@@ -15724,6 +15744,18 @@ mod tests {
         let plane = HeldPlane { point: [0.0; 3], normal: [0.0, 0.0, -1.0], outward: false };
         assert_eq!(Goal::Plane(plane).plane([1.0, 0.0, 0.0], 1.0).normal, plane.normal);
         assert!(!Goal::Plane(plane).outward());
+    }
+
+    /// `XRollers` of `PrintNC V4 Metalcutter V4.0.39-B1.f3d`, Extrude2: its first side ends in
+    /// the sketch's plane.
+    #[test]
+    fn a_side_that_ends_where_it_starts_leaves_the_other() {
+        assert_eq!(sides_with_length(Some(0.0), Some(4.0), true), Some((Some(-4.0), None, false)));
+        assert_eq!(sides_with_length(Some(-3.0), Some(0.0), true), Some((Some(-3.0), None, false)));
+        assert_eq!(sides_with_length(Some(3.0), Some(4.0), true), Some((Some(3.0), Some(4.0), true)));
+        assert_eq!(sides_with_length(Some(3.0), None, true), Some((Some(3.0), None, true)));
+        // tapered, both, or the other side by a distance
+        assert!([(Some(0.0), Some(4.0), false), (Some(0.0), Some(0.0), true), (Some(0.0), None, true)].iter().all(|s| sides_with_length(s.0, s.1, s.2).is_none()));
     }
 
     /// FORMAT.md "The point a selection names": the copy of a sketch's point.

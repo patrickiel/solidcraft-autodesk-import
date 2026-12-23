@@ -869,7 +869,9 @@ component stays its solids):
   tells; from a point it counts along the sketch's normal, the second side's end against it.
   Another offset than 0 from a face found by its tags or from a plane is refused
   (`with an offset, face not kept as picked`), and so are an offset that is not read (`offset
-  not read`) and one that takes an end past the start (`no length`).
+  not read`) and one that takes an end past the start (`no length`). Of two sides without a taper that
+  both go to an object, one that ends where it starts is left out and the extrude has one side;
+  any other side without a length is refused (`no length`).
 - Its profile is pieces of curves of one sketch that was read, every loop closes, and the
   loops give regions (`profile-sketch`, `profile-curve`, `profile-pieces`,
   `profile-open`, `profile-regions`), or it is planar faces of a solid in one plane, each of which the
