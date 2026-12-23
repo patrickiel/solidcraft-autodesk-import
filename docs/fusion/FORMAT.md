@@ -2834,7 +2834,9 @@ triangular) section along sketch curves, without a profile sketch. The record fr
   the stored solid is the bar less the bore (803.94 mm³ of the tube alone); SolidCraft's own
   wall keeps 2.782 mm³ more there. `Wire` of `3-9 Sample File.f3d` (a bar along a spline)
   gives 6037.854 mm³, the section times the length of the path; the stored solid is an
-  approximation of it (one spline wall, tolerance 0.0059 mm, 6034.387 mm³).
+  approximation of it (one spline wall, tolerance 0.0059 mm, 6034.387 mm³), and equals it
+  within that tolerance. `Canopy Hoop Grab Handle v0` of `OpenHornet Canopy Bow.f3z` (a pipe,
+  then extrudes and fillets): exact, built alone.
 - **Open**: the flags `00 01`; how a square section is turned about its path; a closed path
   (`3102 Mini Joystick.f3d`, the springs of `github/liangy10__APP2/`), a part of a path.
 

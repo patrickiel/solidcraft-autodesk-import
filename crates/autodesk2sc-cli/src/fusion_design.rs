@@ -394,7 +394,10 @@ pub fn design(args: &Args) -> Result<u8, String> {
         Some("history") => println!(
             "feature history ({} sketches, {} extrudes, {} revolves, {} boxes and cylinders, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters): {}",
             about["sketches"], about["extrudes"], about["revolves"], about["primitives"], about["fillets"], about["chamfers"], about["holes"], about["combines"], about["params"],
-            about["message"].as_str().unwrap_or("it gives exactly the stored solids")
+            about["message"].as_str().unwrap_or(match about["within_tolerance"].as_u64() {
+                None | Some(0) => "it gives exactly the stored solids",
+                Some(_) => "it gives the stored solids, some only within their own tolerance",
+            })
         ),
         Some("partly") => println!(
             "feature history of {} components ({} sketches, {} extrudes, {} revolves, {} boxes and cylinders, {} fillets, {} chamfers, {} holes, {} Combines, {} parameters), exact solids of {} (the first, {}: {})",
@@ -406,6 +409,12 @@ pub fn design(args: &Args) -> Result<u8, String> {
         _ if about["reason"] == fusion_core::history::LAYERS_ONLY => println!("exact solids of PCB layers only: the Fusion file stores no outline of them, they cannot be edited"),
         _ if about["reason"] == fusion_core::history::NO_HISTORY => println!("exact solids: the Fusion design stores no feature history"),
         _ => println!("exact solids, no feature history ({}): {}", about["reason"].as_str().unwrap_or_default(), about["message"].as_str().unwrap_or_default()),
+    }
+    if about["within_tolerance"].as_u64().unwrap_or(0) > 0 {
+        println!(
+            "within tolerance, not exact: {} stored solids of {} components (approximated faces, at most {} mm off)",
+            about["within_tolerance"], about["components_within_tolerance"], about["tolerance_mm"]
+        );
     }
     if about["components_no_history"].as_u64().unwrap_or(0) > 0 && about["reason"] != fusion_core::history::NO_HISTORY {
         println!("{} components of designs that store no feature history: exact solids", about["components_no_history"]);

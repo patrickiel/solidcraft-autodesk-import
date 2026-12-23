@@ -404,6 +404,21 @@ class History(unittest.TestCase):
         self.assertIn('Fusion files opened as designs: 5 files: 4 DESIGN EXACT, 1 ERROR', text)
         self.assertNotIn('## Feature history', check_fusion.markdown([row('a.f3d', 'SOLIDS')], 1, None, ''))
 
+    def test_a_history_within_the_stored_solids_tolerance_is_named_apart(self):
+        exact = {'name': 'a', 'outcome': 'history', 'checked': True}
+        near = {'name': 'b', 'outcome': 'history', 'checked': True, 'within_tolerance': 2, 'tolerance_mm': 0.0034}
+        kept = dict(near, name='c', reason='history-differs', message='m')        # by the option: not checked history
+        h = check_fusion.history_of({'outcome': 'partly', 'checked': True, 'components': [exact, near, kept]})
+        self.assertEqual([c['name'] for c in check_fusion.within_components(h)], ['b'])
+        self.assertEqual(check_fusion.within_components(None), [])
+        rows = [row('a.f3d', 'SOLIDS'), row('b.f3d', 'SOLIDS')]
+        check_fusion.attach(rows, 'a.f3d', opened('DESIGN EXACT', history=h), 1000)
+        check_fusion.attach(rows, 'b.f3d', opened('DESIGN EXACT', history=check_fusion.history_of({'outcome': 'history', 'checked': True, 'components': [exact]})), 1000)
+        self.assertIn('; 1 of these components (in 1 files) equal a stored solid only within its tolerance, not exactly', check_fusion.history_summary(rows))
+        text = check_fusion.markdown(rows, 2, None, '')
+        self.assertIn('### Files whose history equals a stored solid only within its tolerance (1)', text)
+        self.assertIn('- `a.f3d`: b (2 solids, at most 0.0034 mm)', text)
+
     def test_components_of_base_features_only_are_counted_apart(self):
         part = {'name': 'a', 'outcome': 'history', 'checked': True}
         base = {'name': 'b', 'outcome': 'base', 'checked': False, 'reason': 'base-features-only', 'message': 'm'}

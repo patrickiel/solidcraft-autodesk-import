@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
 use autodesk_core::design;
-use autodesk_core::measure::{self, Measure};
+use autodesk_core::measure::{self, Measure, Tolerance, Verdict, ABS, REL};
 use autodesk_core::step;
 use serde_json::{json, Value};
 
@@ -462,7 +462,7 @@ pub fn import(data: Vec<u8>, name: &str, route: Route) -> Result<Given, Error> {
         status_colors::apply(&mut json, &looks);
         // the legend after the items that say what the design holds
         if let Some(items) = told["items"].as_array_mut() {
-            let at = items.iter().rposition(|i| i["code"] == "exact-solids" || i["code"] == "history-checked").map_or(0, |k| k + 1);
+            let at = items.iter().rposition(|i| i["code"] == "exact-solids" || i["code"] == "history-checked" || i["code"] == "history-within-tolerance").map_or(0, |k| k + 1);
             items.insert(at, status_colors::item(&looks));
         }
     }
@@ -480,7 +480,8 @@ pub struct Historied {
     /// holds its feature history; `partly`: some do; `solids`: none), `checked`, why it is
     /// not all history (`reason`, `what`, `message`: of the first component that is not),
     /// what the histories hold in all (`features`, `sketches`, `extrudes`, `params`, `loss`,
-    /// `built`: the bodies SolidCraft measured of them, `stored`), `components` (each
+    /// `built`: the bodies SolidCraft measured of them, `stored`, `within_tolerance`: the
+    /// stored ones they give only within their solid's tolerance), `components` (each
     /// component with solid bodies: the same of it alone), `components_history`,
     /// `components_solids`, and `timelines_without_solid` (the components without a solid
     /// body whose timeline holds features: not imported).
@@ -493,13 +494,9 @@ pub struct Historied {
     pub left_out: BTreeSet<u64>,
 }
 
-/// The limits of "the history gives the stored solid" (Inventor's, `oracle::Limits`):
-/// volume and area relative, bounding box and centre of mass in mm.
-const REL: f64 = 1e-5;
-const ABS: f64 = 1e-3;
-
 /// What differs between the stored body `want` (a report's `alone` body) and the built
-/// body `got` (a body of `inspect.measure`); empty: the same.
+/// body `got` (a body of `inspect.measure`) by the fixed limits of `measure::Limits::exact`
+/// (volume and area relative, bounding box and centre of mass in mm); empty: the same.
 fn differs(want: &Value, got: &Value) -> Vec<&'static str> {
     let mut out = Vec::new();
     let relative = |a: &Value, b: &Value| match (a.as_f64(), b.as_f64()) {
@@ -529,16 +526,57 @@ fn differs(want: &Value, got: &Value) -> Vec<&'static str> {
     out
 }
 
-/// What differs between the stored bodies and the built ones, each stored body against one
-/// built body of its own; empty: the history gives the stored solids.
-fn compared(want: &[&Value], got: &[Value]) -> Vec<&'static str> {
+/// How far the solid of the stored body `want` may be from the true shape: what
+/// [`import::with_tolerance`] gave the body of a solid with approximated faces.
+fn tolerance(want: &Value) -> Tolerance {
+    let n = |key: &str| want["tolerance"][key].as_f64().unwrap_or(0.0);
+    Tolerance { mm: n("mm"), approximated_mm3: n("approximated_mm3"), gap_mm: n("gap_mm"), edge_off_mm: 0.0 }
+}
+
+/// Whether the built body `got` equals the stored body `want` as far as the stored solid is
+/// true, by the rule every system has ([`measure::verdict`]): only for a solid that holds
+/// approximated faces, the others have the fixed limits of [`differs`] alone.
+fn within(want: &Value, got: &Value) -> bool {
+    let tolerance = tolerance(want);
+    if !(tolerance.mm > 0.0) {
+        return false;
+    }
+    let stored = json!({ "volume_mm3": want["volume"], "area_mm2": want["area"], "center_of_mass": want["center"],
+                         "bbox": { "min": want["bbox"][0], "max": want["bbox"][1] } });
+    let one = |body: &Value| Measure::from_reply(&json!({ "bodies": [body] }));
+    let (Some(want), Some(got)) = (one(&stored), one(got)) else {
+        return false;
+    };
+    measure::verdict(&want, Some(&got), &tolerance).0 != Verdict::Differs
+}
+
+/// Whether the history of the component `about` (a report's `components[]`) gives a stored
+/// solid only within that solid's tolerance.
+fn near(about: &Value) -> bool {
+    about["within_tolerance"].as_u64().unwrap_or(0) > 0
+}
+
+/// Compares the stored bodies with the built ones, each stored body against one built body
+/// of its own: those the history gives only [`within`] their solid's tolerance (none: it
+/// gives exactly the stored solids), or what differs.
+fn compared<'a>(want: &[&'a Value], got: &[Value]) -> Result<Vec<&'a Value>, Vec<&'static str>> {
     if want.len() != got.len() {
-        return vec!["body count"];
+        return Err(vec!["body count"]);
     }
     let mut free: Vec<&Value> = got.iter().collect();
-    let mut worst: Vec<&'static str> = Vec::new();
+    // the exact ones first: a body is never held against one that is another's
+    let mut near: Vec<&Value> = Vec::new();
     for w in want {
         match free.iter().position(|g| differs(w, g).is_empty()) {
+            Some(k) => {
+                free.swap_remove(k);
+            }
+            None => near.push(w),
+        }
+    }
+    let mut worst: Vec<&'static str> = Vec::new();
+    for w in &near {
+        match free.iter().position(|g| within(w, g)) {
             Some(k) => {
                 free.swap_remove(k);
             }
@@ -553,8 +591,11 @@ fn compared(want: &[&Value], got: &[Value]) -> Vec<&'static str> {
             }
         }
     }
+    if worst.is_empty() {
+        return Ok(near);
+    }
     worst.sort_by_key(|n| ["volume", "area", "bounding box", "centre of mass"].iter().position(|x| x == n));
-    worst
+    Err(worst)
 }
 
 /// The highest id a design document holds (the STEP texts are not searched).
@@ -935,11 +976,12 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
         return out;
     }
     let built: Vec<Value> = reply["bodies"].as_array().cloned().unwrap_or_default();
-    let mut differ = compared(&want.iter().collect::<Vec<&Value>>(), &built);
-    if !differ.is_empty() && !joined.is_empty() {
+    let mut same = compared(&want.iter().collect::<Vec<&Value>>(), &built);
+    if same.is_err() && !joined.is_empty() {
         let rest: Vec<&Value> = want.iter().enumerate().filter(|(k, _)| !joined.iter().any(|j| j.1.contains(k))).map(|(_, b)| b).collect();
-        if !rest.is_empty() && compared(&rest, &built).is_empty() {
-            differ.clear();
+        let left = compared(&rest, &built);
+        if !rest.is_empty() && left.is_ok() {
+            same = left;
             out.about["stored"] = json!(rest.len());
             out.about["used_up"] = json!(joined.len());
             out.without = joined.iter().map(|j| j.0).collect();
@@ -954,9 +996,16 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     out.built = Some(built);
     out.about["checked"] = json!(true);
     out.about["outcome"] = json!("history");
-    if !differ.is_empty() {
-        let what = differ.join(", ");
-        out.refuse(true, "history-differs", &what, format!("the history does not give the solids the file stores: {what} not the same"), keep);
+    match same {
+        Ok(near) if near.is_empty() => {}
+        Ok(near) => {
+            out.about["within_tolerance"] = json!(near.len());
+            out.about["tolerance_mm"] = json!(near.iter().map(|b| tolerance(b).mm).fold(0.0, f64::max));
+        }
+        Err(differ) => {
+            let what = differ.join(", ");
+            out.refuse(true, "history-differs", &what, format!("the history does not give the solids the file stores: {what} not the same"), keep);
+        }
     }
     out
 }
@@ -1195,7 +1244,9 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "pipes": sum("pipes"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
-        "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"),
+        "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
+        "components_within_tolerance": kept.iter().filter(|d| near(&d.about)).count(),
+        "tolerance_mm": kept.iter().filter_map(|d| d.about["tolerance_mm"].as_f64()).fold(0.0, f64::max),
         "loss": loss,
         "timelines_without_solid": idle,
     });
@@ -1220,6 +1271,17 @@ const NO_HISTORY_ITEM: &str = "no-history";
 const MAX_MESSAGE: usize = 1024;
 /// The most bodies named one by one in `details.bodies_left_out`.
 const MOST_BODIES_NAMED: usize = 200;
+
+/// What the report says of the components `of`, whose histories give a stored solid only
+/// within its tolerance ([`near`]).
+fn within_words(of: &[&Value]) -> String {
+    let sum = |key: &str| of.iter().map(|c| c[key].as_u64().unwrap_or(0)).sum::<u64>();
+    let t = of.iter().filter_map(|c| c["tolerance_mm"].as_f64()).fold(0.0, f64::max);
+    format!(
+        "SolidCraft built it and compared body count, volume, area, bounding box and centre of mass: {} of {} equal the history within the stored solid's own tolerance (at most {t:.4} mm), not exactly. The Fusion file stores some of their faces only as approximations, and the history builds the true ones",
+        sum("within_tolerance"), counted(sum("stored"), "stored solid"),
+    )
+}
 
 /// Text the host accepts in a report: printable, at most `max` bytes.
 fn plain(text: &str, max: usize) -> String {
@@ -1458,7 +1520,9 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
         };
         parts.iter().filter(is).copied().collect()
     };
-    let (clean, differing, unchecked, solid) = (with(true, false, None), with(true, true, Some(true)), with(true, true, Some(false)), with(false, false, None));
+    // those that give a stored solid only within its tolerance are said apart
+    let (close, clean): (Vec<&Value>, Vec<&Value>) = with(true, false, None).into_iter().partition(|c| near(c));
+    let (differing, unchecked, solid) = ( with(true, true, Some(true)), with(true, true, Some(false)), with(false, false, None));
     // components of base features only: their solids are all Fusion has of them; of Forms
     // only (base features beside them): their solids are all SolidCraft can hold of them
     let (forms, base): (Vec<&Value>, Vec<&Value>) = parts.iter().filter(|c| c["outcome"] == "base").copied().partition(|c| c["reason"] == crate::history::FORMS_ONLY);
@@ -1480,7 +1544,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
         };
         item("info", "Design without history", &counted(none.len() as u64, "component"), &format!("{of}: {whole}the bodies are the exact solids stored in the file, and nothing of a history is left out"), NO_HISTORY_ITEM)
     };
-    let kept = clean.len() + differing.len() + unchecked.len();
+    let kept = clean.len() + close.len() + differing.len() + unchecked.len();
     let is_history = kept > 0;
     let names = |of: &[&Value]| of.iter().map(|c| c["name"].as_str().unwrap_or_default()).collect::<Vec<&str>>().join(", ");
     let of_all = match parts.len() {
@@ -1500,11 +1564,15 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
         let first = |of: &[&Value]| of.first().and_then(|c| c["message"].as_str()).unwrap_or_default().to_string();
         match parts.len() - aside - none.len() {
             1 if parts.len() == 1 && !clean.is_empty() => items.push(item("info", "Feature history, checked", "feature history", &format!("The design holds its feature history ({holds}), editable. SolidCraft built it and it gives exactly the solids the Fusion file stores: body count, volume, area, bounding box and centre of mass of {}", counted(about["stored"].as_u64().unwrap_or(0), "solid")), "history-checked")),
+            1 if parts.len() == 1 && !close.is_empty() => items.push(item("info", "Feature history, checked within tolerance", "feature history", &format!("The design holds its feature history ({holds}), editable. {}", within_words(&close)), "history-within-tolerance")),
             1 if parts.len() == 1 && !differing.is_empty() => items.push(item("degraded", "Feature history kept although it differs", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it: {why}. The default gives the exact solids instead"), "history-kept")),
             1 if parts.len() == 1 => items.push(item("degraded", "Feature history not checked", "feature history", &format!("The design holds its feature history ({holds}) because the option Content asks for it, unchecked: {why}"), "history-unchecked")),
             _ => {
                 if !clean.is_empty() {
                     items.push(item("info", "Feature history, checked", &counted(clean.len() as u64, "component"), &format!("{} hold their feature history, editable ({of_all}{holds} in all): {}. SolidCraft built the history of each and it gives exactly the solids the Fusion file stores for it (body count, volume, area, bounding box and centre of mass), and each built body stands where the file places its component", counted(clean.len() as u64, "component"), names(&clean)), "history-checked"));
+                }
+                if !close.is_empty() {
+                    items.push(item("info", "Feature history, checked within tolerance", &counted(close.len() as u64, "component"), &format!("{} hold their feature history, editable{}: {}. {}", counted(close.len() as u64, "component"), if clean.is_empty() { format!(" ({of_all}{holds} in all)") } else { String::new() }, names(&close), within_words(&close)), "history-within-tolerance"));
                 }
                 if !differing.is_empty() {
                     items.push(item("degraded", "Feature history kept although it differs", &counted(differing.len() as u64, "component"), &format!("{} hold their feature history because the option Content asks for it: {}. The first: {}. The default gives the exact solids instead", counted(differing.len() as u64, "component"), names(&differing), first(&differing)), "history-kept"));
@@ -2270,6 +2338,45 @@ mod tests {
         };
         assert_eq!(said(format!("{feature}: invalid input: not supported yet")), (json!(true), json!("history-rebuild")));
         assert_eq!(said("limit-exceeded".into()), (json!(false), json!("history-not-checked")));
+    }
+
+    #[test]
+    fn a_history_equals_an_approximated_solid_within_its_tolerance_and_is_said_apart() {
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 7, "name": "body", "component": 1, "step": "ISO" },
+        ], "components": [{ "id": 1, "name": "d", "parent": 0 }], "occurrences": [{ "id": 2, "component": 1 }] });
+        // the box of 8 mm³ as a solid with approximated faces, up to 0.05 mm³ off the true one
+        let t = Tolerance { mm: 0.01, approximated_mm3: 0.05, gap_mm: 0.0, edge_off_mm: 0.0 };
+        let one = |t: &Tolerance| import::Candidate { stored: Some(import::with_tolerance(&[stored()], t)), ..candidate(1, "d", Ok(a_history())) };
+        let ask = |volume: f64, one: import::Candidate| {
+            let mut host = Builds { bodies: json!([built(volume, [1.0; 3])]), parameters: json!([{ "name": "d2", "value": 2.0 }]), error: None, whole: None, asked: 0, last: Value::Null, fails: None };
+            history(vec![one], &solids, Some(&mut host), false).report
+        };
+        let got = ask(8.04, one(&t));
+        assert_eq!((&got["outcome"], &got["checked"], &got["reason"]), (&json!("history"), &json!(true), &Value::Null));
+        assert_eq!((&got["within_tolerance"], &got["components_within_tolerance"], &got["tolerance_mm"]), (&json!(1), &json!(1), &json!(0.01)));
+        assert_eq!((&got["components"][0]["within_tolerance"], &got["components"][0]["tolerance_mm"]), (&json!(1), &json!(0.01)));
+        let said = told(&json!({ "history": got, "totals": {}, "loss": [] }), &Checked { outcome: Outcome::Checked, staged: 1, bytes_staged: 1, confirmed: 1, not_confirmed: 0 });
+        let items = said["items"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["code"] == "history-within-tolerance" && i["message"].as_str().unwrap().contains("1 of 1 stored solid equal")), "{said}");
+        assert!(items.iter().all(|i| i["code"] != "history-checked"));
+        // equal by the fixed limits: exact, whatever the tolerance
+        let got = ask(8.0, one(&t));
+        assert_eq!((&got["outcome"], &got["within_tolerance"], &got["components"][0]["within_tolerance"]), (&json!("history"), &json!(0), &Value::Null));
+        // more than the tolerance allows, or a solid without approximated faces: as before
+        for (volume, t) in [(8.06, t.clone()), (8.04, Tolerance::default()), (8.04, Tolerance { approximated_mm3: 0.05, edge_off_mm: 1.0, ..Tolerance::default() })] {
+            let got = ask(volume, one(&t));
+            assert_eq!((&got["outcome"], &got["reason"], &got["what"]), (&json!("solids"), &json!("history-differs"), &json!("volume")));
+        }
+        // the pieces of one solid: its tolerance says nothing of one of them
+        assert!(import::with_tolerance(&[stored(), stored()], &t).iter().all(|b| b["tolerance"].is_null()));
+        // a built body that is a stored one exactly is not taken for another within its tolerance
+        let near = import::with_tolerance(&[stored()], &t).remove(0);
+        let mut exact = stored();
+        exact["volume"] = json!(8.04);
+        assert_eq!(compared(&[&near, &exact], &[built(8.04, [1.0; 3]), built(8.0, [1.0; 3])]).map(|n| n.len()), Ok(0));
+        assert_eq!(compared(&[&near, &exact], &[built(8.04, [1.0; 3]), built(8.04, [1.0; 3])]).map(|n| n.len()), Ok(1));
+        assert_eq!(compared(&[&near, &exact], &[built(8.0, [1.0; 3]), built(8.0, [1.0; 3])]).map(|n| n.len()), Err(vec!["volume"]));
     }
 
     #[test]

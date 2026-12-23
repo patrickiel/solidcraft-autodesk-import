@@ -702,6 +702,18 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
     }
 }
 
+/// The bodies SolidCraft measured of a stored solid, for the check of a history: the one body
+/// of a solid with approximated faces with the solid's `tolerance`. A solid of several
+/// separate pieces has one tolerance for all of them, which says nothing of one piece: its
+/// bodies are compared by the fixed limits.
+pub(crate) fn with_tolerance(measured: &[Value], tolerance: &Tolerance) -> Vec<Value> {
+    let mut bodies = measured.to_vec();
+    if let ([body], true) = (bodies.as_mut_slice(), tolerance.mm > 0.0) {
+        body["tolerance"] = json!({ "mm": tolerance.mm, "approximated_mm3": tolerance.approximated_mm3, "gap_mm": tolerance.gap_mm });
+    }
+    bodies
+}
+
 impl Read {
     /// The bodies of `blob` with `keys` (or all) as bodies of the component `c`; `joined`:
     /// the keys of those the timeline joined into another body; `left_out`: how many more the
@@ -811,7 +823,7 @@ impl Read {
             let measured = |all: &Option<Vec<Value>>| all.as_ref().map_or(0, Vec::len);
             let before = measured(&stored[b.component]);
             match (b.alone.as_ref().and_then(|a| a["bodies"].as_array()), &mut stored[b.component]) {
-                (Some(measured), Some(all)) => all.extend(measured.iter().cloned()),
+                (Some(measured), Some(all)) => all.extend(with_tolerance(measured, &b.tolerance)),
                 (None, all) => *all = None,
                 _ => {}
             }
