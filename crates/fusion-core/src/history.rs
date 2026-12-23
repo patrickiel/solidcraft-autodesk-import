@@ -6355,6 +6355,20 @@ fn thread_faces(design: &Design, shared: &Shared, only: Option<&BTreeSet<u64>>, 
     Ok(out)
 }
 
+/// The diameter (cm) of a tapped hole's bore: the minor diameter of its thread, not the
+/// hole's own parameter (docs/fusion/FORMAT.md "Hole"). None: the hole is not tapped.
+/// `thread` is the class version of the thread the hole names and the thread, where it reads.
+fn tapped_bore(tap: Option<u32>, thread: Option<(u32, Option<&ThreadRecord>)>) -> Result<Option<f64>, (String, &'static str)> {
+    match thread {
+        None if tap != Some(2) => Ok(None),
+        None => Err(("no thread".into(), "is tapped and names no thread")),
+        Some((version, None)) => Err((format!("thread of class version {version}"), "has a thread whose layout is not read")),
+        Some((_, Some(t))) if t.modelled => Err(("modelled thread".into(), "has a modelled thread: it is cut into the solid, which SolidCraft does not build as the file has it")),
+        Some((_, Some(t))) if t.external || !t.minor.is_finite() || t.minor <= 1e-8 => Err(("thread of a shaft".into(), "has a thread that is none of a bore")),
+        Some((_, Some(t))) => Ok(Some(t.minor)),
+    }
+}
+
 fn hole_record(design: &Design, id: u64) -> Option<HoleRecord> {
     let version = design.class_version(id);
     (3..=7).contains(&version).then(|| hole_fields(design, id, version))?
@@ -7779,6 +7793,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the cosmetic threads written, and those left out
     let (mut threads, mut threads_left) = (0, 0);
     let mut thread_left: Option<String> = None;
+    let mut tapped_holes = 0;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
         let mut own = name.clone();
@@ -8808,9 +8823,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(h) = hole_record(&design, f) else {
                 return Err(refusal("hole-layout", &format!("class version {}", design.class_version(f)), me("has a layout that is not read")));
             };
-            if h.tap == Some(2) || h.thread.is_some() {
-                return Err(refusal("hole-tapped", "", me("is tapped: the diameter the stored solid has for such a hole is not its parameter's")));
-            }
+            let thread = h.thread.map(|id| (design.class_version(id), Some(id).filter(|&id| design.group(id) == THREAD).and_then(|id| thread_record(design, id))));
+            let tapped = tapped_bore(h.tap, thread.as_ref().map(|(v, t)| (*v, t.as_ref()))).map_err(|(what, why)| refusal("hole-tapped", &what, me(why)))?;
             // proved only where the stored point has its distances from the edges already
             let set = h.flags[..2] == [1, 1];
             let not_known = || refusal("hole-kind", "a setting not known", me("has a setting that is not understood"));
@@ -8851,7 +8865,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             // a hole shallower than its countersink is the whole cone, with a flat end
             let cone = match (depth, &sizes[..]) {
-                (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, diameter.value, angle.value)).filter(|cone| depth.value < cone - 1e-7),
+                (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, tapped.unwrap_or(diameter.value), angle.value)).filter(|cone| depth.value < cone - 1e-7),
                 _ => None,
             };
             let depth = if cone.is_some() { None } else { depth };
@@ -8900,25 +8914,35 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
-            for p in [diameter].into_iter().chain(depth).chain(sizes.iter().map(|s| s.1)) {
+            for p in Some(diameter).filter(|_| tapped.is_none()).into_iter().chain(depth).chain(sizes.iter().map(|s| s.1)) {
                 if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                     wanted.push(p);
                 }
             }
             for point in points {
                 let at = out.features.len();
-                hole_sizes.push((at, "diameter", diameter));
+                if tapped.is_none() {
+                    hole_sizes.push((at, "diameter", diameter));
+                }
                 hole_sizes.extend(depth.map(|p| (at, "depth", p)));
                 hole_sizes.extend(sizes.iter().map(|(key, p)| (at, *key, *p)));
                 out.features.push(Feature::Hole {
                     name: unique(named(d, "Hole", place)),
                     position: point.map(|c| num(c * MM)),
                     direction: normal.map(|c| num(if h.along { c } else { -c })),
-                    diameter: String::new(),
+                    diameter: tapped.map_or(String::new(), |minor| format!("{} mm", num(minor * MM))),
                     depth: cone.map(|cone| format!("{} mm", num(cone * MM))),
                     form,
                     sizes: Vec::new(),
                 });
+            }
+            // its thread is a feature of the timeline too, and written there
+            if tapped.is_some() {
+                tapped_holes += 1;
+                if !h.thread.is_some_and(|t| list.contains(&t)) {
+                    threads_left += 1;
+                    thread_left.get_or_insert_with(|| format!("{}: the thread is not in the timeline", named(d, "Hole", place)));
+                }
             }
             continue;
         }
@@ -9715,6 +9739,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("mirror-fixed", mirrors_fixed, "a Mirror about a construction plane or a face mirrors about that plane as the file has it: it no longer follows the plane or the face");
     lose("thread-fixed", threads, "a cosmetic thread is right-handed (where the file keeps a thread's hand is not known), and a face it set to its size is moved as far as the file has it: it no longer follows the thread's size");
     lose("threads-left-out", threads_left, &format!("cosmetic threads that are not over the whole length of whole cylinders, or of a size SolidCraft does not read, are left out, the size they give their faces kept where it is read (the first: {})", thread_left.unwrap_or_default()));
+    lose("hole-tapped-fixed", tapped_holes, "a tapped hole is drilled to its thread's minor diameter as the file has it: it no longer follows the hole's own diameter or the thread's size");
     lose("pattern-fixed", patterns, "a pattern runs along its directions as the file has them: it no longer follows the edges or axes they were taken from");
     lose("circular-pattern-fixed", circulars, "a circular pattern turns about its axis as the file has it: it no longer follows the axis, edge or face it was taken from");
     lose("parameters-of-sketches", own.saturating_sub(features + move_parameters + zero_offsets + sweep_parameters), "the parameters of sketch dimensions and the taper angles of 0 degrees are not imported: nothing in the design would follow them");
@@ -10711,6 +10736,41 @@ mod tests {
 
     fn hole_streams(saved: bool, tap: u32, shape: u32, placement: u32, depth: Option<u64>) -> (Vec<u8>, Vec<u8>) {
         hole_streams_of(7, saved, tap, shape, placement, depth)
+    }
+
+    /// Hole 616 of `Chip Hook.f3d` and its thread 663 (`1/4-20 UNC`, `1B`).
+    #[test]
+    fn a_tapped_hole_is_as_wide_as_its_threads_minor_diameter() {
+        let thread = ThreadRecord {
+            external: false,
+            entries: 0,
+            class: "1B".into(),
+            designation: "1/4-20 UNC".into(),
+            full: true,
+            major: 0.635,
+            minor: 0.51181,
+            modelled: false,
+            pitch: 0.127,
+            hole: Some(616),
+            faces: vec![1],
+        };
+        assert_eq!(tapped_bore(Some(2), Some((5, Some(&thread)))), Ok(Some(0.51181)));
+        // a tap kind that was never set: the thread says it
+        assert_eq!(tapped_bore(None, Some((3, Some(&thread)))), Ok(Some(0.51181)));
+        // a simple hole, a clearance hole, an older class version without a thread
+        for tap in [Some(0), Some(1), None] {
+            assert_eq!(tapped_bore(tap, None), Ok(None));
+        }
+        let refused = |tap: Option<u32>, thread: Option<(u32, Option<&ThreadRecord>)>| tapped_bore(tap, thread).unwrap_err().0;
+        assert_eq!(refused(Some(2), None), "no thread");
+        assert_eq!(refused(Some(2), Some((0, None))), "thread of class version 0");
+        for (other, what) in [
+            (ThreadRecord { modelled: true, ..thread.clone() }, "modelled thread"),
+            (ThreadRecord { external: true, ..thread.clone() }, "thread of a shaft"),
+            (ThreadRecord { minor: f64::NAN, ..thread.clone() }, "thread of a shaft"),
+        ] {
+            assert_eq!(refused(Some(2), Some((5, Some(&other)))), what);
+        }
     }
 
     #[test]

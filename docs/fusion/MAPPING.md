@@ -947,9 +947,10 @@ component stays its solids):
   edges`, or with `another object` for a third selection), each edge and face as for a fillet (`chamfer-edge`,
   `chamfer-selection`).
 - Every hole (FORMAT.md "Hole") is of class version 3 to 7 with the layout read
-  (`hole-layout` with the class version), not tapped (`hole-tapped`: the stored solid's
-  diameter is not the parameter's; a tap kind that was never set counts as not tapped when
-  the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
+  (`hole-layout` with the class version), not tapped, or tapped with
+  a cosmetic thread of a bore that is read (`hole-tapped` with `modelled thread`, `thread of
+  a shaft`, `thread of class version N` or `no thread`; a tap kind that was never set counts
+  as not tapped when the hole has no thread), with b0 = b1 = 1, or with placement 2 at its stored point
   (`hole-kind`, `a setting not known`), its diameter and tip angle, its depth where it has
   one, and the sizes of its counterbore or countersink read under their roles and above 0
   (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
@@ -1394,7 +1395,10 @@ component stays its solids):
   cone's depth 48.746). SolidCraft's hole has
   these meanings (the depth is the full diameter's, the angles are full angles:
   `docs/inventor/MAPPING.md` "Hole"). A clearance hole is its diameter; its standard,
-  fit, size and fastener are texts nothing follows and are not written. Which bodies it
+  fit, size and fastener are texts nothing follows and are not written. A tapped hole's
+  `diameter` is the minor diameter of its thread as a length (loss `hole-tapped-fixed`): the
+  stored bore has it, not the hole's own parameter. Its thread is a feature of its own behind
+  it ("Thread" below). Which bodies it
   drills is not read: every body under it, and the check decides.
 - **OffsetFaces** → `offset_face` (FORMAT.md "OffsetFaces"), in its place, under its name
   (made unique): `faces` one point inside each picked face as it was before the feature,
