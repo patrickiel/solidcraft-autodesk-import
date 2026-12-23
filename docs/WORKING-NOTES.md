@@ -271,6 +271,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Controlador-sonido.ipt` `Empalme2`, "SmBSplineCurve::Test #11 Bad SpeedPt"; own repro: a
     0.4 mm wall between two quadratic splines, r 0.5 where a boss meets it; report draft not
     sent).
+- **A pattern of many joined copies can be refused after minutes** ("SMLib export: shell arrays",
+  `resolution_test_plate_increasing_feature_size v6.f3d`: three patterns of ten extrudes, 19, 37
+  and 74 instances). The refusal is not to be known from the file: the last pattern alone builds
+  all 74 in 41 s, and all three build with 3 instances each. The design is the exact solid then.
 - A fillet or chamfer edge point where edges of two bodies lie: the command refuses ("... lies
   on edges of 2 bodies, Body1 and Body2: name the one to chamfer with `body`"), a document
   feature takes the first body without a remark (`6807-outer.ipt` `Chamfer2`).
