@@ -4517,7 +4517,15 @@ major 0.7866 cm): radius 4 mm and 3.933 mm, and the history with the face moved 
 whole face all the same**: `Pen Cap` of `CAM Turning Pen Assembly.f3d` (`Thread1`, length
 0.5 in from an offset of 0): in the state after the revolve the bore has radius 5.7531 mm,
 in the state after the thread 5.36829 mm, both from y -45.688 to -96.7 mm ("The history
-behind the model").
+behind the model"). **The copies a later pattern makes of the hole have the thread's size
+too**: in `YFrame` of `PrintNC V4 Woodcutter V4.0.38.f3d` 5 holes of `Extrude7` have an
+`M6x1`, and all 15 holes after `R-Pattern1` are stored with radius 2.5175 mm, not 3; so are the
+copies of `Extrude4` (2.117 and 2.5175 mm). **A hole through two walls has two faces under
+the same tags** (`XGantry` there, `LegUpright` of `FlangeCutter.f3z`): the copy the thread's
+selection keeps tells which one it is on. **A feature after the thread keeps the face it
+picked as it was before**: MoveFace2 of `2Z Tram Plate` (`PrintNC V4 Metalcutter
+V4.0.39-B1.f3d`) picks a cylinder the body has with the thread's radius by a copy with the
+sketch's.
 
 **A modelled thread cuts its groove into that face.** The face is first set to its size as
 a cosmetic thread's: a shaft's to the major diameter, a bore's to the minor one, over its
@@ -5821,6 +5829,16 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   parts of cylinders of radius 5 whose edges are not whole circles; with a face that is no
   wall of a round hole the Mirrors 115682 and 135729 of `MPX_Electronics_Cabinet_v29.f3d`
   and C-Pattern2 (19800) of `ESP32 Time Server enclosure.f3z`.
+- **A pattern of faces copies the faces picked, not the feature that made them**: R-Pattern3 of
+  `YFrame` (`PrintNC V4 Metalcutter V4.0.39-B1.f3d`, 14 along 60 mm steps) picks one of the holes
+  of `Extrude4`, the one of radius 2.117 mm; the stored body has its 14 copies at y 123.5 to
+  903.5, and the holes of radius 2.5175 mm of the same cut only where the sketch has them
+  (y 25, 105, 922, 939). Written so, the history gives the stored solid.
+- Lead: `YRoller` there lacks 199.10 mm³ at y -62.5: `Extrude9`, a join behind `R-Pattern1`
+  that fills two holes 3 mm deep, fills four in the stored body, the pattern's copies too;
+  its profile is read with the two regions of the sketch only.
+  `XFrame` there gives its three stored solids alone, but not in the design beside the other
+  histories (cause not found; its R-Pattern2 repeats a cut with the thread's size).
 - **A count that is not whole**: a formula gives 10.5 in `PrintNC-V3.0.f3d` (objects 29969
   and 30014, component `HGR20`); its stored solid has 11, so a half rounds up. Below a half: no sample.
 - Open: the option; what says four or eight zero bytes; the definition in stream version 3;
