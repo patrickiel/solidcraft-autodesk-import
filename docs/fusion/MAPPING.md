@@ -1063,8 +1063,15 @@ component stays its solids):
   refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
   beside it), as is one no point is found on (`no point found on the face`; `face with an edge
   not read`, also of a curved face kept only in a body, whose borders are not collected: 10
-  components of 7 files, none held by it alone; `face without edges`). A start on such a face, and an end of one of two sides, which
-  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`.
+  components of 7 files, none held by it alone; `face without edges`). Of two sides, the first to a
+  curved face and the second by a distance (no taper, no start of its own), the extrude is written as one
+  side that starts where the second ends (`from`, that distance against the sketch's normal) and ends on
+  the face: `Piston` of `3d-printable-radial-engine-final-f3d.f3d`, second distance
+  -31.902 mm. A start on such a face, an end of a face's extrude, and a second side to one, which
+  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`: held by
+  the second side alone are `leadscrew-knob` of `the-circuit-graver-ii v42.f3z` and `PulleyLarge2Sup`
+  of `MOD_JOINT.f3z`; `Prong` of `Yesoul S3.f3d` is a face extruded to a spline face, which
+  SolidCraft does not extend.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
   tells; from a point it counts along the sketch's normal, the second side's end against it.

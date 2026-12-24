@@ -185,6 +185,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
 - `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
   ("the second side's To Object on a curved face or a face not parallel to the sketch").
+- `to` a curved face with `extend_to_face` beside `distance2` (0.68.0): a positive `distance2` is
+  built; **a negative one makes no body and no error**. The same solid as one side that starts there
+  (`from`, or `start_offset`) is built exactly, of a sketch's region and of a linked face alike.
+- `extend_to_face` takes a plane, cylinder, cone, sphere or torus; a spline face is "not supported
+  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus".
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and

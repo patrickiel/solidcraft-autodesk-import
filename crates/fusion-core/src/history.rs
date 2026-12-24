@@ -5129,6 +5129,23 @@ struct MoreSides<'a> {
     values: Vec<(&'static str, &'a Parameter)>,
 }
 
+impl MoreSides<'_> {
+    /// Of two sides, one to a curved face and one by a distance: the one side to the face that
+    /// is left, from where the distance ends, which is returned, mm along the sketch's normal
+    /// (docs/fusion/MAPPING.md "History", "An end on a curved or slanted face").
+    fn one_from_the_second(&mut self) -> Result<Option<f64>, (&'static str, &'static str)> {
+        match self.values[..] {
+            _ if !self.two => Ok(None),
+            // the second side counts against the normal
+            [("distance2", p)] => {
+                (self.two, self.values) = (false, Vec::new());
+                Ok(Some(-p.value * MM))
+            }
+            _ => Err(("face not planar", "names a face that is not planar")),
+        }
+    }
+}
+
 /// The side an extrude with no face at its end runs to, by its sign: a distance's own, without
 /// one the header's byte P; `two` sides keep their signs. The header's direction has no say
 /// (docs/fusion/FORMAT.md "An extrude runs along its sketch's normal").
@@ -15106,10 +15123,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let (from, from_shown) = (from.map(|f| f.0), from.is_some_and(|f| f.1));
         let no_end = |(what, why): (&str, &str)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}")));
         let goes = |object: Option<u64>| held_goal(design, shared, component, object).map_err(no_end);
-        // the only side may end on a face that is not flat
+        // the only side may end on a face that is not flat, and one beside a distance
         let (to, curved) = match header.extent {
             2 => match held_goal(design, shared, component, header.to_object) {
-                Err(("face not planar", _)) if header.sides == 1 => (None, true),
+                Err(("face not planar", _)) if header.sides == 1 || (header.sides == 2 && header.second_extent == Some(1) && header.start == 0) => (None, true),
                 found => (Some(shown(found, header.to_offset.flatten(), "2").map_err(no_end)?), false),
             },
             _ => (None, false),
@@ -15204,7 +15221,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 Some((sketch, chains, side, thickness))
             }
         };
-        let more = more_sides(&header, at, me)?;
+        let mut more = more_sides(&header, at, me)?;
+        let begun = if curved { more.one_from_the_second().map_err(no_end)? } else { None };
         if wall.is_some() && more.values.iter().any(|v| v.0.starts_with("taper")) {
             return Err(refusal("extrude-thin", "with a taper angle", me("is thin and has a taper angle")));
         }
@@ -15602,7 +15620,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 Some(HeldPlane { normal: n, .. }) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
                 Some(plane) => Ok(Some(plane.along(sketch.origin, sketch.normal, past))),
             };
-            let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1);
+            let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1).or(begun);
             let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
             // the face itself where it is not flat or not parallel to the sketch
             let slanted = matches!(to, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if header.sides == 1 && (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9);
@@ -16021,7 +16039,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("pcb-plating", plated, "the plating of a board's holes is drawn as two plain circles for each hole: the drill hole and one smaller by the copper's thickness the design keeps");
     lose("pcb-drills", drills, "the drill holes of a board come from its PCB layout, which is not in the file: they are one cut of circles, each with the place and the size of the hole the file keeps, as plain numbers");
     lose("primitive-fixed", standing, "a box, a cylinder or a sphere stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
-    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
+    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it or, where the face is curved, of its other side's length");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies or faces as far as the file says: it no longer follows its parameters");
@@ -19126,6 +19144,16 @@ mod tests {
         assert_eq!(ask(2, (2, 2), true, [0.0; 4]), Ok((true, false, vec![])));
         assert_eq!(ask(2, (2, 1), true, [0.0, 1.0, 0.0, 0.0]), Ok((true, false, vec!["distance2"])));
         assert_eq!(ask(2, (1, 2), false, [1.0, 0.0, 0.0, 0.0]), Ok((true, false, vec!["distance"])));
+        // one to a curved face, beside a distance alone: one side, from where the distance ends
+        let (first, second) = (parameter("AlongDistance", 1.0), parameter("AgainstDistance", -3.1902));
+        let beside = |two: bool, values: &[&'static str]| {
+            let values = values.iter().map(|key| (*key, if *key == "distance2" { &second } else { &first })).collect();
+            let mut more = MoreSides { two, values, ..MoreSides::default() };
+            more.one_from_the_second().map(|begun| (begun.map(num), more.two, more.values.len())).map_err(|no| no.0)
+        };
+        assert_eq!(beside(true, &["distance2"]), Ok((Some(31.902), false, 0)));
+        assert_eq!(beside(false, &["taper"]), Ok((None, false, 1)));
+        assert_eq!(beside(true, &["distance2", "taper"]), Err("face not planar"));
         let refused = |code, what: &str| Err((code, what.to_string()));
         assert_eq!(ask(2, (2, 4), false, [0.0; 4]), refused("extrude-sides", "two sides, to an object and through all"));
         assert_eq!(ask(2, (4, 2), false, [0.0; 4]), refused("extrude-sides", "two sides, to an object and through all"));
