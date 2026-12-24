@@ -115,6 +115,22 @@ def designs():
     out['chamfers-at-a-step-on-a-cylinder.foot'] = design('chamfers-at-a-step-on-a-cylinder.foot', cut + [blend('chamfer', 8, [arc, riser, foot], '1 mm')])
     stair = sketch(4, XZ, [(0, 0), (30, 0), (30, 10), (20, 10), (20, 5), (0, 5)], [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 5), ('line', 5, 6), ('line', 6, 1)])
     out['chamfers-at-a-step-on-planes'] = design('chamfers-at-a-step-on-planes', [stair, extrude(5, 4, [(10, 2)], '10 mm', direction='negative'), blend('chamfer', 6, [(10, 0, 5), (20, 0, 7.5), (20, 5, 5)], '1 mm')])
+    # Builds, and is not the solid: an extrude of a face with a hole that touches its outer
+    # edge at a corner. A plate of 100 x 100 x 5 mm with a square hole standing on its corner
+    # at the middle of one side; its top face taken 5 mm further as a body of its own. The
+    # same with the hole 1 mm away from the side.
+    top = {'type': 'custom', 'plane': {'origin': [50.0, 20.0, 5.0], 'x_dir': [1.0, 0.0, 0.0], 'y_dir': [0.0, 1.0, 0.0]}}
+    face = {'type': 'sketch', 'id': 6, 'name': 'Sketch6', 'plane': top, 'component': 2,
+            'sketch': {'points': [{'id': 'origin', 'pos': [0.0, 0.0], 'fixed': True}], 'curves': [], 'constraints': [],
+                       'links': [{'id': 'j1', 'kind': 'project', 'source': {'type': 'face', 'at': [50.0, 20.0, 5.0], 'body': ''}}]}}
+    taken = {**extrude(7, 6, [], '5 mm'), 'profiles': {'type': 'linked_faces', 'links': ['j1']}}
+    for name, y in (('face-with-a-hole-at-its-edge', 100), ('face-with-a-hole-near-its-edge', 99)):
+        side = [(0, 0), (100, 0), (100, 100), (50, 100), (0, 100)]
+        points = side + ([] if y == 100 else [(50, y)]) + [(60, y - 10), (50, y - 20), (40, y - 10)]
+        first = 4 if y == 100 else 6
+        rest = [len(points) - 2, len(points) - 1, len(points)]
+        lines = [(1, 2), (2, 3), (3, 4), (4, 5), (5, 1)] + list(zip([first] + rest, rest + [first]))
+        out[name] = design(name, [sketch(4, XY, points, [('line', a, b) for a, b in lines]), extrude(5, 4, [(50, 20)], '5 mm'), face, taken])
     return out
 
 
