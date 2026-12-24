@@ -1313,7 +1313,7 @@ component stays its solids):
   extrude, which takes all its regions. It lies in the start faces' plane, for a symmetric
   extrude half way to the end faces; its normal is the way the extrude ran, or against it
   where the extrude's side is the negative one. Taken only where every blob that keeps a side
-  face for each edge of the start faces shows the same outline, and not for a thin wall, two sides, a
+  face for each edge of the start faces (of a blob with the body twice: of one of them) shows the same outline, and not for a thin wall, two sides, a
   start offset or a start at an object. Loss `profile-outlines` (degraded): the outline
   follows no change of the sketch or the face it was. The check against the stored solids
   decides.

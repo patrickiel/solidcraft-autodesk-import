@@ -2406,7 +2406,11 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       +Insert v3.f3d` 3901 (158 faces, splines), `SINGLE Encoder.f3d` 2629 (a cut through
       all), `New assembly.f3z` 675, `butane torch v2.f3z` 631. A symmetric extrude's start
       faces lie half its length from the profile's plane (`Splad v25.f3z` 12749: starts at y 7.5, ends
-      at 11.5). `RCM_f360_archive.f3z` 950: two designs with the same object number, and in one of
+      at 11.5), and each of its side faces has a tag for either half, one number with two operations:
+      `[("14", [367]), ("14", [368])]`. A side face that lies on another feature's has that one's
+      tag too (`side_skirt_a_300_x2.f3d` 6847). A blob can hold the body twice, whole and with
+      later cuts (`robotic arm shoulder_BASE.f3d` 4070: two start faces, 17 edges, 8 side
+      numbers). `RCM_f360_archive.f3z` 950: two designs with the same object number, and in one of
       them two blobs whose bodies stand 0.04 mm apart.
     - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
       **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id

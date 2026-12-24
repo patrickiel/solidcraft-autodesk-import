@@ -132,27 +132,34 @@ pub(super) fn started(stored: &[StoredFace], operations: &BTreeSet<u64>, middle:
 
 /// The outline of the profile the extrude with the operations `operations` took, on `plane`, from
 /// its start faces: in every blob that keeps a side face for each edge of them, the same one.
+/// A blob that holds the body twice, whole and cut, shows it in one of its start faces.
 pub(super) fn profile(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3]) -> Option<Outline> {
     let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, Vec<i32>)> = BTreeMap::new();
-    for (blob, kind, face) in own(stored, operations) {
-        let (caps, sides) = blobs.entry(blob).or_default();
-        match kind {
-            1 => caps.push(face),
-            2 => {}
-            _ => sides.push(kind),
-        }
+    for (blob, _, face) in own(stored, operations).filter(|o| o.1 == 1) {
+        blobs.entry(blob).or_default().0.push(face);
+    }
+    // a side face of a symmetric extrude has a tag for each half, one that lies on another
+    // feature's face that one's too
+    for face in stored {
+        let Some((_, walls)) = face.record.as_ref().and_then(|r| blobs.get_mut(r.0.as_ref() as &str)) else { continue };
+        let made = |numbers: &[i32]| !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n)));
+        let numbers: BTreeSet<i32> = face.face.tags.iter().filter(|t| made(&t.1)).filter_map(|t| t.0.parse().ok()).filter(|n| *n > 2).collect();
+        walls.extend(numbers);
     }
     let mut found: Option<Outline> = None;
-    for (caps, sides) in blobs.values().filter(|b| !b.0.is_empty()) {
-        let Ok(read) = of_caps(caps, plane) else { continue };
-        let numbers = sides.iter().collect::<BTreeSet<_>>().len();
-        if read.curves.len() != sides.len() && read.curves.len() != numbers {
-            continue;
-        }
-        match &found {
-            Some(one) if !same(one, &read) => return None,
-            Some(_) => {}
-            None => found = Some(read),
+    for (caps, walls) in blobs.values() {
+        let numbers = walls.iter().collect::<BTreeSet<_>>().len();
+        let whole = |caps: &[&StoredFace]| of_caps(caps, plane).ok().filter(|o| numbers > 0 && [walls.len(), numbers].contains(&o.curves.len()));
+        let shown = match whole(caps) {
+            Some(all) => vec![all],
+            None => caps.iter().filter_map(|cap| whole(&[*cap])).collect(),
+        };
+        for read in shown {
+            match &found {
+                Some(one) if !same(one, &read) => return None,
+                Some(_) => {}
+                None => found = Some(read),
+            }
         }
     }
     found
@@ -424,6 +431,16 @@ mod tests {
         // two whole ones that differ: neither
         faces.extend(sides("b", 5..7));
         assert!(profile(&faces, &made, PLANE).is_none());
+        // a symmetric extrude's walls have a tag for each half
+        let halves = |n: i32| tagged("a", &[(&n.to_string(), &[7]), (&n.to_string(), &[8])], None, None);
+        let mut faces = vec![cap("a", "1", 0.0, 0.0)];
+        faces.extend((3..7).map(halves));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // the body whole and, beside it, with a corner cut off
+        let cut = [[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [2.0, 3.0], [0.0, 3.0]];
+        faces.push(super::tests::cap("a", OWN, &[&cut], 0.0));
+        faces.extend(sides("a", 3..7));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
         // start faces at two heights, and no end face
         assert!(started(&[cap("a", "1", 0.0, 0.0), cap("a", "2", 0.0, 4.0), cap("a", "1", 0.0, 1.0)], &made, false).is_none());
         assert!(started(&faces[..1], &made, false).is_none());
