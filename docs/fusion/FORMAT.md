@@ -1831,7 +1831,8 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       225935 of that design, x-motor-mount: gone 301, 298, 296): the history does not
       rebuild; why was not looked at. (b) Rule 1 in design 21 of `d729df378faf06bf78eb`
       (`CNC-Router v34.f3z`, Al-bracket X: gone 1975 "2 of 3", the eight others close
-      alone): the history differs in volume; in design 15 of
+      alone): the history differs in volume, and rule 6 gives the loop another way now, not
+      measured (SolidCraft builds no answer for the whole file); in design 15 of
       `e6fc...` (IRM-H638T: gone 234) it does not rebuild. The check keeps these as
       their solids. (c) A gone curve that was cut ("n of m", m > 1) or that cut a curve
       left: trying every unnamed curve of the sketch in its place and keeping the one
@@ -1842,7 +1843,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       circle), a lead not followed.
       (i) Loops the sketch closes in several ways or in none by rule 5: pieces 356193,
       242233, 375262 and 331784 of `pico_keyboard v102.f3z` (body; not looked at),
-      Connector of `EnderWire-Open-Initial.f3z` (115, one piece now, said 3), the outline
+      the outline
       with no curve left of Enclosure Door (`DIY_Electronics_Cabinet_v68.f3d`, 2253) and
       planet 4 (`MGB_3.f3z`, 62457). (j) Read by rule 5 and not the stored solid: Arm Steering
       left of `Full Kit Rev2 Assembly.f3z` (the file stores a second small solid the
