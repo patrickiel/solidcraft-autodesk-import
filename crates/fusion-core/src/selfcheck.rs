@@ -1076,19 +1076,26 @@ impl Decided {
 /// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
 /// cut").
 ///
-/// A history that gives other solids is asked once more with the faces its extrudes take drawn
-/// as they were picked ([`History::with_picked_faces`]): the body's face can have changed since.
+/// A history that gives other solids, or a face of which SolidCraft draws no outline, is asked
+/// once more with the faces its extrudes take drawn as they were picked
+/// ([`History::with_picked_faces`]): the body's face can have changed since.
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let out = decide_as_read(candidate, host, keep);
     match again {
-        Some(again) if out.about["reason"] == "history-differs" => {
+        Some(again) if out.about["reason"] == "history-differs" || no_outline(&out.about) => {
             let second = decide_as_read(again, host, false);
             if second.about["outcome"] == "history" { second } else { out }
         }
         _ => out,
     }
+}
+
+/// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
+/// (docs/WORKING-NOTES.md "An extrude of a face").
+fn no_outline(about: &Value) -> bool {
+    about["reason"] == "history-rebuild" && about["message"].as_str().is_some_and(|m| m.contains(" (face) has no closed profiles"))
 }
 
 /// [`decide`] for the history as it stands.
@@ -2748,7 +2755,9 @@ mod tests {
                 self.asked += 1;
                 let extrude = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "extrude").unwrap();
                 let volume = if extrude["profiles"]["type"] == "points" { self.drawn } else { self.linked };
-                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+                // no volume: SolidCraft finds no outline of the face
+                let error = volume.is_nan().then_some("Extrude1 (face) has no closed profiles");
+                Ok(json!({ "timeline": [{ "name": "Extrude1", "type": "ExtrudeFeature", "error": error }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
             }
         }
         let mut h = a_history();
@@ -2765,6 +2774,8 @@ mod tests {
         h.outlined = vec![crate::history::Outlined::of("Sketch1", json!({ "points": [], "curves": [], "constraints": [] }), vec![[1.0, 1.0]])];
         assert_eq!(decided(&h, 8.0, 9.0), (json!("history"), Value::Null, false, 1));
         assert_eq!(decided(&h, 9.0, 8.0), (json!("history"), Value::Null, true, 2));
+        assert_eq!(decided(&h, f64::NAN, 8.0), (json!("history"), Value::Null, true, 2));
+        assert_eq!(decided(&h, f64::NAN, 7.0), (json!("solids"), json!("history-rebuild"), false, 2));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
     }

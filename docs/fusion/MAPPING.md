@@ -1464,7 +1464,8 @@ component stays its solids):
   stored solids decides.
   - **The face as it was picked.** A later edit of an earlier feature changes the body's
     face, and the extrude keeps the outline it was made with. A history that gives other
-    solids is therefore asked once more with the outline the selections' copies keep, drawn
+    solids, or a face of which SolidCraft draws no outline (`has no closed profiles`; `shoulder` of
+    `ROBOTIC ARM.f3z`, Extrude5, whose drawn outline gives the stored solid), is therefore asked once more with the outline the selections' copies keep, drawn
     as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
     `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
     `face-outlines` (degraded): the outline follows no change of the body.
