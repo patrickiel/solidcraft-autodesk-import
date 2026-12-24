@@ -908,12 +908,13 @@ component stays its solids):
 - Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
-  (`loft-surface`). It is two sections of sketch regions and nothing else: SolidCraft's
+  (`loft-surface`). It is two sections of sketch regions or of faces and nothing else: SolidCraft's
   loft takes sections only (WORKING-NOTES.md "solid.loft"), what is left out would change
   the body, and only between two sections are its faces Fusion's (FORMAT.md "Loft",
   "Checked by the solids"):
-  - Each section is regions of a sketch (`loft-section` with `a face`, `a point`, `single
-    sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
+  - Each section is planar faces of a body, found as an extrude's profile of faces is
+    (`loft-section` with `a face` and what is missing), or regions of a sketch
+    (`loft-section` with `a point`, `single sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
     sections` for fewer than two), each of a sketch of its own (`two of one sketch`) that
     is written, picked as a sweep's profile is (`profile-sketch` with the sweep's reasons,
     and `a loft's, of a component that stood elsewhere`; `profile-regions` and the other
@@ -936,8 +937,9 @@ component stays its solids):
   Between two sections of several pieces that meet tangent Fusion stores one spline face,
   an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume
   (`BiomecanichalLegProsthesisPrototype_Version2.f3d` 407); the check decides, by the
-  stored solid's tolerance. Sections of different numbers of pieces, joins and cuts were
-  not measured alone: the check decides there too.
+  stored solid's tolerance. Between sections of different numbers of pieces the pairing is
+  not SolidCraft's: `z_chain_guide.f3d` Loft1 (a square with round corners to a circle, a
+  cut) takes 4.27 mm³ of 693 less there, so its component stays the exact solid.
 
   Leads: a region with a hole could be written as its outline, a point in each region
   within it (a ring and its disc give SolidCraft the filled outline); no file that has
@@ -1207,8 +1209,9 @@ component stays its solids):
   bar and, behind it, a pipe `NAME bore` that cuts `size - 2 * wall` out of it: SolidCraft's
   own wall keeps more in such a bend. Loss `pipe-bore` (degraded).
 - **Loft** → `solid.loft` as SolidCraft saves it: `sections` in the file's order, each
-  `sketch` and `profiles` as an extrude's profile (the points of its regions), the
-  operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
+  `sketch` and `profiles` as an extrude's profile (the points of its regions; a section
+  that is faces has a sketch `NAME (face)` in front of the loft with a link for each face,
+  and `linked_faces`, as an extrude of faces), the operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
 - **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
   and `path_edges` take whole edges, and the file runs a part of one. The importer draws
   the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
@@ -1368,8 +1371,9 @@ component stays its solids):
 - **Extrudes of faces that stay refused**: the names of `profile-faces` above. A face
   whose copy leads to a one-face body that shares no whole tag with the selection's is
   `face not stored`: such a face lies elsewhere than the rebuilt body (FORMAT.md "The
-  roots"). A copy that leads to a face
-  of a whole body is not used yet: the tags decide. SolidCraft finds no outline (`has no
+  roots"). A copy that leads to a planar face
+  of a whole body, which shares a tag with the selection's, is used where the tags find no
+  copy alone (`history::copy_in_body`; one selection only). SolidCraft finds no outline (`has no
   closed profiles`) where the rebuilt design has no such face at the point: `Extrude1` of
   `Closed_Exhaust_Plate_MM.f3d` and of `mockup.f3d`, `Extrude6` of `end effector.f3d`.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place

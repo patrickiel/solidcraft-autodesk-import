@@ -533,7 +533,8 @@ pub enum Feature {
         name: String,
         /// The sketch feature of each section, by its place among the features.
         sketches: Vec<usize>,
-        /// Of each section one point inside each of its regions, sketch coordinates in mm.
+        /// Of each section one point inside each of its regions, sketch coordinates in mm;
+        /// none when its sketch is faces ([`face_sketch`]).
         points: Vec<Vec<V2>>,
         operation: &'static str,
         /// As a sweep's.
@@ -1383,7 +1384,17 @@ impl History {
                 }
                 // the sections in their order, nothing else: SolidCraft's loft has no more
                 Feature::Loft { name, sketches, points, operation, bodies } => {
-                    let sections: Vec<Value> = sketches.iter().zip(points).map(|(sketch, points)| json!({ "sketch": first + *sketch as u64, "profiles": { "type": "points", "points": points } })).collect();
+                    let sections: Vec<Value> = sketches
+                        .iter()
+                        .zip(points)
+                        .map(|(sketch, points)| {
+                            let profiles = match points[..] {
+                                [] => json!({ "type": "linked_faces", "links": face_links(self.features.get(*sketch)) }),
+                                _ => json!({ "type": "points", "points": points }),
+                            };
+                            json!({ "sketch": first + *sketch as u64, "profiles": profiles })
+                        })
+                        .collect();
                     let mut feature = json!({ "type": "loft", "id": id, "name": name, "sections": sections, "operation": operation, "component": component });
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
@@ -3507,7 +3518,7 @@ fn loft_section(design: &Design, id: u64, loft: u64) -> Option<LoftSection> {
     (c.p == d.len()).then_some(LoftSection { mapped: points.max(entries), holder, kind })
 }
 
-/// The operation of a Loft that is its sections of sketch regions and nothing else, the
+/// The operation of a Loft that is its sections of sketch regions or faces and nothing else, the
 /// one form that is written (docs/fusion/MAPPING.md "History"); of another the refusal's
 /// code, its `what` and what the loft does. `sections`: what [`loft_section`] reads of each.
 fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&'static str, (&'static str, String, String)> {
@@ -3526,8 +3537,7 @@ fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&
     for section in sections {
         match section.as_ref().map(|s| s.kind) {
             None => return no("loft-section", "not read", "has a section that is not read"),
-            Some(2) => {}
-            Some(3) => return no("loft-section", "a face", "has a face of a body as a section"),
+            Some(2 | 3) => {}
             Some(4) => return no("loft-section", "a point", "has a point as a section"),
             Some(6) => return no("loft-section", "single sketch curves", "has single sketch curves as a section, which bound no region"),
             Some(kind) => return no("loft-section", &format!("kind {kind}"), "has a section of a kind that is not read"),
@@ -4550,8 +4560,9 @@ pub struct StoredFace {
     /// face of a larger body and where the edges are not told.
     pub alone: Option<Vec<NamedEdge>>,
     /// The edges around a cylinder, whatever else they bound: where along its axis the
-    /// face lies. Those too of a flat face the body of an extrude starts with (tag "1"). None
-    /// for other faces and where the edges are not told.
+    /// face lies. Those too of a flat face the body of an extrude starts with (tag "1") and of
+    /// one of a larger body that a selection's copy keeps. None for other faces and where the
+    /// edges are not told.
     pub around: Option<Vec<NamedEdge>>,
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
     /// a cone). None where one of them does not read.
@@ -4568,9 +4579,9 @@ pub struct StoredFace {
 type Edges<'a> = (&'a [NamedEdge], Option<&'a [Vec<[f64; 3]>]>);
 
 impl StoredFace {
-    /// The edges of a face that stands alone.
+    /// The edges of a face that stands alone, or of a flat one a selection's copy keeps.
     fn edges(&self) -> Edges<'_> {
-        (self.alone.as_deref().unwrap_or_default(), self.outline.as_deref())
+        (self.alone.as_deref().or(self.around.as_deref()).unwrap_or_default(), self.outline.as_deref())
     }
 }
 
@@ -4620,10 +4631,17 @@ fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64)
         return Err(("face not read", "is a face whose recipe is not read"));
     };
     let tags = [tags];
-    match copies_of(design, shared, component, &[selection], &tags).as_deref() {
-        Some([face]) => face_point(face),
-        _ => kept_face(shared.stored.get_or_init(|| (shared.faces)()), &tags[0]),
+    if let Some([face]) = copies_of(design, shared, component, &[selection], &tags).as_deref() {
+        return face_point(face);
     }
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    kept_face(stored, &tags[0]).or_else(|why| {
+        let copies = face_copies(design, selection).and_then(|numbers| numbered_faces(stored, shared.kept.get_or_init(|| kept_records(design)), component, &numbers));
+        match copies.as_deref() {
+            Some([face]) => copy_in_body(face, &tags[0]).unwrap_or(Err(why)),
+            _ => Err(why),
+        }
+    })
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
@@ -6123,7 +6141,15 @@ fn kept_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<Picked
     face_point(face)
 }
 
-/// A point inside the stored face `face`, a plane that stands alone, and its outward normal.
+/// As [`face_point`], of the flat face `face` of a larger body that a selection's copy leads
+/// to, when it has a tag of `tags`, the selection's; None for another.
+fn copy_in_body(face: &StoredFace, tags: &Tags) -> Option<Result<Picked, (&'static str, &'static str)>> {
+    let own = face.alone.is_none() && face.around.is_some() && face.face.tags.iter().any(|t| tags.contains(t));
+    own.then(|| face_point(face))
+}
+
+/// A point inside the stored face `face`, a plane that stands alone or is one of
+/// [`copy_in_body`], and its outward normal.
 fn face_point(face: &StoredFace) -> Result<Picked, (&'static str, &'static str)> {
     let Some(Surface::Plane { origin, normal, u }) = &face.face.surface else {
         return Err(("face not planar", "is a face that is not planar"));
@@ -13275,7 +13301,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut places: Vec<usize> = Vec::new();
             let mut points: Vec<Vec<V2>> = Vec::new();
             let mut seen: Vec<u64> = Vec::new();
-            for holder in sections.iter().flatten().map(|s| s.holder) {
+            let name = unique(named(d, "Loft", place));
+            for LoftSection { holder, kind, .. } in sections.iter().flatten() {
+                let holder = *holder;
+                if *kind == 3 {
+                    let no = |(what, why): (&str, &str)| refusal("loft-section", &format!("a face: {what}"), me(&format!("has a section that {why}")));
+                    let (at, normal) = match design.refs_of(holder, FACES_PROFILE)[..] {
+                        [] => return Err(no(("not named", "is a face that is not named"))),
+                        [selection] => picked_face(design, shared, component, selection).map(|(at, normal)| (vec![at], normal)),
+                        ref several => picked_faces(design, shared, component, several),
+                    }
+                    .map_err(no)?;
+                    places.push(out.features.len());
+                    points.push(Vec::new());
+                    out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(at[0], normal).map(|v| v.map(num))), sketch: face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
+                    continue;
+                }
                 // holder -> selection -> pieces, of one sketch earlier in the list
                 let mut found: Vec<(u64, u64)> = Vec::new();
                 for s in design.refs_of(holder, SELECTION) {
@@ -13327,7 +13368,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            out.features.push(Feature::Loft { name: unique(named(d, "Loft", place)), sketches: places, points, operation, bodies });
+            out.features.push(Feature::Loft { name, sketches: places, points, operation, bodies });
             continue;
         }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
@@ -14382,7 +14423,8 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
         let Ok(blob) = member.read(data) else { continue };
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
             let (records, tagged): (Vec<usize>, Vec<TaggedFace>) = autodesk_core::brep::tagged_faces(&parsed, &stream).into_iter().unzip();
-            let faces = with_edges(tagged, &autodesk_core::brep::named(&parsed, &stream), &|edges| along_loops(autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()), &autodesk_core::brep::border_senses(&parsed, &stream, edges.iter().copied())));
+            let top = |k: usize| records[k] < parsed.tops();
+            let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &|edges| along_loops(autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()), &autodesk_core::brep::border_senses(&parsed, &stream, edges.iter().copied())));
             let name: Rc<str> = member.name.as_str().into();
             out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
@@ -14423,8 +14465,9 @@ fn stored_alone(data: &[u8]) -> KeptAlone {
 
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
 /// same order, the tagged ones under the name of the tag records. Where the two lists do
-/// not agree face by face, no face gets edges. `borders_of` reads edges of one face.
-fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders_of: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
+/// not agree face by face, no face gets edges. `top` says which of the tagged are at the
+/// blob's top, where the copies of the selections are. `borders_of` reads edges of one face.
+fn with_edges(tagged: Vec<TaggedFace>, top: &dyn Fn(usize) -> bool, all: &autodesk_core::brep::Named, borders_of: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
     let mut uses: HashMap<usize, usize> = HashMap::new();
     for e in all.faces.iter().flat_map(|f| &f.edges) {
         *uses.entry(*e).or_default() += 1;
@@ -14438,10 +14481,10 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
         let alone = found.filter(|f| ends(f) && f.edges.iter().all(|e| uses[e] == 1));
         let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
         // a cone's edges, and those of a face an extrude's body starts with (tag "1"): the
-        // outline of a sketch text (`text::outline`)
+        // outline of a sketch text (`text::outline`); those of a selection's copy
         let wanted = match face.surface {
             Some(Surface::Cone { .. }) => true,
-            Some(Surface::Plane { .. }) => face.tags.iter().any(|t| t.0 == "1"),
+            Some(Surface::Plane { .. }) => top(k) || face.tags.iter().any(|t| t.0 == "1"),
             _ => false,
         };
         let around = found.filter(|f| !f.edges.is_empty() && wanted).map(edges);
@@ -14456,7 +14499,8 @@ fn with_edges(tagged: Vec<TaggedFace>, all: &autodesk_core::brep::Named, borders
         let (borders, mut outline) = borders.unzip();
         // which way round an arc between two points runs (`text::outline`)
         let open = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { .. })) && e.ends.is_some_and(|(a, b)| a != b);
-        if let (None, Some(f), Some(Surface::Plane { .. }), true) = (&outline, found, &face.surface, around.iter().flatten().any(open)) {
+        let read = top(k) || around.iter().flatten().any(open);
+        if let (None, Some(f), Some(Surface::Plane { .. }), true) = (&outline, found, &face.surface, read) {
             let read = borders_of(&f.edges);
             outline = f.edges.iter().map(|e| if let Border::At(_, path) = read.get(e)? { Some(path.clone()) } else { None }).collect();
         }
@@ -21231,7 +21275,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_loft_of_sketch_regions_and_nothing_else_is_taken() {
+    fn only_a_loft_of_sketch_regions_or_faces_and_nothing_else_is_taken() {
         let plain = (0, 0, [None, None]);
         let no = |code, what: &str| Err((code, what.to_string()));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, plain, &[], 0, 2), Ok("new_body"));
@@ -21241,8 +21285,8 @@ mod tests {
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 5, plain, &[], 0, 2), no("loft-operation", ""));
         // a surface, by the third flag
         assert_eq!(loft_form(9, &[1, 1, 0, 1], 4, plain, &[], 0, 2), no("loft-surface", ""));
-        // a section that is a face, a point, single curves, of a kind not seen
-        assert_eq!(loft_form(9, &[1, 1, 1, 1], 1, plain, &[], 0, 3), no("loft-section", "a face"));
+        // a section that is a face; a point, single curves, of a kind not seen
+        assert_eq!(loft_form(9, &[1, 1, 1, 1], 1, plain, &[], 0, 3), Ok("join"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, plain, &[], 0, 4), no("loft-section", "a point"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, plain, &[], 0, 6), no("loft-section", "single sketch curves"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, plain, &[], 0, 5), no("loft-section", "kind 5"));
@@ -21321,6 +21365,39 @@ mod tests {
         // the bodies a cut acts on
         assert_eq!((&written[1]["participants"], written[1].get("body_names")), (&json!(["Body 3"]), None));
         assert_eq!(written[2].get("participants"), None);
+    }
+
+    /// `z_chain_guide.f3d`, Loft1: from a sketch's region to the bottom of a hole.
+    #[test]
+    fn a_face_is_a_section_of_a_loft_by_its_links() {
+        let at = [[0.0, 0.0, 5.0], [9.0, 0.0, 5.0]];
+        let face = Feature::Sketch { name: "Loft1 (face)".into(), plane: Some(face_plane(at[0], [0.0, 0.0, 1.0])), sketch: face_sketch(&at) };
+        let loft = Feature::Loft { name: "Loft1".into(), sketches: vec![1, 0], points: vec![vec![[1.0, 2.0]], vec![]], operation: "cut", bodies: vec![] };
+        let h = History { features: vec![face, loft], ..History::default() };
+        let sections = &h.written(4, 2)[1]["sections"];
+        assert_eq!(sections[0]["profiles"], json!({ "type": "points", "points": [[1.0, 2.0]] }));
+        assert_eq!(sections[1], json!({ "sketch": 4, "profiles": { "type": "linked_faces", "links": ["j1", "j2"] } }));
+    }
+
+    /// The copy of a selection in a larger body: its edges are around it, not its own alone.
+    #[test]
+    fn a_face_kept_in_its_body_gives_its_point_by_its_copy_alone() {
+        let tag = |t: &str| (t.to_string(), vec![301]);
+        let corners = [[0.0, 0.0, 5.0], [10.0, 0.0, 5.0], [10.0, 10.0, 5.0], [0.0, 10.0, 5.0]];
+        let side = |k: usize| {
+            let (a, b): ([f64; 3], [f64; 3]) = (corners[k], corners[(k + 1) % 4]);
+            NamedEdge { curve: Some(EdgeCurve::Line { origin: a, direction: [(b[0] - a[0]) / 10.0, (b[1] - a[1]) / 10.0, 0.0] }), ends: Some((a, b)) }
+        };
+        let face = StoredFace {
+            face: TaggedFace { tags: vec![tag("4")], surface: Some(Surface::Plane { origin: corners[0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
+            forward: false, alone: None, around: Some((0..4).map(side).collect()), borders: None, outline: None, record: None,
+        };
+        let (at, normal) = copy_in_body(&face, &vec![tag("4")]).unwrap().unwrap();
+        assert!(at[0] > 1.0 && at[0] < 9.0 && at[1] > 1.0 && at[1] < 9.0 && at[2] == 5.0);
+        assert_eq!(normal, [0.0, 0.0, -1.0].map(|c: f64| c + 0.0));
+        // another face's tags, and a face whose edges are not told
+        assert!(copy_in_body(&face, &vec![tag("5")]).is_none());
+        assert!(copy_in_body(&StoredFace { around: None, ..face }, &vec![tag("4")]).is_none());
     }
 
     /// `tests/fixtures/fusion/Plant Platform.f3d`: its model blob keeps edges that bound no
