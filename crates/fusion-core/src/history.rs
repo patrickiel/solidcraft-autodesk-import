@@ -82,6 +82,8 @@ const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
+/// A Move under a class of its own, always a free one (docs/fusion/FORMAT.md "Move").
+const MOVE_BODY: &str = "74479086";
 const SCALE: &str = "D45FD6C4";
 /// The kind of a Scale's point on the body itself (docs/fusion/FORMAT.md "Scale").
 const PICKED_POINT: u32 = 1;
@@ -330,7 +332,7 @@ const KINDS: [(&str, &str); 79] = [
     ("8DBAF917", "component made (8DBAF917)"),
     ("359F7902", "Align"),
     ("8ADB24F3", "Arrange"),
-    ("74479086", "MoveBody"),
+    (MOVE_BODY, "MoveBody"),
     ("04CA8901", "Lip"),
     ("E9290048", "SnapFit"),
     ("221EA5C3", "ReparentDecal"),
@@ -7448,7 +7450,7 @@ fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
         (at.checked_sub(4)?, Some(f64s::<16>(&mut c)?))
     };
     let kind = Cursor { d, p: kind_at }.u32()?;
-    if (kind == 4) != (design.group(id) == ALIGN) || !matches!(kind, 0 | 1 | 2 | 4 | 5) {
+    if (kind == 4) != (design.group(id) == ALIGN) || !matches!(kind, 0 | 1 | 2 | 4 | 5) || design.group(id) == MOVE_BODY && kind != 5 {
         return None;
     }
     let parameters = design.refs_of(transform, ITEM).len();
@@ -8655,12 +8657,12 @@ impl Known<'_> {
         Ok(bodies)
     }
 
-    /// The names of the bodies the join or cut `f` acts on, the one that stays first, where
+    /// The names of the bodies the join, cut or intersect `f` acts on, the one that stays first, where
     /// its component has another body at that step (docs/fusion/MAPPING.md "Bodies of a join
     /// or cut"); empty: it names none, for there is no other or its lists leave a doubt.
     /// `several`: it is written as several features.
     fn acted(&self, design: &Design, f: u64, several: bool, features: &mut [Feature]) -> Vec<String> {
-        let Some((operation @ (1 | 2), Some(acts))) = sweep(design, f) else { return Vec::new() };
+        let Some((operation @ 1..=3, Some(acts))) = sweep(design, f) else { return Vec::new() };
         let mut held: Vec<u64> = Vec::new();
         for holder in &acts.holders {
             for selection in selections(design, *holder).unwrap_or_default() {
@@ -8687,13 +8689,13 @@ impl Known<'_> {
         self.named(design, &held, features).unwrap_or_default()
     }
 
-    /// Whether an earlier cut parted the body `record`: it names that body and made one
+    /// Whether an earlier cut or intersect parted the body `record`: it names that body and made one
     /// itself, the other piece. Which piece SolidCraft leaves the name is not told. Not so
     /// when joins took every such piece back into the body: it is one again, with its name.
     fn parted(&self, design: &Design, record: u64) -> bool {
         let back = |piece: &u64| self.taken.iter().any(|t| t.into == record && t.used.contains(piece));
         self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.iter().all(back))).any(|f| {
-            let Some((2, acts)) = sweep(design, *f) else { return false };
+            let Some((2 | 3, acts)) = sweep(design, *f) else { return false };
             let holders = acts.map(|a| a.holders).unwrap_or_default();
             holders.iter().flat_map(|h| selections(design, *h).unwrap_or_default()).any(|s| design.refs_of(s, BODY_RECORD).contains(&record))
         })
@@ -11803,7 +11805,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, or an Emboss.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -12189,7 +12191,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -12491,10 +12493,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if matches!(design.group(f), MOVE | ALIGN) {
+        if matches!(design.group(f), MOVE | MOVE_BODY | ALIGN) {
             let word = if design.group(f) == ALIGN { "Align" } else { "Move" };
+            let version = u32::from(design.group(f) == MOVE_BODY);
             let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, word, place));
-            let Some(m) = move_record(design, f).filter(|_| design.class_version(f) == 0) else {
+            let Some(m) = move_record(design, f).filter(|_| design.class_version(f) == version) else {
                 return Err(refusal("move-kind", "record not read", me("has a record that is not read")));
             };
             // none stored: the bodies stay where they are
@@ -14691,7 +14694,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             4 => "new_body",
             1 => "join",
             2 => "cut",
-            _ => return Err(refusal("extrude-operation", "", me("has the operation 3, whose meaning is not proved"))),
+            3 => "intersect",
+            _ => return Err(refusal("extrude-operation", "", me("has an operation that is not known"))),
         };
         // the planes of the faces it starts from and goes to
         // where its object does not tell, the faces the extrude made do ([`shown_plane`]): those stand at
@@ -19845,12 +19849,13 @@ mod tests {
         // one taken in that is not named, all taken in
         assert_eq!(acted(1, &[&[], &[34], &[15]], &[], false), "");
         assert_eq!(acted(1, &[&[], &[32, 33], &[14]], &[], false), "");
-        // every body there is, a body that is gone, no holder, a new body, an intersect
+        // every body there is, a body that is gone, no holder, a new body
         assert_eq!(acted(2, &[&[], &[], &[14]], &[34], false), "");
         assert_eq!(acted(2, &[&[], &[], &[15]], &[33], false), "");
         assert_eq!(acted(2, &[&[], &[], &[]], &[], false), "");
         assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
-        assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "");
+        // an intersect keeps to the bodies it names, as a cut does
+        assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "Body 33");
     }
 
     #[test]
@@ -21227,6 +21232,10 @@ mod tests {
                     ("64E40C8E-0000-0000-0000-000000000000", 13, "", feature(23, &[30])),
                     ("64E40C8E-0000-0000-0000-000000000000", 14, "", feature(24, &[30, 31])),
                     ("64E40C8E-0000-0000-0000-000000000000", 15, "", feature(25, &[30])),
+                    ("74479086-0000-0000-0000-000000000000", 16, "", feature(26, &[30])),
+                    ("74479086-0000-0000-0000-000000000000", 17, "", feature(27, &[30])),
+                    ("84E6245F-0000-0000-0000-000000000000", 26, "", transform(5, Some(shift), 16)),
+                    ("84E6245F-0000-0000-0000-000000000000", 27, "", transform(0, Some(shift), 17)),
                     ("84E6245F-0000-0000-0000-000000000000", 20, "", transform(4, Some(shift), 10)),
                     ("84E6245F-0000-0000-0000-000000000000", 21, "", transform(4, None, 11)),
                     ("84E6245F-0000-0000-0000-000000000000", 22, "", transform(5, None, 12)),
@@ -21246,6 +21255,8 @@ mod tests {
             assert_eq!([11, 13].map(|id| move_record(&design, id)), [read(4, None), read(5, None)]);
             // the kinds of one are not the other's, and a Move has one holder
             assert_eq!([12, 14, 15].map(|id| move_record(&design, id)), [None, None, None]);
+            // a MoveBody is a free Move and has no other kind
+            assert_eq!([16, 17].map(|id| move_record(&design, id)), [read(5, Some(shift)), None]);
         }
     }
 
