@@ -536,10 +536,16 @@ component stays its solids):
   - **Refused**, `bodies-of-another-component` with `ComponentFromBodies:` and: `several
     bodies`, `body not found`, `imported body not found` (the base feature has no solid of the
     record), `body made by Combine` (and every maker that is no base feature, extrude, revolve,
-    Box, Cylinder, Split, Mirror or pattern), `body made in a third component`, `a feature of another component` (its
-    coordinates may be that component's), `one of a revolve's several bodies` (which is
+    sweep, pipe, loft, Thicken, Form, Convert Mesh, Box, Cylinder, Split, Mirror or pattern),
+    `body made in a third component`, `a feature of another component` (its
+    coordinates may be that component's; not for a Combine's tool, next point), `one of a revolve's several bodies` (which is
     which is not known; an extrude's: "Several bodies of one extrude"), `a piece of another body` (the feature that made it cut it off a
     body that was there).
+  - **A Combine's tool made in a further component** (one the body never was in): what made it
+    does not come along; the tool stands as the copy the Combine's component keeps of it, as in
+    a component's own Combine (`combine-tools`). Read so: `Harness` of `Casing.f3z` and
+    `all together.f3z` (five tools, four of them imported bodies); SolidCraft refuses its
+    `Combine4` ("SmFace::Test #36 Face Near missing Seam"), so it stays the exact solid.
   - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
     moved one, which the component does not have: the other piece of a Split or a cut, the source of a
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
@@ -899,7 +905,7 @@ component stays its solids):
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
   that make one (`pipe-size`), and a path as a sweep's (`pipe-path` with the sweep's reasons)
   that it runs whole from one end (`pipe-extent` with the sweep's reasons).
-- Every Loft (FORMAT.md "Loft") has the record that is read (`loft-header` with its class
+- Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
   (`loft-surface`). It is two sections of sketch regions and nothing else: SolidCraft's
@@ -956,11 +962,11 @@ component stays its solids):
   (WORKING-NOTES.md). The surface body stays, as in Fusion. A spline's offset is an
   approximation in both programs, so such a part is WITHIN TOLERANCE by the stored solid's
   own tolerance, by the rule every history has: `7-5` and `7-6 Example File.f3d` (-0.127 %
-  of the volume, `tolerance_mm` 0.01935). No file reaches the check with both sides or with
-  a join yet.
+  of the volume, `tolerance_mm` 0.01935). No file reaches the check with a join yet.
 
-  Every other surface is refused by the feature that made it (`thicken-surface` with `body
-  made by KIND`: SurfaceOffset 11, Extrude 3, Loft, Revolve and SurfaceStitch 1 each), so
+  Every other surface but those of the next item is refused by the feature that made it
+  (`thicken-surface` with `body made by KIND`: SurfaceOffset 11, Extrude 2, Revolve and
+  SurfaceStitch 1 each), so
   that the list of blockers counts it as following where that feature is not read. In front
   of it, each by its own name: a record that is not read (`thicken-header` with its class
   version), an operation other than new body and join (`thicken-operation` with `cut` or
@@ -969,10 +975,38 @@ component stays its solids):
   one body joined (`thicken-bodies`), faces or bodies that are not read, none, or of
   several bodies (`thicken-picked` with `not read`, `nothing`, `several bodies`). A Thicken
   of some faces of a body was not found; one would fail the check.
-  Next: the surface as a native feature. `Design 16 v1.f3d` waits for its Loft as a surface
-  alone; `Turbine.f3d` for an extrude of single sketch curves; `Micro Class Drone.f3d` for a
-  ComponentFromBodies that takes a body a Thicken made. SolidCraft fails to thicken the
-  surfaces of the Vase and of `FlangeCutter.f3z` `Stub` at all.
+  `Micro Class Drone.f3d` waits for a ComponentFromBodies that takes a body a Thicken made.
+  SolidCraft fails to thicken the surfaces of the Vase and of `FlangeCutter.f3z` `Stub`.
+- **Surfaces a Thicken thickens.** A Loft or an extrude that makes a surface body is
+  SolidCraft's own surface feature (`Feature::Surface`: `surface_loft`, `surface_extrude`)
+  when a later Thicken of the component thickens that body (`history::sheet_of`): then the
+  stored solids prove it. Any other keeps its refusal (`loft-surface`, `profile-sketch` with
+  `single sketch curves`), as nothing would show it wrong. Such a body is counted and guarded
+  as a Form's surface (above); a feature other than a Thicken or a RemoveBody that names it
+  refuses the component (`surface-reshaped`).
+  - A Loft: a new body, two sections of single sketch curves, or more with rails, nothing
+    asked of its ends, no points mapped, the flags such a loft has (`loft-operation`,
+    `loft-section`, `loft-condition`, `loft-points`, `loft-flags`, `loft-through`, each `of a
+    surface: ...`). A rail that lies in no plane parallel to its sketch's is drawn in a sketch
+    of its own, `NAME (rail N)`, in the plane its lines and splines lie in (loss
+    `loft-rails-drawn`; `loft-rails` with `rail in no plane`, `rail of another curve`, `rail not
+    read`).
+  - An extrude: a new body from its sketch's plane by a distance, one way or symmetric,
+    without a taper, of single curves of one sketch (`extrude-surface` with the reason).
+  - The Thicken's sign counts along the stored normal, SolidCraft's along its own surface's:
+    a curve's direction × the sketch's normal, whichever way it is extruded, an arc always
+    counter-clockwise, of a run the first curve listed. The stored copy of the picked face
+    says whether the two agree at a point; if not, the sign is turned (`thicken-side` with
+    `face not kept`). A loft's front is not told, so one side of it is refused (`thicken-side`
+    with `of a loft`). To both sides it is one `symmetric` Thicken of `2 * NAME`.
+  - `Turbine.f3d` has its history by it, within the tolerance (`tolerance_mm` 0.0093).
+    `Design 16 v1.f3d` is read whole and stays its exact solid (`history-rebuild`): SolidCraft
+    does not build its fillet of 35 mm on the four corners of a band 70 mm wide, a full round
+    at each end (WORKING-NOTES.md). With the file's own surface as an import it builds that
+    one and not the next fillet, of 1 mm, so an import would gain nothing.
+  - A revolve that makes a surface is not written: the three there are gain no component
+    (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
+    thickened).
 - Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
   (`box-record`, `cylinder-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
@@ -1290,8 +1324,9 @@ component stays its solids):
   that stood elsewhere`, `sketch curve not read` (a selection that is not read, a curve
   twice, a number that is not one written curve of one plane of the sketch), `wall place
   not read` (another W), `no thickness`, `two thicknesses`, `with a taper angle`. Single
-  sketch curves of an extrude that is not thin make a surface: `profile-sketch` with
-  `single sketch curves`, as for a sweep or a revolve.
+  sketch curves of an extrude that is not thin make a surface ("Surfaces a Thicken
+  thickens"); of one nothing thickens `profile-sketch` with `single sketch curves`, as for a
+  sweep or a revolve.
 - **An extrude of a face** (its profile is one face selection, FORMAT.md "A profile of
   faces") → two features: a sketch `NAME (face)` and the extrude `NAME` of it. The face
   is the one-face body its selection's copy leads to by its number (FORMAT.md "The roots"),

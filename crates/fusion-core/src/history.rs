@@ -692,6 +692,14 @@ pub enum Feature {
         /// zeros for a solid ([`History::set_surface`]).
         surfaces: [usize; 2],
     },
+    /// A surface body a later Thicken thickens, from the sketch curves of the loft or the
+    /// extrude that made it.
+    Surface {
+        name: String,
+        /// The name of the body.
+        body: String,
+        sheet: Sheet,
+    },
     /// A Thicken: a surface body given a thickness to one side, as a new body or joined to
     /// one. The surface body stays.
     Thicken {
@@ -702,8 +710,10 @@ pub enum Feature {
         operation: &'static str,
         /// The body it makes or joins.
         body: String,
-        /// An expression, with its sign: along the faces' normals or against them.
+        /// An expression, with its sign: along the faces' normals or against them; of a
+        /// `symmetric` one the whole thickness, half of it to each side.
         thickness: String,
+        symmetric: bool,
     },
     /// A tool of a Combine that no earlier feature of the component made, as the copy the
     /// component's model blob keeps of it: an import feature of exactly that solid, in
@@ -806,6 +816,7 @@ impl Feature {
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
             Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Thicken { surface, body, .. } => vec![surface, body],
+            Feature::Surface { body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
         }
@@ -820,6 +831,48 @@ impl Feature {
             Feature::MoveFace { moved, .. } if moved.angle == 0.0 => std::slice::from_mut(&mut moved.face),
             Feature::Shell { faces, .. } | Feature::Delete { faces, .. } | Feature::Draft { faces, .. } => faces,
             _ => &mut [],
+        }
+    }
+}
+
+/// Curves of a sketch: the sketch by its place among the features, the curves by their ids.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Curves {
+    pub sketch: usize,
+    pub ids: Vec<String>,
+}
+
+/// What a [`Feature::Surface`] is made of.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sheet {
+    /// Through the sections, in their order, along the rails.
+    Loft { sections: Vec<Curves>, rails: Vec<Curves> },
+    /// The curves along their sketch's normal.
+    Extrude {
+        curves: Curves,
+        /// An expression.
+        distance: String,
+        /// `positive`, `negative` or `symmetric`.
+        direction: &'static str,
+        /// Of a symmetric one: the distance is each side's, not the whole length.
+        each: bool,
+    },
+}
+
+impl Sheet {
+    /// Every place of a sketch it holds.
+    fn places(&mut self) -> Vec<&mut usize> {
+        match self {
+            Sheet::Loft { sections, rails } => sections.iter_mut().chain(rails).map(|c| &mut c.sketch).collect(),
+            Sheet::Extrude { curves, .. } => vec![&mut curves.sketch],
+        }
+    }
+
+    /// The fewest faces it has: one for each curve it is made of.
+    fn faces(&self) -> usize {
+        match self {
+            Sheet::Loft { sections, .. } => sections.first().map_or(0, |s| s.ids.len()),
+            Sheet::Extrude { curves, .. } => curves.ids.len(),
         }
     }
 }
@@ -940,20 +993,26 @@ impl History {
             Feature::Base { body: b, named, .. } if *b == body => named.clone(),
             _ => None,
         });
-        let Some(name) = of else { return false };
+        of.is_some_and(|name| self.reshaped(&name))
+    }
+
+    /// Whether a feature other than its maker, a Thicken of it or a Remove names the surface
+    /// body `name`.
+    fn reshaped(&self, name: &str) -> bool {
         self.features.iter().any(|f| match f {
-            Feature::Base { .. } | Feature::Tool { .. } | Feature::Remove { .. } => false,
+            Feature::Base { .. } | Feature::Tool { .. } | Feature::Remove { .. } | Feature::Surface { .. } => false,
             Feature::Thicken { body, .. } => *body == name,
             _ => f.clone().body_names().into_iter().any(|n| *n == name),
         })
     }
 
-    /// How many surface bodies the design holds of this history, those it imports and does
-    /// not remove, and their faces.
+    /// How many surface bodies the design holds of this history, those it imports or makes
+    /// and does not remove, and their faces (of those it makes, the fewest).
     pub fn surfaces(&self) -> [usize; 2] {
-        let removed = |name: &Option<String>| self.features.iter().any(|f| matches!(f, Feature::Remove { body, .. } if Some(body) == name.as_ref()));
+        let removed = |name: Option<&String>| self.features.iter().any(|f| matches!(f, Feature::Remove { body, .. } if Some(body) == name));
         let of = |f: &Feature| match f {
-            Feature::Base { surfaces, named, .. } if !removed(named) => *surfaces,
+            Feature::Base { surfaces, named, .. } if !removed(named.as_ref()) => *surfaces,
+            Feature::Surface { body, sheet, .. } if !removed(Some(body)) => [1, sheet.faces()],
             _ => [0; 2],
         };
         self.features.iter().map(of).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
@@ -976,6 +1035,11 @@ impl History {
                 // the features behind it name their sketches, and patterns their features,
                 // by place
                 for f in &mut self.features {
+                    if let Feature::Surface { sheet, .. } = f {
+                        for place in sheet.places().into_iter().filter(|p| **p > at) {
+                            *place -= 1;
+                        }
+                    }
                     let places = match f {
                         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
                         Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
@@ -1137,6 +1201,11 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Surface { sheet, .. } => {
+                    if let Sheet::Extrude { distance, .. } = sheet {
+                        *distance = swapped(distance);
+                    }
+                }
                 Feature::Pipe { diameter, wall, .. } => {
                     *diameter = swapped(diameter);
                     if let Some(wall) = wall {
@@ -1356,10 +1425,29 @@ impl History {
                     feature["body_names"] = json!([named]);
                     feature
                 }
-                Feature::Thicken { name, surface, operation, body, thickness } => {
+                Feature::Surface { name, body, sheet } => {
+                    let curves = |c: &Curves| json!({ "sketch": first + c.sketch as u64, "curves": c.ids });
+                    let mut feature = match sheet {
+                        Sheet::Loft { sections, rails } => json!({
+                            "type": "surface_loft", "sections": sections.iter().map(curves).collect::<Vec<_>>(),
+                            "rails": rails.iter().map(curves).collect::<Vec<_>>(), "faced": true, "stays_surface": true,
+                        }),
+                        Sheet::Extrude { curves, distance, direction, each } => json!({
+                            "type": "surface_extrude", "sketch": first + curves.sketch as u64, "curves": curves.ids, "whole_curves": true,
+                            "extent": { "distance": distance, "direction": direction, "convention": if *each { "legacy_per_side" } else { "total_distance" } },
+                        }),
+                    };
+                    feature["id"] = json!(id);
+                    feature["name"] = json!(name);
+                    feature["body_names"] = json!([body]);
+                    feature["requested_body_names"] = json!([body]);
+                    feature["component"] = json!(component);
+                    feature
+                }
+                Feature::Thicken { name, surface, operation, body, thickness, symmetric } => {
                     let mut feature = json!({
                         "type": "thicken", "id": id, "name": name, "bodies": [surface], "thickness": thickness,
-                        "symmetric": false, "operation": operation, "component": component,
+                        "symmetric": symmetric, "operation": operation, "component": component,
                     });
                     feature[if *operation == "new_body" { "body_names" } else { "targets" }] = json!([body]);
                     feature
@@ -1917,9 +2005,12 @@ fn level_of(mut z: impl Iterator<Item = f64>) -> Option<f64> {
     (high - low <= FLAT).then_some(first)
 }
 
-/// The spline a sketch's spline entity holds (FORMAT.md "Splines", "Conics"), in cm, and its
-/// height ([`level_of`]).
-fn spline(design: &Design, id: u64, c: &mut Cursor) -> Option<(Nurbs, Option<f64>)> {
+/// The kinds of a sketch's curves.
+const SKETCH_CURVES: [&str; 6] = [LINE, CIRCLE, SPLINE, ELLIPSE, CONIC, PLAIN_SPLINE];
+
+/// The spline a sketch's spline entity holds (FORMAT.md "Splines", "Conics"), in cm, and the
+/// height of each of its control points.
+fn spline(design: &Design, id: u64, c: &mut Cursor) -> Option<(Nurbs, Vec<f64>)> {
     if design.group(id) == CONIC {
         // its rho, the reference to its parameter where it has one, `01 00`
         let rho = c.f64()?;
@@ -1932,8 +2023,8 @@ fn spline(design: &Design, id: u64, c: &mut Cursor) -> Option<(Nurbs, Option<f64
         if named {
             design.reference(c)?;
         }
-        let (curve, height) = spline_numbers(c)?;
-        return (rho > 0.0 && rho < 1.0 && curve.weights.len() != 1).then_some((curve, height));
+        let (curve, heights) = spline_numbers(c)?;
+        return (rho > 0.0 && rho < 1.0 && curve.weights.len() != 1).then_some((curve, heights));
     }
     if design.group(id) != PLAIN_SPLINE {
         // a number, then the head of the entity's second part: an object head with its own id
@@ -1968,9 +2059,9 @@ fn spline(design: &Design, id: u64, c: &mut Cursor) -> Option<(Nurbs, Option<f64
     spline_numbers(c)
 }
 
-/// A spline's numbers, from the two bytes in front of its degree on, and its height
-/// ([`level_of`]).
-fn spline_numbers(c: &mut Cursor) -> Option<(Nurbs, Option<f64>)> {
+/// A spline's numbers, from the two bytes in front of its degree on, and the height of each
+/// of its control points.
+fn spline_numbers(c: &mut Cursor) -> Option<(Nurbs, Vec<f64>)> {
     c.take(2)?;
     let degree = c.u32()? as usize;
     c.f64()?;
@@ -1983,7 +2074,7 @@ fn spline_numbers(c: &mut Cursor) -> Option<(Nurbs, Option<f64>)> {
         (0..n * width).map(|_| c.f64()).collect()
     };
     let (knots, weights, points) = (list(c, 1)?, list(c, 1)?, list(c, 3)?);
-    let height = level_of(points.chunks_exact(3).map(|p| p[2]));
+    let heights = points.chunks_exact(3).map(|p| p[2]).collect();
     Some((
         Nurbs {
             degree,
@@ -1991,7 +2082,7 @@ fn spline_numbers(c: &mut Cursor) -> Option<(Nurbs, Option<f64>)> {
             weights: if weights.iter().all(|&w| w == 1.0) { Vec::new() } else { weights },
             points: points.chunks_exact(3).map(|p| [p[0], p[1]]).collect(),
         },
-        height,
+        heights,
     ))
 }
 
@@ -2004,7 +2095,7 @@ fn curve(design: &Design, id: u64) -> Result<Option<Curve>, Unread> {
     let height;
     let piece = if [SPLINE, CONIC, PLAIN_SPLINE].contains(&design.group(id)) {
         let (curve, at) = spline(design, id, &mut c).ok_or_else(|| format!("the spline {id} is not read"))?;
-        height = at.ok_or(Unread::Tilted)?;
+        height = level_of(at.into_iter()).ok_or(Unread::Tilted)?;
         if let Some(why) = curve.refused() {
             return Err(format!("a sketch holds {why} (object {id})").into());
         }
@@ -2431,6 +2522,23 @@ fn selection_sketch(d: &[u8]) -> Option<u64> {
         }
     }
     None
+}
+
+/// The sketches the extrude, revolve, sweep, pipe or loft `f` takes its profiles, its path
+/// and its sections from; none of another feature.
+fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
+    let along = |path: Option<u64>| path.and_then(|h| path_picks(design, h).ok()).into_iter().flatten().map(|p| p.0);
+    let profiles = |holders: Vec<u64>| holders.into_iter().flat_map(|h| profile_sketches(design, h));
+    match design.group(f) {
+        EXTRUDE | REVOLVE => profiles(design.refs_of(f, PROFILE)).collect(),
+        SWEEP => sweep_header(design, f).map_or_else(Vec::new, |h| profiles(h.profiles).chain(along(h.path)).collect()),
+        PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
+        LOFT => {
+            let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
+            profiles(sections.into_iter().filter_map(|s| loft_section(design, s, f)).map(|s| s.holder).collect()).collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// The sketches whose regions or texts the profile holder `holder` names.
@@ -3413,7 +3521,7 @@ fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&
         _ => return no("loft-operation", "", "has an operation that is not known"),
     };
     if header.flags[2] == 0 || header.solid == 0 {
-        return no("loft-surface", "", "makes a surface");
+        return no("loft-surface", "", "makes a surface that no Thicken read here thickens");
     }
     for section in sections {
         match section.as_ref().map(|s| s.kind) {
@@ -3455,6 +3563,117 @@ fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&
     Ok(operation)
 }
 
+/// Why the Loft of the record `header`, which makes a surface, is not written as one, or
+/// nothing (docs/fusion/MAPPING.md "Surfaces a Thicken thickens"); as [`plain_loft`] says it.
+fn sheet_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<(), (&'static str, String, String)> {
+    let no = |code: &'static str, what: &str, why: &str| Err((code, format!("of a surface: {what}"), format!("makes a surface and {why}")));
+    if header.operation != 4 {
+        return no("loft-operation", "no new body", "does not make a new body");
+    }
+    for section in sections {
+        match section.as_ref().map(|s| s.kind) {
+            Some(6) => {}
+            Some(2) => return no("loft-section", "a region", "has a region of a sketch as a section"),
+            _ => return no("loft-section", "not single sketch curves", "has a section that is not single sketch curves"),
+        }
+    }
+    let rails = !header.rails.is_empty();
+    if header.ends.iter().any(|e| e.kind != 0 || e.items != [None, None]) {
+        return no("loft-condition", "", "leaves a section in a direction of its own");
+    }
+    if header.mapped != 0 || sections.iter().flatten().any(|s| s.mapped != 0) {
+        return no("loft-points", "", "has points of its sections mapped by hand");
+    }
+    if header.flags != [1, 1, 0, 1] || header.solid != 0 || header.ends.iter().any(|e| e.a != 0 && !(rails && e.a == 6)) {
+        return no("loft-flags", "", "has flags that are not read");
+    }
+    // without rails SolidCraft's surface through more than two is another
+    match (sections.len(), rails) {
+        (2, _) | (3.., true) => Ok(()),
+        (n, _) => no("loft-through", &format!("{n} sections"), "has a number of sections SolidCraft's surface is not Fusion's through"),
+    }
+}
+
+/// Curves of a sketch that lie in one plane, whatever its own: a line by its ends, a spline
+/// by its control points.
+struct Rail {
+    /// A point of the plane, mm, and two directions in it, in the component's coordinates.
+    plane: [[f64; 3]; 3],
+    curves: Vec<Curve>,
+}
+
+/// The curves `picks` (sketch, number) of the rail of a loft, lines and splines, in the plane
+/// they lie in. The refusal is (what, the sentence's end).
+fn rail(design: &Design, picks: &[(u64, u64)]) -> Result<Rail, (&'static str, &'static str)> {
+    const UNREAD: (&str, &str) = ("rail not read", "follows a rail that is not read");
+    // each curve's points in the component's coordinates, mm; of a spline its numbers too
+    let mut runs: Vec<(u64, Vec<[f64; 3]>, Option<Nurbs>)> = Vec::with_capacity(picks.len());
+    for &(sketch, number) in picks {
+        let frame = sketch_frame(design, sketch).ok_or(UNREAD)?;
+        let own = |id: &u64| design.owner(*id) == Some(sketch) && attribute(design.bytes(*id), b"crv_primary_id") == Some(number);
+        let named: Vec<u64> = SKETCH_CURVES.into_iter().flat_map(|group| design.of(group)).filter(own).collect();
+        let [id] = named[..] else { return Err(UNREAD) };
+        let d = design.bytes(id);
+        let mut c = Cursor { d, p: fields(d).ok_or(UNREAD)? };
+        let (points, numbers) = match design.group(id) {
+            LINE => {
+                let v: [f64; 6] = f64s(&mut c).ok_or(UNREAD)?;
+                (vec![[v[0], v[1], v[2]], [v[0] + v[3], v[1] + v[4], v[2] + v[5]]], None)
+            }
+            SPLINE | CONIC | PLAIN_SPLINE => {
+                let (curve, heights) = spline(design, id, &mut c).ok_or(UNREAD)?;
+                if curve.refused().is_some() {
+                    return Err(UNREAD);
+                }
+                (curve.points.iter().zip(&heights).map(|(p, z)| [p[0], p[1], *z]).collect(), Some(curve))
+            }
+            _ => return Err(("rail of another curve", "follows a rail that is neither lines nor splines")),
+        };
+        let placed = points.iter().map(|p| [0, 1, 2].map(|k| (frame[4 * k] * p[0] + frame[4 * k + 1] * p[1] + frame[4 * k + 2] * p[2] + frame[4 * k + 3]) * MM));
+        runs.push((id, placed.collect(), numbers));
+    }
+    let all: Vec<[f64; 3]> = runs.iter().flat_map(|r| r.1.iter().copied()).collect();
+    let plane = plane_through(&all).ok_or(("rail in no plane", "follows a rail that lies in no plane"))?;
+    let [o, x, y] = plane;
+    let flat = |p: &[f64; 3]| {
+        let from = [0, 1, 2].map(|k| p[k] - o[k]);
+        [dot(from, x), dot(from, y)]
+    };
+    let curves = runs.into_iter().map(|(object, points, numbers)| {
+        let points: Vec<V2> = points.iter().map(flat).collect();
+        let piece = match numbers {
+            None => Piece::Line(points[0], points[1]),
+            Some(numbers) => Piece::whole(&Rc::new(Flat::new(Nurbs { points, ..numbers }))),
+        };
+        Curve { object, primary: None, secondary: None, piece, elliptic: false, ellipse: None, height: 0.0 }
+    });
+    Ok(Rail { plane, curves: curves.collect() })
+}
+
+/// The plane the points `points` lie in, within [`FLAT`]: a point of it and two directions;
+/// of points on one line any plane through it.
+fn plane_through(points: &[[f64; 3]]) -> Option<[[f64; 3]; 3]> {
+    let o = *points.first()?;
+    let from = |p: &[f64; 3]| [0, 1, 2].map(|k| p[k] - o[k]);
+    let unit = |v: [f64; 3]| v.map(|c| c / dot(v, v).sqrt());
+    let longest = |vectors: &mut dyn Iterator<Item = [f64; 3]>| vectors.max_by(|a, b| dot(*a, *a).total_cmp(&dot(*b, *b)));
+    let far = longest(&mut points.iter().map(from)).filter(|v| dot(*v, *v) > 1e-12)?;
+    let x = unit(far);
+    let beside = |v: [f64; 3]| {
+        let along = dot(v, x);
+        [0, 1, 2].map(|k| v[k] - along * x[k])
+    };
+    let off = longest(&mut points.iter().map(from).map(beside))?;
+    let y = if dot(off, off).sqrt() > FLAT * MM {
+        unit(off)
+    } else {
+        let k = (0..3).min_by(|a, b| x[*a].abs().total_cmp(&x[*b].abs()))?;
+        unit(beside([0, 1, 2].map(|i| f64::from(u8::from(i == k)))))
+    };
+    let normal = cross(x, y);
+    points.iter().all(|p| dot(from(p), normal).abs() <= FLAT * MM).then_some([o, x, y])
+}
+
 /// Whether a loft's section may be the profile of the loops `loops`: Fusion runs the loft
 /// through the outline of a region and fills its holes, SolidCraft through the region as it
 /// is (docs/fusion/FORMAT.md "Loft", "Checked by the solids").
@@ -3492,13 +3711,7 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
             _ => return Err(unread),
         }
         let (picked, _) = line_selection(design, selection).ok_or(unread)?;
-        let d = design.bytes(picked);
-        if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
-            return Err(("no sketch curve", "has a path that is no curve of a sketch"));
-        }
-        // the sketch and the curve's number: the last two fields
-        let mut c = Cursor { d, p: d.len() - 16 };
-        out.push((c.u64().ok_or(unread)?, c.u64().ok_or(unread)?));
+        out.push(sketch_pick(design, picked).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
     }
     Ok(out)
 }
@@ -3851,16 +4064,35 @@ fn line_selection(design: &Design, id: u64) -> Option<(u64, Option<u64>)> {
     }
 }
 
+/// The sketch object and the number of the curve in it that the pick `id` of class `E2CEFD18`
+/// names: the last two fields, after the attributes it may carry (FORMAT.md "Revolve", "The axis").
+fn sketch_pick(design: &Design, id: u64) -> Option<(u64, u64)> {
+    if design.group(id) != SKETCH_PICK {
+        return None;
+    }
+    let d = design.bytes(id);
+    let (_, p) = structure::header(d, id)?;
+    let mut c = Cursor { d, p };
+    c.take(1)?;
+    if c.take(1)? == [1] {
+        for _ in 0..c.u32()? {
+            c.s8()?;
+            match c.s8()?.as_str() {
+                "StrongRefMetaType" => drop(design.reference(&mut c)?),
+                "IntrinsicMetaTypeuint64" => drop(c.u64()?),
+                _ => return None,
+            }
+        }
+    }
+    c.u64()?;
+    let named = (c.u64()?, c.u64()?);
+    (c.p == d.len()).then_some(named)
+}
+
 /// The line of a sketch the pick `id` of class `E2CEFD18` names, through the sketch's frame:
 /// its start and its vector, cm, in the coordinates of the sketch's component.
 fn picked_line(design: &Design, id: u64) -> Option<([f64; 3], [f64; 3])> {
-    let d = design.bytes(id);
-    if design.group(id) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
-        return None;
-    }
-    // the sketch and the line's number: the last two fields
-    let mut c = Cursor { d, p: d.len() - 16 };
-    let (sketch, number) = (c.u64()?, c.u64()?);
+    let (sketch, number) = sketch_pick(design, id)?;
     let named = |l: &u64| attribute(design.bytes(*l), b"crv_primary_id") == Some(number) && design.owner(*l) == Some(sketch);
     let lines: Vec<u64> = design.of(LINE).into_iter().filter(named).collect();
     let [line] = lines[..] else { return None };
@@ -4810,9 +5042,10 @@ fn surface_maker(group: &str) -> &'static str {
 }
 
 /// The record of the surface body the Thicken of the record `record` thickens, when its maker
-/// leaves one in a history, a Form; else the refusal's code, its `what` and what the Thicken
-/// does (docs/fusion/MAPPING.md "Thicken"). `thickness`: whether its parameter is read.
-fn thickened(design: &Design, record: &ThickenRecord, thickness: bool) -> Result<u64, (&'static str, String, String)> {
+/// leaves one in a history: a Form, or one of `sheets`, the features written as surfaces; else
+/// the refusal's code, its `what` and what the Thicken does (docs/fusion/MAPPING.md
+/// "Thicken"). `thickness`: whether its parameter is read.
+fn thickened(design: &Design, record: &ThickenRecord, thickness: bool, sheets: &[u64]) -> Result<u64, (&'static str, String, String)> {
     let no = |code: &'static str, what: &str, why: &str| Err((code, what.to_string(), why.to_string()));
     match record.operation {
         4 | 1 => {}
@@ -4861,7 +5094,7 @@ fn thickened(design: &Design, record: &ThickenRecord, thickness: bool) -> Result
         };
     };
     let kind = match body_record(design, body) {
-        Some((_, maker, _)) if design.group(maker) == FORM => return Ok(body),
+        Some((_, maker, _)) if design.group(maker) == FORM || sheets.contains(&maker) => return Ok(body),
         Some((_, maker, _)) => surface_maker(design.group(maker)),
         None => return no("thicken-picked", "not read", "names a body whose record is not read"),
     };
@@ -4871,7 +5104,50 @@ fn thickened(design: &Design, record: &ThickenRecord, thickness: bool) -> Result
         (false, _) => "and joins it to a body",
         (true, _) => "to both sides and joins it to a body",
     };
-    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds surface bodies of Forms only"))
+    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds surface bodies of Forms, and of lofts and extrudes it writes as surfaces, only"))
+}
+
+/// The record of the surface body the feature `f` made, when one of the features `later`
+/// thickens it.
+fn sheet_of(design: &Design, f: u64, later: &[u64]) -> Option<u64> {
+    let thickens = later.iter().filter(|t| design.group(**t) == THICKEN).filter_map(|t| thicken_record(design, *t));
+    let bodies = thickens.filter_map(|record| thickened(design, &record, true, &[f]).ok());
+    bodies.into_iter().find(|body| body_record(design, *body).is_some_and(|b| b.1 == f))
+}
+
+/// The middle of the curve `piece` of the written sketch `sketch` (mm) and the normal
+/// SolidCraft gives there to the surface it extrudes from it: the curve's direction × the
+/// sketch's normal, an arc always counter-clockwise, whichever way it is extruded. Of a run of
+/// curves the first one says it for all.
+fn sheet_front(sketch: &Feature, piece: &Piece) -> ([f64; 3], [f64; 3]) {
+    let [o, x, y] = match sketch {
+        Feature::Sketch { plane: Some(plane), .. } => *plane,
+        _ => [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    };
+    let (a, b, middle) = (piece.at(0.5 - 1e-4), piece.at(0.5 + 1e-4), piece.at(0.5));
+    let way = if matches!(piece, Piece::Arc { sweep, .. } if *sweep < 0.0) { -1.0 } else { 1.0 };
+    let along = [(b[0] - a[0]) * way, (b[1] - a[1]) * way];
+    let long = along[0].hypot(along[1]);
+    // direction × normal, in the sketch: turned to the right
+    let right = [along[1] / long, -along[0] / long];
+    ([0, 1, 2].map(|k| o[k] + x[k] * middle[0] + y[k] * middle[1]), [0, 1, 2].map(|k| x[k] * right[0] + y[k] * right[1]))
+}
+
+/// The outward unit normal at the point `at` (mm) of the one of `faces` that passes through
+/// it; none when no face does or two disagree.
+fn facing(faces: &[&StoredFace], at: [f64; 3]) -> Option<[f64; 3]> {
+    let on = |face: &&StoredFace| {
+        normal_at(face, at).or_else(|| {
+            let chart = Chart::of(face.face.surface.as_ref()?)?;
+            let q = chart.numbers(at)?;
+            let off = chart.at(q);
+            let near = [0, 1, 2].iter().all(|&k| (off[k] - at[k]).abs() < 1e-2);
+            chart.normal(q).filter(|_| near).map(|n| if face.forward { n } else { n.map(|c| -c) })
+        })
+    };
+    let mut found = faces.iter().filter_map(on);
+    let first = found.next()?;
+    found.all(|n| dot(n, first) > 0.0).then_some(first)
 }
 
 /// A DeleteFace's record (docs/fusion/FORMAT.md "DeleteFace"): the body records it made and
@@ -7072,13 +7348,7 @@ fn split_curves(design: &Design, tools: &[(u64, u64)]) -> Result<SplitBy, (&'sta
     let mut stood = true;
     for (holder, selection) in tools {
         let (picked, _) = line_selection(design, *selection).ok_or(unread)?;
-        let d = design.bytes(picked);
-        if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
-            return Err(unread);
-        }
-        // the sketch and the curve's number: the last two fields
-        let mut c = Cursor { d, p: d.len() - 16 };
-        let pick = (c.u64().ok_or(unread)?, c.u64().ok_or(unread)?);
+        let pick = sketch_pick(design, picked).ok_or(unread)?;
         if picks.contains(&pick) {
             return Err(unread);
         }
@@ -7114,13 +7384,7 @@ fn thin_curves(design: &Design, holders: &[u64]) -> Result<(u64, Vec<Vec<u64>>),
         let mut chain = Vec::new();
         for selection in design.refs_of(*holder, PLANE_SELECTION) {
             let (picked, _) = line_selection(design, selection).ok_or(unread)?;
-            let d = design.bytes(picked);
-            if design.group(picked) != SKETCH_PICK || !matches!(d.len(), 45 | 49) {
-                return Err(unread);
-            }
-            // the sketch and the curve's number: the last two fields
-            let mut c = Cursor { d, p: d.len() - 16 };
-            let (of, number) = (c.u64().ok_or(unread)?, c.u64().ok_or(unread)?);
+            let (of, number) = sketch_pick(design, picked).ok_or(unread)?;
             if *sketch.get_or_insert(of) != of {
                 return Err(("curves of several sketches", "its curves are of several sketches"));
             }
@@ -10041,6 +10305,8 @@ fn change(design: &Design, f: u64) -> Change {
         CIRCULAR => circular_record(design, f).and_then(|p| copies(p.kind, p.objects?, false)),
         // it changes the bodies it cuts, and its pieces need them
         SPLIT => split_record(design, f).and_then(|s| split_bodies(design, &s.bodies)).map(|cut| Change { changed: cut.clone(), needs: cut, ..Change::default() }),
+        // it takes the faces' body as it is, and makes a body or joins one
+        THICKEN => thicken_record(design, f).map(|t| Change { changed: bodies(&t.acts.holders), needs: named(&t.holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() }),
         _ => None,
     };
     read.unwrap_or_else(|| Change { changed: named(&holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() })
@@ -10070,6 +10336,19 @@ struct Brought {
 /// "A body moved into a new component"). `homes`: the component of each sketch and its
 /// feature.
 fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>, mover: u64, own: &[u64]) -> Result<Brought, Refusal> {
+    // the tools of a Combine that a further component made: with what made them where that
+    // stands here, else as the copy the Combine's component keeps
+    brought_by(design, changes, homes, mover, own, false).or_else(|first| match first.what.ends_with(ELSEWHERE) {
+        true => brought_by(design, changes, homes, mover, own, true).map_err(|_| first),
+        false => Err(first),
+    })
+}
+
+/// Why a chain with features of a further component is not brought along.
+const ELSEWHERE: &str = "a feature of another component";
+
+/// [`brought`]; `copies`: without what made a Combine's tools in a component the body never was in.
+fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>, mover: u64, own: &[u64], copies: bool) -> Result<Brought, Refusal> {
     let kind_of = |f: u64| match design.group(f) {
         EXTRUDE => "Extrude",
         REVOLVE => "Revolve",
@@ -10100,6 +10379,13 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     // the base features that hold bodies of the chain, each with its component
     let mut bases: BTreeMap<u64, u64> = BTreeMap::new();
     let mut next = vec![(body, end)];
+    let needed = |place: usize, from: &BTreeSet<Option<u64>>| -> Vec<u64> {
+        let of = changes.of[place].needs.iter().copied();
+        if !copies || design.group(changes.list[place]) != COMBINE {
+            return of.collect();
+        }
+        of.filter(|r| body_record(design, *r).is_none_or(|b| changes.filled.contains_key(&b.1) || from.contains(&components_of(design, &[b.1])[0]))).collect()
+    };
     loop {
         while let Some((record, until)) = next.pop() {
             if records.get(&record).is_some_and(|u| *u >= until) {
@@ -10129,7 +10415,8 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
             }
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | BOX | CYLINDER) {
+            // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -10141,7 +10428,7 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
                 return Err(no("a piece of another body", &format!("the body, or one that went into it, was made by {}, which changed another body with it", kind_of(maker))));
             }
             members.insert(place);
-            next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+            next.extend(needed(place, &from).into_iter().map(|r| (r, place)));
         }
         // the next feature that changes one of the bodies, or repeats one that does
         let acts = |place: usize, at: usize| changes.of[place].changed.iter().any(|r| records.get(r).is_some_and(|until| at < *until));
@@ -10151,14 +10438,14 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
         });
         let Some(place) = found else { break };
         members.insert(place);
-        next.extend(changes.of[place].needs.iter().map(|r| (*r, place)));
+        next.extend(needed(place, &from).into_iter().map(|r| (r, place)));
     }
     if members.is_empty() && !bases.is_empty() {
         // nothing changed the imported body: the component's own base feature holds it
         return Ok(Brought { list: own.to_vec(), theirs: HashMap::new(), records: BTreeSet::new(), beside: Vec::new() });
     }
     if members.iter().map(|p| component(*p)).chain(bases.values().map(|c| Some(*c))).any(|c| !from.contains(&c)) {
-        return Err(no("a feature of another component", "a feature of another component than the one it was taken from made or changed the body"));
+        return Err(no(ELSEWHERE, "a feature of another component than the one it was taken from made or changed the body"));
     }
     // the other bodies the features make and none of them takes in: the component does not
     // have them
@@ -10175,12 +10462,10 @@ fn brought(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64)>,
     for &place in &members {
         let f = changes.list[place];
         let (Some(home), true) = (component(place), theirs.get(&f).is_none()) else { return Err(third()) };
-        if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
-            for sketch in design.refs_of(f, PROFILE).into_iter().flat_map(|p| profile_sketches(design, p)) {
-                let Some(&(at, feature)) = homes.get(&sketch).filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
-                if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
-                    list.push(feature);
-                }
+        for sketch in drawn_from(design, f) {
+            let Some(&(at, feature)) = homes.get(&sketch).filter(|s| s.0 == home && design.group(s.1) == SKETCH_FEATURE) else { continue };
+            if changes.place.get(&feature).is_some_and(|p| *p < place) && theirs.insert(feature, at).is_none() {
+                list.push(feature);
             }
         }
         theirs.insert(f, home);
@@ -10424,7 +10709,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         tilted: HashMap::new(),
         orphan: None,
     };
-    for group in [LINE, CIRCLE, SPLINE, ELLIPSE, CONIC, PLAIN_SPLINE] {
+    for group in SKETCH_CURVES {
         for id in design.of(group) {
             let Some(sketch) = design.owner(id).filter(|s| design.group(*s) == SKETCH) else {
                 shared.orphan.get_or_insert(refusal("sketch-curve", "curve without its sketch", format!("the sketch of the curve {id} is not found")));
@@ -10939,6 +11224,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     }
     // the extrudes that made a new body: where they stand in the history
     let mut makers: HashMap<u64, usize> = HashMap::new();
+    // the features written as surfaces; of an extrude a point of its surface (mm) and the
+    // normal SolidCraft gives it there
+    let mut sheets: Vec<(u64, Option<([f64; 3], [f64; 3])>)> = Vec::new();
+    // the rails that stand in sketches of their own, and their curves
+    let (mut own_rails, mut rails_drawn): (usize, BTreeSet<u64>) = (0, BTreeSet::new());
     // the bodies a Combine used up or a RemoveBody removed
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     // the second piece of each body a Combine cut in two, by the name SolidCraft gives it
@@ -12038,8 +12328,29 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("thicken-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
             };
             let thickness = by_item.get(&record.thickness).copied().filter(|p| p.role == "Thickness" && p.value.is_finite() && p.value != 0.0 && LENGTHS.contains(&p.unit.as_str()));
-            let surface = thickened(design, &record, thickness.is_some()).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
+            let surface = thickened(design, &record, thickness.is_some(), &sheets.iter().map(|s| s.0).collect::<Vec<_>>()).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
             let Some(thickness) = thickness else { continue };
+            // SolidCraft's own surface has a front of its own, the file's sign counts along its
+            let sheet = body_record(design, surface).and_then(|b| sheets.iter().find(|s| s.0 == b.1));
+            let turned = match sheet {
+                Some((_, front)) if !record.symmetric => {
+                    let no = |what: &str, why: &str| refusal("thicken-side", what, me(why));
+                    let Some((at, normal)) = front else {
+                        return Err(no("of a loft", "thickens a loft's surface to one side: which one is not told"));
+                    };
+                    let picks = record.holders.iter().filter_map(|h| held(design, *h)).flatten();
+                    let numbers: Vec<u64> = picks.filter_map(|s| face_copies(design, s)).flatten().collect();
+                    let stored = shared.stored.get_or_init(|| (shared.faces)());
+                    let kept = shared.kept.get_or_init(|| kept_records(design));
+                    let faces = numbered_faces(stored, kept, component, &numbers);
+                    let Some(outward) = facing(&faces.into_iter().flatten().collect::<Vec<_>>(), *at) else {
+                        return Err(no("face not kept", "thickens an extrude's surface to one side: the file keeps no copy of its face that tells which one"));
+                    };
+                    dot(outward, *normal) < 0.0
+                }
+                _ => false,
+            };
+            let native = sheet.is_some();
             // the body it joins: one, its holder's
             let joined = match record.acts.holders.first() {
                 Some(holder) => match held_bodies(design, *holder).as_deref() {
@@ -12062,12 +12373,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 wanted.push(thickness);
             }
             let name = named(d, "Thicken", place);
-            // to both sides: the whole thickness to each, the second joined to the first
-            // (SolidCraft's own `symmetric` fails on spline faces)
-            for back in [false, true].into_iter().take(1 + usize::from(record.symmetric)) {
-                walls.push((out.features.len(), thickness, back));
+            // to both sides: the whole thickness to each. Of a surface SolidCraft makes itself
+            // its own `symmetric`, by the two together; that fails on a Form's spline faces,
+            // so there two, the second joined to the first
+            let both = record.symmetric && native;
+            for back in [false, true].into_iter().take(1 + usize::from(record.symmetric && !both)) {
+                walls.push((out.features.len(), thickness, back != turned));
                 let operation = if back { "join" } else { operation };
-                out.features.push(Feature::Thicken { name: unique(name.clone()), surface: surface.clone(), operation, body: body.clone(), thickness: String::new() });
+                out.features.push(Feature::Thicken { name: unique(name.clone()), surface: surface.clone(), operation, body: body.clone(), thickness: String::new(), symmetric: both });
             }
             continue;
         }
@@ -12820,7 +13133,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its path: a part of one edge of a body, drawn as an arc in a sketch of its own
             if path_of_edges(design, path) {
-                let edge = path_edge(design, shared, component, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+                let edge = path_edge(design, shared, home, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
                 let ([centre, x, y], radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
                 let name = unique(named(d, "Sweep", place));
                 let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0 };
@@ -12925,6 +13238,39 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("loft-header", &format!("class version {}", design.class_version(f)), me("has a header that is not read")));
             };
             let sections: Vec<Option<LoftSection>> = header.sections.iter().map(|s| loft_section(design, *s, f)).collect();
+            if let Some(body) = sheet_of(design, f, &list[place..]).filter(|_| header.flags[2] == 0 || header.solid == 0) {
+                sheet_loft(&header, &sections).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
+                let placed = |holder: u64| transform(design, holder).is_none_or(|t| alike(&t, &IDENTITY));
+                let holders: Vec<u64> = sections.iter().flatten().map(|s| s.holder).collect();
+                if !holders.iter().chain(&header.rails).all(|h| placed(*h)) {
+                    return Err(refusal("profile-sketch", "a loft's, of a component that stood elsewhere", me("has a section or a rail of a component that stood elsewhere")));
+                }
+                let run = |holder: u64, features: &[Feature]| sketch_path(design, shared, component, &sketches, features, holder).map(|p| Curves { sketch: p.place, ids: p.ids });
+                let mut through = Vec::with_capacity(holders.len());
+                for holder in holders {
+                    through.push(run(holder, &out.features).map_err(|(what, why)| refusal("loft-section", &format!("of a surface: {what}"), me(&format!("has a section that {why}"))))?);
+                }
+                let mut rails = Vec::with_capacity(header.rails.len());
+                let own = named(d, "Loft", place);
+                for (k, &holder) in header.rails.iter().enumerate() {
+                    // a rail that is not in a plane parallel to its sketch's gets a sketch of its own
+                    if let Ok(path) = run(holder, &out.features) {
+                        rails.push(path);
+                        continue;
+                    }
+                    let picks = path_picks(design, holder).map_err(|(what, why)| refusal("loft-rails", what, me(why)))?;
+                    let rail = rail(design, &picks).map_err(|(what, why)| refusal("loft-rails", what, me(why)))?;
+                    rails_drawn.extend(rail.curves.iter().map(|c| c.object));
+                    let sketch = Feature::Sketch { name: unique(format!("{own} (rail {})", k + 1)), plane: Some(rail.plane.map(|v| v.map(num))), sketch: tables(&rail.curves) };
+                    rails.push(Curves { sketch: out.features.len(), ids: curve_ids(&sketch) });
+                    out.features.push(sketch);
+                    own_rails += 1;
+                }
+                makers.insert(f, out.features.len());
+                sheets.push((f, None));
+                out.features.push(Feature::Surface { name: unique(own), body: format!("Body {body}"), sheet: Sheet::Loft { sections: through, rails } });
+                continue;
+            }
             let operation = plain_loft(&header, &sections).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
             let mut places: Vec<usize> = Vec::new();
             let mut points: Vec<Vec<V2>> = Vec::new();
@@ -13265,6 +13611,57 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let Some(object) = wall.as_ref().map(|w| w.0).or(found.first().map(|x| x.0)).or(lettered.as_ref().map(|l| l.0)) else {
             // what its holders name instead (FORMAT.md "Extrude", "Profiles that are no regions")
             let held = |group: &str| design.refs_of(f, PROFILE).iter().any(|h| !ends.contains(&Some(*h)) && !design.refs_of(*h, group).is_empty());
+            // a surface: SolidCraft extrudes the curves as one
+            let body = sheet_of(design, f, &list[place..]).filter(|_| held(PLANE_SELECTION) && lettering.is_empty());
+            if let Some(body) = body {
+                let no = |what: &str, why: &str| refusal("extrude-surface", what, me(&format!("makes a surface and {why}")));
+                let Some(distance) = distance.filter(|_| operation == "new_body" && header.start == 0 && !more.two) else {
+                    return Err(no("not by a distance from its sketch", "does not run by a distance from its sketch"));
+                };
+                if more.values.iter().any(|v| v.0 == "taper") {
+                    return Err(no("with a taper angle", "has a taper angle"));
+                }
+                let (object, chains) = thin_curves(design, &holders).map_err(|(what, why)| no(what, why))?;
+                let Some(sketch) = sketches.get(&object) else {
+                    let (what, why) = sketch_missing(design, shared, component, object);
+                    return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
+                };
+                let sketch = std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n))).unwrap_or(sketch);
+                let written = curve_ids(&out.features[sketch.place]);
+                let mut run: Vec<usize> = Vec::new();
+                for number in chains.iter().flatten() {
+                    let named: Vec<usize> = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number)).collect();
+                    match named[..] {
+                        [k] if written.len() == sketch.curves.len() => run.push(k),
+                        _ => return Err(no("sketch curve not read", "is of a sketch curve that is not found in one plane of its sketch")),
+                    }
+                }
+                let front = sheet_front(&out.features[sketch.place], &sketch.curves[run[0]].piece);
+                // half way along: on the surface whatever its side
+                let length = distance.value * MM * if symmetric.is_some() { 0.0 } else { 0.5 };
+                let front = ([0, 1, 2].map(|k| front.0[k] + length * sketch.normal[k]), front.1);
+                if !wanted.iter().any(|w| std::ptr::eq(*w, distance)) {
+                    wanted.push(distance);
+                }
+                distances.push((out.features.len(), distance));
+                makers.insert(f, out.features.len());
+                sheets.push((f, Some(front)));
+                out.features.push(Feature::Surface {
+                    name: unique(named(d, "Extrude", place)),
+                    body: format!("Body {body}"),
+                    sheet: Sheet::Extrude {
+                        curves: Curves { sketch: sketch.place, ids: run.iter().map(|k| written[*k].clone()).collect() },
+                        distance: String::new(),
+                        direction: match symmetric {
+                            Some(_) => "symmetric",
+                            None if distance.value > 0.0 => "positive",
+                            None => "negative",
+                        },
+                        each: symmetric == Some(true),
+                    },
+                });
+                continue;
+            }
             return Err(if held(PLANE_SELECTION) {
                 refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
             } else {
@@ -13481,9 +13878,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     }
     remove_beside!(list.len());
+    // of a surface body only number and faces are compared
+    let sheet = |f: &Feature| match f {
+        Feature::Surface { name, body, .. } if out.reshaped(body) => Some(name.clone()),
+        _ => None,
+    };
+    if let Some(name) = out.features.iter().find_map(sheet) {
+        return Err(refusal("surface-reshaped", "", format!("a feature other than a Thicken names the surface body of {name}: nothing would tell whether SolidCraft builds that body as the file has it")));
+    }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
-    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Base { .. } | Feature::Tool { .. })) {
+    if !stepped && !out.features.iter().any(|f| matches!(f, Feature::Extrude { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Surface { .. } | Feature::Base { .. } | Feature::Tool { .. })) {
         return Err(refusal("no-extrude", "", "the timeline holds no extrude".into()));
     }
     // in front the user parameters its parameters name, and those these name
@@ -13516,7 +13921,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thicken { .. } => {}
+            Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } => *distance = length,
+            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thicken { .. } => {}
         }
     }
     for (k, was) in &resized {
@@ -13535,6 +13941,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
     }
     for (k, p, back) in walls {
+        if let Feature::Thicken { thickness, symmetric: true, .. } = &mut out.features[k] {
+            *thickness = match written.contains(p.name.as_str()) {
+                true => format!("2 * {}", p.name),
+                false => format!("{} mm", num(2.0 * p.value * MM)),
+            };
+            continue;
+        }
         if let Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } = &mut out.features[k] {
             *thickness = match (written.contains(p.name.as_str()), back) {
                 (true, false) => p.name.clone(),
@@ -13743,6 +14156,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
     lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
     lose("text-outlines", texts_drawn, "an extrude of a sketch text has the text's outline as plain curves, from the faces the extrude made in the file: it is no text any more and follows no change of its words, font or size");
+    lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");
+    let tilted = tilted.saturating_sub(rails_drawn.iter().filter(|id| matches!(curve(design, **id), Err(Unread::Tilted))).count());
     lose("sketch-curves-off-plane", tilted, "sketch curves that run in no plane parallel to their sketch's are left out; no profile names one");
     lose("sketch-heights", raised, "sketch curves above or below their sketch's plane stand in a sketch of their own, on the parallel plane at their height");
     lose("sketch-conics", conics, "a conic is drawn as the same curve, a spline with weights: SolidCraft's sketch has no conic");
@@ -16957,6 +17372,11 @@ mod tests {
         assert_eq!(refused(&[extrude, (FILLET, 62, 33, &[320]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: a feature of another component");
         assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
         assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of a revolve's several bodies");
+        // every feature that is read and makes a body comes along; what gives no body does not
+        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER] {
+            assert_eq!(chain(&[(maker, 61, 31, &[]), MOVED_IT], &[(20, 61)]).unwrap().list, [61, 77], "{maker}");
+        }
+        assert_eq!(refused(&[(SHELL, 61, 31, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: body made by Shell");
         // the other body of an extrude stands beside it: whether it can be named is told later
         assert_eq!(chain(&[extrude, MOVED_IT], &[(20, 61), (21, 61)]).unwrap().beside, [21]);
         // of the two pieces of a cut the second goes, then the first
@@ -17412,8 +17832,8 @@ mod tests {
 
     #[test]
     fn a_thicken_is_of_a_forms_surface_and_each_other_says_whose_it_thickens() {
-        let made = |made: &[u64]| thicken(1, 4, 30, &[40], [0, 1], 20, made, |design| thickened(design, &thicken_record(design, 10).unwrap(), true).unwrap_err());
-        let read = |operation, picked: &[u64], bytes, thickness| thicken(1, operation, 30, picked, bytes, 20, &[62], |design| thickened(design, &thicken_record(design, 10).unwrap(), thickness));
+        let made = |made: &[u64]| thicken(1, 4, 30, &[40], [0, 1], 20, made, |design| thickened(design, &thicken_record(design, 10).unwrap(), true, &[]).unwrap_err());
+        let read = |operation, picked: &[u64], bytes, thickness| thicken(1, operation, 30, picked, bytes, 20, &[62], |design| thickened(design, &thicken_record(design, 10).unwrap(), thickness, &[]));
         let refused = |operation, picked: &[u64], bytes, thickness| read(operation, picked, bytes, thickness).unwrap_err();
         let no = |code, what: &str| (code, what.to_string());
         let said = |operation, picked: &[u64], bytes, thickness| {
@@ -17428,7 +17848,13 @@ mod tests {
         assert_eq!(said(4, &[43], [0, 1], true), no("thicken-surface", "body made by SurfaceStitch"));
         assert_eq!(said(4, &[45], [0, 1], true), no("thicken-surface", "body made by Extrude"));
         assert_eq!(said(4, &[46], [0, 1], true), no("thicken-surface", "body made by a feature that is not read"));
-        assert!(refused(4, &[45], [0, 1], true).2.ends_with("made by Extrude into a new body: a history holds surface bodies of Forms only"));
+        assert!(refused(4, &[45], [0, 1], true).2.ends_with("made by Extrude into a new body: a history holds surface bodies of Forms, and of lofts and extrudes it writes as surfaces, only"));
+        // unless that extrude (72) is written as a surface
+        let sheets = |sheets: &[u64]| thicken(1, 4, 30, &[45], [0, 1], 20, &[62], |design| thickened(design, &thicken_record(design, 10).unwrap(), true, sheets).ok());
+        assert_eq!((sheets(&[72]), sheets(&[71])), (Some(63), None));
+        // which a Thicken after it says
+        let later = |f: u64, later: &[u64]| thicken(1, 4, 30, &[45], [0, 1], 20, &[62], |design| sheet_of(design, f, later));
+        assert_eq!((later(72, &[70, 10]), later(72, &[70]), later(71, &[10])), (Some(63), None, None));
         assert!(refused(1, &[45], [1, 1], true).2.contains("to both sides and joins it to a body"));
         // faces of two bodies, nothing, what is no face and no body
         assert_eq!(said(4, &[40, 43], [0, 1], true), no("thicken-picked", "several bodies"));
@@ -17448,7 +17874,7 @@ mod tests {
 
     /// A Form's body 7 and a Thicken of it to both sides.
     fn form_and_thicken() -> History {
-        let thicken = |name: &str, operation, thickness: &str| Feature::Thicken { name: name.into(), surface: "Body 7".into(), operation, body: "Body 9".into(), thickness: thickness.into() };
+        let thicken = |name: &str, operation, thickness: &str| Feature::Thicken { name: name.into(), surface: "Body 7".into(), operation, body: "Body 9".into(), symmetric: false, thickness: thickness.into() };
         History {
             features: vec![
                 Feature::Base { name: "Form1".into(), body: 7, kept: Some(("a.smb".into(), 1)), step: String::new(), named: Some("Body 7".into()), surfaces: [0; 2] },
@@ -17480,6 +17906,80 @@ mod tests {
         assert!(!h.reshapes(7));
         h.features.push(Feature::Shell { name: "Shell1".into(), body: Some("Body 7".into()), faces: vec![], thickness: "1".into(), outside: false, chain: false });
         assert!(h.reshapes(7) && !h.reshapes(8));
+    }
+
+    #[test]
+    fn a_surface_a_thicken_thickens_is_written_with_its_curves() {
+        let curves = |sketch, ids: &[&str]| Curves { sketch, ids: ids.iter().map(|i| i.to_string()).collect() };
+        let loft = Sheet::Loft { sections: vec![curves(1, &["l1"]), curves(0, &["l2", "a1"])], rails: vec![curves(2, &["s1"])] };
+        let extrude = |each| Sheet::Extrude { curves: curves(1, &["s1", "l1"]), distance: "d1".into(), direction: "negative", each };
+        let write = |sheet| {
+            let h = History { features: vec![Feature::Surface { name: "Loft1".into(), body: "Body 7".into(), sheet }], ..History::default() };
+            (h.surfaces(), h.written(4, 2)[0].clone())
+        };
+        assert_eq!(
+            write(loft).1,
+            json!({ "type": "surface_loft", "id": 4, "name": "Loft1", "component": 2, "body_names": ["Body 7"], "requested_body_names": ["Body 7"],
+                "sections": [{ "sketch": 5, "curves": ["l1"] }, { "sketch": 4, "curves": ["l2", "a1"] }], "rails": [{ "sketch": 6, "curves": ["s1"] }],
+                "faced": true, "stays_surface": true })
+        );
+        let (count, one) = write(extrude(false));
+        assert_eq!(count, [1, 2]);
+        assert_eq!(
+            one,
+            json!({ "type": "surface_extrude", "id": 4, "name": "Loft1", "component": 2, "body_names": ["Body 7"], "requested_body_names": ["Body 7"],
+                "sketch": 5, "curves": ["s1", "l1"], "whole_curves": true, "extent": { "distance": "d1", "direction": "negative", "convention": "total_distance" } })
+        );
+        assert_eq!(write(extrude(true)).1["extent"]["convention"], json!("legacy_per_side"));
+    }
+
+    #[test]
+    fn a_surface_extruded_from_a_curve_has_its_front_to_the_curves_right() {
+        // the front of a curve in a sketch in the plane x = 5, its x along y, its y along z
+        let sketch = Feature::Sketch { name: "S".into(), plane: Some([[5.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]), sketch: json!({}) };
+        let front = |piece: Piece| {
+            let (at, normal) = sheet_front(&sketch, &piece);
+            (at.map(|c| (c * 1e3).round() / 1e3), normal.map(|c| (c * 1e3).round() / 1e3 + 0.0))
+        };
+        assert_eq!(front(Piece::Line([0.0, 0.0], [2.0, 0.0])), ([5.0, 1.0, 0.0], [0.0, 0.0, -1.0]));
+        assert_eq!(front(Piece::Line([2.0, 0.0], [0.0, 0.0])), ([5.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
+        // an arc: outwards, whichever way it runs
+        let arc = |from, sweep| front(Piece::Arc { c: [0.0, 0.0], r: 2.0, from, sweep });
+        assert_eq!(arc(0.0, std::f64::consts::PI), ([5.0, 0.0, 2.0], [0.0, 0.0, 1.0]));
+        assert_eq!(arc(std::f64::consts::PI, -std::f64::consts::PI), ([5.0, 0.0, 2.0], [0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn the_points_of_a_rail_give_the_plane_they_lie_in() {
+        let flat = plane_through(&[[0.0, 0.0, 1.0], [4.0, 0.0, 1.0], [1.0, 2.0, 1.0]]).unwrap();
+        assert_eq!(flat, [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+        // on one line: some plane through it; in no plane; one point
+        let [_, x, y] = plane_through(&[[0.0; 3], [0.0, 3.0, 0.0]]).unwrap();
+        assert!(x == [0.0, 1.0, 0.0] && dot(x, y).abs() < 1e-12 && (dot(y, y) - 1.0).abs() < 1e-12);
+        assert_eq!(plane_through(&[[0.0; 3], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [1.0, 1.0, 1.0]]), None);
+        assert_eq!(plane_through(&[[1.0; 3], [1.0; 3]]), None);
+    }
+
+    #[test]
+    fn a_pick_of_a_sketch_curve_names_it_after_its_attributes() {
+        use crate::structure::tests::{plain, s8, streams};
+        let read = |attributes: Vec<u8>, group: &str| {
+            let tail = [9u64, 292, 121].map(u64::to_le_bytes).concat();
+            let group = format!("{group}-0000-0000-0000-000000000000");
+            let (meta, bulk) = streams(8, &[(group.as_str(), 10, "", [vec![0], attributes, tail].concat())], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            sketch_pick(&Design::new(&meta, &bulk).unwrap(), 10)
+        };
+        let one = |name: &str, kind: &str, value: Vec<u8>| [vec![1, 1, 0, 0, 0], s8(name), s8(kind), value].concat();
+        assert_eq!(read(vec![0], SKETCH_PICK), Some((292, 121)));
+        assert_eq!(read(vec![1, 0, 0, 0, 0], SKETCH_PICK), Some((292, 121)));
+        // `Turbine.f3d`, 719, and Prusawire
+        assert_eq!(read(one("entPro", "StrongRefMetaType", plain(720, 8)), SKETCH_PICK), Some((292, 121)));
+        assert_eq!(read(one("ENTITY_RECIPE_OBSOLETE_ID", "IntrinsicMetaTypeuint64", vec![7; 8]), SKETCH_PICK), Some((292, 121)));
+        // an attribute of a kind not seen, bytes left over, another class
+        assert_eq!(read(one("a", "IntrinsicMetaTypebool", vec![1]), SKETCH_PICK), None);
+        assert_eq!(read(vec![0, 0], SKETCH_PICK), None);
+        assert_eq!(read(vec![0], EXTRUDE), None);
     }
 
     #[test]
@@ -20768,6 +21268,31 @@ mod tests {
         assert_eq!(form(3), no("loft-through", "3 sections"));
         assert_eq!(form(4), no("loft-through", "4 sections"));
         assert_eq!(form(1), no("loft-section", "1 sections"));
+    }
+
+    #[test]
+    fn a_loft_of_single_curves_is_a_surface_and_each_other_form_is_refused() {
+        let form = |flags: &[u8], operation, last, rails: &[u64], points, kinds: &[u32]| {
+            let (meta, bulk) = loft_streams(9, flags, operation, last, rails, 1, points, 6);
+            let meta = structure::meta(&meta).unwrap();
+            let mut header = loft_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
+            header.solid = 0;
+            let sections: Vec<_> = kinds.iter().map(|k| Some(LoftSection { mapped: 0, holder: 31, kind: *k })).collect();
+            sheet_loft(&header, &sections).map_err(|(code, what, _)| (code, what))
+        };
+        let (plain, surface) = ((0, 0, [None, None]), [1, 1, 0, 1]);
+        let no = |code, what: &str| Err((code, format!("of a surface: {what}")));
+        assert_eq!(form(&surface, 4, plain, &[], 0, &[6, 6]), Ok(()));
+        // `Design 16 v1.f3d`: four sections along two rails, which give the ends a 6
+        assert_eq!(form(&surface, 4, (6, 0, [None, None]), &[31, 32], 0, &[6; 4]), Ok(()));
+        assert_eq!(form(&surface, 4, (6, 0, [None, None]), &[], 0, &[6, 6]), no("loft-flags", ""));
+        assert_eq!(form(&surface, 4, plain, &[], 0, &[6; 3]), no("loft-through", "3 sections"));
+        assert_eq!(form(&surface, 4, plain, &[], 0, &[6, 2]), no("loft-section", "a region"));
+        assert_eq!(form(&surface, 4, plain, &[], 0, &[4, 6]), no("loft-section", "not single sketch curves"));
+        assert_eq!(form(&surface, 1, plain, &[], 0, &[6, 6]), no("loft-operation", "no new body"));
+        assert_eq!(form(&surface, 4, (0, 1, [None, Some(41)]), &[], 0, &[6, 6]), no("loft-condition", ""));
+        assert_eq!(form(&surface, 4, plain, &[], 2, &[6, 6]), no("loft-points", ""));
+        assert_eq!(form(&[1; 4], 4, plain, &[], 0, &[6, 6]), no("loft-flags", ""));
     }
 
     #[test]
