@@ -5721,6 +5721,10 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   the parts (exactly the holder and its selections), a u32 (not understood), the name and the
   common end, whose last reference is the item list. Two records have the made body in the
   third list (`f9e90b35b108808f65c9`, design 1, 65840).
+- **RemoveFaces `84932AF7`** (class version 0; one in the corpus, `Two Button.f3d` 2202, on a base
+  feature's body) is the same record: u8 0, u8 1 with the u32 0, three empty lists, the holder,
+  the GUID of zeros. **Confirmed** as a DeleteFace: SolidCraft builds exactly the stored solid of
+  `PinHeader_2x07_P2.54mm_Horizontal`. How it differs in Fusion is not known.
 - **No option stands in it**: nothing about healing, nothing about tangent faces. A second
   class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
   one that leaves the gap open (inferred from its name; not looked at).

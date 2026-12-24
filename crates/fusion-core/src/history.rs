@@ -97,6 +97,8 @@ const SHELL: &str = "E8063467";
 /// A Thicken: a surface body, or faces of one, made a solid (FORMAT.md "Thicken").
 const THICKEN: &str = "BCE0AD0E";
 const DELETE_FACE: &str = "29EF07D3";
+/// A RemoveFaces: the record of a DeleteFace under a class of its own.
+const REMOVE_FACES: &str = "84932AF7";
 const DRAFT: &str = "F4163A07";
 const EMBOSS: &str = "C3A9ECCE";
 /// A rib: a wall under sketch curves, down to the body.
@@ -260,7 +262,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 80] = [
+const KINDS: [(&str, &str); 81] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -272,6 +274,7 @@ const KINDS: [(&str, &str); 80] = [
     ("8EE00B00", "Position snapshot"),
     ("64E40C8E", "Move"),
     (DELETE_FACE, "DeleteFace"),
+    (REMOVE_FACES, "RemoveFaces"),
     ("D869265F", "WorkPlane"),
     ("2A94257F", "Combine"),
     ("AA8B3D40", "As-built joint"),
@@ -11874,7 +11877,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, an Emboss, or a Rib.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -12260,7 +12263,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -13472,7 +13475,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if design.group(f) == DELETE_FACE {
+        if [DELETE_FACE, REMOVE_FACES].contains(&design.group(f)) {
             let me = |what: &str| format!("the face deletion {} (object {f}) {what}", named(d, "DeleteFace", place));
             let Some((made, holder)) = delete_face_record(&design, f) else {
                 return Err(refusal("delete-face", "record not read", me("has a record that is not read")));

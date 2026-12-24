@@ -1957,7 +1957,7 @@ component stays its solids):
     `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
     not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
     `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
-- **DeleteFace** → `delete_face` (FORMAT.md "DeleteFace"), in its place, under its name
+- **DeleteFace**, **RemoveFaces** → `delete_face` (FORMAT.md "DeleteFace"), in place, under its name
   (made unique): `faces` one point on each picked face as it was before the feature, `grow:
   true`, `component`, and `body`, the body's name as a RemoveBody finds it, where it is
   found. SolidCraft closes the gap with the neighbours as Fusion does (no `heal: false`,
