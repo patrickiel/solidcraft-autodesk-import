@@ -1145,6 +1145,7 @@ struct Behind {
 /// node it was made of.
 pub struct Parsed {
     version: u32,
+    tops: usize,
     records: Vec<Record>,
     definitions: Vec<usize>,
     /// Where the history's own fields start (after the marker's name).
@@ -1181,6 +1182,7 @@ impl Parsed {
             .ok_or_else(|| malformed("no ASM BinaryFile4 text"))?;
         let mut p = at + MAGIC.len();
         let version = i32_at(node, p).ok_or_else(|| malformed("short header"))? as u32;
+        let tops = i32_at(node, p + 8).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
         p += 16;
         // three texts, then mm per unit and two tolerances
         for i in 0..6 {
@@ -1199,12 +1201,20 @@ impl Parsed {
         let (records, definitions, _) = scan_to(node, &mut p, false, may_end, &mut names)?;
         Ok(Parsed {
             version,
+            tops,
             records,
             definitions,
             behind_at: p,
             names: RefCell::new(names),
             behind: OnceCell::new(),
         })
+    }
+
+    /// How many records stand at the top by the stream's header, its own record 0 among them:
+    /// those come first and nothing refers to them (docs/fusion/FORMAT.md, the header's third
+    /// number).
+    pub fn tops(&self) -> usize {
+        self.tops
     }
 
     /// The records of the current model.

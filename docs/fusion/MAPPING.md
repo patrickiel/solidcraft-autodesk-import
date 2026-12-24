@@ -908,12 +908,13 @@ component stays its solids):
 - Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
-  (`loft-surface`). It is two sections of sketch regions and nothing else: SolidCraft's
+  (`loft-surface`). It is two sections of sketch regions or of faces and nothing else: SolidCraft's
   loft takes sections only (WORKING-NOTES.md "solid.loft"), what is left out would change
   the body, and only between two sections are its faces Fusion's (FORMAT.md "Loft",
   "Checked by the solids"):
-  - Each section is regions of a sketch (`loft-section` with `a face`, `a point`, `single
-    sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
+  - Each section is planar faces of a body, found as an extrude's profile of faces is
+    (`loft-section` with `a face` and what is missing), or regions of a sketch
+    (`loft-section` with `a point`, `single sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
     sections` for fewer than two), each of a sketch of its own (`two of one sketch`) that
     is written, picked as a sweep's profile is (`profile-sketch` with the sweep's reasons,
     and `a loft's, of a component that stood elsewhere`; `profile-regions` and the other
@@ -936,8 +937,9 @@ component stays its solids):
   Between two sections of several pieces that meet tangent Fusion stores one spline face,
   an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume
   (`BiomecanichalLegProsthesisPrototype_Version2.f3d` 407); the check decides, by the
-  stored solid's tolerance. Sections of different numbers of pieces, joins and cuts were
-  not measured alone: the check decides there too.
+  stored solid's tolerance. Between sections of different numbers of pieces the pairing is
+  not SolidCraft's: `z_chain_guide.f3d` Loft1 (a square with round corners to a circle, a
+  cut) takes 4.27 mm³ of 693 less there, so its component stays the exact solid.
 
   Leads: a region with a hole could be written as its outline, a point in each region
   within it (a ring and its disc give SolidCraft the filled outline); no file that has
@@ -1211,8 +1213,9 @@ component stays its solids):
   bar and, behind it, a pipe `NAME bore` that cuts `size - 2 * wall` out of it: SolidCraft's
   own wall keeps more in such a bend. Loss `pipe-bore` (degraded).
 - **Loft** → `solid.loft` as SolidCraft saves it: `sections` in the file's order, each
-  `sketch` and `profiles` as an extrude's profile (the points of its regions), the
-  operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
+  `sketch` and `profiles` as an extrude's profile (the points of its regions; a section
+  that is faces has a sketch `NAME (face)` in front of the loft with a link for each face,
+  and `linked_faces`, as an extrude of faces), the operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
 - **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
   and `path_edges` take whole edges, and the file runs a part of one. The importer draws
   the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
@@ -1372,8 +1375,9 @@ component stays its solids):
 - **Extrudes of faces that stay refused**: the names of `profile-faces` above. A face
   whose copy leads to a one-face body that shares no whole tag with the selection's is
   `face not stored`: such a face lies elsewhere than the rebuilt body (FORMAT.md "The
-  roots"). A copy that leads to a face
-  of a whole body is not used yet: the tags decide. SolidCraft finds no outline (`has no
+  roots"). A copy that leads to a planar face
+  of a whole body, which shares a tag with the selection's, is used where the tags find no
+  copy alone (`history::copy_in_body`; one selection only). SolidCraft finds no outline (`has no
   closed profiles`) where the rebuilt design has no such face at the point: `Extrude1` of
   `Closed_Exhaust_Plate_MM.f3d` and of `mockup.f3d`, `Extrude6` of `end effector.f3d`.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
@@ -1578,16 +1582,20 @@ component stays its solids):
   stored in several places`, ...).
   Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
   the features written for those it selects (their sketches left out), `bodies` empty,
-  neither `combine` nor `body_names`: SolidCraft replays each step, a cut cuts, a join
+  no `combine`: SolidCraft replays each step, a cut cuts, a join
   joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
   fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),
   `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
   proved) or the kind of another feature (Thread, Draft, Sweep, Loft, OffsetFaces). The
-  bodies its copies of new-body
-  steps are get no name: a later Combine, Move or Mirror that names one is refused
-  (`body made by Mirror`).
+  body its copy of a new-body step is has a name (`body_names`) when the features it selects
+  made one body between them, as a new body, and the Mirror lists one record
+  (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
+  body is which is not proved, and a later Combine, Move or Mirror that names one is refused
+  (`body made by Mirror`). A copy of a join that touches nothing is a body of its own in
+  Fusion and a lump of the joined body in SolidCraft: no name (Mirror 966 of `Gripper v0`,
+  `Robot Assemble.f3z`).
   Of whole bodies, as SolidCraft saves `solid.mirror {bodies}`: `features` empty, `bodies` the names of
   the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
@@ -1667,7 +1675,7 @@ component stays its solids):
   pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses.
-- **CircularPattern** of whole bodies or of features over a full turn → `pattern` (FORMAT.md
+- **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
   by body and instance by instance, an empty name for one left out; or `features` the
@@ -1677,12 +1685,14 @@ component stays its solids):
   angle the parameters' names (the value when a parameter is not written), and `skip`:
   `[[[0, k - 1, 0]], ...]` for the suppressed keys k within the count. Refused: `circular-kind` with
   `record not read`, `parameters not read`, `count not read`, `count and instances differ`
-  (fewer keys than instances, or other keys), `part of a turn`, `of faces`, `of selections that
+  (fewer keys than instances, or other keys), `part of a turn` (three instances or more; of two the second stands the
+  whole angle on, in SolidCraft too), `of faces`, `of selections that
   are not read`; `circular-axis` with `axis not read`; `circular-feature` with `feature not
   found`, `of another component`, `copies of whole bodies`, or the kind when a feature is none
   that a Mirror takes (above); `circular-body` with `another number of bodies made than copies` and a body as a
   rectangular pattern refuses it. A later Combine, Move or Mirror of a body that a pattern of
-  features made is refused (`body made by CircularPattern`). The option is not understood and
+  features made is refused (`body made by CircularPattern`) unless the copies have names
+  (Mirror, above). The option is not understood and
   not refused, and an axis taken from another component can be in that component's coordinates:
   the check decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
@@ -2272,7 +2282,7 @@ face the design keeps no copy of alone or more copies of than faces picked (`pro
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
 without a stored motion, a Split by a body, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
 pattern of an imported body's faces or with directions that are not proved, a
-circular pattern over a part of a turn or of a feature kind not named above,
+circular pattern of three instances or more over a part of a turn or of a feature kind not named above,
 every other feature kind, and
 a design whose own structure holds several components (the features of an assembly made in
 one design).
