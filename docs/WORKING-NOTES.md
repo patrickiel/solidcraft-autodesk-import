@@ -517,6 +517,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **A full round by two fillets** (R 35 mm on both corners of an end 70 mm wide, `Design 16
   v1.f3d`) is refused: "one blend runs inside the band another takes off a face they share". At
   34.999 mm it builds; an edge alone builds at 35.
+- An `emboss` in a document wants `face_names` with SolidCraft's exact name of the face
+  (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
+  point alone fails: "selected emboss face has no persistent identity"; another name: "no
+  longer exists as it was picked; reselect it". An extrude from a face takes the point.
 
 ### Bodies
 

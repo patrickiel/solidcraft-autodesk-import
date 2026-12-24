@@ -151,6 +151,60 @@ impl Nurbs {
         [h[0] / h[2], h[1] / h[2]]
     }
 
+    /// The same curve between the parameters `from` < `to` of its range alone: a knot put in at
+    /// each until the curve passes through a point of its own there.
+    pub fn part(&self, from: f64, to: f64) -> Nurbs {
+        let p = self.degree;
+        let near = 1e-9 * (self.range().1 - self.range().0);
+        let snap = |t: f64| {
+            self.knots
+                .iter()
+                .copied()
+                .find(|k| (k - t).abs() <= near)
+                .unwrap_or(t)
+        };
+        let (from, to) = (snap(from), snap(to));
+        let mut knots = self.knots.clone();
+        let mut points = self.homogeneous();
+        for u in [from, to] {
+            let mut times = knots.iter().filter(|k| **k == u).count();
+            while times < p {
+                let k = knots.iter().rposition(|k| *k <= u).unwrap_or(p);
+                let next = |i: usize| {
+                    if i + p <= k {
+                        points[i]
+                    } else if i + times > k {
+                        points[i - 1]
+                    } else {
+                        let a = (u - knots[i]) / (knots[i + p] - knots[i]);
+                        [0, 1, 2].map(|c| a * points[i][c] + (1.0 - a) * points[i - 1][c])
+                    }
+                };
+                points = (0..=points.len()).map(next).collect();
+                knots.insert(k + 1, u);
+                times += 1;
+            }
+        }
+        let start = knots.iter().rposition(|k| *k == from).unwrap_or(p);
+        let end = knots.iter().position(|k| *k == to).unwrap_or(points.len());
+        let kept = &points[start - p..end];
+        Nurbs {
+            degree: p,
+            knots: [
+                &vec![from; p + 1][..],
+                &knots[start + 1..end],
+                &vec![to; p + 1],
+            ]
+            .concat(),
+            weights: if self.weights.is_empty() {
+                Vec::new()
+            } else {
+                kept.iter().map(|q| q[2]).collect()
+            },
+            points: kept.iter().map(|q| [q[0] / q[2], q[1] / q[2]]).collect(),
+        }
+    }
+
     /// The same curve with every point moved by `f` (a rigid motion or a scaling).
     pub fn moved(&self, f: impl Fn(V2) -> V2) -> Nurbs {
         Nurbs {
@@ -635,6 +689,46 @@ mod tests {
             knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
             weights: Vec::new(),
             points: vec![[0.0, 0.0], [10.0, 30.0], [40.0, 30.0], [60.0, 0.0]],
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_spline_is_the_same_curve() {
+        let many = Nurbs {
+            degree: 3,
+            knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 5.0, 5.0, 5.0, 5.0],
+            weights: vec![1.0, 2.0, 1.0, 0.5, 1.0, 1.0, 3.0],
+            points: vec![
+                [0.0, 0.0],
+                [10.0, 30.0],
+                [40.0, 30.0],
+                [60.0, 0.0],
+                [70.0, 9.0],
+                [80.0, 1.0],
+                [90.0, 4.0],
+            ],
+        };
+        for curve in [bezier(), many] {
+            let end = curve.range().1;
+            for (from, to) in [
+                (0.0, 0.3),
+                (0.2, 0.7),
+                (0.1, 1.0),
+                (0.4, end),
+                (end / 5.0, end * 0.4),
+                (0.0, end),
+            ] {
+                let part = curve.part(from, to);
+                assert_eq!(
+                    (part.range(), part.refused()),
+                    ((from, to), curve.refused())
+                );
+                for k in 0..=20 {
+                    let t = from + (to - from) * k as f64 / 20.0;
+                    let (a, b) = (part.at(t), curve.at(t));
+                    assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-11, "{from} {to} {t}");
+                }
+            }
         }
     }
 

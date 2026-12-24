@@ -748,19 +748,27 @@ fn copies_alone(note: &str) -> bool {
     note.starts_with("copies only the copies `")
 }
 
-/// The features of the timeline of `reply` that SolidCraft built and says of that they remove
-/// nothing ([`removes_nothing`]), each with its words.
-fn without_effect(reply: &Value) -> Vec<String> {
+/// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
+/// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
+/// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
+fn smooth_already(note: &str) -> bool {
+    let after = note.trim_start_matches(|c: char| c.is_ascii_digit());
+    after.len() < note.len() && [" edge skipped: ", " edges skipped: "].iter().any(|w| after.strip_prefix(w).is_some_and(|why| why.contains("faces meet tangentially, so there is nothing to blend")))
+}
+
+/// The features of the timeline of `reply` that SolidCraft built with a note `such` holds for,
+/// each with its words.
+fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
     let of = |f: &Value| {
-        let words = notes(f["warning"].as_str()?).into_iter().find(|n| removes_nothing(n))?;
+        let words = notes(f["warning"].as_str()?).into_iter().find(|n| such(n))?;
         said(f).is_none().then(|| format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
     };
     reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
 }
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
-/// That it removes nothing, or repeats the copies of its source alone, is not against it: the
-/// bodies are compared.
+/// That it removes nothing, repeats the copies of its source alone, or leaves an edge that is
+/// smooth already, is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -774,7 +782,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || smooth_already(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -967,7 +975,24 @@ impl Decided {
 /// `host`, gives exactly those bodies, or exactly those that the timeline did not join into
 /// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
 /// cut").
+///
+/// A history that gives other solids is asked once more with the faces its extrudes take drawn
+/// as they were picked ([`History::with_picked_faces`]): the body's face can have changed since.
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
+    let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let out = decide_as_read(candidate, host, keep);
+    match again {
+        Some(again) if out.about["reason"] == "history-differs" => {
+            let second = decide_as_read(again, host, false);
+            if second.about["outcome"] == "history" { second } else { out }
+        }
+        _ => out,
+    }
+}
+
+/// [`decide`] for the history as it stands.
+fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
     let mut out = Decided {
         component,
@@ -1082,10 +1107,15 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
             out.without = joined.iter().map(|j| j.0).collect();
         }
     }
-    let idle = without_effect(&reply);
+    let idle = noted(&reply, removes_nothing);
     if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
                           "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
+    }
+    let smooth = noted(&reply, smooth_already);
+    if let (false, Some(loss)) = (smooth.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "smooth-edges-skipped", "count": smooth.len(),
+                          "message": format!("fillets or chamfers name edges whose faces already meet smoothly: SolidCraft skips these edges and marks the features with a warning ({})", smooth.join(", ")) }));
     }
     out.about["built"] = json!(built.len());
     out.built = Some(built);
@@ -1513,6 +1543,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "thread-groove" => ("Modelled thread written as the groove it cuts", "thread", "degraded"),
         "hole-through" => ("Hole through all where its depth is not what ends it", "hole", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
+        "smooth-edges-skipped" => ("Smooth edges a fillet or chamfer names are skipped", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -1529,6 +1560,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
+        "profile-outlines" => ("Extrudes with their profile drawn from their own faces", "feature", "degraded"),
+        "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),
         "sketch-heights" => ("Sketch curves above or below the plane in a sketch of their own", "curve", "degraded"),
@@ -1538,6 +1571,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
+        "face-outlines" => ("Extrudes of a face as it was picked, drawn", "feature", "degraded"),
         "meshes-converted" => ("Convert Mesh as the solid it made", "feature", "degraded"),
         "combine-tools" => ("Body of a Combine as its exact solid", "body", "degraded"),
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
@@ -2369,13 +2403,26 @@ mod tests {
         for (warning, words) in [(cut, "the cut removes no material"), ("1 of 2 cut copies remove no material", "1 of 2 cut copies remove no material"), ("2 of 2 holes remove no material", "2 of 2 holes remove no material")] {
             let r = reply(None, warning);
             assert_eq!(refused(&r), None);
-            assert_eq!(without_effect(&r), [format!("F1: {words}")]);
+            assert_eq!(noted(&r, removes_nothing), [format!("F1: {words}")]);
         }
         // beside other words, or with an error, it is not built
         for r in [reply(None, &format!("{cut}; the sketch is open")), reply(None, "needs repair"), reply(Some("no body"), cut)] {
             assert_eq!(refused(&r), Some("history-rebuild"));
         }
-        assert!(without_effect(&reply(None, "")).is_empty());
+        assert!(noted(&reply(None, ""), removes_nothing).is_empty());
+    }
+
+    #[test]
+    fn a_fillet_that_leaves_smooth_edges_stands() {
+        let skipped = "8 edges skipped: their faces meet tangentially, so there is nothing to blend (the edges at (-19.685, 15.24, 6.985), (-22.86, 12.065, 6.985))";
+        let feature = |warning: &str| json!({ "name": "Fillet5", "type": "Fillet", "warning": warning });
+        assert_eq!(said(&feature(skipped)), None);
+        // and is named with SolidCraft's words
+        assert_eq!(noted(&json!({ "timeline": [feature(skipped), feature("")] }), smooth_already), [format!("Fillet5: {skipped}")]);
+        let other = format!("{skipped}; something else");
+        assert_eq!(said(&feature(&other)), Some(other.as_str()));
+        let why = "2 edges skipped: no such edge";
+        assert_eq!(said(&feature(why)), Some(why));
     }
 
     #[test]
@@ -2385,11 +2432,11 @@ mod tests {
         let refused = |r: &Value| not_built(r, &[], usize::MAX).map(|n| n.0);
         let both = format!("{copies}; 1 of 2 cut copies remove no material");
         assert_eq!((refused(&reply(None, copies)), refused(&reply(None, &both))), (None, None));
-        assert!(without_effect(&reply(None, copies)).is_empty());
-        assert_eq!(without_effect(&reply(None, &both)), ["P2: 1 of 2 cut copies remove no material"]);
+        assert!(noted(&reply(None, copies), removes_nothing).is_empty());
+        assert_eq!(noted(&reply(None, &both), removes_nothing), ["P2: 1 of 2 cut copies remove no material"]);
         for r in [reply(None, &format!("{copies}; needs repair")), reply(Some("no body"), copies)] {
             assert_eq!(refused(&r), Some("history-rebuild"));
-            assert!(without_effect(&r).is_empty());
+            assert!(noted(&r, removes_nothing).is_empty());
         }
     }
 
@@ -2539,6 +2586,43 @@ mod tests {
         let missed = "MoveFace1 (1): invalid input: no face at [1, 1, 2]";
         assert!(on_the_other_piece(&h, &format!("{missed}; Fillet1: invalid input: no edge")).is_some());
         assert!(on_the_other_piece(&h, &format!("Fillet1: invalid input: no edge; {missed}")).is_none());
+    }
+
+    #[test]
+    fn an_extrude_of_a_face_that_changed_since_takes_the_face_as_it_was_picked() {
+        /// Builds `linked` mm³ from the body's face and `drawn` mm³ from the outline drawn.
+        struct Faces {
+            linked: f64,
+            drawn: f64,
+            asked: usize,
+        }
+        impl Host for Faces {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let extrude = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "extrude").unwrap();
+                let volume = if extrude["profiles"]["type"] == "points" { self.drawn } else { self.linked };
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let Feature::Extrude { face, points, .. } = &mut h.features[1] else { unreachable!() };
+        (*face, *points) = (true, vec![]);
+        let decided = |h: &History, linked, drawn| {
+            let mut host = Faces { linked, drawn, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), false);
+            let said = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "face-outlines");
+            (got.about["outcome"].clone(), got.about["reason"].clone(), said, host.asked)
+        };
+        // the file keeps no outline of the face
+        assert_eq!(decided(&h, 9.0, 8.0), (json!("solids"), json!("history-differs"), false, 1));
+        h.outlined = vec![crate::history::Outlined::of("Sketch1", json!({ "points": [], "curves": [], "constraints": [] }), vec![[1.0, 1.0]])];
+        assert_eq!(decided(&h, 8.0, 9.0), (json!("history"), Value::Null, false, 1));
+        assert_eq!(decided(&h, 9.0, 8.0), (json!("history"), Value::Null, true, 2));
+        // neither: the first answer stands
+        assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
     }
 
     #[test]

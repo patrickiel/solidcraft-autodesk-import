@@ -1831,7 +1831,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       Component of `Claw2D2 v41.f3z`, `3B YFrame-BKHM Drill Guide` of `PrintNC V4 Woodcutter
       V4.0.38.f3d`. Not read so: faces not kept whole (37 profiles), none
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
-      (7). In a body, two faces share each edge; the way round an arc is read from the edge
+      (7 before such a part was cut out of its spline, `Nurbs::part`; 1 since). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
@@ -2395,6 +2395,23 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
+    - **An extrude keeps the faces it made**, not only one of a text: a model blob holds the
+      extrude's own body (of a cut its tool) as it was before the join or cut, tagged with the
+      extrude's operations alone: `(1, op)` the start faces, `(2, op)` the end faces, a number
+      from 3 on for each side face, twice where a wall stands in two pieces. So the profile's
+      outline is there where the picked face is stored nowhere or the sketch is not in the file. Seen in all
+      11 looked at: `Duct_Printed_Mount_Adapter.f3d` 203 (5 mm along −z from z 423.85; sides
+      19 to 24, 23 and 24 twice), `case bottom - F3Z.f3z` 3008, `xy_joints.f3d` 35750 and
+      `Main.f3z` 56352 (cuts to an object), `ROBOTIC ARM.f3z` 113708, `BH SB3 spinbike
+      +Insert v3.f3d` 3901 (158 faces, splines), `SINGLE Encoder.f3d` 2629 (a cut through
+      all), `New assembly.f3z` 675, `butane torch v2.f3z` 631. A symmetric extrude's start
+      faces lie half its length from the profile's plane (`Splad v25.f3z` 12749: starts at y 7.5, ends
+      at 11.5), and each of its side faces has a tag for either half, one number with two operations:
+      `[("14", [367]), ("14", [368])]`. A side face that lies on another feature's has that one's
+      tag too (`side_skirt_a_300_x2.f3d` 6847). A blob can hold the body twice, whole and with
+      later cuts (`robotic arm shoulder_BASE.f3d` 4070: two start faces, 17 edges, 8 side
+      numbers). `RCM_f360_archive.f3z` 950: two designs with the same object number, and in one of
+      them two blobs whose bodies stand 0.04 mm apart.
     - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
       **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id
       (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
@@ -3547,12 +3564,14 @@ An extrude whose profile is faces of a solid has no sketch. Its profile holder
 body record of the body the face was picked on. Its start is the profile's plane; which
 way it runs is "The direction and the side" below.
 
-- **Open: the outline is the picked face's, not the body's.** `arm.f3d`
+- **The outline is the picked face's, not the body's.** `arm.f3d`
   (`github/itsebuka__3-DOF-Robotic-Arm/`) Extrude3 (407, join 12 mm, selection 418): the
   kept face #10 has seven holes of radius 3.5 mm, the body's face at that place has
-  them of radius 2 (a later edit of the holes); the stored solid has the 3.5. We link the
-  body's face and build 2177.1 mm³ too much, 7 · π · (3.5² − 2²) · 12, so the check keeps
-  the solid. A lead: draw the kept face's outline where it is not the body's.
+  them of radius 2 (a later edit of the holes); the stored solid has the 3.5. With the
+  body's face the solid is 2177.1 mm³ too large, 7 · π · (3.5² − 2²) · 12; with the kept
+  face's outline it is exactly the stored one. Of the corpus' differing histories with an
+  extrude of a face (40, 32 of them opened so) the kept outline cures no other (`Key Spacer` of
+  `DUAL Encoder.f3d` and `SINGLE Encoder.f3d` differs in its bodies either way).
 - `Tweezers.f3d` (`github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise1_Tweezers/`,
   76 KB, nothing else unread): extrude 832 (join, a distance), holder 972 → selection
   975 → recipe with the first entry (`4`, 301), body record made by the extrude before
@@ -5109,6 +5128,35 @@ face of theirs lies on another: 62 in the 28 components that list one.
   `Z_Alignment_Tool_Rear` and the panel clip.
 - Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
 
+#### Scale
+
+A feature `D45FD6C4` (named `Scale`, in the program's language: `Ölçek`) makes bodies larger or
+smaller about a point: 98 objects in 39 files. Class version 3, behind the header:
+
+    u8 0; u8 flag, when 1 a text (u32 length, always 0)
+    f64 factor (the uniform one; 0, 1 or another number when it is not uniform)
+    ref 69EE2FA7 (the point that stays); ref D91D429C (the uniform factor) or null
+    u32 1; u8 0; u8 uniform (1) or not (0)
+    three refs D91D429C (X, Y, Z), null when uniform
+    u32 1; ref 2CA5A1CD (the bodies)
+    s16 GUID (zeros or real); u32 0; u32 count and refs to its parts; u32; name; the common end
+
+- The parameters have the roles `ScaleX`, `ScaleY`, `ScaleZ` and no unit; the uniform one has the
+  role `ScaleX`. The holder names whole bodies (selections `9716F783`), as a Move's does.
+- **The point `69EE2FA7`** is a hole's ("Hole"), with kinds of its own:
+  - 1 (nearly all): in the coordinates of the Scale's component.
+  - 10, a sketch's point (its selection is a `5A1BF548`): the four Scales 48215, 48242, 48269 and
+    48296 of `MGB_3.f3z`, all about one point. The coordinates are not the component's: component
+    `planet dişli 1 v1` is stored about (0, 10.0805, −40.5835) mm (its body before and after the
+    factor 0.1), and the point says (0, 10, 0.1038). The sketch is one of another component. Open: the
+    conversion (the first three name two occurrences, `2E3AC990`; the fourth none).
+  - 22 (refers to a `22975A91`): `BiomechanicalLegProsthesis` 20658. Not looked at.
+- **Another record**: `2602e-worlds-robot.f3z` 59776 has a `5A1BF548` where the holder is; it
+  scales something other than bodies.
+- **Confirmed**, SolidCraft builds exactly the stored solids: `Knob_Cup`, `insert2` and `insert3` of
+  `Case_Revision 1` (v19, v48; one factor for each direction), five components of
+  `entire assembly v5.f3z` (one factor for all).
+
 #### MoveFace
 
 A feature `21B67709` (class version 0; named `MoveFace`) moves picked faces of a body by a
@@ -5589,6 +5637,37 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   36329 and 36367; splines, `xy_joints.f3d`, 90046.
 - Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
   behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
+
+#### Emboss
+
+`C3A9ECCE`, class version 2 in all 17 Embosses looked at (12 files; sample
+`Minimalist Wallet.f3d` 4828, sunk; `DecorativePieces.f3d` 10470, raised, on a cylinder;
+`3D Label.f3d` 8183). After the header:
+
+    u8 0; u8 properties (then their list); bytes 0, 0|1, 1
+    ref Depth; ref 9B5B035F (the manipulator); ref Horizontal Distance
+    u32 1; two u64, not explained (0x1AE/0x16C, 0xF5/0x13C, 0x47/0x1F3)
+    ref Rotation Angle; ref the holder of the faces; ref Vertical Distance
+    u32 1; ref the holder of the profile; 12 bytes 0; u32 1; ref the holder of the faces again
+
+- The four items carry parameters of exactly these roles. **Depth below zero sinks the
+  profile (Deboss), above zero raises it**: −0.127 cm (wallets), +0.5 (`DecorativePieces`),
+  +0.15 (`Casing.f3z`), −0.03 (`Double Shear Assembly.f3z`), −0.0635 (`3D Label`). The other
+  three are 0 in every sample: which way they count is not known.
+- The faces' holder `2CA5A1CD` names `5662F619` selections with a face recipe: one face
+  (`DecorativePieces`, `3D Label`), or every face that goes on tangentially from the picked one
+  (76 in the wallets, 84 in `Wallet_mm.f3d`). Which was picked is not told; the profile lies
+  over one flat face of them.
+- The profile's holder names regions of a sketch (`4BD53E5A`) or a sketch text (`92F9A5F4`), as
+  an extrude's.
+- **Operations and tags**: an Emboss has three operation numbers, a < b < c ({331, 332, 364} in
+  `Minimalist Wallet.f3d`). In the bodies stored after it a floor it sank has one tag
+  `(N, [a, -c, b])`, one N for each region (431 to 441 for eleven characters), a side wall
+  `(M, [a, -c])` with its own M, 488 and up, and what is left of the face at the sketch's side
+  `(N, [a, -c])`. Later copies add more numbers behind.
+- **Confirmed** as an extrude on the flat face, sunk by the depth: SolidCraft builds exactly the
+  stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
+  of `Bottom` of `Minimalist Wallet.f3d`.
 
 #### Draft
 

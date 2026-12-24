@@ -88,10 +88,10 @@ alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside 
 **At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
 history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
 profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
-(large), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
-the stored solid, 3 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
-fillet, and 3 are ours: the edge of a plane and a torus our STEP has 1.2 µm off (`1.000 Standoff`,
-`bike mount v4`), and a picked face taken from the body, not from its kept copy (`arm.f3d`).
+(large; on a flat face it is read, the curved ones stay), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
+the stored solid, 4 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
+fillet, and 2 are ours: the edge of a plane and a torus our STEP has 1.2 µm off (`1.000 Standoff`,
+`bike mount v4`).
 
 The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
@@ -102,7 +102,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 
 | Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object, also where only the faces the extrude made tell the plane, and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
+| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3; drawn now from the start faces the extrude made, as is a sketch not in the file, where the file keeps them: 28 components read, 3 of them confirmed so far), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object, also where only the faces the extrude made tell the plane, and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
 | 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
@@ -193,7 +193,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   Trial.f3d`, `4-2 Sample File.f3d`). One does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
   file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
   and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
-  body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
+  body changed in another component 9 (its `Knob_Cup`), a Scale about another component's point (`MGB_3`; the others are read), Draft 2 (`z_joint_lower_x4.f3d`).
   Files over 20 MB are not checked, but for EnderWire: 54 components as before.
 - Read since: where a Box or Cylinder stands, whose placement carries the plane from the component it was
   drawn on (`docs/fusion/FORMAT.md` "Box and Cylinder"). Of the files up to 20 MB 20 have one in a
