@@ -2237,7 +2237,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     V4.0.39-B1.f3d` 223469 and 253973 (offset −150, planes −150 and −142.5), `prop_v1.f3d`
     29520, `prop_v2.f3d` 23370, `HapCompass.f3z` 1145 (offset −7), `Top_Assembly_112926.f3z`
     76487 and 98139. With a face as its profile: `CUBIC TORCH v11.f3d` 7082, 7198, 7335.
-    Checked by the solids of a whole history: `Rotor Body` of `HapCompass.f3z`.
+    Checked by the solids of a whole history: `Rotor Body` of `HapCompass.f3z` (also as
+    `Rotor_to_print` and `Rotor_bare_pulley`).
   - **The faces it made lie at its start and its end**, the offset counted in: those with the
     code 1 of its operation at the start, those with 2 at the end. Of the extrudes of one side
     whose object is read, files up to 25 MB, whose faces of that code lie in one plane, 257 of
