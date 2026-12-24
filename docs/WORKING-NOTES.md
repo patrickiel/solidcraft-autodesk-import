@@ -41,7 +41,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   and less, at 1e-5 and more, outside, and with a line across the circle at any depth). The same
   message for a region beside a line that starts exactly at its tangent point on the circle
   (`ROBOTIC ARM.f3z` "Spur Gear (14 teeth)" Sketch42; found with the line's start 0.01 mm on;
-  not worked around), and beside a spline that is drawn twice.
+  not worked around), beside a spline that is drawn twice, and beside a line drawn within
+  another whose ends lie 80 nm further out (`Splad v25.f3z` "Case Bottom" Sketch9).
 - A thin region is not always there for a `profiles` point (0.68.0, a strip along a side, both
   regions picked): between lines 0.1 µm wide it is mostly welded ("2 profile points are given,
   but S has 1 profiles"), from 0.4 µm on found; between circles found from 2 µm on, and below that
@@ -2010,6 +2011,17 @@ loop".
   surface"); the body is closed and measures as the stored one (`Spur Gear -
   Challenge.f3d`: 18473.907032171 mm³ both). A warning is not a failure to build; which
   ones the history check lets pass is MAPPING.md "History", point 3 of the check.
+- **SolidCraft does not always measure the same STEP alike; why is not known.**
+  `ba_drive_units.f3d`, the stored solid `M5 Heat Set` (96.0455 mm³): 348.95062 mm² as a rule,
+  348.93489 in some openings, both within one import. The volume agrees to 2e-8, the area to
+  4.5e-5 only, so the check finds the design's body not to be the stored one, and with "bodies
+  of other components" every history of the design becomes exact solids. The same plugin gives
+  both results, and so does the plugin from before A_Stepper_Upper was read. Lost: two imports
+  side by side at a load of 39, one of one with `CPUQuota=25%`, and each of three runs of
+  `check_fusion.py --plugin` over eight files (load 12 to 20); kept: 27 of 27 imports alone,
+  one after the other, at a load of about 10, and 8 of 8 with 50% or 100%. So a shortage of
+  CPU is a lead, not the whole answer. Repeat an import that lost its histories so alone
+  (`--no-cache`) before looking for a cause in the change.
 - **One staged design for many bodies**: SolidCraft's time to open it and answer is 0.25 to
   1.8 ms for a kilobyte of STEP text (`solidcraft-cli` on eight designs of 12 to 54 MB staged
   whole). 32 MiB and 500 bodies a design keep the answer small (about 700 bytes a body).

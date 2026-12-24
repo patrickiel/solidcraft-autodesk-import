@@ -2602,6 +2602,27 @@ fn drawn_before(curves: &[Curve], k: usize) -> bool {
     })
 }
 
+/// How far apart the ends of two lines drawn one on the other lie at most, mm.
+const TWIN: f64 = 1e-4;
+
+/// Whether the line `curves[k]` lies on another a hair longer (at most [`TWIN`] at an end):
+/// SolidCraft loses the regions along the two (docs/fusion/MAPPING.md "History", the sketch).
+fn within_line(curves: &[Curve], k: usize) -> bool {
+    let Piece::Line(a, b) = curves[k].piece else { return false };
+    curves.iter().enumerate().any(|(n, other)| {
+        let Piece::Line(c, d) = other.piece else { return false };
+        let (c, d) = if near(a, c, TWIN) { (c, d) } else { (d, c) };
+        let along = [d[0] - c[0], d[1] - c[1]];
+        let length = along[0].hypot(along[1]);
+        // where a point lies along the longer line and how far beside it
+        let on = |p: V2| {
+            let v = [p[0] - c[0], p[1] - c[1]];
+            ((v[0] * along[0] + v[1] * along[1]) / length, (v[0] * along[1] - v[1] * along[0]).abs() / length)
+        };
+        n != k && length > 10.0 * TWIN && near(a, c, TWIN) && near(b, d, TWIN) && !(near(a, c, 1e-6) && near(b, d, 1e-6)) && [on(a), on(b)].iter().all(|(t, side)| *t > -1e-7 && *t < length + 1e-7 && *side < 1e-7)
+    })
+}
+
 /// The sketch's tables for the curves: every point fixed where the file has it, but for
 /// [`on_circle`].
 fn tables(curves: &[Curve]) -> Value {
@@ -2623,7 +2644,7 @@ fn tables(curves: &[Curve]) -> Value {
             Piece::Line(a, b) => {
                 lines += 1;
                 let (a, b) = (on_circle(curves, k, b, a), on_circle(curves, k, a, b));
-                json!({ "type": "line", "a": point(a), "b": point(b), "id": format!("l{lines}"), "construction": false })
+                json!({ "type": "line", "a": point(a), "b": point(b), "id": format!("l{lines}"), "construction": within_line(curves, k) })
             }
             Piece::Arc { c, r, .. } if full(piece) => {
                 circles += 1;
@@ -2721,7 +2742,9 @@ fn carried_sketches(design: &Design, list: &[u64]) -> Result<HashMap<u64, [f64; 
     for &f in list.iter().filter(|f| [EXTRUDE, REVOLVE].contains(&design.group(**f))) {
         for holder in design.refs_of(f, PROFILE) {
             let Some(m) = transform(design, holder) else { continue };
-            for sketch in profile_sketches(design, holder) {
+            let single = Some(holder).filter(|_| extrude_header(design, f).is_some_and(|h| h.thin.is_some())).map_or(Vec::new(), |h| design.refs_of(h, PLANE_SELECTION));
+            let single = single.into_iter().filter_map(|s| Some(sketch_pick(design, line_selection(design, s)?.0)?.0));
+            for sketch in profile_sketches(design, holder).into_iter().chain(single) {
                 if !alike(seen.entry(sketch).or_insert(m), &m) {
                     return Err(refusal("profile-sketch", "sketch of another component, by two transforms", format!("the component takes the sketch {sketch} of another component from two places")));
                 }
@@ -4843,9 +4866,9 @@ struct ExtrudeHeader {
     second_taper: Option<u64>,
     /// The bodies it takes in and acts on; none when the lists are not read.
     acts: Option<Acts>,
-    /// A thin extrude's wall: where it lies by the curves (0, 1 or 2 seen) and the items of
-    /// its thickness and of a second one. None: not thin, or the fields are not read.
-    thin: Option<(u8, Option<u64>, Option<u64>)>,
+    /// A thin extrude's wall on its first side and on its second: where it lies by the curves
+    /// (0, 1 or 2 seen) and the item of its thickness, null for one side. None: not thin.
+    thin: Option<[(u32, Option<u64>); 2]>,
 }
 
 /// Steps over the named values an extrude's header begins with (FORMAT.md "Extrude", "The
@@ -4947,18 +4970,11 @@ fn extrude_header(design: &Design, id: u64) -> Option<ExtrudeHeader> {
     let mut thin = None;
     let acts = measure.and_then(|_| {
         if design.class_version(id) >= 7 {
-            // whether it is thin and where its wall lies, 3 bytes, the items of the wall's
-            // thickness, 4 bytes
-            match (c.u8()?, c.u8()?) {
-                (1, wall) => {
-                    c.take(3)?;
-                    thin = Some((wall, item(&mut c)?, item(&mut c)?));
-                    c.take(4)?;
-                }
-                _ => {
-                    c.take(9)?;
-                }
-            }
+            // whether it is thin, then for each side where its wall lies and the item of the
+            // wall's thickness
+            let walled = c.u8()? == 1;
+            let walls = [(c.u32()?, item(&mut c)?), (c.u32()?, item(&mut c)?)];
+            thin = walled.then_some(walls);
         }
         // the holders of the profile, then the bodies
         for _ in 0..c.count(1)? {
@@ -8345,7 +8361,7 @@ fn split_curves(design: &Design, tools: &[(u64, u64)]) -> Result<SplitBy, (&'sta
 
 /// The single curves a thin extrude's holders `holders` name (FORMAT.md "Extrude", "A thin
 /// extrude"): their sketch and, of each holder, the numbers of its curves in the file's order.
-fn thin_curves(design: &Design, holders: &[u64]) -> Result<(u64, Vec<Vec<u64>>), (&'static str, &'static str)> {
+fn thin_curves(design: &Design, holders: &[u64], carried: bool) -> Result<(u64, Vec<Vec<u64>>), (&'static str, &'static str)> {
     let unread = ("sketch curve not read", "names a sketch curve that is not read");
     let mut sketch = None;
     let mut chains: Vec<Vec<u64>> = Vec::new();
@@ -8366,12 +8382,44 @@ fn thin_curves(design: &Design, holders: &[u64]) -> Result<(u64, Vec<Vec<u64>>),
         if chain.is_empty() {
             continue;
         }
-        if !transform(design, *holder).is_some_and(|t| alike(&t, &IDENTITY)) {
+        if !carried && !transform(design, *holder).is_some_and(|t| alike(&t, &IDENTITY)) {
             return Err(("sketch of a component that stood elsewhere", "its curves are of a sketch of a component that stood elsewhere"));
         }
         chains.push(chain);
     }
     sketch.map(|s| (s, chains)).ok_or(("not of single sketch curves", "its profile is not single sketch curves"))
+}
+
+/// The curves along the loops of the regions the selections `regions` name, which a thin
+/// extrude's wall runs along: their sketch and, of each loop, the numbers of its curves; none
+/// where a loop runs along a part of a curve or two share one ([`joint_outline`]).
+fn region_curves(design: &Design, regions: &[u64]) -> Result<(u64, Option<Vec<Vec<u64>>>), (&'static str, &'static str)> {
+    let unread = ("regions not read", "its regions are not read");
+    let mut sketch = None;
+    let mut chains: Vec<Vec<u64>> = Vec::new();
+    let mut whole = true;
+    for selection in regions {
+        let of = selection_sketch(design.bytes(*selection)).ok_or(unread)?;
+        if *sketch.get_or_insert(of) != of {
+            return Err(("regions of several sketches", "its regions are of several sketches"));
+        }
+        for pieces in design.refs_of(*selection, PIECES) {
+            for (_, records) in outlines(design, pieces).ok_or(unread)?.iter().flatten() {
+                let chain: Vec<u64> = records.iter().map(|r| r.primary).collect();
+                whole &= records.iter().all(|r| r.pieces == 1) && !chain.iter().any(|n| chains.iter().flatten().any(|m| m == n));
+                chains.push(chain);
+            }
+        }
+    }
+    sketch.filter(|_| chains.iter().any(|c| !c.is_empty())).map(|s| (s, whole.then_some(chains))).ok_or(unread)
+}
+
+/// The outline of the loops `loops` of regions side by side: their pieces but those that
+/// part two of them.
+fn joint_outline(loops: Vec<Loop>, tol: f64) -> Vec<Piece> {
+    let pieces: Vec<Piece> = loops.into_iter().flat_map(|l| l.pieces).collect();
+    let parts = |k: usize| pieces.iter().enumerate().any(|(n, other)| n != k && lie_together(other, &pieces[k], tol));
+    (0..pieces.len()).filter(|k| !parts(*k)).map(|k| pieces[k].clone()).collect()
 }
 
 /// Of the curves `run` a Split cuts by, in the file's order: the one SolidCraft is given
@@ -8952,6 +9000,12 @@ fn parameters(wanted: &[&Parameter], losses: &mut Vec<Loss>) -> (Vec<Value>, Vec
 
 fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// `v` at length 1; as it is when it has none.
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let length = dot(v, v).sqrt();
+    if length > 0.0 { v.map(|c| c / length) } else { v }
 }
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -12159,6 +12213,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the extrudes that start from a face and those that go to one
     let (mut from_faces, mut to_faces) = (0, 0);
     // the extrudes whose profile is of several sketches
+    // the outlines drawn of regions a thin extrude's wall runs along
+    let mut outlines_drawn = 0;
     let mut of_several = 0;
     let mut texts_drawn = 0;
     let mut profiles_drawn = 0;
@@ -13051,7 +13107,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut read: Vec<Sketch> = Vec::with_capacity(levels.len());
             for (height, own) in levels {
                 let plane = lifted(m, height).map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
-                let normal = plane.map_or([0.0, 0.0, 1.0], |p| cross(p[1], p[2]));
+                // some frames hold axes a hair short of a unit
+                let normal = plane.map_or([0.0, 0.0, 1.0], |p| unit(cross(p[1], p[2])));
                 out.features.push(Feature::Sketch {
                     name: unique(match inside {
                         Some(&(_, base)) => format!("{} sketch", named(design.bytes(base), "Base Feature", place)),
@@ -14774,21 +14831,46 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             None => None,
             Some(thin) => {
                 let no = |what: &str, why: &str| refusal("extrude-thin", what, me(&format!("is thin and {why}")));
-                if !picked.is_empty() || holders.iter().any(|h| !design.refs_of(*h, SELECTION).is_empty() || !design.refs_of(*h, TEXT_SELECTION).is_empty()) {
+                let of = |group: &str| holders.iter().flat_map(|h| design.refs_of(*h, group)).collect::<Vec<u64>>();
+                let regions = of(SELECTION);
+                if !picked.is_empty() || !of(TEXT_SELECTION).is_empty() || !regions.is_empty() && !of(PLANE_SELECTION).is_empty() {
                     return Err(no("not of single sketch curves", "its profile is not single sketch curves"));
                 }
-                let (sketch, chains) = thin_curves(design, &holders).map_err(|(what, why)| no(what, why))?;
-                let side = match thin.0 {
+                let (sketch, chains) = match &regions[..] {
+                    [] => thin_curves(design, &holders, true),
+                    _ => region_curves(design, &regions).map(|(object, chains)| (object, chains.unwrap_or_default())),
+                }.map_err(|(what, why)| no(what, why))?;
+                // of parts of curves: their outline, a sketch of its own
+                let (sketch, chains) = match sketches.get(&sketch).filter(|_| chains.is_empty()) {
+                    None => (sketch, chains),
+                    Some(of) => {
+                        let pieces: Vec<u64> = regions.iter().flat_map(|s| design.refs_of(*s, PIECES)).collect();
+                        let of = of.at_height_of(design, &pieces);
+                        let loops: Result<Vec<_>, _> = pieces.iter().map(|q| profile_loops(design, *q, of)).collect();
+                        let outline = joint_outline(loops?.concat(), 1e-6 * of.size());
+                        let curves: Vec<Curve> = outline.into_iter().zip(1..).map(|(piece, n)| Curve { object: f, primary: Some(n), secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+                        let chains = vec![(1..=curves.len() as u64).collect()];
+                        let Feature::Sketch { plane, .. } = &out.features[of.place] else { unreachable!("a sketch's place holds a sketch") };
+                        let (plane, origin, normal) = (*plane, of.origin, of.normal);
+                        out.features.push(Feature::Sketch { name: unique(format!("{} (profile)", named(d, "Extrude", place))), plane, sketch: tables(&curves) });
+                        sketches.insert(f, Sketch { place: out.features.len() - 1, origin, normal, curves, away: Vec::new(), others: Vec::new() });
+                        outlines_drawn += 1;
+                        (f, chains)
+                    }
+                };
+                let [first, second] = thin;
+                let side = match first.0 {
                     0 => Some("inside"),
                     1 => None,
                     2 => Some("outside"),
                     _ => return Err(no("wall place not read", "the place of its wall by its curves is not read")),
                 };
-                let Some(thickness) = at(thin.1, "Side1WallThickness")?.filter(|t| t.value * MM > 1e-7) else {
+                let Some(thickness) = at(first.1, "Side1WallThickness")?.filter(|t| t.value * MM > 1e-7) else {
                     return Err(no("no thickness", "has no thickness"));
                 };
-                if thin.2.is_some() {
-                    return Err(no("two thicknesses", "has two thicknesses"));
+                // SolidCraft has one wall for both sides
+                if at(second.1, "Side2WallThickness")?.is_some_and(|t| second.0 != first.0 || (t.value - thickness.value).abs() * MM > 1e-7) {
+                    return Err(no("two thicknesses", "has another wall on its second side"));
                 }
                 Some((sketch, chains, side, thickness))
             }
@@ -14972,6 +15054,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             profiles_drawn += 1;
             points
         };
+        if wall.as_ref().is_some_and(|w| w.0 == f) {
+            found.clear();
+        }
         if let Some(own) = owned {
             lettered = Some((f, draw(unique(format!("{} (profile)", named(d, "Extrude", place))), own, &mut out, &mut sketches)));
             found.clear();
@@ -15012,7 +15097,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if more.values.iter().any(|v| v.0 == "taper") {
                     return Err(no("with a taper angle", "has a taper angle"));
                 }
-                let (object, chains) = thin_curves(design, &holders).map_err(|(what, why)| no(what, why))?;
+                let (object, chains) = thin_curves(design, &holders, false).map_err(|(what, why)| no(what, why))?;
                 let Some(sketch) = sketches.get(&object) else {
                     let (what, why) = sketch_missing(design, shared, component, object);
                     return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
@@ -15570,6 +15655,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("combine-tools", tools_brought, "a body of a Combine that comes from another component or that Fusion only kept a copy of stands here as its exact solid: it no longer follows what made it");
     lose("derived-base-features", derived, "a derived base feature is the body the file stores for it: it no longer follows the component or the design it was derived from");
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
+    lose("thin-outlines-drawn", outlines_drawn, "a thin extrude along the outline of regions its sketch's curves run on beyond stands on a sketch of that outline: it no longer follows its sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
@@ -18514,8 +18600,49 @@ mod tests {
         let h = header(2, plain(44, v), vec![0; 11]);
         assert_eq!((h.second_extent, h.second_offset, h.second_taper), (Some(2), Some(44), Some(43)));
         // thin, the wall to the side 2 of its curves, the thickness the item 44
-        let h = header(4, null(), [vec![1, 2, 0, 0, 0], plain(44, v), null(), vec![0; 4]].concat());
-        assert_eq!((h.thin, h.second_extent, h.second_taper), (Some((2, Some(44), None)), Some(4), Some(43)));
+        let h = header(4, null(), [vec![1, 2, 0, 0, 0], plain(44, v), vec![0; 4], null()].concat());
+        assert_eq!((h.thin, h.second_extent, h.second_taper), (Some([(2, Some(44)), (0, None)]), Some(4), Some(43)));
+        // a wall for each side
+        let h = header(4, null(), [vec![1, 2, 0, 0, 0], plain(44, v), vec![1, 0, 0, 0], plain(41, v)].concat());
+        assert_eq!(h.thin, Some([(2, Some(44)), (1, Some(41))]));
+    }
+
+    #[test]
+    fn a_line_within_another_a_hair_longer_is_a_construction_curve() {
+        let line = |a: V2, b: V2| Curve { object: 0, primary: None, secondary: None, piece: Piece::Line(a, b), ellipse: None, elliptic: false, height: 0.0, construction: false };
+        let built = |b: (V2, V2)| {
+            let written = tables(&[line([0.0, 0.0], [0.0, 7.0]), line(b.0, b.1)]);
+            [0, 1].map(|k| written["curves"][k]["construction"] == true)
+        };
+        let short = 8e-5;
+        assert_eq!(built(([0.0, short], [0.0, 7.0 - short])), [false, true]);
+        assert_eq!(built(([0.0, 7.0 - short], [0.0, short])), [false, true]);
+        // longer it is the one that stays; the same, much shorter or beside it: both stay
+        assert_eq!(built(([0.0, -short], [0.0, 7.0])), [true, false]);
+        for other in [([0.0, 0.0], [0.0, 7.0]), ([0.0, 0.01], [0.0, 7.0]), ([1e-5, short], [1e-5, 7.0 - short])] {
+            assert_eq!(built(other), [false, false]);
+        }
+    }
+
+    #[test]
+    fn a_sketch_with_an_axis_short_of_a_unit_is_in_one_plane_with_itself() {
+        let (x, y) = ([1.0, 0.0, 0.0], [0.0, 0.0, 0.999999978]);
+        let plane = |normal| ([5.0, 0.0, 0.0], normal);
+        assert!(!one_plane(plane(cross(x, y)), plane(cross(x, y))));
+        assert!(one_plane(plane(unit(cross(x, y))), plane(unit(cross(x, y)))));
+        assert_eq!(unit([0.0; 3]), [0.0; 3]);
+    }
+
+    #[test]
+    fn the_outline_of_regions_side_by_side_leaves_out_what_parts_them() {
+        let square = |x: f64| {
+            let p = [[x, 0.0], [x + 1.0, 0.0], [x + 1.0, 1.0], [x, 1.0]];
+            Loop { pieces: (0..4).map(|k| Piece::Line(p[k], p[(k + 1) % 4])).collect(), outer: true }
+        };
+        assert_eq!(joint_outline(vec![square(0.0)], 1e-6).len(), 4);
+        let both = joint_outline(vec![square(0.0), square(1.0)], 1e-6);
+        assert_eq!(both.len(), 6);
+        assert!(both.iter().all(|p| !near(p.at(0.5), [1.0, 0.5], 1e-6)));
     }
 
     #[test]

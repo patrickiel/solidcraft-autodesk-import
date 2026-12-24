@@ -1201,6 +1201,9 @@ component stays its solids):
   A spline the sketch has twice, run the same way or the other, is a construction curve the
   second time (`drawn_before`): SolidCraft loses the regions along two splines that lie on each
   other, with the same message. Sample: `Splad v25.f3z` "Case Top" Sketch6.
+  A line within another that is longer by at most 1e-4 mm at each end is a construction
+  curve too (`within_line`), for the same reason. Sample: `Splad v25.f3z` "Case Bottom"
+  Sketch9 (80 nm at each end).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved
@@ -1404,9 +1407,14 @@ component stays its solids):
   with nothing between it and its chord, in the direction drawn; that this is Fusion's
   side is measured for W = 0 on closed chains only (what the step removes, on another
   body than the step's own) and proven for W = 2 on one open chain: the stored solids
-  decide as for every history. Refused (`extrude-thin`): `not of single sketch
-  curves` (regions, faces or a text), `curves of several sketches`, `sketch of a component
-  that stood elsewhere`, `sketch curve not read` (a selection that is not read, a curve
+  decide as for every history. A sketch of a component that stood elsewhere is carried as one
+  whose regions are taken ("Where the copy stands"). **Of regions** the wall runs along the
+  curves of their loops (`region_curves`); where a loop runs along a part of a curve or two
+  loops share one, the outline of the regions together is drawn as a sketch `NAME (profile)`
+  in the sketch's plane (`joint_outline`; counted as `thin-outlines-drawn`, degraded). Of two
+  sides both walls have to be the same, SolidCraft has one for both. Refused (`extrude-thin`):
+  `not of single sketch curves` (faces, a text, or regions beside single curves), `curves of
+  several sketches`, `regions of several sketches`, `regions not read`, `sketch curve not read` (a selection that is not read, a curve
   twice, a number that is not one written curve of one plane of the sketch), `wall place
   not read` (another W), `no thickness`, `two thicknesses`, `with a taper angle`. Single
   sketch curves of an extrude that is not thin make a surface ("Surfaces a Thicken

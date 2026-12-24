@@ -1531,6 +1531,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketches-of-base-features" => ("Sketches of a base feature copied", "sketch", "degraded"),
         "sketches-of-other-components" => ("Sketches of another component copied", "sketch", "degraded"),
         "extrude-of-several-sketches" => ("Extrude of several sketches split", "extrude", "degraded"),
+        "thin-outlines-drawn" => ("Outline of a thin extrude drawn", "sketch", "degraded"),
         "extrude-of-faces-and-sketch" => ("Extrude of faces and a sketch split", "extrude", "degraded"),
         "extrude-from-face" => ("Extrude from a face starts at a fixed place", "extrude", "degraded"),
         "extrude-to-face" => ("Extrude to a face given as a length", "extrude", "degraded"),
