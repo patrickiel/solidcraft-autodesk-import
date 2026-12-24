@@ -3127,7 +3127,7 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
 /// One point inside each region of the loops `loops` in a sketch of the curves `curves`.
 fn region_points(curves: &[Curve], loops: &[Loop]) -> Result<Vec<V2>, Refusal> {
     let shapes: Vec<Shape> = curves.iter().map(|c| shape(&c.piece)).collect();
-    match regions::picks_and_slivers(&shapes, loops) {
+    match regions::picks_with_strips(&shapes, loops) {
         Ok((points, 0)) if !points.is_empty() => Ok(points.into_iter().map(|p| [num(p[0]), num(p[1])]).collect()),
         Ok(_) => Err(refusal("profile-regions", "", "a region of the profile is too thin to be told from its neighbours".into())),
         Err(why) => Err(refusal("profile-regions", "", format!("the profile's regions are not found: {why}"))),
@@ -3145,7 +3145,7 @@ fn told_apart(design: &Design, made: &[u64], pieces: u64, sketch: &Sketch, point
     let mut within: Vec<Option<usize>> = vec![None; points.len()];
     for (k, entry) in entries.iter().enumerate() {
         let loops = entry_loops(std::slice::from_ref(entry), newest, sketch).ok()?;
-        for p in regions::picks(&shapes, &loops).ok()? {
+        for p in regions::picks_with_strips(&shapes, &loops).ok()?.0 {
             let at = points.iter().position(|q| near(*q, p, 1e-6))?;
             if within[at].replace(k).is_some() {
                 return None;

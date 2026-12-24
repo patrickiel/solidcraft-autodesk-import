@@ -1245,7 +1245,9 @@ component stays its solids):
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
-  `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
+  `autodesk_core::regions::picks_with_strips`; a point inside the outer loop and outside every
+  hole; a strip some micrometres wide between two lines that miss each other is a region too,
+  wider than 1e-7 of the profile's size: `soldering jig v4.f3d`, Extrude1), the
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
   parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
   own extent for each kind (FORMAT.md "Extrude"):

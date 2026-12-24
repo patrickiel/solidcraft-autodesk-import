@@ -701,11 +701,16 @@ gets that are not construction geometry, in the stored coordinates:
 3. The point of a region: from points on its boundary pieces (at 0.5, 0.21 and 0.79 of up to 24
    of them) straight into the region, half-way to the first curve met; of these the one that
    keeps the most distance from all curves. A region where no such point keeps more than 8e-7
-   of the size from the curves is left out (a sliver from rounding). A walk whose area is at
-   most 1e-7 of the size times its own length (of the size, for a longer one) is no region at
-   all; a longer strip, 0.005 mm wide beside a line that misses the profile's side, is one
-   (Fusion's `soldering jig v4.f3d`, Extrude1). One of less area than 1e-7 of the size
-   squared for which no point is found is left out without a word.
+   of the size from the curves is left out (a sliver from rounding). A walk of less area than 1e-7
+   of the size squared is no region. That leaves out long strips some micrometres wide, beside
+   a line that misses the profile's side: Fusion's reader picks those too (`docs/fusion/MAPPING.md`
+   "History", Extrude), Inventor's does not, because SolidCraft can take a strip's point for one of the
+   region beside it and then refuses the feature ("two profile points pick the same profile").
+   With strips `BA16.ipt`, `BA18.ipt` and `BA20.ipt` of `SlateRobotics__tr2-cad` become exact
+   (without them 5, 5 and 17 bodies for one), `2P.03.01.07.JW.FlapRibMid.ipt` of
+   `Jadbadawi__blood-transport-uav`, exact without, loses its Extrusion2. The strip's width does
+   not tell the two apart (refused: 0.9 and 14.5 µm, built: 0.7 µm). Lead: pick them, and ask
+   again without them when SolidCraft refuses the feature.
 4. The region belongs to the profile when its point does (rule above; inside a loop is counted
    along rays from the point across the loop's pieces as the file gives them, lines and arcs
    exactly).
