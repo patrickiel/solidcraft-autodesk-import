@@ -2288,7 +2288,8 @@ tried in SolidCraft.
    touches it. Otherwise it is written without names, on every body it meets, and SolidCraft's
    check decides. A join that makes a body besides (list 1, FORMAT.md) has no form here yet:
    SolidCraft gives the loose piece to the named body with a warning, and the history is
-   refused with that warning. A Split needs it nearly always, for both pieces are there from then on: the
+   refused with that warning (it is all SolidCraft names for `ActionEmblem` of
+   `TinyEngineerBellButton.f3d`: Extrude2, six bodies made). A Split needs it nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    An intersect names none.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
