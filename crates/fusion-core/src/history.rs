@@ -2328,15 +2328,48 @@ fn shape(piece: &Piece) -> Shape {
     }
 }
 
+/// How far inside a whole circle a curve's end that should lie on it is moved or met.
+const HAIR: f64 = 1e-5;
+
 /// The end `end` of the line from `start`, where the line meets a whole circle of the sketch it
 /// runs along when the file has the end a hair inside that circle: SolidCraft loses the circle's
 /// region then (docs/fusion/MAPPING.md "History", the sketch). What is cut off lies on the
 /// circle within that hair. An end another curve shares stays.
 fn on_circle(curves: &[Curve], line: usize, start: V2, end: V2) -> V2 {
-    const HAIR: f64 = 1e-5;
+    match met_on_circle(curves, start, end) {
+        Some((_, p)) if !shared(curves, line, end) => p,
+        _ => end,
+    }
+}
+
+/// Whether another curve of the sketch than `line` ends at `end` too.
+fn shared(curves: &[Curve], line: usize, end: V2) -> bool {
+    let ends = |p: &Piece| !full(p) && [0.0, 1.0].iter().any(|&t| near(p.at(t), end, HAIR));
+    curves.iter().enumerate().any(|(k, c)| k != line && ends(&c.piece))
+}
+
+/// The radius of the whole circle `circle` as it is written: a line's end that is a hair inside
+/// the circle it runs along, and that another curve shares, lies on it (docs/fusion/MAPPING.md
+/// "History", the sketch).
+fn radius(curves: &[Curve], circle: usize, c: V2, r: f64) -> f64 {
+    let mut out = r;
+    for (k, curve) in curves.iter().enumerate() {
+        let Piece::Line(a, b) = curve.piece else { continue };
+        for (start, end) in [(a, b), (b, a)] {
+            if met_on_circle(curves, start, end).is_some_and(|(n, _)| n == circle) && shared(curves, k, end) {
+                out = out.min((end[0] - c[0]).hypot(end[1] - c[1]));
+            }
+        }
+    }
+    out
+}
+
+/// The whole circle that the line from `start` runs along and ends a hair inside of, by its
+/// place in `curves`, with the point where the line meets it.
+fn met_on_circle(curves: &[Curve], start: V2, end: V2) -> Option<(usize, V2)> {
     let length = (end[0] - start[0]).hypot(end[1] - start[1]);
     let along = [(end[0] - start[0]) / length, (end[1] - start[1]) / length];
-    let met = curves.iter().find_map(|curve| {
+    curves.iter().enumerate().find_map(|(n, curve)| {
         let Piece::Arc { c, r, .. } = curve.piece else { return None };
         let from = [end[0] - c[0], end[1] - c[1]];
         let depth = r - from[0].hypot(from[1]);
@@ -2346,13 +2379,31 @@ fn on_circle(curves: &[Curve], line: usize, start: V2, end: V2) -> V2 {
         let b = from[0] * along[0] + from[1] * along[1];
         let back = b + (b * b + depth * (r + from[0].hypot(from[1]))).sqrt();
         // along the circle, not across it
-        (back > 10.0 * depth && back < length).then(|| [end[0] - along[0] * back, end[1] - along[1] * back])
-    });
-    let ends = |p: &Piece| !full(p) && [0.0, 1.0].iter().any(|&t| near(p.at(t), end, HAIR));
-    match met {
-        Some(p) if !curves.iter().enumerate().any(|(k, c)| k != line && ends(&c.piece)) => p,
-        _ => end,
-    }
+        (back > 10.0 * depth && back < length).then(|| (n, [end[0] - along[0] * back, end[1] - along[1] * back]))
+    })
+}
+
+/// Whether the spline `curves[k]` is an earlier one once more, run either way: SolidCraft loses
+/// the regions along two splines that lie on each other (docs/fusion/MAPPING.md "History", the
+/// sketch).
+fn drawn_before(curves: &[Curve], k: usize) -> bool {
+    let Piece::Free { c: ref this, .. } = curves[k].piece else { return false };
+    let same = |a: V2, b: V2| near(a, b, 1e-6);
+    curves[..k].iter().any(|other| {
+        let Piece::Free { c: ref other, .. } = other.piece else { return false };
+        let (a, b) = (&this.curve, &other.curve);
+        let (first, last) = (b.knots.first().copied().unwrap_or(0.0), b.knots.last().copied().unwrap_or(0.0));
+        let from = a.knots.first().copied().unwrap_or(0.0);
+        let alike = |x: f64, y: f64| (x - y).abs() <= 1e-9 * (1.0 + (last - first).abs());
+        a.degree == b.degree
+            && (a.points.len(), a.knots.len(), a.weights.len()) == (b.points.len(), b.knots.len(), b.weights.len())
+            && ((a.points.iter().zip(&b.points).all(|(p, q)| same(*p, *q))
+                && a.weights.iter().zip(&b.weights).all(|(p, q)| alike(*p, *q))
+                && a.knots.iter().zip(&b.knots).all(|(p, q)| alike(p - from, q - first)))
+                || (a.points.iter().zip(b.points.iter().rev()).all(|(p, q)| same(*p, *q))
+                    && a.weights.iter().zip(b.weights.iter().rev()).all(|(p, q)| alike(*p, *q))
+                    && a.knots.iter().zip(b.knots.iter().rev()).all(|(p, q)| alike(p - from, last - q))))
+    })
 }
 
 /// The sketch's tables for the curves: every point fixed where the file has it, but for
@@ -2380,7 +2431,7 @@ fn tables(curves: &[Curve]) -> Value {
             }
             Piece::Arc { c, r, .. } if full(piece) => {
                 circles += 1;
-                json!({ "type": "circle", "c": point(c), "r": num(r), "id": format!("c{circles}"), "construction": false })
+                json!({ "type": "circle", "c": point(c), "r": num(radius(curves, k, c, r)), "id": format!("c{circles}"), "construction": false })
             }
             Piece::Arc { c, sweep, .. } => {
                 arcs += 1;
@@ -2404,7 +2455,7 @@ fn tables(curves: &[Curve]) -> Value {
                     if !c.curve.weights.is_empty() {
                         nurbs["weights"] = json!(c.curve.weights);
                     }
-                    json!({ "type": "spline", "control": true, "degree": c.curve.degree, "nurbs": nurbs, "pts": pts, "id": format!("s{splines}"), "construction": false })
+                    json!({ "type": "spline", "control": true, "degree": c.curve.degree, "nurbs": nurbs, "pts": pts, "id": format!("s{splines}"), "construction": drawn_before(curves, k) })
                 }
             },
         });
@@ -20994,7 +21045,12 @@ mod tests {
         let written = tables(&[circle(), line(b, a)]);
         assert_eq!(written["points"][written["curves"][1]["b"].as_u64().unwrap() as usize]["pos"], json!(p));
         // an end that another line shares, one deeper inside, one on the circle, a line across it
-        assert_eq!(start(&[circle(), line(a, b), line(a, [0.0, 0.0])]), a);
+        let both = [circle(), line(a, b), line(a, [0.0, 0.0])];
+        assert_eq!(start(&both), a);
+        // the circle ends at that end then
+        let drawn = |curves: &[Curve]| tables(curves)["curves"][0]["r"].as_f64().unwrap();
+        assert!((drawn(&both) - a[0].hypot(a[1])).abs() < 2e-9 && drawn(&both) < 3.499998, "{}", drawn(&both));
+        assert_eq!((drawn(&both[..2]), drawn(&[circle(), line([0.0, 3.4999], b), line([0.0, 3.4999], [0.0, 0.0])])), (3.5, 3.5));
         assert_eq!(start(&[circle(), line([0.0, 3.4999], b)]), [0.0, 3.4999]);
         assert_eq!(start(&[circle(), line([0.0, 3.5], b)]), [0.0, 3.5]);
         assert_eq!(start(&[circle(), line([0.0, 3.499997], [0.0, 20.0])]), [0.0, 3.499997]);
@@ -21016,12 +21072,25 @@ mod tests {
             assert_eq!((flat.curve.degree, &flat.curve.knots[..], flat.curve.weights.len()), (3, &KNOTS[..], 0));
             // cm in the file, mm in the sketch
             assert_eq!(flat.curve.points, vec![[0.0, 0.0], [10.0, 20.0], [20.0, -10.0], [30.0, 10.0], [40.0, 0.0]]);
+            // the same spline again, run either way: a construction curve; another one: drawn
+            let twin = |points: &[[f64; 3]], knots: &[f64]| {
+                let (meta, bulk) = curve_streams(short, room, points, knots, &weights, WHOLE);
+                let meta = structure::meta(&meta).unwrap();
+                let design = Design::new(&meta, &bulk).unwrap();
+                let written = tables(&[c.clone(), curve(&design, 10).unwrap().unwrap()]);
+                [0, 1].map(|k| written["curves"][k]["construction"].as_bool().unwrap())
+            };
+            let back: Vec<[f64; 3]> = POINTS.iter().rev().copied().collect();
+            let turned: Vec<f64> = KNOTS.iter().rev().map(|k| 0.9 - k).collect();
+            assert_eq!((twin(&POINTS, &KNOTS), twin(&back, &turned)), ([false, true], [false, true]));
+            assert_eq!((twin(&back, &KNOTS), twin(&POINTS, &turned)), ([false, false], [false, false]));
             let written = tables(&[c]);
             let s = &written["curves"][0];
             assert_eq!((s["type"].as_str(), s["control"].as_bool(), s["degree"].as_u64()), (Some("spline"), Some(true), Some(3)));
             assert_eq!(s["nurbs"], json!({ "knots": KNOTS }));
             assert_eq!(s["pts"], json!([0, 1, 2, 3, 4]));
             assert_eq!(written["points"][1], json!({ "id": "p1", "pos": [10.0, 20.0], "fixed": true }));
+            assert_eq!(s["construction"], json!(false));
         }
     }
 

@@ -1187,6 +1187,12 @@ component stays its solids):
   What is cut off lies on the circle within that depth, so it is no loss. Samples:
   `spool_holder.f3d` Sketch4 (two lines, 2.8e-6 mm inside), `Arm steering right v15` of
   `Full Kit Rev2 Assembly.f3z` Sketch1 (3.3e-6 mm).
+  When another curve does end there, the circle is written with the radius that ends at that
+  point, smaller by the same depth (`radius`). Sample: `New assembly.f3z`
+  "Extruder mechanism" Sketch4 (5.7e-7 mm; built, 16330.93005 mm³ for the stored 16330.92997).
+  A spline the sketch has twice, run the same way or the other, is a construction curve the
+  second time (`drawn_before`): SolidCraft loses the regions along two splines that lie on each
+  other, with the same message. Sample: `Splad v25.f3z` "Case Top" Sketch6.
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved
