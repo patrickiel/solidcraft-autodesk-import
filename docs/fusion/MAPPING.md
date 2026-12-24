@@ -2337,7 +2337,7 @@ tried in SolidCraft.
    as for a Combine. A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
-   **In force** (`history::Known::acted`) for every joining or cutting extrude, revolve,
+   **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,
    Box and Cylinder whose lists leave no doubt: every selection one record, each a body that
    can have its name here (its maker's, a Split's, a Mirror's or a pattern's), of a join one
    survivor, or several when it takes none in: each region joins the named body it touches,
@@ -2348,7 +2348,6 @@ tried in SolidCraft.
    refused with that warning (it is all SolidCraft names for `ActionEmblem` of
    `TinyEngineerBellButton.f3d`: Extrude2, six bodies made). A Split needs it nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
-   An intersect names none.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
    extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
