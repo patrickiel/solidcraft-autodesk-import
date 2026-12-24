@@ -737,6 +737,9 @@ impl Structure {
         for _ in 0..crate::history::joints(&meta, bulk) {
             lose(losses, "joints", "the timeline's joints, as-built joints, grounds, motion links and geometric relationships are not imported: every occurrence stands where the file places it, and all are held there together");
         }
+        for _ in 0..crate::history::sheet_metal(&meta, bulk) {
+            lose(losses, "sheet-metal-rules", "the timeline's conversions to sheet metal are not imported: each body stays as it is, without its sheet metal rule and flat pattern");
+        }
         let meshes: BTreeSet<u64> = of(MESH_BODY).into_iter().map(|(id, _)| id).collect();
         let held: BTreeSet<u64> = of(MESHES_OF).into_iter().flat_map(|(_, d)| references_to(d, &meshes, version)).collect();
         for _ in held {
