@@ -270,7 +270,10 @@ left out by name.
 **What a large design costs.** Nothing ends the import but the user's Cancel, and a design
 staged for the check cannot be interrupted. `PrintNC-V3.0.f3d` (30 MB, 632 bodies) took
 171 s and SolidCraft 12.5 GB; `2602e-worlds-robot.f3z` (135 MB) was not finished after 20
-minutes.
+minutes. `PrintNC V4 Woodcutter V4.0.38.f3d` (51 MB, 979 bodies, 114 histories) takes 1660 CPU
+seconds, 800 s beside other work: a fifth is the bodies' check, a sixth each history alone, half
+the openings of the whole design (three, 200 to 420 CPU seconds each), the rest SolidCraft's
+opening of what the plugin returns, which is also where its memory peaks (7.3 GB).
 
 **Options.** The manifest has an importer entry for each system; Fusion's (`open-fusion`)
 asks for `content` (Inventor's field without `exact`: `checked`, the default, gives the
@@ -1827,7 +1830,13 @@ component stays its solids):
     `NAME (1)`, and the file does not say which. When SolidCraft finds no face at the point on
     `NAME`, the design is asked for once more with these faces on `NAME (1)`, and that is kept
     only when all of it builds (`selfcheck`, `on_the_other_piece`; `70-1174 v5` of
-    `Micro Class Drone.f3d`).
+    `Micro Class Drone.f3d`). Not when SolidCraft's first refusal is of another feature: what
+    stands before the moved faces is the same, and it would refuse it again.
+  - **A history of more than 16 moved faces** is asked for up to the first of them before the
+    whole of it: SolidCraft tries every one after the first is refused, each at the same cost
+    (232 of `Cable Zip Tie Plate` in the `PrintNC V4` files: 220 s). Refused there, and not
+    for a face not found, the history is refused; the command line's message then names that
+    feature alone.
   - A MoveFace by distances no longer follows them (`move-fixed`).
   - Refused, `move-faces`: `record not read`, `not a rigid motion`, `face not read`, `face not
     found again`, `face on a surface not read`, `body not found`, `no face changed`.
@@ -2178,7 +2187,11 @@ was not measured alone). A feature that does not build there although it built a
 costs its own component the history (`history-rebuild`), and the design is opened again
 without it (the import feature of a base feature's body: SolidCraft's `evaluate` said
 "needs repair" of one in the design and nothing of it alone, `4089 ADT7410 Sensor.f3d`
-component `CHIPLED_0603_NOOUTLINE`). When SolidCraft does not open the design at all and its
+component `CHIPLED_0603_NOOUTLINE`). SolidCraft says such a thing of an import whatever stands
+beside it, so every component with one gives way in the same opening; of the other features
+only the first counts, since one behind it may fail for it. When SolidCraft only warned of
+imports, the bodies of the other components are compared in that opening too, and those not
+where they belong are written in front (next paragraph) in the next one. When SolidCraft does not open the design at all and its
 answer begins with a feature's name, the last component with a feature of that name gives
 way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone).
@@ -2223,7 +2236,9 @@ When the solids of the other components are more than one design of the check ho
 are all there, and the built bodies must be there and no other. What that opening finds
 costs a history as above, and it is repeated, still without those solids, until the
 histories stand among themselves: the solids come behind the histories in the timeline and
-take no pick, so which history gives way is decided among the histories.
+take no pick, so which history gives way is decided among the histories. Once a component
+gave way for its bodies after it was written in front, the next opening is the design whole:
+no feature was refused, and the rest most likely stand.
 
 - Histories of only sketches, revolves, bodies of base features and extrudes that start in
   no face and have no face as profile: that opening is the last
@@ -2235,7 +2250,7 @@ take no pick, so which history gives way is decided among the histories.
 
 SolidCraft's memory and time are why (`docs/WORKING-NOTES.md` "Limits and `evaluate`"): an
 opening of `EnderWire-Open-Initial.f3z` whole (745 solids, 113 MB) takes 32 to 79 s on
-eight cores and 4.6 to 5.7 GB, and eight histories give way there one after the other. A
+eight cores and 4.6 to 5.7 GB, and eight histories give way there. A
 design with fewer solids of other components is opened whole each time.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
