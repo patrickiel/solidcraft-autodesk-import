@@ -8,7 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use crate::geom::{dot, mul, sub, unit, V3};
+use crate::geom::{add, cross, dot, mul, sub, unit, V3};
 use crate::helix;
 use crate::layouts;
 
@@ -2006,6 +2006,105 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The net of a `cyl_spl_sur` that stores none, from its recipe: point(u, v) = curve(u) +
+    /// v · direction (docs/inventor/FORMAT.md "A swept curve without a net").
+    fn swept(&self, f: &mut Fields<'a>) -> Field<SplineSurface> {
+        let range = |f: &mut Fields| -> Field<()> {
+            for _ in 0..2 {
+                if f.flag()? {
+                    f.float()?;
+                }
+            }
+            Ok(())
+        };
+        f.int()?;
+        let curve = match f.name()? {
+            b"ellipse" => {
+                let (centre, normal, major) = (f.triple()?, f.triple()?, f.triple()?);
+                let ratio = f.float()?;
+                range(f)?;
+                Ok((centre, normal, major, ratio))
+            }
+            b"intcurve" => {
+                let reversed = f.flag()?;
+                f.open()?;
+                let start = f.at;
+                let mut inner = Fields { data: f.data, at: f.at, end: f.end };
+                if inner.name()? == b"ref" {
+                    let n = usize::try_from(inner.int()?).map_err(|_| ())?;
+                    let at = *self.stream.definitions.get(n).filter(|at| **at < start).ok_or(())?;
+                    inner = Fields { data: self.stream.data, at, end: self.stream.data.len() };
+                } else {
+                    inner.at = start;
+                }
+                if !inner.name()?.ends_with(b"int_cur") {
+                    return Err(());
+                }
+                inner.int()?;
+                inner.enumeration()?;
+                let curve = inner.spline()?;
+                // on behind the definition's group
+                let mut depth = 1;
+                while depth > 0 {
+                    match f.next()? {
+                        Value::Open => depth += 1,
+                        Value::Close => depth -= 1,
+                        Value::End => return Err(()),
+                        _ => {}
+                    }
+                }
+                range(f)?;
+                Err(if reversed { reverse(curve) } else { curve })
+            }
+            _ => return Err(()),
+        };
+        let direction = f.triple()?;
+        f.triple()?;
+        // what follows: 0 a net, 2 none
+        if f.enumeration()? != 2 {
+            return Err(());
+        }
+        let u = (f.bound()?, f.bound()?);
+        let v = (f.bound()?, f.bound()?);
+        if !(u.0 < u.1 && v.0 < v.1) || dot(direction, direction) == 0.0 {
+            return Err(());
+        }
+        let curve = match curve {
+            Ok((centre, normal, major, ratio)) => ellipse_arc(centre, normal, major, ratio, u).ok_or(())?,
+            Err(curve) => {
+                let Curve::Spline { knots, .. } = &curve else {
+                    return Err(());
+                };
+                let (from, to) = (knots[0], knots[knots.len() - 1]);
+                let near = 1e-9 * (to - from);
+                if u.0 < from - near || u.1 > to + near {
+                    return Err(());
+                }
+                if u.0 - from <= near && to - u.1 <= near {
+                    curve
+                } else {
+                    crate::winding::spline_between(&curve, u.0.max(from), u.1.min(to)).ok_or(())?
+                }
+            }
+        };
+        let Curve::Spline { degree, knots, multiplicities, points, weights, closed, tolerance } = curve else {
+            return Err(());
+        };
+        let ends = [v.0, v.1].map(|v| mul(direction, v * MM));
+        Ok(SplineSurface {
+            degree: [degree, 1],
+            knots: [knots, vec![v.0, v.1]],
+            multiplicities: [multiplicities, vec![2, 2]],
+            count: [points.len(), 2],
+            points: points.iter().flat_map(|p| ends.map(|e| add(*p, e))).collect(),
+            weights: weights.map(|w| w.iter().flat_map(|w| [*w; 2]).collect()),
+            closed: [closed, false],
+            forward: true,
+            tolerance,
+            search: [0; 2],
+        })
+    }
+
     /// A `spline-surface`: the net stored in its definition.
     fn spline_surface(&mut self, number: usize) -> Result<Surface, Stop> {
         const NAME: &str = "spline-surface";
@@ -2060,8 +2159,17 @@ impl<'a> Reader<'a> {
             }
             f.at = at;
         }
+        let recipe = f.at;
         match f.find_net() {
             Ok(Some(net)) => Ok(Surface::Spline(SplineSurface { forward, ..net })),
+            // the curve and the direction it is swept along are the surface
+            Ok(None) if kind == b"cyl_spl_sur" => {
+                f.at = recipe;
+                match self.swept(&mut f) {
+                    Ok(net) => Ok(Surface::Spline(SplineSurface { forward, ..net })),
+                    Err(()) => self.stop("spline-surface (cyl_spl_sur)"),
+                }
+            }
             // a kind without a net and without a rule of its own, e.g. VBL_SURF
             Ok(None) => {
                 let kind = String::from_utf8_lossy(kind).into_owned();
@@ -3192,6 +3300,39 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+}
+
+/// The arc from the angle `u.0` to `u.1` of the ellipse centre + cos t · major + sin t ·
+/// ratio · normal × major (cm), as an exact rational spline (mm) whose knots are angles.
+fn ellipse_arc(centre: V3, normal: V3, major: V3, ratio: f64, u: (f64, f64)) -> Option<Curve> {
+    let turn = 2.0 * std::f64::consts::PI;
+    let sweep = u.1 - u.0;
+    if !(ratio > 0.0 && sweep <= turn + 1e-9) {
+        return None;
+    }
+    let minor = mul(cross(unit(normal)?, major), ratio);
+    let pieces = (sweep / std::f64::consts::FRAC_PI_2 - 1e-9).ceil().max(1.0) as usize;
+    let half = sweep / (2 * pieces) as f64;
+    // the ends of the pieces, and between them where the tangents at the ends meet
+    let (points, weights) = (0..=2 * pieces)
+        .map(|i| {
+            let (t, weight) = (u.0 + i as f64 * half, if i % 2 == 1 { half.cos() } else { 1.0 });
+            let across = add(mul(major, t.cos() / weight), mul(minor, t.sin() / weight));
+            (mul(add(centre, across), MM), weight)
+        })
+        .unzip();
+    let mut multiplicities = vec![2; pieces + 1];
+    multiplicities[0] = 3;
+    multiplicities[pieces] = 3;
+    Some(Curve::Spline {
+        degree: 2,
+        knots: (0..=pieces).map(|i| u.0 + 2.0 * i as f64 * half).collect(),
+        multiplicities,
+        points,
+        weights: Some(weights),
+        closed: (sweep - turn).abs() <= 1e-9,
+        tolerance: 0.0,
+    })
 }
 
 /// The same spline run the other way: point(t) of the result = point(−t) of `curve`.
@@ -6717,6 +6858,91 @@ mod tests {
             spline(spline_record("helix_spl_circ", &short)).unwrap_err(),
             ["malformed spline-surface"]
         );
+    }
+
+    #[test]
+    fn swept_curves_without_a_net() {
+        let close = |a: V3, b: V3| dot(sub(a, b), sub(a, b)).sqrt() < 1e-9;
+        // the curve's record, then the direction, a point, what follows and both ranges
+        let swept = |curve: &[u8], follows: i32, u: (f64, f64)| {
+            let mut f = curve.to_vec();
+            triple(&mut f, [0.0, 0.0, 2.0]);
+            triple(&mut f, [7.0, 7.0, 7.0]);
+            int(&mut f, 0x15, follows);
+            for end in [u.0, u.1, -1.0, 3.0] {
+                f.push(0x0a);
+                float(&mut f, end);
+            }
+            spline(spline_record("cyl_spl_sur", &f))
+        };
+        // an ellipse of 2 × 1 cm in the plane z = 1 cm
+        let mut ellipse = Vec::new();
+        text(&mut ellipse, 0x0d, "ellipse");
+        for v in [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [2.0, 0.0, 0.0]] {
+            triple(&mut ellipse, v);
+        }
+        float(&mut ellipse, 0.5);
+        ellipse.extend_from_slice(&[0x0b, 0x0b]);
+        let Ok(Surface::Spline(net)) = swept(&ellipse, 2, (0.5, 4.0)) else {
+            panic!("no net")
+        };
+        assert_eq!((net.degree, net.count, net.closed), ([2, 1], [7, 2], [false; 2]));
+        assert_eq!((net.tolerance, net.forward), (0.0, true));
+        let grid = net.grid().unwrap();
+        // at the ends of the three arcs the parameter is the angle
+        for u in [0.5f64, 0.5 + 3.5 / 3.0, 4.0] {
+            for v in [-1.0, 0.25, 3.0] {
+                let want = [20.0 * u.cos(), 10.0 * u.sin(), 10.0 + 20.0 * v];
+                assert!(close(net.point(&grid, u, v)[0], want), "{u} {v}");
+            }
+        }
+        // between them the point is on the ellipse
+        let [x, y, _] = net.point(&grid, 0.9, 0.0)[0];
+        assert!(((x / 20.0).powi(2) + (y / 10.0).powi(2) - 1.0).abs() < 1e-12);
+        let turn = 2.0 * std::f64::consts::PI;
+        let Ok(Surface::Spline(whole)) = swept(&ellipse, 2, (0.0, turn)) else {
+            panic!("no net")
+        };
+        assert_eq!(whole.closed, [true, false]);
+        // a spline from (0, 0, 0) to (4, 0, 0) cm, its middle point at (2, 2, 0)
+        let intcurve = |reversed: bool| {
+            let mut f = Vec::new();
+            text(&mut f, 0x0d, "intcurve");
+            f.extend_from_slice(&[if reversed { 0x0a } else { 0x0b }, 0x0f]);
+            text(&mut f, 0x0d, "exact_int_cur");
+            int(&mut f, 0x04, 21201);
+            int(&mut f, 0x15, 0);
+            f.extend_from_slice(&spline_bytes(
+                "nubs",
+                2,
+                &[&[0.0, 0.0, 0.0], &[2.0, 2.0, 0.0], &[4.0, 0.0, 0.0]],
+            ));
+            f.extend_from_slice(&[0x10, 0x0b, 0x0b]);
+            f
+        };
+        let on = |t: f64| [40.0 * t, 40.0 * t * (1.0 - t), 0.0];
+        for (reversed, u) in [
+            (false, (0.0, 1.0)),
+            (false, (0.25, 0.5)),
+            (true, (-1.0, 0.0)),
+        ] {
+            let Ok(Surface::Spline(net)) = swept(&intcurve(reversed), 2, u) else {
+                panic!("no net")
+            };
+            assert!((net.tolerance - 0.002).abs() < 1e-12);
+            let grid = net.grid().unwrap();
+            for u in [u.0, 0.7 * u.0 + 0.3 * u.1, u.1] {
+                let [x, y, z] = on(u.abs());
+                assert!(close(net.point(&grid, u, 0.5)[0], [x, y, z + 10.0]), "{u}");
+            }
+        }
+        // a net is said to follow and none does; a range outside the curve's
+        for (follows, u) in [(0, (0.0, 1.0)), (2, (0.5, 1.5))] {
+            assert_eq!(
+                swept(&intcurve(false), follows, u).unwrap_err(),
+                ["spline-surface (cyl_spl_sur)"]
+            );
+        }
     }
 
     #[test]

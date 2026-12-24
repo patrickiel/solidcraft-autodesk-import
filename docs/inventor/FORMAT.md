@@ -2138,7 +2138,7 @@ equal points along that boundary (458 of 458). 70 nets are closed or shrink with
 | Sub-kind | Definitions | Net | Fit tolerance (mm) |
 |---|---|---|---|
 | `rb_blend_spl_sur` (rolling-ball fillet) | 4730 | after the recipe | 7e-7 to 0.48, median 0.007 |
-| `cyl_spl_sur` (a curve swept along a direction) | 1438 | after | 0 in 98 %, else up to 0.01 |
+| `cyl_spl_sur` (a curve swept along a direction) | 1438 | after, or **none**: see "A swept curve without a net" | 0 in 98 %, else up to 0.01 |
 | `exact_spl_sur` | 1231 | no recipe: the net is the surface (88 % `nurbs`) | 0 |
 | `sweep_spl_sur` | 885 | after | 0.01 |
 | `defm_spl_sur` | 795 | after | 1e-5 to 0.007 |
@@ -2155,7 +2155,7 @@ equal points along that boundary (458 of 458). 70 nets are closed or shrink with
 | `VBL_SURF` (a patch filling a corner between fillets) | 15 in 5 parts | **none** | |
 | `helix_spl_line`, `helix_spl_circ` (a line or a circle carried along a helix) | 165 in 37 parts | **none**: see "Helix curves and surfaces" | |
 
-So all sub-kinds but three store their points (the two helix kinds store exact numbers instead). Where the tolerance is not 0 the net is an
+So all sub-kinds but three store their points, `cyl_spl_sur` not always (the two helix kinds store exact numbers instead). Where the tolerance is not 0 the net is an
 approximation of the true surface: the file does not hold that surface in any other form than
 the recipe.
 
@@ -2171,6 +2171,33 @@ surface's own `sense` flag, its definition group); when that inner flag is rever
 is the opposite again. Checked on every face with one loop on a surface that is not closed:
 seen against the outward normal the loop must run counter-clockwise in (u, v). 22 956 of 22 956
 faces agree (without the `off_spl_sur` rule 105 faces of two parts disagree).
+
+### A swept curve without a net
+
+A `cyl_spl_sur` holds its recipe and then either a net or only its ranges. 31 parts of the
+corpus (and five Fusion files) have definitions without a net, 630 in the parts. After the name:
+
+| Field | Content |
+|---|---|
+| s32 | a version |
+| the curve | a name and its fields: `intcurve` (the reversed flag, then the definition's group or `ref n`) or `ellipse` (centre, normal, major axis, ratio); then its 2 range ends |
+| vector `direction` | what the curve is swept along; not a unit vector in general |
+| position | not known; not the curve's middle |
+| tag `15` | 0 = a net follows, 2 = none |
+| 2 range ends, 2 range ends | only without a net: the range of u, then of v; all bounded |
+
+surface(u, v) = curve(u) + v · direction
+
+u is the curve's own parameter, that of the reversed curve when its flag says so (point(u) =
+stored curve(−u)); for an ellipse it is the angle. The curves of the 630: `exact_int_cur` 610,
+`ellipse` 16, `int_int_cur` 3, `proj_int_cur` 1.
+
+Evidence: the rule gives the stored net where there is one. `bsc-45-1d8-n-beat-7.ipt`: 340 of
+340 definitions, at most 3.4e-13 cm off. `Halo Controller v137.f3d`: all 298 on an
+`exact_int_cur`; of those on an `int_int_cur` 15 agree and 11 are up to 3e-4 cm off (that curve
+is itself an approximation). Of the 31 parts 10 have no other reason; SolidCraft reads each of
+their solids as one closed body. The ranges of v can be far longer than the faces (±100 m in
+`bsc-45-1d8-n-beat-7.ipt`), which does no harm there.
 
 ### Helix curves and surfaces
 

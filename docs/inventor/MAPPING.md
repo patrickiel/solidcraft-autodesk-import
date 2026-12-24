@@ -2307,10 +2307,10 @@ read by the same reader: both texts and both sets of marker names are taken,
 `layouts::solid_coedge_numbered` says by the stream's version whether a coedge holds the
 number before its pcurve, and `layouts::body_descriptor` reads the body node of either
 length. Nothing else is release-dependent, so every reason below holds for those streams
-too. Of the 731 corpus parts of those releases 84 are NO REFERENCE (211 DIFFERS, every one
+too. Of the 731 corpus parts of those releases 76 are NO REFERENCE (216 DIFFERS, every one
 with losses of the history; 101 are of 2011, whose history is mostly not read). What blocks
-the 84, by reason (a part can have several): `transform (not identity)` 41,
-`spline-surface (cyl_spl_sur)` 28, `face without edge loop` 13, SolidCraft reads the STEP as
+the 76, by reason (a part can have several): `transform (not identity)` 41,
+`face without edge loop` 13, SolidCraft reads the STEP as
 an open body 8, leaves faces out 7, turns faces over 2, cannot measure it 2,
 `intcurve-curve (blend_int_cur)` 4, `spline-surface (rb_blend_spl_sur)` 3 and
 `intcurve-curve (par_int_cur)` 2 and `spline-surface (rot_spl_sur)` 1 (4 parts of 2008 and
