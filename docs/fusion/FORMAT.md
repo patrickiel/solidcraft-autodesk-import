@@ -3107,6 +3107,14 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   that meet tangent Fusion stores one spline face, an approximation. **Through three
   sections the surface is not the one SolidCraft builds** through the same regions; which
   it is was not worked out (the stored face would say).
+  **A face as a section**: `z_chain_guide.f3d` object 1070 (a cut from a square of 14 mm with
+  corners of 2 mm radius to the circle of 11 mm that is the bottom of a hole) leaves
+  6637.786 mm³ in the file and 6642.057 mm³ in SolidCraft, which pairs 8 pieces with one
+  circle in another way; every other step of the part adds and takes the same. Its section's copy
+  (counter 113) is record 44, a root face of a whole body with the selection's one tag; the
+  copies alone under that tag (records 40 and 41) have one tag more and are of later picks.
+  `VacuumCleanerNozzle.f3d` object 515, face to face (tags (`2`, 301) and (`1`, 305), root
+  faces 19 and 18, both of whole bodies): the part ends at a shell SolidCraft refuses.
   Not judged: `door_hinge_x4.f3d` 6725 (a cut, two arcs each: no body behind the step to
   compare), `z_chain_lower.f3d` 24591 (a join, three regions to one: it overlaps what it
   joins), `Device Stand.f3d` 376 and `Robotito v3.f3z` 2492 (the body is moved into another
