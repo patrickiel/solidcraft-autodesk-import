@@ -277,7 +277,7 @@ impl Piece {
         }
     }
 
-    fn distance(&self, p: V2) -> f64 {
+    pub fn distance(&self, p: V2) -> f64 {
         match *self {
             Piece::Line(..) => dist(self.at(self.along(p).clamp(0.0, 1.0)), p),
             Piece::Arc { c, r, .. } => {

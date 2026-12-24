@@ -2430,6 +2430,11 @@ struct Sketch {
 }
 
 impl Sketch {
+    /// How far its curves reach from its origin, at least 1.
+    fn size(&self) -> f64 {
+        self.curves.iter().flat_map(|c| [c.piece.at(0.0), c.piece.at(0.5)]).flatten().fold(1.0, |m: f64, v| m.max(v.abs()))
+    }
+
     fn holds(&self, primary: u64) -> bool {
         self.curves.iter().any(|c| c.primary == Some(primary))
     }
@@ -2752,8 +2757,8 @@ fn stale_loop(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol:
     chain_of(&records.iter().collect::<Vec<_>>(), &with, sketch, tol).map_err(|_| not_closed())
 }
 
-/// The loop of the records, its pieces end to end.
-fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
+/// The curve of the sketch each record names; `None` for one the sketch no longer holds.
+fn curves_of(records: &[Record], sketch: &Sketch) -> Result<Vec<Option<usize>>, Refusal> {
     let mut found: Vec<Option<usize>> = Vec::with_capacity(records.len());
     for r in records {
         let mut hits: Vec<usize> = (0..sketch.curves.len()).filter(|&k| sketch.curves[k].primary == Some(r.primary)).collect();
@@ -2766,6 +2771,25 @@ fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f
             _ => return Err(refusal("profile-curve", "several curves of one id", format!("the profile names the curve {}, which several curves of its sketch are", r.primary))),
         }
     }
+    Ok(found)
+}
+
+/// Whether the sketch was changed under the profile the pieces object `pieces` holds: a loop
+/// of it is not as its records say.
+fn outdated(design: &Design, pieces: u64, sketch: &Sketch) -> bool {
+    outlines(design, pieces).is_none_or(|entries| !entries.iter().flatten().all(|l| as_written(&l.1, sketch)))
+}
+
+/// Whether the curves the records name, whole or cut as they say, close the loop.
+fn as_written(records: &[Record], sketch: &Sketch) -> bool {
+    let curves = curves_of(records, sketch).ok().and_then(|found| found.into_iter().collect::<Option<Vec<_>>>());
+    let tol = 1e-6 * sketch.size();
+    !records.is_empty() && curves.is_some_and(|curves| chain_of(&records.iter().collect::<Vec<_>>(), &curves, sketch, tol).is_ok())
+}
+
+/// The loop of the records, its pieces end to end.
+fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
+    let found = curves_of(records, sketch)?;
     let strict = match found.iter().any(Option::is_none) {
         true => stale_loop(records, &found, sketch, tol),
         false => chain_of(&records.iter().collect::<Vec<_>>(), &found.iter().flatten().copied().collect::<Vec<_>>(), sketch, tol),
@@ -3088,7 +3112,7 @@ fn profile_loops(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<Lo
 
 /// The loops of the entries `entries` of a pieces object whose youngest curve is `newest`.
 fn entry_loops(entries: &[Vec<(bool, Vec<Record>)>], newest: u64, sketch: &Sketch) -> Result<Vec<Loop>, Refusal> {
-    let size = sketch.curves.iter().flat_map(|c| [c.piece.at(0.0), c.piece.at(0.5)]).flatten().fold(1.0, |m: f64, v| m.max(v.abs()));
+    let size = sketch.size();
     let tol = 1e-6 * size;
     let mut loops: Vec<Loop> = Vec::new();
     for (outer, records) in entries.iter().flatten() {
@@ -3122,6 +3146,17 @@ fn entry_loops(entries: &[Vec<(bool, Vec<Record>)>], newest: u64, sketch: &Sketc
 /// One point inside each region of the profile the pieces object `pieces` holds.
 fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Refusal> {
     region_points(&sketch.curves, &profile_loops(design, pieces, sketch)?)
+}
+
+/// One point inside each region of the sketch `sketch`, drawn on `plane` (origin, x, y), that
+/// the start faces of the extrude with the operations `made` cover: every edge around them
+/// must run along the sketch's curves. `None` where the file keeps no such faces.
+fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 3], sketch: &Sketch) -> Option<Vec<V2>> {
+    let outline = text::outline(stored, made, plane, Some(0)).ok()?;
+    let tol = 1e-6 * sketch.size();
+    let drawn = |p: V2| sketch.curves.iter().any(|c| c.piece.distance(p) <= tol);
+    let all = outline.curves.iter().all(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|t| drawn(e.at(*t))));
+    all.then(|| region_points(&sketch.curves, &outline.loops).ok()).flatten()
 }
 
 /// One point inside each region of the loops `loops` in a sketch of the curves `curves`.
@@ -4601,6 +4636,9 @@ pub struct StoredFace {
     /// face's loop runs: seen against its outward normal the face is on their left. Those too
     /// of a flat face the body of an extrude starts with that has an arc as an edge.
     pub outline: Option<Vec<Vec<[f64; 3]>>>,
+    /// The points along the edges `around` of a face an extrude's body starts with, where an
+    /// arc is among them; an edge that does not read has none.
+    pub courses: Option<Vec<Vec<[f64; 3]>>>,
     /// Its blob, and the number of its record there.
     pub record: Option<(Rc<str>, usize)>,
 }
@@ -13805,15 +13843,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             };
             let mut points: Vec<V2> = lettered.take().map_or(Vec::new(), |l| l.1);
-            for (_, q) in found.iter().filter(|x| x.0 == object) {
-                let named = |mut r: Refusal| {
+            let mine: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
+            // where the sketch was changed under the profile, the regions the faces the extrude
+            // made show (docs/fusion/MAPPING.md "History")
+            let shown = mine.iter().any(|q| outdated(&design, *q, sketch)).then(|| {
+                let Feature::Sketch { plane, .. } = &out.features[sketch.place] else { return None };
+                let plane = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+                shown_regions(shared.stored.get_or_init(|| (shared.faces)()), &operations(design, f)?, plane, sketch)
+            });
+            let picks = match shown.flatten() {
+                Some(points) => vec![points],
+                None => mine.iter().map(|q| profile(&design, *q, sketch)).collect::<Result<_, _>>().map_err(|mut r| {
                     r.message = me(&format!("has a profile that is not read: {}", r.message));
                     r
-                };
-                for p in profile(&design, *q, sketch).map_err(named)? {
-                    if !points.iter().any(|o| near(*o, p, 1e-6)) {
-                        points.push(p);
-                    }
+                })?,
+            };
+            for p in picks.into_iter().flatten() {
+                if !points.iter().any(|o| near(*o, p, 1e-6)) {
+                    points.push(p);
                 }
             }
             if let (4, Some(acts), [(_, q)]) = (header.operation, &header.acts, &found[..]) {
@@ -14454,7 +14501,9 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
             let (records, tagged): (Vec<usize>, Vec<TaggedFace>) = autodesk_core::brep::tagged_faces(&parsed, &stream).into_iter().unzip();
             let top = |k: usize| records[k] < parsed.tops();
-            let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &|edges| along_loops(autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()), &autodesk_core::brep::border_senses(&parsed, &stream, edges.iter().copied())));
+            let edges = autodesk_core::brep::Edges::of(&parsed, &stream);
+            let borders = |of: &[usize]| along_loops(edges.borders(of.iter().copied()), &edges.senses(of.iter().copied()));
+            let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &borders, &|of| edges.courses(of.iter().copied()));
             let name: Rc<str> = member.name.as_str().into();
             out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
@@ -14496,8 +14545,9 @@ fn stored_alone(data: &[u8]) -> KeptAlone {
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
 /// same order, the tagged ones under the name of the tag records. Where the two lists do
 /// not agree face by face, no face gets edges. `top` says which of the tagged are at the
-/// blob's top, where the copies of the selections are. `borders_of` reads edges of one face.
-fn with_edges(tagged: Vec<TaggedFace>, top: &dyn Fn(usize) -> bool, all: &autodesk_core::brep::Named, borders_of: &dyn Fn(&[usize]) -> HashMap<usize, Border>) -> Vec<StoredFace> {
+/// blob's top, where the copies of the selections are. `borders_of` reads edges of one face,
+/// `courses_of` the points along edges whatever faces meet there.
+fn with_edges(tagged: Vec<TaggedFace>, top: &dyn Fn(usize) -> bool, all: &autodesk_core::brep::Named, borders_of: &dyn Fn(&[usize]) -> HashMap<usize, Border>, courses_of: &dyn Fn(&[usize]) -> HashMap<usize, Vec<[f64; 3]>>) -> Vec<StoredFace> {
     let mut uses: HashMap<usize, usize> = HashMap::new();
     for e in all.faces.iter().flat_map(|f| &f.edges) {
         *uses.entry(*e).or_default() += 1;
@@ -14529,12 +14579,17 @@ fn with_edges(tagged: Vec<TaggedFace>, top: &dyn Fn(usize) -> bool, all: &autode
         let (borders, mut outline) = borders.unzip();
         // which way round an arc between two points runs (`text::outline`)
         let open = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { .. })) && e.ends.is_some_and(|(a, b)| a != b);
-        let read = top(k) || around.iter().flatten().any(open);
+        let arcs = around.iter().flatten().any(open);
+        let read = top(k) || arcs;
         if let (None, Some(f), Some(Surface::Plane { .. }), true) = (&outline, found, &face.surface, read) {
             let read = borders_of(&f.edges);
             outline = f.edges.iter().map(|e| if let Border::At(_, path) = read.get(e)? { Some(path.clone()) } else { None }).collect();
         }
-        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, outline, record: None }
+        let courses = found.filter(|_| arcs && outline.is_none()).map(|f| {
+            let mut read = courses_of(&f.edges);
+            f.edges.iter().map(|e| read.remove(e).unwrap_or_default()).collect()
+        });
+        StoredFace { face, forward: found.is_none_or(|f| f.forward), alone: alone.map(|f| edges(f)), around, borders, outline, courses, record: None }
     };
     tagged.into_iter().enumerate().map(stored).collect()
 }
@@ -15145,7 +15200,7 @@ mod tests {
             alone: None,
             around: Some(vec![arc(200.0), line.clone(), arc(-200.0), line]),
             borders: None,
-            outline: None,
+            outline: None, courses: None,
         }
     }
 
@@ -15369,7 +15424,7 @@ mod tests {
             forward: false,
             alone: Some(edges),
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
         };
         let step = StoredFace {
             face: TaggedFace { tags: tag("2"), surface: Some(Surface::Plane { origin: [40.0, 9.5, -8.0], normal: [0.0, 1.0, 0.0], u: [1.0, 0.0, 0.0] }) },
@@ -15442,7 +15497,7 @@ mod tests {
             forward: true,
             alone: None,
             around,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
         };
         let cylinder = |t: &str, around: Option<Vec<NamedEdge>>| band(t, 10.0, 2.5, around);
         let moved = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [11.0, 20.0, 2.0], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.5, ratio: 1.0 }), ends: None };
@@ -15452,7 +15507,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
         };
         let faces = vec![
             cylinder("a", Some(vec![circle(2.0, 2.5), circle(8.0, 2.5)])),
@@ -15560,7 +15615,7 @@ mod tests {
         let cone = StoredFace {
             record: None,
             borders: None,
-            outline: None,
+            outline: None, courses: None,
             face: TaggedFace {
                 tags: Vec::new(),
                 surface: Some(Surface::Cone { centre: [1.0, 2.0, 7.7], axis: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 1.5, ratio: 1.0, sine: -0.5f64.sqrt(), cosine: 0.5f64.sqrt() }),
@@ -15857,7 +15912,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
         };
         // the edge along y through the origin between a top (z) and a side (x); the chamfer
         // goes from (-a, 0) on the top to (0, -b) on the side
@@ -16122,7 +16177,7 @@ mod tests {
                 alone: Some((0..4).map(edge).collect()),
                 around: None,
                 borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (c[k][i] + c[(k + 1) % 4][i]) / 2.0)).collect()),
-                outline: None,
+                outline: None, courses: None,
             }
         };
         let side = |x: f64, lean: f64| quad([[x, 0.0, 0.0], [x, 40.0, 0.0], [x + lean, 40.0, -20.0], [x + lean, 0.0, -20.0]]);
@@ -16641,7 +16696,7 @@ mod tests {
             forward: true,
             alone: None,
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
             record: None,
         };
         let z = [0.0, 0.0, 1.0];
@@ -18086,7 +18141,7 @@ mod tests {
                 record: None,
                 face: TaggedFace { tags: tag.clone(), surface: Some(Surface::Plane { origin: [x, 0.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
                 forward,
-                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()), outline: None,
+                borders: Some((0..4).map(|k| [0, 1, 2].map(|i| (corners[k][i] + corners[(k + 1) % 4][i]) / 2.0)).collect()), outline: None, courses: None,
                 alone: Some(edges),
                 around: None,
             }
@@ -18506,7 +18561,7 @@ mod tests {
         let wall = |edges: Vec<NamedEdge>| StoredFace {
             record: None,
             borders: None,
-            outline: None,
+            outline: None, courses: None,
             face: TaggedFace {
                 tags: Vec::new(),
                 surface: Some(Surface::Cone { centre: [0.0; 3], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: 0.0, cosine: 1.0 }),
@@ -18645,7 +18700,7 @@ mod tests {
             forward,
             alone: alone.then(Vec::new),
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
             record: None,
         };
         let up = [0.0, 0.0, 1.0];
@@ -19706,7 +19761,7 @@ mod tests {
     fn the_plane_of_a_picked_face_is_its_copys_whatever_the_tags() {
         let face = |origin: [f64; 3], forward, record| StoredFace {
             face: TaggedFace { surface: Surface::Plane { origin, normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }.into(), tags: vec![("2".into(), vec![-452])] },
-            forward, alone: Some(vec![]), around: None, borders: None, outline: None, record: Some(("a.smb".into(), record)),
+            forward, alone: Some(vec![]), around: None, borders: None, outline: None, courses: None, record: Some(("a.smb".into(), record)),
         };
         let faces = [face([0.0, 0.0, 6.0], false, 1), face([1.0, 0.0, 6.0], false, 2), face([0.0, 0.0, 9.0], true, 3)];
         let kept: Kept = (1..=3).map(|n| ((5, 10 + n as u64), ("a.smb".to_string(), n))).collect();
@@ -19722,7 +19777,7 @@ mod tests {
     #[test]
     fn the_face_of_a_tag_set_is_one_plane_or_none() {
         let tag = |t: &str, id: i32| (t.to_string(), vec![id]);
-        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None, outline: None, record: None };
+        let stored = |face: TaggedFace| StoredFace { face, forward: true, alone: None, around: None, borders: None, outline: None, courses: None, record: None };
         let plane = |z: f64, tags: Vec<(String, Vec<i32>)>| stored(TaggedFace { tags, surface: Some(Surface::Plane { origin: [1.0, 2.0, z], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) });
         let faces = vec![
             plane(15.0, vec![tag("2", 305)]),
@@ -19860,7 +19915,7 @@ mod tests {
             forward: true,
             alone: Some(Vec::new()),
             around: None,
-            borders, outline: None,
+            borders, outline: None, courses: None,
             record: Some((blob.into(), record)),
         };
         // the same tags three times, once in the blob of another component
@@ -19903,7 +19958,7 @@ mod tests {
             forward: true,
             alone: alone.then(Vec::new),
             around: None,
-            borders, outline: None,
+            borders, outline: None, courses: None,
         };
         let (p, q, r) = ([1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]);
         let faces = [
@@ -19942,9 +19997,9 @@ mod tests {
             forward,
             alone: alone.then(|| frame.clone()),
             around: None,
-            borders: None, outline: None,
+            borders: None, outline: None, courses: None,
         };
-        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None, outline: None, record: None };
+        let cone = StoredFace { face: TaggedFace { tags: vec![tag("7", 301)], surface: None }, forward: true, alone: Some(frame.clone()), around: None, borders: None, outline: None, courses: None, record: None };
         let faces = vec![plane("4", false, true), plane("4", true, false), plane("5", true, false), plane("6", true, true), plane("6", true, true), cone];
         // the copy alone, not the face of the later body: its outward normal
         let (point, normal) = kept_face(&faces, &[tag("4", 301)]).unwrap();
@@ -19971,7 +20026,7 @@ mod tests {
                 forward: true,
                 alone: alone.then_some(edges),
                 around: None,
-                borders: alone.then_some(middles), outline: None,
+                borders: alone.then_some(middles), outline: None, courses: None,
             }
         };
         // a cylinder of radius 3 about z through (x, 0), from z = 0 to 4
@@ -19984,7 +20039,7 @@ mod tests {
             forward: true,
             alone: Some(edges),
             around: None,
-            borders: Some(borders), outline: None,
+            borders: Some(borders), outline: None, courses: None,
         };
         // a whole band with its seam at +x, and a quarter between +x and +y
         let band = |t: &str, x: f64, sine: f64| cylinder(t, x, sine, vec![circle(x, 0.0, None), circle(x, 4.0, None), line([x + 3.0, 0.0, 0.0])], vec![[x - 3.0, 0.0, 0.0], [x - 3.0, 0.0, 4.0]]);
@@ -20045,7 +20100,7 @@ mod tests {
         assert_eq!(offset_points_by(std::slice::from_ref(&whole), &[tag("s")], deleted_point), Ok(vec![[83.0, 0.0, 0.0]]));
         assert_eq!(offset_points(std::slice::from_ref(&whole), &[tag("s")]).unwrap_err().0, "face neither plane nor cylinder");
         // of a larger body
-        let part = StoredFace { alone: None, borders: None, outline: None, ..whole };
+        let part = StoredFace { alone: None, borders: None, outline: None, courses: None, ..whole };
         assert_eq!(offset_points_by(&[part], &[tag("s")], deleted_point).unwrap_err().0, "no copy of the face alone");
         let h = History {
             features: vec![Feature::Offset { name: "OffsetFaces1".into(), body: None, faces: points[3..].to_vec(), distance: "-d3".into() }],
@@ -20069,7 +20124,7 @@ mod tests {
                 forward,
                 alone: alone.then_some(edges),
                 around: None,
-                borders: alone.then_some(middles), outline: None,
+                borders: alone.then_some(middles), outline: None, courses: None,
             }
         };
         let faces = vec![
@@ -20583,6 +20638,46 @@ mod tests {
     }
 
     #[test]
+    fn a_sketch_changed_under_its_profile_has_the_regions_the_start_faces_show() {
+        let four = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)];
+        assert!(as_written(&four, &lines(&SQUARE)));
+        assert!(!as_written(&four, &lines(&SQUARE[..3])) && !as_written(&[], &lines(&SQUARE)));
+        // a line across the square, drawn later: two regions
+        let mut sketch = lines(&SQUARE);
+        sketch.curves.extend(lines(&[(5, [4.0, 0.0], [4.0, 10.0])]).curves);
+        let plane = [[0.0, 0.0, 3.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        let face = |tags: &[&str], corners: Option<&[V2]>| {
+            let at = |p: V2| [p[0], p[1], 3.0];
+            let edge = |a: V2, b: V2| NamedEdge { curve: Some(EdgeCurve::Line { origin: at(a), direction: [b[0] - a[0], b[1] - a[1], 0.0] }), ends: Some((at(a), at(b))) };
+            StoredFace {
+                face: TaggedFace {
+                    tags: tags.iter().map(|t| (t.to_string(), vec![7])).collect(),
+                    surface: corners.map(|_| Surface::Plane { origin: [0.0, 0.0, 3.0], normal: [0.0, 0.0, -1.0], u: [1.0, 0.0, 0.0] }),
+                },
+                forward: true,
+                alone: None,
+                around: corners.map(|c| (0..c.len()).map(|k| edge(c[k], c[(k + 1) % c.len()])).collect()),
+                borders: None,
+                outline: None,
+                courses: None,
+                record: Some(("a".into(), 0)),
+            }
+        };
+        let shown = |corners: &[V2], sketch: &Sketch| {
+            let mut faces = vec![face(&["1"], Some(corners))];
+            faces.extend(["3", "4", "5", "6"].map(|n| face(&[n], None)));
+            shown_regions(&faces, &[7].into(), plane, sketch)
+        };
+        let all = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        assert_eq!(shown(&all, &sketch).unwrap().len(), 2);
+        let part = shown(&[[0.0, 0.0], [4.0, 0.0], [4.0, 10.0], [0.0, 10.0]], &sketch).unwrap();
+        assert!(part.len() == 1 && part[0][0] < 4.0);
+        // an edge that runs along no curve of the sketch, and no face at all: nothing
+        assert_eq!(shown(&[[0.0, 0.0], [5.0, 0.0], [5.0, 10.0], [0.0, 10.0]], &sketch), None);
+        assert_eq!(shown_regions(&[], &[7].into(), plane, &sketch), None);
+    }
+
+    #[test]
     fn a_loop_the_sketch_was_changed_under_is_the_one_loop_its_curves_close() {
         let ends = |pieces: &[Piece]| pieces.iter().enumerate().all(|(n, p)| near(p.at(1.0), pieces[(n + 1) % pieces.len()].at(0.0), 1e-6));
         // corners cut off after the profile was made: the lines it names no longer meet,
@@ -20858,7 +20953,7 @@ mod tests {
     /// the direction of its loop and its middle half way along them.
     fn turned_face(surface: Surface, forward: bool, borders: Vec<Vec<[f64; 3]>>) -> StoredFace {
         let middles = borders.iter().map(|path| path[path.len() / 2]).collect();
-        StoredFace { face: TaggedFace { tags: vec![], surface: Some(surface) }, forward, alone: Some(vec![]), around: None, borders: Some(middles), outline: Some(borders), record: None }
+        StoredFace { face: TaggedFace { tags: vec![], surface: Some(surface) }, forward, alone: Some(vec![]), around: None, courses: None, borders: Some(middles), outline: Some(borders), record: None }
     }
 
     /// The circle of radius `radius` about the z axis at the height `z`, from the angle 0
@@ -20899,7 +20994,7 @@ mod tests {
         // a torus that cuts itself, a border that is not read, no border
         let apple = Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 1.0, minor: 2.0, outward: true };
         assert_eq!(curved_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
-        assert_eq!(curved_point(&StoredFace { borders: None, outline: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
+        assert_eq!(curved_point(&StoredFace { borders: None, outline: None, courses: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
         assert_eq!(curved_point(&turned_face(torus(true), true, vec![])).unwrap_err().0, "face without edges");
         // a border off the surface
         assert_eq!(curved_point(&turned_face(torus(true), true, vec![ring(12.0, 0.0, false), ring(10.0, 2.5, true)])).unwrap_err().0, "no point found on the face");
@@ -21461,7 +21556,7 @@ mod tests {
         };
         let face = StoredFace {
             face: TaggedFace { tags: vec![tag("4")], surface: Some(Surface::Plane { origin: corners[0], normal: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0] }) },
-            forward: false, alone: None, around: Some((0..4).map(side).collect()), borders: None, outline: None, record: None,
+            forward: false, alone: None, around: Some((0..4).map(side).collect()), borders: None, outline: None, courses: None, record: None,
         };
         let (at, normal) = copy_in_body(&face, &vec![tag("4")]).unwrap().unwrap();
         assert!(at[0] > 1.0 && at[0] < 9.0 && at[1] > 1.0 && at[1] < 9.0 && at[2] == 5.0);
