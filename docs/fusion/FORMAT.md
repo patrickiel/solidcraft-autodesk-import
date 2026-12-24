@@ -1830,7 +1830,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       `tensioner1` of `MOD_JOINT.f3z`, `Orbiter Mount v0` of `RCM_f360_archive.f3z`, one
       Component of `Claw2D2 v41.f3z`. Not read so: faces not kept whole (37 profiles), none
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
-      (7). In a body, two faces share each edge; the way round an arc is read from the edge
+      (7 before such a part was cut out of its spline, `Nurbs::part`; 1 since). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
