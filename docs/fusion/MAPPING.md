@@ -1082,6 +1082,12 @@ component stays its solids):
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
+  **The regions its faces show** come before all these rules for an extrude: where a loop is
+  not as its records say (a curve gone, a cut count that is not the sketch's, ends that do
+  not meet), the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
+  are its regions, when the file keeps them whole and every edge around them runs along the
+  sketch's curves, to a millionth of the sketch's size; the sketch's regions inside them are
+  the profile (`history::shown_regions`). Without such faces the rules above decide.
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
