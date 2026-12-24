@@ -268,8 +268,18 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     "Fillet").
   - SolidCraft has no full round, but a fillet of both edges of a flat face with the radius that
     touches the sides too is one: accepted as one fillet and as two, one cylinder, the face gone
-    (own bars, volumes as calculated: sides at right angles, 135° both, one of each). It has no
-    tangency weight either.
+    (own bars, volumes as calculated: sides at right angles, 135° both, one of each). The flat
+    end of a wall between two cylinders of one axis takes it as well (two half rings).
+  - **The other kinds of a fillet** stand in a document's `style`, beside `radius`: `{"type":
+    "chord"}`, `{"type": "two_distance", "distance2": ...}`, `{"type": "curvature"}`, `{"type":
+    "variable", "radius2", "start", "mid", "smooth"}`, `{"type": "spline", "radii", "knots",
+    "start"}`; `type` beside the feature's own is refused. **A key it does not know is ignored
+    without a word** (`rho`, `weight`, `tangency_weight`, `tension`, `conic`: the same volume).
+    There is no tangency weight: on an edge of 90°, 10 mm, `constant`, `curvature` and `two_distance`
+    10/10 all take off 0.2146018 · R², the circle's.
+  - A `variable` fillet of all edges of a closed tangent loop fails. The straight edges of a slot's outline
+    first (constant, `tangent_chain: false`) and then one `variable` fillet for each arc
+    builds; the arcs first and then the lines fails (`trim_leaks`).
   - "no edge at …" on a fillet was in every case looked at a body that already differed (a
     degraded extent, a lost or refused feature), not a wrong pick.
   - A fillet can leave an empty body and report no error (`VE-151 LegPatchPlate.ipt` `Fillet1`,

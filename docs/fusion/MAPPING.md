@@ -1132,8 +1132,8 @@ component stays its solids):
   `extrude-taper`), `from an object: face not parallel to the profile` and `to an
   object: face not parallel to the profile` where a sketch's say `to the sketch`.
 - Every fillet has the header that is read, and each of its edge sets is of one radius
-  above 0 with a tangency weight of 1, a full round between flat faces with parallel edges or a
-  rule fillet (`fillet-header`; `fillet-kind` with `variable
+  above 0 with a tangency weight of 1, a full round between flat faces with parallel edges or of the flat
+  end between two cylinders of one axis, or a rule fillet (`fillet-header`; `fillet-kind` with `variable
   radius`, `chord length`, `no radius`, `tangency weight`, `other parameters`, `full round, faces
   not found` or `full round of other faces`), of a
   layout that is read (`fillet-set`) (F is 0 or 1, else the layout is not read), with edges, picked faces or both where the layout has them
@@ -1527,7 +1527,8 @@ component stays its solids):
   **A full round** (FORMAT.md "Fillet") is a fillet of the two edges between its middle face and
   the sides, with the radius that touches all three as a number: w / (cot(a/2) + cot(b/2)).
   SolidCraft makes both rounds one cylinder and the middle face goes. Loss `full-round-fixed` (degraded).
-  Refused: a face that is not flat, edges that are not two parallel lines, a side above the
+  Of a flat end square to the axis between two cylinders the radius is half the wall's thickness.
+  Refused: other faces, edges that are not two parallel lines, a side above the
   middle face (`full round of other faces`), a face of the pick that is not found.
   **A rule fillet** is a fillet of the copies its pick keeps, with its item's parameter as the
   radius, whether it has a set or not; loss `rule-fillet-edges` (degraded).
@@ -2489,11 +2490,22 @@ for a feature, so each set stays a feature of its own, in the sets' order (with 
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
-or a fillet that names no size (`no radius`, `fillet-header`), a full round of other than flat faces with parallel edges, a
+or a fillet that names no size (`no radius`, `fillet-header`), a full round of other faces, a
 chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
 no edge (`edge not stored`).
-SolidCraft has a counterpart for two of them, `type: chord` and `type: variable` (`radius2`, `mid`),
-and none for the tangency weight. No solid checks a reading of either: both chord lengths have a tangency weight
-beside them, and the one component a variable radius alone holds back (`Flip Chip` of `Motorcycle
-Suspension Linkage.f3d`, three copies of the file) has a Split SolidCraft does not make in front of it. Nor does one for the
-header's 2 and 3: each of the three components has other blockers.
+What SolidCraft 0.68.0 can take of them (own blocks and stadiums; how each is written:
+`docs/WORKING-NOTES.md` "Fillets"):
+
+- **A tangency weight: nothing.** No style of its fillet has another section than the circle's
+  (or its ellipse), so the conic of FORMAT.md "Fillet" cannot be asked for. The most common of
+  these forms: 14 components of 9 files, 9 held back by it alone.
+- **A chord length** is SolidCraft's `chord`, the same measure; both samples have a tangency
+  weight beside it, so neither can be built.
+- **A variable radius** is `variable`, or `spline` with radii and knots. On a closed loop the
+  constant edges come first as a fillet of their own with `tangent_chain: false`, then each
+  varying edge alone. The law between two `MidParams` is not known, and the one component it alone
+  holds back (`Flip Chip` of `Motorcycle Suspension Linkage.f3d`, three copies of the file) has a
+  Split in front of it that SolidCraft does not make.
+- **A chamfer's header of 2 or 3:** `solid.chamfer` has no choice of corner. `Case` of
+  `EnderWire-Open-Initial.f3z` is the one component 3 alone holds back; its stored body has a
+  surface that is not carried over, so nothing would confirm its history.
