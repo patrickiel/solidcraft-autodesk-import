@@ -13785,7 +13785,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(thickness) = value(rib.thickness, "Thickness").filter(|p| p.value > 1e-9) else {
                 return Err(refusal("rib", "record not read", me("has a thickness whose parameter is not read")));
             };
-            let (object, chains) = thin_curves(design, &[rib.curves]).map_err(|(what, why)| refusal("rib", what, me(why)))?;
+            let (object, chains) = thin_curves(design, &[rib.curves], false).map_err(|(what, why)| refusal("rib", what, me(why)))?;
             let Some(sketch) = sketches.get(&object) else {
                 let (what, why) = sketch_missing(design, shared, component, object);
                 return Err(refusal("profile-sketch", what, me(&format!("runs under curves of the sketch {object}, which {why}"))));
