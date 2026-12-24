@@ -97,8 +97,12 @@ const SHELL: &str = "E8063467";
 /// A Thicken: a surface body, or faces of one, made a solid (FORMAT.md "Thicken").
 const THICKEN: &str = "BCE0AD0E";
 const DELETE_FACE: &str = "29EF07D3";
+/// A RemoveFaces: the record of a DeleteFace under a class of its own.
+const REMOVE_FACES: &str = "84932AF7";
 const DRAFT: &str = "F4163A07";
 const EMBOSS: &str = "C3A9ECCE";
+/// A rib: a wall under sketch curves, down to the body.
+const RIB: &str = "3ADC8F37";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -258,7 +262,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 79] = [
+const KINDS: [(&str, &str); 81] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -270,6 +274,7 @@ const KINDS: [(&str, &str); 79] = [
     ("8EE00B00", "Position snapshot"),
     ("64E40C8E", "Move"),
     (DELETE_FACE, "DeleteFace"),
+    (REMOVE_FACES, "RemoveFaces"),
     ("D869265F", "WorkPlane"),
     ("2A94257F", "Combine"),
     ("AA8B3D40", "As-built joint"),
@@ -306,6 +311,7 @@ const KINDS: [(&str, &str); 79] = [
     ("D45FD6C4", "Scale"),
     ("0EE4A83E", "Canvas"),
     (EMBOSS, "Emboss"),
+    (RIB, "Rib"),
     ("F193B033", "Box"),
     ("B6678572", "Loft"),
     ("8ACBA2E5", "ExternalDerived"),
@@ -621,6 +627,17 @@ pub enum Feature {
         operation: &'static str,
         /// As a sweep's.
         bodies: Vec<String>,
+    },
+    /// A wall under sketch curves, half its thickness to each side of the sketch, filled to
+    /// the next face of the body.
+    Rib {
+        name: String,
+        /// The curves' sketch feature, by its place among the features.
+        sketch: usize,
+        /// The ids of the curves in the written sketch, in the file's order.
+        curves: Vec<String>,
+        /// An expression (a parameter's name or a length).
+        thickness: String,
     },
     /// A profile carried along the whole of a path of sketch curves.
     Sweep {
@@ -953,7 +970,7 @@ impl Feature {
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
-            Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
+            Feature::Rib { .. } | Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
         }
     }
 }
@@ -1237,7 +1254,7 @@ impl History {
                         }
                     }
                     let places = match f {
-                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
+                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Rib { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
                         Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
                         Feature::Loft { sketches, .. } => sketches.as_mut_slice(),
                         Feature::Split { cut: Cut::Curves { sketch, .. }, .. } => std::slice::from_mut(sketch),
@@ -1397,7 +1414,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
-                Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } | Feature::Rib { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Surface { sheet, .. } => {
                     if let Sheet::Extrude { distance, .. } = sheet {
                         *distance = swapped(distance);
@@ -1593,6 +1610,10 @@ impl History {
                     }
                     feature
                 }
+                Feature::Rib { name, sketch, curves, thickness } => json!({
+                    "type": "rib", "id": id, "name": name, "sketch": first + *sketch as u64, "curves": curves,
+                    "thickness": thickness, "whole_curves": true, "component": component,
+                }),
                 Feature::Pipe { name, sketch, path, diameter, wall, operation, bodies } => {
                     let mut feature = json!({
                         "type": "pipe", "id": id, "name": name, "path_sketch": first + *sketch as u64, "path": path,
@@ -2944,6 +2965,7 @@ fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
         SWEEP => sweep_header(design, f).map_or_else(Vec::new, |h| profiles(h.profiles).chain(along(h.path)).collect()),
         EMBOSS => emboss_record(design, f).map_or_else(Vec::new, |e| profiles(vec![e.profile]).collect()),
         PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
+        RIB => rib_record(design, f).map_or_else(Vec::new, |h| along(Some(h.curves)).collect()),
         CONTOUR_FLANGE => flange_record(design, f).map_or_else(Vec::new, |h| profiles(h.profiles.clone()).chain(h.profiles.iter().flat_map(|p| along(Some(*p)))).collect()),
         LOFT => {
             let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
@@ -5959,6 +5981,56 @@ fn emboss_record(design: &Design, id: u64) -> Option<EmbossRecord> {
     }
     let known = [depth, across, up, turn].iter().all(|i| design.group(*i) == ITEM) && [faces, profile].iter().all(|h| design.group(*h) == PROFILE);
     known.then_some(EmbossRecord { depth, placed: [across, up, turn], faces, profile })
+}
+
+/// A Rib's record (docs/fusion/FORMAT.md "Rib").
+#[derive(Debug, PartialEq)]
+struct RibRecord {
+    /// The holder of its sketch curves.
+    curves: u64,
+    /// The items of the draft angle and of the radius at its foot.
+    shaped: [u64; 2],
+    /// The item of the thickness.
+    thickness: u64,
+}
+
+fn rib_record(design: &Design, id: u64) -> Option<RibRecord> {
+    if design.class_version(id) != 4 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    // the sketch lines, once more
+    for _ in 0..c.count(9)? {
+        c.take(8)?;
+        if c.u8()? != 1 {
+            return None;
+        }
+    }
+    if c.u32()? != 1 {
+        return None;
+    }
+    let curves = design.reference(&mut c)?.id()?;
+    // the second is not explained: both are half to each side and run to the next face
+    if !matches!(c.take(6)?, [0, 0 | 1, 0, 1, 0, 0]) {
+        return None;
+    }
+    let angle = design.reference(&mut c)?.id()?;
+    let radius = design.reference(&mut c)?.id()?;
+    let thickness = design.reference(&mut c)?.id()?;
+    if c.u32()? != 0 || c.u32()? != 1 {
+        return None;
+    }
+    let body = design.reference(&mut c)?.id()?;
+    let known = [angle, radius, thickness].iter().all(|i| design.group(*i) == ITEM) && [curves, body].iter().all(|h| design.group(*h) == PROFILE);
+    known.then_some(RibRecord { curves, shaped: [angle, radius], thickness })
 }
 
 /// The face of an Emboss among the faces `copies` it names: the one, or of several (Fusion
@@ -11524,7 +11596,7 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = (0, 0);
     for &f in list {
-        if [EXTRUDE, REVOLVE, EMBOSS].contains(&design.group(f)) {
+        if [EXTRUDE, REVOLVE, EMBOSS, RIB].contains(&design.group(f)) {
             for sketch in drawn_from(design, f) {
                 let Some(&(home, feature)) = homes.get(&sketch) else { continue };
                 if is_base(design.group(feature)) {
@@ -11857,9 +11929,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
-/// a PCB layout, a Thicken, or an Emboss.
+/// a PCB layout, a Thicken, an Emboss, or a Rib.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -12247,7 +12319,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -12321,6 +12393,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut faces_one_by_one, mut chamfers_again) = (0, 0);
     let mut sweep_parameters = 0;
     // (the pipe, its size, its wall, whether the feature after it cuts its bore)
+    let mut ribs: Vec<(usize, &Parameter)> = Vec::new();
     let mut pipes: Vec<(usize, &Parameter, Option<&Parameter>, bool)> = Vec::new();
     let mut sweep_edges = 0;
     // the bodies the features of other components leave beside the one they were brought for
@@ -13459,7 +13532,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if design.group(f) == DELETE_FACE {
+        if [DELETE_FACE, REMOVE_FACES].contains(&design.group(f)) {
             let me = |what: &str| format!("the face deletion {} (object {f}) {what}", named(d, "DeleteFace", place));
             let Some((made, holder)) = delete_face_record(&design, f) else {
                 return Err(refusal("delete-face", "record not read", me("has a record that is not read")));
@@ -13694,6 +13767,45 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 face: false,
                 more: Sides::default(),
             });
+            continue;
+        }
+        if design.group(f) == RIB {
+            let me = |what: &str| format!("the rib {} (object {f}) {what}", named(d, "Rib", place));
+            let Some(rib) = rib_record(design, f) else {
+                return Err(refusal("rib", "record not read", me("has a record that is not read")));
+            };
+            let value = |item: u64, role: &str| by_item.get(&item).copied().filter(|p| p.role == role && p.value.is_finite());
+            for (item, role) in rib.shaped.into_iter().zip(["DraftAngle", "FilletRadius"]) {
+                match value(item, role) {
+                    Some(p) if p.value.abs() <= 1e-9 => sweep_parameters += 1,
+                    Some(_) => return Err(refusal("rib", "drafted or rounded", me("has slanted sides or a rounded foot, which is not read yet"))),
+                    None => return Err(refusal("rib", "record not read", me("has an angle or a radius whose parameter is not read"))),
+                }
+            }
+            let Some(thickness) = value(rib.thickness, "Thickness").filter(|p| p.value > 1e-9) else {
+                return Err(refusal("rib", "record not read", me("has a thickness whose parameter is not read")));
+            };
+            let (object, chains) = thin_curves(design, &[rib.curves], false).map_err(|(what, why)| refusal("rib", what, me(why)))?;
+            let Some(sketch) = sketches.get(&object) else {
+                let (what, why) = sketch_missing(design, shared, component, object);
+                return Err(refusal("profile-sketch", what, me(&format!("runs under curves of the sketch {object}, which {why}"))));
+            };
+            let sketch = std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n))).unwrap_or(sketch);
+            let written = curve_ids(&out.features[sketch.place]);
+            let mut curves: Vec<String> = Vec::new();
+            for number in chains.iter().flatten() {
+                let named: Vec<usize> = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number)).collect();
+                match named[..] {
+                    [k] if written.len() == sketch.curves.len() => curves.push(written[k].clone()),
+                    _ => return Err(refusal("rib", "sketch curve not read", me("runs under a sketch curve that is not found in one plane of its sketch"))),
+                }
+            }
+            if !wanted.iter().any(|w| std::ptr::eq(*w, thickness)) {
+                wanted.push(thickness);
+            }
+            ribs.push((out.features.len(), thickness));
+            // without a side SolidCraft fills toward the body, as Fusion's rib does
+            out.features.push(Feature::Rib { name: unique(named(d, "Rib", place)), sketch: sketch.place, curves, thickness: String::new() });
             continue;
         }
         if design.group(f) == DRAFT {
@@ -15416,7 +15528,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } => *distance = length,
-            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
+            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
         }
     }
     for (k, was) in &resized {
@@ -15592,6 +15704,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if let Some(Feature::Pipe { diameter, wall, .. }) = out.features.get_mut(k) {
             (*diameter, *wall) = (outer, thickness.filter(|_| !bored));
+        }
+    }
+    for (k, size) in ribs {
+        if let Some(Feature::Rib { thickness, .. }) = out.features.get_mut(k) {
+            *thickness = if written.contains(size.name.as_str()) { size.name.clone() } else { value_of(size).0 };
         }
     }
     for (k, by) in scales {
@@ -22644,6 +22761,46 @@ mod tests {
         assert_eq!(read(2, [0, 0, 0, 0, 1], 2, 30, 0), None);
         assert_eq!(read(2, [0, 0, 0, 0, 1], 1, 31, 0), None);
         assert_eq!(read(2, [0, 0, 0, 0, 1], 1, 30, 1), None);
+    }
+
+    #[test]
+    fn a_rib_says_its_curves_and_its_items() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let read = |version: u32, lines: &[u64], flags: [u8; 6], thickness: u64| {
+            let fields = [
+                vec![0, 0],
+                (lines.len() as u32).to_le_bytes().to_vec(),
+                lines.iter().flat_map(|l| [l.to_le_bytes().to_vec(), vec![1]].concat()).collect(),
+                1u32.to_le_bytes().to_vec(),
+                plain(30, v),
+                flags.to_vec(),
+                plain(20, v),
+                plain(21, v),
+                plain(thickness, v),
+                0u32.to_le_bytes().to_vec(),
+                1u32.to_le_bytes().to_vec(),
+                plain(31, v),
+            ];
+            let classes = [RIB, ITEM, PROFILE].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let mut objects = vec![object(0, 10, fields.concat())];
+            objects.extend([20, 21, 22].map(|id| object(1, id, vec![0, 0])));
+            objects.extend([30, 31].map(|id| object(2, id, vec![0, 0])));
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&10).unwrap().1 = version;
+            rib_record(&design, 10)
+        };
+        let rib = Some(RibRecord { curves: 30, shaped: [20, 21], thickness: 22 });
+        assert_eq!(read(4, &[7], [0, 0, 0, 1, 0, 0], 22), rib);
+        assert_eq!(read(4, &[7, 8, 9], [0, 1, 0, 1, 0, 0], 22), rib);
+        // another version, flags not seen, a thickness that is no item
+        assert_eq!(read(3, &[7], [0, 0, 0, 1, 0, 0], 22), None);
+        assert_eq!(read(4, &[7], [0, 0, 1, 1, 0, 0], 22), None);
+        assert_eq!(read(4, &[7], [0, 2, 0, 1, 0, 0], 22), None);
+        assert_eq!(read(4, &[7], [0, 0, 0, 1, 0, 0], 31), None);
     }
 
     #[test]

@@ -5732,6 +5732,10 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   the parts (exactly the holder and its selections), a u32 (not understood), the name and the
   common end, whose last reference is the item list. Two records have the made body in the
   third list (`f9e90b35b108808f65c9`, design 1, 65840).
+- **RemoveFaces `84932AF7`** (class version 0; one in the corpus, `Two Button.f3d` 2202, on a base
+  feature's body) is the same record: u8 0, u8 1 with the u32 0, three empty lists, the holder,
+  the GUID of zeros. **Confirmed** as a DeleteFace: SolidCraft builds exactly the stored solid of
+  `PinHeader_2x07_P2.54mm_Horizontal`. How it differs in Fusion is not known.
 - **No option stands in it**: nothing about healing, nothing about tangent faces. A second
   class with the same layout, `2C122D9F` SurfaceDeleteFace (80 in 7 designs), is presumably the
   one that leaves the gap open (inferred from its name; not looked at).
@@ -5832,6 +5836,47 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
 - **Confirmed** as an extrude on the flat face, sunk by the depth: SolidCraft builds exactly the
   stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
   of `Bottom` of `Minimalist Wallet.f3d`.
+
+#### ReplaceFace
+
+`8BD31492`, class version 1 (`SocketForLegProsthesis.f3d` 4524, 4547, 4570, 4593; `Robotito v3.f3z`
+28379; `BiomechanicalLegProsthesisWithSocket.f3d` 1816). Not built yet. After the header: three
+bytes 0; u32 1 and the reference to the holder of the **target**; u32 1 and the holder of
+the **faces replaced** (both `2CA5A1CD` with `5662F619` selections); an s16 GUID of zeros; u32 n and
+the parts (the holders and their selections); u32; the name.
+
+- The order of the two holders is read from the shapes: in Robotito the first is one plane
+  y = −3, the second two planes up to 0.04° off it, which become that plane.
+- In the Socket a face z = −20 is replaced by a plane y = −32 or y = 24, square to it. SolidCraft's
+  `replace_face` takes flat faces and a plane, also a tilted one, and refuses one square to
+  the face ("breakthrough winding", a block's top). In the Biomechanical one the target is a
+  spline surface. So only Robotito's `Body1` could come from it.
+
+#### Rib
+
+`3ADC8F37`, class version 4 in all 9 Ribs of the corpus (5 in design 4 of `CNC-Router v34.f3z`:
+20827, 20865, 21054, 21092, 22268; 4 in `Micro Class Drone.f3d`: 65424, 67574, 69712, 71969): a
+wall under open sketch curves, filled to the body. After the header:
+
+    u8 0; u8 properties (then their list)
+    u32 n; n times (u64 id of the sketch line DCA267ED, u8 1)
+    u32 1; ref the holder of the curves (2CA5A1CD -> 5A1BF548 -> the pick E2CEFD18 with
+      the copy of its edge 50AEE8B4)
+    bytes 0, F, 0, 1, 0, 0
+    ref DraftAngle; ref FilletRadius; ref Thickness
+    u32 0; u32 1; ref the holder of the body (2CA5A1CD -> 9716F783)
+    s16 GUID of zeros; ...; u32 7 and the seven objects named above once more
+
+- **Half the thickness lies on each side of the sketch's plane**, and the wall runs from the
+  curve to the next face of the body, on the side the body is on: the stored walls of the
+  router's ribs lie 2.5 mm to each side for a thickness of 5 mm. The curve may run on into
+  the body: the line of 21054 goes on below the top of the base, and the wall ends there.
+- **F is not explained**: 0 on 20827 and 20865, 1 on 21054, 21092 and 22268. It is not the side:
+  two ribs that face each other share one value, and both values are centred and run to the
+  next face.
+- DraftAngle and FilletRadius are 0 in all nine: no sample shows which way they count.
+- **Confirmed**: SolidCraft builds exactly the stored solids of `PLA-spacer 1 Y` (two ribs,
+  106996.83 mm³) and `PLA-spacer 2 Y` (one, 94769.62 mm³) of the router from it.
 
 #### Draft
 

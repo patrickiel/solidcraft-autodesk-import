@@ -1965,7 +1965,7 @@ component stays its solids):
     `history-differs`); "shell: a wall of 2.5 mm does not fit: the walls offset from this body do
     not close into a solid; a wall of 1.25 mm builds" for `Top Cover` of
     `Security+Camera+IND (1).f3d`, whose stored solid has that wall.
-- **DeleteFace** → `delete_face` (FORMAT.md "DeleteFace"), in its place, under its name
+- **DeleteFace**, **RemoveFaces** → `delete_face` (FORMAT.md "DeleteFace"), in place, under its name
   (made unique): `faces` one point on each picked face as it was before the feature, `grow:
   true`, `component`, and `body`, the body's name as a RemoveBody finds it, where it is
   found. SolidCraft closes the gap with the neighbours as Fusion does (no `heal: false`,
@@ -2060,6 +2060,15 @@ component stays its solids):
     face`, `face not told` (none of several, or two, under the whole profile), `face not read`,
     `face not stored`, `moved on its face` (a distance or an angle that is not 0: no sample),
     `of several bodies`, `record not read`.
+- **Rib** (FORMAT.md "Rib") → `rib`: the sketch, its `curves` in the file's order, the thickness
+  as a parameter, `whole_curves`. SolidCraft too puts half to each side of the sketch and fills
+  to the next face on the body's side; `flip` is not written.
+  - Refused (`rib`): `drafted or rounded` (an angle or a radius that is not 0), `sketch curve
+    not read`, `record not read`; a sketch that is not read is `profile-sketch`.
+  - SolidCraft 0.68.0 ends a rib at the faces of other components' bodies too, each taken in its
+    own component's space; `participants` changes nothing. Of copies of one part with a rib
+    (`PLA-spacer 1 Y` of `CNC-Router v34.f3z`) only the first in the design is then built as
+    alone; the check finds it and the others open as their exact solids.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
