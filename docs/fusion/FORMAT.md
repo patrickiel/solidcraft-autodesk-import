@@ -3367,6 +3367,13 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   leave two or more (24 with one record in each selection: `EnderWire-Open-Initial.f3z`
   4177; `Left Finger BioMech Prosthesis V2 beta.f3d` 29818), and 81 with several
   participants use none up: a join need not make one body of them.
+- **A join that makes a body** (list 1): from a region that touches none of its participants,
+  also when it touches another body. `case bottom - F3Z.f3z` Extrude36 (9142): two pins across
+  the gap between the halves 1282 and 8533 of a Split, both ending on 8533; it names 1282
+  alone. One pin joins 1282, the other starts 0.01 mm beside it and is the body 9185 of list
+  1, which Extrude37 (9186) takes into 1282; 8533 stays as it is (the bodies kept of steps 51
+  to 54). Three more extrudes of the corpus do it (`xy_joints.f3d` 13231, `SINGLE Encoder.f3d`
+  7866, `TinyEngineerBellButton.f3d` 5278734).
 - **Participants are a choice, not every body there is** (by the makers in the feature
   list, without the bodies used up before): where the component has several bodies at that
   step, a cut names some of them in 1921 and all in 52, a join 1678 and 110. Whether the
