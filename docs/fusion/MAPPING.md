@@ -269,7 +269,10 @@ left out by name.
 **What a large design costs.** Nothing ends the import but the user's Cancel, and a design
 staged for the check cannot be interrupted. `PrintNC-V3.0.f3d` (30 MB, 632 bodies) took
 171 s and SolidCraft 12.5 GB; `2602e-worlds-robot.f3z` (135 MB) was not finished after 20
-minutes.
+minutes. `PrintNC V4 Woodcutter V4.0.38.f3d` (51 MB, 979 bodies, 114 histories) takes 1660 CPU
+seconds, 800 s beside other work: a fifth is the bodies' check, a sixth each history alone, half
+the openings of the whole design (three, 200 to 420 CPU seconds each), the rest SolidCraft's
+opening of what the plugin returns, which is also where its memory peaks (7.3 GB).
 
 **Options.** The manifest has an importer entry for each system; Fusion's (`open-fusion`)
 asks for `content` (Inventor's field without `exact`: `checked`, the default, gives the
