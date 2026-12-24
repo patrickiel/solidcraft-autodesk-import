@@ -1828,7 +1828,8 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       profiles the rules refuse, the faces read those of over 30 components: confirmed
       `Dome Top Half` of `Shifter Cover.f3d`, `Binder` of `TinyEngineerLcdCabinet.f3d`,
       `tensioner1` of `MOD_JOINT.f3z`, `Orbiter Mount v0` of `RCM_f360_archive.f3z`, one
-      Component of `Claw2D2 v41.f3z`. Not read so: faces not kept whole (37 profiles), none
+      Component of `Claw2D2 v41.f3z`, `3B YFrame-BKHM Drill Guide` of `PrintNC V4 Woodcutter
+      V4.0.38.f3d`. Not read so: faces not kept whole (37 profiles), none
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
       (7). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
