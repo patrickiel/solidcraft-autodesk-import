@@ -245,7 +245,8 @@ importer, and other values add an approval step or fail `plugin check`.
    then the design as it is handed over, the histories that passed with the solids of the
    other components, is staged once (where those solids are many, the histories without
    them first, and only so when the solids cannot tell anything: "When the history is the
-   component").
+   component"). A solid of another component that is not there as step 3 measured it is
+   measured once more before a history gives way for it.
 6. **The design** is written as on the command line and handed to the host in pieces.
 
 **The loss report** (`selfcheck::told`), in Inventor's style: the summary (bodies, places,
@@ -2248,6 +2249,19 @@ histories by it and `New assembly.f3z` 3 (its nut, leadscrew and rod). It cannot
 components that each disturb the other: in `Storage Bin.f3d` a mirror of holes loses copies in
 whichever of `Front` and `Back` is built second, and `Back` keeps its solid.
 
+When only solids of other components are not as measured alone, and no body is more or
+fewer, the solids of just those components are measured once more
+(`selfcheck::others_stand`): the document of exact solids with their import features alone,
+the same STEP texts and placements, no history in it. SolidCraft heals an imported solid
+beside what is asked, so step 3 can have measured it as written and the design hold it
+healed (`docs/WORKING-NOTES.md` "One import can hold a solid as written and healed"). A
+body of the design then stands when its volume and centre of mass are those of step 3 and
+volume, area and centre of mass are those of the second measure, by the limits above. A
+solid a history changed fails that, since no history is in the second opening. Each
+component is measured again at most once in an import; the report names them
+(`solids_measured_again`). Built bodies have no second measure. The case not covered is a second measure that is again not what the
+design holds: the histories are then lost as below.
+
 When the bodies are still not as said (`history-differs` with what `placed bodies` or `bodies of
 other components`), the components that are the cause keep their solids and the design is
 opened again without their histories, so that one history costs no other component its own
@@ -2300,7 +2314,7 @@ The report (`history` in `NAME.report.json` and in the plugin's `details`): `out
 `partly`: some do; `solids`: none, with the reason `base-features-only`, `forms-only` or
 `no-history` when no component has one),
 `checked`, the `reason`, `what` and `message` of the first component that keeps its
-solids, the sums of features, sketches, extrudes, fillets, chamfers, holes and parameters, the losses, the bodies
+solids, `solids_measured_again` (above), the sums of features, sketches, extrudes, fillets, chamfers, holes and parameters, the losses, the bodies
 built and stored, `components` (each component with solid bodies: its name, outcome,
 reason and counts, and `left_out`: the entries without geometry that were not built, by
 kind; `base` for one of base features only or of Forms only, `no-history` with its `design` for one of a
