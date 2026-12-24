@@ -3486,6 +3486,20 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   other, with the cut as its maker (`Iteration 1.f3z` Extrude4: the hub and the ring of
   `1st stage planet carrier`). Which piece has which record is not read; a later cut that
   names the old record alone cut the ring there (Extrude5, 16028).
+  Most bodies a Combine, Scale, Align or Remove names and the import calls "made by a feature
+  that is not read" are such pieces: `Case_Revision 1 v14.f3d` cut 32112 of 15264 makes 32161,
+  cut 32165 of that makes 32214, Combine17 (32885) joins the pieces; the main component of
+  `macro keyboard v2.f3z`: the cut of 2290 makes 63359. There the new record is probably the
+  larger piece: with the later features on it SolidCraft builds the smaller one (2860.6 mm³) as
+  stored and the larger to 40622.5 of 40626.2 mm³, without Fillet2, which it refuses.
+  Tried in SolidCraft 0.68.0 (an extrude's `body_names` names the pieces, and each naming was
+  tried in turn): a straight cut into two leaves the name on the upper piece along x, y or z,
+  other cuts in no order found. Four more components are read whole that way and none is
+  confirmed, each for another feature (`Case_Revision 1 v14` Extrude11, `Carrot_Patch` a base
+  body that needs repair, `macro keyboard v2` Fillet2; `Case_Revision 1 v15` not tried), so the
+  import does not do it.
+- **A feature that names pieces of another component**: Scale 95709 of `planet 4 v2` in
+  `MGB_3.f3z` names 100009 and 107244, made by extrudes of component 26, beside its own 109590.
 - A Box and a Cylinder have the same lists ("Box and Cylinder").
 - **No holder**: 76 cuts, 7 joins, 1 intersect (`Orbiter Toolhead Sensor Mount v3.f3d` 671,
   `z_carriage_front.f3d` 159924), some with bodies in the component, some without. Nothing
