@@ -1366,6 +1366,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         // is handed over is opened once they stand, unless they can meet nothing
         let last = alone_in_place(solids, &kept(&all), most);
         let others = !(last || (!among && many_others(solids, &kept(&all), most)));
+        let finds = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry));
         match write(&all, others) {
             None => whole = Some((false, "history-not-written", "", "the design's history could not be written".into())),
             Some(document) => match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
@@ -1376,6 +1377,12 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let names = |d: &Decided| d.history.as_ref().is_some_and(|h| names_a_feature(h, &why));
                     let kept = all.iter().filter(|d| d.history.is_some()).count();
                     match all.iter().rposition(names) {
+                        // what it finds by a point can lie on a body built before it: it is
+                        // written first and asked again, once, as one that is not as built
+                        Some(k) if !keep && kept > 1 && finds(&all[k]) && moved.insert(all[k].component) => {
+                            front = vec![all[k].component];
+                            continue;
+                        }
                         Some(k) if !keep && kept > 1 => again = vec![(vec![k], "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))],
                         _ => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
                     }
@@ -1396,7 +1403,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let Unplaced { astray, left, .. } = unplaced(&built, &[], &bodies);
                     let holders: Vec<usize> = all.iter().enumerate().filter(|(_, d)| d.history.is_some() && d.built.is_some()).map(|(k, _)| k).collect();
                     let astray: Vec<usize> = astray.into_iter().filter_map(|k| holders.get(k).copied()).collect();
-                    let finds = |k: usize| all[k].history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry));
+                    let finds = |k: usize| finds(&all[k]);
                     if let Some((code, why)) = not_built(&reply, &values, features) {
                         // the first feature costs its component the history. A base feature's
                         // import takes nothing from the features before it, so what SolidCraft
@@ -3238,6 +3245,49 @@ mod tests {
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![7, 4], vec![4, 7], vec![4]]);
         assert_eq!(host.solids, [0, 0, 0, 3]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-differs"]);
+    }
+
+    #[test]
+    fn a_history_the_design_does_not_open_with_is_written_first_once() {
+        /// Does not open a design of several histories unless `d`, or for `never` no order
+        /// at all, is written first.
+        struct Refuses {
+            never: bool,
+            opened: Vec<Vec<u64>>,
+        }
+        impl Host for Refuses {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let made: Vec<u64> = features.iter().filter(|f| f["type"] == "extrude").map(|f| f["component"].as_u64().unwrap()).collect();
+                if design["components"].as_array().unwrap().len() > 1 {
+                    self.opened.push(made.clone());
+                    if made.contains(&7) && (self.never || made[0] != 7) {
+                        return Err("Chamfer1: invalid input: no edge at [0, 0, 0]".into());
+                    }
+                }
+                let timeline: Vec<Value> = features.iter().map(|f| json!({ "type": "Other", "name": f["name"] })).collect();
+                let bodies: Vec<Value> = features.iter().filter(|f| f["type"] == "extrude" || f["type"] == "import").map(|_| built(8.0, [1.0; 3])).collect();
+                let parameters: Vec<Value> = design["params"].as_array().unwrap().iter().map(|p| json!({ "name": p["name"], "value": 2.0 })).collect();
+                Ok(json!({ "timeline": timeline, "parameters": parameters, "bodies": bodies }))
+            }
+        }
+        let imports: Vec<Value> = [4, 7].map(|c| json!({ "type": "import", "id": c - 3, "name": "solid", "component": c, "step": "ISO" })).into();
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [],
+            "features": imports,
+            "components": [{ "id": 4, "name": "a", "parent": 0 }, { "id": 7, "name": "d", "parent": 4 }],
+            "occurrences": [{ "id": 8, "component": 4 }, { "id": 11, "component": 7 }], "assembly": { "id": 12 } });
+        let mut chamfered = a_history();
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        for (never, opened, reasons) in [(false, vec![vec![4, 7], vec![7, 4]], ["", ""]), (true, vec![vec![4, 7], vec![7, 4], vec![4]], ["", "history-rebuild"])] {
+            let mut host = Refuses { never, opened: Vec::new() };
+            let got = history(vec![candidate(4, "a", Ok(a_history())), candidate(7, "d", Ok(chamfered.clone()))], &solids, Some(&mut host), false);
+            assert_eq!(host.opened, opened);
+            let said: Vec<&str> = got.report["components"].as_array().unwrap().iter().map(|c| c["reason"].as_str().unwrap_or("")).collect();
+            assert_eq!(said, reasons);
+        }
     }
 
     #[test]
