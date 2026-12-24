@@ -74,6 +74,9 @@ const OFFSET_FACES: &str = "D087EFE5";
 const COMBINE: &str = "2A94257F";
 const BODY_SELECTION: &str = "9716F783";
 const MOVE: &str = "64E40C8E";
+const SCALE: &str = "D45FD6C4";
+/// The kind of a Scale's point on the body itself (docs/fusion/FORMAT.md "Scale").
+const PICKED_POINT: u32 = 1;
 const MOVE_FACE: &str = "21B67709";
 /// A Move whose motion lays a point, a line and a plane of its bodies on others.
 const ALIGN: &str = "359F7902";
@@ -806,13 +809,22 @@ pub enum Feature {
         /// The instances left out, counted from 1, the original.
         skip: Vec<u32>,
     },
+    /// Bodies made larger or smaller about a point.
+    Scale {
+        name: String,
+        bodies: Vec<String>,
+        /// The point that stays, mm in the component's coordinates.
+        origin: [f64; 3],
+        /// Expressions: one for all directions, or one each for x, y and z.
+        factors: Vec<String>,
+    },
 }
 
 impl Feature {
     /// Every name of a body it holds: those it gives and those it acts on.
     fn body_names(&mut self) -> Vec<&mut String> {
         match self {
-            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Loft { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Extrude { bodies, .. } | Feature::Revolve { bodies, .. } | Feature::Sweep { bodies, .. } | Feature::Pipe { bodies, .. } | Feature::Loft { bodies, .. } | Feature::Primitive { bodies, .. } | Feature::Move { bodies, .. } | Feature::Scale { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::Draft { body, .. } | Feature::Offset { body, .. } | Feature::Thread { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
@@ -1266,6 +1278,7 @@ impl History {
                     }
                 }
                 Feature::Draft { angle, .. } => *angle = swapped(angle),
+                Feature::Scale { factors, .. } => factors.iter_mut().for_each(|f| *f = swapped(f)),
                 Feature::Sweep { .. } | Feature::Loft { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::MoveFace { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } => {}
             }
         }
@@ -1521,6 +1534,17 @@ impl History {
                     "origin": ["0 mm", "0 mm", "0 mm"], "rotate_axis": axis, "angle": format!("{angle} rad"),
                     "translate": translate.map(|t| format!("{t} mm")), "component": component,
                 }),
+                Feature::Scale { name, bodies, origin, factors } => {
+                    let mut feature = json!({
+                        "type": "scale", "id": id, "name": name, "bodies": bodies, "origin": origin,
+                        "factor": "1", "component": component,
+                    });
+                    match &factors[..] {
+                        [one] => feature["factor"] = json!(one),
+                        each => feature["factors"] = json!(each),
+                    }
+                    feature
+                }
                 // as SolidCraft saves a split: the plane, or an origin plane that is not
                 // looked at beside several planes or a sketch's curves
                 Feature::Split { name, body, pieces, cut } => {
@@ -6957,6 +6981,55 @@ fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
     Some(MoveRecord { kind, matrix, holder, parameters })
 }
 
+/// A Scale's record (docs/fusion/FORMAT.md "Scale").
+#[derive(Debug, PartialEq)]
+struct ScaleRecord {
+    /// The factor for all directions, as the record repeats it.
+    factor: f64,
+    /// The object of the point that stays.
+    point: u64,
+    /// The parameter items: one for all directions, or those of x, y and z.
+    items: Vec<u64>,
+    /// The holder of the selections of its bodies.
+    holder: u64,
+}
+
+fn scale_record(design: &Design, id: u64) -> Option<ScaleRecord> {
+    let d = design.bytes(id);
+    let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+    let of = |c: &mut Cursor, group: &str| design.reference(c)?.id().filter(|r| design.group(*r) == group);
+    if c.u8()? != 0 {
+        return None;
+    }
+    // a text in front of the factor, empty where it is there
+    match c.u8()? {
+        0 => {}
+        1 if c.u32()? == 0 => {}
+        _ => return None,
+    }
+    let factor = c.f64()?;
+    let point = of(&mut c, HOLE_POINT)?;
+    let one = design.reference(&mut c)?.id();
+    if c.u32()? != 1 || c.u8()? != 0 {
+        return None;
+    }
+    let uniform = c.u8()? == 1;
+    let mut each = Vec::new();
+    for _ in 0..3 {
+        each.extend(design.reference(&mut c)?.id());
+    }
+    if c.u32()? != 1 {
+        return None;
+    }
+    let holder = of(&mut c, PROFILE)?;
+    let items = match (uniform, one) {
+        (true, Some(one)) if each.is_empty() => vec![one],
+        (false, None) if each.len() == 3 => each,
+        _ => return None,
+    };
+    items.iter().all(|i| design.group(*i) == ITEM).then_some(ScaleRecord { factor, point, items, holder })
+}
+
 /// A Mirror's record (docs/fusion/FORMAT.md "Mirror").
 #[derive(Debug, PartialEq)]
 struct MirrorRecord {
@@ -11116,11 +11189,11 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 }
 
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
-/// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
+/// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, or an Emboss.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -11503,7 +11576,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | ALIGN | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -11568,6 +11641,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // its sketch and whether it rises from there
     let mut drilled: HashMap<u64, (usize, Vec<Bar>, f64, bool)> = HashMap::new();
     // (the feature, its count, its angle)
+    let mut scales: Vec<(usize, Vec<&Parameter>)> = Vec::new();
     let mut circular_values: Vec<(usize, &Parameter, &Parameter)> = Vec::new();
     // where each feature of the file starts in the history
     let mut starts: Vec<(u64, usize)> = Vec::new();
@@ -11851,6 +11925,36 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             moves_by_parameters += usize::from(m.parameters > 0);
             move_parameters += m.parameters;
             out.features.push(Feature::Move { name: unique(named(d, word, place)), bodies, axis, angle, translate });
+            continue;
+        }
+        if design.group(f) == SCALE {
+            let me = |what: &str| format!("the Scale {} (object {f}) {what}", named(d, "Scale", place));
+            let Some(m) = scale_record(design, f).filter(|_| design.class_version(f) == 3) else {
+                return Err(refusal("scale", "record not read", me("has a record that is not read")));
+            };
+            let factors: Option<Vec<&Parameter>> = m.items.iter().map(|i| by_item.get(i).copied()).collect();
+            let Some(factors) = factors.filter(|f| f.iter().all(|p| p.unit.is_empty() && p.value > 0.0) && (f.len() > 1 || f[0].value == m.factor)) else {
+                return Err(refusal("scale", "factor not read", me("has a factor whose parameter is not read")));
+            };
+            // a point of a sketch may lie in another component, whose coordinates it then has
+            let point = match hole_point(design, m.point) {
+                Some((point, PICKED_POINT)) => point,
+                Some((_, kind)) => return Err(refusal("scale", &format!("point of the kind {kind}"), me("is made about a point of a kind that is not read"))),
+                None => return Err(refusal("scale", "point not read", me("has a point that is not read"))),
+            };
+            let ours = |held: Vec<u64>| held.into_iter().filter(|r| only.is_none_or(|o| o.contains(r))).collect::<Vec<u64>>();
+            let Some(held) = held_bodies(design, m.holder).map(ours).filter(|h| !h.is_empty()) else {
+                return Err(refusal("scale", "of other than whole bodies", me("names something that is not a whole body")));
+            };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("scale-body", &what, me(&why)))?;
+            for &p in &factors {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                    wanted.push(p);
+                }
+            }
+            scales.push((out.features.len(), factors));
+            out.features.push(Feature::Scale { name: unique(named(d, "Scale", place)), bodies, origin: point.map(|x| num(x * MM)), factors: Vec::new() });
             continue;
         }
         if design.group(f) == SPLIT {
@@ -14368,7 +14472,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } => *distance = length,
-            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thicken { .. } => {}
+            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::Draft { .. } | Feature::Thicken { .. } => {}
         }
     }
     for (k, was) in &resized {
@@ -14502,6 +14606,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if let Some(Feature::Pipe { diameter, wall, .. }) = out.features.get_mut(k) {
             (*diameter, *wall) = (outer, thickness.filter(|_| !bored));
         }
+    }
+    for (k, by) in scales {
+        let Feature::Scale { factors, .. } = &mut out.features[k] else { continue };
+        *factors = by.into_iter().map(|p| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 }).collect();
     }
     for (k, n, turn) in circular_values {
         let Feature::Circular { count, angle, .. } = &mut out.features[k] else { continue };
@@ -19986,6 +20094,53 @@ mod tests {
             // the kinds of one are not the other's, and a Move has one holder
             assert_eq!([12, 14, 15].map(|id| move_record(&design, id)), [None, None, None]);
         }
+    }
+
+    #[test]
+    fn a_scale_gives_its_point_its_factors_and_its_bodies() {
+        use crate::structure::tests::{plain, streams};
+        let null = || vec![0u8];
+        let read = |text: &[u8], one: Option<u64>, uniform: u8, each: [Option<u64>; 3], holder: u64| {
+            let to = |r: Option<u64>| r.map_or_else(null, |r| plain(r, 3));
+            let mut fields = vec![vec![0u8], text.to_vec(), 1.5f64.to_le_bytes().to_vec(), plain(30, 3), to(one)];
+            fields.extend([1u32.to_le_bytes().to_vec(), vec![0, uniform]]);
+            fields.extend(each.map(to));
+            fields.extend([1u32.to_le_bytes().to_vec(), plain(holder, 3)]);
+            let classes = [SCALE, ITEM, HOLE_POINT, PROFILE].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let mut objects = vec![(classes[0].as_str(), 10, "", fields.concat())];
+            objects.extend([20, 21, 22, 23].map(|id| (classes[1].as_str(), id, "", vec![0, 0])));
+            objects.push((classes[2].as_str(), 30, "", vec![0, 0]));
+            objects.push((classes[3].as_str(), 40, "", vec![0, 0]));
+            let (meta, bulk) = streams(3, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            scale_record(&design, 10)
+        };
+        let scale = |items: &[u64]| Some(ScaleRecord { factor: 1.5, point: 30, items: items.to_vec(), holder: 40 });
+        let xyz = [Some(21), Some(22), Some(23)];
+        assert_eq!(read(&[0], Some(20), 1, [None; 3], 40), scale(&[20]));
+        assert_eq!(read(&[1, 0, 0, 0, 0], Some(20), 1, [None; 3], 40), scale(&[20]));
+        assert_eq!(read(&[0], None, 0, xyz, 40), scale(&[21, 22, 23]));
+        // the two kinds mixed, a direction missing, a holder of something else
+        assert_eq!(read(&[0], Some(20), 0, xyz, 40), None);
+        assert_eq!(read(&[0], None, 1, [None; 3], 40), None);
+        assert_eq!(read(&[0], None, 0, [Some(21), None, Some(23)], 40), None);
+        assert_eq!(read(&[0], Some(20), 1, [None; 3], 30), None);
+    }
+
+    #[test]
+    fn a_scale_is_written_with_one_factor_or_three() {
+        let written = |factors: &[&str]| {
+            let factors = factors.iter().map(|f| f.to_string()).collect();
+            let scale = Feature::Scale { name: "Scale1".into(), bodies: vec!["Body 34".into()], origin: [1.0, 2.0, 3.0], factors };
+            History { features: vec![scale], ..History::default() }.written(4, 2)[0].clone()
+        };
+        let one = json!({ "type": "scale", "id": 4, "name": "Scale1", "bodies": ["Body 34"], "origin": [1.0, 2.0, 3.0], "factor": "d5", "component": 2 });
+        assert_eq!(written(&["d5"]), one);
+        let mut three = one;
+        three["factor"] = json!("1");
+        three["factors"] = json!(["d5", "0.5", "2"]);
+        assert_eq!(written(&["d5", "0.5", "2"]), three);
     }
 
     #[test]
