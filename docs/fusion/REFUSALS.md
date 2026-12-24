@@ -141,14 +141,6 @@ for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corne
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
 
-**Built right, the stored solid's area off**: `1.000 Standoff (8-32, Aluminum).f3d`
-(`github/VEX-CAD__VEX-CAD-Fusion-360-Library/Hardware/Standoffs`), Revolve1, and `Prong` of
-`bike mount v4.f3d` (`github/doudar__SmartSpin2k`), Fillet2: equal volume, area 933.908 against
-933.960 and 3457.670 against 3457.707 mm². The file stores the edge of a plane and a torus as
-a spline up to 1.2 µm off the true curve, and SolidCraft measures the stored solid with it: the
-standoff's hexagon side is 92.8502 mm² calculated and 92.8591 measured. A lead, ours: write
-such an edge more exactly into the STEP (`autodesk-core`, `step`), not a wider limit.
-
 ## Looked at and ours
 
 - "the ball is as wide as a face it rolls on, so its centre stays put and the round cannot

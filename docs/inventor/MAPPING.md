@@ -2833,7 +2833,9 @@ rounded ends and a bore): 6 sides + 2 torus zones + 2 flat rings + bore = 933.90
 STEP measures 933.90811, with the stored curves 933.95972. On Inventor parts whose rebuilt history
 had such edges as its only difference, the area of rebuild and stored solid agreed to 1e-6 ...
 3e-5 with the stored curves and to 1e-9 ... 1e-10 with these (`Clutch Nut.ipt`,
-`Shock Bushing.ipt`, `Shock Body 1.3 Length.ipt`, `DIN 128 - A8.ipt`). The area Inventor keeps
+`Shock Bushing.ipt`, `Shock Body 1.3 Length.ipt`, `DIN 128 - A8.ipt`). SolidCraft reads the
+stored solids of the ten `Powersports Water Pump Assembly.f3d` and `Water Pump Base
+Isolated.f3d` whole with these edges; with the stored ones it left faces out. The area Inventor keeps
 in the file does not decide it: it is itself off by 1e-5 on these parts (nearer on 15, further
 on 12). A lower u can bring a part under the limits above that kept 1.E-5 before
 (`Zespół1_Shrinkwrap_1.ipt`: now 0.0024, and SolidCraft joins 2 of its 1575 faces; volume the
