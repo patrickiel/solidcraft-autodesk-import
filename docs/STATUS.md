@@ -18,7 +18,11 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open.
+Nothing is open. Taken, and can be undone:
+
+- Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
+  `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
+  either. It can make that run up to about four hours longer.
 
 ## Where it stands
 
