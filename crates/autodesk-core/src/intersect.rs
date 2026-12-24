@@ -28,6 +28,10 @@ const STEP: f64 = 1e-3;
 /// Two derivatives that differ by less, relatively, are one: the knot between is smooth.
 const SAME: f64 = 1e-6;
 
+/// How many points the finer curves of one solid may add to its text, some 27 MB: a tenth of
+/// the design file SolidCraft opens by default ([`crate::design::OPEN_LIMIT_BYTES`]).
+const POINTS_MOST: usize = 250_000;
+
 /// A plane and a torus that an edge lies on.
 #[derive(Clone, Copy, PartialEq)]
 struct Pair {
@@ -202,6 +206,13 @@ impl Pair {
     }
 }
 
+fn net_points(curve: &Curve) -> usize {
+    match curve {
+        Curve::Spline { points, .. } => points.len(),
+        _ => 0,
+    }
+}
+
 fn length(v: V3) -> f64 {
     dot(v, v).sqrt()
 }
@@ -215,8 +226,13 @@ fn bezier(net: &[V3; 4], s: f64) -> V3 {
 }
 
 /// `solid` with every edge between a plane and a torus on a curve within [`FINE`] of both, or
-/// as it is where there is none to be written so. Its faces, vertices and other edges stay.
+/// as it is where there is none to be written so, or where they would take more than
+/// [`POINTS_MOST`] points. Its faces, vertices and other edges stay.
 pub fn refined(solid: &Solid) -> Cow<'_, Solid> {
+    within(solid, POINTS_MOST)
+}
+
+fn within(solid: &Solid, most: usize) -> Cow<'_, Solid> {
     let asked = |c: usize| matches!(solid.curves[c], Curve::Spline { tolerance, .. } if tolerance > FINE);
     if !solid.edges.iter().any(|e| asked(e.curve)) {
         return Cow::Borrowed(solid);
@@ -248,6 +264,7 @@ pub fn refined(solid: &Solid) -> Cow<'_, Solid> {
         };
     }
     let mut finer: Vec<Option<Curve>> = vec![None; solid.curves.len()];
+    let mut added = 0;
     for (c, pair) in pairs.iter().enumerate() {
         let Some(Some(pair)) = pair else { continue };
         let ends_on_it = solid
@@ -261,6 +278,12 @@ pub fn refined(solid: &Solid) -> Cow<'_, Solid> {
             });
         if ends_on_it {
             finer[c] = pair.finer(&solid.curves[c]);
+            if let (Some(new), old) = (&finer[c], &solid.curves[c]) {
+                added += net_points(new).saturating_sub(net_points(old));
+                if added > most {
+                    return Cow::Borrowed(solid);
+                }
+            }
         }
     }
     if finer.iter().all(Option::is_none) {
@@ -432,5 +455,14 @@ mod tests {
         // across the touching point the two branches cannot be told apart by a point off both
         let across = solid(a, &[-0.3, 0.45], 0.5);
         assert!(matches!(refined(&across), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn a_solid_whose_finer_edges_take_too_many_points_stays() {
+        let stored = solid(3.175, &[-1.8, 0.0, 1.8], 0.05);
+        let added = net_points(&refined(&stored).curves[0]) - net_points(&stored.curves[0]);
+        assert!(added > 0);
+        assert!(matches!(within(&stored, added), Cow::Owned(_)));
+        assert!(matches!(within(&stored, added - 1), Cow::Borrowed(_)));
     }
 }

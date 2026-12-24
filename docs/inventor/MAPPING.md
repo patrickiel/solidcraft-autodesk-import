@@ -2823,6 +2823,10 @@ written as stored:
   between the surfaces; Kantorovich's condition). So near a point where the surfaces touch and
   two branches cross, a point never lands on the other branch. The touching point itself (both
   distances ≤ 1e-12 mm) stays.
+- the finer curves of the solid add at most 250,000 points to its text (some 27 MB, a tenth of
+  the design file SolidCraft opens); beyond it all its curves stay. `Rover_Full.f3d` (three
+  solids of 0.7 million more) would be a design of 287 MB, which SolidCraft does not open;
+  `wheel.ipt` (`github/TimofeyTishkin__Inventor/BOBR`) gains 1.8 million, the next solid 0.1.
 
 Each knot span is cut into 1, 2, 4 ... 64 cubic pieces until the pieces are within 1e-6 mm of the
 curve at their quarters. d of *The uncertainty written* is then taken with 1e-6 mm for these
