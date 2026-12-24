@@ -2282,7 +2282,9 @@ imports, the bodies of the other components are compared in that opening too, an
 where they belong are written in front (next paragraph) in the next one. When SolidCraft does not open the design at all and its
 answer begins with a feature's name, the last component with a feature of that name is
 written in front, once, when it holds a feature that names an edge, a face or a body (`6a -
-Gantry Left` of `PrintNC-V3.0.f3d`, whose Shell1 finds no face behind the history of `WasteBoard`); else, or when the
+Gantry Left` of `PrintNC-V3.0.f3d`, whose Shell1 finds no face behind the history of `WasteBoard`); the plugin's design opens
+there with the failure on the feature, and the component of the first such feature, no import, is written in front in
+the same way; else, or when the
 answer stays, it gives way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone).
 

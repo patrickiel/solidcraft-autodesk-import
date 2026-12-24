@@ -1412,16 +1412,27 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // not one for each opening
                         let failed = failed_at(&reply, features);
                         let mut owners: Vec<(usize, String)> = Vec::new();
+                        // whose feature fails first, when that is no import
+                        let mut failing: Option<usize> = None;
                         let mut from = 0;
                         for (k, d) in all.iter().enumerate() {
                             let end = from + d.history.as_ref().map_or(0, |h| h.features.len());
                             let own = failed.iter().find(|&&(at, import)| (from..end).contains(&at) && (import || at == failed[0].0));
-                            if let Some(&(at, _)) = own {
+                            if let Some(&(at, import)) = own {
+                                if !import {
+                                    failing = Some(k);
+                                }
                                 owners.push((k, feature_not_built(&reply["timeline"][at]).unwrap_or_default()));
                             }
                             from = end;
                         }
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
+                        // the plugin's design opens with the failure on the feature, where the
+                        // command line's does not open: the component is written first once, too
+                        if let Some(k) = failing.filter(|&k| !keep && kept > 1 && finds(k) && moved.insert(all[k].component)) {
+                            front = vec![all[k].component];
+                            continue;
+                        }
                         // an import SolidCraft only warns of leaves its body there: whoever
                         // else is not as built would be moved in front in the next opening
                         let noted = failed.iter().all(|&(at, import)| import && reply["timeline"][at]["error"].as_str().is_none_or(str::is_empty));
@@ -3238,10 +3249,10 @@ mod tests {
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![7, 4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", ""]);
         // a feature refused behind them may be so for a feature before it: it is asked again
-        // without the imports, and then costs its own component
+        // without the imports, then once with its component in front, and then costs that one
         let mut host = Warns { also: Some("no edge at"), astray: false, opened: Vec::new(), solids: Vec::new() };
         let got = history(all(), &solids, Some(&mut host), false);
-        assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![4]]);
+        assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![7, 4], vec![4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-rebuild"]);
         // many solids beside them: one that stands nowhere gives way, and the next opening is
         // the whole design although the histories left name an edge (the two bodies are
@@ -3258,9 +3269,11 @@ mod tests {
     #[test]
     fn a_history_the_design_does_not_open_with_is_written_first_once() {
         /// Does not open a design of several histories unless `d`, or for `never` no order
-        /// at all, is written first.
+        /// at all, is written first; `opens`: opens it with the failure on the feature, as
+        /// the plugin is told it.
         struct Refuses {
             never: bool,
+            opens: bool,
             opened: Vec<Vec<u64>>,
         }
         impl Host for Refuses {
@@ -3270,13 +3283,17 @@ mod tests {
                 let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
                 let features = design["features"].as_array().unwrap();
                 let made: Vec<u64> = features.iter().filter(|f| f["type"] == "extrude").map(|f| f["component"].as_u64().unwrap()).collect();
+                let mut error = Value::Null;
                 if design["components"].as_array().unwrap().len() > 1 {
                     self.opened.push(made.clone());
                     if made.contains(&7) && (self.never || made[0] != 7) {
-                        return Err("Chamfer1: invalid input: no edge at [0, 0, 0]".into());
+                        if !self.opens {
+                            return Err("Chamfer1: invalid input: no edge at [0, 0, 0]".into());
+                        }
+                        error = json!("invalid input: no edge at [0, 0, 0]");
                     }
                 }
-                let timeline: Vec<Value> = features.iter().map(|f| json!({ "type": "Other", "name": f["name"] })).collect();
+                let timeline: Vec<Value> = features.iter().map(|f| json!({ "type": "Other", "name": f["name"], "error": if f["name"] == "Chamfer1" { error.clone() } else { Value::Null } })).collect();
                 let bodies: Vec<Value> = features.iter().filter(|f| f["type"] == "extrude" || f["type"] == "import").map(|_| built(8.0, [1.0; 3])).collect();
                 let parameters: Vec<Value> = design["params"].as_array().unwrap().iter().map(|p| json!({ "name": p["name"], "value": 2.0 })).collect();
                 Ok(json!({ "timeline": timeline, "parameters": parameters, "bodies": bodies }))
@@ -3290,11 +3307,13 @@ mod tests {
         let mut chamfered = a_history();
         chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
         for (never, opened, reasons) in [(false, vec![vec![4, 7], vec![7, 4]], ["", ""]), (true, vec![vec![4, 7], vec![7, 4], vec![4]], ["", "history-rebuild"])] {
-            let mut host = Refuses { never, opened: Vec::new() };
-            let got = history(vec![candidate(4, "a", Ok(a_history())), candidate(7, "d", Ok(chamfered.clone()))], &solids, Some(&mut host), false);
-            assert_eq!(host.opened, opened);
-            let said: Vec<&str> = got.report["components"].as_array().unwrap().iter().map(|c| c["reason"].as_str().unwrap_or("")).collect();
-            assert_eq!(said, reasons);
+            for opens in [false, true] {
+                let mut host = Refuses { never, opens, opened: Vec::new() };
+                let got = history(vec![candidate(4, "a", Ok(a_history())), candidate(7, "d", Ok(chamfered.clone()))], &solids, Some(&mut host), false);
+                assert_eq!(host.opened, opened);
+                let said: Vec<&str> = got.report["components"].as_array().unwrap().iter().map(|c| c["reason"].as_str().unwrap_or("")).collect();
+                assert_eq!(said, reasons);
+            }
         }
     }
 
