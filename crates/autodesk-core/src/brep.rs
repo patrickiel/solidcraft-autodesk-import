@@ -5094,6 +5094,21 @@ pub fn borders(
         .collect()
 }
 
+/// The points along the edges `edges` (keys of [`Named::edges`]) from one end to the other,
+/// mm, by the same keys, whatever faces meet there; one that does not read is left out.
+pub fn courses(
+    parsed: &Parsed,
+    node: &[u8],
+    edges: impl IntoIterator<Item = usize>,
+) -> HashMap<usize, Vec<V3>> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    let mut along = |e| match reader.course(e, false)? {
+        Border::At(_, path) => Some((e, path)),
+        Border::Inner => None,
+    };
+    edges.into_iter().filter_map(&mut along).collect()
+}
+
 /// Of the edges `edges` (keys of [`Named::edges`]) of faces that stand alone, by the same
 /// keys: whether the face's loop runs against the edge, from its end to its start. Seen
 /// against the face's outward normal the loop has the face on its left. One that does not
@@ -5238,6 +5253,11 @@ impl Reader<'_> {
     }
 
     fn border(&mut self, number: usize) -> Option<Border> {
+        self.course(number, true)
+    }
+
+    /// The edge as a border; one that two faces share is inner where `alone`.
+    fn course(&mut self, number: usize, alone: bool) -> Option<Border> {
         let (start, from, end, to, coedge, curve, reversed) = self
             .decode_either(number, "edge", "tedge-edge", |f, _| {
                 let start = f.reference()?.ok_or(())?;
@@ -5255,12 +5275,8 @@ impl Reader<'_> {
             return (start == end).then_some(Border::Inner);
         };
         let coedge = coedge?;
-        if self
-            .coedge(coedge)
-            .ok()?
-            .partner
-            .is_some_and(|p| p != coedge)
-        {
+        let partner = self.coedge(coedge).ok()?.partner;
+        if alone && partner.is_some_and(|p| p != coedge) {
             return Some(Border::Inner);
         }
         let (a, b) = (self.vertex(start).ok()?, self.vertex(end).ok()?);
@@ -6780,7 +6796,15 @@ mod tests {
             // the loop runs with the edge
             let sense = border_senses(&parsed, &node, [1]).remove(&1);
             assert_eq!(sense, (partner == -1).then_some(false));
-            borders(&parsed, &node, [1]).remove(&1)
+            let border = borders(&parsed, &node, [1]).remove(&1);
+            // its course is told whether the face stands alone or not
+            let course = courses(&parsed, &node, [1]).remove(&1);
+            match &border {
+                Some(Border::Inner) => assert!(course.is_some_and(|c| c.len() > 2)),
+                Some(Border::At(_, path)) => assert_eq!(course.as_ref(), Some(path)),
+                None => assert_eq!(course, None),
+            }
+            border
         };
         let (a, b) = ([1.0, 0.0, 5.0], [-1.0, 0.0, 5.0]);
         let at = |found: Option<Border>, p: V3| {

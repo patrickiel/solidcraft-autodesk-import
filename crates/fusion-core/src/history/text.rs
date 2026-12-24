@@ -154,7 +154,7 @@ fn of_caps(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3]) -> Result<Outlin
             [dot3(v, x), dot3(v, y)]
         };
         let edges = cap.around.as_deref().filter(|e| !e.is_empty()).ok_or(("edges not read", "whose faces have edges that are not read".to_string()))?;
-        let along = |k: usize| cap.outline.as_ref().filter(|o| o.len() == edges.len()).map(|o| o[k].as_slice());
+        let along = |k: usize| cap.outline.as_ref().or(cap.courses.as_ref()).filter(|o| o.len() == edges.len()).map(|o| o[k].as_slice());
         let pieces = edges.iter().enumerate().map(|(k, e)| piece(e, along(k), &flat)).collect::<Result<Vec<_>, _>>()?;
         // a copy of a face seen is that face
         let mut corners: Vec<V2> = pieces.iter().map(|p| p.at(0.5)).collect();
@@ -253,7 +253,7 @@ mod tests {
     /// A tagged face of the blob `blob`.
     fn tagged(blob: &str, tags: &[(&str, &[i32])], surface: Option<Surface>, around: Option<Vec<NamedEdge>>) -> StoredFace {
         let tags = tags.iter().map(|(kind, numbers)| (kind.to_string(), numbers.to_vec())).collect();
-        StoredFace { face: TaggedFace { tags, surface }, forward: true, alone: None, around, borders: None, outline: None, record: Some((blob.into(), 0)) }
+        StoredFace { face: TaggedFace { tags, surface }, forward: true, alone: None, around, borders: None, outline: None, courses: None, record: Some((blob.into(), 0)) }
     }
 
     /// The start face of the operation 7 within the polygons `loops`, whose points are in

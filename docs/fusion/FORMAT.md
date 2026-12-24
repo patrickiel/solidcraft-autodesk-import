@@ -1789,6 +1789,21 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       that said two pieces are whole, a line twice in a loop as "1 of 2" and "2 of
       2" is cut in three by the loop's curves); `z_mounts_front.f3d` pieces 47114
       (the lines 189 and 192 are named and end on nothing the loop names).
+    - **The faces the extrude made tell the regions.** Its start faces, tag `(1, op)`, stand
+      in the blobs of the bodies as for a sketch text (below, `(1, op)`), and their edges
+      are the outline Fusion used, whatever the pieces object says. Over the 679 files with a
+      name of their own: 404 stale profiles that rules 1 to 5 read have such faces whole, with
+      all edges on the sketch's curves; 315 have the same regions, 89 others. Opened with
+      either: where they differ the faces are right (`ServoSizingTester` and `DeskPad` of
+      `TinyEngineer.f3d`, `DisplayCover` of `TinyEngineerLcdCabinet.f3d` equal the stored
+      solid only with the faces' regions; no component does only with the rules'). Of the
+      profiles the rules refuse, the faces read those of over 30 components: confirmed
+      `Dome Top Half` of `Shifter Cover.f3d`, `Binder` of `TinyEngineerLcdCabinet.f3d`,
+      `tensioner1` of `MOD_JOINT.f3z`, `Orbiter Mount v0` of `RCM_f360_archive.f3z`, one
+      Component of `Claw2D2 v41.f3z`. Not read so: faces not kept whole (37 profiles), none
+      kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
+      (7). In a body, two faces share each edge; the way round an arc is read from the edge
+      itself (`brep::courses`).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in `soldering jig v4.f3d`, in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check
