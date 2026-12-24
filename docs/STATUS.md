@@ -77,19 +77,21 @@ refuses only after minutes (read since the Loft is). No rule from the geometry c
 stays a TIMEOUT in a full run, as in run 15.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Measured on f5a51a1 of 2026-12-23 (with Draft and the forms of Split, before moved
-imports) against the check of run 15: 553 files hold a history, in 4113 components that can have
-one (a component of base features only, or of a design that stores none, has nothing to import
-and is not counted); 2 files were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s;
-`OpenEarable ExG Earpiece.f3z`: no ZIP end record). **149 files are whole**, 1699 components hold
-their history; 31 more files and 402 components are read since and wait for the check. The other
-373 are held by the reading alone 145, the check alone 75, bodies with no chain alone 30 (moved,
-combined, mirrored or patterned bodies that no read feature made, bodies taken from another
-component), several of these 123.
+history). Measured on ba05deb of 2026-12-24 (`tools/fusion_blockers.py --whole`) against the check
+of run 15: 550 files hold a history, in 4049 components that can have one (a component of base
+features only, or of a design that stores none, has nothing to import and is not counted); 2 files
+were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s; `OpenEarable ExG Earpiece.f3z`:
+no ZIP end record). **149 files are whole**, 1687 components hold their history; **116 more files**
+and 1086 components are read since and wait for the check. The other 285 are held by the check
+alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside others, 58.
 
-**At most 325 files are whole once the reading is complete** (247 by the steps the plan
-names), 437 were SolidCraft to keep every history read; 116 never, as bodies with no chain stand.
+**At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
+history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
+profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
+(large), Loft 6 (large). Ahead of them stand the histories that are read whole and differ from the
+stored solid (`history-differs`: 13 files held by that alone), looked into now.
 
+The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
 far (Split: 9 estimated, 1 gained): a step counts as reading every form of its reasons, and a
 history read since the check counts as passing it. The order is the whole files gained for the
