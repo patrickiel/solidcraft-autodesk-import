@@ -600,7 +600,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | extrude | `DD405BC2` | `3FED63D9` |
 | an extrude's profile | `2CA5A1CD` → selection `4BD53E5A` → pieces `0D57BD2F`; `5662F619` (a profile that is not sketch curves) | |
 | record of a body a feature makes | `D26351F0` | |
-| box, cylinder | `F193B033`, `6AA4C36C`; their definitions `CAA90BED`, `92112554` | |
+| box, cylinder, sphere | `F193B033`, `6AA4C36C`, `04A353F2`; the definitions of the first two `CAA90BED`, `92112554` | |
 | fillet | `A07D5F17` | |
 | a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
 | a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
@@ -1076,6 +1076,14 @@ extrudes, fillets and chamfers).
   the feature list leaves out"). No body record names any of them.
 - **Decal** `1339A425` (83/15): a picture on a face. It reaches the record of the body it lies on
   (83 of 83) and no body record names it as maker.
+- **Convert to Sheet Metal** `ACE707B5` (`ConvertToSheetMetal`; 15 in 4 files, class version 0):
+  no body record names it as maker (0 of the 213 in its four designs). From offset 19: `00`, a
+  byte F as an extrude's, references to two holders `2CA5A1CD` and one `69EE2FA7`, u32 1 and the
+  first holder again, a GUID. Each holder selects by a recipe with a face copy `C46D3EEB`; what
+  each picks was not looked at. Bends and flanges (`1CF7B9E3`, `7AFA0A65`) that
+  follow one are features of their own. Samples: `Ender 3 Fully Jointed.f3d` (12, no feature
+  after the last of them), `Main.f3z` 3219, `FlangeCutter.f3z` 173070,
+  `Prusawire.2026.R1_Modeled_Belts` 7806.
 - **Align** `359F7902` (63/20) changes bodies: it derives from Move and reaches a body selection
   `9716F783` and body records in 63 of 63 ("Align"). It is not one of these entries. **Arrange**
   `8ADB24F3` (17/11) is by its class one that moves occurrences; what it selects was not looked
@@ -2808,6 +2816,23 @@ name no sketch and no profile: a plane's placement, a place on it, and sizes.
   134393.
 - Not seen, so not known: the operation 3, a negative DistanceX, DistanceY or Diameter, a
   zero size, named values. What the definitions `CAA90BED` and `92112554` hold is not read.
+
+#### Sphere
+
+`04A353F2` (`SpherePrimitive`), 20 objects in 9 files, all in a feature list; class version 0,
+streams 5 and 8. A Cylinder's record without a height, in another order:
+
+- From offset 19: `00`; a byte F and, when it is 1, the u32 number of named values (0 in all);
+  **u32 operation** (4 in 18, 1 in 2), with no byte 01 in front of it as a Cylinder has; byte
+  01; references to the placement `7B6C3C2D`, to the item of Diameter and to `B556C40D` (it
+  holds a face copy `C46D3EEB`); the byte and the matrix M as a Cylinder's (no matrix in 15);
+  the lists of bodies, the GUID and the rest as there.
+- **Its middle is the origin of X·P·M** (proved): in all 20 a sphere face with that centre and
+  the radius Diameter / 2 is stored. X is the identity in all; M moves 5
+  (`Left Finger BioMech Prosthesis V2 beta` 75387, `ESP32 Time Server enclosure.f3z` 20466,
+  `New assembly.f3z` 4432, `Toy Car with Animatiion.f3d` 3265 by 21 cm; the last is one of
+  three stored sphere faces there). Which way the poles point is not looked at.
+- The two joins: `TinyEngineer.f3d` 844359 and `ESP32 Time Server enclosure.f3z` 20466.
 
 #### Sweep
 

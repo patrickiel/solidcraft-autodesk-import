@@ -587,7 +587,9 @@ component stays its solids):
   in the design where the file places them), patterns and mirrors of components
   (`component-copies`: the copies stand in their places and no longer follow), joints and
   what else holds occurrences together (the design's loss `joints`, not said again for the
-  component), decals (`decals`), position snapshots (loss `position-snapshots`),
+  component), decals (`decals`), conversions to
+  sheet metal (`sheet-metal-rules`: the body stays, its sheet metal rule and flat pattern do
+  not come over), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
@@ -1010,8 +1012,8 @@ component stays its solids):
   - A revolve that makes a surface is not written: the three there are gain no component
     (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
     thickened).
-- Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
-  (`box-record`, `cylinder-record` with its class version), the operation new body, join or
+- Every Box, Cylinder and Sphere (FORMAT.md "Box and Cylinder", "Sphere") has the record that is read
+  (`box-record`, `cylinder-record`, `sphere-record` with its class version), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
   transform` where its placement does not tell one that is read, `no right-handed frame`;
   without a placement its own matrix alone places it), all its size and offset parameters, none of the sizes zero, and negative only the one along the plane's normal
@@ -1253,7 +1255,9 @@ component stays its solids):
 - **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
   a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
   extrude of it by DistanceZ.
-- Box and Cylinder alike: a size whose parameter is not written is its length in mm;
+- **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
+  `(NAME) / 2` with the Diameter parameter's name.
+- Box, Cylinder and Sphere alike: a size whose parameter is not written is its length in mm;
   operations and body names as for an extrude; the plane, face or point the shape was placed
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region

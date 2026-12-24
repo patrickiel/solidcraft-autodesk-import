@@ -55,6 +55,9 @@ const LOFT: &str = "B6678572";
 const LOFT_SECTION: &str = "2F3200BA";
 const BOX: &str = "F193B033";
 const CYLINDER: &str = "6AA4C36C";
+const SPHERE: &str = "04A353F2";
+/// Convert to Sheet Metal: gives a body the rules of sheet metal and changes no face of it.
+const SHEET_METAL: &str = "ACE707B5";
 const PROFILE: &str = "2CA5A1CD";
 const SELECTION: &str = "4BD53E5A";
 const PIECES: &str = "0D57BD2F";
@@ -154,7 +157,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 35] = [
+const NEUTRAL: [(&str, &str); 36] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -185,6 +188,7 @@ const NEUTRAL: [(&str, &str); 35] = [
     (JOINTS[3], ""),
     (JOINTS[4], ""),
     ("1339A425", "decals"),
+    (SHEET_METAL, "sheet-metal-rules"),
     // ReparentDecal: takes a body's decals along to another component
     ("221EA5C3", ""),
     // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
@@ -246,7 +250,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 74] = [
+const KINDS: [(&str, &str); 76] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -296,6 +300,8 @@ const KINDS: [(&str, &str); 74] = [
     ("B6678572", "Loft"),
     ("8ACBA2E5", "ExternalDerived"),
     ("6AA4C36C", "Cylinder"),
+    (SPHERE, "Sphere"),
+    (SHEET_METAL, "ConvertToSheetMetal"),
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
     ("B1E5B971", "DerivedBaseFeature"),
@@ -336,6 +342,15 @@ const RESERVED: [&str; 22] = [
     "mm", "cm", "m", "in", "ft", "deg", "rad", "pi", "e", "sin", "cos", "tan", "asin", "acos",
     "atan", "sqrt", "abs", "min", "max", "floor", "ceil", "round",
 ];
+
+/// The shape of a [`Feature::Primitive`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PrimitiveShape {
+    Box,
+    /// With its axis, a unit vector.
+    Cylinder([f64; 3]),
+    Sphere,
+}
 
 /// Why a design's history is not written: the design stays its exact solids.
 #[derive(Debug, Clone, PartialEq)]
@@ -467,14 +482,13 @@ pub enum Feature {
         face: bool,
         more: Sides,
     },
-    /// A box along the component's axes or a cylinder, SolidCraft's own features.
+    /// A box along the component's axes, a cylinder or a sphere, SolidCraft's own features.
     Primitive {
         name: String,
-        /// The box's corner or the middle of the cylinder's base, in the component's
-        /// coordinates: each a number of mm or an expression.
+        /// The box's corner, the middle of the cylinder's base or of the sphere, in the
+        /// component's coordinates: each a number of mm or an expression.
         at: [Value; 3],
-        /// The cylinder's axis, a unit vector; none: a box.
-        axis: Option<[f64; 3]>,
+        shape: PrimitiveShape,
         /// SolidCraft's keys of its sizes, each with its expression: a negative one runs
         /// against the axis.
         sizes: Vec<(&'static str, String)>,
@@ -1466,10 +1480,11 @@ impl History {
                     }
                     feature
                 }
-                Feature::Primitive { name, at, axis, sizes, operation, bodies } => {
-                    let mut feature = match axis {
-                        Some(axis) => json!({ "type": "cylinder", "base": at, "axis": axis }),
-                        None => json!({ "type": "box", "corner": at }),
+                Feature::Primitive { name, at, shape, sizes, operation, bodies } => {
+                    let mut feature = match shape {
+                        PrimitiveShape::Cylinder(axis) => json!({ "type": "cylinder", "base": at, "axis": axis }),
+                        PrimitiveShape::Box => json!({ "type": "box", "corner": at }),
+                        PrimitiveShape::Sphere => json!({ "type": "sphere", "center": at }),
                     };
                     for (key, value) in [("id", json!(id)), ("name", json!(name)), ("operation", json!(operation)), ("component", json!(component))] {
                         feature[key] = value;
@@ -4060,7 +4075,7 @@ struct PrimitiveRecord {
     /// 4 a new body, 1 join, 2 cut.
     operation: u32,
     /// A box's items: its three lengths, then its two offsets; a cylinder's: its diameter
-    /// and its height.
+    /// and its height; a sphere's: its diameter.
     items: Vec<Option<u64>>,
     /// The placement of the plane it was drawn on; none: its own place is the component's.
     placement: Option<u64>,
@@ -4084,21 +4099,29 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
         1 => properties(&mut c)?,
         _ => return None,
     }
-    if c.u8()? != 1 {
+    let (is_box, is_sphere) = (design.group(id) == BOX, design.group(id) == SPHERE);
+    if !is_sphere && c.u8()? != 1 {
         return None;
     }
     let operation = c.u32()?;
     if c.u8()? != 1 {
         return None;
     }
-    // what it is drawn by, its sizes, its plane and a box's offsets on it
-    design.reference(&mut c)?;
-    let is_box = design.group(id) == BOX;
     let mut items = Vec::with_capacity(5);
-    for _ in 0..if is_box { 3 } else { 2 } {
+    let placement;
+    if is_sphere {
+        // its plane, its diameter, and the face it made
+        placement = design.reference(&mut c)?.id();
         items.push(design.reference(&mut c)?.id());
+        design.reference(&mut c)?;
+    } else {
+        // what it is drawn by, its sizes, its plane and a box's offsets on it
+        design.reference(&mut c)?;
+        for _ in 0..if is_box { 3 } else { 2 } {
+            items.push(design.reference(&mut c)?.id());
+        }
+        placement = design.reference(&mut c)?.id();
     }
-    let placement = design.reference(&mut c)?.id();
     if is_box {
         for _ in 0..2 {
             items.push(design.reference(&mut c)?.id());
@@ -4114,7 +4137,7 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
     (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, placement, matrix, acts })
 }
 
-/// The frame a box or a cylinder stands in: the plane it stands on (`plane`, [`placement`])
+/// The frame a box, a cylinder or a sphere stands in: the plane it stands on (`plane`, [`placement`])
 /// by its own place `own` on it, both by rows. Its origin in mm and its three axes; none when they are no
 /// right-handed unit axes.
 fn primitive_frame(plane: &[f64; 16], own: &[f64; 16]) -> Option<([f64; 3], [[f64; 3]; 3])> {
@@ -7293,7 +7316,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -10651,7 +10674,7 @@ fn change(design: &Design, f: u64) -> Change {
         _ => None,
     };
     let read = match group {
-        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER => match sweep(design, f) {
+        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER | SPHERE => match sweep(design, f) {
             Some((4, _)) => Some(Change::default()),
             Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
             // a loft whose record is not read: every body it names, by a face too
@@ -10779,7 +10802,7 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
             // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER) {
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -11188,12 +11211,12 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
     Ok(out)
 }
 
-/// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
+/// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, or an Emboss.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, SPHERE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -13379,9 +13402,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if matches!(design.group(f), BOX | CYLINDER) {
+        if matches!(design.group(f), BOX | CYLINDER | SPHERE) {
             let is_box = design.group(f) == BOX;
-            let (kind, word, own) = if is_box { ("Box", "box", "box-record") } else { ("Cylinder", "cylinder", "cylinder-record") };
+            let (kind, word, own, roles): (_, _, _, &[&str]) = match design.group(f) {
+                BOX => ("Box", "box", "box-record", &["DistanceX", "DistanceY", "DistanceZ", "OffsetDistanceX", "OffsetDistanceY"]),
+                CYLINDER => ("Cylinder", "cylinder", "cylinder-record", &["Diameter", "Height"]),
+                _ => ("Sphere", "sphere", "sphere-record", &["Diameter"]),
+            };
             let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, kind, place));
             let Some(record) = primitive_record(design, f) else {
                 return Err(refusal(own, &format!("class version {}", design.class_version(f)), me("has a record that is not read")));
@@ -13400,7 +13427,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some((at, axes)) = primitive_frame(&plane, &record.matrix.unwrap_or(IDENTITY)) else {
                 return Err(refusal("primitive-place", "no right-handed frame", me("stands in a frame that is not read")));
             };
-            let roles: &[&str] = if is_box { &["DistanceX", "DistanceY", "DistanceZ", "OffsetDistanceX", "OffsetDistanceY"] } else { &["Diameter", "Height"] };
             let mut sizes: Vec<&Parameter> = Vec::with_capacity(roles.len());
             for (item, role) in record.items.iter().zip(roles) {
                 match item.and_then(|i| by_item.get(&i).copied()).filter(|p| p.role == *role && p.value.is_finite()) {
@@ -13408,13 +13434,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     None => return Err(refusal("primitive-size", &format!("{role} not read"), me(&format!("has no parameter {role} that is read")))),
                 }
             }
-            let shifts = sizes.split_off(if is_box { 3 } else { 2 });
-            // the last size runs along the plane's normal, a negative one against it
+            let shifts = sizes.split_off(if is_box { 3 } else { roles.len() });
+            // the last size of a box or cylinder runs along the plane's normal, a negative one against it
             for (k, p) in sizes.iter().enumerate() {
                 if p.value.abs() * MM < 1e-7 {
                     return Err(refusal("primitive-size", &format!("{} is zero", p.role), me(&format!("has a {} of zero", p.role))));
                 }
-                if p.value < 0.0 && k + 1 < sizes.len() {
+                if p.value < 0.0 && (k + 1 < sizes.len() || p.role == "Diameter") {
                     return Err(refusal("primitive-size", &format!("{} is negative", p.role), me(&format!("has a negative {}, whose side is not proved", p.role))));
                 }
             }
@@ -13447,7 +13473,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     name, sketch: standing - 1, points: Vec::new(), distance: String::new(), positive: true, operation,
                     symmetric: None, all: false, offset: None, from: None, face: false, bodies, more: Sides::default(),
                 },
-                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), axis: (!is_box).then(|| axes[2].map(num)), sizes: Vec::new(), operation, bodies },
+                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), shape: match design.group(f) { BOX => PrimitiveShape::Box, CYLINDER => PrimitiveShape::Cylinder(axes[2].map(num)), _ => PrimitiveShape::Sphere }, sizes: Vec::new(), operation, bodies },
             });
             continue;
         }
@@ -14561,10 +14587,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        let Feature::Primitive { at, axis, sizes, .. } = &mut out.features[s.place] else { continue };
-        if axis.is_some() {
-            let [diameter, height] = s.sizes[..] else { continue };
-            *sizes = vec![("radius", format!("({}) / 2", size(diameter, false))), ("height", size(height, false))];
+        let Feature::Primitive { at, shape, sizes, .. } = &mut out.features[s.place] else { continue };
+        if *shape != PrimitiveShape::Box {
+            let Some((diameter, height)) = s.sizes.split_first() else { continue };
+            sizes.push(("radius", format!("({}) / 2", size(diameter, false))));
+            sizes.extend(height.iter().map(|h| ("height", size(h, false))));
             continue;
         }
         for (p, (k, against)) in s.sizes.iter().zip(s.along) {
@@ -14684,7 +14711,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("pcb-holes-empty", holes_in_openings, "a PCBHole stands in an opening the board's outline already has and is left out: it removed nothing");
     lose("pcb-plating", plated, "the plating of a board's holes is drawn as two plain circles for each hole: the drill hole and one smaller by the copper's thickness the design keeps");
     lose("pcb-drills", drills, "the drill holes of a board come from its PCB layout, which is not in the file: they are one cut of circles, each with the place and the size of the hole the file keeps, as plain numbers");
-    lose("primitive-fixed", standing, "a box or a cylinder stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
+    lose("primitive-fixed", standing, "a box, a cylinder or a sphere stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
     lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
@@ -14728,6 +14755,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "joint-origins" => "the timeline's joint origins are not imported",
             "component-copies" => "the timeline's patterns and mirrors of components are not imported: each copy they made is placed where the file has it, and no longer follows them",
             "decals" => "the timeline's decals (pictures on a face) are not imported",
+            "sheet-metal-rules" => "the timeline's conversions to sheet metal are not imported: the body stays as it is, without its sheet metal rule and flat pattern",
             "meshes" => "the timeline's meshes and the features that change them are not imported: no feature that is read is made of one",
             "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
@@ -14803,7 +14831,7 @@ fn taken_whole(design: &Design, list: &[u64]) -> BTreeSet<u64> {
     used.flatten().filter_map(|r| body_record(design, r)).filter(|b| b.2).map(|b| b.0).collect()
 }
 
-/// The operation of an extrude, a revolve, a sweep, a pipe, a box or a cylinder, and its
+/// The operation of an extrude, a revolve, a sweep, a pipe, a box, a cylinder or a sphere, and its
 /// bodies.
 fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
     match design.group(f) {
@@ -14812,7 +14840,7 @@ fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
         SWEEP => sweep_header(design, f).map(|h| (h.operation, h.acts)),
         PIPE => pipe_header(design, f).map(|h| (h.operation, h.acts)),
         LOFT => loft_header(design, f).map(|h| (h.operation, h.acts)),
-        BOX | CYLINDER => primitive_record(design, f).map(|h| (h.operation, h.acts)),
+        BOX | CYLINDER | SPHERE => primitive_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
 }
@@ -14852,7 +14880,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
                 SKETCH_FEATURE => true,
                 REMOVE_BODY => removed_body(design, g).is_some_and(|r| r != left),
                 // a cut of other bodies, when it names the bodies it cuts
-                EXTRUDE | REVOLVE | BOX | CYLINDER => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
+                EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
                     let cut = named(g);
                     !cut.is_empty() && !cut.contains(&left)
                 },
@@ -17196,15 +17224,22 @@ mod tests {
         assert_eq!(why(&[0, 1, 0, 1], 30.0, Some(30.0)), "a setting not known");
     }
 
-    /// A Box 10 (or a Cylinder) with the operation `operation`, the items 40 to 44, the
+    /// A Box 10 (or a Cylinder, a Sphere) with the operation `operation`, the items 40 to 44, the
     /// placement 60 and its own place `own`; it takes in the body 32.
-    fn primitive_streams(is_box: bool, operation: u32, own: Option<[f64; 16]>) -> (Meta, Vec<u8>) {
+    fn primitive_streams(group: &str, operation: u32, own: Option<[f64; 16]>) -> (Meta, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
-        let mut d = vec![0, 1, 0, 0, 0, 0, 1];
+        let mut d = vec![0, 1, 0, 0, 0, 0];
+        if group != SPHERE {
+            d.push(1);
+        }
         d.extend(operation.to_le_bytes());
         d.push(1);
-        let refs: &[u64] = if is_box { &[70, 40, 41, 42, 60, 43, 44] } else { &[70, 40, 41, 60] };
+        let refs: &[u64] = match group {
+            BOX => &[70, 40, 41, 42, 60, 43, 44],
+            CYLINDER => &[70, 40, 41, 60],
+            _ => &[60, 40, 70],
+        };
         refs.iter().for_each(|r| d.extend(plain(*r, v)));
         d.push(own.is_none() as u8);
         own.iter().flatten().for_each(|x| d.extend(x.to_le_bytes()));
@@ -17215,7 +17250,7 @@ mod tests {
         d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
         d.extend([0; 12]);
         let empty = || vec![0, 0];
-        let mut objects = vec![(if is_box { BOX } else { CYLINDER }, 10, d), (PROFILE, 14, empty()), (BODY_RECORD, 32, empty()), (PLACEMENT, 60, empty()), ("CAA90BED", 70, empty())];
+        let mut objects = vec![(group, 10, d), (PROFILE, 14, empty()), (BODY_RECORD, 32, empty()), (PLACEMENT, 60, empty()), ("CAA90BED", 70, empty())];
         objects.extend((40..45).map(|id| (ITEM, id, empty())));
         let named: Vec<(String, u64, Vec<u8>)> = objects.into_iter().map(|(c, id, d)| (format!("{c}-0000-0000-0000-000000000000"), id, d)).collect();
         let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
@@ -17225,11 +17260,11 @@ mod tests {
     }
 
     #[test]
-    fn a_box_and_a_cylinder_give_their_operation_their_items_their_place_and_their_bodies() {
+    fn a_box_a_cylinder_and_a_sphere_give_their_operation_their_items_their_place_and_their_bodies() {
         let own = [1.0, 0.0, 0.0, 3.5, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-        for (is_box, items) in [(true, &[40, 41, 42, 43, 44][..]), (false, &[40, 41])] {
+        for (group, items) in [(BOX, &[40, 41, 42, 43, 44][..]), (CYLINDER, &[40, 41]), (SPHERE, &[40])] {
             for own in [Some(own), None] {
-                let (mut meta, bulk) = primitive_streams(is_box, 1, own);
+                let (mut meta, bulk) = primitive_streams(group, 1, own);
                 {
                     let design = Design::new(&meta, &bulk).unwrap();
                     let r = primitive_record(&design, 10).unwrap();
@@ -17307,11 +17342,12 @@ mod tests {
     }
 
     #[test]
-    fn a_box_and_a_cylinder_are_written_with_their_parameters() {
+    fn a_box_a_cylinder_and_a_sphere_are_written_with_their_parameters() {
         let mut h = History {
             features: vec![
-                Feature::Primitive { name: "Box1".into(), at: [json!("12.0 mm - d4"), json!(0.0), json!(3.0)], axis: None, sizes: vec![("length", "-d1".into()), ("width", "d2".into()), ("height", "5 mm".into())], operation: "new_body", bodies: vec!["Body 34".into()] },
-                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], axis: Some([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec!["Body 34".into()] },
+                Feature::Primitive { name: "Box1".into(), at: [json!("12.0 mm - d4"), json!(0.0), json!(3.0)], shape: PrimitiveShape::Box, sizes: vec![("length", "-d1".into()), ("width", "d2".into()), ("height", "5 mm".into())], operation: "new_body", bodies: vec!["Body 34".into()] },
+                Feature::Primitive { name: "Cylinder1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], shape: PrimitiveShape::Cylinder([0.0, 0.0, 1.0]), sizes: vec![("radius", "(d1) / 2".into()), ("height", "d2".into())], operation: "cut", bodies: vec!["Body 34".into()] },
+                Feature::Primitive { name: "Sphere1".into(), at: [json!(1.0), json!(2.0), json!(3.0)], shape: PrimitiveShape::Sphere, sizes: vec![("radius", "(d1) / 2".into())], operation: "new_body", bodies: vec![] },
                 Feature::Sketch { name: "Box2 (base)".into(), plane: None, sketch: box_outline([(20.0, Some("d1")), (10.0, None)]) },
             ],
             params: ["d1", "d4"].map(|n| json!({ "name": n, "expr": "20 mm", "unit": "mm" })).to_vec(),
@@ -17326,15 +17362,18 @@ mod tests {
             "type": "cylinder", "id": 5, "name": "Cylinder1", "base": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0], "radius": "(d1) / 2", "height": "d2",
             "operation": "cut", "component": 2, "participants": ["Body 34"],
         }));
+        assert_eq!(written[2], json!({
+            "type": "sphere", "id": 6, "name": "Sphere1", "center": [1.0, 2.0, 3.0], "radius": "(d1) / 2", "operation": "new_body", "component": 2,
+        }));
         let lengths = |v: &Value| v["sketch"]["constraints"].as_array().unwrap()[4..].to_vec();
-        assert_eq!(written[2]["sketch"]["points"][2]["pos"], json!([20.0, 10.0]));
-        assert_eq!(lengths(&written[2]), [json!({ "type": "length", "l": 0, "value": 20.0, "id": "k5", "param": "d1" }), json!({ "type": "length", "l": 1, "value": 10.0, "id": "k6" })]);
+        assert_eq!(written[3]["sketch"]["points"][2]["pos"], json!([20.0, 10.0]));
+        assert_eq!(lengths(&written[3]), [json!({ "type": "length", "l": 0, "value": 20.0, "id": "k5", "param": "d1" }), json!({ "type": "length", "l": 1, "value": 10.0, "id": "k6" })]);
         // a parameter that gets a name of its own has it in all of them
         h.distinct(&mut ["d1".to_string(), "d4".to_string()].into());
         let written = h.written(4, 2);
         assert_eq!((&written[0]["corner"][0], &written[0]["length"]), (&json!("12.0 mm - d4_2"), &json!("-d1_2")));
         assert_eq!(written[1]["radius"], json!("(d1_2) / 2"));
-        assert_eq!(lengths(&written[2])[0]["param"], json!("d1_2"));
+        assert_eq!(lengths(&written[3])[0]["param"], json!("d1_2"));
     }
 
     #[test]
@@ -17942,7 +17981,7 @@ mod tests {
         assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
         assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of a revolve's several bodies");
         // every feature that is read and makes a body comes along; what gives no body does not
-        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER] {
+        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER, SPHERE] {
             assert_eq!(chain(&[(maker, 61, 31, &[]), MOVED_IT], &[(20, 61)]).unwrap().list, [61, 77], "{maker}");
         }
         assert_eq!(refused(&[(SHELL, 61, 31, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: body made by Shell");
