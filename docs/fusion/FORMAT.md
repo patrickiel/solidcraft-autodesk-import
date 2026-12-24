@@ -669,9 +669,10 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   `16722593` SurfaceStitch, `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
-  `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
+  `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
-  `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange").
+  `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
+  `74479086` MoveBody ("Move").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
   one component; streams 3: 9, 4: 10, 5: 9, 8: 21; 13 are one sketch and one extrude);
   in 34 of them every extrude is one side by a distance with a profile that is read
@@ -5184,6 +5185,13 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   `DCA267ED`, `C2CEDAE7`, `362B7EC3` (`ESP32 Time Server enclosure.f3z` object 68932).
   Faces, components and sketch objects are among them; which class is which was not
   worked out.
+- **A MoveBody `74479086` (class version 1) is a free Move under a class of its own**: 33 in one
+  file, `Reciprocating Motion.f3d` (object 5327), each behind a base feature and naming its one
+  body. The record is the Move's, with a GUID where the Move's is zeros (the same in the two
+  compared: `c7816482-7ed9-49da-a3e9-ff1a8fdbf8f6`); the u32 in front of the name is 0x6d and
+  0x40 in those. The transform is of kind 5 in all 33, its matrix always there: translations of
+  up to 4 mm. Built so, SolidCraft gives exactly the stored solid of 20 of the 23 components with
+  a body; of the other three it does not model two base bodies and leaves faces of the third out.
 - **The matrix moves the body in its component's coordinates, proved by built
   histories**: with the bodies moved by it about the component's origin, SolidCraft
   builds exactly the stored solids of `Magum23__DTS-diy-wheel-truing-stand/wheel_aligment_arm_right_20mm_offset.f3d`

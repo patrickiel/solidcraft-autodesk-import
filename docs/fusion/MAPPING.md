@@ -1586,7 +1586,7 @@ component stays its solids):
   body that names it). A Move given by distances or by an angle no longer follows its
   parameters (loss `move-fixed`, degraded; its parameters are not written and not counted
   as `parameters-of-sketches`). A Move without a stored motion moves nothing and is written
-  so. An **Align** is written the same way under its own name, and no longer follows what it
+  so. A **MoveBody** is a Move. An **Align** is written the same way under its own name, and no longer follows what it
   laid on each other (loss `align-fixed`, degraded). Refused: a record that is not read, a
   matrix that is no rotation with a translation, and selections that
   name anything but one body record each (faces, sketch objects, components; `move-kind`
