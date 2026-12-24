@@ -1573,6 +1573,9 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
   its orthonormal axes. Sample on XZ: design 3 of `43c180f4a9531a95f395`, object 214:
   x = (1, 0, 0), y = (0, 0, −1), so the normal is +Y.
   **It does not say where the sketch stands**: the frame does (next).
+- **A frame's axis can be a hair short of a unit**: y (0, 0, 0.999999978) in the frames of the
+  sketches 370 and 2033 of `github/skifli__splad/production/Splad v25.f3z`; a normal made of
+  the axes is brought to length 1 before it is compared.
 - **A sketch stands on its frame `F47A46FB`**, whatever placement its feature names. The
   sketch lists the object: a matrix by rows as the placement's, at offset 22; without one it
   is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Some are written from
@@ -2010,10 +2013,11 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
 - **A thin extrude** (the end of field 10; 43 of the 8221 extrudes of class versions 7 and
   8 in the files up to 40 MB, all of version 8):
   a byte **T, 1 when the extrude is thin**: a wall along its curves instead of the regions
-  they bound; a byte **W, where the wall lies by the curves**; 3 zero bytes; a reference,
-  **the item of the wall's thickness** (its parameter has the role `Side1WallThickness`;
-  null when T = 0); a second reference (null in all 43: a second thickness, by the look);
-  4 zero bytes. With T = 0 all of it is zero.
+  they bound; then for each side a **u32 W, where the wall lies by the curves**, and a
+  reference, **the item of the wall's thickness** (roles `Side1WallThickness` and
+  `Side2WallThickness`). With one side, and when symmetric, the second pair is 0 and null.
+  With T = 0 all of it is zero. Both pairs are set in a thin extrude of two sides:
+  `macro keyboard v2.f3z` (below) extrude 156162, W = 2 and 1 mm on each.
   - **The profile**: each holder `2CA5A1CD` names selections `5A1BF548`, one for each
     curve ("Single sketch curves" under "Which sketch"): the curves of one holder are one
     chain. The selection leads to a pick `E2CEFD18` whose last two u64
@@ -2022,10 +2026,14 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     object has its holder with `5662F619` as in any extrude. Seen: four holders of one
     line each (`110mm_y_alignment_spacer.f3d`, 1115), 53 curves in 6 holders (the metric
     wallets, 43513), 62 in 3 (the imperial wallets, 21553), one holder of 2 to 6 curves
-    in the others. One thin extrude has a profile of regions
-    (`github/jeevan8232__macrokeyboard/fusion360/macro keyboard v2.f3z`, extrude 155508:
-    selection `4BD53E5A`, new body, 1 mm, W = 0): the wall along the regions' outlines,
-    by the look; not read.
+    in the others.
+  - **A profile of regions** (selections `4BD53E5A`): the wall runs along the outline of
+    the regions together, not between two that touch. Two, both of component "led strip" of
+    `github/jeevan8232__macrokeyboard/fusion360/macro keyboard v2.f3z`: 155508 (Extrude1, a
+    new body, 1 mm, W = 0) with the wall inside the region gives the body of the file's step
+    4 (1560 mm³); 156162 (Extrude4, a join of 4 mm to each side, three regions side by side
+    in Sketch5, along parts of its lines) with the wall outside the three gives that of step
+    7 (2819.44644 mm³, 5981.74493 mm²).
   - **W = 1 (25): half the thickness to each side of the curves.** Proven:
     `github/VoronDesign__Voron-Trident/CAD/native_assemblies/110mm_y_alignment_spacer.f3d`,
     extrude 1115 (a cut of 0.1 mm to an object): with the wall centred SolidCraft builds
@@ -2054,7 +2062,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     21.6980. Also `Wallet_mm.f3d` 10601 and the macro keyboard's (above).
   - Not known: what decides the side of W = 0 and of W = 2 for an open chain (the way
     the chain runs, or its shape: the one open chain proven bends one way and nothing in
-    the corpus tells the two apart); the second reference; a thin extrude with a taper
+    the corpus tells the two apart); walls that differ on the two sides (none seen); a thin extrude with a taper
     angle (none seen).
 - **The named values** (field 1): each is s8 its name, s8 its type, and the value as
   the type lays it out; the header goes on behind the last as without them. All 40
@@ -2514,8 +2522,11 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       `Arms_Body v1.f3d` (40723), `OpenHornet Canopy Bow.f3z` (669, 850), `Claw2D2 v41.f3z`
       (59773, 59810), `Prusawire.2026.R1_Modeled_Belts.f3z` (613, 5924, 268419); a new body in
       `Micro Class Drone.f3d` (41432, sketches 41363 and 40960). Four revolves of `Original
-      Filter_Challenge Research_CAD.f3d` (4641, 19613, 32446, 33111) have such a profile too
-      (operation not looked up).
+      Filter_Challenge Research_CAD.f3d` have such a profile too: 4641 a new body, 19613
+      and 33111 a join, 32446 a cut. Not written: with 19613 tried as one revolve for
+      each sketch, its component's history still fails in a boolean of SolidCraft's (SMLib's
+      check refuses the result), and the other components have more reasons; nothing proves
+      the rule.
     - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
       the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
