@@ -1638,7 +1638,9 @@ component stays its solids):
     to, Fusion the record on the other. A plane: x_dir = v, y_dir = u of its frame. A face:
     the plane of the copies kept alone that carry exactly its recipe's tags (only these look
     outward as the face was picked), against their outward normal. Both are moved by the
-    transform of the tool's holder, always: it is the identity for the component's own. One
+    transform of the tool's holder, always: it is the identity for the component's own. A body
+    that is a sheet of one flat face, read from the copy the file keeps of it
+    (`history::flat_sheet`), is a face in this. One
     is written as `plane`; several as `plane_trim.planes` in the file's order, which gives
     both programs the same order of cells.
   - **One straight sketch line** → the plane through it along the sketch's normal, the name on
@@ -1664,7 +1666,8 @@ component stays its solids):
     are, and the two halves share the plane of the cut: the self-check decides.
   - Refused, `split` with `record not read`, `body not found`, `no piece`, `several bodies`
     (another number of records than bodies, or several planes), `several tools` (curves
-    beside planes or faces), `tool is a body` (SolidCraft: "is not a surface body"), `plane not
+    beside planes or faces), `tool is a body` (no flat sheet: SolidCraft's split
+    takes one face of a surface body, extended, and no solid), `plane not
     read`, `transform not read` (none, or no rigid one; no sample with a plane that is read),
     `face not read`, `face not planar`, `face not stored`, `several copies of the face` (in
     different places or looking opposite ways), `sketch curve not read`, `sketch curves not
@@ -2470,7 +2473,7 @@ not build ("What is written", "Taper angles"), a revolve
 to an object or with a setting not proved, a profile of faces with a sketch text or single sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
-without a stored motion, a Split by a body, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
+without a stored motion, a Split by a body that is no flat sheet, a curved face, curves that do not join or curves and planes together, a Mirror of patterns or of a feature kind not named above, a rectangular
 pattern of an imported body's faces or with directions that are not proved, a
 circular pattern of three instances or more over a part of a turn or of a feature kind not named above,
 every other feature kind, and

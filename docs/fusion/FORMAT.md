@@ -5696,6 +5696,24 @@ bodies in pieces: 498 in 113 files, 485 in a feature list, 13 in a timeline only
     `DECODE_Differential_Turret_Fusion360.f3z` not read (blobs over 12 MB).
   - Face, 4 read: the same in all (`Optical Path.f3z`, 12361; `Prusawire.2026.R1_Modeled_Belts.f3z`,
     8812 and 22361, both bodies on their sides; `CENTERSTAGE_Off_Season_Fusion360.f3z`, 15164).
+- **A body as the tool is mostly a surface body.** The copy the holder's selection keeps
+  ("Combine") is a record of the component's `.smb`. Of the 35 Splits in eight files:
+
+  | The tool's copy | Splits |
+  |---|---|
+  | a sheet of one flat face | `Assem1.f3z`, 2989; `vz200.f3d`, 61790, 61944, 61977 |
+  | a sheet of one spline face | `vz200.f3d`, 61911; `BiomecanichalLegProsthesisPrototype_Version2.f3d`, 1141 |
+  | a bent sheet, 4 to 14 faces | `HapCompass.f3z`, 14782 (5 faces); `Monitor_5-Zoll.f3d`, 17475, 17508, 17541, 17574 (5); `SMBeeHive1.2.f3z`, 24175, 24220, 66353 (4), 24265 (6), 104306 (8), 104397 (14); `vz200.f3d`, 61238, 61271 (4), 7914 (8) |
+  | a solid; each time the body is cut into three | `Halo Assembly.f3z`, 37782, 37806, 37830, 37854 (11 faces); `Micro Class Drone.f3d`, 65239, 67389, 69527, 71784 (10) |
+  | no copy found; two made records | `HapCompass.f3z`, 23719, 23775, 49286 |
+  | does not read ("partners run the same way") | `SMBeeHive1.2.f3z`, 96234 |
+
+  Two more, `Monitor_5-Zoll.f3d`, 8471 and 20104, were not looked at.
+  **One flat face cuts as a planar face does: the body split keeps the side against its
+  outward normal.** `Assem1.f3z`, 2989: the sheet lies at x = 367 mm and looks along +x;
+  `Arm02` holds the part before it (15616244.66 mm³), `for_arm` the part behind it
+  (5524776.39 mm³), and SolidCraft gives both from the plane. The one design that shows it.
+  Open: which record each of the three pieces of a cut by a solid has.
 - **Each lump is a body of its own**: one plane makes two or three new bodies of one body in 8
   Splits (`macro keyboard v2.f3z`, 649: one piece below, two above). Which lump gets which
   record is not known; the body split can itself be cut into lumps on its own side

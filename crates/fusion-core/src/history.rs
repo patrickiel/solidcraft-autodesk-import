@@ -8356,7 +8356,7 @@ fn split_face_by<'f>(design: &Design, s: &SplitFaceRecord, faces: impl Fn() -> &
     match tools.iter().filter(|t| curve(t.1)).count() {
         0 => {
             let [(holder, selection)] = tools[..] else { return Err(("several tools", "divides by several planes, faces or bodies")) };
-            let plane = split_plane(design, &faces, holder, selection)?;
+            let plane = split_plane(design, &faces, |_| None, holder, selection)?;
             // a plane has no end, a face has
             if !s.extended && design.group(selection) != PLANE_SELECTION {
                 return Err(("tool not extended", "divides by a face as far as it reaches"));
@@ -8410,8 +8410,8 @@ enum SplitBy {
 }
 
 /// What the Split `id` gives; else (what, the sentence's end). `faces`: the design's stored
-/// faces.
-fn split_parts<'f>(design: &Design, id: u64, faces: impl Fn() -> &'f [StoredFace]) -> Result<SplitParts, (&'static str, &'static str)> {
+/// faces; `sheet`: the flat sheet the body a holder names is.
+fn split_parts<'f>(design: &Design, id: u64, faces: impl Fn() -> &'f [StoredFace], sheet: impl Fn(u64) -> Option<FlatSheet>) -> Result<SplitParts, (&'static str, &'static str)> {
     let s = split_record(design, id).ok_or(("record not read", "has a record that is not read"))?;
     let bodies = split_bodies(design, &s.bodies).unwrap_or_default();
     if bodies.is_empty() {
@@ -8431,7 +8431,7 @@ fn split_parts<'f>(design: &Design, id: u64, faces: impl Fn() -> &'f [StoredFace
     let curve = |s: u64| design.group(s) == PLANE_SELECTION && design.refs_of(s, PLANE_NAME).is_empty() && design.refs_of(s, FRAME).is_empty();
     let by = match tools.iter().filter(|t| curve(t.1)).count() {
         0 => {
-            let planes = tools.iter().map(|(holder, s)| split_plane(design, &faces, *holder, *s)).collect::<Result<Vec<_>, _>>()?;
+            let planes = tools.iter().map(|(holder, s)| split_plane(design, &faces, &sheet, *holder, *s)).collect::<Result<Vec<_>, _>>()?;
             // one after the other they part a body into one piece more than they are
             let apart = bodies.len() > 1 || s.made.len() <= planes.len();
             SplitBy::Planes(planes, !apart)
@@ -8447,14 +8447,18 @@ fn split_parts<'f>(design: &Design, id: u64, faces: impl Fn() -> &'f [StoredFace
 
 /// The plane the selection `selection` of the holder `holder` of a Split's tool names,
 /// **turned round**: Fusion leaves the body split on the side against the plane's u × v, or
-/// against the face's outward normal, and SolidCraft on the side the normal points to
-/// (docs/fusion/MAPPING.md "Split"). Both are in the coordinates of the component that has
+/// against the outward normal of the face or of the flat sheet `sheet` gives for a body, and
+/// SolidCraft on the side the normal points to (docs/fusion/MAPPING.md "Split"). Both are in the coordinates of the component that has
 /// them, and the holder's transform takes them to the Split's. Else (what, the sentence's end).
-fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], holder: u64, selection: u64) -> Result<[[f64; 3]; 3], (&'static str, &'static str)> {
+fn split_plane<'f>(design: &Design, faces: impl FnOnce() -> &'f [StoredFace], sheet: impl FnOnce(u64) -> Option<FlatSheet>, holder: u64, selection: u64) -> Result<[[f64; 3]; 3], (&'static str, &'static str)> {
     // how the plane's or the face's component stood to the Split's when the Split was made
     let moved = || transform(design, holder).ok_or(("transform not read", "cuts by a plane or a face whose place in the component is not read"));
     match design.group(selection) {
-        BODY_SELECTION => Err(("tool is a body", "cuts by a body, which SolidCraft's split does not take")),
+        BODY_SELECTION => {
+            let [point, outward] = sheet(holder).ok_or(("tool is a body", "cuts by a body that is no flat sheet, which SolidCraft's split does not take"))?;
+            let t = moved()?;
+            Ok(face_plane(carried(&t, point.map(|c| c / MM)).map(|c| c * MM), turned(&t, outward).map(|c| -c)))
+        }
         PLANE_SELECTION => {
             let ([o, u, v], _) = selection_plane(design, selection).ok_or(("plane not read", "cuts by a plane that is not read"))?;
             let t = moved()?;
@@ -11811,6 +11815,8 @@ struct Shared<'a> {
     /// extrude from or to a vertex.
     alone: &'a dyn Fn() -> KeptAlone,
     lone: std::cell::OnceCell<KeptAlone>,
+    /// The plane of a sheet ([`flat_sheet`]), asked for by a Split by a body.
+    sheet: &'a dyn Fn(&str, usize) -> Option<FlatSheet>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -11856,12 +11862,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, None)
+    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, &|_, _| None, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, sheet: &dyn Fn(&str, usize) -> Option<FlatSheet>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -11916,6 +11922,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         bodies: std::cell::OnceCell::new(),
         kept: std::cell::OnceCell::new(),
         alone,
+        sheet,
         lone: std::cell::OnceCell::new(),
         all,
         unread_parameters,
@@ -12832,7 +12839,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("split", "record not read", me("has a record that is not read")));
             }
             let faces = || shared.stored.get_or_init(|| (shared.faces)()).as_slice();
-            let parts = split_parts(design, f, faces).map_err(|(what, why)| refusal("split", what, me(why)))?;
+            let sheet = |holder: u64| {
+                let (blob, record) = kept_tool(design, shared.kept.get_or_init(|| kept_records(design)), home, holder)?;
+                (shared.sheet)(&blob, record)
+            };
+            let parts = split_parts(design, f, faces, sheet).map_err(|(what, why)| refusal("split", what, me(why)))?;
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.named(design, &parts.bodies, &mut out.features).map_err(|(what, why)| refusal("split", &what, me(&why)))?;
             let mut exchanged = false;
@@ -16242,7 +16253,7 @@ pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     let mut out = Vec::new();
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), Some(&mut out))?;
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), Some(&mut out))?;
     Ok(out)
 }
 
@@ -16252,7 +16263,7 @@ pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), None)
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -16304,6 +16315,22 @@ fn stored_alone(data: &[u8]) -> KeptAlone {
         }
     }
     out
+}
+
+/// A point (mm) of a flat sheet and its outward normal.
+type FlatSheet = [[f64; 3]; 2];
+
+/// The sheet that is the body of the record `record` of the model blob `name` of the design
+/// in the archive `data`: a surface body of one flat face. None for any other body.
+fn flat_sheet(data: &[u8], name: &str, record: usize) -> Option<FlatSheet> {
+    let members = crate::blob_members(data).ok()?;
+    let blob = members.iter().find(|m| !m.history && m.name == name)?.read(data).ok()?;
+    let body = crate::open_blob(&blob, None, 0).ok()?.surface(record).ok()?;
+    let [face] = &body.faces[..] else { return None };
+    match body.surfaces.get(face.surface)? {
+        Surface::Plane { origin, normal, .. } => Some([*origin, if face.forward { *normal } else { normal.map(|c| -c) }]),
+        _ => None,
+    }
 }
 
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
@@ -20791,12 +20818,13 @@ mod tests {
             record: None,
         };
         let up = [0.0, 0.0, 1.0];
+        let sheet = |_: u64| None;
         let sideways = [plane("4", 5.0, [1.0, 0.0, 0.0], true, true)];
         let parts = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
             let (meta, bulk) = split_streams(tools, cut, made, false, [0; 3]);
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
-            split_parts(&design, 10, || faces)
+            split_parts(&design, 10, || faces, sheet)
         };
         // of a Split of one body into two by one plane: the body, the piece and the plane
         let read = |tools: &[(&str, &[u64])], cut: &[u64], made: &[u64], faces: &[StoredFace]| {
@@ -20824,7 +20852,7 @@ mod tests {
             let (meta, bulk) = split_streams_moved(&[tool], &[34], &[35], false, [0; 3], moved);
             let meta = structure::meta(&meta).unwrap();
             let design = Design::new(&meta, &bulk).unwrap();
-            split_parts(&design, 10, || &sideways).map(|p| match p.by {
+            split_parts(&design, 10, || &sideways, sheet).map(|p| match p.by {
                 SplitBy::Planes(planes, false) => (p.bodies, p.made, planes[0]),
                 other => panic!("{other:?}"),
             })
@@ -20852,6 +20880,13 @@ mod tests {
         assert_eq!(refused(&[BY_PLANE, (PLANE_SELECTION, &[31])], &[34], &[35], &[]), "several tools");
         assert_eq!(refused(&[(PLANE_SELECTION, &[29])], &[34], &[35], &[]), "plane not read");
         assert_eq!(refused(&[(BODY_SELECTION, &[36])], &[34], &[35], &[]), "tool is a body");
+        // a flat sheet, by the holder that names it: against its outward normal, moved
+        let (meta, bulk) = split_streams_moved(&[(BODY_SELECTION, &[36])], &[34], &[35], false, [0; 3], Some(&t));
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let by = split_parts(&design, 10, || &[], |holder| (holder == 12).then_some([[5.0, 0.0, 0.0], [1.0, 0.0, 0.0]])).unwrap().by;
+        let SplitBy::Planes(planes, false) = by else { panic!("{by:?}") };
+        assert_eq!((planes[0][0], normal(planes[0])), ([0.0, 25.0, 0.0], [0.0, -1.0, 0.0]));
         assert_eq!(refused(&[(FACES_PROFILE, &[])], &[34], &[35], &[]), "face not read");
 
         // a plane and a face, in the file's order; which piece is which is proved while they
