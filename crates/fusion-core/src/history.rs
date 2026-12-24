@@ -4559,6 +4559,26 @@ fn side(h: &ExtrudeHeader, two: bool, distance: Option<f64>) -> f64 {
     }
 }
 
+/// The profile of the extrude `f` as its own start faces show it (docs/fusion/MAPPING.md
+/// "History", "A profile that is not read"): the sketch's plane, its curves and a point in each
+/// region. `distance`: its length with its sign, if it has one.
+fn own_profile(design: &Design, shared: &Shared, f: u64, header: &ExtrudeHeader, distance: Option<f64>) -> Option<([[f64; 3]; 3], Vec<Curve>, Vec<V2>)> {
+    // a start of its own would count from these faces once more; of two sides neither tells
+    // where the sketch lay
+    if header.start != 0 || ![1, 3].contains(&header.sides) {
+        return None;
+    }
+    let made = operations(design, f)?;
+    let stored = shared.stored.get_or_init(|| (shared.faces)());
+    let (at, way) = text::started(stored, &made, header.sides == 3)?;
+    let against = header.sides == 1 && side(header, false, distance) < 0.0;
+    let plane = face_plane(at, if against { way.map(|c| -c) } else { way }).map(|v| v.map(num));
+    let outline = text::profile(stored, &made, plane)?;
+    let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: f, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+    let points = region_points(&curves, &outline.loops).ok()?;
+    Some((plane, curves, points))
+}
+
 /// The second side and the taper angles of the extrude with the header `h`
 /// (docs/fusion/MAPPING.md "History", "Two sides" and "Taper angles"), or why not: the
 /// refusal's code, its detail and what the extrude "has" or "is". `at` gives the parameter
@@ -11570,6 +11590,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the extrudes whose profile is of several sketches
     let mut of_several = 0;
     let mut texts_drawn = 0;
+    let mut profiles_drawn = 0;
     let mut flat_embosses = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
@@ -14018,6 +14039,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         };
         // a profile that is a face (docs/fusion/MAPPING.md "History", "An extrude of a face")
         let (mut plain, mut beside): (Option<(Vec<[f64; 3]>, [f64; 3])>, Option<(Vec<[f64; 3]>, [f64; 3])>) = (None, None);
+        // a profile that is not read, as the faces the extrude made show it
+        let own = || own_profile(design, shared, f, &header, distance.map(|p| p.value)).filter(|_| wall.is_none());
+        let mut owned = None;
         if !picked.is_empty() {
             let no = |what: &str, why: &str| refusal("profile-faces", what, me(&format!("has a profile that {why}")));
             if holders.iter().any(|h| !design.refs_of(*h, TEXT_SELECTION).is_empty()) {
@@ -14026,13 +14050,24 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if holders.iter().any(|h| !design.refs_of(*h, PLANE_SELECTION).is_empty()) {
                 return Err(no("faces and single sketch curves", "is faces and single sketch curves"));
             }
-            let (points, normal) = match picked[..] {
+            let got = match picked[..] {
                 [selection] => picked_face(design, shared, component, selection).map(|(point, normal)| (vec![point], normal)),
                 _ => picked_faces(design, shared, component, &picked),
-            }
-            .map_err(|(what, why)| no(what, why))?;
+            };
+            let (points, normal) = match got {
+                Ok(got) => got,
+                Err((what, why)) => {
+                    owned = own();
+                    if owned.is_none() {
+                        return Err(no(what, why));
+                    }
+                    (Vec::new(), [0.0; 3])
+                }
+            };
             // faces beside regions of a sketch: extruded as those are, in front of them (below)
-            if holders.iter().any(|h| !design.refs_of(*h, SELECTION).is_empty()) {
+            if owned.is_some() {
+                // the whole profile is in it
+            } else if holders.iter().any(|h| !design.refs_of(*h, SELECTION).is_empty()) {
                 if !["join", "cut"].contains(&operation) {
                     return Err(no("faces and sketch curves, neither a join nor a cut", "is faces and sketch curves and is neither a join nor a cut"));
                 }
@@ -14151,7 +14186,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // in the text's plane (docs/fusion/MAPPING.md "History", "An extrude of a sketch text")
         let lettering: Vec<u64> = holders.iter().flat_map(|h| design.refs_of(*h, TEXT_SELECTION)).collect();
         let mut lettered: Option<(u64, Vec<V2>)> = None;
-        if let (Some(key), None, true) = (lettering.first(), &wall, found.is_empty()) {
+        if owned.is_none() && wall.is_none() && !found.is_empty() && (!lettering.is_empty() || found.iter().any(|x| !sketches.contains_key(&x.0))) {
+            owned = own();
+        }
+        let mut draw = |name: String, (plane, curves, points): ([[f64; 3]; 3], Vec<Curve>, Vec<V2>), out: &mut History, sketches: &mut HashMap<u64, Sketch>| {
+            out.features.push(Feature::Sketch { name, plane: Some(plane), sketch: tables(&curves) });
+            sketches.insert(f, Sketch { place: out.features.len() - 1, origin: plane[0], normal: cross(plane[1], plane[2]), curves, away: Vec::new(), others: Vec::new() });
+            profiles_drawn += 1;
+            points
+        };
+        if let Some(own) = owned {
+            lettered = Some((f, draw(unique(format!("{} (profile)", named(d, "Extrude", place))), own, &mut out, &mut sketches)));
+            found.clear();
+        } else if let (Some(key), None, true) = (lettering.first(), &wall, found.is_empty()) {
             let no = |what: &str, why: &str| refusal("profile-sketch", &format!("a sketch text: {what}"), me(&format!("has a sketch text as its profile {why}")));
             if holders.iter().any(|h| !design.refs_of(*h, PLANE_SELECTION).is_empty()) {
                 return Err(no("beside single sketch curves", "beside single sketch curves"));
@@ -14258,7 +14305,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             // at the height its curves have: there it starts
             let picked: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
-            let sketch = match &wall {
+            let mut sketch = match &wall {
                 // at the height all its curves have
                 Some((_, chains, ..)) => std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n))).unwrap_or(sketch),
                 None => sketch.at_height_of(design, &picked),
@@ -14311,10 +14358,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             });
             let picks = match shown.flatten() {
                 Some(points) => vec![points],
-                None => mine.iter().map(|q| profile(&design, *q, sketch)).collect::<Result<_, _>>().map_err(|mut r| {
-                    r.message = me(&format!("has a profile that is not read: {}", r.message));
-                    r
-                })?,
+                None => match mine.iter().map(|q| profile(&design, *q, sketch)).collect::<Result<_, _>>() {
+                    Ok(picks) => picks,
+                    Err(mut r) => {
+                        let Some(own) = Some(own).filter(|_| !several).and_then(|own| own()) else {
+                            r.message = me(&format!("has a profile that is not read: {}", r.message));
+                            return Err(r);
+                        };
+                        let points = draw(unique(format!("{} (profile)", named(d, "Extrude", place))), own, &mut out, &mut sketches);
+                        sketch = &sketches[&f];
+                        found.clear();
+                        vec![points]
+                    }
+                },
             };
             for p in picks.into_iter().flatten() {
                 if !points.iter().any(|o| near(*o, p, 1e-6)) {
@@ -14736,6 +14792,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
     lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
+    lose("profile-outlines", profiles_drawn, "an extrude whose profile the file does not hold, or not as it is read, has it as plain curves, from the faces the extrude made: it follows no change of its sketch or of the face it was");
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
     lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");
     lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");

@@ -1500,6 +1500,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
+        "profile-outlines" => ("Extrudes with their profile drawn from their own faces", "feature", "degraded"),
         "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),

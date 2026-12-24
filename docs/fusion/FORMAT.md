@@ -2403,6 +2403,23 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
+    - **An extrude keeps the faces it made**, not only one of a text: a model blob holds the
+      extrude's own body (of a cut its tool) as it was before the join or cut, tagged with the
+      extrude's operations alone: `(1, op)` the start faces, `(2, op)` the end faces, a number
+      from 3 on for each side face, twice where a wall stands in two pieces. So the profile's
+      outline is there where the picked face is stored nowhere or the sketch is not in the file. Seen in all
+      11 looked at: `Duct_Printed_Mount_Adapter.f3d` 203 (5 mm along −z from z 423.85; sides
+      19 to 24, 23 and 24 twice), `case bottom - F3Z.f3z` 3008, `xy_joints.f3d` 35750 and
+      `Main.f3z` 56352 (cuts to an object), `ROBOTIC ARM.f3z` 113708, `BH SB3 spinbike
+      +Insert v3.f3d` 3901 (158 faces, splines), `SINGLE Encoder.f3d` 2629 (a cut through
+      all), `New assembly.f3z` 675, `butane torch v2.f3z` 631. A symmetric extrude's start
+      faces lie half its length from the profile's plane (`Splad v25.f3z` 12749: starts at y 7.5, ends
+      at 11.5), and each of its side faces has a tag for either half, one number with two operations:
+      `[("14", [367]), ("14", [368])]`. A side face that lies on another feature's has that one's
+      tag too (`side_skirt_a_300_x2.f3d` 6847). A blob can hold the body twice, whole and with
+      later cuts (`robotic arm shoulder_BASE.f3d` 4070: two start faces, 17 edges, 8 side
+      numbers). `RCM_f360_archive.f3z` 950: two designs with the same object number, and in one of
+      them two blobs whose bodies stand 0.04 mm apart.
     - **A sketch text**, 3 (3) / 177: the holder names no `4BD53E5A` but a selection
       **`92F9A5F4`**: a GUID text, an s16 of digits that is the sketch's object id
       (`1622`), a reference to a name `90055C05` whose u64 at 21 is the object id of the
