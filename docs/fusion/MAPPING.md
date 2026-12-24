@@ -906,6 +906,11 @@ component stays its solids):
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
   `circular-feature` with `Sweep`), and its sketches are not
   lent to or brought from another component.
+- Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
+  (`flange-record` with its class version, `flange-rule`), its sizes as parameters
+  (`flange-size`), a position and a height datum that are known and an angle that is not 0
+  (`flange-place`), whole edges (`flange-edge` with `a width of its own` or the reason a fillet's
+  edge has), one open profile or closed ones of one sketch (`flange-profile`, `profile-sketch`).
 - Every Pipe (FORMAT.md "Pipe") has the record that is read (`pipe-header` with its class
   version), the operation new body, join or cut (`pipe-operation`), a round section
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
@@ -1264,6 +1269,26 @@ component stays its solids):
 - **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
   a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
   extrude of it by DistanceZ.
+- **ContourFlange** → SolidCraft's sheet metal, by its form:
+  - closed profiles → `sheet_base`, a point in each region; `flip` when the record's direction,
+    turned round by its flag [7], goes against the sketch's normal;
+  - an open profile → `sheet_contour` with the curves and the distance, `symmetric` with flag [5],
+    `flip` with flag [7];
+  - edges → `sheet_flange`: a point on each edge, height and angle by their parameters, position
+    1 `material_outside`, 2 `inside`, 3 `outside`, `height_from` `inner` or `outer`. A negative
+    angle is written as the positive one with `flip`. The flange names its body, and the feature
+    that made that body gives it the name.
+  - The rules go into the design's table `sheet`, one for each name and set of values; a second one
+    of the same name gets a name of its own. `corner_relief_shape` is `tear`, the only one that
+    cuts no more than the gap. A rule without a K factor gets SolidCraft's 0.44: loss
+    `sheet-k-factor` (degraded); it counts for the flat pattern only.
+  - Components with sheet metal are written behind the others: a tapered cut of another component
+    behind a sheet is refused ("this sheet machining cannot be read back onto the sheet", named
+    bodies or not) when the two overlap, each in its own space.
+  - **SolidCraft builds it otherwise** where two flanges of one sheet meet at a corner: Fusion's gap
+    goes on as a slot through both bends, SolidCraft's bends meet in a point (46.3 mm³ more in
+    `Angle_Adjustable_Support v11`; no `corner_relief_shape` gives it). Such parts keep their exact
+    solids. It also refuses a cut across a bend (the enclosure of `FlangeCutter.f3z`).
 - **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
   `(NAME) / 2` with the Diameter parameter's name.
 - **Torus** → SolidCraft's `torus`, `major` the ring's radius by FORMAT.md's table (`(D - d) / 2`
