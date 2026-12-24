@@ -75,6 +75,7 @@ Losses, each with a count (`structure::Loss`); nothing of them is left out in si
 | `occurrence-several-components` | it refers to several components: the last is taken |
 | `other-design-unknown`, `other-design-unresolved` | the design an occurrence places is not in the stream's list, or not found in the file (every such occurrence of a lone `.f3d`) |
 | `joints` | the joints, as-built joints, grounds, motion links and geometric relationships of the feature list, which are not imported: every occurrence stands where the file places it, held with the others by the rigid group. `degraded`, counted for the design and so the same whether its components come as history or as exact solids; a design without a feature list is not counted |
+| `sheet-metal-rules` | the feature list's conversions to sheet metal: each body stays as it is, without its sheet metal rule and flat pattern. `degraded`, counted for the design as `joints` are |
 | `root-occurrence` | the design has not exactly one root occurrence |
 | `listed body is not in the blob` | a reason of the check: the blob has no body for a listed key |
 
@@ -587,7 +588,8 @@ component stays its solids):
   in the design where the file places them), patterns and mirrors of components
   (`component-copies`: the copies stand in their places and no longer follow), joints and
   what else holds occurrences together (the design's loss `joints`, not said again for the
-  component), decals (`decals`), position snapshots (loss `position-snapshots`),
+  component), decals (`decals`), conversions to
+  sheet metal (the design's loss `sheet-metal-rules`, not said again), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
@@ -1010,12 +1012,12 @@ component stays its solids):
   - A revolve that makes a surface is not written: the three there are gain no component
     (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
     thickened).
-- Every Box and Cylinder (FORMAT.md "Box and Cylinder") has the record that is read
-  (`box-record`, `cylinder-record` with its class version), the operation new body, join or
+- Every Box, Cylinder, Sphere and Torus (FORMAT.md "Box and Cylinder", "Sphere", "Torus") has the record that is read
+  (`box-record`, `cylinder-record`, `sphere-record`, `torus-record` with its class version; `position not known`), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
   transform` where its placement does not tell one that is read, `no right-handed frame`;
   without a placement its own matrix alone places it), all its size and offset parameters, none of the sizes zero, and negative only the one along the plane's normal
-  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
+  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`; `a torus without a ring`: its tube as wide as its major diameter). A box
   turned against the component's axes has no offsets (`primitive-place` with `a turned box
   with offsets`: none seen).
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
@@ -1185,6 +1187,12 @@ component stays its solids):
   What is cut off lies on the circle within that depth, so it is no loss. Samples:
   `spool_holder.f3d` Sketch4 (two lines, 2.8e-6 mm inside), `Arm steering right v15` of
   `Full Kit Rev2 Assembly.f3z` Sketch1 (3.3e-6 mm).
+  When another curve does end there, the circle is written with the radius that ends at that
+  point, smaller by the same depth (`radius`). Sample: `New assembly.f3z`
+  "Extruder mechanism" Sketch4 (5.7e-7 mm; built, 16330.93005 mm³ for the stored 16330.92997).
+  A spline the sketch has twice, run the same way or the other, is a construction curve the
+  second time (`drawn_before`): SolidCraft loses the regions along two splines that lie on each
+  other, with the same message. Sample: `Splad v25.f3z` "Case Top" Sketch6.
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved
@@ -1253,7 +1261,19 @@ component stays its solids):
 - **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
   a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
   extrude of it by DistanceZ.
-- Box and Cylinder alike: a size whose parameter is not written is its length in mm;
+- **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
+  `(NAME) / 2` with the Diameter parameter's name.
+- **Torus** → SolidCraft's `torus`, `major` the ring's radius by FORMAT.md's table (`(D - d) / 2`
+  with the parameters' names), `minor` `(d) / 2`, when it lies flat (its axis along the
+  component's z) and its ring is wider than its tube: SolidCraft's has no axis and refuses
+  the rest ("torus needs major > minor > 0"). Any other is a sketch `NAME (base)` through its
+  axis and a full `revolve`: the tube's circle, or of a tube that reaches over the axis the arc
+  on one side and the axis (`torus_outline`). The sketch's distance follows a parameter of the
+  importer's own, `torus_ring_N`, because a dimension names one parameter. Measured in
+  SolidCraft: `HapCompass.f3z` "Shell-bottom-outside" 187.52248 mm³ (2π²Rr² = 187.5225), the half
+  ring `round_hydrogel_mould_smaller v5.f3d` 676 cuts 34.6978 (34.6978). Both components are read
+  and stay their exact solids for fillets after it that SolidCraft refuses.
+- Box, Cylinder, Sphere and Torus alike: a size whose parameter is not written is its length in mm;
   operations and body names as for an extrude; the plane, face or point the shape was placed
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
