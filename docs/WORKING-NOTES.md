@@ -496,13 +496,22 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `symmetric: true` fails on a spline face that each side alone builds ("SMLib export:
     ApproximateSurface ... above the tolerance 2.5e-6", for the thickness and for twice
     it): one thicken to each side, the second with `operation: join`, gives the body, with
-    the faces of the seam.
+    the faces of the seam. It builds on SolidCraft's own loft of `Design 16 v1.f3d`.
   - Refused: a wall thicker than the face curves ("the wall is thicker than the face curves
     at ..., so the face's offset would fold there; on that side the wall must be thinner
     than 0.6 mm"), and "SMLib thicken: operation: SMLib's result is not a closed solid"
     (one large face of `FlangeCutter.f3z`).
   - A spline face's offset is an approximation: the volume is within 0.13 % of Fusion's,
     whose own is one too; planes and cylinders agree to 2e-7.
+- **The front of a `surface_extrude`** is the curve's direction × the sketch's normal, the same
+  for `positive`, `negative` and `symmetric`; an arc counts counter-clockwise even when it is
+  `reversed`; of a run the first curve in `curves` says it for all. A taper on an open curve fails.
+- **`surface_loft`'s `rails`** must run from the first section to the last. Rails of a line, a
+  spline and a line each give a face whose fillets fail ("Fillet Surface Computation Failure"),
+  where one spline for each rail gives one they build on.
+- **A full round by two fillets** (R 35 mm on both corners of an end 70 mm wide, `Design 16
+  v1.f3d`) is refused: "one blend runs inside the band another takes off a face they share". At
+  34.999 mm it builds; an edge alone builds at 35.
 
 ### Bodies
 

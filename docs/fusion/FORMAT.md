@@ -1964,7 +1964,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   4 zero bytes. With T = 0 all of it is zero.
   - **The profile**: each holder `2CA5A1CD` names selections `5A1BF548`, one for each
     curve ("Single sketch curves" under "Which sketch"): the curves of one holder are one
-    chain. The selection leads to a pick `E2CEFD18` (45 or 49 bytes) whose last two u64
+    chain. The selection leads to a pick `E2CEFD18` whose last two u64
     are the sketch object and the curve's number. One more holder names the body
     selection `9716F783` and no curve: the bodies the extrude acts on. An extent to an
     object has its holder with `5662F619` as in any extrude. Seen: four holders of one
@@ -2604,7 +2604,12 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     s16 a GUID; u32 2; u32 0 or 1; u32 1; a reference to the copy `50AEE8B4`. What is
     picked: **`E2CEFD18`, a line of a sketch** (about 291; u64 at 29 the sketch object's
     id, u64 at 37 the entity's number, in a pick of 49 bytes at 33 and 41: the last two
-    u64), or **`90055C05`, whose u64 at 21 is the id of an
+    u64; **from offset 19 a pick is `00`; a u8, 1 when attributes follow: u32 count, each s8
+    name, s8 type and the value**; a u64, 0 or an object id; the two u64. Of 12575 picks
+    of the sample files 11993 have the byte 0 (45 bytes), 547 a count of 0 (49) and 35 one
+    attribute: `ENTITY_RECIPE_OBSOLETE_ID` (`IntrinsicMetaTypeuint64`, 113 bytes) in
+    `Prusawire`, `entPro` (`StrongRefMetaType`, a reference to a point `CB4F4CC2`, 91 bytes) in
+    `Turbine.f3d` 719: what they say is not known, the curve is the one named), or **`90055C05`, whose u64 at 21 is the id of an
     axis object `19031004`** (an origin axis or a construction axis; about 84).
     **The number is the line's `crv_primary_id` in that sketch, and the line taken through
     the sketch's frame (`F47A46FB`) is the axis**: so in all 304 that have both the line and
@@ -2994,7 +2999,10 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
      - f1 and f2 are 1 in all.
      - **f3 = 0: a surface body**, in `Design 16 v1.f3d` 531 alone, the one loft whose
        sections are single sketch curves; byte 7 below is 0 there too and nowhere else.
-       The design's blob holds one body that is not closed beside its solid.
+       The design's blob holds one body that is not closed beside its solid. Its four
+       sections are a line each, 70 mm long, at x = 0, 75, 175 and 250 mm; each of its two
+       rails is a line, a spline and a line of one 3D sketch, in a plane of its own that is
+       not its sketch's.
      - f4 = 0 in 4: `prop_v1.f3d` 48678, 93780 and 169512 (not its 8983) and
        `kbd67-case-minimalist-v7.f3d` 323694, all with rails. What it says is not known
        (whether tangent edges are merged or kept, by the dialog's choices).
@@ -3098,6 +3106,7 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   | `BiomecanichalLegProsthesisPrototype_Version2.f3d` 407 | 2: three lines and two arcs each, tangent | two planes and one spline face of degree 3 by 3 around the whole section, 1374580.22 mm³, 83168.724 mm² | 1374550.92 mm³, 83167.874 mm²: -0.0021 % and -0.0010 %, the same box |
   | `Casing.f3z` 346411 | 2: a ring between two circles each (r 13.5 and 14, r 10.5 and 11, 3 mm apart) | the full frustum r 14 to r 11, 1479.69 mm³ | the hollow one, 115.45 mm³ |
   | `2-14 Sample File v1.f3d` 474 | 3: a circle, a circle, a rectangle with its diagonals | 618966.334 mm³, 51522.441 mm² | 626366.276 mm³, 51530.018 mm²: +1.20 % and +0.015 %, the same box |
+  | `Design 16 v1.f3d` 531, a surface | 4 lines, 2 rails | 1 face, 16737.203 mm² | `surface.loft` with the rails: 1 face, 16736.022 mm² (-0.0071 %) |
   | `butane torch v2.f3z` 1201 (join) | 3: splines and a line twice, a circle | the join adds 40557.53 mm³ | 41256.35 mm³ alone: +1.72 % |
 
   So: **a section's hole is filled**: the loft runs through the outline of the picked
@@ -5244,7 +5253,9 @@ to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
   (FlangeCutter), -0.125 in (Motorcycle), -1, -2, -1 and -2 mm (Casing), -1 mm (Prusawire).
   **The sign is the side**, counted along the face's outward normal as the stored surface
   body has it (the sense the STEP writer gives its faces): proved by the solids below, each
-  with the sign of the file, the other sign giving the body on the other side.
+  with the sign of the file, the other sign giving the body on the other side. The normal is
+  not told by the feature that made the surface: of `Turbine.f3d` 347, a spline extruded along
+  its sketch's normal, it is against the curve's direction × that normal.
 - **Both sides** (the u8 in front of the item) is 1 in `Design 16 v1.f3d` 722 (0.5 cm),
   `Casing.f3z` 364784 (-2 mm, the join) and 365452 (-2 mm). The body is then the thickness
   to each side: `Design 16`'s has the box of its surface and 167170.636 mm³ = its surface's
@@ -5262,7 +5273,7 @@ to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
   | `Motorcycle Suspension Linkage.f3d` 12008, -3.175 mm, the body | 3 faces, 275.500 mm² | 866.786981 mm³, 1009.206317 mm², 16 faces | 866.786795 mm³ (-0.00002 %), +0.00023 % area, the same box, 16 faces |
   | `Prusawire` 1713, -1 mm, a join | 5 faces | the joined body 763.927573 mm³, 681.965 mm², 37 faces | 763.929408 mm³ (+0.00024 %), +0.00083 % area, the same box, 37 faces |
   | `Casing.f3z` 364693, -1 mm | an offset spline face, 1212.830 mm² | 1217.391 mm³, 2886.343 mm², 10 faces | 1216.284 mm³ (-0.091 %), +0.077 % area, the same box, 10 faces |
-  | `Design 16 v1.f3d` 722, 0.5 cm to both sides | a Loft's, 1 face, 16737.203 mm² | 167170.636 mm³, 40065.974 mm², 6 faces | `symmetric` fails (5 and 10 mm: `ApproximateSurface ... above the tolerance 2.5e-6`); +5 mm as a new body, then -5 mm joined: 167242.700 mm³ (+0.043 %), +0.020 % area, the same box, 8 faces |
+  | `Design 16 v1.f3d` 722, 0.5 cm to both sides | a Loft's, 1 face, 16737.203 mm² | 167170.636 mm³, 40065.974 mm², 6 faces | `symmetric` fails (5 and 10 mm: `ApproximateSurface ... above the tolerance 2.5e-6`); +5 mm as a new body, then -5 mm joined: 167242.700 mm³ (+0.043 %), +0.020 % area, the same box, 8 faces. Of SolidCraft's own loft `symmetric` with 10 mm builds: 167230.003 mm³ (+0.036 %), +0.013 % area, 6 faces |
   | `Casing.f3z` 365452, -2 mm to both sides, the body | 1 face, 217.089 mm² | 868.192 mm³, 6 faces | `symmetric` fails the same way; +2 mm, then -2 mm joined: 868.339 mm³ (+0.017 %), +0.31 % area, the box within 0.001 mm, 10 faces |
   | `DecorativeVase.f3d` 9005, +1.2 mm | a stitched body, 2 faces, 21457.180 mm² | 25065.823 mm³, 5 faces | fails to either side: the wall is thicker than the face curves (it names 0.6 and 0.28 mm as the most) |
   | `FlangeCutter.f3z` 173037, -3.556 mm | 1 face, 49634.752 mm² | 172971.156 mm³, 6 faces | fails to either side: "SMLib's result is not a closed solid" |
