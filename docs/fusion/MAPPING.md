@@ -1012,12 +1012,12 @@ component stays its solids):
   - A revolve that makes a surface is not written: the three there are gain no component
     (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
     thickened).
-- Every Box, Cylinder and Sphere (FORMAT.md "Box and Cylinder", "Sphere") has the record that is read
-  (`box-record`, `cylinder-record`, `sphere-record` with its class version), the operation new body, join or
+- Every Box, Cylinder, Sphere and Torus (FORMAT.md "Box and Cylinder", "Sphere", "Torus") has the record that is read
+  (`box-record`, `cylinder-record`, `sphere-record`, `torus-record` with its class version; `position not known`), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
   transform` where its placement does not tell one that is read, `no right-handed frame`;
   without a placement its own matrix alone places it), all its size and offset parameters, none of the sizes zero, and negative only the one along the plane's normal
-  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`). A box
+  (`primitive-size` with the parameter and `not read`, `is zero` or `is negative`; `a torus without a ring`: its tube as wide as its major diameter). A box
   turned against the component's axes has no offsets (`primitive-place` with `a turned box
   with offsets`: none seen).
 - **The face an extrude starts from or goes to** (FORMAT.md "The face a selection
@@ -1263,7 +1263,17 @@ component stays its solids):
   extrude of it by DistanceZ.
 - **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
   `(NAME) / 2` with the Diameter parameter's name.
-- Box, Cylinder and Sphere alike: a size whose parameter is not written is its length in mm;
+- **Torus** → SolidCraft's `torus`, `major` the ring's radius by FORMAT.md's table (`(D - d) / 2`
+  with the parameters' names), `minor` `(d) / 2`, when it lies flat (its axis along the
+  component's z) and its ring is wider than its tube: SolidCraft's has no axis and refuses
+  the rest ("torus needs major > minor > 0"). Any other is a sketch `NAME (base)` through its
+  axis and a full `revolve`: the tube's circle, or of a tube that reaches over the axis the arc
+  on one side and the axis (`torus_outline`). The sketch's distance follows a parameter of the
+  importer's own, `torus_ring_N`, because a dimension names one parameter. Measured in
+  SolidCraft: `HapCompass.f3z` "Shell-bottom-outside" 187.52248 mm³ (2π²Rr² = 187.5225), the half
+  ring `round_hydrogel_mould_smaller v5.f3d` 676 cuts 34.6978 (34.6978). Both components are read
+  and stay their exact solids for fillets after it that SolidCraft refuses.
+- Box, Cylinder, Sphere and Torus alike: a size whose parameter is not written is its length in mm;
   operations and body names as for an extrude; the plane, face or point the shape was placed
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region

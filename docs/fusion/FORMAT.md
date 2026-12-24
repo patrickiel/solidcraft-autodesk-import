@@ -600,7 +600,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | extrude | `DD405BC2` | `3FED63D9` |
 | an extrude's profile | `2CA5A1CD` → selection `4BD53E5A` → pieces `0D57BD2F`; `5662F619` (a profile that is not sketch curves) | |
 | record of a body a feature makes | `D26351F0` | |
-| box, cylinder, sphere | `F193B033`, `6AA4C36C`, `04A353F2`; the definitions of the first two `CAA90BED`, `92112554` | |
+| box, cylinder, sphere, torus | `F193B033`, `6AA4C36C`, `04A353F2`, `13BE0EF0`; the definitions of the first two `CAA90BED`, `92112554` | |
 | fillet | `A07D5F17` | |
 | a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
 | a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
@@ -668,7 +668,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   MotionLink 30/16. Rarer (26 and fewer), by their name text: `BCE0AD0E` Thicken ("Thicken"),
   `16722593` SurfaceStitch, `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
-  CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `13BE0EF0` Torus,
+  CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
   `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
   `8DBAF917` (no name, 11). Outside the corpus: `7AFA0A65` ContourFlange (sheet metal; class
@@ -2850,6 +2850,29 @@ streams 5 and 8. A Cylinder's record without a height, in another order:
   `New assembly.f3z` 4432, `Toy Car with Animatiion.f3d` 3265 by 21 cm; the last is one of
   three stored sphere faces there). Which way the poles point is not looked at.
 - The two joins: `TinyEngineer.f3d` 844359 and `ESP32 Time Server enclosure.f3z` 20466.
+
+#### Torus
+
+`13BE0EF0` (`TorusPrimitive`), 4 objects in 3 files, all in a feature list; class version 0,
+streams 3 and 5. A Sphere's record with other references and one number more:
+
+- From offset 19: `00`; the byte F and the number of named values; **u32 operation** (4 in 2,
+  2 in 2); byte 01; references to the item of MajorDiameter, to the placement `7B6C3C2D`, to
+  the item of MinorDiameter and to `36D375CD` (it holds a face copy, as a Sphere's `B556C40D`
+  by the look); the byte and the matrix M as a Cylinder's; **u32 position**; the lists of
+  bodies, the GUID and the rest as there.
+- **Its middle is the origin of X·P·M, its axis that frame's z, the radius of its tube
+  MinorDiameter / 2, and the position says the radius of its ring** (proved by the stored torus
+  faces of all 4; D and d the two diameters):
+
+  | position | ring | sample |
+  |---|---|---|
+  | 0 | D / 2 | `Monitor_5-Zoll.f3d` 66251 (80, 20 mm: 40) |
+  | 1 | (D + d) / 2 | `HapCompass.f3z` 62021 (17, 2 mm: 9.5) |
+  | 2 | (D - d) / 2 | `round_hydrogel_mould_smaller v5.f3d` 676 (7, 2.5 mm: 2.25), 829 |
+
+- The ring may be narrower than the tube: 829 has 0.425 and 0.975 mm, a cut whose stored face
+  is that torus. The solid is then the outside of it, without a hole.
 
 #### Sweep
 
