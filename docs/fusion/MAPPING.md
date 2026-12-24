@@ -791,7 +791,7 @@ component stays its solids):
   Mirror (FORMAT.md "Mirror", open), five fail at a fillet, a chamfer, a cut or a Combine behind
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a
-  fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
+  fillet, a chamfer, a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a
   Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a base feature or a Combine into this component (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`; a Thicken is read and refused by its own rule below). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
@@ -1542,6 +1542,13 @@ component stays its solids):
   SolidCraft 0.68.0 imports a body whose edges lie off their faces but refuses to move it
   (`needs repair before it can be modelled`; `90065A113` of `Case_Revision 1 v19.f3d`, a base
   feature and 14 Moves, up to 0.027 mm off): the component stays its exact solid.
+- **Scale** of whole bodies → `scale` (FORMAT.md "Scale"), in its place: `bodies` named as for
+  a Move, `origin` the point that stays (cm × 10, fixed numbers), `factor` the parameter when it
+  is one for all directions, else `factors` with the three. Refused (`scale`): `record not read`
+  (another class version too), `factor not read` (no parameter, one with a unit, not above 0),
+  `point not read`, `point of the kind N` (a point that is not in the component's coordinates, or
+  not known to be), `of other than whole bodies`; and a body that is not named (`scale-body`,
+  as `move-body`).
 - **Split** by planes, planar faces or sketch curves → `split` (FORMAT.md "Split"), in its
   place: `body` the body's name (named as for a Move) and `body_names` the new pieces, named
   by the records the Split made, in the order SolidCraft makes them:

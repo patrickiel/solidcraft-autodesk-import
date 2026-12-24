@@ -5109,6 +5109,35 @@ face of theirs lies on another: 62 in the 28 components that list one.
   `Z_Alignment_Tool_Rear` and the panel clip.
 - Open: which point, axis and flip each part stands for (needed only to keep an Align editable).
 
+#### Scale
+
+A feature `D45FD6C4` (named `Scale`, in the program's language: `Ölçek`) makes bodies larger or
+smaller about a point: 98 objects in 39 files. Class version 3, behind the header:
+
+    u8 0; u8 flag, when 1 a text (u32 length, always 0)
+    f64 factor (the uniform one; 0, 1 or another number when it is not uniform)
+    ref 69EE2FA7 (the point that stays); ref D91D429C (the uniform factor) or null
+    u32 1; u8 0; u8 uniform (1) or not (0)
+    three refs D91D429C (X, Y, Z), null when uniform
+    u32 1; ref 2CA5A1CD (the bodies)
+    s16 GUID (zeros or real); u32 0; u32 count and refs to its parts; u32; name; the common end
+
+- The parameters have the roles `ScaleX`, `ScaleY`, `ScaleZ` and no unit; the uniform one has the
+  role `ScaleX`. The holder names whole bodies (selections `9716F783`), as a Move's does.
+- **The point `69EE2FA7`** is a hole's ("Hole"), with kinds of its own:
+  - 1 (nearly all): in the coordinates of the Scale's component.
+  - 10, a sketch's point (its selection is a `5A1BF548`): the four Scales 48215, 48242, 48269 and
+    48296 of `MGB_3.f3z`, all about one point. The coordinates are not the component's: component
+    `planet dişli 1 v1` is stored about (0, 10.0805, −40.5835) mm (its body before and after the
+    factor 0.1), and the point says (0, 10, 0.1038). The sketch is one of another component. Open: the
+    conversion (the first three name two occurrences, `2E3AC990`; the fourth none).
+  - 22 (refers to a `22975A91`): `BiomechanicalLegProsthesis` 20658. Not looked at.
+- **Another record**: `2602e-worlds-robot.f3z` 59776 has a `5A1BF548` where the holder is; it
+  scales something other than bodies.
+- **Confirmed**, SolidCraft builds exactly the stored solids: `Knob_Cup`, `insert2` and `insert3` of
+  `Case_Revision 1` (v19, v48; one factor for each direction), five components of
+  `entire assembly v5.f3z` (one factor for all).
+
 #### MoveFace
 
 A feature `21B67709` (class version 0; named `MoveFace`) moves picked faces of a body by a
