@@ -1093,9 +1093,10 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
 }
 
 /// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
-/// (docs/WORKING-NOTES.md "An extrude of a face").
+/// (docs/WORKING-NOTES.md "An extrude of a face"): the command line's design does not open
+/// for the extrude, the plugin's opens with the failure on the sketch of the face.
 fn no_outline(about: &Value) -> bool {
-    about["reason"] == "history-rebuild" && about["message"].as_str().is_some_and(|m| m.contains(" (face) has no closed profiles"))
+    about["reason"] == "history-rebuild" && about["message"].as_str().is_some_and(|m| m.contains(" (face) has no closed profiles") || m.contains(" (face) of the history (projected face"))
 }
 
 /// [`decide`] for the history as it stands.
@@ -2753,6 +2754,8 @@ mod tests {
             linked: f64,
             drawn: f64,
             asked: usize,
+            /// What the timeline says when SolidCraft finds no outline of the face.
+            none: (&'static str, &'static str),
         }
         impl Host for Faces {
             fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
@@ -2763,19 +2766,20 @@ mod tests {
                 let extrude = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "extrude").unwrap();
                 let volume = if extrude["profiles"]["type"] == "points" { self.drawn } else { self.linked };
                 // no volume: SolidCraft finds no outline of the face
-                let error = volume.is_nan().then_some("Extrude1 (face) has no closed profiles");
-                Ok(json!({ "timeline": [{ "name": "Extrude1", "type": "ExtrudeFeature", "error": error }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+                let error = volume.is_nan().then_some(self.none.1);
+                Ok(json!({ "timeline": [{ "name": if volume.is_nan() { self.none.0 } else { "Extrude1" }, "type": "ExtrudeFeature", "error": error }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
             }
         }
         let mut h = a_history();
         let Feature::Extrude { face, points, .. } = &mut h.features[1] else { unreachable!() };
         (*face, *points) = (true, vec![]);
-        let decided = |h: &History, linked, drawn| {
-            let mut host = Faces { linked, drawn, asked: 0 };
+        let by = |h: &History, linked, drawn, none| {
+            let mut host = Faces { linked, drawn, asked: 0, none };
             let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), false);
             let said = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "face-outlines");
             (got.about["outcome"].clone(), got.about["reason"].clone(), said, host.asked)
         };
+        let decided = |h: &History, linked, drawn| by(h, linked, drawn, ("Extrude1", "Extrude1 (face) has no closed profiles"));
         // the file keeps no outline of the face
         assert_eq!(decided(&h, 9.0, 8.0), (json!("solids"), json!("history-differs"), false, 1));
         h.outlined = vec![crate::history::Outlined::of("Sketch1", json!({ "points": [], "curves": [], "constraints": [] }), vec![[1.0, 1.0]])];
@@ -2783,6 +2787,10 @@ mod tests {
         assert_eq!(decided(&h, 9.0, 8.0), (json!("history"), Value::Null, true, 2));
         assert_eq!(decided(&h, f64::NAN, 8.0), (json!("history"), Value::Null, true, 2));
         assert_eq!(decided(&h, f64::NAN, 7.0), (json!("solids"), json!("history-rebuild"), false, 2));
+        // as the plugin is told it; another failure of the same extrude is not asked again
+        let crossing = ("Extrude1 (face)", "projected face: invalid value: projected face boundaries cross, touch or have ambiguous topology");
+        assert_eq!(by(&h, f64::NAN, 8.0, crossing), (json!("history"), Value::Null, true, 2));
+        assert_eq!(by(&h, f64::NAN, 8.0, ("Extrude1", "no body to cut")), (json!("solids"), json!("history-rebuild"), false, 1));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
     }
