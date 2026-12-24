@@ -1306,6 +1306,17 @@ component stays its solids):
     point on a face that the rebuilt body is known to have. The length no longer follows
     the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
+- **A profile that is not read** (its face is not stored, its sketch is not in the file or was
+  refused, its loop does not close, ...) is drawn from the start faces the extrude itself
+  made (FORMAT.md "Extrude", "An extrude keeps the faces it made"; `history::own_profile`,
+  `text::started`, `text::profile`): a sketch `NAME (profile)` of plain curves in front of the
+  extrude, which takes all its regions. It lies in the start faces' plane, for a symmetric
+  extrude half way to the end faces; its normal is the way the extrude ran, or against it
+  where the extrude's side is the negative one. Taken only where every blob that keeps a side
+  face for each edge of the start faces shows the same outline, and not for a thin wall, two sides, a
+  start offset or a start at an object. Loss `profile-outlines` (degraded): the outline
+  follows no change of the sketch or the face it was. The check against the stored solids
+  decides.
 - **An extrude of a sketch text** (FORMAT.md "Extrude", "A sketch text") takes the text's
   outline from the faces the extrude itself made (`history::text::outline`), never from a
   font: a sketch `NAME (text)` of plain curves in the text's plane, in front of the extrude,
