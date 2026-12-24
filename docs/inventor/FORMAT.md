@@ -2076,6 +2076,16 @@ So every such curve carries its points; the procedural part behind them is only 
 For the curves that are not exact the spline is an approximation within the stored tolerance
 of the true intersection of the two faces.
 
+How far off, on edges of a plane and a torus (`int_int_cur`, the recipe names the two surfaces):
+the spline lies in the plane to 1e-14 mm and off the torus. The six sides of
+`1.000 Standoff (8-32, Aluminum).f3d` (Fusion, the same stream; 12 edges, each a spline of 2
+spans, tolerance 2.70 µm): 0 to 2.31 µm, always outside. `bike mount v4.f3d` and
+`IC Bike SE v8.f3d` (24 spans, the plane tangent to the torus at its waist, so the section is a
+figure of eight and the edge starts at its crossing; tolerance 5.14 µm): 3.81 µm inside. The
+error is one-sided, so it does not cancel in an area: the standoff's six sides are 0.054 mm² too
+large by it. The two radii and the plane are exact to the last digits, so the true curve can be
+computed (`docs/inventor/MAPPING.md` "The edge of a plane and a torus").
+
 Checked on the ends of every edge with such a curve in a sixth of the corpus (16 000 edges):
 with the edge rule above (forward edge: start vertex at curve(start parameter); reversed edge:
 at curve(−parameter)) and the `sense` flag, both vertices lie on the spline within 1e-5 mm or
