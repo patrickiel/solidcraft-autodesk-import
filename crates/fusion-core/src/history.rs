@@ -9271,7 +9271,7 @@ fn full_round(design: &Design, shared: &Shared, component: u64, id: u64) -> Opti
     let Some([middle, a, b]) = faces.as_deref() else {
         return Some(Err(("full round, faces not found", "is a full round whose three faces are not found")));
     };
-    let round = round_between(middle, [a, b]).ok_or(("full round of other faces", "is a full round between faces that are not flat, or whose edges are not two parallel lines"));
+    let round = round_between(middle, [a, b]).ok_or(("full round of other faces", "is a full round between other faces than flat ones with parallel edges or a flat one between two cylinders of one axis"));
     Some(round.map(|(radius, points)| (holder, radius, points)))
 }
 
@@ -9279,6 +9279,9 @@ fn full_round(design: &Design, shared: &Shared, component: u64, id: u64) -> Opti
 /// parallel straight edges, and the middles of these edges (mm). With it both edges' rounds are
 /// one cylinder. Each face is a copy kept alone.
 fn round_between(middle: &StoredFace, sides: [&StoredFace; 2]) -> Option<(f64, Vec<[f64; 3]>)> {
+    if let Some(ring) = round_of_a_ring(middle, sides) {
+        return Some(ring);
+    }
     let flat = |f: &StoredFace| matches!(f.face.surface, Some(Surface::Plane { .. }));
     if !flat(middle) || !sides.iter().all(|s| flat(s)) {
         return None;
@@ -9329,6 +9332,31 @@ fn round_between(middle: &StoredFace, sides: [&StoredFace; 2]) -> Option<(f64, V
     let half = |cosine: f64| ((1.0 + cosine) / (1.0 - cosine)).sqrt();
     let radius = width / (half(dot(u, across)) + half(-dot(v, across)));
     (radius.is_finite() && radius > 1e-7).then(|| (radius, vec![one.0.map(num), two.0.map(num)]))
+}
+
+/// `round_between` for the flat end `middle` of a wall between two cylinders of one axis, square
+/// to it: the round is a ring, half the wall thick.
+fn round_of_a_ring(middle: &StoredFace, sides: [&StoredFace; 2]) -> Option<(f64, Vec<[f64; 3]>)> {
+    let less = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let Some(Surface::Plane { origin, normal, .. }) = &middle.face.surface else { return None };
+    // the radius, a point of the axis, the edge's middle, the side of the plane the face is on
+    let wall = |side: &StoredFace| {
+        let Some(Surface::Cone { centre, axis, radius, ratio, sine, .. }) = &side.face.surface else { return None };
+        if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || dot(*axis, *normal).abs() < 1.0 - 1e-12 {
+            return None;
+        }
+        let theirs = side.borders.as_ref()?;
+        let mut shared = middle.borders.as_ref()?.iter().filter(|m| theirs.iter().any(|b| dot(less(*b, **m), less(*b, **m)).sqrt() < 1e-5));
+        let (at, None) = (*shared.next()?, shared.next()) else { return None };
+        let heights: Vec<f64> = theirs.iter().map(|p| dot(less(*p, *origin), *normal)).filter(|h| h.abs() > 1e-6).collect();
+        let above = *heights.first()? > 0.0;
+        heights.iter().all(|h| (*h > 0.0) == above).then_some((*radius, *centre, at, above))
+    };
+    let (one, two) = (wall(sides[0])?, wall(sides[1])?);
+    let apart = less(one.1, two.1);
+    let apart = less(apart, normal.map(|c| c * dot(apart, *normal)));
+    let radius = (one.0 - two.0).abs() / 2.0;
+    (dot(apart, apart).sqrt() < 1e-6 && one.3 == two.3 && radius > 1e-7).then(|| (radius, vec![one.2.map(num), two.2.map(num)]))
 }
 
 /// The bytes in front of an edge set's reference to its edges by the class version:
@@ -17988,6 +18016,35 @@ mod tests {
         let above = quad([[10.0, 0.0, 0.0], [10.0, 40.0, 0.0], [10.0, 40.0, 20.0], [10.0, 0.0, 20.0]]);
         assert_eq!(round_between(&middle, [&side(0.0, 0.0), &above]), None);
         assert_eq!(round_between(&middle, [&side(0.0, 0.0), &side(0.0, 0.0)]), None);
+
+        // the flat end at y = 6 of half a tube about the y axis, 1.5 thick
+        let face = |surface: Surface, borders: Vec<[f64; 3]>| StoredFace {
+            record: None,
+            face: TaggedFace { tags: vec![], surface: Some(surface) },
+            forward: true,
+            alone: None,
+            around: None,
+            borders: Some(borders),
+            outline: None, courses: None,
+        };
+        let end = face(
+            Surface::Plane { origin: [0.0, 6.0, 0.0], normal: [0.0, 1.0, 0.0], u: [1.0, 0.0, 0.0] },
+            vec![[4.0, 6.0, 0.0], [5.5, 6.0, 0.0], [0.0, 6.0, 4.75], [0.0, 6.0, -4.75]],
+        );
+        let wall = |x: f64, radius: f64, foot: f64, sine: f64| {
+            let middle = (6.0 + foot) / 2.0;
+            face(
+                Surface::Cone { centre: [x, 2.0, 0.0], axis: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius, ratio: 1.0, sine, cosine: (1.0 - sine * sine).sqrt() },
+                vec![[radius, 6.0, 0.0], [radius, foot, 0.0], [0.0, middle, radius], [0.0, middle, -radius]],
+            )
+        };
+        let (radius, points) = round_between(&end, [&wall(0.0, 4.0, 2.0, 0.0), &wall(0.0, 5.5, 3.0, 0.0)]).unwrap();
+        assert!((radius - 0.75).abs() < 1e-12, "{radius}");
+        assert_eq!(points, [[4.0, 6.0, 0.0], [5.5, 6.0, 0.0]]);
+        // a wall that goes the other way, one of another axis, a cone, the same wall twice
+        for other in [wall(0.0, 5.5, 9.0, 0.0), wall(0.1, 5.5, 2.0, 0.0), wall(0.0, 5.5, 2.0, 0.1), wall(0.0, 4.0, 2.0, 0.0)] {
+            assert_eq!(round_between(&end, [&wall(0.0, 4.0, 2.0, 0.0), &other]), None);
+        }
     }
 
     #[test]

@@ -106,7 +106,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
 | 1. Profiles of faces, the rest: face not stored (14 / 12 / 3; drawn now from the start faces the extrude made, as is a sketch not in the file, where the file keeps them: 28 components read, 3 of them confirmed so far), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object, also where only the faces the extrude made tell the plane, and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
-| 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
+| 2. Fillets, the rest: nothing more to gain on SolidCraft 0.68.0. A tangency weight (14 / 9 / 9) and a choice of chamfer corner (4 / 3 / 1) SolidCraft does not have; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read) | small | 0 | 199 | 276 | |
 | 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
@@ -125,7 +125,8 @@ The tool's own second row, profiles of a sketch text, of single curves and of se
 which are read now (FORMAT.md "Extrude", "A sketch text"). "So far" is approximate
 where rows were put together. Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
 or pattern 3. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
-lumps (`endstop` of `uniDelta.f3z`), a body as tool. Left of SplitFace: a body as tool, several
+lumps (`endstop` of `uniDelta.f3z`), a body as tool that is solid or a bent sheet (one flat
+sheet is read: `Assem1.f3z` is whole). Left of SplitFace: a body as tool, several
 tools (it is read by a plane, a planar face and sketch curves: 5 components read, 2 of them with
 their history).
 
