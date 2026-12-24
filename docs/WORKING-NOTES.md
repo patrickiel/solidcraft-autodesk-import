@@ -2017,10 +2017,12 @@ loop".
   348.95062 healed (warning "tolerances tightened on 40 edges and 80 vertices", nothing
   moved), the volume equal to 2e-8, the area to 4.5e-5 only. The check then measures the
   one and the opened design holds the other, which looks like a solid a history changed.
-  With an empty data folder (a first import) and no CPU limit that was every import of
-  `ba_drive_units.f3d`; with a `CPUQuota` of 25% or 100% both were as written. With a kept
-  folder it comes now and then (`z_carriage_front.f3d`) or mostly (`xy_joints.f3d`): not a
-  change of the importer. The history check therefore measures such a solid once more (MAPPING.md "When the bodies are still not as said").
+  With an empty data folder (a first import) and no CPU limit every import of
+  `ba_drive_units.f3d` measured it as written and opened it healed; with a `CPUQuota` of 25%
+  or 100% the design held it healed too and the check agreed. With a kept folder the two
+  differ now and then (`z_carriage_front.f3d`) or mostly (`xy_joints.f3d`, where the design
+  holds it as written): not a change of the importer. The history check therefore measures
+  such a solid once more (MAPPING.md "When only solids of other components").
 - **One staged design for many bodies**: SolidCraft's time to open it and answer is 0.25 to
   1.8 ms for a kilobyte of STEP text (`solidcraft-cli` on eight designs of 12 to 54 MB staged
   whole). 32 MiB and 500 bodies a design keep the answer small (about 700 bytes a body).
