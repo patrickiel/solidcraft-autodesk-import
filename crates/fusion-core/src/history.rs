@@ -61,6 +61,7 @@ const BOX: &str = "F193B033";
 const CYLINDER: &str = "6AA4C36C";
 const SPHERE: &str = "04A353F2";
 const TORUS: &str = "13BE0EF0";
+const COIL: &str = "DB2E4EDC";
 /// Convert to Sheet Metal: gives a body the rules of sheet metal and changes no face of it.
 const SHEET_METAL: &str = "ACE707B5";
 const PROFILE: &str = "2CA5A1CD";
@@ -262,7 +263,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 81] = [
+const KINDS: [(&str, &str); 82] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -318,6 +319,7 @@ const KINDS: [(&str, &str); 81] = [
     ("6AA4C36C", "Cylinder"),
     (SPHERE, "Sphere"),
     (TORUS, "Torus"),
+    (COIL, "Coil"),
     (SHEET_METAL, "ConvertToSheetMetal"),
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
@@ -369,6 +371,10 @@ pub enum PrimitiveShape {
     Sphere,
     /// About the direction z.
     Torus,
+    /// Right-handed about its axis, a unit vector, from the angle `start` in degrees: the
+    /// section inside (-1), on (0) or outside (1) the diameter, a circle or a triangle that
+    /// points at the axis.
+    Coil { axis: [f64; 3], start: f64, position: i32, triangle: bool },
 }
 
 /// Why a design's history is not written: the design stays its exact solids.
@@ -1687,6 +1693,16 @@ impl History {
                         PrimitiveShape::Box => json!({ "type": "box", "corner": at }),
                         PrimitiveShape::Sphere => json!({ "type": "sphere", "center": at }),
                         PrimitiveShape::Torus => json!({ "type": "torus", "center": at }),
+                        PrimitiveShape::Coil { axis, start, position, triangle } => {
+                            let mut coil = json!({ "type": "coil", "base": at, "axis": axis, "section": if *triangle { "triangle" } else { "circular" } });
+                            if *position != 0 {
+                                coil["position"] = json!(position);
+                            }
+                            if *start != 0.0 {
+                                coil["start_angle"] = json!(format!("{start} deg"));
+                            }
+                            coil
+                        }
                     };
                     for (key, value) in [("id", json!(id)), ("name", json!(name)), ("operation", json!(operation)), ("component", json!(component))] {
                         feature[key] = value;
@@ -4574,6 +4590,83 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
     (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, position, placement, matrix, acts })
 }
 
+/// The record of a Coil (docs/fusion/FORMAT.md "Coil").
+struct CoilRecord {
+    /// 4 a new body, 1 join, 2 cut.
+    operation: u32,
+    /// What it is told by: 1 its turns and height, 2 its turns and pitch, 3 its height and pitch.
+    measure: u32,
+    diameter: Option<u64>,
+    height: Option<u64>,
+    pitch: Option<u64>,
+    turns: Option<u64>,
+    /// Where its section lies from its diameter: 1 inside, 2 on it, 3 outside.
+    position: u32,
+    size: Option<u64>,
+    /// 1 a circle, 3 a triangle that points away from the axis, 4 one that points at it.
+    section: u32,
+    taper: Option<u64>,
+    placement: Option<u64>,
+    matrix: Option<[f64; 16]>,
+    acts: Option<Acts>,
+}
+
+fn coil_record(design: &Design, id: u64) -> Option<CoilRecord> {
+    if design.class_version(id) != 0 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    if c.u8()? != 0 {
+        return None;
+    }
+    let (operation, measure) = (c.u32()?, c.u32()?);
+    let diameter = design.reference(&mut c)?.id();
+    let height = design.reference(&mut c)?.id();
+    // 1 in every coil seen, all right-handed
+    if c.u8()? != 1 {
+        return None;
+    }
+    let pitch = design.reference(&mut c)?.id();
+    // the face it made
+    design.reference(&mut c)?;
+    let placement = design.reference(&mut c)?.id();
+    let matrix = match c.u8()? {
+        0 => Some(f64s::<16>(&mut c)?),
+        1 => None,
+        _ => return None,
+    };
+    let turns = design.reference(&mut c)?.id();
+    let position = c.u32()?;
+    let size = design.reference(&mut c)?.id();
+    let section = c.u32()?;
+    let taper = design.reference(&mut c)?.id();
+    let acts = acts(design, &mut c);
+    let told = (height.is_some(), pitch.is_some(), turns.is_some()) == (measure != 2, measure != 1, measure != 3);
+    let items = [diameter, height, pitch, turns, size, taper].iter().flatten().all(|i| design.group(*i) == ITEM);
+    let placed = placement.is_none_or(|p| design.group(p) == PLACEMENT);
+    (told && items && placed && (1..=3).contains(&measure)).then_some(CoilRecord { operation, measure, diameter, height, pitch, turns, position, size, section, taper, placement, matrix, acts })
+}
+
+/// The axis a coil is written along and the angle in degrees its start `from` has there, both
+/// square to each other: SolidCraft measures it from the direction x seen along the axis, of a
+/// coil along x from axis × y (docs/fusion/MAPPING.md "Coil").
+fn coil_start(axis: [f64; 3], from: [f64; 3]) -> ([f64; 3], f64) {
+    let axis = if axis[1].hypot(axis[2]) < 1e-9 { [axis[0].signum(), 0.0, 0.0] } else { axis };
+    let zero = if axis[1] == 0.0 && axis[2] == 0.0 { cross(axis, [0.0, 1.0, 0.0]) } else { [0, 1, 2].map(|k| f64::from(k == 0) - axis[0] * axis[k]) };
+    let length = dot(zero, zero).sqrt();
+    let zero = zero.map(|c| c / length);
+    let angle = num(dot(from, cross(axis, zero)).atan2(dot(from, zero)).to_degrees());
+    (axis, if angle.abs() < 1e-9 { 0.0 } else { angle })
+}
+
 /// The frame a box, a cylinder or a sphere stands in: the plane it stands on (`plane`, [`placement`])
 /// by its own place `own` on it, both by rows. Its origin in mm and its three axes; none when they are no
 /// right-handed unit axes.
@@ -4651,6 +4744,9 @@ struct Standing<'p> {
     along: [(usize, bool); 3],
     /// Of a torus the share of the minor diameter its ring is wider by ([`ring_side`]).
     ring: f64,
+    /// What a coil is told by ([`CoilRecord::measure`]); its lengths are then its diameter, its
+    /// section's size and those two.
+    coil: Option<u32>,
 }
 
 /// The outline of a box that stands turned: a rectangle from the fixed origin whose two
@@ -7857,7 +7953,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -11386,7 +11482,7 @@ fn change(design: &Design, f: u64) -> Change {
         _ => None,
     };
     let read = match group {
-        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER | SPHERE | TORUS => match sweep(design, f) {
+        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER | SPHERE | TORUS | COIL => match sweep(design, f) {
             Some((4, _)) => Some(Change::default()),
             Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
             // a loft whose record is not read: every body it names, by a face too
@@ -11517,7 +11613,7 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
             // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | CONTOUR_FLANGE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE | TORUS) {
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | CONTOUR_FLANGE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE | TORUS | COIL) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -11929,9 +12025,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
-/// a PCB layout, a Thicken, an Emboss, or a Rib.
+/// a PCB layout, a Thicken, an Emboss, a Rib, or a Coil.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -14321,7 +14417,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes, ring });
+            primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes, ring, coil: None });
             out.features.push(match along {
                 None if is_torus => Feature::Revolve {
                     name, sketch: standing - 1, points: Vec::new(), origin: at.map(num), direction: axes[2].map(num),
@@ -14332,6 +14428,73 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     symmetric: None, all: false, offset: None, from: None, face: false, bodies, more: Sides::default(),
                 },
                 Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), shape: match design.group(f) { BOX => PrimitiveShape::Box, CYLINDER => PrimitiveShape::Cylinder(axes[2].map(num)), TORUS => PrimitiveShape::Torus, _ => PrimitiveShape::Sphere }, sizes: Vec::new(), operation, bodies },
+            });
+            continue;
+        }
+        if design.group(f) == COIL {
+            let me = |what: &str| format!("the coil {} (object {f}) {what}", named(d, "Coil", place));
+            let Some(record) = coil_record(design, f) else {
+                return Err(refusal("coil-record", &format!("class version {}", design.class_version(f)), me("has a record that is not read")));
+            };
+            let operation = match record.operation {
+                4 => "new_body",
+                1 => "join",
+                2 => "cut",
+                _ => return Err(refusal("primitive-operation", "coil", me("has an operation whose meaning is not proved"))),
+            };
+            let position = match record.position {
+                1 => -1,
+                2 => 0,
+                3 => 1,
+                _ => return Err(refusal("coil-section", "position not known", me("has its section at a place of its diameter that is not known"))),
+            };
+            let triangle = match record.section {
+                1 => false,
+                4 => true,
+                3 => return Err(refusal("coil-section", "a triangle that points outwards", me("has a triangle that points away from its axis as its section, which SolidCraft's coil has not"))),
+                _ => return Err(refusal("coil-section", "not known", me("has a section that is not known"))),
+            };
+            let Some(plane) = record.placement.map_or(Some(IDENTITY), |on| placement(design, on)) else {
+                return Err(refusal("primitive-place", "no transform", me("stands on a plane whose component is not told")));
+            };
+            let Some((at, axes)) = primitive_frame(&plane, &record.matrix.unwrap_or(IDENTITY)) else {
+                return Err(refusal("primitive-place", "no right-handed frame", me("stands in a frame that is not read")));
+            };
+            let value = |item: Option<u64>, role: &str| {
+                item.and_then(|i| by_item.get(&i).copied()).filter(|p| p.role == role && p.value.is_finite()).ok_or_else(|| refusal("coil-size", &format!("{role} not read"), me(&format!("has no parameter {role} that is read"))))
+            };
+            if value(record.taper, "TaperAngle")?.value.abs() > 1e-9 {
+                return Err(refusal("coil-size", "tapered", me("is tapered, which SolidCraft's coil is not")));
+            }
+            sweep_parameters += 1;
+            let mut sizes = vec![value(record.diameter, "Diameter")?, value(record.size, "SectionSize")?];
+            match record.measure {
+                1 => sizes.extend([value(record.height, "Height")?, value(record.turns, "Revolutions")?]),
+                2 => sizes.extend([value(record.pitch, "Pitch")?, value(record.turns, "Revolutions")?]),
+                _ => sizes.extend([value(record.height, "Height")?, value(record.pitch, "Pitch")?]),
+            }
+            // a negative height or pitch runs against its plane's normal; of the two together no
+            // negative one is seen
+            let down = record.measure != 3 && sizes[2].value < 0.0;
+            if let Some(p) = sizes.iter().enumerate().find(|(k, p)| p.value.abs() < 1e-9 || p.value < 0.0 && !(down && *k == 2)).map(|(_, p)| p) {
+                return Err(refusal("coil-size", &format!("{} is zero or negative", p.role), me(&format!("has a {} of zero, or a negative one whose meaning is not proved", p.role))));
+            }
+            for p in &sizes {
+                if !wanted.iter().any(|w| std::ptr::eq(*w, *p)) {
+                    wanted.push(p);
+                }
+            }
+            let (axis, start) = coil_start(axes[2].map(|c| if down { -c } else { c }), axes[0]);
+            let standing = out.features.len();
+            if operation == "new_body" {
+                makers.insert(f, standing);
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.acted(design, f, false, &mut out.features);
+            primitives.push(Standing { place: standing, outline: false, offsets: Vec::new(), along: Default::default(), sizes, ring: 0.0, coil: Some(record.measure) });
+            out.features.push(Feature::Primitive {
+                name: unique(named(d, "Coil", place)), at: at.map(|c| json!(num(c))),
+                shape: PrimitiveShape::Coil { axis: axis.map(num), start, position, triangle }, sizes: Vec::new(), operation, bodies,
             });
             continue;
         }
@@ -15660,6 +15823,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             sizes.extend([("major", radius(major, minor)), ("minor", format!("({}) / 2", size(minor, false)))]);
             continue;
         }
+        if let (Some(measure), PrimitiveShape::Coil { triangle, .. }, [diameter, section, first, second]) = (s.coil, &*shape, &s.sizes[..]) {
+            sizes.push(("diameter", size(diameter, false)));
+            // the file's size of a triangle is its height, SolidCraft's the side
+            sizes.push(("section_size", if *triangle { format!("({}) * 2 / sqrt(3)", size(section, false)) } else { size(section, false) }));
+            let along = size(first, first.value < 0.0);
+            let count = |p: &Parameter| name(p).unwrap_or_else(|| num(p.value).to_string());
+            let (pitch, turns) = match measure {
+                1 => (format!("({along}) / ({})", count(second)), count(second)),
+                2 => (along, count(second)),
+                _ => (size(second, false), format!("({along}) / ({})", size(second, false))),
+            };
+            sizes.extend([("pitch", pitch), ("turns", turns)]);
+            continue;
+        }
         if *shape != PrimitiveShape::Box {
             let Some((diameter, height)) = s.sizes.split_first() else { continue };
             sizes.push(("radius", format!("({}) / 2", size(diameter, false))));
@@ -15923,6 +16100,7 @@ fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
         CONTOUR_FLANGE => flange_record(design, f).filter(|h| h.sides.is_empty()).map(|h| (4, h.acts)),
         LOFT => loft_header(design, f).map(|h| (h.operation, h.acts)),
         BOX | CYLINDER | SPHERE | TORUS => primitive_record(design, f).map(|h| (h.operation, h.acts)),
+        COIL => coil_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
 }
@@ -15962,7 +16140,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
                 SKETCH_FEATURE => true,
                 REMOVE_BODY => removed_body(design, g).is_some_and(|r| r != left),
                 // a cut of other bodies, when it names the bodies it cuts
-                EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
+                EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
                     let cut = named(g);
                     !cut.is_empty() && !cut.contains(&left)
                 },
@@ -18355,6 +18533,70 @@ mod tests {
         let mut meta = structure::meta(&meta).unwrap();
         meta.classes.iter_mut().for_each(|c| c.version = 0);
         (meta, bulk)
+    }
+
+    /// A Coil 10 with the items 40 diameter, 41 height, 42 pitch, 43 turns, 44 section, 45 taper.
+    fn coil_streams(measure: u32, hand: u8) -> (Meta, Vec<u8>) {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let item = |id: u64, there: bool| if there { plain(id, v) } else { vec![0] };
+        let mut d = vec![0, 1, 0, 0, 0, 0, 0];
+        d.extend(2u32.to_le_bytes());
+        d.extend(measure.to_le_bytes());
+        d.extend(plain(40, v));
+        d.extend(item(41, measure != 2));
+        d.push(hand);
+        d.extend(item(42, measure != 1));
+        d.extend(plain(70, v));
+        d.extend(plain(60, v));
+        d.push(1);
+        d.extend(item(43, measure != 3));
+        d.extend(3u32.to_le_bytes());
+        d.extend(plain(44, v));
+        d.extend(4u32.to_le_bytes());
+        d.extend(plain(45, v));
+        for list in [&[][..], &[32], &[14]] {
+            d.extend((list.len() as u32).to_le_bytes());
+            list.iter().for_each(|r| d.extend(plain(*r, v)));
+        }
+        d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+        d.extend([0; 12]);
+        let empty = || vec![0, 0];
+        let mut objects = vec![(COIL, 10, d), (PROFILE, 14, empty()), (BODY_RECORD, 32, empty()), (PLACEMENT, 60, empty()), ("DA1231DE", 70, empty())];
+        objects.extend((40..46).map(|id| (ITEM, id, empty())));
+        let named: Vec<(String, u64, Vec<u8>)> = objects.into_iter().map(|(c, id, d)| (format!("{c}-0000-0000-0000-000000000000"), id, d)).collect();
+        let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
+        let mut meta = structure::meta(&meta).unwrap();
+        meta.classes.iter_mut().for_each(|c| c.version = 0);
+        (meta, bulk)
+    }
+
+    #[test]
+    fn a_coil_says_what_it_is_told_by() {
+        for (measure, height, pitch, turns) in [(1, Some(41), None, Some(43)), (2, None, Some(42), Some(43)), (3, Some(41), Some(42), None)] {
+            let (meta, bulk) = coil_streams(measure, 1);
+            let c = coil_record(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
+            assert_eq!((c.operation, c.measure, c.position, c.section), (2, measure, 3, 4));
+            assert_eq!((c.diameter, c.height, c.pitch, c.turns, c.size, c.taper), (Some(40), height, pitch, turns, Some(44), Some(45)));
+            assert_eq!((c.placement, c.matrix, c.acts.unwrap().holders), (Some(60), None, vec![14]));
+        }
+        // the byte that is 1 in every coil seen
+        let (meta, bulk) = coil_streams(1, 0);
+        assert!(coil_record(&Design::new(&meta, &bulk).unwrap(), 10).is_none());
+    }
+
+    #[test]
+    fn a_coil_starts_where_solidcraft_measures_from() {
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        let less = |v: [f64; 3]| v.map(|c| -c);
+        // where SolidCraft 0.68.0 starts a coil without an angle
+        for (axis, from) in [(z, x), (less(z), x), (y, x), (less(y), x), (x, z), (less(x), less(z)), ([0.6, 0.0, 0.8], [0.8, 0.0, -0.6])] {
+            assert_eq!(coil_start(axis, from), (axis, 0.0), "{axis:?}");
+        }
+        assert_eq!(coil_start(z, y), (z, 90.0));
+        assert_eq!(coil_start(less(z), y), (less(z), -90.0));
+        // an axis a rounding beside x is x
+        assert_eq!(coil_start([1.0, 1e-12, 0.0], z), (x, 0.0));
     }
 
     /// A ContourFlange 10 of the class version `version` along the edges of the holders

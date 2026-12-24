@@ -600,7 +600,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
 | extrude | `DD405BC2` | `3FED63D9` |
 | an extrude's profile | `2CA5A1CD` → selection `4BD53E5A` → pieces `0D57BD2F`; `5662F619` (a profile that is not sketch curves) | |
 | record of a body a feature makes | `D26351F0` | |
-| box, cylinder, sphere, torus | `F193B033`, `6AA4C36C`, `04A353F2`, `13BE0EF0`; the definitions of the first two `CAA90BED`, `92112554` | |
+| box, cylinder, sphere, torus, coil | `F193B033`, `6AA4C36C`, `04A353F2`, `13BE0EF0`, `DB2E4EDC`; the definitions of the first two `CAA90BED`, `92112554` | |
 | fillet | `A07D5F17` | |
 | a fillet's edge set | `4A557CE2` → holder `2CA5A1CD` → one selection `5662F619` for each edge | |
 | a selection's recipe (`EntityTracking`) | `7ACC2A03` | |
@@ -2894,6 +2894,35 @@ streams 3 and 5. A Sphere's record with other references and one number more:
 
 - The ring may be narrower than the tube: 829 has 0.425 and 0.975 mm, a cut whose stored face
   is that torus. The solid is then the outside of it, without a hole.
+
+#### Coil
+
+`DB2E4EDC` (`CoilPrimitive`), in 9 corpus files, class version 0: `ThorHammer.f3d` 747,
+`screw_handle.f3d` 374, 454, `Adjust_screw.f3d` 493, 561, `single chanel assmebled (spring).f3z`
+1117, `body.f3z` 6461, `EnderWire-Open-Initial.f3z` 415, `the-circuit-graver-ii v42.f3z` 812, three
+ball screws of `CNC-Router v34.f3z` 3962, `Halo Controller v137.f3d` 306649 (its fields not looked at).
+
+- From offset 19: `00`; the byte F and the named values as a Box's; `00`; **u32 operation** (4, 2);
+  **u32 measure**; references to the item of Diameter, of Height (or `00`); **a byte 1** (in all,
+  and all are right-handed: the hand by the look); the item of Pitch (or `00`); `DA1231DE` (by its
+  place the face it made); the placement `7B6C3C2D`; the byte and the matrix M as a Cylinder's; the item
+  of Revolutions (or `00`); **u32 position**; the item of SectionSize; **u32 section**; the item of
+  TaperAngle; the lists of bodies as a Cylinder's.
+- **measure**: 1 turns and height, 2 turns and pitch, 3 height and pitch; the item not told is `00`.
+- **position** of the section from the diameter: 1 inside (graver, body), 2 its middle on it
+  (ThorHammer), 3 outside (EnderWire).
+- **section**: 1 a circle, SectionSize its diameter; 3 an equilateral triangle that points away from
+  the axis (`body.f3z`), 4 one that points at it, **SectionSize its height**, not its side
+  (`screw_handle.f3d` 374: 1.5 mm, the stored corners at radius 5 and 6.5 mm, ±0.866 mm along the axis).
+  2 is not seen (a square by the look).
+- All of it is told by the stored solids' helix records (`helix_int_cur`, `helix_spl_circ`,
+  `helix_spl_line`: range, centre, the two radii, pitch vector). The section lies in a plane through
+  the axis; the ends are such planes; the height is the middle line's. It starts on the x axis
+  of the frame X·P·M and winds about its z; a negative height (ThorHammer, -50) or pitch
+  (graver, -8) runs against z, right-handed too.
+- A taper other than 0 is not seen.
+- The stored solids of the three ball screws are not carried over by the reader, so nothing
+  confirms those.
 
 #### Sweep
 

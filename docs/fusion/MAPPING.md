@@ -1304,6 +1304,16 @@ component stays its solids):
   SolidCraft: `HapCompass.f3z` "Shell-bottom-outside" 187.52248 mm³ (2π²Rr² = 187.5225), the half
   ring `round_hydrogel_mould_smaller v5.f3d` 676 cuts 34.6978 (34.6978). Both components are read
   and stay their exact solids for fillets after it that SolidCraft refuses.
+- **Coil** → SolidCraft's `coil`, right-handed, with the file's parameters: `diameter`, `position`
+  (-1, 0, 1 of the file's 1, 2, 3), `pitch` and `turns` from the two sizes it is told by
+  (`(height) / (turns)`, `(height) / (pitch)`), `section_size`; of a triangle `(size) * 2 / sqrt(3)`,
+  SolidCraft's size being the side. A negative height or pitch turns the axis round, the hand
+  stays. SolidCraft starts at the direction x made square to the axis, along ±x at axis × y
+  (measured in 0.68.0); `start_angle` turns it to the file's x (`coil_start`).
+  - Refused: `coil-record`; `coil-section` with `a triangle that points outwards` (SolidCraft's
+    points at the axis), `not known` (2, a square by the look), `position not known`; `coil-size`
+    with `tapered`, `ROLE not read`, `ROLE is zero or negative`.
+  - `ThorHammer.f3d` opens with its whole history, the coil a cut of it.
 - Box, Cylinder, Sphere and Torus alike: a size whose parameter is not written is its length in mm;
   operations and body names as for an extrude; the plane, face or point the shape was placed
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
