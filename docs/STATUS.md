@@ -193,7 +193,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   Trial.f3d`, `4-2 Sample File.f3d`). One does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
   file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
   and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
-  body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
+  body changed in another component 9 (its `Knob_Cup`), a Scale about another component's point (`MGB_3`; the others are read), Draft 2 (`z_joint_lower_x4.f3d`).
   Files over 20 MB are not checked, but for EnderWire: 54 components as before.
 - Read since: where a Box or Cylinder stands, whose placement carries the plane from the component it was
   drawn on (`docs/fusion/FORMAT.md` "Box and Cylinder"). Of the files up to 20 MB 20 have one in a
