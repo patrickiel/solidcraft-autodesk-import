@@ -137,6 +137,7 @@ for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corne
 |---|---|---|
 | `Soft Jaw.f3d` of the Rod, the Crank and the Cylinder Flange course (`autodesk-learn-project-2`, `-4`, `-9`), Chamfer1, 0.508 mm | 182647.487 / 182647.399 mm³ | the 8 corner faces where three chamfers meet: 8 · d³ / 12 = 0.0874 mm³ |
 | `XRail` and `YRail Centering Guide` of the six `PrintNC V4 ...f3d`, Chamfer3, 1 mm (measured on `XRail` of B1) | 43159.3756 / 43159.2923 mm³ | one such corner: 1/12 mm³ |
+| `Mount` of design `a49ab831-...` in `EnderWire-Open-Initial.f3z`, Chamfer1, 0.4 mm | 11991.5608 / 11991.5967 mm³, 5175.917 / 5175.696 mm² | the corner faces where three chamfers meet: each chamfer's face is √2 · d² / 4 larger at such an end; the volumes agree within the file's approximated faces (0.039 mm³) |
 | `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it |
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
