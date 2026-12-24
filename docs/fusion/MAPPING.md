@@ -2250,7 +2250,7 @@ no feature was refused, and the rest most likely stand.
 
 SolidCraft's memory and time are why (`docs/WORKING-NOTES.md` "Limits and `evaluate`"): an
 opening of `EnderWire-Open-Initial.f3z` whole (745 solids, 113 MB) takes 32 to 79 s on
-eight cores and 4.6 to 5.7 GB, and eight histories give way there one after the other. A
+eight cores and 4.6 to 5.7 GB, and eight histories give way there. A
 design with fewer solids of other components is opened whole each time.
 
 The report (`history` in `NAME.report.json` and in the plugin's `details`): `outcome`
