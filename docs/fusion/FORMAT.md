@@ -2522,8 +2522,11 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       `Arms_Body v1.f3d` (40723), `OpenHornet Canopy Bow.f3z` (669, 850), `Claw2D2 v41.f3z`
       (59773, 59810), `Prusawire.2026.R1_Modeled_Belts.f3z` (613, 5924, 268419); a new body in
       `Micro Class Drone.f3d` (41432, sketches 41363 and 40960). Four revolves of `Original
-      Filter_Challenge Research_CAD.f3d` (4641, 19613, 32446, 33111) have such a profile too
-      (operation not looked up).
+      Filter_Challenge Research_CAD.f3d` have such a profile too: 4641 a new body, 19613
+      and 33111 a join, 32446 a cut. Not written: with 19613 tried as one revolve for
+      each sketch, its component's history still fails in a boolean of SolidCraft's (SMLib's
+      check refuses the result), and the other components have more reasons; nothing proves
+      the rule.
     - Not seen: a sketch of the own component behind the extrude; a sketch whose feature
       the timeline does not hold; a selection without the id text.
   - **Pieces object**, after the s8 name: `00 00`; a reference to the selection; **u32
