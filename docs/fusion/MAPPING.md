@@ -1029,6 +1029,12 @@ component stays its solids):
   planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
   parallel to the sketch`), but for the end of an extrude of one side (next). A plane is the selection's frame. A point, of a sketch or a body's
   vertex, stands for the plane through it parallel to the extrude's sketch.
+- **A start or an end its object does not tell** (`shown_plane`): an extrude of one side whose
+  object is not read, is a body or has an offset from a face not kept as picked starts or ends
+  in the one plane square to it in which the faces it made lie (FORMAT.md "The faces it made
+  lie at its start and its end"); the offset is in it already. In several planes, on other
+  surfaces or without such a face the refusal stays. An end on a face that is not flat goes by
+  the next rule first. A start whose object is gone is the profile's plane.
 - **An end on a curved or slanted face** (`Sides::onto`): an extrude of one side ends on the
   face itself, `to` a point of it, with `extend_to_face` when it has no taper (SolidCraft takes
   not both). SolidCraft ends where the point is, so the point is one the extrude meets: on a

@@ -2203,6 +2203,29 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     face also with a start offset, which counts along the sketch's normal as always: in 25
     of 25 with an offset other than 0 the stored planes are the offset one and the face's
     (`BKHM12_BF12_Risers.f3d` 39285: offset −1, face at −20, planes −1 and −20).
+  - **A start whose object is gone** (start = 2, the start object's reference null) is the
+    profile's own plane; its ProfileOffset counts along the sketch's normal as a start
+    offset's does. The stored start planes lie there in 7 of 7: `PrintNC V4 Metalcutter
+    V4.0.39-B1.f3d` 223469 and 253973 (offset −150, planes −150 and −142.5), `prop_v1.f3d`
+    29520, `prop_v2.f3d` 23370, `HapCompass.f3z` 1145 (offset −7), `Top_Assembly_112926.f3z`
+    76487 and 98139. With a face as its profile: `CUBIC TORCH v11.f3d` 7082, 7198, 7335.
+    Checked by the solids of a whole history: `Rotor Body` of `HapCompass.f3z`.
+  - **The faces it made lie at its start and its end**, the offset counted in: those with the
+    code 1 of its operation at the start, those with 2 at the end. Of the extrudes of one side
+    whose object is read, files up to 25 MB, whose faces of that code lie in one plane, 257 of
+    257 starts and 656 of 656 ends are the object's plane at the offset (of 4 more ends, in
+    several planes, one of them is). Of two sides 1 start of 2 is another plane
+    (`Annelise.f3z` 51226). So they tell a start or an end whose object is not read or is a
+    body: `prop_v1.f3d` 3735 (to a body, −11.4783), `Carrot_Patch_V1.1 2.5kg version.f3d` 6294
+    (−20), `Main.f3z` 58974 (−15.205). An end at a body with several, curved or slanted faces
+    has them all: `Annelise.f3z` 61300, `Monitor_5-Zoll` 64622, 13178 of a 3D label (2.54,
+    5.08 and a slant).
+  - **A start on a curved face** (10 looked at, all with ProfileOffset 0): the extrude has no taper
+    angle item, and its end is the start's surface moved along the extrude, not one at a
+    distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =
+    −14.036 in y = −51.489 (√(50² − x²) + 3.5). Others: `WonderWomanTiara.f3d` 711 to 3592
+    (8), `BiomechanicalLegProsthesisWithSocket.f3d` 20040. SolidCraft starts in the plane
+    through the point given instead, so they are not written.
   - **Offsets from a face count along its outward normal**, whichever way the extrude runs
     and the sketch faces: positive away from the material the face bounds. The outward
     normal is the kept face's ("Which copy is the picked face": the surface's normal, turned
