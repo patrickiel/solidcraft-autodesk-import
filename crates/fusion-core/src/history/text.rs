@@ -108,6 +108,63 @@ pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: 
     agreed(whole, plane, characters)
 }
 
+/// The plane the extrude with the operations `operations` started in (a point and its unit
+/// normal, the way it ran), from the flat faces it made: with `middle` the one half way to its
+/// end. None: no blob keeps both, or they do not agree.
+pub(super) fn started(stored: &[StoredFace], operations: &BTreeSet<u64>, middle: bool) -> Option<([f64; 3], [f64; 3])> {
+    let flat = |wanted: i32| {
+        own(stored, operations).filter(move |o| o.1 == wanted).map(|(_, _, face)| match &face.face.surface {
+            Some(Surface::Plane { origin, normal, .. }) => Some((*origin, *normal)),
+            _ => None,
+        })
+    };
+    let (at, normal) = flat(1).next()??;
+    let normal = normal.map(|c| c * way(stored, operations, normal).unwrap_or(0.0));
+    let height = |wanted: i32| {
+        let mut heights = flat(wanted).map(|p| p.filter(|p| (dot3(p.1, normal).abs() - 1.0).abs() < 1e-9).map(|p| dot3(p.0, normal)));
+        let first = heights.next()??;
+        heights.all(|h| h.is_some_and(|h| (h - first).abs() < 1e-6)).then_some(first)
+    };
+    let start = height(1)?;
+    let half = if middle { (height(2)? - start) / 2.0 } else { 0.0 };
+    Some(([0, 1, 2].map(|k| at[k] + half * normal[k]), normal))
+}
+
+/// The outline of the profile the extrude with the operations `operations` took, on `plane`, from
+/// its start faces: in every blob that keeps a side face for each edge of them, the same one.
+/// A blob that holds the body twice, whole and cut, shows it in one of its start faces.
+pub(super) fn profile(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3]) -> Option<Outline> {
+    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, Vec<i32>)> = BTreeMap::new();
+    for (blob, _, face) in own(stored, operations).filter(|o| o.1 == 1) {
+        blobs.entry(blob).or_default().0.push(face);
+    }
+    // a side face of a symmetric extrude has a tag for each half, one that lies on another
+    // feature's face that one's too
+    for face in stored {
+        let Some((_, walls)) = face.record.as_ref().and_then(|r| blobs.get_mut(r.0.as_ref() as &str)) else { continue };
+        let made = |numbers: &[i32]| !numbers.is_empty() && numbers.iter().all(|n| u64::try_from(*n).is_ok_and(|n| operations.contains(&n)));
+        let numbers: BTreeSet<i32> = face.face.tags.iter().filter(|t| made(&t.1)).filter_map(|t| t.0.parse().ok()).filter(|n| *n > 2).collect();
+        walls.extend(numbers);
+    }
+    let mut found: Option<Outline> = None;
+    for (caps, walls) in blobs.values() {
+        let numbers = walls.iter().collect::<BTreeSet<_>>().len();
+        let whole = |caps: &[&StoredFace]| of_caps(caps, plane).ok().filter(|o| numbers > 0 && [walls.len(), numbers].contains(&o.curves.len()));
+        let shown = match whole(caps) {
+            Some(all) => vec![all],
+            None => caps.iter().filter_map(|cap| whole(&[*cap])).collect(),
+        };
+        for read in shown {
+            match &found {
+                Some(one) if !same(one, &read) => return None,
+                Some(_) => {}
+                None => found = Some(read),
+            }
+        }
+    }
+    found
+}
+
 /// The outline of the text the Emboss with the operations `operations` took, on `plane`, from
 /// the floors it sank (or the tops it raised) in the bodies stored: flat faces along the plane
 /// whose one tag names two of its operations, with a side face, whose tag names one, at each
@@ -352,6 +409,42 @@ mod tests {
         assert_eq!(way(&faces[..1], 1.0), None);
         faces.push(end("a", 3.0));
         assert_eq!(way(&faces, 1.0), None);
+    }
+
+    #[test]
+    fn a_profile_is_read_from_the_faces_its_extrude_made() {
+        let made: BTreeSet<u64> = [7, 8].into();
+        let cap = |blob: &str, kind: &str, x: f64, lift: f64| cap(blob, &[(kind, &[7])], &[&square(x, 3.0)], lift);
+        let mut faces = vec![cap("a", "1", 0.0, 0.0), cap("a", "2", 0.0, 4.0)];
+        faces.extend(sides("a", 3..7));
+        // from the start faces to the end faces, whichever way their planes are written
+        assert_eq!(started(&faces, &made, false), Some(([0.0, 0.0, 5.0], [0.0, 0.0, 1.0])));
+        assert_eq!(started(&faces, &made, true), Some(([0.0, 0.0, 7.0], [0.0, 0.0, 1.0])));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // a wall in two pieces has its number twice
+        faces.extend(sides("a", [6]));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // a blob whose side faces are not all kept says nothing
+        faces.push(cap("b", "1", 9.0, 0.0));
+        faces.extend(sides("b", 3..5));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // two whole ones that differ: neither
+        faces.extend(sides("b", 5..7));
+        assert!(profile(&faces, &made, PLANE).is_none());
+        // a symmetric extrude's walls have a tag for each half
+        let halves = |n: i32| tagged("a", &[(&n.to_string(), &[7]), (&n.to_string(), &[8])], None, None);
+        let mut faces = vec![cap("a", "1", 0.0, 0.0)];
+        faces.extend((3..7).map(halves));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // the body whole and, beside it, with a corner cut off
+        let cut = [[0.0, 0.0], [3.0, 0.0], [3.0, 2.0], [2.0, 3.0], [0.0, 3.0]];
+        faces.push(super::tests::cap("a", OWN, &[&cut], 0.0));
+        faces.extend(sides("a", 3..7));
+        assert_eq!(profile(&faces, &made, PLANE).unwrap().curves.len(), 4);
+        // start faces at two heights, and no end face
+        assert!(started(&[cap("a", "1", 0.0, 0.0), cap("a", "2", 0.0, 4.0), cap("a", "1", 0.0, 1.0)], &made, false).is_none());
+        assert!(started(&faces[..1], &made, false).is_none());
+        assert!(profile(&faces[..1], &made, PLANE).is_none());
     }
 
     #[test]
