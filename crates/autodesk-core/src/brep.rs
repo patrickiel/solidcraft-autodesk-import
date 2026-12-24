@@ -889,6 +889,9 @@ pub struct Solid {
     /// surface at the seven points the reader checks anyway. 0 for a model whose edges all
     /// lie on their faces.
     pub edge_off: f64,
+    /// For every edge of `edges` the same distance from the faces it bounds; on a face on a
+    /// spline surface that of the face's edges together.
+    pub edge_offs: Vec<f64>,
     /// The length (mm) of the shortest edge, along its ends and seven points between them;
     /// 0 when no edge was measured.
     pub shortest_edge: f64,
@@ -2158,6 +2161,7 @@ impl<'a> Reader<'a> {
             .push(if reversed { (-from, -to) } else { (from, to) });
         self.out.gap = self.out.gap.max(gap);
         self.edge_gaps.push(gap);
+        self.out.edge_offs.push(0.0);
         let i = self.out.edges.len() - 1;
         let along = self.edge_points(i).0;
         let start = self.out.points[a];
@@ -2697,6 +2701,7 @@ impl<'a> Reader<'a> {
         if let Some(index) = surface {
             let surface = &self.out.surfaces[index];
             let mut off: f64 = 0.0;
+            let mut offs: Vec<(usize, f64)> = Vec::new();
             // an elliptical cone is written as a net on one side of its apex (docs/inventor/MAPPING.md):
             // the smallest scale of its cross-section the face reaches
             let apex = match *surface {
@@ -2722,16 +2727,19 @@ impl<'a> Reader<'a> {
                     for &(e, _) in uses {
                         let edge = &self.out.edges[e];
                         let ends = [self.out.points[edge.start], self.out.points[edge.end]];
+                        let mut own: f64 = 0.0;
                         for p in ends
                             .into_iter()
                             .chain(self.edge_points_in(e, OFF_SAMPLES).0)
                             .chain(self.edge_span_points(e))
                         {
-                            off = off.max(surface.distance(p).unwrap_or(0.0));
+                            own = own.max(surface.distance(p).unwrap_or(0.0));
                             if let Some((centre, axis)) = apex {
                                 least = least.min(surface.scale(dot(sub(p, centre), axis)));
                             }
                         }
+                        off = off.max(own);
+                        offs.push((e, own));
                     }
                 }
             }
@@ -2741,6 +2749,9 @@ impl<'a> Reader<'a> {
                 failed = true;
             } else if off.is_finite() {
                 self.out.edge_off = self.out.edge_off.max(off);
+                for (e, own) in offs {
+                    self.out.edge_offs[e] = self.out.edge_offs[e].max(own);
+                }
             }
         }
         // the vertices and edges of a face on a spline surface must lie on its net
@@ -2790,6 +2801,13 @@ impl<'a> Reader<'a> {
                 }
                 if !failed && furthest.get().is_finite() {
                     self.out.edge_off = self.out.edge_off.max(furthest.get());
+                    for l in &loops {
+                        if let Loop::Edges(uses) = l {
+                            for &(e, _) in uses {
+                                self.out.edge_offs[e] = self.out.edge_offs[e].max(furthest.get());
+                            }
+                        }
+                    }
                 }
             }
         }

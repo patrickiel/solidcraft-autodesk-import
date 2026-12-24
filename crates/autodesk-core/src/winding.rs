@@ -164,7 +164,7 @@ impl Path<'_> {
 
 /// A spline made ready for many evaluations: the same points as [`Curve::spline_point`]
 /// gives, without building the knot vector each time.
-struct Spline {
+pub(crate) struct Spline {
     degree: usize,
     full: Vec<f64>,
     /// the points times their weights, and the weights
@@ -172,7 +172,7 @@ struct Spline {
 }
 
 impl Spline {
-    fn of(curve: &Curve) -> Option<Spline> {
+    pub(crate) fn of(curve: &Curve) -> Option<Spline> {
         let Curve::Spline {
             degree,
             knots,
@@ -206,7 +206,7 @@ impl Spline {
         })
     }
 
-    fn at(&self, t: f64) -> V3 {
+    pub(crate) fn at(&self, t: f64) -> V3 {
         let (d, n, full) = (self.degree, self.net.len(), &self.full);
         let t = t.clamp(full[d], full[n]);
         // the span with full[k] <= t < full[k + 1]
