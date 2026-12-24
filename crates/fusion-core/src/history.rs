@@ -188,7 +188,7 @@ const NEUTRAL: [(&str, &str); 36] = [
     (JOINTS[3], ""),
     (JOINTS[4], ""),
     ("1339A425", "decals"),
-    (SHEET_METAL, "sheet-metal-rules"),
+    (SHEET_METAL, ""),
     // ReparentDecal: takes a body's decals along to another component
     ("221EA5C3", ""),
     // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
@@ -14812,7 +14812,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             "joint-origins" => "the timeline's joint origins are not imported",
             "component-copies" => "the timeline's patterns and mirrors of components are not imported: each copy they made is placed where the file has it, and no longer follows them",
             "decals" => "the timeline's decals (pictures on a face) are not imported",
-            "sheet-metal-rules" => "the timeline's conversions to sheet metal are not imported: the body stays as it is, without its sheet metal rule and flat pattern",
             "meshes" => "the timeline's meshes and the features that change them are not imported: no feature that is read is made of one",
             "derive-links" => "the timeline's Derive features are not imported: the bodies they brought stay, without the link to the design they come from",
             _ => continue,
@@ -14958,9 +14957,20 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
 /// How many entries of the design's feature list hold occurrences to each other or to the
 /// design ([`JOINTS`]).
 pub(crate) fn joints(meta: &Meta, bulk: &[u8]) -> usize {
+    count_of(meta, bulk, &JOINTS)
+}
+
+/// How many bodies' conversions to sheet metal the design's feature list holds
+/// (docs/fusion/FORMAT.md "Entries that make no geometry").
+pub(crate) fn sheet_metal(meta: &Meta, bulk: &[u8]) -> usize {
+    count_of(meta, bulk, &[SHEET_METAL])
+}
+
+/// How many entries of the design's feature list are of the classes `groups`.
+fn count_of(meta: &Meta, bulk: &[u8], groups: &[&str]) -> usize {
     let Ok(design) = Design::new(meta, bulk) else { return 0 };
     let list = entries(&design).unwrap_or_default();
-    list.iter().filter(|f| JOINTS.contains(&design.group(**f))).count()
+    list.iter().filter(|f| groups.contains(&design.group(**f))).count()
 }
 
 /// The body objects the ComponentFromBodies features of the design's feature list took out
@@ -15229,6 +15239,7 @@ mod tests {
             ]
         );
         assert_eq!(joints(&meta, &bulk), 3);
+        assert_eq!((count_of(&meta, &bulk, &["E8816367"]), sheet_metal(&meta, &bulk)), (1, 0));
     }
 
     #[test]

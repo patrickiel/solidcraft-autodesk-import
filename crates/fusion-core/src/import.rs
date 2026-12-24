@@ -59,6 +59,7 @@ const DEGRADED: &[&str] = &[
     JOINED,
     "body-mesh",
     "joints",
+    "sheet-metal-rules",
     "occurrence-several-components",
     "root-occurrence-moved",
     design::OVER_OPEN_LIMIT,

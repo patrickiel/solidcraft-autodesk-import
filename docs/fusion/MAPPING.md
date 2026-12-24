@@ -75,6 +75,7 @@ Losses, each with a count (`structure::Loss`); nothing of them is left out in si
 | `occurrence-several-components` | it refers to several components: the last is taken |
 | `other-design-unknown`, `other-design-unresolved` | the design an occurrence places is not in the stream's list, or not found in the file (every such occurrence of a lone `.f3d`) |
 | `joints` | the joints, as-built joints, grounds, motion links and geometric relationships of the feature list, which are not imported: every occurrence stands where the file places it, held with the others by the rigid group. `degraded`, counted for the design and so the same whether its components come as history or as exact solids; a design without a feature list is not counted |
+| `sheet-metal-rules` | the feature list's conversions to sheet metal: each body stays as it is, without its sheet metal rule and flat pattern. `degraded`, counted for the design as `joints` are |
 | `root-occurrence` | the design has not exactly one root occurrence |
 | `listed body is not in the blob` | a reason of the check: the blob has no body for a listed key |
 
@@ -588,8 +589,7 @@ component stays its solids):
   (`component-copies`: the copies stand in their places and no longer follow), joints and
   what else holds occurrences together (the design's loss `joints`, not said again for the
   component), decals (`decals`), conversions to
-  sheet metal (`sheet-metal-rules`: the body stays, its sheet metal rule and flat pattern do
-  not come over), position snapshots (loss `position-snapshots`),
+  sheet metal (the design's loss `sheet-metal-rules`, not said again), position snapshots (loss `position-snapshots`),
   timeline groups (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
