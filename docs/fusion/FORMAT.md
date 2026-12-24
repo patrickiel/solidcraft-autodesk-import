@@ -5590,6 +5590,34 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
 - Open: the u32 in front of the name; the u8 1 of 459; the GUID of 47; a byte 1 in the seven
   behind the names of 4 (`946b88961450785ccaed`, design 6, 6342).
 
+#### Emboss
+
+`C3A9ECCE`, class version 2 in all 17 Embosses looked at (12 files; sample
+`Minimalist Wallet.f3d` 4828, sunk; `DecorativePieces.f3d` 10470, raised, on a cylinder;
+`3D Label.f3d` 8183). After the header:
+
+    u8 0; u8 properties (then their list); bytes 0, 0|1, 1
+    ref Depth; ref 9B5B035F (the manipulator); ref Horizontal Distance
+    u32 1; two u64, not explained (0x1AE/0x16C, 0xF5/0x13C, 0x47/0x1F3)
+    ref Rotation Angle; ref the holder of the faces; ref Vertical Distance
+    u32 1; ref the holder of the profile; 12 bytes 0; u32 1; ref the holder of the faces again
+
+- The four items carry parameters of exactly these roles. **Depth below zero sinks the
+  profile (Deboss), above zero raises it**: −0.127 cm (wallets), +0.5 (`DecorativePieces`),
+  +0.15 (`Casing.f3z`), −0.03 (`Double Shear Assembly.f3z`), −0.0635 (`3D Label`). The other
+  three are 0 in every sample: which way they count is not known.
+- The faces' holder `2CA5A1CD` names `5662F619` selections with a face recipe: one face
+  (`DecorativePieces`, `3D Label`), or every face that goes on tangentially from the picked one
+  (76 in the wallets, 84 in `Wallet_mm.f3d`). Which was picked is not told; the profile lies
+  over one flat face of them.
+- The profile's holder names regions of a sketch (`4BD53E5A`) or a sketch text (`92F9A5F4`), as
+  an extrude's.
+- **Operations and tags**: an Emboss has three operation numbers, a < b < c ({331, 332, 364} in
+  `Minimalist Wallet.f3d`). In the bodies stored after it a floor it sank has one tag
+  `(N, [a, -c, b])`, one N for each region (431 to 441 for eleven characters), a side wall
+  `(M, [a, -c])` with its own M, 488 and up, and what is left of the face at the sketch's side
+  `(N, [a, -c])`. Later copies add more numbers behind.
+
 #### Draft
 
 A feature `F4163A07` (class version 2 in stream versions 3 and 4, 5 in 4, 5 and 8) turns

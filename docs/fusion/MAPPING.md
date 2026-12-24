@@ -446,7 +446,8 @@ component stays its solids):
   list when both are in it, else in the timeline), it is put in front of that feature in its
   component, once, and the other component keeps its own. The parameters stay the
   document's. The copies are counted as `sketches-of-other-components` (degraded: in Fusion
-  the sketch is the other component's and one).
+  the sketch is the other component's and one). A thin extrude names its sketch by the
+  single curves it takes, and that sketch comes along too.
   - **Where the copy stands** (`history::carried_sketches`): on the holder's transform times
     the sketch's frame, when the transform is not the
     identity: where the two components stood when the feature was made, not where they stand
@@ -1328,7 +1329,9 @@ component stays its solids):
     text whose numbers have gaps (no sample); the stored solids decide then as always.
   - Refused (`profile-sketch`, `a sketch text: ...`): `its faces not kept` (no blob has a start
     face of the extrude), `its faces not all kept`, `two outlines`, `a start that is not flat`,
-    `a start beside the sketch's plane`, `edges not read` (also a spline kept worse than to 0.001 mm), `an outline that does not close` (also loops that touch at a
+    `a start beside the sketch's plane`, `edges not read` (also a spline kept worse than to 0.001 mm, and an edge that is a part of a
+    closed spline; one that is a part of an open one is cut out of it, the same curve:
+    `Nurbs::part`), `an outline that does not close` (also loops that touch at a
     point), `its regions not found`, `of several sketches, not in one plane`, `beside single
     sketch curves`, `with a taper angle on two sides`, `its operations not read`, `its sketch
     not named`; and `a sketch text beside sketch curves`: the faces of regions taken beside
@@ -1689,6 +1692,11 @@ component stays its solids):
   Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
   one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
   refused as `of one instance` when it made bodies all the same.
+- **Edges with nothing to blend**: SolidCraft skips an edge of a fillet or chamfer whose faces
+  meet tangentially already and warns ("N edges skipped: their faces meet tangentially, so
+  there is nothing to blend"), where Fusion, whose fillet names whole tangent chains, says
+  nothing. The warning refuses no history (`selfcheck::smooth_already`): the bodies are
+  compared as always.
 - **Cuts that remove nothing**: SolidCraft builds a cut, a hole, a pattern or a Mirror whose
   cut (or some of whose copies) meets no material and warns ("the cut removes no material",
   "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no
@@ -1940,6 +1948,21 @@ component stays its solids):
     SolidCraft builds two of those DeleteFaces (`DeleteFace3` and `DeleteFace4` of `Flip Chip
     Tabs.f3d`) and none of the 5 components whole: each has another DeleteFace it refuses as
     above.
+- **Emboss** (FORMAT.md "Emboss") on a flat face along its sketch's plane → `extrude` that
+  starts on that face, the same shape: a join out of the body, or a cut into it for a depth
+  below zero (Deboss), with the depth as a parameter. SolidCraft's own `emboss` is not
+  used: it finds its face only by SolidCraft's name for it (WORKING-NOTES.md). Loss
+  `emboss-extruded` (degraded).
+  - **The face** (`history::embossed`): Fusion names all faces that go on smoothly from the
+    picked one. The one named, or of several the only flat one along the sketch's plane with
+    all of the profile over it.
+  - **A sketch text** is drawn from the faces the Emboss made, as an extrude's (loss
+    `text-outlines`; `history::text::embossed`). The numbers of its side walls run on through
+    the body, so a text counts as whole only with a region for each character.
+  - Refused (`emboss`): `on a curved face` (`DecorativePieces.f3d`, a cylinder), `on a slanted
+    face`, `face not told` (none of several, or two, under the whole profile), `face not read`,
+    `face not stored`, `moved on its face` (a distance or an angle that is not 0: no sample),
+    `of several bodies`, `record not read`.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane

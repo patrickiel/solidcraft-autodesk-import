@@ -104,10 +104,39 @@ pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: 
             _ => _ = sides.insert(kind),
         }
     }
+    let whole = blobs.values().map(|(caps, sides)| (caps, sides.len(), sides.last().is_none_or(|n| *n as usize != sides.len() + 2)));
+    agreed(whole, plane, characters)
+}
+
+/// The outline of the text the Emboss with the operations `operations` took, on `plane`, from
+/// the floors it sank (or the tops it raised) in the bodies stored: flat faces along the plane
+/// whose one tag names two of its operations, with a side face, whose tag names one, at each
+/// edge. As [`outline`], but the side faces' numbers run on through the whole body: only the
+/// text's `characters` say that none is missing.
+pub(super) fn embossed(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
+    let normal = cross(plane[1], plane[2]);
+    let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, BTreeSet<&str>)> = BTreeMap::new();
+    for face in stored {
+        let (Some((blob, _)), [(kind, numbers)]) = (&face.record, &face.face.tags[..]) else { continue };
+        let along = matches!(face.face.surface, Some(Surface::Plane { normal: n, .. }) if (dot3(n, normal).abs() - 1.0).abs() < 1e-9);
+        let own = numbers.iter().filter(|n| **n > 0).map(|n| operations.contains(&u64::from(n.unsigned_abs()))).collect::<Vec<_>>();
+        let (caps, sides) = blobs.entry(blob.as_ref()).or_default();
+        match (&own[..], along) {
+            ([true, true], true) => caps.push(face),
+            ([true], false) => _ = sides.insert(kind),
+            _ => {}
+        }
+    }
+    agreed(blobs.values().map(|(caps, sides)| (caps, sides.len(), true)), plane, characters)
+}
+
+/// The one outline the bodies `blobs` show: of each its caps, the count of its side faces, and
+/// whether one of these may be missing.
+fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, usize, bool)>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
     let mut found: Option<Outline> = None;
     let mut missing: Why = ("its faces not kept", "whose outline no kept face shows".into());
-    for (caps, sides) in blobs.values() {
-        if caps.is_empty() || sides.is_empty() {
+    for (caps, sides, gap) in blobs {
+        if caps.is_empty() || sides == 0 {
             continue;
         }
         let read = match of_caps(caps, plane) {
@@ -117,8 +146,7 @@ pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: 
                 continue;
             }
         };
-        let gap = sides.last().is_none_or(|n| *n as usize != sides.len() + 2);
-        if read.curves.len() != sides.len() || (gap && characters.is_none_or(|n| read.loops.iter().filter(|l| l.outer).count() < n)) {
+        if read.curves.len() != sides || (gap && characters.is_none_or(|n| read.loops.iter().filter(|l| l.outer).count() < n)) {
             missing = ("its faces not all kept", "whose outline is not whole in the faces kept".into());
             continue;
         }
@@ -203,10 +231,19 @@ fn piece(edge: &NamedEdge, along: Option<&[[f64; 3]]>, flat: &dyn Fn([f64; 3]) -
             let (first, last) = curve.range();
             let (p, q) = (curve.at(first), curve.at(last));
             let whole = near(p, a, ENDS) && near(q, b, ENDS) || near(p, b, ENDS) && near(q, a, ENDS);
-            if !whole {
-                return no("an edge that is a part of a spline");
+            let flat = Flat::new(curve);
+            if whole {
+                return Ok(Piece::whole(&Rc::new(flat)));
             }
-            Ok(Piece::whole(&Rc::new(Flat::new(curve))))
+            // of a closed one the ends leave two parts
+            if near(p, q, ENDS) {
+                return no("an edge that is a part of a closed spline");
+            }
+            let [(s, off), (t, away)] = [a, b].map(|end| flat.nearest(end, first, last));
+            if off.max(away) > ENDS || (s - t).abs() <= 1e-9 * (last - first) {
+                return no("a part of a spline as an edge whose ends are not on it");
+            }
+            Ok(Piece::whole(&Rc::new(Flat::new(flat.curve.part(s.min(t), s.max(t))))))
         }
     }
 }
@@ -341,6 +378,25 @@ mod tests {
     }
 
     #[test]
+    fn an_embossed_text_is_read_from_the_floors_it_sank() {
+        let read = |stored: &[StoredFace], characters: Option<usize>| embossed(stored, &[7, 8, 9].into(), PLANE, characters).map_err(|why| why.0);
+        let floor = |loops: &[&[V2]]| cap("a", &[("431", &[7, -9, 8])], loops, -1.0);
+        let walls = |n: i32| (0..n).map(|k| tagged("a", &[(&(488 + k).to_string(), &[7, -9])], None, None));
+        // the face around the text names one of its operations too, but lies along the plane
+        let start = cap("a", &[("431", &[7, -9])], &[&square(-5.0, 20.0)], 0.0);
+        let mut faces = vec![floor(&[&square(0.0, 3.0), &square(1.0, 1.0)]), start];
+        faces.extend(walls(8));
+        let got = read(&faces, Some(1)).unwrap();
+        assert_eq!((got.curves.len(), got.loops.len()), (8, 2));
+        // the numbers of the walls run on through the body: only the characters say it is whole
+        assert_eq!(read(&faces, Some(2)), Err("its faces not all kept"));
+        assert_eq!(read(&faces, None), Err("its faces not all kept"));
+        faces.pop();
+        assert_eq!(read(&faces, Some(1)), Err("its faces not all kept"));
+        assert_eq!(read(&faces[1..], Some(1)), Err("its faces not kept"));
+    }
+
+    #[test]
     fn a_text_is_refused_where_its_outline_is_not_plain() {
         let whole = |cap: StoredFace| -> Vec<StoredFace> { std::iter::once(cap).chain(sides("a", 3..11)).collect() };
         // two loops that touch at a point
@@ -385,7 +441,10 @@ mod tests {
         assert!(matches!(read(b, 0.0), Ok(Piece::Free { .. })));
         assert!(matches!(read(b, 2.1e-4), Ok(Piece::Free { .. })));
         assert_eq!(read(b, 0.02).unwrap_err(), "whose faces have an edge that is kept only to 0.020000 mm");
-        assert_eq!(read([2.0, 1.5, 0.0], 0.0).unwrap_err(), "whose faces have an edge that is a part of a spline");
+        // half of it, from its top to its start
+        let Ok(Piece::Free { c, from, to }) = read([2.0, 1.5, 0.0], 0.0) else { panic!("no part") };
+        assert!(near(c.at(from), [0.0, 0.0], 1e-9) && near(c.at(to), [2.0, 1.5], 1e-9));
+        assert_eq!(read([2.0, 1.0, 0.0], 0.0).unwrap_err(), "whose faces have a part of a spline as an edge whose ends are not on it");
     }
 
     /// A text entity: an attribute, `lead` bytes, the font, `between` and the text.

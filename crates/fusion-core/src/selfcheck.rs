@@ -747,6 +747,14 @@ fn copies_alone(note: &str) -> bool {
     note.starts_with("copies only the copies `")
 }
 
+/// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
+/// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
+/// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
+fn smooth_already(note: &str) -> bool {
+    let after = note.trim_start_matches(|c: char| c.is_ascii_digit());
+    after.len() < note.len() && [" edge skipped: ", " edges skipped: "].iter().any(|w| after.strip_prefix(w).is_some_and(|why| why.contains("faces meet tangentially, so there is nothing to blend")))
+}
+
 /// The features of the timeline of `reply` that SolidCraft built and says of that they remove
 /// nothing ([`removes_nothing`]), each with its words.
 fn without_effect(reply: &Value) -> Vec<String> {
@@ -758,8 +766,8 @@ fn without_effect(reply: &Value) -> Vec<String> {
 }
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
-/// That it removes nothing, or repeats the copies of its source alone, is not against it: the
-/// bodies are compared.
+/// That it removes nothing, repeats the copies of its source alone, or leaves an edge that is
+/// smooth already, is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -773,7 +781,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || smooth_already(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -1486,6 +1494,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
+        "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),
         "sketch-heights" => ("Sketch curves above or below the plane in a sketch of their own", "curve", "degraded"),
@@ -2334,6 +2343,17 @@ mod tests {
             assert_eq!(refused(&r), Some("history-rebuild"));
         }
         assert!(without_effect(&reply(None, "")).is_empty());
+    }
+
+    #[test]
+    fn a_fillet_that_leaves_smooth_edges_stands() {
+        let skipped = "8 edges skipped: their faces meet tangentially, so there is nothing to blend (the edges at (-19.685, 15.24, 6.985), (-22.86, 12.065, 6.985))";
+        let feature = |warning: &str| json!({ "name": "Fillet5", "type": "Fillet", "warning": warning });
+        assert_eq!(said(&feature(skipped)), None);
+        let other = format!("{skipped}; something else");
+        assert_eq!(said(&feature(&other)), Some(other.as_str()));
+        let why = "2 edges skipped: no such edge";
+        assert_eq!(said(&feature(why)), Some(why));
     }
 
     #[test]

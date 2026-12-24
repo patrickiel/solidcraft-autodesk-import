@@ -84,6 +84,7 @@ const SHELL: &str = "E8063467";
 const THICKEN: &str = "BCE0AD0E";
 const DELETE_FACE: &str = "29EF07D3";
 const DRAFT: &str = "F4163A07";
+const EMBOSS: &str = "C3A9ECCE";
 const TRANSFORM: &str = "84E6245F";
 const MIRROR: &str = "D1728651";
 const MIRROR_DEFINITION: &str = "C444E6AD";
@@ -287,7 +288,7 @@ const KINDS: [(&str, &str); 74] = [
     ("02E8AA49", "JointOrigin"),
     ("D45FD6C4", "Scale"),
     ("0EE4A83E", "Canvas"),
-    ("C3A9ECCE", "Emboss"),
+    (EMBOSS, "Emboss"),
     ("F193B033", "Box"),
     ("B6678572", "Loft"),
     ("8ACBA2E5", "ExternalDerived"),
@@ -2621,8 +2622,18 @@ fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
     let along = |path: Option<u64>| path.and_then(|h| path_picks(design, h).ok()).into_iter().flatten().map(|p| p.0);
     let profiles = |holders: Vec<u64>| holders.into_iter().flat_map(|h| profile_sketches(design, h));
     match design.group(f) {
-        EXTRUDE | REVOLVE => profiles(design.refs_of(f, PROFILE)).collect(),
+        EXTRUDE | REVOLVE => {
+            let holders = design.refs_of(f, PROFILE);
+            let single: Vec<u64> = holders.iter().flat_map(|h| design.refs_of(*h, PLANE_SELECTION)).collect();
+            let of: Vec<u64> = profiles(holders).collect();
+            if !of.is_empty() || design.group(f) != EXTRUDE {
+                return of;
+            }
+            // a thin extrude's or a surface's single curves
+            single.into_iter().filter_map(|s| Some(sketch_pick(design, line_selection(design, s)?.0)?.0)).collect()
+        }
         SWEEP => sweep_header(design, f).map_or_else(Vec::new, |h| profiles(h.profiles).chain(along(h.path)).collect()),
+        EMBOSS => emboss_record(design, f).map_or_else(Vec::new, |e| profiles(vec![e.profile]).collect()),
         PIPE => pipe_header(design, f).map_or_else(Vec::new, |h| along(h.path).collect()),
         LOFT => {
             let sections = loft_header(design, f).map_or_else(Vec::new, |h| h.sections);
@@ -2631,6 +2642,29 @@ fn drawn_from(design: &Design, f: u64) -> Vec<u64> {
         _ => Vec::new(),
     }
 }
+
+/// The plane of the sketch texts the selections `lettering` name (origin, x, y): the one of
+/// their sketches.
+fn text_plane(design: &Design, shared: &Shared, component: u64, lettering: &[u64], sketches: &HashMap<u64, Sketch>, features: &[Feature]) -> Result<[[f64; 3]; 3], (String, String)> {
+    let no = |what: &str, why: &str| (format!("a sketch text: {what}"), format!("has a sketch text as its profile {why}"));
+    let mut plane: Option<[[f64; 3]; 3]> = None;
+    for selection in lettering {
+        let object = selection_sketch(design.bytes(*selection)).ok_or_else(|| no("its sketch not named", "whose sketch is not named"))?;
+        let Some(Feature::Sketch { plane: own, .. }) = sketches.get(&object).map(|s| &features[s.place]) else {
+            let (what, why) = sketch_missing(design, shared, component, object);
+            return Err((what.into(), format!("has a text of the sketch {object} as its profile, which {why}")));
+        };
+        let own = own.unwrap_or(XY);
+        let level = |p: [[f64; 3]; 3]| (p[0], cross(p[1], p[2]));
+        if !one_plane(level(*plane.get_or_insert(own)), level(own)) {
+            return Err(no("of several sketches, not in one plane", "of several sketches that do not lie in one plane"));
+        }
+    }
+    Ok(plane.unwrap_or_default())
+}
+
+/// The plane of a sketch that names none.
+const XY: [[f64; 3]; 3] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
 
 /// The sketches whose regions or texts the profile holder `holder` names.
 fn profile_sketches(design: &Design, holder: u64) -> Vec<u64> {
@@ -4693,7 +4727,8 @@ pub struct StoredFace {
     pub alone: Option<Vec<NamedEdge>>,
     /// The edges around a cylinder, whatever else they bound: where along its axis the
     /// face lies. Those too of a flat face the body of an extrude starts with (tag "1") and of
-    /// one of a larger body that a selection's copy keeps. None for other faces and where the
+    /// one of a larger body that a selection's copy keeps, and of a floor or top an Emboss
+    /// made. None for other faces and where the
     /// edges are not told.
     pub around: Option<Vec<NamedEdge>>,
     /// Of a face that stands alone, the middle of each edge it ends at, mm (no seam, no tip of
@@ -5358,6 +5393,85 @@ fn delete_face_record(design: &Design, id: u64) -> Option<(Vec<u64>, Option<u64>
         _ => return None,
     };
     (c.take(3)? == [0, 0, 0]).then_some((made, holder))
+}
+
+/// An Emboss's record (docs/fusion/FORMAT.md "Emboss").
+#[derive(Debug, PartialEq)]
+struct EmbossRecord {
+    /// The item of the depth.
+    depth: u64,
+    /// The items of the horizontal and the vertical distance and of the rotation angle.
+    placed: [u64; 3],
+    /// The holders of the faces and of the profile.
+    faces: u64,
+    profile: u64,
+}
+
+fn emboss_record(design: &Design, id: u64) -> Option<EmbossRecord> {
+    if design.class_version(id) != 2 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    if !matches!(c.take(3)?, [0, 0 | 1, 1]) {
+        return None;
+    }
+    let depth = design.reference(&mut c)?.id()?;
+    design.reference(&mut c)?;
+    let across = design.reference(&mut c)?.id()?;
+    // two numbers that are not explained
+    if c.u32()? != 1 {
+        return None;
+    }
+    c.take(16)?;
+    let turn = design.reference(&mut c)?.id()?;
+    let faces = design.reference(&mut c)?.id()?;
+    let up = design.reference(&mut c)?.id()?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    let profile = design.reference(&mut c)?.id()?;
+    if c.take(12)?.iter().any(|b| *b != 0) || c.u32()? != 1 || design.reference(&mut c)?.id()? != faces {
+        return None;
+    }
+    let known = [depth, across, up, turn].iter().all(|i| design.group(*i) == ITEM) && [faces, profile].iter().all(|h| design.group(*h) == PROFILE);
+    known.then_some(EmbossRecord { depth, placed: [across, up, turn], faces, profile })
+}
+
+/// The face of an Emboss among the faces `copies` it names: the one, or of several (Fusion
+/// names all that go on smoothly from the picked one) the flat one along the sketch's plane
+/// (`normal`) that has every one of `points` in it.
+fn embossed<'a>(copies: &[&'a StoredFace], normal: [f64; 3], points: &[[f64; 3]]) -> Result<&'a StoredFace, (&'static str, &'static str)> {
+    if let [one] = copies {
+        return Ok(one);
+    }
+    let mut under = copies.iter().copied().filter(|face| {
+        let (Some(Surface::Plane { normal: n, u, .. }), Some(outline)) = (&face.face.surface, &face.outline) else { return false };
+        if (dot(*n, normal).abs() - 1.0).abs() > 1e-9 {
+            return false;
+        }
+        let v = cross(*n, *u);
+        let flat = |p: &[f64; 3]| [dot(*p, *u), dot(*p, v)];
+        points.iter().map(flat).all(|[x, y]| {
+            let crossed = |s: &&[[f64; 3]]| {
+                let ([x1, y1], [x2, y2]) = (flat(&s[0]), flat(&s[1]));
+                (y1 > y) != (y2 > y) && x < x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            };
+            outline.iter().flat_map(|edge| edge.windows(2)).filter(crossed).count() % 2 == 1
+        })
+    });
+    match (under.next(), under.next()) {
+        (Some(face), None) => Ok(face),
+        (Some(_), _) => Err(("face not told", "names several faces its profile lies over")),
+        _ => Err(("face not told", "names several faces, none of them flat and under its whole profile")),
+    }
 }
 
 /// A Draft's record (docs/fusion/FORMAT.md "Draft").
@@ -10671,24 +10785,22 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = (0, 0);
     for &f in list {
-        if [EXTRUDE, REVOLVE].contains(&design.group(f)) {
-            for profile in design.refs_of(f, PROFILE) {
-                for sketch in profile_sketches(design, profile) {
-                    let Some(&(home, feature)) = homes.get(&sketch) else { continue };
-                    if is_base(design.group(feature)) {
-                        if before(feature, f) && !out.contains(&sketch) {
-                            out.push(sketch);
-                            count.1 += 1;
-                        }
-                        continue;
+        if [EXTRUDE, REVOLVE, EMBOSS].contains(&design.group(f)) {
+            for sketch in drawn_from(design, f) {
+                let Some(&(home, feature)) = homes.get(&sketch) else { continue };
+                if is_base(design.group(feature)) {
+                    if before(feature, f) && !out.contains(&sketch) {
+                        out.push(sketch);
+                        count.1 += 1;
                     }
-                    if home == component {
-                        continue;
-                    }
-                    if before(feature, f) && !out.contains(&feature) && !list.contains(&feature) {
-                        out.push(feature);
-                        count.0 += 1;
-                    }
+                    continue;
+                }
+                if home == component {
+                    continue;
+                }
+                if before(feature, f) && !out.contains(&feature) && !list.contains(&feature) {
+                    out.push(feature);
+                    count.0 += 1;
                 }
             }
         }
@@ -11006,9 +11118,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
-/// a PCB layout, or a Thicken.
+/// a PCB layout, a Thicken, or an Emboss.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -11348,6 +11460,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut walls: Vec<(usize, &Parameter, bool)> = Vec::new();
     // (the draft, its angle, whether it counts against the plane's normal)
     let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
+    // (the emboss, its depth)
     // the faces threads set to their size, each with the place of its offset
     let mut resized: Vec<(usize, Resized)> = Vec::new();
     let mut sized: Vec<(u64, usize)> = Vec::new();
@@ -11361,6 +11474,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the extrudes whose profile is of several sketches
     let mut of_several = 0;
     let mut texts_drawn = 0;
+    let mut flat_embosses = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
     let (mut rounds, mut rules) = (0, 0);
@@ -11389,7 +11503,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
     if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | ALIGN | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | MOVE_FACE | DRAFT | THREAD | FILLET | CHAMFER))
+        || list.iter().any(|f| matches!(design.group(*f), COMBINE | MOVE | ALIGN | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
     {
         for r in design.of(BODY_RECORD) {
@@ -12603,6 +12717,129 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if design.group(f) == EMBOSS {
+            let me = |what: &str| format!("the emboss {} (object {f}) {what}", named(d, "Emboss", place));
+            let Some(emboss) = emboss_record(design, f) else {
+                return Err(refusal("emboss", "record not read", me("has a record that is not read")));
+            };
+            let value = |item: u64, role: &str| by_item.get(&item).copied().filter(|p| p.role == role && p.value.is_finite());
+            let Some(depth) = value(emboss.depth, "Depth").filter(|p| p.value != 0.0) else {
+                return Err(refusal("emboss", "record not read", me("has a depth whose parameter is not read")));
+            };
+            // no file has shown which way they count
+            for (item, role) in emboss.placed.into_iter().zip(["Horizontal Distance", "Vertical Distance", "Rotation Angle"]) {
+                match value(item, role) {
+                    Some(p) if p.value.abs() <= 1e-9 => sweep_parameters += 1,
+                    Some(_) => return Err(refusal("emboss", "moved on its face", me("moves or turns its profile on the face, which is not read yet"))),
+                    None => return Err(refusal("emboss", "record not read", me("has a distance or an angle whose parameter is not read"))),
+                }
+            }
+            if transform(design, emboss.profile).is_some_and(|t| !alike(&t, &IDENTITY)) {
+                return Err(refusal("profile-sketch", "an emboss's, of a component that stood elsewhere", me("has a profile of a component that stood elsewhere")));
+            }
+            let lettering = design.refs_of(emboss.profile, TEXT_SELECTION);
+            let mut found: Vec<(u64, u64)> = Vec::new();
+            for s in design.refs_of(emboss.profile, SELECTION) {
+                let Some(sketch) = selection_sketch(design.bytes(s)) else {
+                    return Err(refusal("profile-sketch", "sketch not named", me("has a profile whose sketch is not named")));
+                };
+                found.extend(design.refs_of(s, PIECES).into_iter().map(|q| (sketch, q)));
+            }
+            let (sketch, plane, points) = match (found.first(), lettering.is_empty()) {
+                (Some(&(object, _)), true) => {
+                    if found.iter().any(|x| x.0 != object) {
+                        return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
+                    }
+                    let Some(sketch) = sketches.get(&object) else {
+                        let (what, why) = sketch_missing(design, shared, component, object);
+                        return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
+                    };
+                    let pieces: Vec<u64> = found.iter().map(|x| x.1).collect();
+                    let sketch = sketch.at_height_of(design, &pieces);
+                    let mut points: Vec<V2> = Vec::new();
+                    for q in &pieces {
+                        let read = profile(design, *q, sketch).map_err(|mut r| {
+                            r.message = me(&format!("has a profile that is not read: {}", r.message));
+                            r
+                        })?;
+                        for p in read {
+                            if !points.iter().any(|o| near(*o, p, 1e-6)) {
+                                points.push(p);
+                            }
+                        }
+                    }
+                    let Feature::Sketch { plane, .. } = &out.features[sketch.place] else { unreachable!("a sketch's place holds a sketch") };
+                    (sketch.place, plane.unwrap_or(XY), points)
+                }
+                (None, false) => {
+                    let no = |what: &str, why: &str| refusal("profile-sketch", &format!("a sketch text: {what}"), me(&format!("has a sketch text as its profile {why}")));
+                    let plane = text_plane(design, shared, component, &lettering, &sketches, &out.features).map_err(|(what, why)| refusal("profile-sketch", &what, me(&why)))?;
+                    let made = operations(design, f).ok_or_else(|| no("its operations not read", "and its operations are not read"))?;
+                    let outline = text::embossed(shared.stored.get_or_init(|| (shared.faces)()), &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
+                    let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: lettering[0], primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+                    let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
+                    out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Emboss", place))), plane: Some(plane), sketch: tables(&curves) });
+                    texts_drawn += lettering.len();
+                    (out.features.len() - 1, plane, points)
+                }
+                _ => return Err(refusal("profile-sketch", "an emboss's, no regions or texts of a sketch", me("has a profile that is neither regions nor texts of a sketch"))),
+            };
+            let Some(faces) = held(design, emboss.faces).filter(|l| !l.is_empty()) else {
+                return Err(refusal("emboss", "face not read", me("has a list of faces that is not read")));
+            };
+            let bodies: BTreeSet<Vec<u64>> = faces.iter().map(|s| design.refs_of(*s, BODY_RECORD)).collect();
+            let picks: Option<Vec<Tags>> = faces.iter().map(|&s| match design.refs_of(s, RECIPE)[..] {
+                [recipe] if design.group(s) == FACES_PROFILE => recipe_face(design, recipe),
+                _ => None,
+            }).collect();
+            let (Some(picks), [body]) = (picks, &bodies.iter().collect::<Vec<_>>()[..]) else {
+                return Err(refusal("emboss", "face not read", me("names faces that are not read, or of several bodies")));
+            };
+            let Some(copies) = copies_of(design, shared, home, &faces, &picks) else {
+                return Err(refusal("emboss", "face not stored", me("names a face the file keeps no copy of")));
+            };
+            let [origin, x, y] = plane;
+            let over: Vec<[f64; 3]> = points.iter().map(|p| [0, 1, 2].map(|k| origin[k] + p[0] * x[k] + p[1] * y[k])).collect();
+            let picked = embossed(&copies, cross(x, y), &over).map_err(|(what, why)| refusal("emboss", what, me(why)))?;
+            // which way the sketch's normal runs of the face: out of the body or into it
+            let out_of = match picked.face.surface {
+                Some(Surface::Plane { normal, .. }) => dot(normal, cross(x, y)) * if picked.forward { 1.0 } else { -1.0 },
+                _ => return Err(refusal("emboss", "on a curved face", me("wraps its profile round a face that is not flat: SolidCraft's Emboss wants its own name of that face, which no file tells"))),
+            };
+            if (out_of.abs() - 1.0).abs() > 1e-9 {
+                return Err(refusal("emboss", "on a slanted face", me("lays its profile on a face at a slant to its sketch, which is not read yet")));
+            }
+            let face = deleted_point(picked).map_err(|(what, why)| refusal("emboss", what, me(why)))?.map(num);
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let names = known.named(design, body, &mut out.features).map_err(|(what, why)| refusal("emboss", &what, me(&why)))?;
+            let [body] = &names[..] else {
+                return Err(refusal("emboss", "of several bodies", me("acts on a body that is several here")));
+            };
+            if !wanted.iter().any(|p| std::ptr::eq(*p, depth)) {
+                wanted.push(depth);
+            }
+            // over a flat face an extrude from that face is the same, and SolidCraft finds
+            // its start by a point
+            let sunk = depth.value < 0.0;
+            distances.push((out.features.len(), depth));
+            flat_embosses += 1;
+            out.features.push(Feature::Extrude {
+                name: unique(named(d, "Emboss", place)),
+                sketch,
+                points,
+                distance: String::new(),
+                positive: (out_of > 0.0) != sunk,
+                operation: if sunk { "cut" } else { "join" },
+                symmetric: None,
+                all: false,
+                offset: None,
+                from: Some(face),
+                bodies: vec![body.clone()],
+                face: false,
+                more: Sides::default(),
+            });
+            continue;
+        }
         if design.group(f) == DRAFT {
             let me = |what: &str| format!("the draft {} (object {f}) {what}", named(d, "Draft", place));
             let Some(draft) = draft_record(&design, f) else {
@@ -13792,20 +14029,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if more.tapered && header.sides != 1 {
                 return Err(no("with a taper angle on two sides", "and a taper angle on two sides"));
             }
-            let mut plane: Option<[[f64; 3]; 3]> = None;
-            for selection in &lettering {
-                let object = selection_sketch(design.bytes(*selection)).ok_or_else(|| no("its sketch not named", "whose sketch is not named"))?;
-                let Some(Feature::Sketch { plane: own, .. }) = sketches.get(&object).map(|s| &out.features[s.place]) else {
-                    let (what, why) = sketch_missing(design, shared, component, object);
-                    return Err(refusal("profile-sketch", what, me(&format!("has a text of the sketch {object} as its profile, which {why}"))));
-                };
-                let own = own.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
-                let level = |p: [[f64; 3]; 3]| (p[0], cross(p[1], p[2]));
-                if !one_plane(level(*plane.get_or_insert(own)), level(own)) {
-                    return Err(no("of several sketches, not in one plane", "of several sketches that do not lie in one plane"));
-                }
-            }
-            let mut plane = plane.unwrap_or_default();
+            let mut plane = text_plane(design, shared, component, &lettering, &sketches, &out.features).map_err(|(what, why)| refusal("profile-sketch", &what, me(&why)))?;
             let made = operations(design, f).ok_or_else(|| no("its operations not read", "and its operations are not read"))?;
             let stored = shared.stored.get_or_init(|| (shared.faces)());
             // a text has a front of its own, which can be its sketch's back: the extrude runs
@@ -14377,7 +14601,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
     lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
-    lose("text-outlines", texts_drawn, "an extrude of a sketch text has the text's outline as plain curves, from the faces the extrude made in the file: it is no text any more and follows no change of its words, font or size");
+    lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
+    lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");
     lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");
     let tilted = tilted.saturating_sub(rails_drawn.iter().filter(|id| matches!(curve(design, **id), Err(Unread::Tilted))).count());
     lose("sketch-curves-off-plane", tilted, "sketch curves that run in no plane parallel to their sketch's are left out; no profile names one");
@@ -14665,10 +14890,13 @@ fn with_edges(tagged: Vec<TaggedFace>, top: &dyn Fn(usize) -> bool, all: &autode
         let alone = found.filter(|f| ends(f) && f.edges.iter().all(|e| uses[e] == 1));
         let edges = |f: &&autodesk_core::brep::NamedFace| -> Vec<NamedEdge> { f.edges.iter().map(|e| all.edges[e].clone()).collect() };
         // a cone's edges, and those of a face an extrude's body starts with (tag "1"): the
-        // outline of a sketch text (`text::outline`); those of a selection's copy
+        // outline of a sketch text (`text::outline`); those of a selection's copy; those of a
+        // floor or top an Emboss made, tagged by two of its numbers around a negative one
+        // (`text::embossed`)
+        let floor = |of: &[i32]| matches!(of, [a, b, c] if *a > 0 && *b < 0 && *c > 0);
         let wanted = match face.surface {
             Some(Surface::Cone { .. }) => true,
-            Some(Surface::Plane { .. }) => top(k) || face.tags.iter().any(|t| t.0 == "1"),
+            Some(Surface::Plane { .. }) => top(k) || face.tags.iter().any(|t| t.0 == "1" || floor(&t.1)),
             _ => false,
         };
         let around = found.filter(|f| !f.edges.is_empty() && wanted).map(edges);
@@ -17632,13 +17860,15 @@ mod tests {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
-        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH_FEATURE, TEXT_SELECTION].map(class);
+        let classes = [EXTRUDE, PROFILE, SELECTION, SKETCH_FEATURE, TEXT_SELECTION, PLANE_SELECTION, SKETCH_PICK].map(class);
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         let names = |ids: &[u64]| ids.iter().fold(vec![0, 0], |mut d, &i| {
             d.extend(plain(i, v));
             d
         });
         let selection = |sketch: u64| [vec![0; 24], s16(&format!("1_{sketch}"))].concat();
+        let numbers = |of: &[u32]| of.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>();
+        let line = |pick: u64| [names(&[pick]), numbers(&[1]), s16(""), s16(""), numbers(&[2, 0, 0])].concat();
         // the extrudes 61, 62 and 63 with a profile of the sketches 70, 71 and of both, 64 with
         // a text of the sketch 70
         let (meta, bulk) = streams(
@@ -17654,6 +17884,11 @@ mod tests {
                 object(2, 21, selection(70)),
                 object(2, 22, selection(71)),
                 object(4, 23, [vec![0; 24], s16("70")].concat()),
+                // a thin extrude 65 of a single curve of the sketch 70
+                object(0, 65, names(&[15])),
+                object(1, 15, names(&[25])),
+                object(5, 25, line(26)),
+                object(6, 26, [vec![0; 10], 70u64.to_le_bytes().to_vec(), 5u64.to_le_bytes().to_vec()].concat()),
                 object(3, 80, vec![0, 0]),
                 object(3, 81, vec![0, 0]),
             ],
@@ -17670,6 +17905,7 @@ mod tests {
         assert_eq!(lent(&design, &homes, &all, 4, &[61, 81, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
         assert_eq!(lent(&design, &homes, &all, 1, &[80, 61, 62, 63]), (vec![80, 61, 81, 62, 63], (1, 0)));
         assert_eq!(lent(&design, &homes, &order(&[80, 64]), 4, &[64]), (vec![80, 64], (1, 0)));
+        assert_eq!(lent(&design, &homes, &order(&[80, 65]), 4, &[65]), (vec![80, 65], (1, 0)));
         // the component's own sketch is not lent, nor one that does not stand before the
         // extrude in the feature list
         assert_eq!(lent(&design, &homes, &all, 1, &[61]), (vec![61], (0, 0)));
@@ -20901,6 +21137,81 @@ mod tests {
         };
         assert_eq!(written(None), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2 }));
         assert_eq!(written(Some("Body1")), json!({ "type": "delete_face", "id": 7, "name": "DeleteFace1", "faces": [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "grow": true, "component": 2, "body": "Body1" }));
+    }
+
+    #[test]
+    fn an_emboss_says_its_items_and_its_holders() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let read = |version: u32, lead: [u8; 5], one: u32, again: u64, zeros: u8| {
+            let fields = [
+                lead.to_vec(),
+                plain(20, v),
+                plain(40, v),
+                plain(21, v),
+                one.to_le_bytes().to_vec(),
+                vec![7; 16],
+                plain(23, v),
+                plain(30, v),
+                plain(22, v),
+                1u32.to_le_bytes().to_vec(),
+                plain(31, v),
+                vec![zeros; 12],
+                1u32.to_le_bytes().to_vec(),
+                plain(again, v),
+            ];
+            let classes = [EMBOSS, ITEM, PROFILE].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+            let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+            let mut objects = vec![object(0, 10, fields.concat())];
+            objects.extend([20, 21, 22, 23, 40].map(|id| object(1, id, vec![0, 0])));
+            objects.extend([30, 31].map(|id| object(2, id, vec![0, 0])));
+            let (meta, bulk) = streams(v, &objects, &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let mut design = Design::new(&meta, &bulk).unwrap();
+            design.class.get_mut(&10).unwrap().1 = version;
+            emboss_record(&design, 10)
+        };
+        let emboss = Some(EmbossRecord { depth: 20, placed: [21, 22, 23], faces: 30, profile: 31 });
+        assert_eq!(read(2, [0, 0, 0, 0, 1], 1, 30, 0), emboss);
+        assert_eq!(read(2, [0, 0, 0, 1, 1], 1, 30, 0), emboss);
+        // another version, bytes not seen, another holder of the faces at the end
+        assert_eq!(read(3, [0, 0, 0, 0, 1], 1, 30, 0), None);
+        assert_eq!(read(2, [0, 0, 1, 0, 1], 1, 30, 0), None);
+        assert_eq!(read(2, [0, 0, 0, 0, 1], 2, 30, 0), None);
+        assert_eq!(read(2, [0, 0, 0, 0, 1], 1, 31, 0), None);
+        assert_eq!(read(2, [0, 0, 0, 0, 1], 1, 30, 1), None);
+    }
+
+    #[test]
+    fn an_embosss_face_is_the_flat_one_under_its_whole_profile() {
+        let face = |x: f64, normal: [f64; 3], u: [f64; 3]| {
+            let v = cross(normal, u);
+            let at = |a: f64, b: f64| [0, 1, 2].map(|k| (a + x) * u[k] + b * v[k]);
+            let outline = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0], [0.0, 0.0]].windows(2).map(|e| vec![at(e[0][0], e[0][1]), at(e[1][0], e[1][1])]).collect();
+            StoredFace {
+                face: TaggedFace { tags: Vec::new(), surface: Some(Surface::Plane { origin: at(0.0, 0.0), normal, u }) },
+                forward: true,
+                alone: None,
+                around: None,
+                borders: None,
+                outline: Some(outline),
+                courses: None,
+                record: None,
+            }
+        };
+        let (up, x) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let (left, right, wall) = (face(0.0, up, x), face(10.0, up, x), face(0.0, [0.0, 1.0, 0.0], x));
+        let told = |copies: &[&StoredFace], points: &[[f64; 3]]| embossed(copies, up, points).map(face_origin).map_err(|e| e.1);
+        fn face_origin(face: &StoredFace) -> f64 {
+            let Some(Surface::Plane { origin, .. }) = face.face.surface else { panic!() };
+            origin[0]
+        }
+        let over = [[11.0, 1.0, 3.0], [13.0, 2.0, 3.0]];
+        assert_eq!(told(&[&wall, &left, &right], &over), Ok(10.0));
+        // one face alone is the picked one
+        assert_eq!(told(&[&left], &over), Ok(0.0));
+        assert_eq!(told(&[&left, &right], &[over[0], [1.0, 1.0, 0.0]]), Err("names several faces, none of them flat and under its whole profile"));
+        assert_eq!(told(&[&right, &right], &over), Err("names several faces its profile lies over"));
     }
 
     #[test]
