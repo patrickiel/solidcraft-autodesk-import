@@ -1493,7 +1493,7 @@ impl History {
                     let mut feature = json!({
                         "type": "mirror", "id": id, "name": name, "features": features, "bodies": bodies, "plane": plane, "component": component,
                     });
-                    if !features.is_empty() {
+                    if !features.is_empty() && made.is_empty() {
                         // the steps are replayed: a cut cuts, a join joins, a new body is one
                     } else if made.is_empty() {
                         feature["combine"] = json!(true);
@@ -6958,6 +6958,14 @@ impl Repeated<'_> {
         }
         Ok(out)
     }
+
+    /// Whether each copy of the `held` features is one new body more: one of them made one body
+    /// as a new body, and none of the others made any. `copies` body records are then the
+    /// copies' in their order; of several bodies in a copy the order is not proved.
+    fn one_body_each(&self, held: &[u64], made: &[u64], copies: usize, makers: &HashMap<u64, usize>, records: &HashMap<u64, Vec<u64>>) -> bool {
+        let of = |g: &u64| records.get(g).map_or(0, Vec::len);
+        made.len() == copies && held.iter().map(of).sum::<usize>() == 1 && held.iter().any(|g| of(g) == 1 && makers.contains_key(g))
+    }
 }
 
 /// Where the instance `n` of a pattern on both sides stands: at 0, 1, -1, 2, -2 ... steps.
@@ -11662,9 +11670,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 features.extend(cut_bores(&cuts, f, &named(d, "Mirror", place), &mut unique, &mut out.features));
                 let (plane, origin) = mirror_about(design, shared, m.plane).map_err(|(what, why)| refusal("mirror-plane", &what, me(&why)))?;
                 mirrors_fixed += usize::from(origin.is_none());
-                // the bodies its copies of new-body steps are get no name: a later feature
-                // that names one is refused
-                out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features, bodies: Vec::new(), made: Vec::new(), plane, origin });
+                // the body a copy of a new-body step is has its name; of several they have none,
+                // and a later feature that names one is refused
+                let mut made = Vec::new();
+                if repeated.one_body_each(&held, &m.made, 1, &makers, &records) {
+                    made.push(format!("Body {}", m.made[0]));
+                    mirrored.insert(m.made[0]);
+                }
+                out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features, bodies: Vec::new(), made, plane, origin });
                 continue;
             }
             let whole = m.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
@@ -11726,6 +11739,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let whole = p.kind == 2 && classes.iter().all(|c| *c == BODY_SELECTION);
             let mut features = Vec::new();
             let mut held = Vec::new();
+            // whether each copy of the features is one new body more
+            let mut one_each = false;
             let of_faces = p.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
             if p.kind == 1 || of_faces {
                 let mut cuts = Vec::new();
@@ -11744,6 +11759,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 };
                 let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                 features = repeated.places(design, &repeats, &out.features).map_err(|(what, why)| refusal("pattern-feature", what, me(&why)))?;
+                one_each = !p.made.is_empty() && repeated.one_body_each(&repeats, &p.made, p.made.len(), &makers, &records);
                 features.extend(cut_bores(&cuts, f, &named(d, "R-Pattern", place), &mut unique, &mut out.features));
             } else if let Some(bodies) = p.objects.and_then(|o| held_bodies(design, o)).filter(|h| whole && !h.is_empty()) {
                 held = bodies;
@@ -11847,6 +11863,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if !held.is_empty() {
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 bodies = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("pattern-body", &what, me(&why)))?;
+            }
+            if !held.is_empty() || one_each && p.made.len() == copies {
                 // the names body by body, a left-out copy's empty
                 let at: Vec<[u32; 2]> = (0..counts[0]).flat_map(|i| (0..counts[1]).map(move |j| [i, j])).skip(1).collect();
                 let symmetric = |k: usize| along.get(k).is_some_and(|a| a.0.symmetric);
@@ -11919,8 +11937,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return no("circular-kind", "count and instances differ", &format!("holds {} instances for its count {n}", p.keys.len() + 1));
             };
             let copies = n as usize - 1 - skip.len();
-            if (angle.value.abs() - TAU).abs() > 1e-9 {
-                return no("circular-kind", "part of a turn", "does not go all the way round: how it spreads its instances over an angle is not proved");
+            // of two instances the second stands the whole angle on, as in SolidCraft
+            if (angle.value.abs() - TAU).abs() > 1e-9 && n != 2 {
+                return no("circular-kind", "part of a turn", "has more than two instances and does not go all the way round: how it spreads them over an angle is not proved");
             }
             let Some((origin, direction)) = circular_axis(design, p.axis) else {
                 return no("circular-axis", "axis not read", "has an axis that is not read");
@@ -11928,6 +11947,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let classes: BTreeSet<&str> = p.objects.and_then(|o| listed(design, o)).unwrap_or_default().iter().map(|s| design.group(*s)).collect();
             let mut features = Vec::new();
             let mut bodies = Vec::new();
+            // whether each copy of the features is one new body more
+            let mut one_each = false;
             match p.kind {
                 0 | 1 => {
                     let mut cuts = Vec::new();
@@ -11949,6 +11970,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     };
                     let repeated = Repeated { list, place, starts: &starts, past: past.is_some(), sized: &sized };
                     features = repeated.places(design, &held, &out.features).map_err(|(what, why)| refusal("circular-feature", what, me(&why)))?;
+                    one_each = repeated.one_body_each(&held, &p.made, copies, &makers, &records);
                     features.extend(cut_bores(&cuts, f, &named(d, "C-Pattern", place), &mut unique, &mut out.features));
                 }
                 2 if classes.iter().all(|c| *c == BODY_SELECTION) => {
@@ -11970,9 +11992,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // the names as the records stand, body by body and instance by instance
             let mut made = Vec::new();
-            if !bodies.is_empty() {
+            if !bodies.is_empty() || one_each {
                 let mut records = p.made.iter();
-                for _ in &bodies {
+                for _ in 0..bodies.len().max(1) {
                     made.extend((2..=n).map(|key| match skip.contains(&key) {
                         true => String::new(),
                         false => records.next().map_or(String::new(), |r| format!("Body {r}")),
@@ -18939,6 +18961,10 @@ mod tests {
         );
         assert_eq!(written[1]["plane"], json!({ "type": "custom", "plane": { "origin": [0.0, 0.0, 5.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } }));
         assert_eq!(written[1]["features"], json!([11, 13]));
+        // the one body its copies make has a name
+        let named = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 3], bodies: vec![], made: vec!["Body 35".into()], plane, origin: None };
+        let h = History { features: vec![named], ..History::default() };
+        assert_eq!((&h.written(10, 2)[0]["bodies"], &h.written(10, 2)[0]["body_names"]), (&json!([]), &json!(["Body 35"])));
     }
 
     /// A pattern 10 with its definition 11 (of the class version `version`, with `gap`
@@ -19124,6 +19150,18 @@ mod tests {
         let (list, starts) = ([50, 51, 52, 60], [(50, 0), (51, 3), (52, 4), (60, 4)]);
         let find = |past, held: &[u64], features: &[Feature]| Repeated { list: &list, place: 3, starts: &starts, past, sized: &[] }.places(&design, held, features).map_err(|e| e.0);
         assert_eq!(find(false, &[51, 50], &features), Ok(vec![0, 2, 3]));
+        // a copy is one body of its own when one of the features made one, as a new body
+        let one = |held: &[u64], made: &[u64], copies, new: &[u64], bodies: &[(u64, &[u64])]| {
+            let makers = new.iter().map(|g| (*g, 0)).collect();
+            let records = bodies.iter().map(|(g, r)| (*g, r.to_vec())).collect();
+            Repeated { list: &list, place: 3, starts: &starts, past: false, sized: &[] }.one_body_each(held, made, copies, &makers, &records)
+        };
+        assert!(one(&[50, 51], &[35, 36], 2, &[50], &[(50, &[7])]));
+        // two bodies, one made by a join, another count, none
+        assert!(!one(&[50, 51], &[35, 36], 2, &[50, 51], &[(50, &[7]), (51, &[8])]));
+        assert!(!one(&[50, 51], &[35, 36], 2, &[51], &[(50, &[7])]));
+        assert!(!one(&[50], &[35], 2, &[50], &[(50, &[7])]));
+        assert!(!one(&[51], &[35], 1, &[50], &[(50, &[7])]));
         // a Thread that wrote nothing leaves nothing to repeat; one beside the hole it sets
         // is there once; a modelled one is not repeated
         assert_eq!(find(false, &[52], &features), Err("a Thread left out"));
