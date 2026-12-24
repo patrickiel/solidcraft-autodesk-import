@@ -3367,6 +3367,13 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   leave two or more (24 with one record in each selection: `EnderWire-Open-Initial.f3z`
   4177; `Left Finger BioMech Prosthesis V2 beta.f3d` 29818), and 81 with several
   participants use none up: a join need not make one body of them.
+- **A join that makes a body** (list 1): from a region that touches none of its participants,
+  also when it touches another body. `case bottom - F3Z.f3z` Extrude36 (9142): two pins across
+  the gap between the halves 1282 and 8533 of a Split, both ending on 8533; it names 1282
+  alone. One pin joins 1282, the other starts 0.01 mm beside it and is the body 9185 of list
+  1, which Extrude37 (9186) takes into 1282; 8533 stays as it is (the bodies kept of steps 51
+  to 54). Three more extrudes of the corpus do it (`xy_joints.f3d` 13231, `SINGLE Encoder.f3d`
+  7866, `TinyEngineerBellButton.f3d` 5278734).
 - **Participants are a choice, not every body there is** (by the makers in the feature
   list, without the bodies used up before): where the component has several bodies at that
   step, a cut names some of them in 1921 and all in 52, a join 1678 and 110. Whether the
@@ -5472,8 +5479,7 @@ to 325 in the others), version 1 in stream 8 (11 objects: 331 to 401 bytes).
 
 A feature `65CA3206` (class version 0; named `Split` in 462, `Teilen` 34, `Dividir` 2) cuts
 bodies in pieces: 498 in 113 files, 485 in a feature list, 13 in a timeline only.
-**Splitting faces is another class**, `7C5886AE` SplitFace (version 1, 37 features, not
-decoded).
+**Splitting faces is another class**, `7C5886AE` SplitFace ("SplitFace" below).
 
 - **The record**, all 498 read by one layout: the header; a u8 0; a u8, 1 with a u32 0 behind
   it (471) or 0 (27); **a u8, 1 in 457 and 0 in 41**; a u32 1 and a reference to a `2E3AC990`
@@ -5601,6 +5607,38 @@ decoded).
   `Motorcycle Suspension Linkage.f3d`, 14377; lines `Micro Class Drone.f3d`, 74057 and 64970;
   spline `Annelise.f3z`, 109437; the first byte 0 `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans
   v5.f3d`, 2689; no body holder `Carrot_Patch_V1.1 2.5kg version.f3d`, 16574.
+
+#### SplitFace
+
+A feature `7C5886AE` (class version 1; 37 in 8 files) divides faces of a body along a tool; the
+solid stays as it is.
+
+- **The record**, all 37 read by one layout, near a Split's: the header; a u8 0; a u8, 1 with a
+  u32 0 behind it or 0; a u8 0, a u8 1, a u32 0; **a u8, 1 or 0: "extend the tool"**; a u32 1 and
+  a reference to a `2E3AC990`, a u64; then lists (u32 count, references) up to the s16 GUID: the
+  **tools' holders `2CA5A1CD`**, two empty lists (stream version 4) or three (5, 8), the **holder
+  of the faces divided**. Then the GUID (zeros), `00 00 00`, the parts and the name.
+- **The tool**, by the classes behind the first holder's selections:
+
+  | Tool | In |
+  |---|---|
+  | a body `9716F783` | `SMBeeHive1.2.f3z` 12, one of them with three holders |
+  | one, two or four faces `5662F619` | `SMBeeHive1.2.f3z` 10, `vz200.f3d` 6214, `EnderWire-Open-Initial.f3z` 3 |
+  | a plane `90055C05` with its frame `CC54ECAD` | `Teaching+Wall+IND (1).f3z` 3, `Vase.f3d` 830, `vz200.f3d` 110944 |
+  | one or four sketch curves `E2CEFD18` | `Watch Mount v1.f3d` 4, `Bottle Sample.f3d` and `Bottle Sample - Small.f3d` 15694 |
+
+- **The faces** are selections `5662F619` as an OffsetFaces', one to eight.
+- **The byte "extend" is inferred** from its place, which is that of a Split's, and from its
+  values: 1 for all five planes, 0 for the most bodies, 0 for the line of `Watch Mount v1.f3d`
+  2378, whose ends lie on or beyond the outlines of its two faces. No file shows both values on
+  the same tool.
+- **Evidence**: `Tray Small` and `Tray Medium` of `Teaching+Wall+IND (1).f3z` (a plane through four
+  side faces, whose lower halves an OffsetFaces then moves 10 mm inwards) rebuild to the stored
+  solid, 60 faces as there. The division alone changes no volume and no area, so
+  a wrong one shows only in what a later feature does with the pieces.
+- **Open**: the tools that are bodies or several faces; whether curves without "extend" that end
+  inside a face divide it at all.
+- Smallest: `Vase.f3d` 830 (a plane); `Watch Mount v1.f3d` 2378 (a line).
 
 #### DeleteFace
 

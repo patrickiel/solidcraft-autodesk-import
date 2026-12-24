@@ -1637,6 +1637,19 @@ component stays its solids):
     Vertical` (the order of the lumps); `CrossArm v101` of the Carrot Patch and `Main body` of
     the Top Assembly (their base solid already fails SolidCraft's check, which then refuses
     the split); `torch extender` and `Design 19 v1` (a fillet behind a Split that is right).
+- **SplitFace** → `split_face` (FORMAT.md "SplitFace"), in its place, one for each body: `faces`
+  one point inside each face, found as an OffsetFaces' are, `body`, and the tool:
+  - A plane, a planar face or one straight sketch line → `plane`, read as a Split's (loss
+    `split-fixed`). A face as tool only with the file's "extend the tool"; a line without it only
+    when it crosses the stored outlines of all the divided faces between its own ends, where the
+    plane does the same.
+  - Other curves of one sketch → `sketch` with `loops`. SolidCraft takes every curve of the
+    sketch that is no construction curve: when the file picks some, a copy of the sketch
+    (`NAME (split)`) has the others as construction curves. Open curves only with "extend".
+  - Refused (`split-face`): `record not read`, `face not read`, `tool not read`, `tool is a
+    body`, `tool not extended`, `several tools`, `sketch curve not read`, and what a Split
+    says of its plane and its curves. The self-check cannot see a wrong division (volume and
+    area stay), so what the file does not tell for certain is refused.
 - **Mirror** of whole bodies or of features about a plane → `mirror` (FORMAT.md
   "Mirror"), in its place. The `plane`: `{"type": "origin", "name"}` when the selection
   names an origin plane, else `{"type": "custom", "plane": {origin, x_dir, y_dir}}`: from
@@ -1837,6 +1850,9 @@ component stays its solids):
   written), `component`. Both programs count along the face's outward normal; a distance
   of zero is written and moves nothing. A tangent neighbour that is not picked (a fillet)
   moves along in both.
+  - Behind a SplitFace an OffsetFaces of several faces is one feature for each (`OffsetFaces1
+    (1)`, `(2)`, ...; loss `faces-one-by-one`): SolidCraft refuses the four pieces of a box's
+    sides at once ("not a manifold solid") and builds the same solid one by one.
   - A face is the one its selection's copy leads to by its number (`copies_of`, as a fillet's:
     FORMAT.md "Which copy is the picked face"). It must stand alone and share a tag with the
     recipe's first entry. When one selection of the feature has no such face, the tags
@@ -2298,8 +2314,13 @@ tried in SolidCraft.
    **In force** (`history::Known::acted`) for every joining or cutting extrude, revolve,
    Box and Cylinder whose lists leave no doubt: every selection one record, each a body that
    can have its name here (its maker's, a Split's, a Mirror's or a pattern's), of a join one
-   survivor. Otherwise it is written without names, on every body it meets, and SolidCraft's
-   check decides. A Split needs it nearly always, for both pieces are there from then on: the
+   survivor, or several when it takes none in: each region joins the named body it touches,
+   the named bodies stay apart, and one that is not named is left as it is though a region
+   touches it. Otherwise it is written without names, on every body it meets, and SolidCraft's
+   check decides. A join that makes a body besides (list 1, FORMAT.md) has no form here yet:
+   SolidCraft gives the loose piece to the named body with a warning, and the history is
+   refused with that warning (it is all SolidCraft names for `ActionEmblem` of
+   `TinyEngineerBellButton.f3d`: Extrude2, six bodies made). A Split needs it nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    An intersect names none.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
@@ -2323,10 +2344,11 @@ Written without names, where rule 2 would ask for them: a body an earlier cut pa
 cut naming that body and having made the other piece (`Known::parted`; which piece
 SolidCraft leaves the name is not told: in `1st stage planet carrier` of `Iteration 1.f3z`
 it is the hub, and the next cut, limited to that name, missed the ring; four files of the
-corpus have the case); a feature with no holder; a
+corpus have the case; not when joins took every piece the cut made back into that body: it is
+one again and has its name); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
-more of its bodies; one of the several bodies of one feature that are not told apart (below),
+more of its bodies and takes others in; one of the several bodies of one feature that are not told apart (below),
 unless the feature takes them all.
 
 **Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is
