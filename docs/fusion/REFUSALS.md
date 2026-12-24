@@ -129,7 +129,8 @@ them, and whether our reading is right was not looked at; they are not ready for
 ## Builds, and is not the stored solid
 
 Features SolidCraft 0.68.0 builds without a word whose solid is another than the file's: the
-component keeps its exact solid (`history-differs`). Every feature before it equals the solid
+component keeps its exact solid (`history-differs`), but for the case below the table, which
+the importer writes another way. Every feature before it equals the solid
 the file keeps of that step, and size and edges are the file's. No design of our own yet but
 for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corner").
 
@@ -140,6 +141,17 @@ for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corne
 | `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it |
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
+
+**An extrude of a face with a hole that touches its outer edge at a corner fills every hole
+of the face** (0.68.0, 2026-12-24). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
+mm with a square hole that stands on its corner at the middle of one side, and its top face
+extruded by 5 mm as a document's link to the face (`linked_faces`): the new body is 50000 mm³
+with 6 faces, the plate below it 49000 with 10. With the hole 1 mm away from the side
+(`face-with-a-hole-near-its-edge`) both have 49000; two holes that touch each other are right
+too. The command `solid.extrude {face}` gives the right body on the sample's plate: it saves the outline
+as curves (`auto_face`), and what is lost is lost when a document's link is projected. The sample:
+Extrude3 of `case bottom v6` in `case bottom - F3Z.f3z`, 55649.6 against 20950.684 mm³. The
+importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude of a face").
 
 ## Looked at and ours
 
