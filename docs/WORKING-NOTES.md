@@ -2011,17 +2011,18 @@ loop".
   surface"); the body is closed and measures as the stored one (`Spur Gear -
   Challenge.f3d`: 18473.907032171 mm³ both). A warning is not a failure to build; which
   ones the history check lets pass is MAPPING.md "History", point 3 of the check.
-- **SolidCraft does not always measure the same STEP alike; why is not known.**
-  `ba_drive_units.f3d`, the stored solid `M5 Heat Set` (96.0455 mm³): 348.95062 mm² as a rule,
-  348.93489 in some openings, both within one import. The volume agrees to 2e-8, the area to
-  4.5e-5 only, so the check finds the design's body not to be the stored one, and with "bodies
-  of other components" every history of the design becomes exact solids. The same plugin gives
-  both results, and so does the plugin from before A_Stepper_Upper was read. Lost: two imports
-  side by side at a load of 39, one of one with `CPUQuota=25%`, and each of three runs of
-  `check_fusion.py --plugin` over eight files (load 12 to 20); kept: 27 of 27 imports alone,
-  one after the other, at a load of about 10, and 8 of 8 with 50% or 100%. So a shortage of
-  CPU is a lead, not the whole answer. Repeat an import that lost its histories so alone
-  (`--no-cache`) before looking for a cause in the change.
+- **One import can hold a solid as written and healed** ("An imported solid is checked and
+  healed beside what is asked next", above). `M5 Heat Set` of `ba_drive_units.f3d`,
+  `xy_joints.f3d` and `z_carriage_front.f3d` (one solid): 348.93489 mm² as written,
+  348.95062 healed (warning "tolerances tightened on 40 edges and 80 vertices", nothing
+  moved), the volume equal to 2e-8, the area to 4.5e-5 only. The check then measures the
+  one and the opened design holds the other, which looks like a solid a history changed.
+  With an empty data folder (a first import) and no CPU limit every import of
+  `ba_drive_units.f3d` measured it as written and opened it healed; with a `CPUQuota` of 25%
+  or 100% the design held it healed too and the check agreed. With a kept folder the two
+  differ now and then (`z_carriage_front.f3d`) or mostly (`xy_joints.f3d`, where the design
+  holds it as written): not a change of the importer. The history check therefore measures
+  such a solid once more (MAPPING.md "When only solids of other components").
 - **One staged design for many bodies**: SolidCraft's time to open it and answer is 0.25 to
   1.8 ms for a kilobyte of STEP text (`solidcraft-cli` on eight designs of 12 to 54 MB staged
   whole). 32 MiB and 500 bodies a design keep the answer small (about 700 bytes a body).

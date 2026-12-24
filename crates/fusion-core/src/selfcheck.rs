@@ -877,49 +877,129 @@ fn on_the_other_piece(h: &History, why: &str) -> Option<History> {
 /// The bodies of one component and where the design has it.
 type Placed<'a> = (&'a [Value], &'a [([[f64; 3]; 3], [f64; 3])]);
 
-/// Whether the bodies `got` of the opened design are the bodies of its components, each where
-/// a placement of its component has it and nothing else: `built` those SolidCraft built of
-/// each history alone, `stored` the solids of the other components as SolidCraft measured
-/// each alone (a report's `alone` bodies). One body of its own for each, with the volume,
-/// the area and the centre of mass moved by the placement. `more`: the design holds bodies
-/// that were not measured alone, so bodies may be left.
-fn placed(built: &[Placed], stored: &[Placed], more: bool, got: &[Value]) -> bool {
-    let (astray, left) = unplaced(built, stored, got);
-    astray.is_empty() && (more || left == 0)
+/// What of the bodies `got` of an opened design is not as its components have it.
+struct Unplaced<'a> {
+    /// The components, by their place in `built` and then in `stored`, with a body that is
+    /// not among `got` where a placement has it.
+    astray: Vec<usize>,
+    /// Those bodies: the volume, and the centre of mass where the placement has it.
+    missing: Vec<(Option<f64>, Vec<f64>)>,
+    /// The bodies of `got` that are none of theirs.
+    left: Vec<&'a Value>,
 }
 
-/// What keeps [`placed`] from holding: the components, by their place in `built` and then
-/// in `stored`, with a body that is not among `got` where a placement has it, and how many
-/// bodies of `got` are none of theirs.
-fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, usize) {
-    let mut free: Vec<&Value> = got.iter().collect();
-    let mut astray: Vec<usize> = Vec::new();
+/// Holds the bodies `got` of the opened design against the bodies of its components, each
+/// where a placement of its component has it: `built` those SolidCraft built of each history
+/// alone, `stored` the solids of the other components as SolidCraft measured each alone (a
+/// report's `alone` bodies). One body of its own for each, with the volume, the area and the
+/// centre of mass moved by the placement.
+fn unplaced<'a>(built: &[Placed], stored: &[Placed], got: &'a [Value]) -> Unplaced<'a> {
+    let mut left: Vec<&Value> = got.iter().collect();
+    let (mut astray, mut missing) = (Vec::new(), Vec::new());
     let all = built.iter().map(|b| (b, ["volume_mm3", "area_mm2", "center_of_mass"])).chain(stored.iter().map(|s| (s, ["volume", "area", "center"])));
     for (k, ((bodies, placements), [volume, area, center])) in all.enumerate() {
         for (r, t) in placements.iter() {
             for b in bodies.iter() {
                 let c: Vec<f64> = b[center].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-                if c.len() != 3 {
-                    astray.push(k);
-                    continue;
-                }
-                let moved: Vec<f64> = (0..3).map(|i| (0..3).map(|x| r[i][x] * c[x]).sum::<f64>() + t[i]).collect();
-                let same = |g: &&Value| {
-                    let relative = |want: &str, got: &str| matches!((b[want].as_f64(), g[got].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0));
-                    let at: Vec<f64> = g["center_of_mass"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-                    relative(volume, "volume_mm3") && relative(area, "area_mm2") && at.len() == 3 && at.iter().zip(&moved).all(|(a, b)| (a - b).abs() <= ABS)
+                let at: Vec<f64> = match c.len() {
+                    3 => (0..3).map(|i| (0..3).map(|x| r[i][x] * c[x]).sum::<f64>() + t[i]).collect(),
+                    _ => Vec::new(),
                 };
-                match free.iter().position(same) {
+                match left.iter().position(|g| stands(g, b[volume].as_f64(), &at) && same_area(g, b[area].as_f64())) {
                     Some(k) => {
-                        free.swap_remove(k);
+                        left.swap_remove(k);
                     }
-                    None => astray.push(k),
+                    None => {
+                        astray.push(k);
+                        missing.push((b[volume].as_f64(), at));
+                    }
                 }
             }
         }
     }
     astray.dedup();
-    (astray, free.len())
+    Unplaced { astray, missing, left }
+}
+
+fn relative(want: Option<f64>, got: &Value) -> bool {
+    matches!((want, got.as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0))
+}
+
+fn same_area(got: &Value, area: Option<f64>) -> bool {
+    relative(area, &got["area_mm2"])
+}
+
+/// Whether the body `got` of an opened design has this volume and its centre of mass here.
+fn stands(got: &Value, volume: Option<f64>, at: &[f64]) -> bool {
+    let center = center_of(got);
+    relative(volume, &got["volume_mm3"]) && center.len() == 3 && at.len() == 3 && center.iter().zip(at).all(|(a, b)| (a - b).abs() <= ABS)
+}
+
+fn center_of(got: &Value) -> Vec<f64> {
+    got["center_of_mass"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect()
+}
+
+/// Whether each body of `missing` ([`Unplaced`]) is there after all, a body of its own among
+/// `left`: with its volume in its place, and the same body, area too, as one of `again`, the
+/// bodies of [`solids_document`] opened, which stand where the design has them.
+fn as_measured_again(missing: &[(Option<f64>, Vec<f64>)], left: &[&Value], again: &[Value]) -> bool {
+    let mut left = left.to_vec();
+    let mut again: Vec<&Value> = again.iter().collect();
+    missing.iter().all(|(volume, at)| {
+        let found = left.iter().enumerate().filter(|(_, g)| stands(g, *volume, at)).find_map(|(k, g)| {
+            let same = |a: &&Value| stands(g, a["volume_mm3"].as_f64(), &center_of(a)) && same_area(g, a["area_mm2"].as_f64());
+            Some((k, again.iter().position(same)?))
+        });
+        if let Some((k, a)) = found {
+            left.swap_remove(k);
+            again.swap_remove(a);
+        }
+        found.is_some()
+    })
+}
+
+/// The design `solids` (the document of exact solids) with the import features of the
+/// components `of` alone, each placed as in the design and with the very STEP text: no
+/// history is in it, so its bodies are the stored solids whatever a history does.
+fn solids_document(solids: &Value, of: &BTreeSet<u64>) -> Value {
+    let features = solids["features"].as_array().into_iter().flatten();
+    let theirs = features.filter(|f| f["type"] == "import" && f["component"].as_u64().is_some_and(|c| of.contains(&c))).cloned().collect();
+    let rest = solids.as_object().into_iter().flatten().filter(|(key, _)| *key != "features").map(|(key, value)| (key.clone(), value.clone()));
+    let mut out: serde_json::Map<String, Value> = rest.collect();
+    out.insert("features".into(), theirs);
+    Value::Object(out)
+}
+
+/// Stored solids SolidCraft measured a second time: of which components, and the bodies.
+#[derive(Default)]
+struct Again {
+    of: BTreeSet<u64>,
+    bodies: Vec<Value>,
+}
+
+/// Whether the bodies `got` of the opened design, which hold every body of the histories
+/// (`built`), are those and the solids of the other components (`stored`, of the components
+/// `holding`), each where the design has it and nothing else. `more`: the design holds
+/// bodies that were not measured alone, so bodies may be left.
+///
+/// SolidCraft heals an imported solid beside what is asked, so the check can have measured a
+/// solid as written that the design holds healed, its area another by more than the limit
+/// (docs/WORKING-NOTES.md). The solids of the components with a body not found are therefore
+/// measured again (`look`: without any history, a component once in an import), and a body
+/// that is not the one stands when it is the other, by the same limits, the area alone
+/// another than before.
+fn others_stand(got: &[Value], built: &[Placed], stored: &[Placed], holding: &[u64], more: bool, look: &mut dyn FnMut(&BTreeSet<u64>) -> Option<Vec<Value>>, again: &mut Again) -> bool {
+    let Unplaced { astray, missing, left } = unplaced(built, stored, got);
+    // a body more or fewer is no matter of the measure
+    let whole = more || left.len() == missing.len();
+    if whole && !missing.is_empty() {
+        let of: BTreeSet<u64> = astray.iter().filter_map(|k| holding.get(k.checked_sub(built.len())?).copied()).filter(|c| !again.of.contains(c)).collect();
+        if !of.is_empty() {
+            again.bodies.extend(look(&of).unwrap_or_default());
+            again.of.extend(of);
+        }
+    }
+    whole && as_measured_again(&missing, &left, &again.bodies)
 }
 
 /// Whether the feature names an edge, a face or a body. An edge or a face is a point, and
@@ -1231,6 +1311,9 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut moved: BTreeSet<u64> = BTreeSet::new();
     // those to write before the others in the next opening
     let mut front: Vec<u64> = Vec::new();
+    // the solids of other components measured once more ([`others_stand`]), and whose they are
+    let mut again_as = Again::default();
+    let mut measured_again: Vec<Value> = Vec::new();
     let order: Vec<u64> = all.iter().map(|d| d.component).collect();
     // a cut that tapers behind a sheet of another component is taken for one of that sheet
     all.sort_by_key(|d| d.history.as_ref().is_some_and(History::has_sheet));
@@ -1271,6 +1354,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let built: Vec<Placed> = all.iter().filter(|d| d.history.is_some()).filter_map(|d| Some((d.built.as_deref()?, d.placements.as_slice()))).collect();
                     let rest = || all.iter().filter(|d| others && d.history.is_none());
                     let stored: Vec<Placed> = rest().filter_map(|d| Some((d.stored.as_deref()?, d.placements.as_slice()))).collect();
+                    let holding: Vec<u64> = rest().filter(|d| d.stored.is_some()).map(|d| d.component).collect();
                     let more = rest().any(|d| d.stored.is_none());
                     let (bodies, surfaces) = solids_apart(&reply);
                     let held = all.iter().filter_map(|d| Some(d.history.as_ref()?.surfaces().map(|n| n * d.placements.len()))).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
@@ -1278,7 +1362,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     // the components whose built bodies are not all there: a feature that
                     // finds its edge or face by a point found it on a body of another
                     // component, which is then not as built either
-                    let (astray, left) = unplaced(&built, &[], &bodies);
+                    let Unplaced { astray, left, .. } = unplaced(&built, &[], &bodies);
                     let holders: Vec<usize> = all.iter().enumerate().filter(|(_, d)| d.history.is_some() && d.built.is_some()).map(|(k, _)| k).collect();
                     let astray: Vec<usize> = astray.into_iter().filter_map(|k| holders.get(k).copied()).collect();
                     let finds = |k: usize| all[k].history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry));
@@ -1317,9 +1401,14 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // edge or face by a point give up their history first, then the others
                         // of them; the rest keep theirs, and the design is asked again
                         let finders: Vec<usize> = astray.iter().copied().filter(|&k| finds(k)).collect();
-                        let differs = if !astray.is_empty() || (!others && left > 0) {
+                        let differs = if !astray.is_empty() || (!others && !left.is_empty()) {
                             Some(("placed bodies", "the histories, placed in the design, do not give the bodies where the file has them"))
-                        } else if !placed(&built, &stored, more, &bodies) {
+                        } else if !others_stand(&bodies, &built, &stored, &holding, more, &mut |of| {
+                            let document = solids_document(solids, of);
+                            measured_again.extend(all.iter().filter(|d| of.contains(&d.component)).map(|d| d.about["name"].clone()));
+                            let reply = host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)).ok()?;
+                            Some(solids_apart(&reply).0)
+                        }, &mut again_as) {
                             Some(("bodies of other components", "with the histories in the design, the solids of the other components are not the stored ones"))
                         } else if !same_surfaces(held, surfaces) {
                             Some(("surface bodies", "with the histories in the design, its surface bodies are not those the histories hold"))
@@ -1424,6 +1513,9 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         for key in ["reason", "what", "message"] {
             about[key] = d.about[key].clone();
         }
+    }
+    if !measured_again.is_empty() {
+        about["solids_measured_again"] = json!(measured_again);
     }
     about["components"] = all.iter().map(|d| d.about.clone()).collect();
     let left_out = kept.iter().flat_map(|d| d.without.iter().copied()).collect();
@@ -2942,7 +3034,8 @@ mod tests {
         impl Host for Whole {
             fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
                 let mut reply = self.0.look(design)?;
-                if self.0.solids.last().is_some_and(|n| *n > 0) {
+                // (the solids measured again, alone, are the stored ones)
+                if reply["bodies"].as_array().is_some_and(|b| b.len() == 3) {
                     reply["bodies"][2] = built(26.0, [5.0; 3]);
                 }
                 Ok(reply)
@@ -2952,6 +3045,72 @@ mod tests {
         let got = history_within(all(&chamfered), &solids, Some(&mut host), false, &small);
         assert_eq!((&got.report["components_history"], &got.report["components"][1]["what"]), (&json!(0), &json!("bodies of other components")));
         assert!(got.document.is_none());
+    }
+
+    /// `ba_drive_units.f3d`, `M5 Heat Set`: measured as written by the check, healed in the
+    /// design, the area another by 4.5e-5.
+    #[test]
+    fn a_solid_healed_since_it_was_measured_costs_no_history_and_a_changed_one_does() {
+        /// One history of a body of 8 mm³ beside the solids of components 4 (27 mm³) and 6
+        /// (64 mm³), as SolidCraft gives them: in the design with the history, and without it.
+        struct Heals {
+            beside: [Value; 2],
+            alone: [Value; 2],
+            /// The components of the solids in each opening without the history.
+            again: Vec<Vec<u64>>,
+        }
+        impl Host for Heals {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let history = features.iter().any(|f| f["type"] == "sketch");
+                let of: Vec<u64> = features.iter().filter(|f| f["type"] == "import").map(|f| f["component"].as_u64().unwrap()).collect();
+                let from = if history { &self.beside } else { &self.alone };
+                let mut bodies: Vec<Value> = of.iter().map(|c| from[usize::from(*c == 6)].clone()).collect();
+                if history {
+                    bodies.push(built(8.0, [1.0; 3]));
+                } else {
+                    self.again.push(of);
+                }
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": bodies }))
+            }
+        }
+        let import = |id: u64, c: u64| json!({ "type": "import", "id": id, "name": "solid", "component": c, "step": "ISO" });
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [import(1, 4), import(2, 5), import(3, 6)],
+            "components": [{ "id": 4, "name": "a", "parent": 0 }, { "id": 5, "name": "b", "parent": 4 }, { "id": 6, "name": "c", "parent": 4 }],
+            "occurrences": [{ "id": 7, "component": 5 }] });
+        let refused = Refusal { code: "feature-kind", what: "Sweep".into(), message: "m".into() };
+        let solid = |volume: f64, at: f64| json!({ "volume": volume, "area": 24.0, "center": [at, at, at], "bbox": [[0.0, 0.0, 0.0], [2.0, 2.0, 2.0]] });
+        let body = |volume: f64, area: f64, at: f64| {
+            let mut b = built(volume, [at; 3]);
+            b["area_mm2"] = json!(area);
+            b
+        };
+        let ask = |beside: [Value; 2], alone: [Value; 2]| {
+            let mut host = Heals { beside, alone, again: Vec::new() };
+            let all = vec![
+                import::Candidate { stored: Some(vec![solid(27.0, 5.0)]), ..candidate(4, "a", Err(refused.clone())) },
+                candidate(5, "b", Ok(a_history())),
+                import::Candidate { stored: Some(vec![solid(64.0, 9.0)]), ..candidate(6, "c", Err(refused.clone())) },
+            ];
+            let got = history(all, &solids, Some(&mut host), false);
+            (got.report["components"][1]["outcome"].as_str().unwrap().to_string(), got.report["solids_measured_again"].clone(), host.again, got.document.is_some())
+        };
+        let (written, healed, other) = (body(27.0, 24.0, 5.0), body(27.0, 24.001, 5.0), body(64.0, 24.0, 9.0));
+        // as measured: nothing is asked again
+        assert_eq!(ask([written.clone(), other.clone()], [written.clone(), other.clone()]), ("history".into(), Value::Null, vec![], true));
+        // healed since: only that component is measured again, without the history
+        assert_eq!(ask([healed.clone(), other.clone()], [healed.clone(), other.clone()]), ("history".into(), json!(["a"]), vec![vec![4]], true));
+        // changed by the history: not the solid measured again either, healed or not, and so
+        // for a solid moved and for one solid of two
+        let lost = |again: &[&str], of: &[u64]| ("solids".to_string(), json!(again), vec![of.to_vec()], false);
+        for alone in [&written, &healed] {
+            assert_eq!(ask([body(26.0, 24.001, 5.0), other.clone()], [alone.clone(), other.clone()]), lost(&["a"], &[4]));
+            assert_eq!(ask([body(27.0, 24.001, 5.1), other.clone()], [alone.clone(), other.clone()]), lost(&["a"], &[4]));
+            assert_eq!(ask([healed.clone(), body(63.0, 24.0, 9.0)], [alone.clone(), other.clone()]), lost(&["a", "c"], &[4, 6]));
+        }
     }
 
     #[test]
