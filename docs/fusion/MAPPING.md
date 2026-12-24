@@ -1468,6 +1468,11 @@ component stays its solids):
     as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
     `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
     `face-outlines` (degraded): the outline follows no change of the body.
+  - **A hole that touches the outer edge at a corner** (FORMAT.md "Loops that touch at a
+    vertex"): SolidCraft fills the holes of a linked face of this kind without a word
+    (`docs/fusion/REFUSALS.md` "Builds, and is not the stored solid"), so such an extrude has the outline its
+    copy keeps from the start, the same loss. A walk along the edges that comes back to a corner it
+    passed has closed a loop; holes that touch only one another stay a link.
   **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
   same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
   SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's
@@ -1578,8 +1583,7 @@ component stays its solids):
   it; where it made several, no later feature that names one is read. Such a component is a
   history without an extrude too, as one that starts from a base feature. Not built: a join
   whose bodies do not all touch, of which Fusion makes a body each and SolidCraft one body of
-  separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`); a cut that
-  leaves a closed cavity (`round_hydrogel_mould_smaller v5.f3d`).
+  separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`).
   Refused: a header that is not read and the operation 2 (`combine-kind`);
   a target no earlier feature of the component made, a tool
   whose transform is no rotation with a translation, a GUID or a list in front without such a
@@ -1806,6 +1810,13 @@ component stays its solids):
   pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses.
+- **Pieces a later feature joins, closed cavities**: SolidCraft warns too of a join with a
+  piece that does not touch its body ("the joined piece doesn't touch `B`, so `B` is now in 2
+  separate pieces") and of a cut wholly inside one ("the cut leaves a closed cavity inside
+  `B`"). Neither refuses a history: where no later feature joins the piece the file has a body
+  more, and where the file has no such cavity the volumes differ. The features are named (losses `joined-later`,
+  `closed-cavities`; `selfcheck::pieces_apart`, `hollows`). Confirmed: `case bottom v6`
+  (Extrude36, 38 and 39).
 - **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body

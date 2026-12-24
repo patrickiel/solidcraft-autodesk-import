@@ -4080,6 +4080,19 @@ vertices:
   3.8e-3. Two groups: below a micrometre (ten faces) and from 1.3e-3 mm up (three). No
   component with such a face is confirmed by its stored solids (each has features that
   are not read).
+- **Loops that touch at a vertex.** `case bottom - F3Z.f3z` component `case bottom v6`
+  (`case bottom v4` of `Final Assembly - Gethin75.f3z`, `github/gethin101__Gethin-75/CAD/`),
+  Extrude3 (new body, 4 mm): the kept face is the frame an extrude of four strips left, 14
+  edges, 5237.671 mm². The left strip ends at y = 146.118614901 and the top one begins at
+  146.098076235 (its sketch's mm), so a void of 4.9988 by 0.0205 mm stands between them
+  whose opposite corners are a vertex of the outer loop and one of the inner loop: at each
+  of the two vertices four of the face's edges end. The body the file keeps of that step
+  is exactly the drawn face times 4 mm (20950.684 mm³). In the same
+  history **a join whose piece does not touch its body leaves the piece as a body of its
+  own**: Extrude36 (two regions) adds one piece of 70.686 mm³ to the body (87732.644 →
+  87803.329) and the file keeps the other beside it, until Extrude37 joins both (87874.052);
+  and the cuts Extrude38 and 39 leave closed cavities of 90.79 mm³ in the stored solid
+  (`autodesk2sc --history-steps`, steps 50 to 56).
 - A long narrow face. `plate - F3D.f3d` (`plate v3`): the profile is a face of 379.16
   by 1.5 mm, the side of a plate; the best point of a grid of 40 by 40 lies 0.733875 mm
   from the outline, less than two thousandths of the face's size. With that point

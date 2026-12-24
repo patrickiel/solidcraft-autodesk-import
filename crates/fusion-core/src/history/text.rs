@@ -221,8 +221,26 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// The outline the faces `caps` in one plane show (an extrude's start faces, or faces picked as
-/// a profile), each face once.
-pub(super) fn of_caps(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3]) -> Result<Outline, Why> {
+/// a profile), each face once. A face whose loops touch is refused ([`of_faces`]).
+pub(super) fn of_caps(caps: &[&StoredFace], plane: [[f64; 3]; 3]) -> Result<Outline, Why> {
+    outline_of(caps, plane, loops)
+}
+
+/// As [`of_caps`], of faces picked as a profile, whose loops may touch at a corner; and whether
+/// the outer loop of one of them does.
+pub(super) fn of_faces(faces: &[&StoredFace], plane: [[f64; 3]; 3]) -> Result<(Outline, bool), Why> {
+    let mut touched = false;
+    let read = outline_of(faces, plane, |pieces| {
+        let loops = touching_loops(pieces)?;
+        let corners = |l: &Loop| l.pieces.iter().map(|p| p.at(0.0)).collect::<Vec<_>>();
+        let outer: Vec<V2> = loops.iter().filter(|l| l.outer).flat_map(corners).collect();
+        touched |= loops.iter().filter(|l| !l.outer).flat_map(corners).any(|p| outer.iter().any(|q| near(p, *q, ENDS)));
+        Ok(loops)
+    })?;
+    Ok((read, touched))
+}
+
+fn outline_of(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3], mut loops: impl FnMut(&[Piece]) -> Result<Vec<Loop>, Why>) -> Result<Outline, Why> {
     let normal = cross(x, y);
     let mut height: Option<f64> = None;
     let mut out = Outline { curves: Vec::new(), loops: Vec::new() };
@@ -327,9 +345,36 @@ fn loops(pieces: &[Piece]) -> Result<Vec<Loop>, Why> {
         }
         out.push(round);
     }
+    Ok(told_outer(out))
+}
+
+/// As [`loops`], where loops may touch at a corner. Around one region they touch in no ring (it
+/// would part the region), so a walk that comes back to a corner it passed has closed one loop,
+/// whichever way it went on there.
+fn touching_loops(pieces: &[Piece]) -> Result<Vec<Loop>, Why> {
+    let mut left: Vec<Piece> = pieces.to_vec();
+    let mut out: Vec<Vec<Piece>> = Vec::new();
+    while let Some(first) = left.pop() {
+        let mut walk = vec![first];
+        while let Some(at) = walk.last().map(|p| p.at(1.0)) {
+            if let Some(k) = walk.iter().position(|p| near(p.at(0.0), at, ENDS)) {
+                out.push(walk.split_off(k));
+                continue;
+            }
+            let next = left.iter().position(|p| [0.0, 1.0].iter().any(|t| near(p.at(*t), at, ENDS)));
+            let Some(k) = next else { return Err(("an outline that does not close", "whose outline does not close".into())) };
+            let piece = left.remove(k);
+            walk.push(if near(piece.at(0.0), at, ENDS) { piece } else { piece.reversed() });
+        }
+    }
+    Ok(told_outer(out))
+}
+
+/// The loops `out` around one region, the largest its outer one.
+fn told_outer(out: Vec<Vec<Piece>>) -> Vec<Loop> {
     let area = |l: &[Piece]| regions::loop_area(l).abs();
     let outer = (0..out.len()).max_by(|a, b| area(&out[*a]).total_cmp(&area(&out[*b])));
-    Ok(out.into_iter().enumerate().map(|(k, pieces)| Loop { pieces, outer: Some(k) == outer }).collect())
+    out.into_iter().enumerate().map(|(k, pieces)| Loop { pieces, outer: Some(k) == outer }).collect()
 }
 
 /// Whether two outlines have the same curves, in whatever order.
@@ -393,6 +438,24 @@ mod tests {
         // a text changed since has gaps in its numbers, with a region for each character
         assert_eq!(read(&faces, Some(2)).unwrap().curves.len(), 12);
         assert_eq!(read(&faces, None), Err("its faces not all kept"));
+    }
+
+    #[test]
+    fn a_face_whose_hole_touches_its_outer_loop_has_both_loops() {
+        // a frame of 10 mm: a sliver in its left side touches the outer loop at one corner and
+        // the hole at the opposite one
+        let outer: &[V2] = &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 8.0]];
+        let sliver: &[V2] = &[[0.0, 8.0], [2.0, 8.0], [2.0, 7.0], [0.5, 7.0]];
+        let hole: &[V2] = &[[2.0, 7.0], [2.0, 2.0], [8.0, 2.0], [8.0, 7.0]];
+        let faces = |loops: &[&[V2]]| of_faces(&[&cap("a", OWN, loops, 0.0)], PLANE).map(|(o, touched)| (o.loops.iter().map(|l| (l.pieces.len(), l.outer)).collect::<BTreeSet<_>>(), touched)).map_err(|w| w.0);
+        assert_eq!(faces(&[outer, sliver, hole]), Ok(([(5, true), (4, false)].into(), true)));
+        // two holes that touch each other and not the outer loop
+        assert_eq!(faces(&[&square(-1.0, 20.0), sliver, hole]), Ok(([(4, true), (4, false)].into(), false)));
+        // a text's outline stays one whose loops are apart
+        assert_eq!(of_caps(&[&cap("a", OWN, &[outer, sliver, hole], 0.0)], PLANE).map_err(|w| w.0), Err("an outline that does not close"));
+        let open = cap("a", OWN, &[outer], 0.0);
+        let open = StoredFace { around: open.around.map(|e| e[1..].to_vec()), ..open };
+        assert_eq!(of_faces(&[&open], PLANE).map_err(|w| w.0), Err("an outline that does not close"));
     }
 
     #[test]

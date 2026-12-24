@@ -1097,6 +1097,12 @@ pub struct History {
     pub outlined: Vec<Outlined>,
 }
 
+/// The loss of `count` extrudes of a face whose outline is drawn, `why` it is.
+fn drawn_outlines(count: usize, why: &str) -> Loss {
+    let message = format!("an extrude of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: {why}, and the outline follows no change of it");
+    Loss { code: "face-outlines", count, message }
+}
+
 /// The sketch of an extrude of faces with their outline drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outlined {
@@ -1145,8 +1151,7 @@ impl History {
         if drawn == 0 {
             return None;
         }
-        let message = "an extrude of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: a later change of the body changed the face, and the outline follows no change of it";
-        out.losses.push(Loss { code: "face-outlines", count: drawn, message: message.into() });
+        out.losses.push(drawn_outlines(drawn, "a later change of the body changed the face"));
         Some(out)
     }
 
@@ -5449,18 +5454,19 @@ fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64)
 }
 
 /// The outline of the faces the selections `selections` of one profile name, on `plane`
-/// (origin, x, y), as their copies keep it: the sketch's tables and a point in each region.
-fn picked_outline(design: &Design, shared: &Shared, component: u64, selections: &[u64], plane: [[f64; 3]; 3]) -> Option<(Value, Vec<V2>)> {
+/// (origin, x, y), as their copies keep it: the sketch's tables, a point in each region, and whether a hole touches
+/// the outer loop of a face.
+fn picked_outline(design: &Design, shared: &Shared, component: u64, selections: &[u64], plane: [[f64; 3]; 3]) -> Option<(Value, Vec<V2>, bool)> {
     let tags = |s: &u64| match design.refs_of(*s, RECIPE)[..] {
         [recipe] => recipe_face(design, recipe),
         _ => None,
     };
     let picks = selections.iter().map(tags).collect::<Option<Vec<_>>>()?;
     let faces = copies_of(design, shared, component, selections, &picks).filter(|f| !f.is_empty())?;
-    let outline = text::of_caps(&each_once(faces), plane).ok()?;
+    let (outline, touched) = text::of_faces(&each_once(faces), plane).ok()?;
     let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
     let points = region_points(&curves, &outline.loops).ok()?;
-    Some((tables(&curves), points))
+    Some((tables(&curves), points, touched))
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
@@ -12385,7 +12391,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut outlines_drawn = 0;
     let mut of_several = 0;
     let mut texts_drawn = 0;
-    let mut profiles_drawn = 0;
+    let (mut profiles_drawn, mut faces_drawn) = (0, 0);
     let mut flat_embosses = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
@@ -15264,10 +15270,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let name = unique(named(d, "Extrude", place));
             let (drawn, plane) = (unique(format!("{name} (face)")), face_plane(points[0], normal).map(|v| v.map(num)));
-            if let Some((sketch, points)) = picked_outline(design, shared, component, &picked, plane) {
-                out.outlined.push(Outlined { name: drawn.clone(), sketch, points });
-            }
-            out.features.push(Feature::Sketch { name: drawn, plane: Some(plane), sketch: face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
+            let linked = || face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>());
+            // SolidCraft loses the holes of a linked face where one touches the outer loop: drawn at once
+            let (sketch, regions) = match picked_outline(design, shared, component, &picked, plane) {
+                Some((sketch, regions, true)) => {
+                    faces_drawn += 1;
+                    (sketch, regions)
+                }
+                Some((sketch, points, false)) => {
+                    out.outlined.push(Outlined { name: drawn.clone(), sketch, points });
+                    (linked(), Vec::new())
+                }
+                None => (linked(), Vec::new()),
+            };
+            out.features.push(Feature::Sketch { name: drawn, plane: Some(plane), sketch });
             if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
             }
@@ -15289,8 +15305,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 bodies,
                 name,
                 sketch: out.features.len() - 1,
-                face: true,
-                points: Vec::new(),
+                face: regions.is_empty(),
+                points: regions,
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * normal[k]))),
                 // along the outward normal; the face's place says the side of an extent to one
@@ -15993,6 +16009,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
     lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
+    let faces = drawn_outlines(faces_drawn, "a hole touches the face's outer edge at a corner, where SolidCraft loses the holes of a face it takes the outline of");
+    lose(faces.code, faces.count, &faces.message);
     lose("profile-outlines", profiles_drawn, "an extrude whose profile the file does not hold, or not as it is read, has it as plain curves, from the faces the extrude made: it follows no change of its sketch or of the face it was");
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
     lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");

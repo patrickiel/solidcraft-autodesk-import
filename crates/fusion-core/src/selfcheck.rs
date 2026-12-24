@@ -754,6 +754,19 @@ fn copies_alone(note: &str) -> bool {
     note.starts_with("copies only the copies `")
 }
 
+/// What SolidCraft warns of a join with a piece that does not touch its body: the body stands in
+/// pieces until a later feature joins them (docs/fusion/MAPPING.md "Pieces a later feature
+/// joins"). Where none does, the bodies are not those of the file.
+fn pieces_apart(note: &str) -> bool {
+    note.starts_with("the joined piece doesn't touch `") && note.contains(" separate pieces")
+}
+
+/// What SolidCraft warns of a cut that lies inside a body whole: the hollow it makes is in the
+/// solid the file stores too, or the volumes differ.
+fn hollows(note: &str) -> bool {
+    note.starts_with("the cut leaves a closed cavity inside `")
+}
+
 /// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
 /// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
 /// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
@@ -773,8 +786,9 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
 }
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
-/// That it removes nothing, repeats the copies of its source alone, or leaves an edge that is
-/// smooth already, is not against it: the bodies are compared.
+/// That it removes nothing, repeats the copies of its source alone, joins a piece apart from
+/// its body, leaves a closed cavity, or leaves an edge that is smooth already, is not against
+/// it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -788,7 +802,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || smooth_already(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || smooth_already(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -1197,6 +1211,16 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
     if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
                           "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
+    }
+    let apart = noted(&reply, pieces_apart);
+    if let (false, Some(loss)) = (apart.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "joined-later", "count": apart.len(),
+                          "message": format!("joins have a piece that touches the body only by a later feature, in the file as here: SolidCraft marks them with a warning ({})", apart.join(", ")) }));
+    }
+    let hollow = noted(&reply, hollows);
+    if let (false, Some(loss)) = (hollow.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "closed-cavities", "count": hollow.len(),
+                          "message": format!("cuts leave a closed cavity inside a body, in the file as here: SolidCraft marks them with a warning ({})", hollow.join(", ")) }));
     }
     let smooth = noted(&reply, smooth_already);
     if let (false, Some(loss)) = (smooth.is_empty(), out.about["loss"].as_array_mut()) {
@@ -1648,6 +1672,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "hole-through" => ("Hole through all where its depth is not what ends it", "hole", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
         "smooth-edges-skipped" => ("Smooth edges a fillet or chamfer names are skipped", "feature", "degraded"),
+        "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
+        "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -2527,6 +2553,20 @@ mod tests {
         assert_eq!(said(&feature(&other)), Some(other.as_str()));
         let why = "2 edges skipped: no such edge";
         assert_eq!(said(&feature(why)), Some(why));
+    }
+
+    #[test]
+    fn a_piece_joined_later_and_a_closed_cavity_stand_and_are_named() {
+        let feature = |warning: &str| json!({ "name": "Extrude1", "type": "ExtrudeFeature", "error": null, "warning": warning });
+        let apart = "the joined piece doesn't touch `Body 5`, so `Body 5` is now in 2 separate pieces (New Body makes it a body of its own)";
+        let cavity = "the cut leaves a closed cavity inside `Body 5` that opens on no face, taking 90.79 mm³ (extend the tool through the face to open it)";
+        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows)] {
+            assert_eq!(said(&feature(words)), None);
+            assert_eq!(noted(&json!({ "timeline": [feature(words), feature("")] }), such), [format!("Extrude1: {words}")]);
+            let other = format!("{words}; something else");
+            assert_eq!(said(&feature(&other)), Some(other.as_str()));
+        }
+        assert!(said(&feature("the joined piece doesn't touch `Body 5`")).is_some());
     }
 
     #[test]
