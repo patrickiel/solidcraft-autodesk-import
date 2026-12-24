@@ -538,7 +538,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   several touching regions has the place of the first point in it (points in the bodies B A B
   A: the first name is B's). A join with `targets: [NAME]` whose piece does
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
-  ..."). `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
+  ..."); in a document's `participants` (0.68.0) that piece becomes a second lump of the first
+  body, whether it touches an unnamed body or not; `run` says nothing, the feature carries the
+  warning, and the importer's check takes it as not built. A document's join of several
+  `participants` with a region at each keeps them apart, in any order of the names; a cut that
+  parts `NAME` and a join that fills the gap, named or not, leave one body `NAME`.
+  `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body
   of its own; with `targets: ["*"]` the copies join.
 - **A join while no body exists makes the body** (an extrude; `body_name` names it as on a
   `new`), saved as `"operation": "join"`. `solid.mirror {features}` and the patterns replay a
