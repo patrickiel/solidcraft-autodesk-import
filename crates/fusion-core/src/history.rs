@@ -5511,17 +5511,41 @@ struct FaceProfile {
 /// The sketch `name` of the profile of the faces the selections `picked` name, `at` a point in
 /// each and `normal` the normal they share: linked, but drawn where a hole touches a face's outer
 /// loop, where SolidCraft loses the holes of a linked face, and where the features `before` it
-/// make no body: the face is another component's.
-fn face_profile(design: &Design, shared: &Shared, component: u64, picked: &[u64], name: &str, at: &[[f64; 3]], normal: [f64; 3], before: &[Feature]) -> FaceProfile {
+/// make no body: the face is another component's. So it is with `stood`, the transform from
+/// that component, whose coordinates `at` and `normal` are in; None where no outline is found.
+#[allow(clippy::too_many_arguments)]
+fn face_profile(design: &Design, shared: &Shared, component: u64, picked: &[u64], name: &str, at: &[[f64; 3]], normal: [f64; 3], stood: Option<&[f64; 16]>, before: &[Feature]) -> Option<FaceProfile> {
     let bodiless = before.iter().all(|f| matches!(f, Feature::Sketch { .. }));
     let plane = face_plane(at[0], normal).map(|v| v.map(num));
     let linked = || face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>());
-    let (sketch, points, outlined) = match picked_outline(design, shared, component, picked, plane) {
+    let outline = picked_outline(design, shared, component, picked, plane);
+    if let Some(t) = stood {
+        let (sketch, points, _) = outline?;
+        return Some(FaceProfile { plane: plane_carried(t, plane).map(|v| v.map(num)), sketch, points, outlined: None });
+    }
+    let (sketch, points, outlined) = match outline {
         Some((sketch, points, touched)) if touched || bodiless => (sketch, points, None),
         Some((sketch, points, _)) => (linked(), Vec::new(), Some(Outlined { name: name.into(), sketch, points })),
         None => (linked(), Vec::new(), None),
     };
-    FaceProfile { plane, sketch, points, outlined }
+    Some(FaceProfile { plane, sketch, points, outlined })
+}
+
+/// The plane `plane` (origin in mm, x, y) moved by `t`.
+fn plane_carried(t: &[f64; 16], [origin, x, y]: [[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    [carried(t, origin.map(|c| c / MM)).map(|c| c * MM), turned(t, x), turned(t, y)]
+}
+
+/// The one transform of the holders `holders` of a profile of faces (docs/fusion/FORMAT.md
+/// "The holder's transform"): None where they name faces that stood where the feature's
+/// component did; an error where they differ.
+fn faces_stood(design: &Design, holders: &[u64]) -> Result<Option<[f64; 16]>, ()> {
+    let mut all = holders.iter().filter(|h| !design.refs_of(**h, FACES_PROFILE).is_empty()).map(|h| transform(design, *h).unwrap_or(IDENTITY));
+    let first = all.next().unwrap_or(IDENTITY);
+    if all.any(|t| !alike(&t, &first)) {
+        return Err(());
+    }
+    Ok(Some(first).filter(|t| !alike(t, &IDENTITY)))
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
@@ -14741,7 +14765,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let [selection] = picked[..] {
                 let (at, normal) = picked_face(design, shared, component, selection).map_err(|(what, why)| refusal("profile-faces", what, me(&format!("has a profile that {why}"))))?;
                 let drawn = unique(format!("{} (face)", named(d, "Sweep", place)));
-                let face = face_profile(design, shared, component, &picked, &drawn, &[at], normal, &out.features);
+                let face = face_profile(design, shared, component, &picked, &drawn, &[at], normal, None, &out.features).ok_or_else(|| refusal("profile-faces", "outline not read", me("has a face whose outline is not read as its profile")))?;
                 faces_drawn += usize::from(!face.points.is_empty());
                 points = face.points;
                 out.outlined.extend(face.outlined);
@@ -15284,6 +15308,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if let Some((points, normal)) = plain {
             let no = |what: &str, why: &str| refusal("profile-faces", what, me(&format!("has a profile that {why}")));
+            // the face of a component that stood elsewhere, brought to where it was
+            let stood = faces_stood(design, &holders).map_err(|()| no("of components that stood apart", "is faces of components that stood apart"))?;
+            let (own_points, own_normal) = (points, normal);
+            let (points, normal) = match &stood {
+                Some(t) => (own_points.iter().map(|p| carried(t, p.map(|c| c / MM)).map(|c| c * MM)).collect(), turned(t, own_normal)),
+                None => (own_points.clone(), own_normal),
+            };
+            // whose coordinates the direction is in then, no sample shows
+            if all && dot(normal, own_normal) < 1.0 - 1e-9 {
+                return Err(no("of a component that stood turned, through all", "is a face of a component that stood turned and runs through all"));
+            }
             // by a distance along the outward normal, whatever the header's direction is
             let along = if all { dot(direction, normal) } else { 1.0 };
             if (along.abs() - 1.0).abs() > 1e-9 {
@@ -15336,7 +15371,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let name = unique(named(d, "Extrude", place));
             let drawn = unique(format!("{name} (face)"));
-            let FaceProfile { plane, sketch, points: regions, outlined } = face_profile(design, shared, component, &picked, &drawn, &points, normal, &out.features);
+            let FaceProfile { plane, sketch, points: regions, outlined } = face_profile(design, shared, component, &picked, &drawn, &own_points, own_normal, stood.as_ref(), &out.features)
+                .ok_or_else(|| no("of a component that stood elsewhere, outline not read", "is a face of a component that stood elsewhere, whose outline is not read"))?;
             faces_drawn += usize::from(!regions.is_empty());
             out.outlined.extend(outlined);
             out.features.push(Feature::Sketch { name: drawn, plane: Some(plane), sketch });
@@ -22525,7 +22561,7 @@ mod tests {
             d.extend(x.to_le_bytes());
             d
         });
-        let groups = [EXTRUDE, PROFILE, SELECTION, HOLDER_TRANSFORM, REVOLVE].map(id);
+        let groups = [EXTRUDE, PROFILE, SELECTION, HOLDER_TRANSFORM, REVOLVE, FACES_PROFILE].map(id);
         let object = |g: usize, i: u64, d: Vec<u8>| (groups[g].as_str(), i, "", d);
         let selection = [vec![0; 24], s16("1_70")].concat();
         let (meta, bulk) = streams(
@@ -22539,7 +22575,12 @@ mod tests {
                 object(1, 12, refs(&[21, 32])),
                 object(1, 13, refs(&[21, 33])),
                 object(1, 14, refs(&[21])),
+                object(1, 15, refs(&[22, 31])),
+                object(1, 16, refs(&[22, 32])),
+                object(1, 17, refs(&[22, 33])),
+                object(1, 18, refs(&[22])),
                 object(2, 21, selection),
+                object(5, 22, vec![0; 4]),
                 object(3, 31, held(&t)),
                 object(3, 32, held(&t)),
                 object(3, 33, vec![0; 5]),
@@ -22555,6 +22596,10 @@ mod tests {
         assert!(carried_sketches(&design, &[63, 64]).unwrap().is_empty());
         let two = carried_sketches(&design, &[61, 63]).unwrap_err();
         assert_eq!((two.code, two.what.as_str()), ("profile-sketch", "sketch of another component, by two transforms"));
+        // so with a holder of faces; one that names none (11, 14) says nothing
+        assert_eq!([&[15, 16][..], &[15, 14], &[17, 11], &[18]].map(|h| faces_stood(&design, h)), [Ok(Some(t)), Ok(Some(t)), Ok(None), Ok(None)]);
+        assert_eq!(faces_stood(&design, &[15, 17]), Err(()));
+        assert_eq!(plane_carried(&t, [[30.0, 40.0, 50.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), [[30.0, 50.0, -20.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]);
         // the frame first, then the transform
         let frame = [1.0, 0.0, 0.0, 3.0, 0.0, 1.0, 0.0, 4.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 0.0, 1.0];
         assert_eq!(product(&t, &frame), [1.0, 0.0, 0.0, 3.0, 0.0, 0.0, 1.0, 5.0, 0.0, -1.0, 0.0, -2.0, 0.0, 0.0, 0.0, 1.0]);

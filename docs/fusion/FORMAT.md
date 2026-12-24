@@ -2408,6 +2408,14 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       - The holders of a revolve's axis, of faces and of bodies have the transform too
         (`Fixing`: axis holder 12341 and profile holder 12328 the same one), and so has the
         placement of a Box or Cylinder ("Box and Cylinder").
+      - **A face that is a profile** is kept in the coordinates of the component whose body
+        it is, and the transform of the holder that names it (the face has no
+        frame) takes it to the extrude's. `PrintNC-V3.0.f3d`, `WasteBoard`, Extrude3 1323296
+        (holder 1323304, transform 65.48 mm along −y): the kept face (`BREP.989a8bfc`,
+        record 2; 591 357 mm², the volume the 1 mm cut takes) lies at y −476 to 494; drawn
+        there the body has the stored volume, area and box and its centre of mass 3.13 mm off
+        in y, which is what 65.48 mm of the cut make. The other holders of the profile name nothing
+        and have the identity.
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
