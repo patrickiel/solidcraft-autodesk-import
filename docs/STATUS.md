@@ -88,10 +88,10 @@ alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside 
 **At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
 history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
 profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
-(large), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
-the stored solid, 3 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
-fillet, and 3 are ours: the edge of a plane and a torus our STEP has 1.2 µm off (`1.000 Standoff`,
-`bike mount v4`), and a picked face taken from the body, not from its kept copy (`arm.f3d`).
+(large; on a flat face it is read, the curved ones stay), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
+the stored solid, 4 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
+fillet, and 2 are ours: the edge of a plane and a torus our STEP has 1.2 µm off (`1.000 Standoff`,
+`bike mount v4`).
 
 The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
