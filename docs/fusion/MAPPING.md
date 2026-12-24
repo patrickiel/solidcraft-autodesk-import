@@ -1247,7 +1247,9 @@ component stays its solids):
   (the regions of the profile's loops, FORMAT.md "Profile", found by
   `autodesk_core::regions::picks_with_strips`; a point inside the outer loop and outside every
   hole; a strip some micrometres wide between two lines that miss each other is a region too,
-  wider than 1e-7 of the profile's size: `soldering jig v4.f3d`, Extrude1), the
+  wider than 1e-7 of the profile's size: `soldering jig v4.f3d`, Extrude1;
+  Key Spacer of the two `ProMicro-16-Keypad-Breakout` designs, `base_link` of the `quadruped`
+  ones, CabinetTopPad of `TinyEngineerLcdCabinet.f3d`), the
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
   parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
   own extent for each kind (FORMAT.md "Extrude"):

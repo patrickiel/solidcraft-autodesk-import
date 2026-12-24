@@ -163,7 +163,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   frame's normal, always). On the 53 files up to 20 MB whose written history that changes: 152
   components with history, before 148 (`Solar Panel`, `UpperArm`, `Suporte_D435I`, `PropellerKeepout`), whole files 2 as
   before. The bodies that stood wrong or ran to the wrong side are right now up to a later step:
-  `base_link` of `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
+  `Head` of `TinyEngineer.f3d`
   departs at Fillet3, `shoulder v2` of `Iteration 1.f3z` at Extrude11;
   `SkeletonCenter` of `MOD_JOINT.f3z` is right up to a pattern whose copies cut nothing in SolidCraft.
 - Read since: the features the feature list leaves out beside listed ones (a cut through the bodies of
