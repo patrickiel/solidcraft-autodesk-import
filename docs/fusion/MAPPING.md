@@ -1696,7 +1696,8 @@ component stays its solids):
   meet tangentially already and warns ("N edges skipped: their faces meet tangentially, so
   there is nothing to blend"), where Fusion, whose fillet names whole tangent chains, says
   nothing. The warning refuses no history (`selfcheck::smooth_already`): the bodies are
-  compared as always.
+  compared as always, and the features are named with SolidCraft's words, the skipped edges
+  among them (loss `smooth-edges-skipped`, degraded).
 - **Cuts that remove nothing**: SolidCraft builds a cut, a hole, a pattern or a Mirror whose
   cut (or some of whose copies) meets no material and warns ("the cut removes no material",
   "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no

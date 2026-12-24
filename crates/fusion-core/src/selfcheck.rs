@@ -755,11 +755,11 @@ fn smooth_already(note: &str) -> bool {
     after.len() < note.len() && [" edge skipped: ", " edges skipped: "].iter().any(|w| after.strip_prefix(w).is_some_and(|why| why.contains("faces meet tangentially, so there is nothing to blend")))
 }
 
-/// The features of the timeline of `reply` that SolidCraft built and says of that they remove
-/// nothing ([`removes_nothing`]), each with its words.
-fn without_effect(reply: &Value) -> Vec<String> {
+/// The features of the timeline of `reply` that SolidCraft built with a note `such` holds for,
+/// each with its words.
+fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
     let of = |f: &Value| {
-        let words = notes(f["warning"].as_str()?).into_iter().find(|n| removes_nothing(n))?;
+        let words = notes(f["warning"].as_str()?).into_iter().find(|n| such(n))?;
         said(f).is_none().then(|| format!("{}: {words}", f["name"].as_str().unwrap_or_default()))
     };
     reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
@@ -1077,10 +1077,15 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
             out.without = joined.iter().map(|j| j.0).collect();
         }
     }
-    let idle = without_effect(&reply);
+    let idle = noted(&reply, removes_nothing);
     if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
                           "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
+    }
+    let smooth = noted(&reply, smooth_already);
+    if let (false, Some(loss)) = (smooth.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "smooth-edges-skipped", "count": smooth.len(),
+                          "message": format!("fillets or chamfers name edges whose faces already meet smoothly: SolidCraft skips these edges and marks the features with a warning ({})", smooth.join(", ")) }));
     }
     out.about["built"] = json!(built.len());
     out.built = Some(built);
@@ -1478,6 +1483,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "thread-groove" => ("Modelled thread written as the groove it cuts", "thread", "degraded"),
         "hole-through" => ("Hole through all where its depth is not what ends it", "hole", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
+        "smooth-edges-skipped" => ("Smooth edges a fillet or chamfer names are skipped", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -2336,13 +2342,13 @@ mod tests {
         for (warning, words) in [(cut, "the cut removes no material"), ("1 of 2 cut copies remove no material", "1 of 2 cut copies remove no material"), ("2 of 2 holes remove no material", "2 of 2 holes remove no material")] {
             let r = reply(None, warning);
             assert_eq!(refused(&r), None);
-            assert_eq!(without_effect(&r), [format!("F1: {words}")]);
+            assert_eq!(noted(&r, removes_nothing), [format!("F1: {words}")]);
         }
         // beside other words, or with an error, it is not built
         for r in [reply(None, &format!("{cut}; the sketch is open")), reply(None, "needs repair"), reply(Some("no body"), cut)] {
             assert_eq!(refused(&r), Some("history-rebuild"));
         }
-        assert!(without_effect(&reply(None, "")).is_empty());
+        assert!(noted(&reply(None, ""), removes_nothing).is_empty());
     }
 
     #[test]
@@ -2350,6 +2356,8 @@ mod tests {
         let skipped = "8 edges skipped: their faces meet tangentially, so there is nothing to blend (the edges at (-19.685, 15.24, 6.985), (-22.86, 12.065, 6.985))";
         let feature = |warning: &str| json!({ "name": "Fillet5", "type": "Fillet", "warning": warning });
         assert_eq!(said(&feature(skipped)), None);
+        // and is named with SolidCraft's words
+        assert_eq!(noted(&json!({ "timeline": [feature(skipped), feature("")] }), smooth_already), [format!("Fillet5: {skipped}")]);
         let other = format!("{skipped}; something else");
         assert_eq!(said(&feature(&other)), Some(other.as_str()));
         let why = "2 edges skipped: no such edge";
@@ -2363,11 +2371,11 @@ mod tests {
         let refused = |r: &Value| not_built(r, &[], usize::MAX).map(|n| n.0);
         let both = format!("{copies}; 1 of 2 cut copies remove no material");
         assert_eq!((refused(&reply(None, copies)), refused(&reply(None, &both))), (None, None));
-        assert!(without_effect(&reply(None, copies)).is_empty());
-        assert_eq!(without_effect(&reply(None, &both)), ["P2: 1 of 2 cut copies remove no material"]);
+        assert!(noted(&reply(None, copies), removes_nothing).is_empty());
+        assert_eq!(noted(&reply(None, &both), removes_nothing), ["P2: 1 of 2 cut copies remove no material"]);
         for r in [reply(None, &format!("{copies}; needs repair")), reply(Some("no body"), copies)] {
             assert_eq!(refused(&r), Some("history-rebuild"));
-            assert!(without_effect(&r).is_empty());
+            assert!(noted(&r, removes_nothing).is_empty());
         }
     }
 
