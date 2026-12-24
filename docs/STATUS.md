@@ -121,7 +121,9 @@ The tool's own second row, profiles of a sketch text, of single curves and of se
 which are read now (FORMAT.md "Extrude", "A sketch text"). "So far" is approximate
 where rows were put together. Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
 or pattern 3. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
-lumps (`endstop` of `uniDelta.f3z`), a body as tool.
+lumps (`endstop` of `uniDelta.f3z`), a body as tool. Left of SplitFace: a body as tool, several
+tools (it is read by a plane, a planar face and sketch curves: 5 components read, 2 of them with
+their history).
 
 What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
 below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep holds 40 / 24 / 1.
