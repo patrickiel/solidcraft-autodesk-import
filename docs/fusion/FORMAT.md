@@ -669,10 +669,10 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   `16722593` SurfaceStitch, `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
-  `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
+  `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
-  `8DBAF917` (no name, 11). Outside the corpus: `7AFA0A65` ContourFlange (sheet metal; class
-  version 6): the refusal of 28 components in 11 designs of `FlangeCutter.f3z` (issue 16).
+  `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
+  `74479086` MoveBody ("Move").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
   one component; streams 3: 9, 4: 10, 5: 9, 8: 21; 13 are one sketch and one extrude);
   in 34 of them every extrude is one side by a distance with a profile that is read
@@ -2095,7 +2095,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   other types. A value's length is its type's, so a type not seen cannot be stepped
   over.
 - **a, the operation**: 4 = a new body (a body record `D26351F0` names the extrude in 4393
-  of 4395), **1 = join, 2 = cut**, 3 not proved (intersect by elimination, as a
+  of 4395), **1 = join, 2 = cut, 3 = intersect** (below, and as a
   revolve's is: "Revolve"). Over the 15193
   listed extrudes, without 859 that start from an object: 4: 3666, 1: 4560, 2: 6088, 3:
   20. Join and cut are settled by volume ("Checked by volume" below): in the
@@ -2702,7 +2702,17 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
   `Prusawire.2026.R1_Modeled_Belts.f3z` 6207 (radius 16.75 mm): the 199 vertices of the body
   with that face reach the ball and none passes it, those of the body beside it do. A cut
   would have left no vertex inside, a join none either. The third, `rover_2020_wheel_flex.f3d`
-  7529, was not settled. An extrude's operation 3 was not checked.
+  7529, was not settled.
+- **So is an extrude's 3, and its list 3 names the bodies it keeps to**, as a cut's does. Sample:
+  `Impeller` of `Powersports Water Pump Assembly.f3d` (`autodesk-learn-cam3x-…-pwp-base`), extrude
+  18299 on the turned blade blank (record 18199, 3816 mm³) beside the base disc (18142, 1351 mm³).
+  As an intersect of the blank alone it leaves one blade of 60 mm³; five of them joined to the disc
+  give 1648 mm³ and the bounding box of the stored solid (1617.6 mm³; its later bore takes about
+  105 mm³, its fillets and Extrude4 add). As a cut the blank keeps 3736 mm³ and the part stands to
+  z = 3.81 where the stored one ends at 0; as an intersect of both bodies the disc is lost. An
+  intersect can leave two pieces, one with a new body record: `DecorativeVase.f3d` 2350 (2782).
+  The components that have one stop on something else: SolidCraft's fillets (`Impeller` Fillet2), a
+  shell of 4 mm (`Vase.f3d`), pieces not told apart (`DecorativeVase.f3d`), other kinds.
 - **The axis**: the holder lists one selection.
   - **`5A1BF548`** (about 375): `00 00`; a reference to what is picked; u32 1; s16 `$`;
     s16 a GUID; u32 2; u32 0 or 1; u32 1; a reference to the copy `50AEE8B4`. What is
@@ -3083,6 +3093,53 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   edges each a `5662F619` with a `C46D3EEB` copy and a recipe of four faces: the two the
   edge lies between, then those at its ends). The recipes of our corpus were not read
   against that.
+
+#### ContourFlange
+
+`7AFA0A65` (`ContourFlange`), 84 objects in 3 files: `FlangeCutter.f3z` (issue 16's file),
+`sheet metal v1.f3d` and `Motor design v3.f3d`. Fusion's Flange command makes it in
+three forms: a flat sheet from closed profiles, a bent sheet along an open profile, and flanges
+along the edges of a sheet. Class versions 4 (streams of version 5 and 7), 6 and 7 (stream
+version 8). From offset 19 (**new** = class versions 6 and 7 only):
+
+| Bytes | Content |
+|---|---|
+| u8 0, u8 P | P = 1: properties follow, as an extrude's |
+| u8 1, u32 kind | 4 makes a body, 1 adds flanges along edges |
+| new: u32 1 | |
+| u32 n, n × (u64, u64) | tags and ids of what was picked; along edges only |
+| 9 bytes | flags, 0 in most. **[5] = 1**: an open profile goes its distance to both sides of its sketch (5 of the 6 open ones). **[7] = 1**: the thickness goes against the direction that follows (6 of 33 flat sheets: `Base Swivel`, the Monitor Swivels, `EnclosureCover`, `Gusset`). [8] = 1 in one flat sheet (`Y-AxisLimitSWFlag-HomeSide`), whose body is as if it were 0 |
+| 3 doubles | the direction of the thickness of a flat sheet |
+| u8 0, reference | item of the distance of an open profile |
+| u32 | bend position of a flange: 1 outside the edge's material, 2 inside, 3 the bend starts outside. 1 without edges |
+| u32 n, n references | the sides `4A557CE2`: one for each edge, each with a holder `2CA5A1CD` of it |
+| reference | `E75C86D6`, which holds the sheet metal rule `B42ED662` |
+| u32 | where the height is measured from: 1 the inner faces, 2 the outer |
+| 2 references | items of the angle and the height |
+| u32 form | 1 closed profile, 2 open profile, 4 edges |
+| null; new: double 0, null | |
+| reference or null, double | `CAA55628`; a thickness in cm that may be out of date: the rule's is the one in force |
+| u32 0 or 2; new, when it is not 0: u32 0; new: 2 bytes 0 | not explained |
+| u32 n, n × (reference, u32) | faces `C46D3EEB` |
+| u32 n, n references | holders `2CA5A1CD` of the profiles |
+| kind 4 | the lists of bodies as an extrude's ("The bodies an extrude or a revolve acts on") |
+| kind 1 | 18 bytes, u32 n and n holders, a GUID |
+
+- The angle is signed: a negative one bends to the other side of the sheet (`FrontMount`
+  EdgeFlange2, exactly the stored solid). An angle of 0 goes on in the plane of the sheet
+  (`ClampGuard` EdgeFlange3).
+- A side `4A557CE2` with three holders and two items takes a part of its edge (two of the sides
+  of `EndCover` EdgeFlange2, object 60319). How the items say which part was not looked at.
+- **The rule** `B42ED662`, from offset 19: bytes `00 00`, u32 3, then as (string expression,
+  double value in cm): bend radius, relief width, relief depth, relief remnant; u32 0; the
+  3-bend value; in newer files identifiers of nothing (three to five, each u32 36 and 36 ASCII
+  bytes); u32 bend kind (6 with a K factor, 0 without); u32 5, 4 or 3 (not explained); the
+  corner relief; a double K factor for kind 6, u32 0 for kind 0; the rule's name; the gap; the
+  thickness. In every sample radius, relief width and 3-bend value are the thickness, the relief
+  depth half of it, the remnant twice, the corner relief four times it.
+- **Where two bends meet at a corner** the gap goes on as a slot through both bends, closed by
+  one face where the sheet begins (read off the stored solid of `Angle_Adjustable_Support v11`:
+  a slot 1.18745 mm wide, the rule's gap).
 
 #### Pipe
 
@@ -4496,6 +4553,9 @@ every version (as this section once did) a point of version 0 or 1 is garbage wi
   the point lies on the normal through the plane's point, 2.65 and 2.825 cm off the plane.
   26871 ends at its depth from the stored point; 30089 has its cylinder on that axis, but
   with circles at 0.4, 0.425 and 0.725 cm where the depth is 1.1.
+  Written at the stored point, SolidCraft builds both; the two components
+  (`front_holder`, `mid_holder`) then stop on Extrusion4 (a face profile it finds not closed) and
+  an offset of faces it refuses, so the point is not confirmed and stays refused.
 
 **The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, two f64 at 73
 and 81 (the hole's point in the plane), a u32 at 89: 13 under sketch points, 19 under points
@@ -5149,6 +5209,13 @@ band).f3d`, Move 1844 at place 23 of the timeline.
   `DCA267ED`, `C2CEDAE7`, `362B7EC3` (`ESP32 Time Server enclosure.f3z` object 68932).
   Faces, components and sketch objects are among them; which class is which was not
   worked out.
+- **A MoveBody `74479086` (class version 1) is a free Move under a class of its own**: 33 in one
+  file, `Reciprocating Motion.f3d` (object 5327), each behind a base feature and naming its one
+  body. The record is the Move's, with a GUID where the Move's is zeros (the same in the two
+  compared: `c7816482-7ed9-49da-a3e9-ff1a8fdbf8f6`); the u32 in front of the name is 0x6d and
+  0x40 in those. The transform is of kind 5 in all 33, its matrix always there: translations of
+  up to 4 mm. Built so, SolidCraft gives exactly the stored solid of 20 of the 23 components with
+  a body; of the other three it does not model two base bodies and leaves faces of the third out.
 - **The matrix moves the body in its component's coordinates, proved by built
   histories**: with the bodies moved by it about the component's origin, SolidCraft
   builds exactly the stored solids of `Magum23__DTS-diy-wheel-truing-stand/wheel_aligment_arm_right_20mm_offset.f3d`

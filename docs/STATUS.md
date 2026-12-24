@@ -141,8 +141,9 @@ What the first rounds left, by components that name the reason (alone or beside 
   `docs/fusion/FORMAT.md` "OffsetFaces"), three others 1 each. Where it is read SolidCraft may
   still refuse the offset ("no certified bound", "a blend on a moved face could not be taken
   off", "collapses onto its spine").
-- ContourFlange is the first reason of 35 components of issue 16's file
-  (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
+- ContourFlange is read, as SolidCraft sheet metal. Left: an angle of 0 and a flange with a width
+  of its own; SolidCraft builds two flanges that meet at a corner otherwise and refuses a cut
+  across a bend (`docs/fusion/MAPPING.md`).
 
 How it was counted: `python3 tools/fusion_blockers.py --whole --report
 out/fusion/check-fusion.json` (`autodesk2sc --history-blockers`: every reason of every
@@ -180,8 +181,9 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   history, before 161 (`Nema23 Plate`, `led cover`, `[a]_Z_Carriage_Right`, `[a]_XY_Right`), whole files 0 as
   before. A body cut and pasted elsewhere is no longer imported a second time where it was: 158
   bodies in 38 components of 28 files; 3 components with history held that one body only
-  (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. **Next** of these: MoveBody `74479086` (32 components of
-  `Reciprocating Motion.f3d`), one of a revolve's several bodies.
+  (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. MoveBody `74479086` is read
+  (`Reciprocating Motion.f3d`: 20 components with history, 3 stay solids). **Next** of these: one
+  of a revolve's several bodies.
 - Read since: extrudes from or to a face with an offset from it, to a face from a start offset, two
   sides with an end at a face, a construction plane as the object, and the face by its copy's
   number, not its tags (`docs/fusion/FORMAT.md` "Extrude"). 8 components gained (`BKHM15 Riser`, `Button`,

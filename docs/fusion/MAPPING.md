@@ -818,8 +818,8 @@ component stays its solids):
 - Every extrude has the header that is read (`extrude-header`; the named values a
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
-  another type refuses), operation new body, join
-  or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
+  another type refuses), operation new body, join,
+  cut or intersect (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
   `symmetric` when its measure is neither 1 nor 2; `symmetric to an object`; `two
   sides, to an object and through all`: none seen; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
@@ -906,6 +906,11 @@ component stays its solids):
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
   `circular-feature` with `Sweep`), and its sketches are not
   lent to or brought from another component.
+- Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
+  (`flange-record` with its class version, `flange-rule`), its sizes as parameters
+  (`flange-size`), a position and a height datum that are known and an angle that is not 0
+  (`flange-place`), whole edges (`flange-edge` with `a width of its own` or the reason a fillet's
+  edge has), one open profile or closed ones of one sketch (`flange-profile`, `profile-sketch`).
 - Every Pipe (FORMAT.md "Pipe") has the record that is read (`pipe-header` with its class
   version), the operation new body, join or cut (`pipe-operation`), a round section
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
@@ -1267,6 +1272,26 @@ component stays its solids):
 - **A Box turned against the component's axes** → a sketch on the frame's plane, `NAME (base)`,
   a rectangle from the fixed origin whose two lengths follow DistanceX and DistanceY, and an
   extrude of it by DistanceZ.
+- **ContourFlange** → SolidCraft's sheet metal, by its form:
+  - closed profiles → `sheet_base`, a point in each region; `flip` when the record's direction,
+    turned round by its flag [7], goes against the sketch's normal;
+  - an open profile → `sheet_contour` with the curves and the distance, `symmetric` with flag [5],
+    `flip` with flag [7];
+  - edges → `sheet_flange`: a point on each edge, height and angle by their parameters, position
+    1 `material_outside`, 2 `inside`, 3 `outside`, `height_from` `inner` or `outer`. A negative
+    angle is written as the positive one with `flip`. The flange names its body, and the feature
+    that made that body gives it the name.
+  - The rules go into the design's table `sheet`, one for each name and set of values; a second one
+    of the same name gets a name of its own. `corner_relief_shape` is `tear`, the only one that
+    cuts no more than the gap. A rule without a K factor gets SolidCraft's 0.44: loss
+    `sheet-k-factor` (degraded); it counts for the flat pattern only.
+  - Components with sheet metal are written behind the others: a tapered cut of another component
+    behind a sheet is refused ("this sheet machining cannot be read back onto the sheet", named
+    bodies or not) when the two overlap, each in its own space.
+  - **SolidCraft builds it otherwise** where two flanges of one sheet meet at a corner: Fusion's gap
+    goes on as a slot through both bends, SolidCraft's bends meet in a point (46.3 mm³ more in
+    `Angle_Adjustable_Support v11`; no `corner_relief_shape` gives it). Such parts keep their exact
+    solids. It also refuses a cut across a bend (the enclosure of `FlangeCutter.f3z`).
 - **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
   `(NAME) / 2` with the Diameter parameter's name.
 - **Torus** → SolidCraft's `torus`, `major` the ring's radius by FORMAT.md's table (`(D - d) / 2`
@@ -1569,7 +1594,7 @@ component stays its solids):
   body that names it). A Move given by distances or by an angle no longer follows its
   parameters (loss `move-fixed`, degraded; its parameters are not written and not counted
   as `parameters-of-sketches`). A Move without a stored motion moves nothing and is written
-  so. An **Align** is written the same way under its own name, and no longer follows what it
+  so. A **MoveBody** is a Move. An **Align** is written the same way under its own name, and no longer follows what it
   laid on each other (loss `align-fixed`, degraded). Refused: a record that is not read, a
   matrix that is no rotation with a translation, and selections that
   name anything but one body record each (faces, sketch objects, components; `move-kind`
@@ -2292,7 +2317,8 @@ counted), and the tool counts for each reason the components where it is the onl
 pairs and triples that are all that blocks a component, and a greedy order of reading. Its
 counts are upper bounds: SolidCraft's check may still refuse a component the reading frees.
 
-**Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on").
+**Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on"). An
+intersect names its bodies as a cut does.
 Rule 1 is in force (`history::used_up`, `taken_in`; read by `structure.rs`, so it holds for
 the exact solids and for the solids a history is compared with). Rule 2 is in force for the
 one case named in it; the rest of it and rule 3 are proposed: counted on the bytes, not
@@ -2319,7 +2345,7 @@ tried in SolidCraft.
    as for a Combine. A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
-   **In force** (`history::Known::acted`) for every joining or cutting extrude, revolve,
+   **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,
    Box and Cylinder whose lists leave no doubt: every selection one record, each a body that
    can have its name here (its maker's, a Split's, a Mirror's or a pattern's), of a join one
    survivor, or several when it takes none in: each region joins the named body it touches,
@@ -2330,7 +2356,6 @@ tried in SolidCraft.
    refused with that warning (it is all SolidCraft names for `ActionEmblem` of
    `TinyEngineerBellButton.f3d`: Extrude2, six bodies made). A Split needs it nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
-   An intersect names none.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one
    extrude, revolve, Box or Cylinder made, and no other: when a later Combine, Move, Mirror,
@@ -2405,7 +2430,7 @@ reader's `gone` and the writer of extrudes and revolves.
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude from an object, or one of two sides to one, whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
-not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
+not build ("What is written", "Taper angles"), a revolve
 to an object or with a setting not proved, a profile of faces with a sketch text or single sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
