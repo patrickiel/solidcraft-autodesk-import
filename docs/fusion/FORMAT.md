@@ -1803,7 +1803,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       Component of `Claw2D2 v41.f3z`. Not read so: faces not kept whole (37 profiles), none
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
       (7). In a body, two faces share each edge; the way round an arc is read from the edge
-      itself (`brep::courses`).
+      itself (`brep::Edges`).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in `soldering jig v4.f3d`, in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check

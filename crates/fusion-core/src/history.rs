@@ -14471,7 +14471,9 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
         if let Ok((parsed, stream)) = crate::parsed(&blob) {
             let (records, tagged): (Vec<usize>, Vec<TaggedFace>) = autodesk_core::brep::tagged_faces(&parsed, &stream).into_iter().unzip();
             let top = |k: usize| records[k] < parsed.tops();
-            let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &|edges| along_loops(autodesk_core::brep::borders(&parsed, &stream, edges.iter().copied()), &autodesk_core::brep::border_senses(&parsed, &stream, edges.iter().copied())), &|edges| autodesk_core::brep::courses(&parsed, &stream, edges.iter().copied()));
+            let edges = autodesk_core::brep::Edges::of(&parsed, &stream);
+            let borders = |of: &[usize]| along_loops(edges.borders(of.iter().copied()), &edges.senses(of.iter().copied()));
+            let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &borders, &|of| edges.courses(of.iter().copied()));
             let name: Rc<str> = member.name.as_str().into();
             out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
