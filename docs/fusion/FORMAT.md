@@ -3505,12 +3505,18 @@ sets.
   pattern (not data by the look).
 - **The radius** is the value of the parameter with the role `Radius` (cm), e.g. `d6` =
   `14.00 mm`, 1.4. `TangencyWeight` is `1` in every set of the 41 designs. Another value (15
-  components of 9 files; what it does to the round's section is not looked at, a set with one is
-  not imported): 0.1 in 3374 of `Toy Car` (35 mm), 0.758567 in six sets of `circuit-graver`
+  components of 9 files; not imported, below): 0.1 in 3374 of `Toy Car` (35 mm), 0.758567 in
+  six sets of `circuit-graver`
   (3 mm), 0.759559 in 16011 of `Six Axial Cobot` (3.5 mm), 0.78418 in 5375 of
   `Prusawire.2026.R1_Modele` (2.216 mm), 1.21592 in 19709 of `CENTERSTAGE` (3.5 mm), 2 in 1026
   of `EnderWire-Open-Initial.f3z` (1 mm), 4247 of `CUBIC TORCH v11.f3d` (10 mm) and 43857 of
   `Main.f3z` (69 mm).
+  **The weight t makes the round's section a conic**, with the two ends where the circle of the
+  radius has them: as a rational quadratic arc its middle weight is t · sin(φ/2), φ the angle
+  between its two tangents at their crossing (t = 1: the circle). Measured on the stored faces,
+  splines: `Toy Car` 0.1 at 5 and at 35 mm, `CUBIC TORCH` 2 at 10 mm, `Six Axial Cobot`
+  0.759559 at 3.5 mm, `wheel_mesh` 2 with a chord length (at an edge of 90° the ends are
+  c/√2 = 1.414 mm from it for c = 2 mm, so the chord is from end to end).
 - **F** is 1 in about nine sets of ten (version 9: 116 + 48 + 25 sets with 0 against more
   than 1850 with 1; version 10: 42 against 1291). Read as "tangent chain" (on by default
   in Fusion), **not proved**: no design that builds tells the two apart. Of the 41
@@ -3531,8 +3537,19 @@ sets.
   5 zeros, u32 n, n items `MidParams`, 4 zeros, u32 n + 2, the items `StartRadius`,
   `EndRadius`, n items `MidRadius`, 13 zeros, the item `TangencyWeight`: there 6 `MidParams`
   from 0 to 0.726268, both ends 0 in and the radii between 0.02 and 0.05 in. 13330 of
-  `Prusawire.2026.R1_Modele` (version 10, 109 bytes) has the two ends alone, 3.65 and 1 mm. How
-  the radius runs between two values is not looked at. No parameter at
+  `Prusawire.2026.R1_Modele` (version 10, 109 bytes) has the two ends alone, 3.65 and 1 mm.
+  **Two ends alone, on a straight edge: linear in the length.** The face stored for 13330 is a
+  cone (half angle asin 0.0749659) that touches as a radius from 3.65 to 1 mm does. One sample, in a
+  component with other blockers: no solid confirms it.
+  **With `MidParams`** (16340, `Flip Chip`, stored in three copies of the file): the edge is a closed loop
+  of two lines (18.415 mm) and two half circles (15.028 mm along a cylinder of 18.177 mm
+  radius), the parameters are shares of the loop's length (0, .113133, .226268, .5, .613134,
+  .726268 with 0.508, 1.27, 0.508, 0.508, 1.27, 0.508 mm: the ends and the middle of each half
+  circle), and the two ends' 0 is not used. The lines are constant. On the half circles the
+  radius runs smoothly, the fall the mirror image of the rise; with g the share of the way from
+  one parameter to the next, (r − 0.508) / 0.762 at g = 0.1, 0.2, ... 0.9 is .0014, .0222, .089, .208, .371,
+  .556, .734, .8785, .969. **The law is not found**: not linear, not 3g² − 2g³ (off by up to
+  0.08 mm), not 6g⁵ − 15g⁴ + 10g³, and not symmetrical about g = 0.5. No parameter at
   all (45 sets): 32 zeros, the holder, 15 zeros in version 10 (28 in version 9); the
   selections lead to `A9D2884D`, a full round, or to `DFE2F969`, a rule fillet (both below).
 - **A full round: `A9D2884D`** (class version 0; 15 sets, e.g. 2030 and 2031 of
@@ -3547,6 +3564,16 @@ sets.
   cylinder of the radius w / (cot(a/2) + cot(b/2)), half the width between parallel sides.
   Proved by the solid: `[a]_z_stop.f3d` (two full rounds beside three other fillets and two
   chamfers) gives exactly its stored solid so.
+  **The flat end of a wall between two cylinders of one axis**, square to it, is rounded as a ring
+  of half the wall's thickness. Proved by the bodies the file keeps of the steps, in two designs of
+  `EnderWire-Open-Initial.f3z`: 10188 of `Mount` (`a49ab831-...`, both ends of a half tube of 4
+  and 5.5 mm: the body of step 8 exactly) and 328190 of `Servo Box` (`daf26303-...`, the same
+  half tube: +7.206 mm³ and -18.2488 mm² in the file and in SolidCraft).
+  Not read, two more in `Carriage` (`440eaf6d-...`): 28535, whose side faces reach past the
+  edge's line on both sides (2.5 mm between parallel walls; SolidCraft refuses that radius
+  there, "a contact line leaves the face it rolls on"), and 8870, a flat face between a slanted
+  plane and a cylinder along the edge (the circle that touches all three has 0.5906 mm;
+  asked for so SolidCraft leaves the body as it was).
 - **Several sets in one fillet are several radii**, each set with its own holder; the u32
   4 bytes behind the item `Radius` is there the set's number, elsewhere leftovers.
 - **Faces picked**: a set has two slots for a holder, the first directly behind the lead
@@ -4215,9 +4242,8 @@ holders `2CA5A1CD`; s16 GUID (36 characters, all zero in most); a list of parts;
 `Chamfer`, the number (the name as for an extrude), ...
 
 **Class versions 2 and 3**, from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32
-(1; 2 in 4 and 3 in 3 chamfers, e.g. 3 in 67284 of `Direct Mount Mod v12.f3z` and 19678 of
-`Raspberry Pi 5 Case.f3z`; the rest is laid out as with 1. The kind of corner is a guess; no
-component has it as its only blocker, so no solid tells: not read); only in version 3 one more
+(1; 2 in 4 and 3 in 3 chamfers; the rest is laid out as with 1; the kind of corner by the look, "A
+face at a corner" below; only 1 is read); only in version 3 one more
 byte (0 in all 331); u8 B; u32 n and n picks of 10 bytes (u64 pick number, u16 the number
 of its set, from 1); u32 count and references to the sets `0D383DB2` (1 set in 2483
 chamfers, 2 in 78, 3 in 11, 4 in 2); u32 count and references to the holders (every
@@ -4289,7 +4315,19 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   operation 305: 12 cones, one for each round edge, and 16 planes, 8 for the lines and 8
   more. Three picked edges meet in 8 corners (4 at the top of the steps, 4 at their feet,
   where the foot's edge is concave and the other two are convex): inferred, one face stands
-  at each. What says a chamfer's kind of corner is not found (lead: the header's u32 that is 1, 2 or 3).
+  at each. 
+  **With 1 in the header the corner of three chamfers is a flat triangle** across the ends of
+  the three: in `Mount` (1616 of design `a49ab831-...` in `EnderWire-Open-Initial.f3z`, 0.4 mm)
+  each chamfer's face is √2 · d² / 4 smaller at each such end than where the three planes meet
+  in a point; `Soft Jaw.f3d` and `XRail` lack the volume of such corners, d³ / 12 each
+  (REFUSALS.md "Builds, and is not the stored solid").
+  **3 is likely a blend**: 16469 of `Case` (design `3de4d23f-...` there, sets of 0.4, 0.2 and 3 mm) has it, the
+  design holds no fillet, and its stored body has a `VBL_SURF`, a surface that blends a corner,
+  which the reader of stored solids does not carry over; bodies 1 and 2 of 67284's design in `Direct
+  Mount Mod v12.f3z` have it too; 19678 of `Raspberry Pi 5 Case.f3z` (1 mm) shows none. **2 is not told**
+  (a mitre, the planes meeting in a point, is the guess): 65419 and 91980 of
+  `y_motor_bracket_16T_Pulley` (designs `83e8e032-...` and `f402ba37-...` of
+  `Prusawire.2026.R1_Modeled_Belts.f3z`) follow flat outlines, no corner of three edges.
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
@@ -6657,8 +6695,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       sketch spline's own points. Where the last object of a stream ends when old bytes stand
       behind it ("Entities").
    7. Fillets ("Fillet"): what F = 0 in an edge set is (and where versions 3 to 7 say
-      it), `TangencyWeight`, selections of class version 1, chord length, variable radius, the
-      rule of a `DFE2F969`, a full round between faces that are not flat.
+      it), selections of class version 1, how a variable radius runs between `MidParams`, the
+      rule of a `DFE2F969`, a full round between a plane and a cylinder.
    8. Chamfers ("Chamfer"): what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
