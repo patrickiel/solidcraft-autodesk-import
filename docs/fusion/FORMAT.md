@@ -5826,6 +5826,21 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
   of `Bottom` of `Minimalist Wallet.f3d`.
 
+#### ReplaceFace
+
+`8BD31492`, class version 1 (`SocketForLegProsthesis.f3d` 4524, 4547, 4570, 4593; `Robotito v3.f3z`
+28379; `BiomechanicalLegProsthesisWithSocket.f3d` 1816). Not built yet. After the header: three
+bytes 0; u32 1 and the reference to the holder of the **target**; u32 1 and the holder of
+the **faces replaced** (both `2CA5A1CD` with `5662F619` selections); an s16 GUID of zeros; u32 n and
+the parts (the holders and their selections); u32; the name.
+
+- The order of the two holders is read from the shapes: in Robotito the first is one plane
+  y = −3, the second two planes up to 0.04° off it, which become that plane.
+- In the Socket a face z = −20 is replaced by a plane y = −32 or y = 24, square to it. SolidCraft's
+  `replace_face` takes flat faces and a plane, also a tilted one, and refuses one square to
+  the face ("breakthrough winding", a block's top). In the Biomechanical one the target is a
+  spline surface. So only Robotito's `Body1` could come from it.
+
 #### Rib
 
 `3ADC8F37`, class version 4 in all 9 Ribs of the corpus (5 in design 4 of `CNC-Router v34.f3z`:
