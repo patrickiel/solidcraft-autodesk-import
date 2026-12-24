@@ -2411,6 +2411,27 @@ fn drawn_before(curves: &[Curve], k: usize) -> bool {
     })
 }
 
+/// How far apart the ends of two lines drawn one on the other lie at most, mm.
+const TWIN: f64 = 1e-4;
+
+/// Whether the line `curves[k]` lies on another a hair longer (at most [`TWIN`] at an end):
+/// SolidCraft loses the regions along the two (docs/fusion/MAPPING.md "History", the sketch).
+fn within_line(curves: &[Curve], k: usize) -> bool {
+    let Piece::Line(a, b) = curves[k].piece else { return false };
+    curves.iter().enumerate().any(|(n, other)| {
+        let Piece::Line(c, d) = other.piece else { return false };
+        let (c, d) = if near(a, c, TWIN) { (c, d) } else { (d, c) };
+        let along = [d[0] - c[0], d[1] - c[1]];
+        let length = along[0].hypot(along[1]);
+        // where a point lies along the longer line and how far beside it
+        let on = |p: V2| {
+            let v = [p[0] - c[0], p[1] - c[1]];
+            ((v[0] * along[0] + v[1] * along[1]) / length, (v[0] * along[1] - v[1] * along[0]).abs() / length)
+        };
+        n != k && length > 10.0 * TWIN && near(a, c, TWIN) && near(b, d, TWIN) && !(near(a, c, 1e-6) && near(b, d, 1e-6)) && [on(a), on(b)].iter().all(|(t, side)| *t > -1e-7 && *t < length + 1e-7 && *side < 1e-7)
+    })
+}
+
 /// The sketch's tables for the curves: every point fixed where the file has it, but for
 /// [`on_circle`].
 fn tables(curves: &[Curve]) -> Value {
@@ -2432,7 +2453,7 @@ fn tables(curves: &[Curve]) -> Value {
             Piece::Line(a, b) => {
                 lines += 1;
                 let (a, b) = (on_circle(curves, k, b, a), on_circle(curves, k, a, b));
-                json!({ "type": "line", "a": point(a), "b": point(b), "id": format!("l{lines}"), "construction": false })
+                json!({ "type": "line", "a": point(a), "b": point(b), "id": format!("l{lines}"), "construction": within_line(curves, k) })
             }
             Piece::Arc { c, r, .. } if full(piece) => {
                 circles += 1;
@@ -8497,6 +8518,12 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
+/// `v` at length 1; as it is when it has none.
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let length = dot(v, v).sqrt();
+    if length > 0.0 { v.map(|c| c / length) } else { v }
+}
+
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -12588,7 +12615,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut read: Vec<Sketch> = Vec::with_capacity(levels.len());
             for (height, own) in levels {
                 let plane = lifted(m, height).map(|m| [[m[3] * MM, m[7] * MM, m[11] * MM], [m[0], m[4], m[8]], [m[1], m[5], m[9]]]);
-                let normal = plane.map_or([0.0, 0.0, 1.0], |p| cross(p[1], p[2]));
+                // some frames hold axes a hair short of a unit
+                let normal = plane.map_or([0.0, 0.0, 1.0], |p| unit(cross(p[1], p[2])));
                 out.features.push(Feature::Sketch {
                     name: unique(match inside {
                         Some(&(_, base)) => format!("{} sketch", named(design.bytes(base), "Base Feature", place)),
@@ -17709,6 +17737,32 @@ mod tests {
         // thin, the wall to the side 2 of its curves, the thickness the item 44
         let h = header(4, null(), [vec![1, 2, 0, 0, 0], plain(44, v), null(), vec![0; 4]].concat());
         assert_eq!((h.thin, h.second_extent, h.second_taper), (Some((2, Some(44), None)), Some(4), Some(43)));
+    }
+
+    #[test]
+    fn a_line_within_another_a_hair_longer_is_a_construction_curve() {
+        let line = |a: V2, b: V2| Curve { object: 0, primary: None, secondary: None, piece: Piece::Line(a, b), ellipse: None, elliptic: false, height: 0.0, construction: false };
+        let built = |b: (V2, V2)| {
+            let written = tables(&[line([0.0, 0.0], [0.0, 7.0]), line(b.0, b.1)]);
+            [0, 1].map(|k| written["curves"][k]["construction"] == true)
+        };
+        let short = 8e-5;
+        assert_eq!(built(([0.0, short], [0.0, 7.0 - short])), [false, true]);
+        assert_eq!(built(([0.0, 7.0 - short], [0.0, short])), [false, true]);
+        // longer it is the one that stays; the same, much shorter or beside it: both stay
+        assert_eq!(built(([0.0, -short], [0.0, 7.0])), [true, false]);
+        for other in [([0.0, 0.0], [0.0, 7.0]), ([0.0, 0.01], [0.0, 7.0]), ([1e-5, short], [1e-5, 7.0 - short])] {
+            assert_eq!(built(other), [false, false]);
+        }
+    }
+
+    #[test]
+    fn a_sketch_with_an_axis_short_of_a_unit_is_in_one_plane_with_itself() {
+        let (x, y) = ([1.0, 0.0, 0.0], [0.0, 0.0, 0.999999978]);
+        let plane = |normal| ([5.0, 0.0, 0.0], normal);
+        assert!(!one_plane(plane(cross(x, y)), plane(cross(x, y))));
+        assert!(one_plane(plane(unit(cross(x, y))), plane(unit(cross(x, y)))));
+        assert_eq!(unit([0.0; 3]), [0.0; 3]);
     }
 
     #[test]

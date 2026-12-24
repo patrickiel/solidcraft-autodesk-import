@@ -41,7 +41,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   and less, at 1e-5 and more, outside, and with a line across the circle at any depth). The same
   message for a region beside a line that starts exactly at its tangent point on the circle
   (`ROBOTIC ARM.f3z` "Spur Gear (14 teeth)" Sketch42; found with the line's start 0.01 mm on;
-  not worked around), and beside a spline that is drawn twice.
+  not worked around), beside a spline that is drawn twice, and beside a line drawn within
+  another whose ends lie 80 nm further out (`Splad v25.f3z` "Case Bottom" Sketch9).
 - A thin region is not always there for a `profiles` point (0.68.0, a strip along a side, both
   regions picked): between lines 0.1 µm wide it is mostly welded ("2 profile points are given,
   but S has 1 profiles"), from 0.4 µm on found; between circles found from 2 µm on, and below that

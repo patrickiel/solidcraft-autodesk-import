@@ -1193,6 +1193,9 @@ component stays its solids):
   A spline the sketch has twice, run the same way or the other, is a construction curve the
   second time (`drawn_before`): SolidCraft loses the regions along two splines that lie on each
   other, with the same message. Sample: `Splad v25.f3z` "Case Top" Sketch6.
+  A line within another that is longer by at most 1e-4 mm at each end is a construction
+  curve too (`within_line`), for the same reason. Sample: `Splad v25.f3z` "Case Bottom"
+  Sketch9 (80 nm at each end).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved

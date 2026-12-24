@@ -1573,6 +1573,9 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
   its orthonormal axes. Sample on XZ: design 3 of `43c180f4a9531a95f395`, object 214:
   x = (1, 0, 0), y = (0, 0, −1), so the normal is +Y.
   **It does not say where the sketch stands**: the frame does (next).
+- **A frame's axis can be a hair short of a unit**: y (0, 0, 0.999999978) in the frames of the
+  sketches 370 and 2033 of `github/skifli__splad/production/Splad v25.f3z`; a normal made of
+  the axes is brought to length 1 before it is compared.
 - **A sketch stands on its frame `F47A46FB`**, whatever placement its feature names. The
   sketch lists the object: a matrix by rows as the placement's, at offset 22; without one it
   is the identity (24, 34 or 74 bytes; 152, 162 or 202 with one). Some are written from
