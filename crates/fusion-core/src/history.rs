@@ -8657,12 +8657,12 @@ impl Known<'_> {
         Ok(bodies)
     }
 
-    /// The names of the bodies the join or cut `f` acts on, the one that stays first, where
+    /// The names of the bodies the join, cut or intersect `f` acts on, the one that stays first, where
     /// its component has another body at that step (docs/fusion/MAPPING.md "Bodies of a join
     /// or cut"); empty: it names none, for there is no other or its lists leave a doubt.
     /// `several`: it is written as several features.
     fn acted(&self, design: &Design, f: u64, several: bool, features: &mut [Feature]) -> Vec<String> {
-        let Some((operation @ (1 | 2), Some(acts))) = sweep(design, f) else { return Vec::new() };
+        let Some((operation @ 1..=3, Some(acts))) = sweep(design, f) else { return Vec::new() };
         let mut held: Vec<u64> = Vec::new();
         for holder in &acts.holders {
             for selection in selections(design, *holder).unwrap_or_default() {
@@ -8689,13 +8689,13 @@ impl Known<'_> {
         self.named(design, &held, features).unwrap_or_default()
     }
 
-    /// Whether an earlier cut parted the body `record`: it names that body and made one
+    /// Whether an earlier cut or intersect parted the body `record`: it names that body and made one
     /// itself, the other piece. Which piece SolidCraft leaves the name is not told. Not so
     /// when joins took every such piece back into the body: it is one again, with its name.
     fn parted(&self, design: &Design, record: u64) -> bool {
         let back = |piece: &u64| self.taken.iter().any(|t| t.into == record && t.used.contains(piece));
         self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.iter().all(back))).any(|f| {
-            let Some((2, acts)) = sweep(design, *f) else { return false };
+            let Some((2 | 3, acts)) = sweep(design, *f) else { return false };
             let holders = acts.map(|a| a.holders).unwrap_or_default();
             holders.iter().flat_map(|h| selections(design, *h).unwrap_or_default()).any(|s| design.refs_of(s, BODY_RECORD).contains(&record))
         })
@@ -14694,7 +14694,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             4 => "new_body",
             1 => "join",
             2 => "cut",
-            _ => return Err(refusal("extrude-operation", "", me("has the operation 3, whose meaning is not proved"))),
+            3 => "intersect",
+            _ => return Err(refusal("extrude-operation", "", me("has an operation that is not known"))),
         };
         // the planes of the faces it starts from and goes to
         // where its object does not tell, the faces the extrude made do ([`shown_plane`]): those stand at
@@ -19848,12 +19849,13 @@ mod tests {
         // one taken in that is not named, all taken in
         assert_eq!(acted(1, &[&[], &[34], &[15]], &[], false), "");
         assert_eq!(acted(1, &[&[], &[32, 33], &[14]], &[], false), "");
-        // every body there is, a body that is gone, no holder, a new body, an intersect
+        // every body there is, a body that is gone, no holder, a new body
         assert_eq!(acted(2, &[&[], &[], &[14]], &[34], false), "");
         assert_eq!(acted(2, &[&[], &[], &[15]], &[33], false), "");
         assert_eq!(acted(2, &[&[], &[], &[]], &[], false), "");
         assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
-        assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "");
+        // an intersect keeps to the bodies it names, as a cut does
+        assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "Body 33");
     }
 
     #[test]

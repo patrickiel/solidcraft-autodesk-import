@@ -2087,7 +2087,7 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   other types. A value's length is its type's, so a type not seen cannot be stepped
   over.
 - **a, the operation**: 4 = a new body (a body record `D26351F0` names the extrude in 4393
-  of 4395), **1 = join, 2 = cut**, 3 not proved (intersect by elimination, as a
+  of 4395), **1 = join, 2 = cut, 3 = intersect** (below, and as a
   revolve's is: "Revolve"). Over the 15193
   listed extrudes, without 859 that start from an object: 4: 3666, 1: 4560, 2: 6088, 3:
   20. Join and cut are settled by volume ("Checked by volume" below): in the
@@ -2691,7 +2691,17 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
   `Prusawire.2026.R1_Modeled_Belts.f3z` 6207 (radius 16.75 mm): the 199 vertices of the body
   with that face reach the ball and none passes it, those of the body beside it do. A cut
   would have left no vertex inside, a join none either. The third, `rover_2020_wheel_flex.f3d`
-  7529, was not settled. An extrude's operation 3 was not checked.
+  7529, was not settled.
+- **So is an extrude's 3, and its list 3 names the bodies it keeps to**, as a cut's does. Sample:
+  `Impeller` of `Powersports Water Pump Assembly.f3d` (`autodesk-learn-cam3x-…-pwp-base`), extrude
+  18299 on the turned blade blank (record 18199, 3816 mm³) beside the base disc (18142, 1351 mm³).
+  As an intersect of the blank alone it leaves one blade of 60 mm³; five of them joined to the disc
+  give 1648 mm³ and the bounding box of the stored solid (1617.6 mm³; its later bore takes about
+  105 mm³, its fillets and Extrude4 add). As a cut the blank keeps 3736 mm³ and the part stands to
+  z = 3.81 where the stored one ends at 0; as an intersect of both bodies the disc is lost. An
+  intersect can leave two pieces, one with a new body record: `DecorativeVase.f3d` 2350 (2782).
+  The components that have one stop on something else: SolidCraft's fillets (`Impeller` Fillet2), a
+  shell of 4 mm (`Vase.f3d`), pieces not told apart (`DecorativeVase.f3d`), other kinds.
 - **The axis**: the holder lists one selection.
   - **`5A1BF548`** (about 375): `00 00`; a reference to what is picked; u32 1; s16 `$`;
     s16 a GUID; u32 2; u32 0 or 1; u32 1; a reference to the copy `50AEE8B4`. What is

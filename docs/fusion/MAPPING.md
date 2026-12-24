@@ -818,8 +818,8 @@ component stays its solids):
 - Every extrude has the header that is read (`extrude-header`; the named values a
   circuit board's extrude begins with, its colour, its body's name and what it is, are
   stepped over and not imported, as no appearance of a Fusion design is; a value of
-  another type refuses), operation new body, join
-  or cut (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
+  another type refuses), operation new body, join,
+  cut or intersect (`extrude-operation`), one side, two sides or symmetric (`extrude-sides` with
   `symmetric` when its measure is neither 1 nor 2; `symmetric to an object`; `two
   sides, to an object and through all`: none seen; `two sides: second side not read`; `two sides, turned`: P =
   1 with one side through all, where FORMAT.md does not know which side it turns), a
@@ -2309,7 +2309,8 @@ counted), and the tool counts for each reason the components where it is the onl
 pairs and triples that are all that blocks a component, and a greedy order of reading. Its
 counts are upper bounds: SolidCraft's check may still refuse a component the reading frees.
 
-**Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on").
+**Bodies of a join or cut** (FORMAT.md "The bodies an extrude or a revolve acts on"). An
+intersect names its bodies as a cut does.
 Rule 1 is in force (`history::used_up`, `taken_in`; read by `structure.rs`, so it holds for
 the exact solids and for the solids a history is compared with). Rule 2 is in force for the
 one case named in it; the rest of it and rule 3 are proposed: counted on the bytes, not
@@ -2422,7 +2423,7 @@ reader's `gone` and the writer of extrudes and revolves.
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
 extrude from an object, or one of two sides to one, whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
-not build ("What is written", "Taper angles"), an extrude's operation `a` = 3, a revolve
+not build ("What is written", "Taper angles"), a revolve
 to an object or with a setting not proved, a profile of faces with a sketch text or single sketch curves, of faces in several planes or of a
 face the design keeps no copy of alone or more copies of than faces picked (`profile-faces`), sketch constraints and
 dimensions, splines, ellipses and points of class version 10, the forms of "More forms of fillets and chamfers" below, a Move of faces, sketch objects or components, of a body another kind made or
