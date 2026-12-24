@@ -2539,7 +2539,7 @@ others within a second of before.
 | `straight-curve` | `LINE` through origin along direction |
 | `ellipse-curve`, ratio 1 | `CIRCLE`, placement (centre, normal, major), radius \|major\| |
 | `ellipse-curve`, ratio < 1 | `ELLIPSE`, same placement, semi-axes \|major\| and ratio · \|major\| |
-| `intcurve-curve` | `B_SPLINE_CURVE_WITH_KNOTS(degree, points, .UNSPECIFIED., closed, .F., multiplicities, knots, .UNSPECIFIED.)` with the stored knots and the full multiplicities (degree + 1 at both ends), points × 10; closed = stored closed or periodic. With weights the complex entity `(BOUNDED_CURVE() B_SPLINE_CURVE(..) B_SPLINE_CURVE_WITH_KNOTS(..) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(weights) REPRESENTATION_ITEM(''))`. A curve whose `sense` is reversed is written turned round (points, weights, multiplicities reversed; knots reversed and negated), so that the edge rule stays the same |
+| `intcurve-curve` | `B_SPLINE_CURVE_WITH_KNOTS(degree, points, .UNSPECIFIED., closed, .F., multiplicities, knots, .UNSPECIFIED.)` with the stored knots and the full multiplicities (degree + 1 at both ends), points × 10; closed = stored closed or periodic. With weights the complex entity `(BOUNDED_CURVE() B_SPLINE_CURVE(..) B_SPLINE_CURVE_WITH_KNOTS(..) CURVE() GEOMETRIC_REPRESENTATION_ITEM() RATIONAL_B_SPLINE_CURVE(weights) REPRESENTATION_ITEM(''))`. A curve whose `sense` is reversed is written turned round (points, weights, multiplicities reversed; knots reversed and negated), so that the edge rule stays the same. Between a plane and a torus the curve of the two surfaces is written instead: *The edge of a plane and a torus*, below |
 | `intcurve-curve` with `helix_int_cur` | the same entity with the spline made for the helix (reading rules): degree 7, no weights |
 | `spline-surface` with `helix_spl_line`, `helix_spl_circ` | `B_SPLINE_SURFACE_WITH_KNOTS` with the net made for it: degree 1 or 7 in u, 7 in v, no weights |
 | `ellipse-curve`, ratio > 1 | `ELLIPSE` with the placement's x along normal × major and the semi-axes swapped (the first must be the larger) |
@@ -2807,6 +2807,44 @@ the file with 1.E-5: bodies, faces, closed, warnings, volume (1e-7) and area (1e
 on 16, 12, 9 and 5 of them. So a tolerance near the smallest edge harms whatever the factor;
 what keeps a part safe is that u is the part's own gap and no more. With u = 3 · d the 411
 parts show no body, face, box or verdict change from a quotient of 0.9 up; 2 leaves room.
+
+**The edge of a plane and a torus** (`intersect::refined`, both systems). Such an edge is
+stored as a spline some µm off, on one side (`docs/inventor/FORMAT.md` "Spline curves"). The
+writer puts the curve of the two exact surfaces in its place, in the same parameters; the
+reader's solid keeps the stored one, faces and vertices stay. Conditions, else the curve is
+written as stored:
+
+- every edge on the curve lies between the same plane and the same torus, and the stored fit
+  tolerance is above 1e-6 mm;
+- the vertices lie within 1.E-5 mm of the curve;
+- every point asked of the stored spline moves onto both surfaces by no more than the stored
+  tolerance (Newton, the shortest step), and its first step s proves that there is one such
+  point about it: 4 · s · k ≤ sin φ (k the largest curvature of the torus there, φ the angle
+  between the surfaces; Kantorovich's condition). So near a point where the surfaces touch and
+  two branches cross, a point never lands on the other branch. The touching point itself (both
+  distances ≤ 1e-12 mm) stays.
+- the finer curves of the solid add at most 250,000 points to its text (some 27 MB, a tenth of
+  the design file SolidCraft opens); beyond it all its curves stay. `Rover_Full.f3d` (three
+  solids of 0.7 million more) would be a design of 287 MB, which SolidCraft does not open;
+  `wheel.ipt` (`github/TimofeyTishkin__Inventor/BOBR`) gains 1.8 million, the next solid 0.1.
+
+Each knot span is cut into 1, 2, 4 ... 64 cubic pieces until the pieces are within 1e-6 mm of the
+curve at their quarters. d of *The uncertainty written* is then taken with 1e-6 mm for these
+edges (`Solid::edge_offs` keeps d per edge), so u falls where they were the furthest off.
+
+Checked (SolidCraft 0.68.0). By hand, `1.000 Standoff (8-32, Aluminum).f3d` (a hexagon with
+rounded ends and a bore): 6 sides + 2 torus zones + 2 flat rings + bore = 933.90811 mm²; the
+STEP measures 933.90811, with the stored curves 933.95972. On Inventor parts whose rebuilt history
+had such edges as its only difference, the area of rebuild and stored solid agreed to 1e-6 ...
+3e-5 with the stored curves and to 1e-9 ... 1e-10 with these (`Clutch Nut.ipt`,
+`Shock Bushing.ipt`, `Shock Body 1.3 Length.ipt`, `DIN 128 - A8.ipt`). SolidCraft reads the
+stored solids of the ten `Powersports Water Pump Assembly.f3d` and `Water Pump Base
+Isolated.f3d` whole with these edges; with the stored ones it left faces out. The area Inventor keeps
+in the file does not decide it: it is itself off by 1e-5 on these parts (nearer on 15, further
+on 12). A lower u can bring a part under the limits above that kept 1.E-5 before
+(`Zespół1_Shrinkwrap_1.ipt`: now 0.0024, and SolidCraft joins 2 of its 1575 faces; volume the
+same to 1e-11). Edges of two other exact surfaces (two cylinders, two tori) are off the same way
+and are written as stored.
 
 **Thin faces** (measured on 0.49.1). With a raised u SolidCraft read 7 corpus stored solids
 open ("left out: face #N") and moved the volume of one (`Tapa de botones.ipt`, +0.0018 %);

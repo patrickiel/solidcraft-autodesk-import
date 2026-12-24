@@ -11,6 +11,7 @@ pub mod curve;
 pub mod design;
 pub mod geom;
 pub mod helix;
+pub mod intersect;
 pub mod layouts;
 pub mod measure;
 pub mod regions;
