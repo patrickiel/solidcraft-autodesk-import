@@ -13,7 +13,7 @@ use autodesk_core::measure::{self, Measure, Tolerance, Verdict, ABS, REL};
 use autodesk_core::step;
 use serde_json::{json, Value};
 
-use crate::history::{Feature, History};
+use crate::history::{sheet_rules, Feature, History};
 use crate::import::{self, Read};
 use crate::{status_colors, Error};
 
@@ -640,6 +640,9 @@ fn alone_document(name: &str, h: &History) -> Value {
     let component = written.component_ids.first().copied().flatten().unwrap_or(1);
     json["features"] = Value::Array(h.written(highest(&json) + 1, component));
     json["params"] = Value::Array(h.params.clone());
+    if let Some(sheet) = sheet_rules([h]) {
+        json["sheet"] = sheet;
+    }
     json
 }
 
@@ -660,7 +663,7 @@ fn many_others(solids: &Value, kept: &[(u64, &History)], most: &Batch) -> bool {
 /// meet a body of another component.
 fn names_nothing(kept: &[(u64, &History)]) -> bool {
     let nothing = |f: &Feature| match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } => true,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Sheet { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } => true,
         Feature::Extrude { from, face, .. } => from.is_none() && !face,
         _ => false,
     };
@@ -711,6 +714,9 @@ fn history_document(solids: &Value, kept: &[(u64, &History)], others: bool) -> O
                 out.insert(key.clone(), value.clone());
             }
         }
+    }
+    if let Some(sheet) = sheet_rules(kept.iter().map(|(_, h)| *h)) {
+        out.insert("sheet".into(), sheet);
     }
     Some(Value::Object(out))
 }
@@ -896,7 +902,7 @@ fn unplaced(built: &[Placed], stored: &[Placed], got: &[Value]) -> (Vec<usize>, 
 /// design it may be on a body of another component that stands at the same numbers.
 fn names_geometry(f: &Feature) -> bool {
     match f {
-        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
+        Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Sheet { .. } | Feature::Loft { .. } | Feature::Surface { .. } | Feature::Base { .. } | Feature::Primitive { .. } => false,
         Feature::Extrude { from, face, .. } => from.is_some() || *face,
         _ => true,
     }
@@ -1157,12 +1163,13 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         };
     }
     // one list of parameters for the design: a name a component before has is told apart
-    let (mut taken, mut bodies) = (BTreeSet::new(), BTreeSet::new());
+    let (mut taken, mut bodies, mut rules) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
     for d in &mut all {
         if let Some(h) = &mut d.history {
             let before = h.losses.len();
             h.distinct(&mut taken);
             h.distinct_bodies(&mut bodies);
+            h.distinct_rules(&mut rules);
             for l in &h.losses[before..] {
                 if let Some(loss) = d.about["loss"].as_array_mut() {
                     loss.push(json!({ "code": l.code, "count": l.count, "message": l.message }));
@@ -1193,6 +1200,8 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     // alone behind them; and the order of the report
     let mut moved: BTreeSet<u64> = BTreeSet::new();
     let order: Vec<u64> = all.iter().map(|d| d.component).collect();
+    // a cut that tapers behind a sheet of another component is taken for one of that sheet
+    all.sort_by_key(|d| d.history.as_ref().is_some_and(History::has_sheet));
     loop {
         if let Some((these, code, what, why)) = again.take() {
             for k in these {
@@ -1478,6 +1487,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "pipe-fixed" => ("Pipe along its whole path, without the parameters of its distances", "pipe", "degraded"),
         "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
+        "sheet-k-factor" => ("sheet metal rule without a K factor", "sheet metal", "degraded"),
         "split-sides-assumed" => ("Split whose pieces' order is not shown", "split", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
         "primitive-fixed" => ("Box, cylinder or sphere at a fixed place", "box, cylinder or sphere", "degraded"),
@@ -2812,6 +2822,16 @@ mod tests {
         // the option keeps them all, named
         let got = ask(&chamfered, met.clone(), true);
         assert_eq!((got.0, got.1, got.2), (("history".to_string(), "placed bodies".to_string()), ("history".to_string(), "placed bodies".to_string()), 3));
+
+        // a component with sheet metal is written behind the others, and reported in its place
+        let mut sheet = a_history();
+        let rule = crate::history::SheetRule { name: "Steel".into(), thickness: 2.0, radius: 2.0, relief: [2.0, 1.0], corner: 8.0, k: None, gap: 0.5 };
+        sheet.features.push(Feature::Sheet { name: "Face1".into(), sketch: 0, from: crate::history::SheetFrom::Points(vec![]), flip: false, rule, bodies: vec![] });
+        let mut parts = all(&a_history());
+        parts[1] = candidate(5, "b", Ok(sheet));
+        let got = history(parts, &solids, Some(&mut Meets { beside: met.clone(), asked: 0, solids: Vec::new() }), true);
+        let written: Vec<u64> = got.document.unwrap()["features"].as_array().unwrap().iter().filter(|f| f["type"] == "extrude").map(|f| f["component"].as_u64().unwrap()).collect();
+        assert_eq!((written, &got.report["components"][1]["name"]), (vec![6, 5], &json!("b")));
 
         // more solids of other components than one design of the check holds: which history
         // gives way is found without them, and the history left names nothing, so that
