@@ -1374,11 +1374,17 @@ component stays its solids):
   inside the face's outline by even-odd, as far from every edge as can be found on a grid
   and beside the edges' middles (two thousandths of the face's size away from them, or in a long narrow
   face 0.45 of the smaller side of its box; an edge may lie a micrometre off the plane); the edges are sampled between their parameters
-  (`brep::borders`), arcs, ellipses and splines alike. Where an edge's parameters do not
+  (`brep::Edges`), arcs, ellipses and splines alike. Where an edge's parameters do not
   give its ends, only lines and arcs are taken, and only points outside the whole ellipse of
   every arc. A point on another face of the built
   body, or a face of another outline there, gives another solid: the check against the
   stored solids decides.
+  - **The face as it was picked.** A later edit of an earlier feature changes the body's
+    face, and the extrude keeps the outline it was made with. A history that gives other
+    solids is therefore asked once more with the outline the selections' copies keep, drawn
+    as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
+    `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
+    `face-outlines` (degraded): the outline follows no change of the body.
   **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
   same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
   SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's

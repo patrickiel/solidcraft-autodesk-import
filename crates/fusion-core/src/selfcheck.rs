@@ -942,7 +942,24 @@ impl Decided {
 /// `host`, gives exactly those bodies, or exactly those that the timeline did not join into
 /// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
 /// cut").
+///
+/// A history that gives other solids is asked once more with the faces its extrudes take drawn
+/// as they were picked ([`History::with_picked_faces`]): the body's face can have changed since.
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
+    let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let out = decide_as_read(candidate, host, keep);
+    match again {
+        Some(again) if out.about["reason"] == "history-differs" => {
+            let second = decide_as_read(again, host, false);
+            if second.about["outcome"] == "history" { second } else { out }
+        }
+        _ => out,
+    }
+}
+
+/// [`decide`] for the history as it stands.
+fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
     let mut out = Decided {
         component,
@@ -1478,6 +1495,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "decals" => ("Decal not imported", "decal", "dropped"),
         "meshes" => ("Mesh features not imported", "feature", "dropped"),
         "forms" => ("Form as the solid it made", "form", "degraded"),
+        "face-outlines" => ("Extrudes of a face as it was picked, drawn", "feature", "degraded"),
         "meshes-converted" => ("Convert Mesh as the solid it made", "feature", "degraded"),
         "combine-tools" => ("Body of a Combine as its exact solid", "body", "degraded"),
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
@@ -2475,6 +2493,43 @@ mod tests {
         }
         assert!(on_the_other_piece(&h, "MoveFace1 (1): invalid input: the offset is refused").is_none());
         assert!(on_the_other_piece(&h, "MoveFace1 (10): invalid input: no face at [1, 1, 2]").is_none());
+    }
+
+    #[test]
+    fn an_extrude_of_a_face_that_changed_since_takes_the_face_as_it_was_picked() {
+        /// Builds `linked` mm³ from the body's face and `drawn` mm³ from the outline drawn.
+        struct Faces {
+            linked: f64,
+            drawn: f64,
+            asked: usize,
+        }
+        impl Host for Faces {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let extrude = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "extrude").unwrap();
+                let volume = if extrude["profiles"]["type"] == "points" { self.drawn } else { self.linked };
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let Feature::Extrude { face, points, .. } = &mut h.features[1] else { unreachable!() };
+        (*face, *points) = (true, vec![]);
+        let decided = |h: &History, linked, drawn| {
+            let mut host = Faces { linked, drawn, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), false);
+            let said = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "face-outlines");
+            (got.about["outcome"].clone(), got.about["reason"].clone(), said, host.asked)
+        };
+        // the file keeps no outline of the face
+        assert_eq!(decided(&h, 9.0, 8.0), (json!("solids"), json!("history-differs"), false, 1));
+        h.outlined = vec![crate::history::Outlined::of("Sketch1", json!({ "points": [], "curves": [], "constraints": [] }), vec![[1.0, 1.0]])];
+        assert_eq!(decided(&h, 8.0, 9.0), (json!("history"), Value::Null, false, 1));
+        assert_eq!(decided(&h, 9.0, 8.0), (json!("history"), Value::Null, true, 2));
+        // neither: the first answer stands
+        assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
     }
 
     #[test]

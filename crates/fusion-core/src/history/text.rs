@@ -135,8 +135,9 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The outline the start faces `caps` show, each face once.
-fn of_caps(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3]) -> Result<Outline, Why> {
+/// The outline the faces `caps` in one plane show (an extrude's start faces, or faces picked as
+/// a profile), each face once.
+pub(super) fn of_caps(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3]) -> Result<Outline, Why> {
     let normal = cross(x, y);
     let mut height: Option<f64> = None;
     let mut out = Outline { curves: Vec::new(), loops: Vec::new() };
@@ -153,7 +154,7 @@ fn of_caps(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3]) -> Result<Outlin
             let v = [0, 1, 2].map(|k| p[k] - origin[k]);
             [dot3(v, x), dot3(v, y)]
         };
-        let edges = cap.around.as_deref().filter(|e| !e.is_empty()).ok_or(("edges not read", "whose faces have edges that are not read".to_string()))?;
+        let edges = cap.around.as_deref().or(cap.alone.as_deref()).filter(|e| !e.is_empty()).ok_or(("edges not read", "whose faces have edges that are not read".to_string()))?;
         let along = |k: usize| cap.outline.as_ref().or(cap.courses.as_ref()).filter(|o| o.len() == edges.len()).map(|o| o[k].as_slice());
         let pieces = edges.iter().enumerate().map(|(k, e)| piece(e, along(k), &flat)).collect::<Result<Vec<_>, _>>()?;
         // a copy of a face seen is that face

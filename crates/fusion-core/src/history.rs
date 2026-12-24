@@ -924,12 +924,63 @@ pub struct History {
     /// The bodies among [`History::base_bodies`] that a Convert Mesh made: each is wanted as
     /// it was made, from the history behind the model (docs/fusion/FORMAT.md "Mesh bodies").
     pub converted: Vec<u64>,
+    /// The outlines of the faces its extrudes of a face take, as the file keeps each from
+    /// when it was picked: for a history in which the body's face is another by now
+    /// ([`History::with_picked_faces`]).
+    pub outlined: Vec<Outlined>,
+}
+
+/// The sketch of an extrude of faces with their outline drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outlined {
+    /// The sketch's name among the features.
+    name: String,
+    /// Its tables.
+    sketch: Value,
+    /// A point in each of its regions.
+    points: Vec<V2>,
+}
+
+#[cfg(test)]
+impl Outlined {
+    pub fn of(name: &str, sketch: Value, points: Vec<V2>) -> Self {
+        Outlined { name: name.into(), sketch, points }
+    }
 }
 
 impl History {
     pub fn sketches(&self) -> usize {
         let is = |f: &&Feature| matches!(f, Feature::Sketch { .. });
         self.features.iter().filter(is).count()
+    }
+
+    /// The history with the outlines [`History::outlined`] drawn, in place of the links to the
+    /// faces of the body as it is when the extrude is built (docs/fusion/MAPPING.md "An
+    /// extrude of a face"). `None`: the file keeps none.
+    pub fn with_picked_faces(&self) -> Option<History> {
+        let mut out = self.clone();
+        let mut drawn = 0;
+        for one in std::mem::take(&mut out.outlined) {
+            let is = |f: &Feature| matches!(f, Feature::Sketch { name, .. } if *name == one.name);
+            let Some(place) = out.features.iter().position(is) else { continue };
+            for f in &mut out.features {
+                if let Feature::Extrude { sketch, face, points, .. } = f {
+                    if *sketch == place && *face {
+                        (*face, *points) = (false, one.points.clone());
+                        drawn += 1;
+                    }
+                }
+            }
+            if let Feature::Sketch { sketch, .. } = &mut out.features[place] {
+                *sketch = one.sketch;
+            }
+        }
+        if drawn == 0 {
+            return None;
+        }
+        let message = "an extrude of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: a later change of the body changed the face, and the outline follows no change of it";
+        out.losses.push(Loss { code: "face-outlines", count: drawn, message: message.into() });
+        Some(out)
     }
 
     /// The bodies of base features the history imports, by their body objects.
@@ -4726,6 +4777,21 @@ fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64)
             _ => Err(why),
         }
     })
+}
+
+/// The outline of the faces the selections `selections` of one profile name, on `plane`
+/// (origin, x, y), as their copies keep it: the sketch's tables and a point in each region.
+fn picked_outline(design: &Design, shared: &Shared, component: u64, selections: &[u64], plane: [[f64; 3]; 3]) -> Option<(Value, Vec<V2>)> {
+    let tags = |s: &u64| match design.refs_of(*s, RECIPE)[..] {
+        [recipe] => recipe_face(design, recipe),
+        _ => None,
+    };
+    let picks = selections.iter().map(tags).collect::<Option<Vec<_>>>()?;
+    let faces = copies_of(design, shared, component, selections, &picks).filter(|f| !f.is_empty())?;
+    let outline = text::of_caps(&each_once(faces), plane).ok()?;
+    let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+    let points = region_points(&curves, &outline.loops).ok()?;
+    Some((tables(&curves), points))
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
@@ -13661,7 +13727,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             let name = unique(named(d, "Extrude", place));
-            out.features.push(Feature::Sketch { name: unique(format!("{name} (face)")), plane: Some(face_plane(points[0], normal).map(|v| v.map(num))), sketch: face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
+            let (drawn, plane) = (unique(format!("{name} (face)")), face_plane(points[0], normal).map(|v| v.map(num)));
+            if let Some((sketch, points)) = picked_outline(design, shared, component, &picked, plane) {
+                out.outlined.push(Outlined { name: drawn.clone(), sketch, points });
+            }
+            out.features.push(Feature::Sketch { name: drawn, plane: Some(plane), sketch: face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>()) });
             if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
             }
