@@ -445,7 +445,7 @@ component stays its solids):
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
   component's history or none (`several-components`).
-- **A sketch of another component under an extrude or a revolve** (FORMAT.md "Extrude",
+- **A sketch of another component under an extrude, a revolve or a sweep** (FORMAT.md "Extrude",
   "Which sketch"; `history::lent`): SolidCraft takes a sketch of the feature's own component
   only. When the sketch's feature stands before the feature that takes it (in the feature
   list when both are in it, else in the timeline), it is put in front of that feature in its
@@ -877,7 +877,9 @@ component stays its solids):
     read` when the item is no such parameter).
   - The profile, as an extrude's regions, of one sketch that is written
     (`profile-sketch` with `sketch not named`, `single sketch curves`, `no profile`, `of
-    several sketches` or what the sketch lacks; `profile-faces` with `a sweep's`). Neither
+    several sketches` or what the sketch lacks), or one face of a body, taken as an extrude
+    takes it ("An extrude of a face"; `profile-faces` with that rule's reasons, or `a
+    sweep's: several faces, or beside sketch regions`). Neither
     the profile's holder nor the path's has a transform that moves it (`profile-sketch`
     with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
     place a sketch for a sweep.
@@ -900,13 +902,14 @@ component stays its solids):
     curve with that number (`curve named twice`, `sketch not as written`).
   - It runs the whole path (`history::whole_path`): of AgainstDistance and
     AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
-    of the profile's sketch. `sweep-extent` with `distances not read`, `both ways` (both
-    1), `a part of the path` (every other pair of values), `a closed path` or `one way
+    of the profile's sketch, or both are 1 on an open path whose ends that plane lies
+    between. `sweep-extent` with `distances not read`, `both ways` (both
+    1 otherwise), `a part of the path` (every other pair of values), `a closed path` or `one way
     from a profile that is at no end of the path`: none of them proved.
 
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
-  `circular-feature` with `Sweep`), and its sketches are not
-  lent to or brought from another component.
+  `circular-feature` with `Sweep`). A sketch of another component, its profile's or its
+  path's, is lent to it as to an extrude, where neither component was moved.
 - Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
   (`flange-record` with its class version, `flange-rule`), its sizes as parameters
   (`flange-size`), a position and a height datum that are known and an angle that is not 0
@@ -1230,7 +1233,7 @@ component stays its solids):
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
 - **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
-  as an extrude's (the region's points), `path_sketch` the path's sketch and `path` the
+  as an extrude's (the region's points, or the sketch `NAME (face)`), `path_sketch` the path's sketch and `path` the
   ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
   profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
   whole path whatever the order of its curves and wherever on it the profile stands,
@@ -1469,6 +1472,9 @@ component stays its solids):
     as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
     `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
     `face-outlines` (degraded): the outline follows no change of the body.
+  - **A face of another component's body** (nothing before the feature in its own component
+    makes a body, so a link would find no face; `link_1` to `link_6` of `ArmBot v1.f3d`):
+    the outline the copy keeps is drawn from the start, the same loss.
   - **A hole that touches the outer edge at a corner** (FORMAT.md "Loops that touch at a
     vertex"): SolidCraft fills the holes of a linked face of this kind without a word
     (`docs/fusion/REFUSALS.md` "Builds, and is not the stored solid"), so such an extrude has the outline its

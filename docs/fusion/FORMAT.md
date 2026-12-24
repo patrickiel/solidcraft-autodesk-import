@@ -3072,7 +3072,15 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     6.24344686) cm: from the point of the circle straight above its centre.
   - Both are confirmed by the build ("Checked by the solids").
 
-  Not proved: both 1 (12; by the name the whole path with the profile anywhere on it), a
+  **Both 1 is the whole path, with the profile between its ends**: proved by Sweep1 of
+  `link_1` to `link_6` of `ArmBot v1.f3d` (898, 1265, 1591, 2028, 2348, 2692; a new body
+  each, line, arc, line in the root's sketch), whose profile's plane lies 0.006 to 0.41 mm
+  inside one end of the path: the build of the whole path is exactly the stored solid.
+  The same place, not judged: `5360 Mag Connector (3-pin, Right Angle, Pads).f3d` 4278
+  (0.1 mm inside, its component's solids are not carried over) and `5906 Proto Doubler
+  PiCowBell.f3d` 5785 (0.23 mm inside).
+
+  Not proved: both 1 on a closed path or from outside the path, a
   closed path, a profile that stands at no end and not in the middle, two shares that
   differ (the middle and equal shares do not tell "of the part on its side" from "of half
   the path", nor which way is along), a whole path of edges. Not settled: which way along
@@ -3107,6 +3115,9 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     the fillets that follow (Fillet1 of six edges: "Unable to Process Rollover"), so the
     component stays its exact solid, as do `8-3 Sample File.f3d` (the same) and `6-12 END
     File.f3d` (its `Fillet1 (2)` and Fillet4 are not built).
+  - **A face as the profile** (`5662F619`): the six links of `ArmBot v1.f3d`, each of the
+    face at the end of the component before it (`base_link`, then the link before) and
+    along a sketch of the root component: exact, all six.
   - **No cut is checked**: the 29 are in components that other features hold back, or
     have a path of edges (Tool_DCET0702V3L-SN v0 of `the-circuit-graver-ii v42.f3z`, held
     back by that alone).

@@ -1097,9 +1097,9 @@ pub struct History {
     pub outlined: Vec<Outlined>,
 }
 
-/// The loss of `count` extrudes of a face whose outline is drawn, `why` it is.
+/// The loss of `count` extrudes and sweeps of a face whose outline is drawn, `why` it is.
 fn drawn_outlines(count: usize, why: &str) -> Loss {
-    let message = format!("an extrude of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: {why}, and the outline follows no change of it");
+    let message = format!("an extrude or a sweep of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: {why}, and the outline follows no change of it");
     Loss { code: "face-outlines", count, message }
 }
 
@@ -1127,6 +1127,15 @@ impl History {
         self.features.iter().filter(is).count()
     }
 
+    /// The profiles of a sweep, or of a loft's section, in the sketch at `place`: the regions with
+    /// the points `points`, or without any the faces the sketch links.
+    fn regions(&self, place: usize, points: &[V2]) -> Value {
+        match points {
+            [] => json!({ "type": "linked_faces", "links": face_links(self.features.get(place)) }),
+            _ => json!({ "type": "points", "points": points }),
+        }
+    }
+
     /// The history with the outlines [`History::outlined`] drawn, in place of the links to the
     /// faces of the body as it is when the extrude is built (docs/fusion/MAPPING.md "An
     /// extrude of a face"). `None`: the file keeps none.
@@ -1137,12 +1146,12 @@ impl History {
             let is = |f: &Feature| matches!(f, Feature::Sketch { name, .. } if *name == one.name);
             let Some(place) = out.features.iter().position(is) else { continue };
             for f in &mut out.features {
-                if let Feature::Extrude { sketch, face, points, .. } = f {
-                    if *sketch == place && *face {
-                        (*face, *points) = (false, one.points.clone());
-                        drawn += 1;
-                    }
+                match f {
+                    Feature::Extrude { sketch, face, points, .. } if *sketch == place && *face => (*face, *points) = (false, one.points.clone()),
+                    Feature::Sweep { sketches, points, .. } if sketches[0] == place && points.is_empty() => *points = one.points.clone(),
+                    _ => continue,
                 }
+                drawn += 1;
             }
             if let Feature::Sketch { sketch, .. } = &mut out.features[place] {
                 *sketch = one.sketch;
@@ -1612,7 +1621,7 @@ impl History {
                 Feature::Sweep { name, sketches, points, path, operation, bodies } => {
                     let mut feature = json!({
                         "type": "sweep", "id": id, "name": name, "sketch": first + sketches[0] as u64,
-                        "profiles": { "type": "points", "points": points },
+                        "profiles": self.regions(sketches[0], points),
                         "path_sketch": first + sketches[1] as u64, "path": path,
                         "operation": operation, "component": component,
                     });
@@ -1678,13 +1687,7 @@ impl History {
                     let sections: Vec<Value> = sketches
                         .iter()
                         .zip(points)
-                        .map(|(sketch, points)| {
-                            let profiles = match points[..] {
-                                [] => json!({ "type": "linked_faces", "links": face_links(self.features.get(*sketch)) }),
-                                _ => json!({ "type": "points", "points": points }),
-                            };
-                            json!({ "sketch": first + *sketch as u64, "profiles": profiles })
-                        })
+                        .map(|(sketch, points)| json!({ "sketch": first + *sketch as u64, "profiles": self.regions(*sketch, points) }))
                         .collect();
                     let mut feature = json!({ "type": "loft", "id": id, "name": name, "sections": sections, "operation": operation, "component": component });
                     if !bodies.is_empty() {
@@ -4506,12 +4509,19 @@ fn edge_run(edge: &LoneEdge, origin: [f64; 3], normal: [f64; 3], against: f64, a
 
 /// How far a sweep runs, from the shares of its path it goes against and along it: the
 /// whole path when one is 1 and the other 0 on an open path that has an end in the
-/// profile's plane (`at_end`), the one form the stored solids prove (FORMAT.md "Sweep",
+/// profile's plane (`at_end`), or both are 1 on an open path whose ends that plane lies
+/// between (`between`), the two forms the stored solids prove (FORMAT.md "Sweep",
 /// "The distances"). The refusal's what.
-fn whole_path(against: f64, along: f64, closed: bool, at_end: bool) -> Result<(), &'static str> {
+fn whole_path(against: f64, along: f64, closed: bool, at_end: bool, between: bool) -> Result<(), &'static str> {
     let is = |v: f64, to: f64| (v - to).abs() <= 1e-9;
     match () {
-        _ if is(against, 1.0) && is(along, 1.0) => Err("both ways"),
+        _ if is(against, 1.0) && is(along, 1.0) => {
+            if between {
+                Ok(())
+            } else {
+                Err("both ways")
+            }
+        }
         _ if !(is(against, 1.0) && is(along, 0.0) || is(against, 0.0) && is(along, 1.0)) => Err("a part of the path"),
         _ if closed => Err("a closed path"),
         _ if at_end => Ok(()),
@@ -5467,6 +5477,34 @@ fn picked_outline(design: &Design, shared: &Shared, component: u64, selections: 
     let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
     let points = region_points(&curves, &outline.loops).ok()?;
     Some((tables(&curves), points, touched))
+}
+
+/// The sketch of a profile that is faces of a body (docs/fusion/MAPPING.md "An extrude of a
+/// face").
+struct FaceProfile {
+    plane: [[f64; 3]; 3],
+    /// Its tables: a link to each face, or the outline drawn.
+    sketch: Value,
+    /// A point in each region of the drawn outline; none where the faces are linked.
+    points: Vec<V2>,
+    /// The outline as it was picked, for the faces that are linked.
+    outlined: Option<Outlined>,
+}
+
+/// The sketch `name` of the profile of the faces the selections `picked` name, `at` a point in
+/// each and `normal` the normal they share: linked, but drawn where a hole touches a face's outer
+/// loop, where SolidCraft loses the holes of a linked face, and where the features `before` it
+/// make no body: the face is another component's.
+fn face_profile(design: &Design, shared: &Shared, component: u64, picked: &[u64], name: &str, at: &[[f64; 3]], normal: [f64; 3], before: &[Feature]) -> FaceProfile {
+    let bodiless = before.iter().all(|f| matches!(f, Feature::Sketch { .. }));
+    let plane = face_plane(at[0], normal).map(|v| v.map(num));
+    let linked = || face_sketch(&at.iter().map(|p| p.map(num)).collect::<Vec<_>>());
+    let (sketch, points, outlined) = match picked_outline(design, shared, component, picked, plane) {
+        Some((sketch, points, touched)) if touched || bodiless => (sketch, points, None),
+        Some((sketch, points, _)) => (linked(), Vec::new(), Some(Outlined { name: name.into(), sketch, points })),
+        None => (linked(), Vec::new(), None),
+    };
+    FaceProfile { plane, sketch, points, outlined }
 }
 
 /// The faces the selections `selections` of one profile name: a point inside each and the
@@ -11688,8 +11726,8 @@ fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
     })
 }
 
-/// The features `list` of the component `component` with, in front of each extrude or
-/// revolve whose profile is of a sketch of another component that stands before it in the
+/// The features `list` of the component `component` with, in front of each extrude, revolve
+/// or sweep whose profile (a sweep's path too) is of a sketch of another component that stands before it in the
 /// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
 /// another component"); a sketch drawn inside a base feature, of any component, is put in
 /// the same way, as the sketch object itself. And how many of each of the two were put in.
@@ -11698,7 +11736,7 @@ fn lent(design: &Design, homes: &HashMap<u64, (u64, u64)>, order: &[HashMap<u64,
     let mut out: Vec<u64> = Vec::with_capacity(list.len());
     let mut count = (0, 0);
     for &f in list {
-        if [EXTRUDE, REVOLVE, EMBOSS, RIB].contains(&design.group(f)) {
+        if [EXTRUDE, REVOLVE, EMBOSS, RIB, SWEEP].contains(&design.group(f)) {
             for sketch in drawn_from(design, f) {
                 let Some(&(home, feature)) = homes.get(&sketch) else { continue };
                 if is_base(design.group(feature)) {
@@ -14663,15 +14701,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 };
                 found.extend(design.refs_of(s, PIECES).into_iter().map(|q| (sketch, q)));
             }
-            let Some(&(object, _)) = found.first() else {
-                let held = |group: &str| header.profiles.iter().any(|h| !design.refs_of(*h, group).is_empty());
-                return Err(if held(FACES_PROFILE) {
-                    refusal("profile-faces", "a sweep's", me("has a face as its profile"))
-                } else if held(PLANE_SELECTION) {
-                    refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))
-                } else {
-                    refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))
-                });
+            let picked: Vec<u64> = header.profiles.iter().flat_map(|h| design.refs_of(*h, FACES_PROFILE)).collect();
+            // a face's sketch is known by the sweep's own id
+            let object = match (found.first(), &picked[..]) {
+                (Some(&(object, _)), []) => object,
+                (None, [_]) => f,
+                (_, [_, ..]) => return Err(refusal("profile-faces", "a sweep's: several faces, or beside sketch regions", me("has several faces, or faces and regions of a sketch, as its profile"))),
+                (None, []) if header.profiles.iter().any(|h| !design.refs_of(*h, PLANE_SELECTION).is_empty()) => return Err(refusal("profile-sketch", "single sketch curves", me("has single sketch curves as its profile, which bound no region"))),
+                (None, []) => return Err(refusal("profile-sketch", "no profile", me("has no profile of sketch curves"))),
             };
             if found.iter().any(|x| x.0 != object) {
                 return Err(refusal("profile-sketch", "of several sketches", me("has a profile of several sketches")));
@@ -14683,13 +14720,23 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if header.profiles.iter().chain([&path]).any(|h| transform(design, *h).is_some_and(|t| !alike(&t, &IDENTITY))) {
                 return Err(refusal("profile-sketch", "a sweep's, of a component that stood elsewhere", me("has a profile or a path of a component that stood elsewhere")));
             }
+            let mut points: Vec<V2> = Vec::new();
+            if let [selection] = picked[..] {
+                let (at, normal) = picked_face(design, shared, component, selection).map_err(|(what, why)| refusal("profile-faces", what, me(&format!("has a profile that {why}"))))?;
+                let drawn = unique(format!("{} (face)", named(d, "Sweep", place)));
+                let face = face_profile(design, shared, component, &picked, &drawn, &[at], normal, &out.features);
+                faces_drawn += usize::from(!face.points.is_empty());
+                points = face.points;
+                out.outlined.extend(face.outlined);
+                out.features.push(Feature::Sketch { name: drawn, plane: Some(face.plane), sketch: face.sketch });
+                sketches.insert(f, Sketch { place: out.features.len() - 1, origin: at, normal, curves: Vec::new(), away: Vec::new(), others: Vec::new() });
+            }
             let Some(sketch) = sketches.get(&object) else {
                 let (what, why) = sketch_missing(design, shared, component, object);
                 return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
             };
             let pieces: Vec<u64> = found.iter().map(|x| x.1).collect();
             let sketch = sketch.at_height_of(design, &pieces);
-            let mut points: Vec<V2> = Vec::new();
             for q in &pieces {
                 let named = |mut r: Refusal| {
                     r.message = me(&format!("has a profile that is not read: {}", r.message));
@@ -14721,8 +14768,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its path: curves of one sketch, each named once
             let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("sweep-path", what, me(&why)))?;
-            let at_end = run.ends.iter().any(|p| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal).abs() <= 1e-6);
-            whole_path(against, along, run.ends.is_empty(), at_end).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
+            let off: Vec<f64> = run.ends.iter().map(|p| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal)).collect();
+            let (at_end, between) = (off.iter().any(|d| d.abs() <= 1e-6), matches!(off[..], [a, b] if a * b <= 0.0));
+            whole_path(against, along, run.ends.is_empty(), at_end, between).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
@@ -14772,7 +14820,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("pipe-path", what, me(&why)))?;
             // it starts at an end of its path
-            whole_path(against, along, run.ends.is_empty(), true).map_err(|what| refusal("pipe-extent", what, me("runs its path in a way that is not read")))?;
+            whole_path(against, along, run.ends.is_empty(), true, false).map_err(|what| refusal("pipe-extent", what, me("runs its path in a way that is not read")))?;
             // the two distances, and the thickness of a bar, which the file keeps for nothing
             sweep_parameters += header.items.iter().flatten().filter(|i| by_item.contains_key(i)).count() - if wall.is_some() { 2 } else { 1 };
             for p in std::iter::once(size).chain(wall) {
@@ -15269,20 +15317,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             let name = unique(named(d, "Extrude", place));
-            let (drawn, plane) = (unique(format!("{name} (face)")), face_plane(points[0], normal).map(|v| v.map(num)));
-            let linked = || face_sketch(&points.iter().map(|p| p.map(num)).collect::<Vec<_>>());
-            // SolidCraft loses the holes of a linked face where one touches the outer loop: drawn at once
-            let (sketch, regions) = match picked_outline(design, shared, component, &picked, plane) {
-                Some((sketch, regions, true)) => {
-                    faces_drawn += 1;
-                    (sketch, regions)
-                }
-                Some((sketch, points, false)) => {
-                    out.outlined.push(Outlined { name: drawn.clone(), sketch, points });
-                    (linked(), Vec::new())
-                }
-                None => (linked(), Vec::new()),
-            };
+            let drawn = unique(format!("{name} (face)"));
+            let FaceProfile { plane, sketch, points: regions, outlined } = face_profile(design, shared, component, &picked, &drawn, &points, normal, &out.features);
+            faces_drawn += usize::from(!regions.is_empty());
+            out.outlined.extend(outlined);
             out.features.push(Feature::Sketch { name: drawn, plane: Some(plane), sketch });
             if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
@@ -16009,7 +16047,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-curves-without-length", degenerate, "sketch curves without a length are left out");
     lose("sketch-helper-lines", helpers, "the handles and control polygons of splines, the axis lines of ellipses and the boxes of texts are left out: they shape a curve or a text and are no geometry of the sketch");
     lose("sketch-texts", texts, "the texts of sketches are not imported as texts");
-    let faces = drawn_outlines(faces_drawn, "a hole touches the face's outer edge at a corner, where SolidCraft loses the holes of a face it takes the outline of");
+    let faces = drawn_outlines(faces_drawn, "the face is another component's, or a hole touches its outer edge at a corner, where SolidCraft loses the holes of a face it takes the outline of");
     lose(faces.code, faces.count, &faces.message);
     lose("profile-outlines", profiles_drawn, "an extrude whose profile the file does not hold, or not as it is read, has it as plain curves, from the faces the extrude made: it follows no change of its sketch or of the face it was");
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
@@ -23494,22 +23532,30 @@ mod tests {
         assert_eq!(path_picks(&design, 15).map_err(|e| e.0), Err("edges of a body"));
         assert_eq!(path_picks(&design, 16).map_err(|e| e.0), Err("no sketch curve"));
         assert_eq!(path_picks(&design, 13).map_err(|e| e.0), Err("path not read"));
+        // the sketch 80 of the feature 90 of another component is lent to the sweep
+        let homes: HashMap<u64, (u64, u64)> = [(80, (1, 90))].into();
+        let order = |list: [u64; 2]| [list.into_iter().zip(0..).collect::<HashMap<u64, usize>>()];
+        assert_eq!(lent(&design, &homes, &order([90, 10]), 4, &[10]), (vec![90, 10], (1, 0)));
+        assert_eq!(lent(&design, &homes, &order([10, 90]), 4, &[10]), (vec![10], (0, 0)));
     }
 
     #[test]
     fn a_sweep_runs_its_whole_path_or_is_refused() {
         // one way, the whole of an open path the profile is at an end of
-        assert_eq!(whole_path(1.0, 0.0, false, true), Ok(()));
-        assert_eq!(whole_path(0.0, 1.0, false, true), Ok(()));
-        assert_eq!(whole_path(0.0, 1.0, false, false), Err("one way from a profile that is at no end of the path"));
+        assert_eq!(whole_path(1.0, 0.0, false, true, true), Ok(()));
+        assert_eq!(whole_path(0.0, 1.0, false, true, true), Ok(()));
+        assert_eq!(whole_path(0.0, 1.0, false, false, true), Err("one way from a profile that is at no end of the path"));
+        // both ways, from a profile between the ends of an open path
+        assert_eq!(whole_path(1.0, 1.0, false, false, true), Ok(()));
         // the forms no stored solid has shown yet
-        assert_eq!(whole_path(1.0, 1.0, false, true), Err("both ways"));
-        assert_eq!(whole_path(0.0, 1.0, true, false), Err("a closed path"));
+        assert_eq!(whole_path(1.0, 1.0, false, false, false), Err("both ways"));
+        assert_eq!(whole_path(1.0, 1.0, true, false, false), Err("both ways"));
+        assert_eq!(whole_path(0.0, 1.0, true, false, false), Err("a closed path"));
         // a part of the path, whatever the path
-        assert_eq!(whole_path(0.0, 0.5, true, true), Err("a part of the path"));
-        assert_eq!(whole_path(0.75, 0.75, true, true), Err("a part of the path"));
-        assert_eq!(whole_path(0.0, 1.03, false, true), Err("a part of the path"));
-        assert_eq!(whole_path(0.0, 0.0, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.0, 0.5, true, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.75, 0.75, true, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.0, 1.03, false, true, true), Err("a part of the path"));
+        assert_eq!(whole_path(0.0, 0.0, true, true, true), Err("a part of the path"));
     }
 
     #[test]
