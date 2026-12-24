@@ -1485,9 +1485,10 @@ component stays its solids):
   - **A face of a component that stood elsewhere** (the holder that names it has a transform
     that is not the identity, FORMAT.md "The holder's transform"): its point, its normal and its outline
     are carried by that transform and the outline is drawn from the start, the same loss,
-    whatever body stands there (`WasteBoard` of `PrintNC-V3.0.f3d`). Refused by name: `of
+    whatever body stands there (`WasteBoard` of `PrintNC-V3.0.f3d`; `Components` and `LEDs` of
+    `Air_Quality_Sensor_Assembly.f3z`). Refused by name: `of
     components that stood apart`, `of a component that stood elsewhere, outline not
-    read`, `of a component that stood turned, through all` (whose coordinates the
+    read` (the gears of `ROBOTIC ARM.f3z`: a spline of degree 5 with weights), `of a component that stood turned, through all` (whose coordinates the
     direction is in is not shown).
   - **A hole that touches the outer edge at a corner** (FORMAT.md "Loops that touch at a
     vertex"): SolidCraft fills the holes of a linked face of this kind without a word

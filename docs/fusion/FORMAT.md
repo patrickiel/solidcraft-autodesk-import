@@ -2415,7 +2415,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
         record 2; 591 357 mm², the volume the 1 mm cut takes) lies at y −476 to 494; drawn
         there the body has the stored volume, area and box and its centre of mass 3.13 mm off
         in y, which is what 65.48 mm of the cut make. The other holders of the profile name nothing
-        and have the identity.
+        and have the identity. Turned ones hold too: `Air_Quality_Sensor_Assembly.f3z`, `Components` 14436
+        (Extrudes 14497 and 15349, a quarter turn about z either way) and `LEDs` 27755 (27816)
+        give the stored solids.
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
