@@ -738,9 +738,13 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
         }
         // a ring that runs clockwise is the outside of what it encloses, not a region
         let area: f64 = ring.iter().map(|&h| half(h).area()).sum();
-        if area <= tol * size {
+        // of a thin one the area says little: it is one when it is wider than the curves' own
+        // inaccuracy, a crossing of two pairs of lines that miss each other by a micrometre
+        let around: f64 = ring.iter().map(|&h| half(h).length()).sum();
+        if area <= tol * around.min(size) {
             continue;
         }
+        let thin = area <= tol * size;
         // candidates: half-way from a boundary piece to whatever lies opposite it
         let step = ring.len().div_ceil(24);
         let mut best: Option<(f64, V2)> = None;
@@ -804,7 +808,7 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
         if let (Some(true), Some((_, p))) = (within, best) {
             out.push(p);
         }
-        if within.is_none() {
+        if within.is_none() && !thin {
             slivers += 1;
         }
     }
@@ -948,6 +952,17 @@ mod tests {
         curves.push(Shape::Circle([5.0, 3.0], 3.0));
         let got = picks(&curves, &[ring(&curves[..4], true)]).unwrap();
         assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn a_strip_wider_than_the_tolerance_is_a_region() {
+        // as in soldering jig v4.f3d, Extrude1: a line misses the profile's side by 1.5e-4 mm,
+        // and the strip between them has less area than the tolerance times the size
+        let mut curves = square(0.0, 0.0, 60.0, 2.0);
+        curves.push(Shape::Segment([1.5e-4, -2.0], [1.5e-4, 4.0]));
+        let (got, slivers) = picks_and_slivers(&curves, &[ring(&curves[..4], true)]).unwrap();
+        assert_eq!((got.len(), slivers), (2, 0));
+        assert!(got.iter().any(|p| p[0] < 1.5e-4) && got.iter().any(|p| p[0] > 1.5e-4), "{got:?}");
     }
 
     #[test]
