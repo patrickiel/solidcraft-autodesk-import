@@ -40,7 +40,10 @@ so and `fetch` refuses it, until the item leaves the list.
    run, no timeout pass). On a new SolidCraft version every answer is asked again and files
    run out of time that had a result before: when the run lists new timeouts, `python3
    tools/corpus.py run --only-new-timeouts --jobs 2` starts those once more (in a capped scope
-   as every run; the files kept from the runs before stay kept). Then `python3
+   as every run; the files kept from the runs before stay kept). Fusion's full run is its own:
+   `python3 tools/corpus.py run --system fusion --plugin --jobs 2 --timeout 900` (the largest
+   designs need 450 to 800 s through the plugin; at the default 300 s they would be kept as
+   timeouts though the plugin imports them). Then `python3
    tools/record_run.py "SolidCraft X: ..."` (the row records the SolidCraft version of the run
    and the new timeouts that are left), `docs/STATUS.md` replaced, all committed. When a count
    fell against the last release for another reason, fix it and run again, or know why.
