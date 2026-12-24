@@ -1185,6 +1185,7 @@ const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
 /// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]), and when
 /// a face is written in pieces (`winding.rs`: the pieces' edges are shorter than the stored).
 pub fn uncertainty(solid: &Solid) -> f64 {
+    let solid = &*crate::intersect::refined(solid);
     let wanted = wanted_uncertainty(solid);
     if wanted > UNCERTAINTY
         && !crate::winding::plan(solid, &thin_ring_outers(solid))
@@ -1322,6 +1323,7 @@ pub fn write_open(surface: &Solid, name: &str) -> String {
 }
 
 fn write_as(solid: &Solid, name: &str, open: bool) -> String {
+    let solid = &*crate::intersect::refined(solid);
     let name = string(name);
     let mut w = Writer {
         text: String::new(),
