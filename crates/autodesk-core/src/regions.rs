@@ -523,6 +523,18 @@ pub fn picks(curves: &[Shape], loops: &[Loop]) -> Result<Vec<V2>, String> {
 /// no point keeps its distance from the curves, so that it is not known whether they belong
 /// to the profile.
 pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, usize), String> {
+    walk(curves, loops, false)
+}
+
+/// As [`picks_and_slivers`], with a point in each strip too: a region of less area than the
+/// tolerance times the size that is wider than the curves' own inaccuracy, between two curves
+/// that miss each other by some micrometres. SolidCraft does not find every such region: it can
+/// take the point for one of the region beside it and refuse the feature.
+pub fn picks_with_strips(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, usize), String> {
+    walk(curves, loops, true)
+}
+
+fn walk(curves: &[Shape], loops: &[Loop], strips: bool) -> Result<(Vec<V2>, usize), String> {
     let mut lo = [f64::INFINITY; 2];
     let mut hi = [f64::NEG_INFINITY; 2];
     for piece in loops.iter().flat_map(|l| &l.pieces) {
@@ -738,7 +750,10 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
         }
         // a ring that runs clockwise is the outside of what it encloses, not a region
         let area: f64 = ring.iter().map(|&h| half(h).area()).sum();
-        if area <= tol * size {
+        // of a strip the area says little: it is one when it is wider than the curves' own
+        // inaccuracy, a crossing of two pairs of lines that miss each other by a micrometre
+        let thin = area <= tol * size;
+        if thin && (!strips || area <= tol * ring.iter().map(|&h| half(h).length()).sum::<f64>()) {
             continue;
         }
         // candidates: half-way from a boundary piece to whatever lies opposite it
@@ -804,7 +819,7 @@ pub fn picks_and_slivers(curves: &[Shape], loops: &[Loop]) -> Result<(Vec<V2>, u
         if let (Some(true), Some((_, p))) = (within, best) {
             out.push(p);
         }
-        if within.is_none() {
+        if within.is_none() && !thin {
             slivers += 1;
         }
     }
@@ -948,6 +963,19 @@ mod tests {
         curves.push(Shape::Circle([5.0, 3.0], 3.0));
         let got = picks(&curves, &[ring(&curves[..4], true)]).unwrap();
         assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn a_strip_wider_than_the_tolerance_is_a_region_where_asked() {
+        // as in soldering jig v4.f3d, Extrude1: a line misses the profile's side by 1.5e-4 mm,
+        // and the strip between them has less area than the tolerance times the size
+        let mut curves = square(0.0, 0.0, 60.0, 2.0);
+        curves.push(Shape::Segment([1.5e-4, -2.0], [1.5e-4, 4.0]));
+        let profile = [ring(&curves[..4], true)];
+        assert_eq!(picks_and_slivers(&curves, &profile).unwrap().0.len(), 1);
+        let (got, slivers) = picks_with_strips(&curves, &profile).unwrap();
+        assert_eq!((got.len(), slivers), (2, 0));
+        assert!(got.iter().any(|p| p[0] < 1.5e-4) && got.iter().any(|p| p[0] > 1.5e-4), "{got:?}");
     }
 
     #[test]

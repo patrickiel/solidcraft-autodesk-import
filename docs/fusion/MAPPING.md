@@ -1060,7 +1060,11 @@ component stays its solids):
   loop its other records close alone, each cut as it says; else the loop that whole
   curves of the sketch which it does not name close in the place of the gone records,
   when those are all "1 of 1", the others are cut by each other alone as they say, and
-  one set of as many curves, each running as a record says, exists. A loop that still
+  one set of as many curves, each running as a record says, exists. For a loop with a gone
+  record and one left that says "k of n", n > 1, the one loop new curves close in which every
+  record left has the count and the piece it says comes next (FORMAT.md rule 6). No line,
+  circle or arc that is construction geometry is lent to a loop, by any of these rules
+  (FORMAT.md "Entities"). A loop that still
   does not close (a gone curve, a cut count that is not the sketch's, ends that do not
   meet) is the one loop the sketch closes now: each record left gives the piece it says
   where its count holds and any one piece of its curve where not, and the fewest whole
@@ -1241,7 +1245,11 @@ component stays its solids):
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
 - **Extrude** → an extrude of its sketch: the profile as one point inside each region
   (the regions of the profile's loops, FORMAT.md "Profile", found by
-  `autodesk_core::regions`; a point inside the outer loop and outside every hole), the
+  `autodesk_core::regions::picks_with_strips`; a point inside the outer loop and outside every
+  hole; a strip some micrometres wide between two lines that miss each other is a region too,
+  wider than 1e-7 of the profile's size: `soldering jig v4.f3d`, Extrude1;
+  Key Spacer of the two `ProMicro-16-Keypad-Breakout` designs, `base_link` of the `quadruped`
+  ones, CabinetTopPad of `TinyEngineerLcdCabinet.f3d`), the
   distance as the parameter's name (`-name` for a negative value, a length in mm when the
   parameter is not written), the operation `new_body`, `join` or `cut`, and SolidCraft's
   own extent for each kind (FORMAT.md "Extrude"):

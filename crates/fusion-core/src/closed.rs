@@ -250,6 +250,52 @@ impl Net {
     }
 }
 
+/// For each stretch, whether a record runs it along and against its direction.
+fn runs(net: &Net, sides: &[Side]) -> Vec<[bool; 2]> {
+    let by = |s: &Stretch, along: bool| s.of.iter().any(|&(k, same)| sides.iter().any(|r| r.curve == Some(k) && r.along == (same == along)));
+    net.stretches.iter().map(|s| [true, false].map(|along| by(s, along))).collect()
+}
+
+/// For each stretch, a curve that no record names and that may close the loop.
+fn lent(net: &Net, named: &BTreeSet<usize>, may: &dyn Fn(usize) -> bool) -> Vec<Option<usize>> {
+    net.stretches.iter().map(|s| s.of.iter().map(|o| o.0).find(|k| !named.contains(k) && may(*k))).collect()
+}
+
+/// The ways through a stretch of every curve still there, run as the records say, and of as
+/// few others that `may` close it as do.
+fn closed_by(net: &Net, sides: &[Side], outer: bool, may: &dyn Fn(usize) -> bool) -> Option<Vec<Way>> {
+    let named: BTreeSet<usize> = sides.iter().filter_map(|s| s.curve).collect();
+    let gone = sides.iter().filter(|s| s.curve.is_none()).count();
+    let first = *named.first()?;
+    let starts: Vec<usize> = (0..net.stretches.len()).filter(|&s| net.stretches[s].of.iter().any(|o| o.0 == first)).collect();
+    let mut search = Search::new(net, runs(net, sides), lent(net, &named, may), named, outer);
+    for spend in 0..=LENT_CURVES + gone {
+        let ways = search.ways(&starts, spend)?;
+        if !ways.is_empty() {
+            return Some(ways);
+        }
+    }
+    Some(Vec::new())
+}
+
+/// The loop that curves younger than the profile (`new`) close with those still there,
+/// where each of these is then cut as its record says and gives the piece it says. Only
+/// for a loop with a gone curve and a record of a piece of a curve that is left: a record
+/// of a whole curve says nothing about what closes it.
+pub(crate) fn closed_as_told(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> bool, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
+    let left = sides.iter().filter(|s| s.curve.is_some()).count();
+    if left == sides.len() || !sides.iter().any(|s| s.curve.is_some() && s.pieces > 1) {
+        return None;
+    }
+    let net = net(curves, tol);
+    let ways = closed_by(&net, sides, outer, new)?;
+    let mut fit = ways.iter().filter(|w| told(w, sides, &net, curves, tol) == left);
+    match (fit.next(), fit.next()) {
+        (Some(way), None) => Some(net.pieces(way)),
+        _ => None,
+    }
+}
+
 /// The loop of the records `sides` on the sketch's curves as they are now, or `None` when
 /// they do not close it in one way alone. `new` says of a curve whether it is younger than
 /// the profile. The first of these that finds a loop decides:
@@ -260,20 +306,17 @@ impl Net {
 ///    curves as close it.
 /// 3. Stretches of the curves still there alone, of as many of them as close one, half
 ///    of them at least: the others bound nothing any more.
-/// 4. As 2 with any curve of the sketch.
+/// 4. As 2 with any curve of the sketch that `bounds` profiles.
 ///
 /// Of several loops the one whose pieces fit the most records is taken, if it is one.
-pub(crate) fn closed_now(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> bool, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
+pub(crate) fn closed_now(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> bool, bounds: &dyn Fn(usize) -> bool, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
     let net = net(curves, tol);
     let named: BTreeSet<usize> = sides.iter().filter_map(|s| s.curve).collect();
     let gone = sides.iter().filter(|s| s.curve.is_none()).count();
     let every: Vec<usize> = (0..net.stretches.len()).collect();
     let none = vec![[false; 2]; net.stretches.len()];
-    let lent = |may: &dyn Fn(usize) -> bool| -> Vec<Option<usize>> {
-        net.stretches.iter().map(|s| s.of.iter().map(|o| o.0).find(|k| !named.contains(k) && may(*k))).collect()
-    };
     if 2 * gone > sides.len() {
-        let mut search = Search::new(&net, none, lent(new), BTreeSet::new(), outer);
+        let mut search = Search::new(&net, none, lent(&net, &named, new), BTreeSet::new(), outer);
         let mut ways = search.ways(&every, sides.len())?;
         // of whole curves: every stretch of each is in it; and each curve left meets it
         let ends = |s: &Stretch| [s.from, s.to];
@@ -291,33 +334,17 @@ pub(crate) fn closed_now(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> boo
             return the_one(ways, sides, &net, curves, tol);
         }
     }
-    let first = *named.first()?;
-    let run: Vec<[bool; 2]> = net
-        .stretches
-        .iter()
-        .map(|s| [true, false].map(|along| s.of.iter().any(|&(k, same)| sides.iter().any(|r| r.curve == Some(k) && r.along == (same == along)))))
-        .collect();
-    let starts: Vec<usize> = every.iter().copied().filter(|&s| net.stretches[s].of.iter().any(|o| o.0 == first)).collect();
-    let with = |may: &dyn Fn(usize) -> bool| -> Option<Vec<Way>> {
-        let mut search = Search::new(&net, run.clone(), lent(may), named.clone(), outer);
-        for spend in 0..=LENT_CURVES + gone {
-            let ways = search.ways(&starts, spend)?;
-            if !ways.is_empty() {
-                return Some(ways);
-            }
-        }
-        Some(Vec::new())
-    };
+    let with = |may: &dyn Fn(usize) -> bool| closed_by(&net, sides, outer, may);
     let mut ways = with(new)?;
     if ways.is_empty() {
-        let mut search = Search::new(&net, run.clone(), vec![None; net.stretches.len()], BTreeSet::new(), outer);
+        let mut search = Search::new(&net, runs(&net, sides), vec![None; net.stretches.len()], BTreeSet::new(), outer);
         ways = search.ways(&every, 0)?;
         let held = |w: &Way| net.curves(w).filter(|k| named.contains(k)).collect::<BTreeSet<_>>().len();
         let most = ways.iter().map(held).max().unwrap_or(0);
         ways.retain(|w| held(w) == most && 2 * most >= named.len());
     }
     if ways.is_empty() {
-        ways = with(&|_| true)?;
+        ways = with(bounds)?;
     }
     the_one(ways, sides, &net, curves, tol)
 }
@@ -330,23 +357,25 @@ fn across(p: &Piece, half: f64) -> Piece {
     Piece::Line([m[0] - n[0], m[1] - n[1]], [m[0] + n[0], m[1] + n[1]])
 }
 
-/// The way whose pieces are the most of the records' (as many pieces of the curve, that one
-/// of them, when it is cut by the way's other curves), if one is.
-fn the_one(ways: Vec<Way>, sides: &[Side], net: &Net, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
-    let fits = |way: &Way| {
-        let on: BTreeSet<usize> = net.curves(way).collect();
-        let fit = |r: &&Side| {
-            let Some(k) = r.curve.filter(|k| on.contains(k)) else { return false };
-            let others: Vec<Piece> = on.iter().filter(|o| **o != k).map(|o| curves[*o].clone()).collect();
-            let parts = curves[k].parts(&others, tol);
-            parts.len() == r.pieces
-                && way.iter().map(|h| &net.stretches[h.0]).filter(|s| s.of.iter().any(|o| o.0 == k)).any(|s| {
-                    r.pieces == 1 || parts[r.piece - 1].parts(&[across(&s.piece, 20.0 * tol)], tol).len() > 1
-                })
-        };
-        sides.iter().filter(fit).count()
+/// How many of the records a way fits: as many pieces of the curve, that one of them,
+/// when it is cut by the way's other curves.
+fn told(way: &Way, sides: &[Side], net: &Net, curves: &[Piece], tol: f64) -> usize {
+    let on: BTreeSet<usize> = net.curves(way).collect();
+    let fit = |r: &&Side| {
+        let Some(k) = r.curve.filter(|k| on.contains(k)) else { return false };
+        let others: Vec<Piece> = on.iter().filter(|o| **o != k).map(|o| curves[*o].clone()).collect();
+        let parts = curves[k].parts(&others, tol);
+        parts.len() == r.pieces
+            && way.iter().map(|h| &net.stretches[h.0]).filter(|s| s.of.iter().any(|o| o.0 == k)).any(|s| {
+                r.pieces == 1 || parts[r.piece - 1].parts(&[across(&s.piece, 20.0 * tol)], tol).len() > 1
+            })
     };
-    let told: Vec<usize> = ways.iter().map(fits).collect();
+    sides.iter().filter(fit).count()
+}
+
+/// The way that fits the most records, if it is one.
+fn the_one(ways: Vec<Way>, sides: &[Side], net: &Net, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
+    let told: Vec<usize> = ways.iter().map(|w| told(w, sides, net, curves, tol)).collect();
     let most = told.iter().max()?;
     let mut best = ways.iter().zip(&told).filter(|(_, n)| *n == most);
     match (best.next(), best.next()) {
@@ -380,7 +409,7 @@ mod tests {
 
     /// The area the loop found encloses; `new`: the first young curve.
     fn found(sides: &[Side], outer: bool, new: usize, curves: &[Piece]) -> Option<f64> {
-        let way = closed_now(sides, outer, &|k| k >= new, curves, TOL)?;
+        let way = closed_now(sides, outer, &|k| k >= new, &|_| true, curves, TOL)?;
         for (n, p) in way.iter().enumerate() {
             assert!(near(p.at(1.0), way[(n + 1) % way.len()].at(0.0), 1e-5), "not end to end");
         }
@@ -423,6 +452,30 @@ mod tests {
         assert_eq!(found(&sides, false, 4, &curves), None);
         let back: Vec<Side> = (0..4).map(|k| Side { along: false, ..side(k) }).collect();
         assert_eq!(found(&back, false, 4, &curves), Some(84.0));
+    }
+
+    #[test]
+    fn a_piece_of_a_side_left_is_what_the_new_curves_cut_off() {
+        // soldering jig v4.f3d, Extrude3: of a box the left and right sides are left, each
+        // "2 of 3"; the box's old top and bottom are there, and the new ones across the sides
+        let mut curves = rectangle(0.0, 0.0, 9.0, 12.1).to_vec();
+        curves.push(line([-0.1, 12.05], [9.1, 12.05]));
+        curves.push(line([9.1, 0.05], [-0.1, 0.05]));
+        let middle = |k: usize| Side { piece: 2, pieces: 3, ..side(k) };
+        let sides = [middle(0), gone(), middle(2), gone()];
+        let area = |sides: &[Side], new: &dyn Fn(usize) -> bool, curves: &[Piece]| {
+            let way = closed_as_told(sides, true, new, curves, TOL)?;
+            Some((turn_of(&way) / 2.0 * 1e6).round() / 1e6)
+        };
+        assert_eq!(area(&sides, &|k| k >= 4, &curves), Some(-108.0));
+        // the box's diagonals close it as well where they may
+        curves.push(line([-0.1, 12.05], [9.1, 0.05]));
+        curves.push(line([-0.1, 0.05], [9.1, 12.05]));
+        assert_eq!(area(&sides, &|k| k >= 4, &curves), None);
+        assert_eq!(area(&sides, &|k| k == 4 || k == 5, &curves), Some(-108.0));
+        // whole sides say nothing about what closes them, nor does a loop with no curve gone
+        assert_eq!(area(&[side(0), gone(), side(2), gone()], &|k| k == 4 || k == 5, &curves), None);
+        assert_eq!(area(&[middle(0), side(1), middle(2), side(3)], &|k| k == 4 || k == 5, &curves), None);
     }
 
     #[test]
