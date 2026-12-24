@@ -1617,6 +1617,25 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     157,956; counter-clockwise about the normal from the reference direction, not checked
     against a solid), then a reference to its centre point. Centre = centre point in
     219,033 of 219,033 on streams 4 to 8.
+  - **A line, circle or arc that is construction geometry** is told by 12 bytes behind its
+    references: a line's two, or a circle's centre and two more (`00` each for a full
+    circle, the end points for an arc). The kind is 0 for a curve that bounds, 1 for
+    construction geometry; a 2 is rare and not explained (a centre line?). Its place, by the
+    stream's version:
+
+    | Stream | Kind | Constant |
+    |---|---|---|
+    | 8 | byte 7 | bytes 8-11 = `00 00 00 01` |
+    | 5, and the newer files of 4 | byte 6 | bytes 7-10 = `00 00 00 01` |
+    | 4 and older, where byte 7 is 1 | byte 0 | bytes 1-3 = 0 |
+
+    Evidence: the centre rectangles of `soldering jig v4.f3d` have four sides of kind 0 and
+    two diagonals of kind 1 (sides 128353 to 128356, diagonals 128357 and 128358; 128232 to
+    128235 with 128236 and 128237; 94282 to 94285 with 94286 and 94287). In 19 files (every
+    40th) some 2,500 curves that a profile names have kind 0, but for a circle of kind 1
+    (`z_mount_rear.f3d` 38884) and a line of kind 2 (`Roof+Mounted...` 9929); 209 that no
+    profile names have kind 1. The other
+    bytes and the same flag of a spline or an ellipse are not found.
   - **Spline** `D82E012F` (42,354, class version 3 in all): attributes `crv_primary_id`,
     `crv_secondary_id`; then
     - 8 bytes (`ff` × 8 in 22,310, else a small number: not explained);
@@ -1748,6 +1767,8 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       4. *A hole of which no curve is left is no hole any more.* LampBase of
          `TinyEngineer.f3d`, RCM Left Panel USB WiFi Plate of `RCM_f360_archive.f3z`.
          An outline with no curve left stays unread.
+         Before it rules 2, 3 and 5 lend no construction line, circle or arc ("Entities"): it
+         bounds no region.
       5. *The loop on the sketch cut wherever its curves meet.* The `crv_primary_id`s of
          a sketch grow with time, so a curve with an id above every id the profile names
          is younger than the profile, and so is one that kept the primary id of a gone
@@ -1770,6 +1791,13 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
          Spacers of `Robotito v3.f3z`, top-cap and knob-bracket of
          `the-circuit-graver-ii v42.f3z`, a Component of `Claw2D2 v41.f3z`, 24VoltPS of
          `FlangeCutter.f3z`, Blank of `EnderWire-Open-Initial.f3z`.
+      6. *A record "k of n" that still holds tells which new curves bound.* Asked before rule
+         3: among the loops new curves close (younger than every id named, no construction
+         geometry), the one in which every record left has the count and the piece it says.
+         `soldering jig v4.f3d` Extrude3: each of its loops lost a side; rule 3 closed it with
+         the old line further out, on which the line left is one piece, though its record
+         says it is cut. With the new lines 75787 and 75789 the loop is 14.55 to 23.55 by
+         39.67 to 51.67 mm, every record holds, and the history is exactly the stored solids.
     - **Two whole circles on each other can start at opposite points**
       (`Caliper - Back - Setup.f3d` pieces 14327, `TinyEngineer.f3d` pieces 6636907 and
       6636981): a record each, one circle of the outline.
@@ -1805,7 +1833,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       (7). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
-      solid's in `soldering jig v4.f3d`, in the countersunk screw of (c) and, with
+      solid's in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check
       keeps their solids. Not looked at: why. (f) One loop of two records that are
       two whole circles of one centre (`TinyEngineerLcdCabinet.f3d` pieces 5330190,
@@ -1818,7 +1846,8 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       225935 of that design, x-motor-mount: gone 301, 298, 296): the history does not
       rebuild; why was not looked at. (b) Rule 1 in design 21 of `d729df378faf06bf78eb`
       (`CNC-Router v34.f3z`, Al-bracket X: gone 1975 "2 of 3", the eight others close
-      alone): the history differs in volume; in design 15 of
+      alone): the history differs in volume, and rule 6 gives the loop another way now, not
+      measured (SolidCraft builds no answer for the whole file); in design 15 of
       `e6fc...` (IRM-H638T: gone 234) it does not rebuild. The check keeps these as
       their solids. (c) A gone curve that was cut ("n of m", m > 1) or that cut a curve
       left: trying every unnamed curve of the sketch in its place and keeping the one
@@ -1829,7 +1858,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       circle), a lead not followed.
       (i) Loops the sketch closes in several ways or in none by rule 5: pieces 356193,
       242233, 375262 and 331784 of `pico_keyboard v102.f3z` (body; not looked at),
-      Connector of `EnderWire-Open-Initial.f3z` (115, one piece now, said 3), the outline
+      the outline
       with no curve left of Enclosure Door (`DIY_Electronics_Cabinet_v68.f3d`, 2253) and
       planet 4 (`MGB_3.f3z`, 62457). (j) Read by rule 5 and not the stored solid: Arm Steering
       left of `Full Kit Rev2 Assembly.f3z` (the file stores a second small solid the
@@ -1913,8 +1942,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
     `ROBOTIC ARM.f3z`, 3830 of `Air_Quality_Sensor_Assembly.f3z`) hold curves about 3e-9 cm
     off the plane beside curves in it: a rounding of Fusion's, but more than what counts as in
     the plane.
-  - 172,741 of the 532,757 points of stream 8 have z ≠ 0. Which entity is construction
-    geometry is not found.
+  - 172,741 of the 532,757 points of stream 8 have z ≠ 0.
 - **Constraint** `60403D47`: a list of references to its entities, a u64 attribute, a
   reference to the sketch, a kind code (`40`, `80`, `01` seen; not settled), the
   references again. **Dimension** (`8C780195`, `664AD49F`): f64 the value, a text (`Ø`,
@@ -3494,6 +3522,12 @@ An extrude whose profile is faces of a solid has no sketch. Its profile holder
 body record of the body the face was picked on. Its start is the profile's plane; which
 way it runs is "The direction and the side" below.
 
+- **Open: the outline is the picked face's, not the body's.** `arm.f3d`
+  (`github/itsebuka__3-DOF-Robotic-Arm/`) Extrude3 (407, join 12 mm, selection 418): the
+  kept face #10 has seven holes of radius 3.5 mm, the body's face at that place has
+  them of radius 2 (a later edit of the holes); the stored solid has the 3.5. We link the
+  body's face and build 2177.1 mm³ too much, 7 · π · (3.5² − 2²) · 12, so the check keeps
+  the solid. A lead: draw the kept face's outline where it is not the body's.
 - `Tweezers.f3d` (`github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise1_Tweezers/`,
   76 KB, nothing else unread): extrude 832 (join, a distance), holder 972 → selection
   975 → recipe with the first entry (`4`, 301), body record made by the extrude before
@@ -6301,8 +6335,8 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
       the lead bytes of class version 8 say, the 77 extrudes whose fields behind t1 do
       not parse, `a` = 3 (`docs/TEST-FILES-WANTED.md`). Of a revolve ("Revolve", "Open"):
       the settings bytes, symmetric and two angles, the axis of a face.
-   6. Construction geometry (the attribute `EntityGenesis` and the
-      subclass of point are the leads), a profile of curves at several heights
+   6. Construction geometry of splines, ellipses and points (the attribute `EntityGenesis`
+      and the subclass of point are the leads), what kind 2 of a line or circle is, a profile of curves at several heights
       (`MGB_3.f3z`), a sketch on a
       face (the 6146 sketch features with no plane selection found). Of a spline: its
       first 8 bytes, the f64 behind the `2243F105` reference, the 5 or 1 bytes before
