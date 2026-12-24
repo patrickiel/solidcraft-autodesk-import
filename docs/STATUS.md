@@ -102,7 +102,7 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 
 | Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
+| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object, also where only the faces the extrude made tell the plane, and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
 | 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
