@@ -7887,9 +7887,13 @@ fn pattern_definition(design: &Design, id: u64, definition: u64, late: bool, gap
         return None;
     }
     let directions = (of(&mut c, DIRECTION)?, may(&mut c, DIRECTION)?);
-    // the bodies a pattern of features or faces changes
-    for _ in 0..c.count(11)? {
-        of(&mut c, BODY_RECORD)?;
+    // the bodies a pattern of features or faces changes: an entry can be empty, or name a body
+    // whose record is gone
+    for _ in 0..c.count(1)? {
+        match design.reference(&mut c)?.id() {
+            Some(r) if design.objects.contains_key(&r) && design.group(r) != BODY_RECORD => return None,
+            _ => {}
+        }
     }
     if c.take(gap)?.iter().any(|b| *b != 0) {
         return None;
@@ -21259,7 +21263,8 @@ mod tests {
         definition.extend(plain(62, stream));
         definition.extend(plain(71, stream));
         definition.extend(if second { plain(72, stream) } else { vec![0] });
-        definition.extend(list(&[]));
+        // the bodies it changes, of features: one of them, an empty entry, one that is gone
+        definition.extend(if kind == 1 { [3u32.to_le_bytes().to_vec(), plain(34, stream), vec![0], plain(999, stream)].concat() } else { list(&[]) });
         definition.extend(vec![0; gap]);
         for v in [2u32, kind] {
             definition.extend(v.to_le_bytes());

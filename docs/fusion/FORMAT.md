@@ -6166,7 +6166,10 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
     (1,0) 63, (1,1) 29, (0,1) 7);
   - the second count's item again; a reference to **the object of the first direction**
     and one to that of the second or none (class `F2A7590D`, below);
-  - a u32 count and references to body records (the bodies copied, when it lists any);
+  - a u32 count and references to body records (the bodies a pattern of features or faces
+    changes, when it lists any); an entry can be **empty** (`EnderWire-Open-Initial.f3z`
+    "Body" 2101: 2 entries, the first empty) or name a body whose record is gone (`Chip --
+    Editable.f3z` 3327: object 264);
   - class version 3: **four or eight zero bytes** (stream version 8 has 530 with eight
     and 30 with four; nothing found in front that says which: a reader tries both and
     takes the one that ends at the object's end);
