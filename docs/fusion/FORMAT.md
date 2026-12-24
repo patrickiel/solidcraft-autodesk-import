@@ -4542,6 +4542,9 @@ every version (as this section once did) a point of version 0 or 1 is garbage wi
   the point lies on the normal through the plane's point, 2.65 and 2.825 cm off the plane.
   26871 ends at its depth from the stored point; 30089 has its cylinder on that axis, but
   with circles at 0.4, 0.425 and 0.725 cm where the depth is 1.1.
+  Written at the stored point, SolidCraft builds both; the two components
+  (`front_holder`, `mid_holder`) then stop on Extrusion4 (a face profile it finds not closed) and
+  an offset of faces it refuses, so the point is not confirmed and stays refused.
 
 **The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, two f64 at 73
 and 81 (the hole's point in the plane), a u32 at 89: 13 under sketch points, 19 under points
