@@ -7616,7 +7616,12 @@ fn move_record(design: &Design, id: u64) -> Option<MoveRecord> {
     let [transform] = design.refs_of(id, TRANSFORM)[..] else { return None };
     // an Align names the holders of the geometry it lays its bodies on behind the one of its bodies
     let holders = design.refs_of(id, PROFILE);
-    let holder = *holders.first().filter(|_| holders.len() == 1 || design.group(id) == ALIGN)?;
+    let holder = *holders.first()?;
+    // and a MoveFace, among its parts, the holders its own one lists
+    let nested = || design.group(id) == MOVE_FACE && held(design, holder).is_some_and(|l| holders[1..].iter().all(|h| l.contains(h)));
+    if holders.len() > 1 && design.group(id) != ALIGN && !nested() {
+        return None;
+    }
     // the motion ends seven bytes in front of the transform's reference to the Move; the
     // byte in front of it says 1 when there is none
     let d = design.bytes(transform);
@@ -9568,6 +9573,16 @@ fn held(design: &Design, holder: u64) -> Option<Vec<u64>> {
     }
     let n = c.count(11)?;
     (0..n).map(|_| design.reference(&mut c)?.id()).collect()
+}
+
+/// The faces a MoveFace's holder lists, or each of the further holders it lists.
+fn held_through(design: &Design, holder: u64) -> Option<Vec<u64>> {
+    let list = held(design, holder)?;
+    if list.is_empty() || !list.iter().all(|h| design.group(*h) == PROFILE) {
+        return Some(list);
+    }
+    let inner: Vec<Vec<u64>> = list.iter().map(|h| held(design, *h)).collect::<Option<_>>()?;
+    Some(inner.concat())
 }
 
 /// The edges the object `holder` lists, a point on each (on each piece of one that lies in
@@ -12497,7 +12512,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut starts: Vec<(u64, usize)> = Vec::new();
     // the Moves that parameters place, and those parameters
     let (mut moves_by_parameters, mut move_parameters, mut aligns) = (0, 0, 0);
-    let (mut faces_one_by_one, mut chamfers_again) = (0, 0);
+    let (mut faces_one_by_one, mut chamfers_again, mut faces_not_moved) = (0, 0, 0);
     let mut sweep_parameters = 0;
     // (the pipe, its size, its wall, whether the feature after it cuts its bore)
     let mut ribs: Vec<(usize, &Parameter)> = Vec::new();
@@ -13460,10 +13475,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == MOVE_FACE {
             let me = |what: &str| format!("the MoveFace {} (object {f}) {what}", named(d, "MoveFace", place));
-            let Some((m, matrix)) = move_record(design, f).filter(|_| design.class_version(f) == 0).and_then(|m| Some((m.parameters, m.holder)).zip(m.matrix)) else {
+            let Some((m, matrix)) = move_record(design, f).filter(|_| design.class_version(f) == 0).map(|m| ((m.parameters, m.holder), m.matrix)) else {
                 return Err(refusal("move-faces", "record not read", me("has a record that is not read")));
             };
-            let Some(faces) = held(design, m.1).filter(|l| !l.is_empty()) else {
+            let Some(matrix) = matrix else {
+                faces_not_moved += 1;
+                continue;
+            };
+            let Some(faces) = held_through(design, m.1).filter(|l| !l.is_empty()) else {
                 return Err(refusal("move-faces", "face not read", me("has a list of faces that is not read")));
             };
             let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
@@ -13485,7 +13504,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 parts.extend(faces.into_iter().map(|step| (name.clone(), step)));
             }
             if parts.is_empty() {
-                return Err(refusal("move-faces", "no face changed", me("moves its faces only along themselves")));
+                faces_not_moved += 1;
+                continue;
             }
             moves_by_parameters += usize::from(m.0 > 0);
             move_parameters += m.0;
@@ -15986,6 +16006,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies or faces as far as the file says: it no longer follows its parameters");
+    lose("faces-not-moved", faces_not_moved, "a MoveFace that changes no face, having no motion or one along its faces only, is left out");
     lose("faces-one-by-one", faces_one_by_one, "a MoveFace, or an OffsetFaces of divided faces, of several faces stands here as one feature for each face it changes");
     lose("chamfers-made-again", chamfers_again, "a MoveFace that takes a chamfer along with its face stands here as the face moved past the chamfer, which removes it, and to its place, and the chamfer made there again");
     let without_k = out.features.iter().filter_map(Feature::rule).filter(|r| r.k.is_none()).count();
@@ -21742,6 +21763,11 @@ mod tests {
                 holders.iter().for_each(|h| out.extend(plain(*h, version)));
                 out
             };
+            let list = |ids: &[u64]| {
+                let mut out = [vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec()].concat();
+                ids.iter().for_each(|h| out.extend(plain(*h, version)));
+                out
+            };
             let transform = |kind: u32, matrix: Option<[f64; 16]>, of: u64| {
                 let mut out = [vec![0; 12], kind.to_le_bytes().to_vec(), vec![u8::from(matrix.is_none())]].concat();
                 matrix.iter().flatten().for_each(|x| out.extend(x.to_le_bytes()));
@@ -21760,6 +21786,15 @@ mod tests {
                     ("64E40C8E-0000-0000-0000-000000000000", 15, "", feature(25, &[30])),
                     ("74479086-0000-0000-0000-000000000000", 16, "", feature(26, &[30])),
                     ("74479086-0000-0000-0000-000000000000", 17, "", feature(27, &[30])),
+                    ("21B67709-0000-0000-0000-000000000000", 18, "", feature(28, &[32, 33, 34])),
+                    ("21B67709-0000-0000-0000-000000000000", 19, "", feature(29, &[32, 33, 34, 31])),
+                    ("84E6245F-0000-0000-0000-000000000000", 28, "", transform(0, None, 18)),
+                    ("84E6245F-0000-0000-0000-000000000000", 29, "", transform(5, Some(shift), 19)),
+                    ("2CA5A1CD-0000-0000-0000-000000000000", 32, "", list(&[33, 34])),
+                    ("2CA5A1CD-0000-0000-0000-000000000000", 33, "", list(&[41])),
+                    ("2CA5A1CD-0000-0000-0000-000000000000", 34, "", list(&[42])),
+                    ("5662F619-0000-0000-0000-000000000000", 41, "", vec![0, 0]),
+                    ("5662F619-0000-0000-0000-000000000000", 42, "", vec![0, 0]),
                     ("84E6245F-0000-0000-0000-000000000000", 26, "", transform(5, Some(shift), 16)),
                     ("84E6245F-0000-0000-0000-000000000000", 27, "", transform(0, Some(shift), 17)),
                     ("84E6245F-0000-0000-0000-000000000000", 20, "", transform(4, Some(shift), 10)),
@@ -21783,6 +21818,9 @@ mod tests {
             assert_eq!([12, 14, 15].map(|id| move_record(&design, id)), [None, None, None]);
             // a MoveBody is a free Move and has no other kind
             assert_eq!([16, 17].map(|id| move_record(&design, id)), [read(5, Some(shift)), None]);
+            // a MoveFace can name its faces through holders its own one lists, no other
+            assert_eq!([18, 19].map(|id| move_record(&design, id).map(|m| m.holder)), [Some(32), None]);
+            assert_eq!([32, 33].map(|h| held_through(&design, h)), [Some(vec![41, 42]), Some(vec![41])]);
         }
     }
 

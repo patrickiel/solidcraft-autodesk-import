@@ -1681,6 +1681,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "faces-not-moved" => ("MoveFace that changes no face left out", "move_face", "dropped"),
         "faces-one-by-one" => ("MoveFace or OffsetFaces as one feature for each face", "move_face", "degraded"),
         "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
         "mirror-fixed" => ("Mirror about a fixed plane", "mirror", "degraded"),

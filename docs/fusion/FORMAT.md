@@ -5343,9 +5343,14 @@ files read below.
   object `84E6245F`** (class version 2 in all 234), the **holder `2CA5A1CD`**, the parts, the
   name and the common end. The matrix stands where a Move has it, in cm, and its kinds are the
   same: 5, a free move, 230; 0, by the distances along X, Y and Z (three parameter items), 3
-  (`umbilical_mount_front.f3d` object 7075, `ba_drive_units.f3d` 311955). One of the 234 is
-  not read: its holder names eight further holders with one selection each in place of the
-  selections (`z_carriage_rear.f3d` object 118537).
+  (`umbilical_mount_front.f3d` object 7075, `ba_drive_units.f3d` 311955).
+- **Holders in the holder**: it can list further holders `2CA5A1CD` in place of the selections,
+  each with one selection, and the feature lists those among its parts too
+  (`z_carriage_rear.f3d` 118537: 8, `M3x8 SHCS (1)` built from them is exactly the stored
+  solid; `MPX_Electronics_Cabinet_v29.f3d` 143915: 40). Some of them hold two references to a
+  `2E3AC990` behind the list: meaning not known.
+- **Without a matrix** (the byte 1 in its place, as in a Move): `PrintNC-V3.0.f3d` 2063036 and
+  1172046, kind 0 with all three distances zero. Nothing moves.
 - **The holder names the faces** as an OffsetFaces' does: selections `5662F619`, a recipe
   each and the body's record. 1 to 245 faces. The copy kept of each face is the face before it
   moved; found for all faces of 226, for none of 7.
