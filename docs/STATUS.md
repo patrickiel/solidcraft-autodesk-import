@@ -141,8 +141,9 @@ What the first rounds left, by components that name the reason (alone or beside 
   `docs/fusion/FORMAT.md` "OffsetFaces"), three others 1 each. Where it is read SolidCraft may
   still refuse the offset ("no certified bound", "a blend on a moved face could not be taken
   off", "collapses onto its spine").
-- ContourFlange is the first reason of 35 components of issue 16's file
-  (`issue-16-flangecutter/FlangeCutter.f3z`), the only one of 24.
+- ContourFlange is read, as SolidCraft sheet metal. Left: an angle of 0 and a flange with a width
+  of its own; SolidCraft builds two flanges that meet at a corner otherwise and refuses a cut
+  across a bend (`docs/fusion/MAPPING.md`).
 
 How it was counted: `python3 tools/fusion_blockers.py --whole --report
 out/fusion/check-fusion.json` (`autodesk2sc --history-blockers`: every reason of every
