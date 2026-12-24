@@ -88,8 +88,10 @@ alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside 
 **At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
 history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
 profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
-(large), Loft 6 (large). Ahead of them stand the histories that are read whole and differ from the
-stored solid (`history-differs`: 13 files held by that alone), looked into now.
+(large), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
+the stored solid, 3 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
+fillet, and 3 are ours: the edge of a plane and a torus our STEP has 1.2 µm off (`1.000 Standoff`,
+`bike mount v4`), and a picked face taken from the body, not from its kept copy (`arm.f3d`).
 
 The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
@@ -163,7 +165,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   frame's normal, always). On the 53 files up to 20 MB whose written history that changes: 152
   components with history, before 148 (`Solar Panel`, `UpperArm`, `Suporte_D435I`, `PropellerKeepout`), whole files 2 as
   before. The bodies that stood wrong or ran to the wrong side are right now up to a later step:
-  `base_link` of `quadruped-v2-may-2026.f3z` is 1.6 mm² off from its first extrude; `Head` of `TinyEngineer.f3d`
+  `Head` of `TinyEngineer.f3d`
   departs at Fillet3, `shoulder v2` of `Iteration 1.f3z` at Extrude11;
   `SkeletonCenter` of `MOD_JOINT.f3z` is right up to a pattern whose copies cut nothing in SolidCraft.
 - Read since: the features the feature list leaves out beside listed ones (a cut through the bodies of

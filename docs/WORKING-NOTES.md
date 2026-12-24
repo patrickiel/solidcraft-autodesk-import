@@ -39,6 +39,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   extrude says "unknown profile at ..." for every point in it (0.68.0; circle of radius 3.5 mm,
   line from the tangent point on: refused with the end 1e-6 and 3e-6 mm inside, built at 1e-7
   and less, at 1e-5 and more, outside, and with a line across the circle at any depth).
+- A thin region is not always there for a `profiles` point (0.68.0, a strip along a side, both
+  regions picked): between lines 0.1 µm wide it is mostly welded ("2 profile points are given,
+  but S has 1 profiles"), from 0.4 µm on found; between circles found from 2 µm on, and below that
+  refused or taken for its neighbour: 0.8 µm at radius 20 built the disc twice, with no
+  message. In a real sketch strips of 14.5 µm were taken for the neighbour (`Part1.ipt`).
 - `profiles: [{point}]` needs `exact_regions: true`, else the pick takes the whole outer curve
   (`solid.loft` takes exactly the region without it).
 - A profile pick given as a point stays a point in a document; a script pick is stored as curves
