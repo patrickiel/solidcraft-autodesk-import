@@ -671,8 +671,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
   `49004167` BoundaryFill, `68691143` MeshRepair, `74479086` MoveBody, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
-  `8DBAF917` (no name, 11). Outside the corpus: `7AFA0A65` ContourFlange (sheet metal; class
-  version 6): the refusal of 28 components in 11 designs of `FlangeCutter.f3z` (issue 16).
+  `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
   one component; streams 3: 9, 4: 10, 5: 9, 8: 21; 13 are one sketch and one extrude);
   in 34 of them every extrude is one side by a distance with a profile that is read
@@ -3072,6 +3071,53 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   edges each a `5662F619` with a `C46D3EEB` copy and a recipe of four faces: the two the
   edge lies between, then those at its ends). The recipes of our corpus were not read
   against that.
+
+#### ContourFlange
+
+`7AFA0A65` (`ContourFlange`), 84 objects in 3 files: `FlangeCutter.f3z` (issue 16's file),
+`sheet metal v1.f3d` and `Motor design v3.f3d`. Fusion's Flange command makes it in
+three forms: a flat sheet from closed profiles, a bent sheet along an open profile, and flanges
+along the edges of a sheet. Class versions 4 (streams of version 5 and 7), 6 and 7 (stream
+version 8). From offset 19 (**new** = class versions 6 and 7 only):
+
+| Bytes | Content |
+|---|---|
+| u8 0, u8 P | P = 1: properties follow, as an extrude's |
+| u8 1, u32 kind | 4 makes a body, 1 adds flanges along edges |
+| new: u32 1 | |
+| u32 n, n × (u64, u64) | tags and ids of what was picked; along edges only |
+| 9 bytes | flags, 0 in most. **[5] = 1**: an open profile goes its distance to both sides of its sketch (5 of the 6 open ones). **[7] = 1**: the thickness goes against the direction that follows (6 of 33 flat sheets: `Base Swivel`, the Monitor Swivels, `EnclosureCover`, `Gusset`). [8] = 1 in one flat sheet (`Y-AxisLimitSWFlag-HomeSide`), whose body is as if it were 0 |
+| 3 doubles | the direction of the thickness of a flat sheet |
+| u8 0, reference | item of the distance of an open profile |
+| u32 | bend position of a flange: 1 outside the edge's material, 2 inside, 3 the bend starts outside. 1 without edges |
+| u32 n, n references | the sides `4A557CE2`: one for each edge, each with a holder `2CA5A1CD` of it |
+| reference | `E75C86D6`, which holds the sheet metal rule `B42ED662` |
+| u32 | where the height is measured from: 1 the inner faces, 2 the outer |
+| 2 references | items of the angle and the height |
+| u32 form | 1 closed profile, 2 open profile, 4 edges |
+| null; new: double 0, null | |
+| reference or null, double | `CAA55628`; a thickness in cm that may be out of date: the rule's is the one in force |
+| u32 0 or 2; new, when it is not 0: u32 0; new: 2 bytes 0 | not explained |
+| u32 n, n × (reference, u32) | faces `C46D3EEB` |
+| u32 n, n references | holders `2CA5A1CD` of the profiles |
+| kind 4 | the lists of bodies as an extrude's ("The bodies an extrude or a revolve acts on") |
+| kind 1 | 18 bytes, u32 n and n holders, a GUID |
+
+- The angle is signed: a negative one bends to the other side of the sheet (`FrontMount`
+  EdgeFlange2, exactly the stored solid). An angle of 0 goes on in the plane of the sheet
+  (`ClampGuard` EdgeFlange3).
+- A side `4A557CE2` with three holders and two items takes a part of its edge (two of the sides
+  of `EndCover` EdgeFlange2, object 60319). How the items say which part was not looked at.
+- **The rule** `B42ED662`, from offset 19: bytes `00 00`, u32 3, then as (string expression,
+  double value in cm): bend radius, relief width, relief depth, relief remnant; u32 0; the
+  3-bend value; in newer files identifiers of nothing (three to five, each u32 36 and 36 ASCII
+  bytes); u32 bend kind (6 with a K factor, 0 without); u32 5, 4 or 3 (not explained); the
+  corner relief; a double K factor for kind 6, u32 0 for kind 0; the rule's name; the gap; the
+  thickness. In every sample radius, relief width and 3-bend value are the thickness, the relief
+  depth half of it, the remnant twice, the corner relief four times it.
+- **Where two bends meet at a corner** the gap goes on as a slot through both bends, closed by
+  one face where the sheet begins (read off the stored solid of `Angle_Adjustable_Support v11`:
+  a slot 1.18745 mm wide, the rule's gap).
 
 #### Pipe
 
