@@ -88,9 +88,9 @@ alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside 
 **At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
 history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
 profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
-(large), Loft 6 (large). Of the 13 files held only by a history that is read whole and differs from
-the stored solid, 5 are cured, 6 are SolidCraft's (`docs/fusion/REFUSALS.md`), one now stops at a
-fillet, and one is ours: a picked face taken from the body, not from its kept copy (`arm.f3d`).
+(large; on a flat face it is read, the curved ones stay), Loft 6 (large). Of the 13 files held
+only by a history that is read whole and differs from the stored solid, 6 are cured, 6 are
+SolidCraft's (`docs/fusion/REFUSALS.md`) and one now stops at a fillet.
 
 The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
@@ -101,13 +101,13 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 
 | Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
 |---|---|---|---|---|---|
-| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
+| 1. Profiles of faces, the rest: face not stored (14 / 12 / 3; drawn now from the start faces the extrude made, as is a sketch not in the file, where the file keeps them: 28 components read, 3 of them confirmed so far), a sweep's (8 / 3 / 1) and a revolve's, an end on a curved face (starts and extents at an object, also where only the faces the extrude made tell the plane, and faces beside sketch regions are read: 11 components and 1 whole file of 48 measured; only the extent to an object is confirmed by stored solids) | medium | 3 | 189 | 264 | 34 / 23 / 4 |
 | 2. Fillets of a tangency weight, variable radius or chord length, fillet and chamfer headers not read (the chamfers of two distances, full rounds and rule fillets are read: 1 whole file of 26 measured) | small | 2 | 199 | 276 | |
 | 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
 | 4. Extents at an object, the rest: two sides with a curved face, which SolidCraft refuses (6 / 6 / 2), an edge not read, faces not parallel, a body (ends at a point or vertex, on a curved or slanted face and symmetric from an object are read) | medium | 2 | 210 | 289 | 22 / 20 / 6 |
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
-| 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
+| 7. Profile regions, the rest (a sketch changed under an extrude has the regions the extrude's start faces show, where the file keeps them: about 34 components read): a loop not closed by whole curves, pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
 | 8. Loft, the rest: rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off) | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
 | 9. Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft or an extrude of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes and a Revolve held by other features too, a SurfaceStitch; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`) | large | 4 | 233 | 317 | 15 / 15 / 2 |
@@ -192,7 +192,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   Trial.f3d`, `4-2 Sample File.f3d`). One does not open (`Link` of `Parametric Cable Drag Chain.f3d`: SolidCraft joins bodies the
   file keeps apart); most others are now refused by what they wait for: Split 14 (the Wallets
   and a caliper; **next**), a Combine that keeps its tool 8 (`Stepper Crossbar` of `Case_Revision 1`), a
-  body changed in another component 9 (its `Knob_Cup`), Scale 8, Draft 2 (`z_joint_lower_x4.f3d`).
+  body changed in another component 9 (its `Knob_Cup`), a Scale about another component's point (`MGB_3`; the others are read), Draft 2 (`z_joint_lower_x4.f3d`).
   Files over 20 MB are not checked, but for EnderWire: 54 components as before.
 - Read since: where a Box or Cylinder stands, whose placement carries the plane from the component it was
   drawn on (`docs/fusion/FORMAT.md` "Box and Cylinder"). Of the files up to 20 MB 20 have one in a

@@ -446,7 +446,8 @@ component stays its solids):
   list when both are in it, else in the timeline), it is put in front of that feature in its
   component, once, and the other component keeps its own. The parameters stay the
   document's. The copies are counted as `sketches-of-other-components` (degraded: in Fusion
-  the sketch is the other component's and one).
+  the sketch is the other component's and one). A thin extrude names its sketch by the
+  single curves it takes, and that sketch comes along too.
   - **Where the copy stands** (`history::carried_sketches`): on the holder's transform times
     the sketch's frame, when the transform is not the
     identity: where the two components stood when the feature was made, not where they stand
@@ -790,7 +791,7 @@ component stays its solids):
   Mirror (FORMAT.md "Mirror", open), five fail at a fillet, a chamfer, a cut or a Combine behind
   the paste, two (`M6X30` of `PrintNC-V3.0.f3d`) hold a screw whose edges lie off its faces.
 - Every feature of the feature list is a sketch, an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a
-  fillet, a chamfer, a hole, a Combine, a Move, a Split, a Mirror, a rectangular or circular pattern, a
+  fillet, a chamfer, a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a
   Shell, a DeleteFace, a Draft, a PasteBodies or a base feature, and one is an extrude, a revolve, a sweep, a Pipe, a Loft, a Box, a Cylinder, a base feature or a Combine into this component (`feature-kind` with the kinds named, `no-extrude`,
   `no-features`, `feature-list`; a Thicken is read and refused by its own rule below). A null entry of the feature list is no feature (FORMAT.md "The
   features in order"); a list whose count its bytes cannot hold, or whose entry is neither a
@@ -1029,6 +1030,12 @@ component stays its solids):
   planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
   parallel to the sketch`), but for the end of an extrude of one side (next). A plane is the selection's frame. A point, of a sketch or a body's
   vertex, stands for the plane through it parallel to the extrude's sketch.
+- **A start or an end its object does not tell** (`shown_plane`): an extrude of one side whose
+  object is not read, is a body or has an offset from a face not kept as picked starts or ends
+  in the one plane square to it in which the faces it made lie (FORMAT.md "The faces it made
+  lie at its start and its end"); the offset is in it already. In several planes, on other
+  surfaces or without such a face the refusal stays. An end on a face that is not flat goes by
+  the next rule first. A start whose object is gone is the profile's plane.
 - **An end on a curved or slanted face** (`Sides::onto`): an extrude of one side ends on the
   face itself, `to` a point of it, with `extend_to_face` when it has no taper (SolidCraft takes
   not both). SolidCraft ends where the point is, so the point is one the extrude meets: on a
@@ -1299,6 +1306,17 @@ component stays its solids):
     point on a face that the rebuilt body is known to have. The length no longer follows
     the face or its offset's parameter: loss `extrude-to-face` (degraded). The check against the stored solids
     decides as for every history.
+- **A profile that is not read** (its face is not stored, its sketch is not in the file or was
+  refused, its loop does not close, ...) is drawn from the start faces the extrude itself
+  made (FORMAT.md "Extrude", "An extrude keeps the faces it made"; `history::own_profile`,
+  `text::started`, `text::profile`): a sketch `NAME (profile)` of plain curves in front of the
+  extrude, which takes all its regions. It lies in the start faces' plane, for a symmetric
+  extrude half way to the end faces; its normal is the way the extrude ran, or against it
+  where the extrude's side is the negative one. Taken only where every blob that keeps a side
+  face for each edge of the start faces (of a blob with the body twice: of one of them) shows the same outline, and not for a thin wall, two sides, a
+  start offset or a start at an object. Loss `profile-outlines` (degraded): the outline
+  follows no change of the sketch or the face it was. The check against the stored solids
+  decides.
 - **An extrude of a sketch text** (FORMAT.md "Extrude", "A sketch text") takes the text's
   outline from the faces the extrude itself made (`history::text::outline`), never from a
   font: a sketch `NAME (text)` of plain curves in the text's plane, in front of the extrude,
@@ -1322,7 +1340,9 @@ component stays its solids):
     text whose numbers have gaps (no sample); the stored solids decide then as always.
   - Refused (`profile-sketch`, `a sketch text: ...`): `its faces not kept` (no blob has a start
     face of the extrude), `its faces not all kept`, `two outlines`, `a start that is not flat`,
-    `a start beside the sketch's plane`, `edges not read` (also a spline kept worse than to 0.001 mm), `an outline that does not close` (also loops that touch at a
+    `a start beside the sketch's plane`, `edges not read` (also a spline kept worse than to 0.001 mm, and an edge that is a part of a
+    closed spline; one that is a part of an open one is cut out of it, the same curve:
+    `Nurbs::part`), `an outline that does not close` (also loops that touch at a
     point), `its regions not found`, `of several sketches, not in one plane`, `beside single
     sketch curves`, `with a taper angle on two sides`, `its operations not read`, `its sketch
     not named`; and `a sketch text beside sketch curves`: the faces of regions taken beside
@@ -1368,11 +1388,17 @@ component stays its solids):
   inside the face's outline by even-odd, as far from every edge as can be found on a grid
   and beside the edges' middles (two thousandths of the face's size away from them, or in a long narrow
   face 0.45 of the smaller side of its box; an edge may lie a micrometre off the plane); the edges are sampled between their parameters
-  (`brep::borders`), arcs, ellipses and splines alike. Where an edge's parameters do not
+  (`brep::Edges`), arcs, ellipses and splines alike. Where an edge's parameters do not
   give its ends, only lines and arcs are taken, and only points outside the whole ellipse of
   every arc. A point on another face of the built
   body, or a face of another outline there, gives another solid: the check against the
   stored solids decides.
+  - **The face as it was picked.** A later edit of an earlier feature changes the body's
+    face, and the extrude keeps the outline it was made with. A history that gives other
+    solids is therefore asked once more with the outline the selections' copies keep, drawn
+    as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
+    `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
+    `face-outlines` (degraded): the outline follows no change of the body.
   **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
   same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
   SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's
@@ -1527,6 +1553,13 @@ component stays its solids):
   SolidCraft 0.68.0 imports a body whose edges lie off their faces but refuses to move it
   (`needs repair before it can be modelled`; `90065A113` of `Case_Revision 1 v19.f3d`, a base
   feature and 14 Moves, up to 0.027 mm off): the component stays its exact solid.
+- **Scale** of whole bodies → `scale` (FORMAT.md "Scale"), in its place: `bodies` named as for
+  a Move, `origin` the point that stays (cm × 10, fixed numbers), `factor` the parameter when it
+  is one for all directions, else `factors` with the three. Refused (`scale`): `record not read`
+  (another class version too), `factor not read` (no parameter, one with a unit, not above 0),
+  `point not read`, `point of the kind N` (a point that is not in the component's coordinates, or
+  not known to be), `of other than whole bodies`; and a body that is not named (`scale-body`,
+  as `move-body`).
 - **Split** by planes, planar faces or sketch curves → `split` (FORMAT.md "Split"), in its
   place: `body` the body's name (named as for a Move) and `body_names` the new pieces, named
   by the records the Split made, in the order SolidCraft makes them:
@@ -1677,6 +1710,12 @@ component stays its solids):
   Refused for a pattern of features: `pattern-feature`, as `circular-feature`. A pattern of
   one instance in both directions makes no copy: left out and named (loss `pattern-of-one`);
   refused as `of one instance` when it made bodies all the same.
+- **Edges with nothing to blend**: SolidCraft skips an edge of a fillet or chamfer whose faces
+  meet tangentially already and warns ("N edges skipped: their faces meet tangentially, so
+  there is nothing to blend"), where Fusion, whose fillet names whole tangent chains, says
+  nothing. The warning refuses no history (`selfcheck::smooth_already`): the bodies are
+  compared as always, and the features are named with SolidCraft's words, the skipped edges
+  among them (loss `smooth-edges-skipped`, degraded).
 - **Cuts that remove nothing**: SolidCraft builds a cut, a hole, a pattern or a Mirror whose
   cut (or some of whose copies) meets no material and warns ("the cut removes no material",
   "1 of 2 cut copies remove no material"), where Fusion says nothing. The warning refuses no
@@ -1928,6 +1967,21 @@ component stays its solids):
     SolidCraft builds two of those DeleteFaces (`DeleteFace3` and `DeleteFace4` of `Flip Chip
     Tabs.f3d`) and none of the 5 components whole: each has another DeleteFace it refuses as
     above.
+- **Emboss** (FORMAT.md "Emboss") on a flat face along its sketch's plane → `extrude` that
+  starts on that face, the same shape: a join out of the body, or a cut into it for a depth
+  below zero (Deboss), with the depth as a parameter. SolidCraft's own `emboss` is not
+  used: it finds its face only by SolidCraft's name for it (WORKING-NOTES.md). Loss
+  `emboss-extruded` (degraded).
+  - **The face** (`history::embossed`): Fusion names all faces that go on smoothly from the
+    picked one. The one named, or of several the only flat one along the sketch's plane with
+    all of the profile over it.
+  - **A sketch text** is drawn from the faces the Emboss made, as an extrude's (loss
+    `text-outlines`; `history::text::embossed`). The numbers of its side walls run on through
+    the body, so a text counts as whole only with a region for each character.
+  - Refused (`emboss`): `on a curved face` (`DecorativePieces.f3d`, a cylinder), `on a slanted
+    face`, `face not told` (none of several, or two, under the whole profile), `face not read`,
+    `face not stored`, `moved on its face` (a distance or an angle that is not 0: no sample),
+    `of several bodies`, `record not read`.
 - **Draft** → `draft` (FORMAT.md "Draft"), in its place, under its name (made unique):
   `faces` one point on each picked face as it was before the feature, found as a
   DeleteFace's; `angle`; `neutral` a custom plane through the point of the Draft's plane
