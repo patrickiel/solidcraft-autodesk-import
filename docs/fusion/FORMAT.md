@@ -2237,7 +2237,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     V4.0.39-B1.f3d` 223469 and 253973 (offset −150, planes −150 and −142.5), `prop_v1.f3d`
     29520, `prop_v2.f3d` 23370, `HapCompass.f3z` 1145 (offset −7), `Top_Assembly_112926.f3z`
     76487 and 98139. With a face as its profile: `CUBIC TORCH v11.f3d` 7082, 7198, 7335.
-    Checked by the solids of a whole history: `Rotor Body` of `HapCompass.f3z`.
+    Checked by the solids of a whole history: `Rotor Body` of `HapCompass.f3z` (also as
+    `Rotor_to_print` and `Rotor_bare_pulley`).
   - **The faces it made lie at its start and its end**, the offset counted in: those with the
     code 1 of its operation at the start, those with 2 at the end. Of the extrudes of one side
     whose object is read, files up to 25 MB, whose faces of that code lie in one plane, 257 of
@@ -3550,8 +3551,8 @@ way it runs is "The direction and the side" below.
   kept face #10 has seven holes of radius 3.5 mm, the body's face at that place has
   them of radius 2 (a later edit of the holes); the stored solid has the 3.5. With the
   body's face the solid is 2177.1 mm³ too large, 7 · π · (3.5² − 2²) · 12; with the kept
-  face's outline it is exactly the stored one. The only one of the corpus' differing
-  histories with an extrude of a face that the kept outline cures (`Key Spacer` of
+  face's outline it is exactly the stored one. Of the corpus' differing histories with an
+  extrude of a face (40, 32 of them opened so) the kept outline cures no other (`Key Spacer` of
   `DUAL Encoder.f3d` and `SINGLE Encoder.f3d` differs in its bodies either way).
 - `Tweezers.f3d` (`github/JonathanCastilla__P4HBionics-Introduction-To-Parametric-Design-In-Fusion360/Exercises/Exercise1_Tweezers/`,
   76 KB, nothing else unread): extrude 832 (join, a distance), holder 972 → selection
@@ -5646,6 +5647,9 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   `(N, [a, -c, b])`, one N for each region (431 to 441 for eleven characters), a side wall
   `(M, [a, -c])` with its own M, 488 and up, and what is left of the face at the sketch's side
   `(N, [a, -c])`. Later copies add more numbers behind.
+- **Confirmed** as an extrude on the flat face, sunk by the depth: SolidCraft builds exactly the
+  stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
+  of `Bottom` of `Minimalist Wallet.f3d`.
 
 #### Draft
 
