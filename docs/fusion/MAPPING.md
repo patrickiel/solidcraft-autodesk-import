@@ -2263,8 +2263,12 @@ tried in SolidCraft.
    **In force** (`history::Known::acted`) for every joining or cutting extrude, revolve,
    Box and Cylinder whose lists leave no doubt: every selection one record, each a body that
    can have its name here (its maker's, a Split's, a Mirror's or a pattern's), of a join one
-   survivor. Otherwise it is written without names, on every body it meets, and SolidCraft's
-   check decides. A Split needs it nearly always, for both pieces are there from then on: the
+   survivor, or several when it takes none in: each region joins the named body it touches,
+   the named bodies stay apart, and one that is not named is left as it is though a region
+   touches it. Otherwise it is written without names, on every body it meets, and SolidCraft's
+   check decides. A join that makes a body besides (list 1, FORMAT.md) has no form here yet:
+   SolidCraft gives the loose piece to the named body with a warning, and the history is
+   refused with that warning. A Split needs it nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    An intersect names none.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
@@ -2288,10 +2292,11 @@ Written without names, where rule 2 would ask for them: a body an earlier cut pa
 cut naming that body and having made the other piece (`Known::parted`; which piece
 SolidCraft leaves the name is not told: in `1st stage planet carrier` of `Iteration 1.f3z`
 it is the hub, and the next cut, limited to that name, missed the ring; four files of the
-corpus have the case); a feature with no holder; a
+corpus have the case; not when joins took every piece the cut made back into that body: it is
+one again and has its name); a feature with no holder; a
 selection that names no record or several; a body no earlier feature of the component made; a
 body used up before; a body of list 2 that list 3 does not name; a join that leaves two or
-more of its bodies; one of the several bodies of one feature that are not told apart (below),
+more of its bodies and takes others in; one of the several bodies of one feature that are not told apart (below),
 unless the feature takes them all.
 
 **Several bodies of one extrude** (`history::told_apart`, `entries_of`; FORMAT.md "Which record is

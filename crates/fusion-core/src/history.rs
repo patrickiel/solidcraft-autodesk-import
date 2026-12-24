@@ -8087,9 +8087,10 @@ impl Known<'_> {
             }
         }
         if operation == 1 {
-            // which of several features takes a body in is not known
+            // which of several features, or of several bodies that stay, takes a body in is not
+            // known; with none taken in, every body it names stays apart with its own name
             let stays = held.iter().filter(|r| !acts.used.contains(r)).count();
-            if stays != 1 || several && !acts.used.is_empty() || !acts.used.iter().all(|r| held.contains(r)) {
+            if stays == 0 || !acts.used.is_empty() && (stays > 1 || several) || !acts.used.iter().all(|r| held.contains(r)) {
                 return Vec::new();
             }
             held.sort_by_key(|r| acts.used.contains(r));
@@ -8103,9 +8104,11 @@ impl Known<'_> {
     }
 
     /// Whether an earlier cut parted the body `record`: it names that body and made one
-    /// itself, the other piece. Which piece SolidCraft leaves the name is not told.
+    /// itself, the other piece. Which piece SolidCraft leaves the name is not told. Not so
+    /// when joins took every such piece back into the body: it is one again, with its name.
     fn parted(&self, design: &Design, record: u64) -> bool {
-        self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.is_empty())).any(|f| {
+        let back = |piece: &u64| self.taken.iter().any(|t| t.into == record && t.used.contains(piece));
+        self.before.iter().filter(|f| self.records.get(f).is_some_and(|made| !made.iter().all(back))).any(|f| {
             let Some((2, acts)) = sweep(design, *f) else { return false };
             let holders = acts.map(|a| a.holders).unwrap_or_default();
             holders.iter().flat_map(|h| selections(design, *h).unwrap_or_default()).any(|s| design.refs_of(s, BODY_RECORD).contains(&record))
@@ -18705,13 +18708,14 @@ mod tests {
     /// and Extrude5, cutting the ring, names the body both came from.
     #[test]
     fn a_body_an_earlier_cut_parted_has_no_name_for_a_later_one() {
-        let parted = |operation, made: &[u64], before: &[u64], record| {
+        let after = |operation, made: &[u64], before: &[u64], record, taken: &[Taken]| {
             let (meta, bulk) = sweeps(EXTRUDE, sweep(false, operation, &[&[], &[], &[15]], 0), &[], &[]);
             let design = Design::new(&meta, &bulk).unwrap();
             let (none, makers) = (BTreeSet::new(), HashMap::new());
             let records = HashMap::from([(10, made.to_vec())]);
-            Known { before, gone: &none, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken: &[], told: &none }.parted(&design, record)
+            Known { before, gone: &none, makers: &makers, records: &records, mirrored: &none, patterned: &none, taken, told: &none }.parted(&design, record)
         };
+        let parted = |operation, made: &[u64], before: &[u64], record| after(operation, made, before, record, &[]);
         // the cut names 33 and made 34
         assert!(parted(2, &[34], &[10], 33));
         // a body it does not name, a cut that made none, a join, a cut that comes later
@@ -18719,6 +18723,11 @@ mod tests {
         assert!(!parted(2, &[], &[10], 33));
         assert!(!parted(1, &[34], &[10], 33));
         assert!(!parted(2, &[34], &[], 33));
+        // joins that took every piece back into it; one piece only, and into another body
+        let into = |into, used: &[u64]| Taken { into, used: used.to_vec(), at: 0 };
+        assert!(!after(2, &[34, 35], &[10], 33, &[into(33, &[34]), into(33, &[35])]));
+        assert!(after(2, &[34, 35], &[10], 33, &[into(33, &[34])]));
+        assert!(after(2, &[34], &[10], 33, &[into(32, &[34])]));
     }
 
     /// The same, and what [`taken_whole`] gives.
@@ -18807,8 +18816,12 @@ mod tests {
         // in is not known
         assert_eq!(acted(1, &[&[], &[32], &[14]], &[], false), "Body 33, Body 32");
         assert_eq!(acted(1, &[&[], &[32], &[14]], &[], true), "");
-        // two that stay, one taken in that is not named, all taken in
-        assert_eq!(acted(1, &[&[], &[], &[14]], &[], false), "");
+        // two that stay, none taken in: each keeps its name
+        assert_eq!(acted(1, &[&[], &[], &[14]], &[], false), "Body 32, Body 33");
+        assert_eq!(acted(1, &[&[], &[], &[14]], &[], true), "Body 32, Body 33");
+        // two that stay and one taken in: into which is not told
+        assert_eq!(acted(1, &[&[], &[34], &[14, 16]], &[], false), "");
+        // one taken in that is not named, all taken in
         assert_eq!(acted(1, &[&[], &[34], &[15]], &[], false), "");
         assert_eq!(acted(1, &[&[], &[32, 33], &[14]], &[], false), "");
         // every body there is, a body that is gone, no holder, a new body, an intersect
