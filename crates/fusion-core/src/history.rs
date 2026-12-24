@@ -18,7 +18,7 @@ use autodesk_core::geom::{num, Shape, V2};
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
 
-use crate::closed::{closed_now, Side};
+use crate::closed::{closed_as_told, closed_now, Side};
 use crate::structure::{self, Cursor, Loss, Meta, Ref};
 
 mod text;
@@ -1964,6 +1964,8 @@ struct Curve {
     elliptic: bool,
     /// How far above the sketch's plane it runs, mm: 0 in it.
     height: f64,
+    /// Drawn as construction geometry: it bounds no profile.
+    construction: bool,
 }
 
 /// Why a curve is not among those of its sketch.
@@ -1989,6 +1991,26 @@ fn attribute(d: &[u8], name: &[u8]) -> Option<u64> {
 /// Where an entity's fields start: behind its last attribute.
 fn fields(d: &[u8]) -> Option<usize> {
     Some(rfind(d, ATTRIBUTE)? + ATTRIBUTE.len() + 8)
+}
+
+/// Whether a line, circle or arc is construction geometry: `c` stands behind the reference
+/// to a line's ends or to an arc's centre (FORMAT.md "Entities", "Construction geometry").
+/// Bytes that are not laid out so say nothing.
+fn is_construction(design: &Design, id: u64, mut c: Cursor) -> bool {
+    if design.group(id) != LINE {
+        // an arc's ends; a circle has none
+        for _ in 0..2 {
+            if design.reference(&mut c).is_none() {
+                return false;
+            }
+        }
+    }
+    let Some(d) = c.take(12) else { return false };
+    match design.version {
+        8.. => d[7] == 1 && d[8..12] == [0, 0, 0, 1],
+        ..=4 if d[7] == 1 => d[..4] == [1, 0, 0, 0],
+        _ => d[6] == 1 && d[7..11] == [0, 0, 0, 1],
+    }
 }
 
 /// How far a length may be from zero and count as zero, in cm.
@@ -2177,6 +2199,7 @@ fn curve(design: &Design, id: u64) -> Result<Option<Curve>, Unread> {
         Piece::Arc { r, sweep, .. } => r > 1e-7 && r * sweep.abs() > 1e-7,
         Piece::Free { ref c, from, to } => c.length(from.min(to), from.max(to)) > 1e-7,
     };
+    let construction = [LINE, CIRCLE].contains(&design.group(id)) && is_construction(design, id, c);
     Ok(long.then(|| Curve {
         object: id,
         primary: attribute(d, b"crv_primary_id"),
@@ -2185,6 +2208,7 @@ fn curve(design: &Design, id: u64) -> Result<Option<Curve>, Unread> {
         elliptic: design.group(id) == ELLIPSE && ellipse.is_none(),
         ellipse,
         height: height * MM,
+        construction,
     }))
 }
 
@@ -2609,7 +2633,7 @@ fn bridges(records: &[Record], curves: &[Option<usize>], stale_at: &[usize], ske
     }
     // whole open curves the loop does not name: (curve, start, end)
     let free: Vec<(usize, V2, V2)> = (0..sketch.curves.len())
-        .filter(|k| !named.contains(k))
+        .filter(|k| !named.contains(k) && !sketch.curves[*k].construction)
         .map(|k| (k, sketch.curves[k].piece.at(0.0), sketch.curves[k].piece.at(1.0)))
         .filter(|(_, a, b)| !near(*a, *b, tol))
         .collect();
@@ -2735,22 +2759,28 @@ fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f
         true => stale_loop(records, &found, sketch, tol),
         false => chain_of(&records.iter().collect::<Vec<_>>(), &found.iter().flatten().copied().collect::<Vec<_>>(), sketch, tol),
     };
-    match strict {
-        Ok(pieces) => Ok(pieces),
-        Err(why) => mended(records, &found, sketch, tol, why).or_else(|why| {
-            // a hole of which no curve is left is the caller's
-            if !outer && found.iter().all(Option::is_none) {
-                return Err(why);
-            }
-            let sides: Vec<Side> = records.iter().zip(&found).map(|(r, k)| Side { curve: *k, along: r.along, piece: r.piece, pieces: r.pieces }).collect();
-            // a curve that kept the id of one that is gone, and got another second one, is new too
-            let new = |k: usize| {
-                sketch.curves[k].primary.is_some_and(|id| id > newest || records.iter().zip(&found).any(|(r, f)| f.is_none() && r.primary == id))
-            };
-            let curves: Vec<Piece> = sketch.curves.iter().map(|c| c.piece.clone()).collect();
-            closed_now(&sides, outer, &new, &curves, tol).ok_or(why)
-        }),
+    let why = match strict {
+        Ok(pieces) => return Ok(pieces),
+        Err(why) => why,
+    };
+    let sides: Vec<Side> = records.iter().zip(&found).map(|(r, k)| Side { curve: *k, along: r.along, piece: r.piece, pieces: r.pieces }).collect();
+    // a curve that kept the id of one that is gone, and got another second one, is new too
+    let new = |k: usize| {
+        !sketch.curves[k].construction
+            && sketch.curves[k].primary.is_some_and(|id| id > newest || records.iter().zip(&found).any(|(r, f)| f.is_none() && r.primary == id))
+    };
+    let bounds = |k: usize| !sketch.curves[k].construction;
+    let curves: Vec<Piece> = sketch.curves.iter().map(|c| c.piece.clone()).collect();
+    if let Some(pieces) = closed_as_told(&sides, outer, &new, &curves, tol) {
+        return Ok(pieces);
     }
+    mended(records, &found, sketch, tol, why).or_else(|why| {
+        // a hole of which no curve is left is the caller's
+        if !outer && found.iter().all(Option::is_none) {
+            return Err(why);
+        }
+        closed_now(&sides, outer, &new, &bounds, &curves, tol).ok_or(why)
+    })
 }
 
 /// The loop of records that do not fit the sketch as it is now (`why`: a curve gone, a cut
@@ -2785,7 +2815,7 @@ fn mended(records: &[Record], found: &[Option<usize>], sketch: &Sketch, tol: f64
     }
     // whole open curves the loop does not name
     let free: Vec<(usize, Piece)> = (0..sketch.curves.len())
-        .filter(|k| !named.contains(k))
+        .filter(|k| !named.contains(k) && !sketch.curves[*k].construction)
         .map(|k| (k, sketch.curves[k].piece.clone()))
         .filter(|(_, p)| !near(p.at(0.0), p.at(1.0), tol))
         .collect();
@@ -3012,7 +3042,7 @@ fn hole_outline(f: u64, bar: &Bar) -> Vec<Curve> {
             Piece::Line(right[0], right[1]),
         ]
     };
-    pieces.into_iter().map(|piece| Curve { object: f, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 }).collect()
+    pieces.into_iter().map(|piece| Curve { object: f, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect()
 }
 
 /// Whether the base feature's own body `own` is the timeline's body `object`: one object, or
@@ -3645,7 +3675,7 @@ fn rail(design: &Design, picks: &[(u64, u64)]) -> Result<Rail, (&'static str, &'
             None => Piece::Line(points[0], points[1]),
             Some(numbers) => Piece::whole(&Rc::new(Flat::new(Nurbs { points, ..numbers }))),
         };
-        Curve { object, primary: None, secondary: None, piece, elliptic: false, ellipse: None, height: 0.0 }
+        Curve { object, primary: None, secondary: None, piece, elliptic: false, ellipse: None, height: 0.0, construction: false }
     });
     Ok(Rail { plane, curves: curves.collect() })
 }
@@ -9787,7 +9817,7 @@ impl Bore {
             }
         }
         let next = corners.iter().cycle().skip(1);
-        let curves: Vec<Curve> = corners.iter().zip(next).map(|(a, b)| Curve { object: f, primary: None, secondary: None, piece: Piece::Line(*a, *b), ellipse: None, elliptic: false, height: 0.0 }).collect();
+        let curves: Vec<Curve> = corners.iter().zip(next).map(|(a, b)| Curve { object: f, primary: None, secondary: None, piece: Piece::Line(*a, *b), ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
         // under the first wall, near the axis
         let [a, b] = self.walls[0];
         let inside = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 4.0].map(num);
@@ -13114,7 +13144,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let edge = path_edge(design, shared, home, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
                 let ([centre, x, y], radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
                 let name = unique(named(d, "Sweep", place));
-                let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0 };
+                let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0, construction: false };
                 out.features.push(Feature::Sketch { name: unique(format!("{name} (path)")), plane: Some([centre, x, y].map(|v| v.map(num))), sketch: tables(&[arc]) });
                 let drawn = out.features.len() - 1;
                 let ids = curve_ids(&out.features[drawn]);
@@ -13579,7 +13609,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 plane[1] = plane[1].map(|c| -c);
             }
             let outline = text::outline(stored, &made, plane, text::characters(design, &lettering)).map_err(|(what, why)| no(what, &why))?;
-            let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: *key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 }).collect();
+            let curves: Vec<Curve> = outline.curves.into_iter().map(|piece| Curve { object: *key, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
             let points = region_points(&curves, &outline.loops).map_err(|r| no("its regions not found", &format!("whose outline is not read: {}", r.message)))?;
             out.features.push(Feature::Sketch { name: unique(format!("{} (text)", named(d, "Extrude", place))), plane: Some(plane), sketch: tables(&curves) });
             sketches.insert(*key, Sketch { place: out.features.len() - 1, origin: plane[0], normal: cross(plane[1], plane[2]), curves, away: Vec::new(), others: Vec::new() });
@@ -18699,7 +18729,7 @@ mod tests {
 
     #[test]
     fn a_split_by_curves_keeps_the_side_fusion_keeps() {
-        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
         let line = |a: V2, b: V2| curve(Piece::Line(a, b));
         let arc = |c: V2, r: f64, from: f64, sweep: f64| curve(Piece::Arc { c, r, from, sweep });
         let side = |run: &[Curve]| split_side(&run.iter().collect::<Vec<_>>());
@@ -20001,6 +20031,47 @@ mod tests {
         d
     }
 
+    #[test]
+    fn a_curve_drawn_as_construction_geometry_is_told_by_its_flag() {
+        use crate::structure::tests::{plain, streams};
+        // (stream version, line or arc and circle, the bytes behind the
+        // references, whether it is construction geometry)
+        let tails: [(u32, &str, [u8; 12], bool); 9] = [
+            (8, LINE, [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], true),
+            (8, LINE, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], false),
+            (8, LINE, [0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1], false),
+            (8, CIRCLE, [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], true),
+            (5, LINE, [0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0], true),
+            (5, LINE, [0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0], false),
+            (4, LINE, [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0], true),
+            (4, LINE, [1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0], true),
+            (4, LINE, [0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0], false),
+        ];
+        for (version, group, tail, construction) in tails {
+            for arc in [false, true] {
+                let mut d = entity(103);
+                let numbers: [f64; 12] = match group {
+                    LINE => [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+                    _ => [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 2.0, 0.0, if arc { 1.0 } else { TAU }],
+                };
+                numbers.iter().for_each(|v| d.extend(v.to_le_bytes()));
+                d.extend(plain(11, version));
+                match (group, arc) {
+                    (LINE, _) => d.extend(plain(12, version)),
+                    (_, true) => d.extend([plain(12, version), plain(13, version)].concat()),
+                    _ => d.extend([0, 0]),
+                }
+                d.extend(tail);
+                let name = format!("{group}-0000-0000-0000-000000000000");
+                let (meta, bulk) = streams(version, &[(name.as_str(), 10, "", d)], &[]);
+                let meta = structure::meta(&meta).unwrap();
+                let design = Design { class: HashMap::from([(10, (group, 2))]), ..Design::new(&meta, &bulk).unwrap() };
+                let c = curve(&design, 10).unwrap().unwrap();
+                assert_eq!(c.construction, construction, "{version} {group} {tail:?} {arc}");
+            }
+        }
+    }
+
     /// A design of one spline entity (object 10, of the stream's short form when `short`)
     /// and one ellipse (object 20) with the numbers given.
     fn curve_streams(short: bool, room: u32, points: &[[f64; 3]], knots: &[f64], weights: &[f64], ellipse: [f64; 13]) -> (Vec<u8>, Vec<u8>) {
@@ -20141,7 +20212,7 @@ mod tests {
 
     #[test]
     fn a_line_along_a_circle_ends_where_it_meets_it_not_a_hair_inside() {
-        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
         let line = |a, b| curve(Piece::Line(a, b));
         let circle = || curve(Piece::Arc { c: [0.0, 0.0], r: 3.5, from: 0.0, sweep: TAU });
         let start = |curves: &[Curve]| {
@@ -20370,7 +20441,7 @@ mod tests {
 
     /// A sketch of lines: (id, from, to), mm.
     fn lines(lines: &[(u64, V2, V2)]) -> Sketch {
-        let curves = lines.iter().map(|&(id, a, b)| Curve { object: 100 + id, primary: Some(id), secondary: None, piece: Piece::Line(a, b), ellipse: None, elliptic: false, height: 0.0 });
+        let curves = lines.iter().map(|&(id, a, b)| Curve { object: 100 + id, primary: Some(id), secondary: None, piece: Piece::Line(a, b), ellipse: None, elliptic: false, height: 0.0, construction: false });
         Sketch { place: 0, origin: [0.0; 3], normal: [0.0, 0.0, 1.0], curves: curves.collect(), away: Vec::new(), others: Vec::new() }
     }
 
@@ -20411,7 +20482,7 @@ mod tests {
         assert_eq!(what(&lines(&SQUARE[..3]), &three), "loop not closed by whole curves");
         let mut bowed = lines(&SQUARE);
         let piece = Piece::Arc { c: [0.0, 5.0], r: 5.0, from: std::f64::consts::FRAC_PI_2, sweep: std::f64::consts::PI };
-        bowed.curves.push(Curve { object: 200, primary: Some(5), secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 });
+        bowed.curves.push(Curve { object: 200, primary: Some(5), secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false });
         assert_eq!(what(&bowed, &three), "loop closed in several ways");
         let against = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(9, false, 1, 1)];
         assert_eq!(loop_of(&against, &sketch).unwrap().len(), 4);
@@ -20473,7 +20544,7 @@ mod tests {
         assert!(pieces.len() == 4 && ends(&pieces) && pieces.iter().any(|p| near(p.at(0.0), [10.0, 0.0], 1e-6) && near(p.at(1.0), [10.0, 10.0], 1e-6)));
         // two ways of as few curves: refused as before
         let mut two = lines(&CUT);
-        two.curves.push(Curve { object: 300, primary: Some(8), secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: 1.0, from: 0.0, sweep: std::f64::consts::FRAC_PI_2 }, ellipse: None, elliptic: false, height: 0.0 });
+        two.curves.push(Curve { object: 300, primary: Some(8), secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: 1.0, from: 0.0, sweep: std::f64::consts::FRAC_PI_2 }, ellipse: None, elliptic: false, height: 0.0, construction: false });
         assert_eq!(loop_of(&four, &two).unwrap_err().code, "profile-open");
     }
 
@@ -20943,7 +21014,7 @@ mod tests {
 
     #[test]
     fn a_path_ends_where_one_curve_ends_and_no_other() {
-        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
         let line = |a, b| curve(Piece::Line(a, b));
         let quarter = curve(Piece::Arc { c: [10.0, 5.0], r: 5.0, from: -std::f64::consts::FRAC_PI_2, sweep: std::f64::consts::FRAC_PI_2 });
         let (a, b, c) = (line([0.0, 0.0], [10.0, 0.0]), quarter, line([15.0, 20.0], [15.0, 5.0]));
@@ -20960,7 +21031,7 @@ mod tests {
 
     #[test]
     fn a_paths_curves_have_the_ids_of_the_written_sketch() {
-        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0 };
+        let curve = |piece| Curve { object: 1, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
         let arc = |sweep| curve(Piece::Arc { c: [0.0, 0.0], r: 2.0, from: 0.0, sweep });
         let curves = [curve(Piece::Line([0.0, 0.0], [2.0, 0.0])), arc(1.0), arc(TAU), curve(Piece::Line([2.0, 0.0], [2.0, 5.0])), arc(-2.0)];
         let sketch = Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: tables(&curves) };

@@ -1058,7 +1058,11 @@ component stays its solids):
   loop its other records close alone, each cut as it says; else the loop that whole
   curves of the sketch which it does not name close in the place of the gone records,
   when those are all "1 of 1", the others are cut by each other alone as they say, and
-  one set of as many curves, each running as a record says, exists. A loop that still
+  one set of as many curves, each running as a record says, exists. For a loop with a gone
+  record and one left that says "k of n", n > 1, the one loop new curves close in which every
+  record left has the count and the piece it says comes next (FORMAT.md rule 6). No line,
+  circle or arc that is construction geometry is lent to a loop, by any of these rules
+  (FORMAT.md "Entities"). A loop that still
   does not close (a gone curve, a cut count that is not the sketch's, ends that do not
   meet) is the one loop the sketch closes now: each record left gives the piece it says
   where its count holds and any one piece of its curve where not, and the fewest whole
