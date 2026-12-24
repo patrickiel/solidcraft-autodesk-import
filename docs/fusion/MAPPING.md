@@ -1887,9 +1887,11 @@ component stays its solids):
     (232 of `Cable Zip Tie Plate` in the `PrintNC V4` files: 220 s). Refused there, and not
     for a face not found, the history is refused; the command line's message then names that
     feature alone.
+  - **One that changes no face** (no motion stored, or each face only shifted along itself) is
+    left out and named (loss `faces-not-moved`); the check against the stored solid decides.
   - A MoveFace by distances no longer follows them (`move-fixed`).
   - Refused, `move-faces`: `record not read`, `not a rigid motion`, `face not read`, `face not
-    found again`, `face on a surface not read`, `body not found`, `no face changed`.
+    found again`, `face on a surface not read`, `body not found`.
   - Not built by SolidCraft: faces that move together and touch each other in another way, such as
     several holes in one step (`BKHM15_BF15_Risers_and_Stepper_Plates.f3d`: "a gap in its
     offset's loops cannot be bridged"), and faces of an imported body whose edges lie off
