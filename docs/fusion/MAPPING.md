@@ -2248,9 +2248,9 @@ beside what is asked, so step 3 can have measured it as written and the design h
 healed (`docs/WORKING-NOTES.md` "One import can hold a solid as written and healed"). A
 body of the design then stands when its volume and centre of mass are those of step 3 and
 volume, area and centre of mass are those of the second measure, by the limits above. A
-solid a history changed is neither, since no history is in the second opening. Each component is measured again at
-most once in an import; the report names them (`solids_measured_again`). Built bodies have
-no second measure. The case not covered is a second measure that is again not what the
+solid a history changed fails that, since no history is in the second opening. Each
+component is measured again at most once in an import; the report names them
+(`solids_measured_again`). Built bodies have no second measure. The case not covered is a second measure that is again not what the
 design holds: the histories are then lost as below.
 
 When the bodies are still not as said (`history-differs` with what `placed bodies` or `bodies of
