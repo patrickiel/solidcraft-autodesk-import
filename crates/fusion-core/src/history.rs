@@ -56,6 +56,7 @@ const LOFT_SECTION: &str = "2F3200BA";
 const BOX: &str = "F193B033";
 const CYLINDER: &str = "6AA4C36C";
 const SPHERE: &str = "04A353F2";
+const TORUS: &str = "13BE0EF0";
 /// Convert to Sheet Metal: gives a body the rules of sheet metal and changes no face of it.
 const SHEET_METAL: &str = "ACE707B5";
 const PROFILE: &str = "2CA5A1CD";
@@ -250,7 +251,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 76] = [
+const KINDS: [(&str, &str); 77] = [
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
     ("8DFDD543", "Joint"),
@@ -301,6 +302,7 @@ const KINDS: [(&str, &str); 76] = [
     ("8ACBA2E5", "ExternalDerived"),
     ("6AA4C36C", "Cylinder"),
     (SPHERE, "Sphere"),
+    (TORUS, "Torus"),
     (SHEET_METAL, "ConvertToSheetMetal"),
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
@@ -350,6 +352,8 @@ pub enum PrimitiveShape {
     /// With its axis, a unit vector.
     Cylinder([f64; 3]),
     Sphere,
+    /// About the direction z.
+    Torus,
 }
 
 /// Why a design's history is not written: the design stays its exact solids.
@@ -1485,6 +1489,7 @@ impl History {
                         PrimitiveShape::Cylinder(axis) => json!({ "type": "cylinder", "base": at, "axis": axis }),
                         PrimitiveShape::Box => json!({ "type": "box", "corner": at }),
                         PrimitiveShape::Sphere => json!({ "type": "sphere", "center": at }),
+                        PrimitiveShape::Torus => json!({ "type": "torus", "center": at }),
                     };
                     for (key, value) in [("id", json!(id)), ("name", json!(name)), ("operation", json!(operation)), ("component", json!(component))] {
                         feature[key] = value;
@@ -4126,8 +4131,10 @@ struct PrimitiveRecord {
     /// 4 a new body, 1 join, 2 cut.
     operation: u32,
     /// A box's items: its three lengths, then its two offsets; a cylinder's: its diameter
-    /// and its height; a sphere's: its diameter.
+    /// and its height; a sphere's: its diameter; a torus's: its major and its minor diameter.
     items: Vec<Option<u64>>,
+    /// Where a torus's tube lies from its major diameter: 0 on it, 1 outside, 2 inside.
+    position: u32,
     /// The placement of the plane it was drawn on; none: its own place is the component's.
     placement: Option<u64>,
     /// Its own place on that plane, by rows; none stored: the identity.
@@ -4150,8 +4157,8 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
         1 => properties(&mut c)?,
         _ => return None,
     }
-    let (is_box, is_sphere) = (design.group(id) == BOX, design.group(id) == SPHERE);
-    if !is_sphere && c.u8()? != 1 {
+    let (is_box, is_sphere, is_torus) = (design.group(id) == BOX, design.group(id) == SPHERE, design.group(id) == TORUS);
+    if !is_sphere && !is_torus && c.u8()? != 1 {
         return None;
     }
     let operation = c.u32()?;
@@ -4162,6 +4169,12 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
     let placement;
     if is_sphere {
         // its plane, its diameter, and the face it made
+        placement = design.reference(&mut c)?.id();
+        items.push(design.reference(&mut c)?.id());
+        design.reference(&mut c)?;
+    } else if is_torus {
+        // its major diameter, its plane, its minor diameter, and the face it made
+        items.push(design.reference(&mut c)?.id());
         placement = design.reference(&mut c)?.id();
         items.push(design.reference(&mut c)?.id());
         design.reference(&mut c)?;
@@ -4183,9 +4196,10 @@ fn primitive_record(design: &Design, id: u64) -> Option<PrimitiveRecord> {
         1 => None,
         _ => return None,
     };
+    let position = if is_torus { c.u32()? } else { 0 };
     let placed = placement.is_none_or(|p| design.group(p) == PLACEMENT);
     let acts = acts(design, &mut c);
-    (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, placement, matrix, acts })
+    (placed && items.iter().flatten().all(|i| design.group(*i) == ITEM)).then_some(PrimitiveRecord { operation, items, position, placement, matrix, acts })
 }
 
 /// The frame a box, a cylinder or a sphere stands in: the plane it stands on (`plane`, [`placement`])
@@ -4213,6 +4227,45 @@ fn along_axes(axes: &[[f64; 3]; 3]) -> Option<[(usize, bool); 3]> {
     Some(out)
 }
 
+/// The profile of a torus: the circle of the tube (radius `tube`) at the distance `ring` from
+/// the axis, which is the sketch's y; of a tube that reaches over the axis the part on its
+/// side. The two parameters are the distance's and the tube's diameter's.
+fn torus_outline(ring: f64, tube: f64, params: [Option<&str>; 2]) -> Value {
+    let mut points = vec![json!({ "id": "origin", "pos": [0.0, 0.0], "fixed": true }), json!({ "id": "p1", "pos": [num(ring), 0.0], "fixed": false })];
+    let (curves, mut constraints) = if ring < tube {
+        let h = num((tube * tube - ring * ring).sqrt());
+        points.push(json!({ "id": "p2", "pos": [0.0, -h], "fixed": false }));
+        points.push(json!({ "id": "p3", "pos": [0.0, h], "fixed": false }));
+        (
+            json!([
+                { "type": "arc", "c": 1, "a": 2, "b": 3, "id": "a1", "construction": false },
+                { "type": "line", "a": 3, "b": 2, "id": "l1", "construction": false },
+            ]),
+            vec![json!({ "type": "vertical", "l": 1, "id": "k3" }), json!({ "type": "midpoint", "p": 0, "l": 1, "id": "k4" })],
+        )
+    } else {
+        (
+            json!([{ "type": "circle", "c": 1, "r": num(tube), "id": "c1", "construction": false }]),
+            vec![json!({ "type": "horizontal_points", "p": 0, "q": 1, "id": "k3" })],
+        )
+    };
+    let mut away = json!({ "type": "distance_x", "p": 0, "q": 1, "value": num(ring), "id": "k1" });
+    let mut across = json!({ "type": "diameter", "c": 0, "value": num(2.0 * tube), "id": "k2" });
+    for (size, param) in [(&mut away, params[0]), (&mut across, params[1])] {
+        if let Some(param) = param {
+            size["param"] = json!(param);
+        }
+    }
+    constraints.extend([away, across]);
+    json!({ "points": points, "curves": curves, "constraints": constraints })
+}
+
+/// The radius of a torus's ring from its major and its minor diameter (docs/fusion/FORMAT.md
+/// "Torus"), as a sum over the major one; none of a position that is not known.
+fn ring_side(position: u32) -> Option<f64> {
+    [0.0, 1.0, -1.0].get(position as usize).copied()
+}
+
 /// A box or a cylinder of the history whose sizes are still to be written.
 struct Standing<'p> {
     /// Its place among the features, and whether the sketch in front of it is its outline.
@@ -4224,6 +4277,8 @@ struct Standing<'p> {
     offsets: Vec<(usize, &'p Parameter)>,
     /// The component's axes its own run along.
     along: [(usize, bool); 3],
+    /// Of a torus the share of the minor diameter its ring is wider by ([`ring_side`]).
+    ring: f64,
 }
 
 /// The outline of a box that stands turned: a rectangle from the fixed origin whose two
@@ -7387,7 +7442,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -10745,7 +10800,7 @@ fn change(design: &Design, f: u64) -> Change {
         _ => None,
     };
     let read = match group {
-        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER | SPHERE => match sweep(design, f) {
+        EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | BOX | CYLINDER | SPHERE | TORUS => match sweep(design, f) {
             Some((4, _)) => Some(Change::default()),
             Some((_, Some(acts))) => Some(Change { changed: bodies(&acts.holders), needs: acts.used.clone(), used: acts.used, repeats: Vec::new() }),
             // a loft whose record is not read: every body it names, by a face too
@@ -10873,7 +10928,7 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
             let copy = matches!(design.group(maker), MIRROR | PATTERN | CIRCULAR);
             let piece = design.group(maker) == SPLIT;
             // Fusion keeps no history of what a Form or a Convert Mesh is: an import feature, as anywhere
-            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE) {
+            if !copy && !piece && !matches!(design.group(maker), EXTRUDE | REVOLVE | SWEEP | PIPE | LOFT | THICKEN | FORM | CONVERT_MESH | BOX | CYLINDER | SPHERE | TORUS) {
                 return Err(made_by(maker));
             }
             let place = changes.place.get(&maker).copied().filter(|p| *p < until).ok_or_else(third)?;
@@ -11287,7 +11342,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
 /// a PCB layout, a Thicken, or an Emboss.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, SPHERE, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, BOX, CYLINDER, SPHERE, TORUS, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, ALIGN, SCALE, MOVE_FACE, SPLIT, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, DRAFT, EMBOSS, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -13474,11 +13529,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
-        if matches!(design.group(f), BOX | CYLINDER | SPHERE) {
+        if matches!(design.group(f), BOX | CYLINDER | SPHERE | TORUS) {
             let is_box = design.group(f) == BOX;
             let (kind, word, own, roles): (_, _, _, &[&str]) = match design.group(f) {
                 BOX => ("Box", "box", "box-record", &["DistanceX", "DistanceY", "DistanceZ", "OffsetDistanceX", "OffsetDistanceY"]),
                 CYLINDER => ("Cylinder", "cylinder", "cylinder-record", &["Diameter", "Height"]),
+                TORUS => ("Torus", "torus", "torus-record", &["MajorDiameter", "MinorDiameter"]),
                 _ => ("Sphere", "sphere", "sphere-record", &["Diameter"]),
             };
             let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, kind, place));
@@ -13512,15 +13568,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if p.value.abs() * MM < 1e-7 {
                     return Err(refusal("primitive-size", &format!("{} is zero", p.role), me(&format!("has a {} of zero", p.role))));
                 }
-                if p.value < 0.0 && (k + 1 < sizes.len() || p.role == "Diameter") {
+                if p.value < 0.0 && (k + 1 < sizes.len() || p.role.ends_with("Diameter")) {
                     return Err(refusal("primitive-size", &format!("{} is negative", p.role), me(&format!("has a negative {}, whose side is not proved", p.role))));
                 }
+            }
+            let is_torus = design.group(f) == TORUS;
+            let Some(ring) = ring_side(record.position) else {
+                return Err(refusal(own, "position not known", me("lies on its major diameter in a way that is not known")));
+            };
+            // the radius of the ring and of the tube, in mm
+            let round = is_torus.then(|| ((sizes[0].value + ring * sizes[1].value) * MM / 2.0, sizes[1].value * MM / 2.0));
+            if round.is_some_and(|(r, _)| r < 1e-7) {
+                return Err(refusal("primitive-size", "a torus without a ring", me("has a tube as wide as its major diameter")));
             }
             // an offset of a plain zero is the corner itself
             let follows = |p: &Parameter| words(&p.expression).iter().any(|w| all.iter().any(|u| u.item.is_none() && u.name == *w));
             let offsets: Vec<(usize, &Parameter)> = shifts.iter().copied().enumerate().filter(|(_, p)| p.value.abs() > 1e-12 || follows(p)).collect();
             zero_offsets += shifts.len() - offsets.len();
-            let along = if is_box { along_axes(&axes) } else { Some([(0, false); 3]) };
+            // SolidCraft's torus lies flat and its ring is wider than its tube
+            let flat = round.is_none_or(|(ring, tube)| ring > tube && axes[2][2].abs() > 1.0 - 1e-12);
+            let along = if is_box { along_axes(&axes) } else { flat.then_some([(0, false); 3]) };
             if along.is_none() && !offsets.is_empty() {
                 return Err(refusal("primitive-place", "a turned box with offsets", me("is turned against the component's axes and has offsets")));
             }
@@ -13531,7 +13598,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let name = unique(named(d, kind, place));
             if along.is_none() {
-                out.features.push(Feature::Sketch { name: unique(format!("{name} (base)")), plane: Some([at.map(num), axes[0].map(num), axes[1].map(num)]), sketch: Value::Null });
+                let up = axes[if is_torus { 2 } else { 1 }];
+                out.features.push(Feature::Sketch { name: unique(format!("{name} (base)")), plane: Some([at.map(num), axes[0].map(num), up.map(num)]), sketch: Value::Null });
             }
             let standing = out.features.len();
             if operation == "new_body" {
@@ -13539,13 +13607,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes });
+            primitives.push(Standing { place: standing, outline: along.is_none(), offsets, along: along.unwrap_or_default(), sizes, ring });
             out.features.push(match along {
+                None if is_torus => Feature::Revolve {
+                    name, sketch: standing - 1, points: Vec::new(), origin: at.map(num), direction: axes[2].map(num),
+                    angle: "360 deg".into(), symmetric: false, angle2: None, operation, bodies,
+                },
                 None => Feature::Extrude {
                     name, sketch: standing - 1, points: Vec::new(), distance: String::new(), positive: true, operation,
                     symmetric: None, all: false, offset: None, from: None, face: false, bodies, more: Sides::default(),
                 },
-                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), shape: match design.group(f) { BOX => PrimitiveShape::Box, CYLINDER => PrimitiveShape::Cylinder(axes[2].map(num)), _ => PrimitiveShape::Sphere }, sizes: Vec::new(), operation, bodies },
+                Some(_) => Feature::Primitive { name, at: at.map(|c| json!(num(c))), shape: match design.group(f) { BOX => PrimitiveShape::Box, CYLINDER => PrimitiveShape::Cylinder(axes[2].map(num)), TORUS => PrimitiveShape::Torus, _ => PrimitiveShape::Sphere }, sizes: Vec::new(), operation, bodies },
             });
             continue;
         }
@@ -14682,6 +14754,28 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             (Some(n), true) => format!("-{n}"),
             (None, _) => format!("{} mm", num(p.value * MM * if against { -1.0 } else { 1.0 })),
         };
+        // of a torus the radius of its ring
+        let radius = |major: &Parameter, minor: &Parameter| match s.ring {
+            0.0 => format!("({}) / 2", size(major, false)),
+            side => format!("({} {} {}) / 2", size(major, false), if side > 0.0 { "+" } else { "-" }, size(minor, false)),
+        };
+        if let (true, [major, minor]) = (s.outline, &s.sizes[..]) {
+            let ring = (major.value + s.ring * minor.value) * MM / 2.0;
+            // a sketch's dimension names one parameter
+            let mut away = None;
+            if name(major).is_some() || (s.ring != 0.0 && name(minor).is_some()) {
+                let used = |n: &str| all.iter().any(|p| p.name == n) || out.params.iter().any(|p| p["name"] == n);
+                let free = (1..).map(|k| format!("torus_ring_{k}")).find(|n| !used(n)).unwrap_or_default();
+                out.params.push(json!({ "name": free, "expr": radius(major, minor), "unit": "mm" }));
+                away = Some(free);
+            }
+            let (before, behind) = out.features.split_at_mut(s.place);
+            if let (Some(Feature::Sketch { sketch, .. }), Some(Feature::Revolve { points, .. })) = (before.last_mut(), behind.first_mut()) {
+                *sketch = torus_outline(ring, minor.value * MM / 2.0, [away.as_deref(), name(minor).as_deref()]);
+                *points = vec![[num(ring), 0.0]];
+            }
+            continue;
+        }
         if s.outline {
             let [x, y, z] = s.sizes[..] else { continue };
             let names = [name(x), name(y)];
@@ -14695,6 +14789,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             continue;
         }
         let Feature::Primitive { at, shape, sizes, .. } = &mut out.features[s.place] else { continue };
+        if let (PrimitiveShape::Torus, [major, minor]) = (&*shape, &s.sizes[..]) {
+            sizes.extend([("major", radius(major, minor)), ("minor", format!("({}) / 2", size(minor, false)))]);
+            continue;
+        }
         if *shape != PrimitiveShape::Box {
             let Some((diameter, height)) = s.sizes.split_first() else { continue };
             sizes.push(("radius", format!("({}) / 2", size(diameter, false))));
@@ -14947,7 +15045,7 @@ fn sweep(design: &Design, f: u64) -> Option<(u32, Option<Acts>)> {
         SWEEP => sweep_header(design, f).map(|h| (h.operation, h.acts)),
         PIPE => pipe_header(design, f).map(|h| (h.operation, h.acts)),
         LOFT => loft_header(design, f).map(|h| (h.operation, h.acts)),
-        BOX | CYLINDER | SPHERE => primitive_record(design, f).map(|h| (h.operation, h.acts)),
+        BOX | CYLINDER | SPHERE | TORUS => primitive_record(design, f).map(|h| (h.operation, h.acts)),
         _ => None,
     }
 }
@@ -14987,7 +15085,7 @@ fn taken_in(design: &Design, list: &[u64], parts: &Split) -> BTreeSet<u64> {
                 SKETCH_FEATURE => true,
                 REMOVE_BODY => removed_body(design, g).is_some_and(|r| r != left),
                 // a cut of other bodies, when it names the bodies it cuts
-                EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
+                EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS => adds(g) || matches!(sweep(g), Some((2, Some(a))) if !a.holders.is_empty()) && {
                     let cut = named(g);
                     !cut.is_empty() && !cut.contains(&left)
                 },
@@ -17349,7 +17447,7 @@ mod tests {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let mut d = vec![0, 1, 0, 0, 0, 0];
-        if group != SPHERE {
+        if group != SPHERE && group != TORUS {
             d.push(1);
         }
         d.extend(operation.to_le_bytes());
@@ -17357,11 +17455,15 @@ mod tests {
         let refs: &[u64] = match group {
             BOX => &[70, 40, 41, 42, 60, 43, 44],
             CYLINDER => &[70, 40, 41, 60],
+            TORUS => &[40, 60, 41, 70],
             _ => &[60, 40, 70],
         };
         refs.iter().for_each(|r| d.extend(plain(*r, v)));
         d.push(own.is_none() as u8);
         own.iter().flatten().for_each(|x| d.extend(x.to_le_bytes()));
+        if group == TORUS {
+            d.extend(2u32.to_le_bytes());
+        }
         for list in [&[][..], &[32], &[14]] {
             d.extend((list.len() as u32).to_le_bytes());
             list.iter().for_each(|r| d.extend(plain(*r, v)));
@@ -17379,15 +17481,16 @@ mod tests {
     }
 
     #[test]
-    fn a_box_a_cylinder_and_a_sphere_give_their_operation_their_items_their_place_and_their_bodies() {
+    fn a_box_a_cylinder_a_sphere_and_a_torus_give_their_operation_their_items_their_place_and_their_bodies() {
         let own = [1.0, 0.0, 0.0, 3.5, 0.0, 1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-        for (group, items) in [(BOX, &[40, 41, 42, 43, 44][..]), (CYLINDER, &[40, 41]), (SPHERE, &[40])] {
+        for (group, items) in [(BOX, &[40, 41, 42, 43, 44][..]), (CYLINDER, &[40, 41]), (SPHERE, &[40]), (TORUS, &[40, 41])] {
             for own in [Some(own), None] {
                 let (mut meta, bulk) = primitive_streams(group, 1, own);
                 {
                     let design = Design::new(&meta, &bulk).unwrap();
                     let r = primitive_record(&design, 10).unwrap();
                     assert_eq!((r.operation, r.placement, r.matrix), (1, Some(60), own));
+                    assert_eq!(r.position, if group == TORUS { 2 } else { 0 });
                     assert_eq!(r.items, items.iter().map(|i| Some(*i)).collect::<Vec<_>>());
                     let acts = r.acts.unwrap();
                     assert_eq!((acts.used, acts.holders), (vec![32], vec![14]));
@@ -17398,6 +17501,20 @@ mod tests {
                 assert!(primitive_record(&Design::new(&meta, &bulk).unwrap(), 10).is_none());
             }
         }
+    }
+
+    #[test]
+    fn a_torus_is_a_circle_or_the_part_of_it_on_one_side_of_the_axis() {
+        assert_eq!([0, 1, 2, 3].map(ring_side), [Some(0.0), Some(1.0), Some(-1.0), None]);
+        let ring = torus_outline(9.5, 1.0, [Some("torus_ring_1"), Some("d2")]);
+        assert_eq!((&ring["points"][1]["pos"], &ring["curves"][0]["r"]), (&json!([9.5, 0.0]), &json!(1.0)));
+        assert_eq!(ring["constraints"][1]["param"], json!("torus_ring_1"));
+        assert_eq!((&ring["constraints"][2]["value"], &ring["constraints"][2]["param"]), (&json!(2.0), &json!("d2")));
+        // a tube that reaches over the axis: closed along it
+        let apple = torus_outline(3.0, 5.0, [None, None]);
+        assert_eq!([2, 3].map(|k| apple["points"][k]["pos"].clone()), [json!([0.0, -4.0]), json!([0.0, 4.0])]);
+        assert_eq!([0, 1].map(|k| apple["curves"][k]["type"].clone()), [json!("arc"), json!("line")]);
+        assert!(apple["constraints"].as_array().unwrap().iter().all(|c| c["param"].is_null()));
     }
 
     #[test]
@@ -18100,7 +18217,7 @@ mod tests {
         assert_eq!(refused(&[extrude, (MOVER, 75, 31, &[120, 121, 74])], &[(20, 61), (21, 61)]), "ComponentFromBodies: several bodies");
         assert_eq!(refused(&[(REVOLVE, 61, 31, &[]), MOVED_IT], &[(20, 61), (21, 61)]), "ComponentFromBodies: one of a revolve's several bodies");
         // every feature that is read and makes a body comes along; what gives no body does not
-        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER, SPHERE] {
+        for maker in [EXTRUDE, REVOLVE, SWEEP, PIPE, LOFT, THICKEN, FORM, CONVERT_MESH, BOX, CYLINDER, SPHERE, TORUS] {
             assert_eq!(chain(&[(maker, 61, 31, &[]), MOVED_IT], &[(20, 61)]).unwrap().list, [61, 77], "{maker}");
         }
         assert_eq!(refused(&[(SHELL, 61, 31, &[]), MOVED_IT], &[(20, 61)]), "ComponentFromBodies: body made by Shell");
