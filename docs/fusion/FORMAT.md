@@ -2897,10 +2897,10 @@ streams 3 and 5. A Sphere's record with other references and one number more:
 
 #### Coil
 
-`DB2E4EDC` (`CoilPrimitive`), in 9 corpus files, class version 0: `ThorHammer.f3d` 747,
+`DB2E4EDC` (`CoilPrimitive`), in 11 corpus files, class version 0: `ThorHammer.f3d` 747,
 `screw_handle.f3d` 374, 454, `Adjust_screw.f3d` 493, 561, `single chanel assmebled (spring).f3z`
-1117, `body.f3z` 6461, `EnderWire-Open-Initial.f3z` 415, `the-circuit-graver-ii v42.f3z` 812, three
-ball screws of `CNC-Router v34.f3z` 3962, `Halo Controller v137.f3d` 306649 (its fields not looked at).
+1117 (the same in `multi_channel_assembled_v3.f3z` and `single_channel_assembled_v3.f3z`), `body.f3z` 6461, `EnderWire-Open-Initial.f3z` 415, `the-circuit-graver-ii v42.f3z` 812, three
+ball screws of `CNC-Router v34.f3z` 3962, `Halo Controller v137.f3d` 306649 (read by the same layout, not compared with its solid).
 
 - From offset 19: `00`; the byte F and the named values as a Box's; `00`; **u32 operation** (4, 2);
   **u32 measure**; references to the item of Diameter, of Height (or `00`); **a byte 1** (in all,

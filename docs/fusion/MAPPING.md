@@ -1314,6 +1314,8 @@ component stays its solids):
     points at the axis), `not known` (2, a square by the look), `position not known`; `coil-size`
     with `tapered`, `ROLE not read`, `ROLE is zero or negative`.
   - `ThorHammer.f3d` opens with its whole history, the coil a cut of it.
+    `leadscrew_t8_200mm v1` of `the-circuit-graver-ii v42.f3z` is read and not kept: the coil is
+    cut, but its Chamfer1 at the helix's edge leaves the body as it was in SolidCraft, after 90 s.
 - Box, Cylinder, Sphere and Torus alike: a size whose parameter is not written is its length in mm;
   operations and body names as for an extrude; the plane, face or point the shape was placed
   on is no longer followed: loss `primitive-fixed` (degraded), counted by shapes.
