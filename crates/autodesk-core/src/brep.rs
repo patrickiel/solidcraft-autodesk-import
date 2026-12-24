@@ -3097,7 +3097,10 @@ impl<'a> Reader<'a> {
         out
     }
 
+    /// Whether a body's transform leaves it where it is, but for the rounding of the numbers
+    /// it was computed from (FORMAT.md "The body's transform").
     fn identity(&mut self, number: usize) -> Result<(), Stop> {
+        const ROUNDING: f64 = 1e-12;
         let Some(record) = self.stream.records.get(number) else {
             return self.stop("malformed transform");
         };
@@ -3117,13 +3120,14 @@ impl<'a> Reader<'a> {
             let mut same = true;
             for row in 0..3 {
                 let v = f.triple()?;
-                same &= (0..3).all(|i| v[i] == if i == row { 1.0 } else { 0.0 });
+                same &= (0..3).all(|i| (v[i] - if i == row { 1.0 } else { 0.0 }).abs() <= ROUNDING);
             }
-            same &= f.triple()? == [0.0; 3];
-            same &= f.float()? == 1.0;
-            for _ in 0..3 {
-                same &= !f.flag()?;
-            }
+            same &= f.triple()?.iter().all(|x| x.abs() <= ROUNDING);
+            same &= (f.float()? - 1.0).abs() <= ROUNDING;
+            // whether it rotates, reflects, shears: the first is often set on an identity
+            f.flag()?;
+            f.flag()?;
+            f.flag()?;
             f.done()?;
             Ok(same)
         };
@@ -6311,7 +6315,10 @@ mod tests {
             text(&mut out, 0x0d, last);
             // the identifier 7 for every record: only that of a body matters
             out.extend_from_slice(&[0x0c, 0xff, 0xff, 0xff, 0xff, 0x04, 7, 0, 0, 0]);
-            refs(&mut out, &[-1]);
+            // a transform has no third common field
+            if *last != "transform" {
+                refs(&mut out, &[-1]);
+            }
             out.extend_from_slice(fields);
             out.push(0x11);
         }
@@ -6402,6 +6409,32 @@ mod tests {
             (&["mesh", "surface"], vec![]),
         ];
         assert_eq!(reasons(&records), ["mesh-surface"]);
+    }
+
+    #[test]
+    fn a_body_transform_that_is_only_rounding() {
+        // the reasons of a body without lump whose transform has these numbers and flags
+        let moved = |x: f64, shift: f64, scale: f64, rotates: u8| {
+            let mut t = Vec::new();
+            for v in [[x, 0.0, 0.0], [0.0, 1.0, 2.2e-16], [0.0, 0.0, 1.0], [0.0, shift, 0.0]] {
+                triple(&mut t, v);
+            }
+            float(&mut t, scale);
+            t.extend_from_slice(&[rotates, 0x0b, 0x0b]);
+            let records: Vec<(&[&str], Vec<u8>)> = vec![
+                (&["asmheader"], vec![]),
+                (&["body"], fields(&[-1, -1, 2], &[])),
+                (&["transform"], t),
+            ];
+            reasons(&records)
+        };
+        let still = ["body without lump"];
+        assert_eq!(moved(1.0, 0.0, 1.0, 0x0b), still);
+        assert_eq!(moved(1.0 - 2.2e-16, -4.4e-16, 1.0, 0x0a), still);
+        let refused = ["body without lump", "transform (not identity)"];
+        assert_eq!(moved(1.0, 1.5e-5, 1.0, 0x0b), refused);
+        assert_eq!(moved(-1.0, 0.0, 1.0, 0x0a), refused);
+        assert_eq!(moved(1.0, 0.0, 1.01, 0x0b), refused);
     }
 
     /// A quarter of a cylinder of radius 2 cm about z, 3 cm high, as the fields of a net:

@@ -1625,10 +1625,24 @@ none), s32, reference (none in every record seen). The fields after those:
 | `edge` | reference `start` vertex, f64 start parameter, reference `end` vertex, f64 end parameter, reference `coedge`, reference `curve`, flag `sense`, text (`unknown`, `tangent`, `convex`, ...) |
 | `vertex` | reference `edge`, s32, reference `point` |
 | `point` | position |
-| `transform` | (only the first two common fields) 3 vectors (matrix rows), vector (translation), f64 scale, 3 flags. Every one seen is the identity (rows 1 0 0, 0 1 0, 0 0 1, no translation, scale 1, flags `0B`) |
+| `transform` | (only the first two common fields) 3 vectors (matrix rows), vector (translation), f64 scale, 3 flags; see "The body's transform" |
 
 A stream has a `body` record for every body; they are not chained, find them by name. Parts
 without a body exist (6 % of the corpus), and parts with up to 131.
+
+### The body's transform
+
+The three flags say, by the usual order in such records, whether it rotates, reflects, shears
+(only the first is ever seen set). No body of the corpus is really moved by it but one:
+
+- Most are the identity to the last digit with all flags `0B`.
+- 103 parts (39 each of 2012 and 2015, the others 2013 to 2026) have the first flag `0A` on
+  numbers that are the identity but for rounding: 95 have exact rows, in the others a row is off
+  by at most 4.4e-16, and the translation is at most 1.8e-15 cm. The flag alone says nothing.
+- `sprezy23.ipt` has all flags `0B`, exact rows and a translation of (1.54e-5, −1.40e-5,
+  −1.7e-32) cm: 0.2 µm. Which way it applies cannot be told from one part so small.
+
+The reader takes a transform within 1e-12 of the identity as none.
 
 ### Which bodies are the part
 
