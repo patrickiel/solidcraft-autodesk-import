@@ -4147,6 +4147,16 @@ tag, no text, the id 301; `single chanel pipette holder (spring).f3d` recipe 195
 two items, of 5 and of 7 ids. The ids are those of the entries' tags by the look; what
 the list says is not known. 74 of the 675 face selections of profiles counted below have
 one (59 one item, 15 two); their first entry finds the kept face as the others' does.
+Two forms of a profile's face are not read (`face not read`):
+- `FlangeCutter.f3z` (sheet metal) recipes 2041, 2309 and 540057: the u32 behind a tag's ids is
+  not 0 but `0x04000022`, `0x04000042`, `0x04000102`, `0x04000200`, `0x04000222` or `0x04000242`.
+  Read over it, the rest is laid out as ever, but the faces so named have no copy alone or
+  none at all; what the marks say is not known.
+- `HapCompass.f3z` Extrude3 (700, selection 260): recipe 263 is a `face_recipe_data` of one entry with
+  a negative id (tag `74`, −300). The kept face with that tag is the ring from radius 6 to
+  11.3665, and it is **not** what the extrude cut: the step removes 112.33 mm³, which are the four rings
+  of radii 1.1 to 2 of its sketch profiles alone (35.06 mm², 3.204 mm deep); with the kept face
+  786 go.
 The names:
 `bounded_face_recipe_data` (a face), `edge_recipe_data`, `vertex_recipe_data`,
 `face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
