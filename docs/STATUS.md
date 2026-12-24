@@ -77,19 +77,21 @@ refuses only after minutes (read since the Loft is). No rule from the geometry c
 stays a TIMEOUT in a full run, as in run 15.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Measured on f5a51a1 of 2026-12-23 (with Draft and the forms of Split, before moved
-imports) against the check of run 15: 553 files hold a history, in 4113 components that can have
-one (a component of base features only, or of a design that stores none, has nothing to import
-and is not counted); 2 files were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s;
-`OpenEarable ExG Earpiece.f3z`: no ZIP end record). **149 files are whole**, 1699 components hold
-their history; 31 more files and 402 components are read since and wait for the check. The other
-373 are held by the reading alone 145, the check alone 75, bodies with no chain alone 30 (moved,
-combined, mirrored or patterned bodies that no read feature made, bodies taken from another
-component), several of these 123.
+history). Measured on ba05deb of 2026-12-24 (`tools/fusion_blockers.py --whole`) against the check
+of run 15: 550 files hold a history, in 4049 components that can have one (a component of base
+features only, or of a design that stores none, has nothing to import and is not counted); 2 files
+were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s; `OpenEarable ExG Earpiece.f3z`:
+no ZIP end record). **149 files are whole**, 1687 components hold their history; **116 more files**
+and 1086 components are read since and wait for the check. The other 285 are held by the check
+alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside others, 58.
 
-**At most 325 files are whole once the reading is complete** (247 by the steps the plan
-names), 437 were SolidCraft to keep every history read; 116 never, as bodies with no chain stand.
+**At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
+history read. The order today, by whole files gained: profile regions 7, extents at an object 5,
+profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 4, Emboss 8
+(large), Loft 6 (large). Ahead of them stand the histories that are read whole and differ from the
+stored solid (`history-differs`: 13 files held by that alone), looked into now.
 
+The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
 Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
 far (Split: 9 estimated, 1 gained): a step counts as reading every form of its reasons, and a
 history read since the check counts as passing it. The order is the whole files gained for the
@@ -105,12 +107,12 @@ row marked ~ is a guess. "Holds" is components / files / files it alone holds ba
 | 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
 | 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
 | 7. Profile regions, the rest: a loop not closed by whole curves (41 / 35 / 1), pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves are read: 1 component and 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build) | medium | 4 | 220 | 303 | 104 / 73 / 1 |
-| 8. Loft, the rest: a face as a section (14 components), rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured) | large | 7 | 227 | 311 | 46 / 34 / 5 |
+| 8. Loft, the rest: rails, more than two sections and a region with a hole (SolidCraft builds another body: the surface is another, the hole is not filled), a point, a condition at an end, mapped points, a Loft's body moved, combined or brought into another component (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off) | large | 7 | 227 | 311 | 46 / 34 / 5 |
 | 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
 | 9. Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft or an extrude of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes and a Revolve held by other features too, a SurfaceStitch; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`) | large | 4 | 233 | 317 | 15 / 15 / 2 |
 | 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
 | 11. OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces") | medium | 3 | 243 | 335 | 57 / 37 / 0 |
-| 12. Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read); the other Pipes (a Convert Mesh is read as the solid it made: 2 components read, no whole file; a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
+| 12. Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read; a circular one of two instances over any angle too); the other Pipes (a Convert Mesh is read as the solid it made: 2 components read, no whole file; a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
 | 13. MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file) | medium | | | | 139 / 45 / 1 |
 
 The tool's own second row, profiles of a sketch text, of single curves and of several sketches
