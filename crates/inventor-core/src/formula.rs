@@ -45,7 +45,7 @@ fn read_at(m: &Model, number: u32, depth: usize) -> Option<Formula> {
             .flatten()
     };
     match m.type_of(number)? {
-        n::FORMULA_NUMBER if b.len() == layouts::FORMULA_NUMBER_LEN => Some(Formula::Number {
+        n::FORMULA_NUMBER if b.len() == m.layout.formula_number => Some(Formula::Number {
             value: f64::from_le_bytes(b.get(first..first + 8)?.try_into().ok()?),
             unit: reference(b, layouts::FORMULA_HEAD)?,
         }),

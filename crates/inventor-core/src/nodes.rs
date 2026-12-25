@@ -717,6 +717,11 @@ impl<'a> Reader<'a> {
         self.skip(self.layout.header_pad)
     }
 
+    /// The u32 after the name of a parameter; before 2011 its offset word stands there.
+    fn after_name(&mut self) -> Result<(), Error> {
+        self.skip(if self.layout.offset_words { 0 } else { 4 })
+    }
+
     /// Header B and the entity flags: (construction, reference).
     fn head_bf(&mut self) -> Result<(bool, bool), Error> {
         self.head_b()?;
@@ -771,7 +776,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         PARAMETER => {
             r.head_b()?;
             let name = r.c.text16()?;
-            r.skip(4)?;
+            r.after_name()?;
             let unit = r.reference()?;
             let formula = r.reference()?;
             r.f64()?;
@@ -1019,7 +1024,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         INT_PARAMETER => {
             r.head_b()?;
             r.c.text16()?;
-            r.u32()?;
+            r.after_name()?;
             Body::IntParameter { value: r.u32()? }
         }
         INT_LINK => {
@@ -1797,6 +1802,50 @@ mod tests {
             type_id: type_id.into(),
             data,
         }
+    }
+
+    /// Nodes of `conrod-brg.ipt` (2008), without the words that state their own offset.
+    #[test]
+    fn reads_nodes_with_offset_words() {
+        let raw: Vec<RawNode> = [
+            (
+                PARAMETER,
+                "000000002f000600000000000000000203001200000004000080160000001e00000022000000\
+                 26000000020000006400300032000000b4000000b50000003333333333b310403333333333b3\
+                 10400000ffff",
+            ),
+            (
+                FORMULA_NUMBER,
+                "000000003a0006000000fc0000000e0000003333333333b310400200",
+            ),
+            (
+                POINT,
+                "00000000210006000000b10000800002030012000000040000800f0000001e00000022000000\
+                 26000000400000002e0000002800008036000000000000000000000000000000000000000200\
+                 0030000000000200003000000000",
+            ),
+        ]
+        .iter()
+        .zip(1..)
+        .map(|((type_id, hex), number)| {
+            let hex: String = hex.split_whitespace().collect();
+            let mut n = node(type_id, &hex);
+            n.number = number;
+            n.data = crate::layouts::without_offset_words(type_id, &n.data);
+            n
+        })
+        .collect();
+        let sizes: Vec<_> = raw.iter().map(|n| n.data.len()).collect();
+        assert_eq!(sizes, [58, 20, 62]);
+        let layout = Layout::for_year(2008);
+        assert!(layout.offset_words && !Layout::for_year(2011).offset_words);
+        let model = Model::new(&raw, &layout);
+        assert!(model.failed.is_empty(), "{:?}", model.failed);
+        let body = |number| &model.get(number).unwrap().body;
+        assert!(matches!(body(1), Body::Parameter { name, formula: 181, value, .. }
+            if name == "d0" && *value == 4.175));
+        assert!(matches!(body(2), Body::FormulaNumber));
+        assert!(matches!(body(3), Body::Point { sketch: 40, x: 0.0, y: 0.0, reference: true }));
     }
 
     /// The nodes of sketch curves, put together here field by field (FORMAT.md "Ellipses and

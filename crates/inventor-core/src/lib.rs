@@ -283,11 +283,16 @@ impl Source {
         let design = file.segment(DESIGN_SEGMENT).and_then(|raw| {
             raw.ok_or_else(|| Error::Format(format!("no {DESIGN_SEGMENT} in the file")))
         });
-        let (raw, unread) = match design {
+        let (mut raw, unread) = match design {
             Ok(raw) => (raw, None),
             Err(e) if self.stored_solid().is_ok() => (Vec::new(), Some(e)),
             Err(e) => return Err(e),
         };
+        if file.layout.offset_words {
+            for node in &mut raw {
+                node.data = layouts::without_offset_words(&node.type_id, &node.data);
+            }
+        }
         let nodes = nodes::Model::new(&raw, &file.layout);
         // the final body, when it can be read: its edges tell where projected sketch curves come from
         let solid = self.stored_solid().ok();
