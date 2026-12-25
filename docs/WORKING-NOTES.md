@@ -1019,6 +1019,13 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   (`verbinder`, `seitenteil` and `bar` written, opened and saved: every key written is in the
   saved document); a document that says `solidcraft/96` still opens. `plugin check` says of the
   zip what it said (no problems, the two importer entries with their fields).
+- **A fillet's tangent chain is built past a vertex of four edges.** 0.68.0 refused it ("two
+  rounds side by side round a vertex of four edges would meet in a step there"), and the
+  refusal led to `tangent_chain: false`; 0.72.1 builds the chain, so a set that names only
+  the first of two edges in line rounds both. `BA27.ipt` `Fillet1`: 100601.48 mm³ with the
+  chain, 100634.39 without (both versions, and the file); the sketch after it then lost its
+  profiles. The importer now writes the switch itself (`docs/inventor/MAPPING.md`
+  "Fillet"). The chain still stops where a convex edge runs on into a concave one.
 
 ## SolidCraft 0.68.0 against 0.62.0
 
