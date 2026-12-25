@@ -1891,8 +1891,10 @@ component stays its solids):
   fit, size and fastener are texts nothing follows and are not written. A tapped hole's
   `diameter` is the minor diameter of its thread as a length (loss `hole-tapped-fixed`): the
   stored bore has it, not the hole's own parameter. Its thread is a feature of its own behind
-  it ("Thread" below). Which bodies it
-  drills is not read: every body under it, and the check decides.
+  it ("Thread" below). The bodies it
+  drills (FORMAT.md "Hole", the last holder) are its `participants`, named where the component has
+  another body at that step, as a cut's are ("Bodies of a join or cut"); where they can have no name,
+  and for class versions 3 and 4, every body under it, and the check decides.
 - **MoveFace** → `transform_face` (FORMAT.md "MoveFace"), in its place, under its name (made
   unique). SolidCraft's Transform Face takes one face, named by a point on it and by its body's
   name (required), so a MoveFace becomes one feature for each face it changes (`MoveFace1

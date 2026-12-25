@@ -4668,6 +4668,9 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   version 5 in 680 files, each with this holder; no other but 8 has it) what it names is a
   **body** (its recipe is a body's), no face the hole ends at; most likely the body the hole is
   drilled in (not compared).
+  **The last holder's bodies are the ones drilled**, no other that lies in the hole's way: Hole1 of
+  `Digital Level Holder v7.f3d` goes on through a second body, which the step the file keeps leaves whole;
+  drilled in the named one alone the step is met (−150.296 mm³; the other would lose 84.84).
 - an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
   (the name as for an extrude).
 

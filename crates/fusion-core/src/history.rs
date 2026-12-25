@@ -722,6 +722,8 @@ pub enum Feature {
         /// The form's sizes by SolidCraft's keys (`tip_angle`, `cb_diameter`, `cb_depth`,
         /// `cs_diameter`, `cs_angle`), each an expression.
         sizes: Vec<(&'static str, String)>,
+        /// The bodies it is drilled in; empty: every one under it.
+        bodies: Vec<String>,
     },
     /// Faces moved along their outward normals: an OffsetFaces, and the cylinder a thread
     /// sets to its size.
@@ -976,7 +978,8 @@ impl Feature {
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
-            Feature::Rib { .. } | Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
+            Feature::Hole { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Rib { .. } | Feature::Sketch { .. } => Vec::new(),
         }
     }
 }
@@ -1907,7 +1910,7 @@ impl History {
                     }
                     feature
                 }
-                Feature::Hole { name, position, direction, diameter, depth, form, sizes } => {
+                Feature::Hole { name, position, direction, diameter, depth, form, sizes, bodies } => {
                     let mut hole = json!({ "type": form });
                     for (key, size) in sizes {
                         hole[*key] = json!(size);
@@ -1924,6 +1927,9 @@ impl History {
                     // SolidCraft from the face, if it is not told
                     if depth.is_some() || *form == "counterbore" {
                         feature["measure_from"] = json!("position");
+                    }
+                    if !bodies.is_empty() {
+                        feature["participants"] = json!(bodies);
                     }
                     feature
                 }
@@ -9004,6 +9010,24 @@ impl Known<'_> {
             }
             held.sort_by_key(|r| acts.used.contains(r));
         }
+        self.among_others(design, held, features)
+    }
+
+    /// As [`Known::acted`], for a hole: the bodies its holder `bodies` names.
+    fn drilled(&self, design: &Design, bodies: Option<u64>, features: &mut [Feature]) -> Vec<String> {
+        let mut held: Vec<u64> = Vec::new();
+        for selection in bodies.and_then(|h| selections(design, h)).unwrap_or_default() {
+            let [record] = design.refs_of(selection, BODY_RECORD)[..] else { return Vec::new() };
+            if !held.contains(&record) {
+                held.push(record);
+            }
+        }
+        self.among_others(design, held, features)
+    }
+
+    /// The names of the bodies `held` where the component has another one at this step; empty:
+    /// there is no other, or one of them can have no name here.
+    fn among_others(&self, design: &Design, held: Vec<u64>, features: &mut [Feature]) -> Vec<String> {
         let there = |r: &u64| !self.gone.contains(r) && !self.taken.iter().any(|t| t.used.contains(r));
         let mut others = self.before.iter().filter_map(|m| self.records.get(m)).flatten().filter(|r| there(r) && !held.contains(r));
         if held.is_empty() || others.next().is_none() || held.iter().any(|r| self.parted(design, *r)) {
@@ -10169,6 +10193,8 @@ struct HoleRecord {
     edges: [Option<u64>; 2],
     thread: Option<u64>,
     tip: Option<u64>,
+    /// The holder of the bodies it is drilled in; none where it is not read.
+    bodies: Option<u64>,
 }
 
 /// A thread (docs/fusion/FORMAT.md "Thread"); lengths in cm.
@@ -10736,7 +10762,24 @@ fn hole_fields(design: &Design, id: u64, version: u32) -> Option<HoleRecord> {
         && is(plane, HOLE_PLANE)
         && is(second, HOLE_POINT)
         && edges.iter().all(|e| is(*e, PROFILE));
-    right.then_some(HoleRecord { tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+    let bodies = hole_bodies(design, &mut c, version);
+    right.then_some(HoleRecord { bodies, tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+}
+
+/// The holder of the bodies a hole is drilled in, behind the item of its tip angle.
+fn hole_bodies(design: &Design, c: &mut Cursor, version: u32) -> Option<u64> {
+    let ends = match version {
+        7 => c.count(1)?,
+        5 | 6 => 1,
+        _ => return None,
+    };
+    for _ in 0..ends {
+        design.reference(c)?;
+    }
+    // zero bytes, 8 to 20 by the stream, and a 1
+    let first = (0..=5).find_map(|_| c.u32().filter(|n| *n != 0))?;
+    let holder = design.reference(c)?.id()?;
+    (first == 1 && design.group(holder) == PROFILE).then_some(holder)
 }
 
 /// A hole's point (cm) and the number behind it: 17 and 6 a point on a face, 10 a sketch
@@ -14366,6 +14409,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 depth: None,
                 form: "simple",
                 sizes: Vec::new(),
+                bodies: Vec::new(),
             });
             continue;
         }
@@ -14485,6 +14529,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     wanted.push(p);
                 }
             }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.drilled(design, h.bodies, &mut out.features);
             for point in points {
                 let at = out.features.len();
                 if tapped.is_none() {
@@ -14500,6 +14546,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     depth: cone.map(|cone| format!("{} mm", num(cone * MM))),
                     form,
                     sizes: Vec::new(),
+                    bodies: bodies.clone(),
                 });
             }
             // its thread is a feature of the timeline too, and written there
@@ -17235,6 +17282,7 @@ mod tests {
     #[test]
     fn a_hole_is_written_with_its_place_its_direction_and_its_form() {
         let hole = |depth: Option<&str>, form, sizes| Feature::Hole {
+            bodies: Vec::new(),
             name: "Hole1".into(),
             position: [250.0, -9.09, -683.01],
             direction: [-1.0, 0.0, 0.0],
@@ -17658,6 +17706,13 @@ mod tests {
             hole.extend(slot(None));
         }
         hole.extend(slot(Some(26)));
+        if class >= 5 {
+            // no end, zero bytes, the bodies
+            hole.extend(if class == 7 { vec![0; 4] } else { slot(None) });
+            hole.extend(vec![0; if class == 5 { 12 } else { 20 }]);
+            hole.extend(1u32.to_le_bytes());
+            hole.extend(slot(Some(32)));
+        }
         let mut point = vec![0; 23];
         [1.0f64, 2.0, 0.6].iter().for_each(|v| point.extend(v.to_le_bytes()));
         point.extend(17u32.to_le_bytes());
@@ -17672,6 +17727,7 @@ mod tests {
                 item(20), item(21), item(22), item(23), item(24), item(25), item(26),
                 ("69EE2FA7-0000-0000-0000-000000000000", 30, "", point),
                 ("F2A7590D-0000-0000-0000-000000000000", 31, "", plane),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 32, "", vec![0, 0]),
             ],
             &[],
         )
@@ -17740,6 +17796,7 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         let h = hole_fields(&design, 10, 7).unwrap();
         assert_eq!((h.tap, h.shape, h.placement, h.depth, h.second), (Some(2), 2, 0, None, None));
+        assert_eq!(h.bodies, Some(32));
         assert_eq!((h.counterbore, h.countersink), ([None, None], [Some(22), Some(23)]));
     }
 
@@ -17753,6 +17810,7 @@ mod tests {
             let h = hole_fields(&design, 10, class).unwrap();
             assert_eq!((h.tap, h.flags, h.shape, h.along, h.placement), (None, [1, 1, 0, 0], 1, class == 4, 1), "{class}");
             assert_eq!((h.points, h.plane, h.depth, h.diameter, h.second, h.thread, h.tip), (vec![30], Some(31), Some(24), Some(25), Some(30), None, Some(26)));
+            assert_eq!(h.bodies, (class == 5).then_some(32), "{class}");
             // as another class version nothing of it is where it should be
             assert!(hole_fields(&design, 10, if class == 3 { 4 } else { 3 }).is_none(), "{class}");
         }
@@ -20602,6 +20660,23 @@ mod tests {
         assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
         // an intersect keeps to the bodies it names, as a cut does
         assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "Body 33");
+    }
+
+    #[test]
+    fn a_hole_names_the_bodies_it_is_drilled_in_where_there_are_others() {
+        let (meta, bulk) = sweeps(EXTRUDE, vec![0, 0], &[], &[]);
+        let design = Design::new(&meta, &bulk).unwrap();
+        let drilled = |made: Vec<u64>, holder| {
+            let (records, mirrored) = (HashMap::from([(10, made)]), BTreeSet::from([32, 33, 34]));
+            let known = Known { before: &[10], gone: &BTreeSet::new(), makers: &HashMap::new(), records: &records, mirrored: &mirrored, patterned: &BTreeSet::new(), taken: &[], told: &BTreeSet::new() };
+            known.drilled(&design, holder, &mut [])
+        };
+        assert_eq!(drilled(vec![32, 33, 34], Some(15)), ["Body 33"]);
+        assert_eq!(drilled(vec![32, 33, 34], Some(14)), ["Body 32", "Body 33"]);
+        // no other body, a selection that names none, no holder
+        assert_eq!(drilled(vec![32, 33], Some(14)), [""; 0]);
+        assert_eq!(drilled(vec![32, 33, 34], Some(17)), [""; 0]);
+        assert_eq!(drilled(vec![32, 33, 34], None), [""; 0]);
     }
 
     /// `MGB_3.f3z`, `planet 4 v2`: its one join names a selection without a body record.
