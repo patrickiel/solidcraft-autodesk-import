@@ -2561,6 +2561,7 @@ others within a second of before.
 | `plane-surface` | `PLANE`, placement (origin, normal, u) |
 | `cone-surface`, sine 0 | `CYLINDRICAL_SURFACE`, placement (centre, axis, major), radius \|major\| |
 | `cone-surface`, sine 0, ratio ≠ 1 | `SURFACE_OF_LINEAR_EXTRUSION(ellipse, VECTOR(axis, 1))` with the `ELLIPSE` of the cross-section written as for an `ellipse-curve` (normal = axis). Its STEP normal (tangent of the ellipse × axis) points away from the axis, so same_sense follows the rule of the cylinder. All 61 corpus parts this brought in (13 distinct) import closed and whole |
+| `cone-surface`, half angle below 1e-11 but not 0 | as sine = 0: SolidCraft 0.68.0 refuses the cone ("a negative radius or a semi angle outside (0, 90°)" at 1e-12, not at 1e-11). `Rubber Link bent.ipt` (6e-14, 23 faces) and `20_Cube_Insert_RMS.ipt` (3.6e-13, 50 faces) |
 | `cone-surface`, sine ≠ 0 | `CONICAL_SURFACE` with radius \|major\| and half angle atan \|sine / cosine\|; its placement axis is `axis` when sine / cosine > 0 and −`axis` otherwise (a STEP cone widens along its axis) |
 | `cone-surface`, sine ≠ 0, ratio ≠ 1 | STEP has no elliptical cone: the rational `B_SPLINE_SURFACE_WITH_KNOTS` that is exactly the surface (`step::elliptical_cone`), written as a `spline-surface` with weights. Around (u, closed): the cross-section ellipse at height h, a cos t · major + b sin t · (axis × major) with a = s(h) · \|major\| and b = ratio · a (s(h) of FORMAT.md), as four quarter arcs of degree 2 counter-clockwise about `axis` from t₀: 9 points, at t₀ + kπ/2 on the ellipse (weight 1) and between them at t₀ + π/4 + kπ/2 √2 times as far out (weight √½), knots 0 to 4 (multiplicities 3, 2, 2, 2, 3). t₀ is the first of π/64, 2π/64, ..., 31π/64 that keeps half a degree (in t, modulo a quarter turn) from every vertex of the faces on the surface, else the clearest of them (`step::net_start`): never on the ellipse's axes, where SolidCraft 0.52.0 left a face of `beak_lower.ipt` out ("pcurves failed ... knot multiplicity"; the same net started 1e-9 rad off the axes, or anywhere else tried, read whole; the half degree from the vertices is a precaution, not measured). Along (v): degree 1 from h₀ to h₁, knots h₀, h₁. h₀ and h₁ are the lowest and highest heights over the axis of the vertices and the three points inside each edge of every face on that surface, each widened by a quarter of their distance plus a thousandth of \|major\|, but towards the apex by at most half the way there, and to the apex itself (a row of 9 equal points) when a face reaches it (s ≤ 0 within rounding). ∂u × ∂v points away from the axis, so same_sense follows the rule of the cone. A face beyond the apex (s < −1e-9 at a point of its edges): reason `cone-surface (elliptical cone: a face beyond its apex)`. Read by SolidCraft 0.52.0 exactly (WORKING-NOTES "Reading our STEP") |
 | `sphere-surface` | `SPHERICAL_SURFACE`, placement (centre, pole, u) after "Frame of a sphere", radius \|radius\| |
@@ -3051,16 +3052,15 @@ curves, 318 import closed, whole and with the right body count; the failures see
   So the 1e-5 limit stays for exact solids.
 
 - Helix curves and surfaces (on the 68 corpus parts that have them, 51
-  distinct names): 56 parts (39 names) import closed, with every face and no face turned
-  over. SolidCraft's own limits keep 6 open: a band on a cylinder or cone between two helix
+  distinct names): 57 parts (40 names) import closed, with every face and no face turned
+  over. SolidCraft's own limits keep 5 open: a band on a cylinder or cone between two helix
   edges of more than 64 turns ("a face that winds 115.8 turns about its axis, past the 64 a
   form takes", `SD.00.04.00.02.ipt`, a ball screw; "an edge of a face that winds round its
   axis, whose curve has too many knot spans", `01-Electronic-Compartment-Height-Adjusted.ipt`,
   67 turns: the same with 8 spans a turn, the fewest a spline of degree 7 can do with), "a
   band whose other loops leave its seam no angle" (`Main Axis Shaft.ipt`), "a band winding
   round its axis whose rulings from its vertices meet another loop first" (`BiThread.ipt`),
-  "cone with a negative radius or a semi angle outside (0, 90°)" (`Rubber Link bent.ipt`: a
-  cone face, not a helix one), a stored net left at its range end (`support_joint.ipt`).
+  a stored net left at its range end (`support_joint.ipt`).
   `Ch5_tut4.ipt` has three faces turned over that are no helix faces (turning the helix nets
   over on purpose adds exactly the helix faces to that count, on four parts tried: the
   normal rule is the one SolidCraft reads from the loops). A B-spline with some thousands of

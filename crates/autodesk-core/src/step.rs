@@ -194,7 +194,7 @@ impl Writer {
                     self.add(&format!(
                         "SURFACE_OF_LINEAR_EXTRUSION('',#{section},#{vector})"
                     ))
-                } else if sine == 0.0 {
+                } else if (sine / cosine).abs() < NO_CONE {
                     let at = self.placement(centre, axis, major);
                     self.add(&format!("CYLINDRICAL_SURFACE('',#{at},{})", real(radius)))
                 } else {
@@ -893,6 +893,10 @@ fn sphere_frame(centre: V3, pole: V3, u: V3, radius: f64, points: &SpherePoints)
 
 /// The least angle (radians) the loops of a torus face must leave free for a seam circle.
 const SEAM_ROOM: f64 = 0.02;
+
+/// A cone that opens by less than this (radians) is written as a cylinder: SolidCraft refuses a
+/// half angle of 1e-12 and takes 1e-11, and over a metre the two are 0.00000001 mm apart.
+const NO_CONE: f64 = 1e-11;
 
 /// How far (mm) a face's vertex may lie from the point where its torus meets the axis.
 const TIP_OFF: f64 = 0.001;
@@ -2028,6 +2032,19 @@ mod tests {
         let crowded: Vec<f64> = (0..400).map(|i| i as f64 * 0.9 * degree).collect();
         let start = net_start(&crowded);
         assert!(start > 0.0 && start < std::f64::consts::FRAC_PI_2);
+    }
+
+    #[test]
+    fn a_cone_without_an_angle_is_a_cylinder() {
+        let cone = |sine: f64| {
+            let mut s = tube(4.0, 1.0, 2.0);
+            if let Surface::Cone { sine: to, .. } = &mut s.surfaces[2] {
+                *to = sine;
+            }
+            write(&s, "tube").matches("CYLINDRICAL_SURFACE").count()
+        };
+        assert_eq!(cone(0.0), cone(-3.6e-13));
+        assert_eq!(cone(0.0), cone(1e-10) + 1);
     }
 
     #[test]
