@@ -169,15 +169,16 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   file's own vertex tolerances, which STEP cannot carry; not explained: the VEX angles and channels and others
   (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.
   The plugin keeps a few such histories the command line refuses (`evaluate` does not say the words).
-- Files read whole whose history gives other solids, cause open: `z_chain_guide` Loft1, `Closed_Exhaust_Plate_MM`
-  (`Component`), `nozzle_probe` C-Pattern1. The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
+- Files read whole whose history gives other solids, cause open: `Closed_Exhaust_Plate_MM` (`Component`):
+  its thread Filetage1 ends where a later chamfer's cone begins, which only the file's step bodies show, and
+  Chanfrein6 takes its edges from an older copy of the picked face (15.877 mm³ off, the file 24.555); it
+  waits for a face outline SolidCraft cannot be given besides. `z_chain_guide` Loft1 and `nozzle_probe` C-Pattern1 are
+  SolidCraft's (`docs/fusion/REFUSALS.md`). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
   Checked against their bodies: nearly all are SolidCraft's limits (`docs/fusion/REFUSALS.md`). A refused blend is asked
-  again without its chain and edge by edge (`Non_movable_piece.f3d` whole). An earlier feature departs, cause open:
-  `pcb_din_clip_x3` Extrude6, `z_motor_mount_a_x2` Hole2, `C01_2_base_snapshot` Extrude8, `btt-hdmi-5` Extrude5.
+  again without its chain and edge by edge (`Non_movable_piece.f3d` whole).
 - Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
-  import that builds fewer bodies: 4 / 2. An extrude of another form: `DeskPad`, `bearing-cap`, `Battery`. Single ones: `Hole1` of
-  `Advance Design 2 v1.f3d` (2 components), joins that build another number of bodies
+  import that builds fewer bodies: 4 / 2. Single ones: joins that build another number of bodies
   (`GT2 Idle pulley`, `spline`), Move1 of the water pump (2 files: the file did not move the body).
 - Read since: a thread over a part of its length (5 / 5, the pen's files, each whole now), and a
   fillet's or chamfer's edge where an edge of another body lies (4 / 4, `CleanArm-01.f3d` whole).
