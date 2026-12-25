@@ -1672,9 +1672,9 @@ to the same node). In 85 of them the history behind the model ("The history behi
 below) holds every such body as removed by one of its steps: it was split, taken into another
 body or deleted, and the bodies that are there are the part (`Smoke_Detector.ipt`: 21972, the
 first solid, removed; 22579, 22580 and 23268 there). The rebuilt history says the same where a
-split or a Combine is all it lacks: `V5 Battery.ipt`, `N-565.260_N-565_26mm.SPLIT.ipt` and
-`AJS8-100-0.5H.6mmGap.ipt` have the volume of the bodies that are there, with another number of
-bodies. In the other 12 the history never held the body (`Combustion Shell.ipt` 86895,
+split or a Combine is all it lacks: `AJS8-100-0.5H.6mmGap.ipt`, `N-565.260_N-565_26mm.SPLIT.ipt`,
+`8P-MainWingJoint Clamp.ipt`, `04-RaspberryPiZeroW.ipt` and `Sprager.ipt` have the volume of
+the bodies that are there to 1e-11, four of them with another number of bodies. In the other 12 the history never held the body (`Combustion Shell.ipt` 86895,
 `LRM1-Step.ipt` 1, `RH4D_hand_base.ipt` 4624); what it was is not known, and such a part has
 no reference.
 
