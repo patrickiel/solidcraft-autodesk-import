@@ -2324,7 +2324,9 @@ Reading rules:
 - The part's solids are the `body` records whose identifier is named by a body node of kind 0
   (FORMAT.md "Which bodies are the part"). Other bodies are not part of the final solid: they
   are left out and counted (`other_bodies`). No body of kind 0: "no reference" (`no solid body`).
-  A kind 0 identifier without `body` record: `solid body is not in the stream`.
+  A kind 0 identifier without `body` record is passed over when the stored history shows that
+  body as removed and another solid of the part is there; otherwise: `solid body is not in the
+  stream`.
 - From each such body follow lump → shell → face → loop → coedge → edge → vertex → point and
   the surfaces and curves they use. Records not reached this way are not looked at.
 - Each lump is one solid. A lump with several shells is a solid with voids: its outer shell is

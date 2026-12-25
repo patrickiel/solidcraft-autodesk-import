@@ -3629,6 +3629,21 @@ pub fn stored_curve(parsed: &Parsed, node: &[u8], id: i32) -> Result<Curve, Bloc
     }
 }
 
+/// The identifiers of the bodies that a step of the history kept with the solid removed
+/// (docs/inventor/FORMAT.md "Which bodies are the part"); none when it cannot be read.
+fn removed_bodies(parsed: &Parsed, node: &[u8]) -> HashSet<i32> {
+    let Ok((stream, history)) = parsed.with_history(node) else {
+        return HashSet::new();
+    };
+    let changes = history.iter().flat_map(|state| &state.changes);
+    changes
+        .filter_map(|&change| match change {
+            (Some(n), None) => body_id(stream.data, stream.records.get(n)?),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Reads the node of type [`SOLID_NODE`] into the model. Only the bodies whose identifier is
 /// in `solid_ids` are the part's solids; other bodies are counted and left out.
 pub fn read(node: &[u8], solid_ids: &[i32]) -> Result<Solid, Blocked> {
@@ -3654,8 +3669,13 @@ pub fn read_in(parsed: &Parsed, node: &[u8], solid_ids: &[i32]) -> Result<Solid,
             None => return Err(Blocked::one("malformed body")),
         }
     }
-    if solid_ids.iter().any(|id| !found.contains(id)) {
-        return Err(Blocked::one("solid body is not in the stream"));
+    // a descriptor can outlive its body: one that a later step removed is no solid of the part
+    let mut missing = solid_ids.iter().filter(|id| !found.contains(id)).peekable();
+    if missing.peek().is_some() {
+        let removed = removed_bodies(parsed, node);
+        if found.is_empty() || !missing.all(|id| removed.contains(id)) {
+            return Err(Blocked::one("solid body is not in the stream"));
+        }
     }
     model(stream, &bodies, other_bodies)
 }
@@ -7197,6 +7217,59 @@ mod tests {
             reasons(&[(&["asmheader"], vec![])]),
             ["solid body is not in the stream"]
         );
+    }
+
+    #[test]
+    fn a_body_the_history_shows_as_removed_is_no_solid_of_the_part() {
+        let mut node = stream(&[
+            (&["asmheader"], vec![]),
+            (&["body"], fields(&[2, -1, -1], &[])),
+            (&["lump"], fields(&[-1, 3, 1], &[])),
+            (&["shell"], fields(&[-1, -1, 4, -1, 2], &[])),
+            (&["face"], fields(&[-1, -1, 3, -1, 5], &[0x0b, 0x0b])),
+            (&["mesh", "surface"], vec![]),
+        ]);
+        let int = |out: &mut Vec<u8>, v: i32| {
+            out.push(0x04);
+            out.extend_from_slice(&v.to_le_bytes());
+        };
+        text(&mut node, 0x0d, "history_stream");
+        for v in [2, 2, 0, 0] {
+            int(&mut node, v);
+        }
+        refs(&mut node, &[0, 0, 0, -1]);
+        node.push(0x11);
+        // one step, which removed record 6
+        text(&mut node, 0x0d, STATE);
+        for v in [2, 1, 0] {
+            int(&mut node, v);
+        }
+        refs(&mut node, &[-1, -1, 0, -1, 0]);
+        node.push(0x0b);
+        int(&mut node, 1);
+        refs(&mut node, &[0]);
+        int(&mut node, 2);
+        int(&mut node, 1);
+        refs(&mut node, &[6, -1]);
+        for v in [0, 0, 0] {
+            int(&mut node, v);
+        }
+        node.push(0x11);
+        text(&mut node, 0x0d, HISTORY_END);
+        // record 6: the body with the identifier 9, as it was
+        text(&mut node, 0x0d, "body");
+        refs(&mut node, &[-1]);
+        int(&mut node, 9);
+        refs(&mut node, &[-1, -1, -1, -1]);
+        node.push(0x11);
+        text(&mut node, 0x0d, DATA_END);
+
+        let why = |ids: &[i32]| read(&node, ids).unwrap_err().reasons;
+        // passed over: only what stands in the way of the other solid is left
+        assert_eq!(why(&[7, 9]), ["mesh-surface"]);
+        // never seen, or nothing but removed bodies: refused
+        assert_eq!(why(&[7, 10]), ["solid body is not in the stream"]);
+        assert_eq!(why(&[9]), ["solid body is not in the stream"]);
     }
 
     /// Boxes of 1 cm with their corners at `corners` as one body, lump and shell. Vertices

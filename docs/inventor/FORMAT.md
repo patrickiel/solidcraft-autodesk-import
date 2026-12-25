@@ -1666,6 +1666,18 @@ ones (in `Fan Cover Mold_LR-100-36.ipt` a cylinder with all normals pointing inw
 real solid). What exactly they are for is not known; they are not part of the final solid. A
 few bodies have no such node at all (open ones in the cases seen).
 
+**A node can outlive its body.** In 97 parts of the corpus a node of kind 0 names a body that
+is not in the current model; its other fields are those of any other (the reference at 11 leads
+to the same node). In 85 of them the history behind the model ("The history behind the model"
+below) holds every such body as removed by one of its steps: it was split, taken into another
+body or deleted, and the bodies that are there are the part (`Smoke_Detector.ipt`: 21972, the
+first solid, removed; 22579, 22580 and 23268 there). The rebuilt history says the same where a
+split or a Combine is all it lacks: `V5 Battery.ipt`, `N-565.260_N-565_26mm.SPLIT.ipt` and
+`AJS8-100-0.5H.6mmGap.ipt` have the volume of the bodies that are there, with another number of
+bodies. In the other 12 the history never held the body (`Combustion Shell.ipt` 86895,
+`LRM1-Step.ipt` 1, `RH4D_hand_base.ipt` 4624); what it was is not known, and such a part has
+no reference.
+
 How the pieces relate (each statement checked on a fifth of the corpus without exception
 unless a number is given):
 
