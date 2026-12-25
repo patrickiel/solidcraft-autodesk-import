@@ -1446,7 +1446,7 @@ fn length(v: V3) -> f64 {
 }
 
 /// The angle between two unit vectors, 0 to π.
-fn angle(a: V3, b: V3) -> f64 {
+pub(crate) fn angle(a: V3, b: V3) -> f64 {
     length(cross(a, b)).atan2(dot(a, b))
 }
 
@@ -1764,7 +1764,7 @@ fn in_hull(h: &[[f64; 2]], p: [f64; 2]) -> bool {
 /// edges, each partial arc or spline taken as its chord, which counts the same for a point
 /// outside the arc's circle (or the convex hull of the spline's control points), so the point must lie outside those; a
 /// whole circle (a hole) counts when the point is within it.
-fn inside_plane_face(named: &Named, f: usize, origin: V3, normal: V3) -> Result<V3, String> {
+pub(crate) fn inside_plane_face(named: &Named, f: usize, origin: V3, normal: V3) -> Result<V3, String> {
     let n = unit(normal).ok_or("no normal")?;
     let seed = if n[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]

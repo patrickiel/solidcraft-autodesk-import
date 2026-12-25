@@ -38,6 +38,7 @@ pub mod script;
 pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
+mod step_planes;
 
 pub use autodesk_core::{curve, geom, helix, regions, step, winding};
 

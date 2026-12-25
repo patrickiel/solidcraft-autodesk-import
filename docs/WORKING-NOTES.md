@@ -1026,7 +1026,6 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   chain, 100634.39 without (both versions, and the file); the sketch after it then lost its
   profiles. The importer now writes the switch itself (`docs/inventor/MAPPING.md`
   "Fillet"). The chain still stops where a convex edge runs on into a concave one.
-
 - Nothing in the release notes on the plugin interface, the manifest, `evaluate` or
   `solidcraft-cli`'s flags; File > Open takes several files at once since 0.70.0 (the notes do
   not say what an importer sees of it). New refusals the notes name: a fillet that would
@@ -1041,6 +1040,31 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
 - A pick of a fillet or chamfer that lies on no edge of the body is carried to the nearest
   edge, and the feature's words say so when it fails ("1 pick(s) lie on no edge of the body
   now ... and were carried to the nearest one": `round-at-a-foot-onto-a-rounded-edge.both-pieces`).
+- **A `face` pick of `assembly.constraint.create` takes the face nearest to the point as the
+  face is trimmed**; 0.68.0 took the face whose plane the point lies on, even where that face is
+  cut away. Shown on `bar.ipt` with a pocket (radius 6 mm, 5 mm deep) at [200, 97] in its top
+  face at z = 15: the pick [200, 97, 15] now gives the pocket's floor, and the mate conflicts.
+  A point off the solid (z = 16 and up) gives the top face, but the saved joint then has no
+  `face` name. A pick nearest to a face that is neither planar nor round is refused ("joint
+  origin: face ... is not planar or round"), which ends the run and costs the constraint: no
+  pick is tried blindly. Joints saved with a face name still hold.
+- **Constraints 0.68.0 wrote and 0.72.1 does not**, the same program on 119 assemblies without
+  changed solids: 1949 of 2033 written before, 1983 now; 8 assemblies lose one each. Four are
+  mates and flushes picked at the plane's origin because no point inside the face was found
+  (`PC Chassis` Mate:37, `A-Platform` Flush:154, `M178-2000-Base_Phantom` Mate:1,
+  `DGB_000_DriveGearBox_MIR1` Mate:10): the point lies off the face, and moving it out along
+  the normal does not help. Lead: `constraints::inside_plane_face` keeps clear of the whole disc
+  of a partial arc; `step_planes` follows arcs as chords and finds a point there. Four are round
+  sides picked on the wall or rim (`Hopper Rest 8-32` Mate:4, `Spring Assembly` Mate:44,
+  `scissors` Insert:2, `SM-ZA02` Mate:3), cause not looked for.
+- **One refused pick can cost an assembly all its later constraints.** On 141 assemblies with
+  changed solids 0.68.0 wrote 5226 constraints and 0.72.1 4781 (the program before the pick was
+  taken on the changed solid; that gives 4 more). 446 of the losses are two files that open
+  slowly: `FullAssembly (1)` (384 written, now 6) and `474-2000` (107, now 39). There 0.72.1
+  refuses picks 0.68.0 took ("joint origin: face `F173:face:26` is not planar or round", "no
+  cylindrical face there"), each refusal costs an opening, and past the 30 s the importer asks
+  no more: 381 and 67 constraints "not asked". Open: which picks these are, and whether asking
+  the unsure picks last keeps the others.
 
 ## SolidCraft 0.68.0 against 0.62.0
 
@@ -2018,9 +2042,10 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   check, which finds a body by its definition's name and the path of occurrence names.
 - **A body is named after its import's product name**: a changed solid written with its
   occurrence's name as the product's comes in as `bar:3`, beside `bar` of the part's component.
-- **A constraint picked where its face is cut away**: SolidCraft takes the face around the
-  point; where the face is gone whole it takes the nearest other face, the proof says "off by",
-  and the importer leaves it out (`assembly-constraint-refused`).
+- **A constraint picked where its face is cut away**: SolidCraft takes the nearest face (see
+  "SolidCraft 0.72.1 against 0.68.0"), so the importer picks a planar side on the changed solid
+  itself; where the face is gone whole the constraint does not hold there, and the importer
+  leaves it out (`assembly-constraint-refused`).
 - **Making test solids from the fixtures**: `solidcraft-cli run SCRIPT --in PART.step --out
   CUT.step` with one `solid.cylinder {operation: "cut", targets: [body]}`; `bar.ipt` has little
   material at most spots of its top face: check the volume taken against πr²h
