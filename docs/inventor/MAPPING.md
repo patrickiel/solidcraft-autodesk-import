@@ -2821,7 +2821,8 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   its nearest two vertices that are not in one place (1e-9 mm; the new vertices of faces
   written in half turns, *Winding faces in half turns*, count: `Rotor-inventor-1.ipt`, one
   face in pieces, had 291 edges off their faces with 1.E-5 and has none with its u of
-  0.015). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
+  0.015. Of 50 screws and nuts with such faces, 24 that "needed repair" with 1.E-5 come in
+  clean, one standoff the other way round, the volumes the same). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
   states a tolerance of 0.05 mm, but the part has edges as short as 4.934e-2 mm: read at
   1.233e-2 mm", a quarter of that edge), the edges then stay off their faces, and what it
   reads can be another body: a corpus part with an edge of 2.8e-4 mm written with u = 0.0042
