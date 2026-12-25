@@ -18,7 +18,12 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open. Taken, and can be undone:
+- May the importer write small sketches and cuts the designer never made, where SolidCraft builds a chamfer's corner
+  otherwise than Fusion? Example: eight cuts in place of the corners of Chamfer1 would free the three `Soft Jaw.f3d`,
+  and may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails. Recommendation: no, the history would no longer
+  be the designer's. Until then these files open as their exact solids.
+
+Taken, and can be undone:
 
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
@@ -160,6 +165,8 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
   the edges and the size are the file's, whose fault is not settled.
+- Files read whole whose history gives other solids, cause open: `z_chain_guide` Loft1, `Closed_Exhaust_Plate_MM`
+  (`Component`), `nozzle_probe` C-Pattern1. The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
   Checked against their bodies: nearly all are SolidCraft's limits (`docs/fusion/REFUSALS.md`). A refused blend is asked
   again without its chain and edge by edge (`Non_movable_piece.f3d` whole). An earlier feature departs, cause open:
