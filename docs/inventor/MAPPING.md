@@ -2569,6 +2569,7 @@ others within a second of before.
 | `torus-surface`, \|minor\| > \|major\| | `DEGENERATE_TOROIDAL_SURFACE` with radii \|major\| and \|minor\| and select_outer = major > 0 (the outer part; `.F.` is the inner part) |
 | face | `ADVANCED_FACE(bounds, surface, same_sense)`; same_sense = sense is forward when the STEP normal is the stored normal, the opposite otherwise. The STEP normal is the stored one for a plane; for cylinder and cone (STEP: away from the axis) when cosine > 0; for a sphere (STEP: away from the centre) when radius > 0; for a torus (STEP: away from the centre line of the tube) when minor > 0, and the other way round on the inner part of a self-cutting torus, where the STEP normal points to the centre line; for a spline surface (STEP: ∂/∂u × ∂/∂v) when the reading rule above says so |
 | face on a ring torus that keeps the handle (every loop a hole) | the same `ADVANCED_FACE` with a first bound of its own: the torus's two seam circles (*Torus faces that keep the handle*, below) |
+| loop that runs along edges and back | not written (*Slits in a face*, below) |
 | face with edge loops on a torus whose tube crosses its axis, both tips as vertex loops | the same `ADVANCED_FACE` with a seam from tip to tip in place of the two vertex loops (*Torus faces that hold both tips*, below) |
 | lump with one shell | `MANIFOLD_SOLID_BREP` on a `CLOSED_SHELL` |
 | lump with voids | `BREP_WITH_VOIDS(outer CLOSED_SHELL, (voids))`. Each void is `ORIENTED_CLOSED_SHELL(*, CLOSED_SHELL, .F.)`: STEP wants the shell as seen from inside the void and then turned over, so its faces are written with the opposite same_sense and their bounds as `FACE_BOUND(.., .F.)` (the loops still run for the stored normal) |
@@ -2725,6 +2726,19 @@ loops alone decide.
 Faces turned over that are no thin ring stay "no reference": a spline face with 14 holes
 (`ringOuter_Split_MIR.ipt`), a plane face of 31 arcs and lines (`Trimmed Leaktite ... Hopper
 V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`.
+
+**Slits in a face** (measured on 0.68.0; `step::without_slits`). Where something touches a face
+from outside along a line, the face can have a loop of its own that runs along that line and
+back (FORMAT.md "Edges where the body touches itself"): it bounds nothing. SolidCraft refuses the
+face ("pcurves failed", "loop encloses no (u, v) area"). So a loop that runs out along edges and
+back along the same ones, edges no other loop uses, is not written, and the face is the same
+without it. The face keeps the loop when it has no other edge loop and lies on anything but a
+sphere or a ring torus (the two SolidCraft reads without bounds). Checked on the six rolling
+bearings of the corpus that were refused for it: closed, every face there, and the balls exact
+(`Rolling bearing 70000B S723 GB_T 292-94.ipt`: 3.1566 mm³ each, 4/3 π 0.91³). Left: SolidCraft
+says "needs repair before it can be modelled" of such a bearing (`SmShell::Test #22`), since
+its rings and balls are one shell in several pieces; with every piece a solid of its own the
+remark is gone. Not done: it changes the body counts of the check.
 
 **Torus faces that hold both tips** (measured on 0.68.0; `step::tip_seam`). A ball's seat
 revolved a little off its axis lies on a lemon (|minor| > |major|), and the face can be the

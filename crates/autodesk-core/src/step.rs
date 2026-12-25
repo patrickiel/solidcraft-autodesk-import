@@ -1,6 +1,7 @@
 //! Writes the stored solid as STEP text (ISO 10303-21, AP214), following docs/inventor/MAPPING.md
 //! "The stored solid as STEP". Lengths are mm, angles radians.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -1390,8 +1391,60 @@ pub fn write_open(surface: &Solid, name: &str) -> String {
     write_as(surface, name, true)
 }
 
+/// Whether a loop is a slit: it runs out along edges and back along the same ones, so it
+/// bounds nothing.
+fn is_slit(uses: &[(usize, bool)]) -> bool {
+    let mut out: Vec<(usize, bool)> = Vec::new();
+    for &(e, along) in uses {
+        match out.last() {
+            Some(&(last, way)) if last == e && way != along => {
+                out.pop();
+            }
+            _ => out.push((e, along)),
+        }
+    }
+    !uses.is_empty() && out.is_empty()
+}
+
+/// The solid without the slits in its faces (docs/inventor/MAPPING.md "Slits in a face"): the
+/// loops that run along edges no other loop uses and back. A face keeps them when nothing
+/// else bounds it and SolidCraft does not read its surface without bounds.
+fn without_slits(solid: &Solid) -> Cow<'_, Solid> {
+    let slit = |l: &Loop| matches!(l, Loop::Edges(uses) if is_slit(uses));
+    if !solid.faces.iter().any(|f| f.loops.iter().any(slit)) {
+        return Cow::Borrowed(solid);
+    }
+    let mut used: HashMap<usize, usize> = HashMap::new();
+    for l in solid.faces.iter().flat_map(|f| &f.loops) {
+        if let Loop::Edges(uses) = l {
+            for &(e, _) in uses {
+                *used.entry(e).or_default() += 1;
+            }
+        }
+    }
+    let own = |l: &Loop| matches!(l, Loop::Edges(uses) if uses.iter().all(|(e, _)| used[e] == 2));
+    let mut out = solid.clone();
+    for face in &mut out.faces {
+        let gone = |l: &Loop| slit(l) && own(l);
+        let bounded = face
+            .loops
+            .iter()
+            .any(|l| matches!(l, Loop::Edges(_)) && !gone(l));
+        let whole = match solid.surfaces[face.surface] {
+            Surface::Sphere { .. } => true,
+            Surface::Torus { major, minor, .. } => major >= minor,
+            _ => false,
+        };
+        if bounded || whole {
+            face.loops.retain(|l| !gone(l));
+        }
+    }
+    Cow::Owned(out)
+}
+
 fn write_as(solid: &Solid, name: &str, open: bool) -> String {
     let solid = &*crate::intersect::refined(solid);
+    let solid = &*without_slits(solid);
     let name = string(name);
     let mut w = Writer {
         text: String::new(),
@@ -3125,6 +3178,41 @@ mod tests {
         assert!(away[0] < -0.999 && centre[0] > 0.13, "{away:?} {centre:?}");
         // one tip alone is no such face
         assert!(tip_seam(&solid, &solid.faces[0].loops[..2], &solid.surfaces[0]).is_none());
+    }
+
+    #[test]
+    fn a_ball_with_slits_is_a_whole_ball() {
+        // the balls of a rolling bearing: each touches its rings along an arc, which the file
+        // stores as a loop there and back
+        let mut ball = Ball::new();
+        let ends = [0.3_f64, 0.9, 2.0, 2.6].map(|a| {
+            ball.point([Ball::R * a.cos(), Ball::R * a.sin(), 0.0])
+        });
+        let ring = ball.curve(Curve::Ellipse {
+            centre: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: Ball::R,
+            ratio: 1.0,
+        });
+        let a = ball.edge(ends[0], ends[1], ring);
+        let b = ball.edge(ends[2], ends[3], ring);
+        let mut solid = ball.whole();
+        let there_and_back = |e| Loop::Edges(vec![(e, true), (e, false)]);
+        solid.faces[0].loops = vec![there_and_back(a), there_and_back(b)];
+        let text = write(&solid, "ball");
+        assert!(text.contains("ADVANCED_FACE('',(),#"), "{text}");
+        assert!(!text.contains("EDGE_LOOP"));
+        // on a plane the slit is all that says where the face is: it stays, for SolidCraft to refuse
+        solid.surfaces[0] = Surface::Plane {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+        };
+        assert!(write(&solid, "ball").contains("EDGE_LOOP"));
+        // two seams of a torus are no slit, a path of two edges there and back is one
+        assert!(!is_slit(&[(0, true), (1, true), (0, false), (1, false)]));
+        assert!(is_slit(&[(0, true), (1, true), (1, false), (0, false)]));
     }
 
     #[test]
