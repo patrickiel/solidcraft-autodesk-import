@@ -96,6 +96,19 @@ kind 6, 4 bytes for kind 8. Then the items. "List of references" below means kin
 
 Files newer than 2024 have been read successfully with the 2024 values (one 2026 file).
 
+Sketches of releases 2011 and 2012 are those of 2013 without some fields (compared node by node,
+104 and 243 parts; the sizes of the constraint nodes are the same in all 1055 counted):
+
+| What is missing | In |
+|---|---|
+| the two lists of the *constraint header* (a coincident is 42 bytes, 58 from 2013 on) | 2011, 2012 |
+| the *curve tail* of ellipses and splines; and the u32 0 between `kind` and `id` of a `317b7346` is one byte | 2011, 2012 |
+| the reference `sketch` of a bound `f9884c43` (its last field is `patch`, as always). The sketch is the one the entity references of its loops name | 2011 |
+
+The nodes of 2008 to 2010 (24 parts) differ in more places and are not decoded: their features
+have no name that is found ("Feature12 could not be read"). A line `ce52df3a` has 118 to 126 bytes
+there.
+
 **Headers.** Most nodes start with one of these (offsets from the start of the node):
 
 - *header A*: 6 bytes; reference `first_attribute`; u32 flags; `C` bytes; reference `parent`;
@@ -231,10 +244,10 @@ parameter is twice the stored distance (a diameter across the centre line).
 
 **Ellipses and splines.** Counted over the 622 parts of the corpus that have such a curve
 (1165 ellipses, 2013 splines with fit points, 3214 other curves; 1160, 1999 and 3213 of them in releases from 2013 on); the layouts hold for every
-node of releases 2013 to 2027 (the few nodes of 2008, 2011 and 2012 differ after the header and
-are not decoded).
+node of releases 2011 to 2027 (2011 and 2012 without the curve tail, "Release-dependent sizes");
+the 7 nodes of 2008 and 2009 are not decoded.
 
-- *Curve tail* (what follows `points` in all three types). Up to 2019: one list of references
+- *Curve tail* (what follows `points` in all three types). Up to 2012: nothing. Up to 2019: one list of references
   (kind 2; empty in every node seen). From 2020: u32 n (0 or 1), u32 0, and when n = 1 two
   lists of references (the first empty in every node; the second holds references in 222
   nodes; what they refer to was not looked at).
@@ -1369,7 +1382,7 @@ the enumeration has in the release that made the feature (operation 5 with value
 | Type | Layout |
 |---|---|
 | `a477243b` path | header B; reference to a `cc0f7521` (23 bytes, not decoded); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
-| `424eb7d7` path bound | laid out as a profile's bound `f9884c43`: header AS; list of references `loops`; from the end: reference `sketch` at −8, reference `path` at −4. Exactly one refers to each path (505 of 505), and it has one loop |
+| `424eb7d7` path bound | laid out as a profile's bound `f9884c43`: header AS; list of references `loops`; from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `path` at −4. Exactly one refers to each path (505 of 505), and it has one loop |
 
 - **The path is always drawn in a 2D sketch**: the `sketch` of the path bound is a
   `90874d11` in 505 of 505, and the entries below a sweep's label are 2D sketches only (two;
@@ -1505,7 +1518,7 @@ Profile of an extrude:
 | Type | Layout |
 |---|---|
 | `22947391` boundary patch | referenced by the feature and by its bounds |
-| `f9884c43` bound | header AS; list (kind 2) of references `loops`; list (kind 2) of the outlines of texts `19f763cb` ("Text in a sketch"); list (kind 2) of the texts `1fbb3c01` those belong to; two u32 (1, 1 with loops, 2, 0 with a text: `472-3518.ipt` #90 and #250); from the end: reference `sketch` at −8, reference `patch` at −4. All bounds whose `patch` is the feature's boundary patch form the profile (one bound in every feature seen). |
+| `f9884c43` bound | header AS; list (kind 2) of references `loops`; list (kind 2) of the outlines of texts `19f763cb` ("Text in a sketch"); list (kind 2) of the texts `1fbb3c01` those belong to; two u32 (1, 1 with loops, 2, 0 with a text: `472-3518.ipt` #90 and #250); from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `patch` at −4. All bounds whose `patch` is the feature's boundary patch form the profile (one bound in every feature seen). |
 | `a3277869` loop | header A without its last two fields: 6 bytes; reference; u32 `flags` (at offset 10); `C` bytes; then a list of references to entity references; u32 `position` (0 for the first loop of its bound, 1 for the next, ...); u32 |
 | `90874d13` entity reference | at offset 18 + C: u32 `entity` , u32, u32, u32 `start`, u32, u32, u32 `end`, u32, u8 `forward`, reference sketch. `entity`, `start` and `end` are entity-attribute numbers in that sketch: the curve and the two points between which the loop runs along it. |
 

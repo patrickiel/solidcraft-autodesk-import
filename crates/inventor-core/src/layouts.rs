@@ -12,6 +12,12 @@ const HEADER_PAD: [(u32, usize); 3] = [(FIRST_YEAR, 0), (2019, 4), (2021, 8)]; /
 const NODE_TAIL: [(u32, bool); 2] = [(FIRST_YEAR, false), (2015, true)]; // property tail after each node
                                                                          // what follows the points of an ellipse or spline of a sketch: one list, or a count with two lists when it is 1
 const CURVE_COUNTED: [(u32, bool); 2] = [(FIRST_YEAR, false), (2020, true)];
+/// See `Layout::constraint_lists` (FORMAT.md "Release-dependent sizes").
+const CONSTRAINT_LISTS: [(u32, bool); 2] = [(0, false), (2013, true)];
+/// See `Layout::curve_tail` (FORMAT.md "Release-dependent sizes").
+const CURVE_TAIL: [(u32, bool); 2] = [(0, false), (2013, true)];
+/// See `Layout::bound_sketch` (FORMAT.md "Release-dependent sizes").
+const BOUND_SKETCH: [(u32, bool); 2] = [(0, false), (2012, true)];
 /// See `Layout::text_words` (FORMAT.md "Text in a sketch").
 const TEXT_WORDS: [(u32, usize); 3] = [(0, 61), (2016, 73), (2025, 90)];
 // in a point, line or arc of a 3D sketch: bytes between the reference to the sketch and what follows
@@ -80,6 +86,12 @@ pub struct Layout {
     pub header_pad: usize,
     pub node_tail: bool,
     pub curve_counted: bool,
+    /// Whether the header of a sketch constraint has its two lists.
+    pub constraint_lists: bool,
+    /// Whether anything stands between the points of an ellipse or spline and its shape.
+    pub curve_tail: bool,
+    /// Whether the bound of a profile or path refers to its sketch.
+    pub bound_sketch: bool,
     /// The bytes of a sketch text between header B and its words.
     pub text_words: usize,
     pub status: String,
@@ -104,6 +116,9 @@ impl Layout {
             header_pad: pick(&HEADER_PAD, year),
             node_tail: pick(&NODE_TAIL, year),
             curve_counted: pick(&CURVE_COUNTED, year),
+            constraint_lists: pick(&CONSTRAINT_LISTS, file_year),
+            curve_tail: pick(&CURVE_TAIL, file_year),
+            bound_sketch: pick(&BOUND_SKETCH, file_year),
             text_words: pick(&TEXT_WORDS, file_year),
             status,
         }

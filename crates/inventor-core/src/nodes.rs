@@ -122,7 +122,7 @@ pub const FILLET_SETS: &str = "1b48e9da";
 pub const FILLET_SET: &str = "aad64116";
 pub const CHAMFER_KIND: &str = "7daa0032";
 /// Hole features (FORMAT.md "Hole"): the kind, the list of centre points, the placement of a
-/// hole without centre points, the face a hole ends at, and the note of a tapped hole.
+/// hole without centre points, and the note of a tapped hole.
 pub const HOLE_KIND: &str = "43cd7c11";
 pub const HOLE_CENTRES: &str = "936522b1";
 pub const HOLE_PLACEMENT: &str = "7256922c";
@@ -603,6 +603,9 @@ impl<'a> Reader<'a> {
 
     /// What follows the points of an ellipse or spline (FORMAT.md "Sketch").
     fn after_curve_points(&mut self) -> Result<(), Error> {
+        if !self.layout.curve_tail {
+            return Ok(());
+        }
         if !self.layout.curve_counted {
             return self.refs(2).map(|_| ());
         }
@@ -728,13 +731,15 @@ impl<'a> Reader<'a> {
         self.head_a()?;
         self.u32()?;
         self.reference()?;
-        for _ in 0..self.list_count(6)? {
-            self.reference()?;
-            self.f64()?;
-        }
-        for _ in 0..self.list_count(6)? {
-            self.reference()?;
-            self.reference()?;
+        if self.layout.constraint_lists {
+            for _ in 0..self.list_count(6)? {
+                self.reference()?;
+                self.f64()?;
+            }
+            for _ in 0..self.list_count(6)? {
+                self.reference()?;
+                self.reference()?;
+            }
         }
         let raw = self.u32()?;
         Ok((raw & 0x7FFF_FFFF, raw & 0x8000_0000 != 0))
@@ -915,7 +920,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             let points = r.refs(2)?;
             r.after_curve_points()?;
             let kind = r.u32()?;
-            r.u32()?;
+            r.skip(if r.layout.curve_tail { 4 } else { 1 })?;
             let stored = r.u32()?;
             let (curve, range) = if kind & 1 == 0 {
                 let (curve, range) = r.nurbs()?;
@@ -1090,11 +1095,13 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 loops.extend(r.refs(2)?);
                 texts = r.refs(2)?;
             }
-            let mut e = r.at_end(8)?;
+            let named = r.layout.bound_sketch;
+            let mut e = r.at_end(if named { 8 } else { 4 })?;
             Body::Bound {
                 loops,
                 texts,
-                sketch: e.reference()?,
+                // where the bound does not name it, `Model::new` takes it from the loops
+                sketch: if named { e.reference()? } else { 0 },
                 patch: e.reference()?,
             }
         }
@@ -1508,12 +1515,41 @@ impl<'a> Model<'a> {
                 }
             });
         }
-        Model {
+        let mut model = Model {
             layout,
             raw,
             records,
             failed,
             unnamed,
+        };
+        if !layout.bound_sketch {
+            model.sketches_of_bounds();
+        }
+        model
+    }
+
+    /// The sketch of each bound that does not name it: the one its loops' pieces are in, when
+    /// they all name the same.
+    fn sketches_of_bounds(&mut self) {
+        for i in 0..self.records.len() {
+            let Some(Body::Bound { loops, .. }) = self.records[i].as_ref().map(|r| &r.body) else {
+                continue;
+            };
+            let mut named = loops
+                .iter()
+                .filter_map(|&l| match self.get(l).map(|r| &r.body) {
+                    Some(Body::Loop { items, .. }) => Some(items),
+                    _ => None,
+                })
+                .flatten()
+                .filter_map(|&item| self.get(item)?.sketch());
+            let first = named.next();
+            let one = named.all(|s| Some(s) == first);
+            if let (Some(found), true, Some(Body::Bound { sketch, .. })) =
+                (first, one, self.records[i].as_mut().map(|r| &mut r.body))
+            {
+                *sketch = found;
+            }
         }
     }
 
@@ -1763,7 +1799,9 @@ mod tests {
         d.extend([0u8; 8]);
         word(&mut d, 0x8000_0021);
         word(&mut d, 0x8000_0022);
-        if l.curve_counted {
+        if !l.curve_tail {
+            // up to 2012 the shape follows the points
+        } else if l.curve_counted {
             word(&mut d, 1);
             word(&mut d, 0);
             d.extend([2, 0, 0, 0x30, 0, 0, 0, 0]);
@@ -2060,5 +2098,64 @@ mod tests {
                 points: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 3.0], [7.0, 8.0, 3.0]],
             }
         );
+    }
+
+    /// Sketches of releases 2011 and 2012 (FORMAT.md "Release-dependent sizes"): a constraint
+    /// without its two lists, a curve without its tail, and in 2011 a bound without its sketch.
+    #[test]
+    fn the_sketches_of_releases_before_2013() {
+        const HEAD: &str = "000000002e0000000000084200000300008014000000";
+        let constraint = format!("{HEAD}ffffffff1f00008000000000180000801b000080");
+        let list = |item: u32| format!("020000300100000001000000000000000{item}000080");
+        let bound = |end: &str| {
+            let empty = "0200003000000000";
+            format!("{HEAD}3b000000{}{empty}{empty}{end}", list(3))
+        };
+        let looped = format!("00000000c80000000000180000000{}0000000000", &list(4)[1..]);
+        let piece = |sketch: u32| {
+            format!("00000000c900{}05000000{}010{sketch}000080", "00".repeat(12), "00".repeat(28))
+        };
+        let mut arc = [0x25u32, 0].map(u32::to_le_bytes).concat();
+        arc.truncate(5);
+        arc.extend(0x325u32.to_le_bytes());
+        let read = |year: u32, end: &str, pieces: [u32; 2]| {
+            let mut raw = vec![
+                node(COINCIDENT, &constraint),
+                node(BOUND, &bound(end)),
+                node(LOOP, &looped.replace("01000000010000000000000004000080",
+                    "0200000002000000000000000400008005000080")),
+                node(ENTITY_REFERENCE, &piece(pieces[0])),
+                node(ENTITY_REFERENCE, &piece(pieces[1])),
+                curve_node(CURVE, year, &arc),
+            ];
+            for (i, n) in raw.iter_mut().enumerate() {
+                n.number = i as u32 + 1;
+            }
+            let layout = Layout::for_year(year);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{year}: {:?}", m.failed);
+            assert_eq!(
+                m.get(1).map(|r| r.body.clone()),
+                Some(Body::Constraint {
+                    parameter: 0,
+                    parameter_is_ref: false,
+                    items: vec![0x18, 0x1b],
+                })
+            );
+            let Some(Body::Spline { stored, points, .. }) = m.get(6).map(|r| &r.body) else {
+                panic!("{year}: no curve");
+            };
+            assert_eq!((*stored, points.len()), (0x325, 2), "{year}");
+            match m.get(2).map(|r| &r.body) {
+                Some(Body::Bound { sketch, patch, .. }) => (*sketch, *patch),
+                other => panic!("{year}: {other:?}"),
+            }
+        };
+        let numbers = "0200000002000000";
+        assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 7]), (7, 0x28));
+        // pieces of two sketches: no sketch is told
+        assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 8]), (0, 0x28));
+        // from 2012 the bound names it
+        assert_eq!(read(2012, &format!("{numbers}1600008028000080"), [7, 7]), (0x16, 0x28));
     }
 }

@@ -35,6 +35,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   re-found on the nearest geometry") and keeps the curves as drawn; in a script an edge that
   projects to a point makes no line, and every later line id is one lower than the writer
   counted. `timeline[].warning` of the document's `eval` is the cheapest sign of a wrong pick.
+- A profile whose corner is where a line touches an arc (tangent, neither ends there) moves along
+  the line by √(2·r·d) when the solver moves either by d: 1e-7 mm on an arc of 28 mm gave 0.003 mm,
+  and an exact part became one that differs as soon as its constraints were read (`W50-55003.ipt`).
 - **A line tangent to a circle that ends a hair inside it costs the circle its region**: the
   extrude says "unknown profile at ..." for every point in it (0.68.0; circle of radius 3.5 mm,
   line from the tangent point on: refused with the end 1e-6 and 3e-6 mm inside, built at 1e-7
