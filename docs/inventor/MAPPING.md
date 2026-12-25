@@ -104,8 +104,8 @@ prefix inside an assembly. In a script the text stands between double quotes, or
 single quotes when it holds a double one: SolidCraft takes one pair of quotes off and keeps
 the rest as it is, spaces at the ends too. Loss `param-text` (dropped), with the name and the
 text: a text that holds both kinds of quotes, a parameter without a name, a node that does
-not read. Nothing in the design uses a text parameter yet (sketch texts are not carried
-over).
+not read. Nothing in the design uses a text parameter (a text in a sketch is carried over as
+its outlines: "Texts in sketches").
 
 ## Sketches
 
@@ -440,6 +440,24 @@ Its points get the ids of drawn points, so constraints and profiles that use it 
 A projection SolidCraft refuses all the same (it took another edge than meant: a feature before
 the sketch was refused, so the body differs, or an edge was not there yet) is converted again
 without that point: see *What SolidCraft refuses*.
+
+### Texts in sketches
+
+A text that a profile names is written as the outlines the file stores (FORMAT.md "Text in a
+sketch"), after the sketch's other geometry: each closed outline as lines and splines end to
+end, its points taken from the part into the sketch. SolidCraft's own `sketch.text` is not used:
+it draws the letters with a font of the machine, which is another shape where the font is
+missing or differs. Loss `sketch-text`:
+
+- degraded, once per text, with its words: "is kept as its outlines (lines and splines); its
+  words, font and frame can no longer be edited". It stands for the text's point (`2510347f`)
+  and frame (`7a98ad0e`) too.
+- dropped: a text no profile names ("no feature uses it"), and an outline that cannot be
+  written: more than 1e-5 mm off the sketch plane, not closed, or not read. The feature that
+  names it is then lost.
+
+In a profile an outline is an outer loop when its area has the sign of the sum of the areas of
+all its outlines, else a hole; each hole goes to the region it lies in, as with drawn loops.
 
 ### Sketch visibility
 
@@ -981,6 +999,20 @@ base, pitch, turns, section: "circular", operation}`)
 - SolidCraft refuses a coil whose neighbouring turns only touch along a line (threads drawn with
   a profile as wide as the pitch: `sleeve.ipt`, `light base.ipt`): `feature-refused`.
 - Remember per feature the box of the full turn of its profile at both ends.
+
+**Emboss** → an extrude of its profile by its depth: a cut against the normal of the sketch, a join
+along it (the document and the command as for an extrude).
+
+- SolidCraft's own `solid.emboss` is not used on a flat face: it asks for the face by a point on
+  it, and the extrude gives the file's solid without one.
+- Not carried over (`feature-error`): one wrapped around a face; an angle; a direction that is
+  not the sketch's normal; a depth of zero or below; properties 4 or 7 true.
+- A lead for the wrapped ones, tried by hand and not built: `solid.emboss` with a point of the
+  cylinder gives the stored solid (volume, area, box, centre within the limits of EXACT) in the
+  two parts whose sketch plane touches the cylinder. In the five `Capacitor … UF.ipt` the plane
+  stands off it: two tried differ (`Capacitor 1000 UF.ipt` cuts 0.5387 mm³ where the file cuts
+  0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
+  crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is

@@ -1054,6 +1054,38 @@ a `90874d47` at position 8 and no `0e6870ae`; it is labelled `RevolutionSrf…` 
 - The turns' parameter has the factor `5f9d0022`. In the worms of Inventor's generator
   (`Worm1.ipt`, `Worm Gear.ipt`) it refers to a parameter of the factor `5f9d0023`.
 
+**Emboss** (class `8c395e28`): a feature with 14 properties, by position. Read on 96 of them, in
+the 83 parts that lose nothing else.
+
+| At | Type | Meaning |
+|---|---|---|
+| 0 | `729abe28` | operation: 2 cut (90), 3 join (6) |
+| 1 | `22947391` | the profile: a text or loops of the sketch, as for an extrude |
+| 2 | `ce52df40` | a direction: the normal of the sketch in every flat one, zero in a wrapped one |
+| 3, 12 | boolean | not known; both values occur with the same shape |
+| 4, 7 | boolean | false in all |
+| 5 | parameter | the depth |
+| 6 | parameter | an angle, 0 in all |
+| 8 | boolean | true (7): wrapped around the face of property 9 |
+| 9 | `24bcb2f1` | the face it is wrapped around, otherwise null |
+| 10 | `d5daaa83` | the bodies it works on |
+| 11 | `d83ef271` | |
+| 13 | `1fbb3c01` | the name of an appearance, laid out as a text ("Text in a sketch") |
+
+- **Which way it goes.** A cut goes from the sketch against the direction of property 2, a join
+  along it, whatever properties 3 and 12 say. Evidence: the faces made in the feature's own
+  step of the stored solid's history lie between 0 and −depth of the sketch for a cut, between
+  0 and the depth for a join, in each of the 45 steps that can be read; and the parts that
+  rebuild equal to their stored solid (MAPPING "Emboss").
+- The faces it makes carry no name of a maker in the stored solid.
+- Wrapped: `472-7352B Achilles Cable - Thread.ipt`, `472-7360 Tube, Achilles Spring.ipt` and five
+  `Capacitor … UF.ipt`. Lengths of the sketch become arcs of the same length on the wall, also
+  when the sketch stands off it: in `Capacitor 1000 UF.ipt` (wall radius 3 mm, sketch 10 mm from
+  the axis, depth 0.05 mm) each of the 25 ends of its letters' lines is a corner of a floor at
+  the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
+  at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
+  own angle.
+
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By
 position: 0 the sets; 2, 3, 4, 5 and 8 booleans (2: true in 4345, false in 81, of which 72 are
@@ -1457,7 +1489,7 @@ Profile of an extrude:
 | Type | Layout |
 |---|---|
 | `22947391` boundary patch | referenced by the feature and by its bounds |
-| `f9884c43` bound | header AS; list of references `loops`; from the end: reference `sketch` at −8, reference `patch` at −4. All bounds whose `patch` is the feature's boundary patch form the profile (one bound in every feature seen). |
+| `f9884c43` bound | header AS; list (kind 2) of references `loops`; list (kind 2) of the outlines of texts `19f763cb` ("Text in a sketch"); list (kind 2) of the texts `1fbb3c01` those belong to; two u32 (1, 1 with loops, 2, 0 with a text: `472-3518.ipt` #90 and #250); from the end: reference `sketch` at −8, reference `patch` at −4. All bounds whose `patch` is the feature's boundary patch form the profile (one bound in every feature seen). |
 | `a3277869` loop | header A without its last two fields: 6 bytes; reference; u32 `flags` (at offset 10); `C` bytes; then a list of references to entity references; u32 `position` (0 for the first loop of its bound, 1 for the next, ...); u32 |
 | `90874d13` entity reference | at offset 18 + C: u32 `entity` , u32, u32, u32 `start`, u32, u32, u32 `end`, u32, u8 `forward`, reference sketch. `entity`, `start` and `end` are entity-attribute numbers in that sketch: the curve and the two points between which the loop runs along it. |
 
@@ -4382,17 +4414,38 @@ as it stands are in `docs/STATUS.md`.
   front of it 24 (24) / 49; extrude profile empty or not found 17 (12) + 13 (5) / 52 + 27;
   chamfer refused 17 (9) / 52; shell with a thickness per face 10 (2) / 16. 263 DIFFERS parts
   had no feature-level loss at all.
-- **Text in a sketch** (`MIDWAY JOB LABEL.ipt`, issue 2: `Extrusion2` cuts three texts 0.5 mm
-  into a plate; its profile comes out empty and the stored solid has 3451 faces). Each text
-  is a sketch entity `1fbb3c01`: header A, 2 × f64 where it stands (cm; the export's
-  `origin`), numbers, then a text16 of the words with marks of their font
-  (`\F29;JOB# F-6802 ...`), the texts of the parameters it names already put in. Beside
-  each stand a `7a98ad0e` (two empty kind-6 lists, a u32, then 8 references: the four lines
-  and four points of the text's frame; an f64 1.0) and a `2510347f` (two references: a
-  point and the text). The
-  outlines of the letters are not sketch curves: the profile would have to be made from the
-  words and the font (SolidCraft has `sketch.text`, with `text_expression` over text
-  parameters). Not decoded: which parameters a text names, font, height, alignment.
+- **Text in a sketch.** 255 distinct corpus files have one (releases 2012 to 2027), 329 of the
+  parts checked. The letters' outlines are stored in the file, so neither the words nor the
+  font are needed for the shape.
+  - **The text** is a sketch entity `1fbb3c01`: header B, then numbers, then the words as a
+    text16 at a place counted from the end of header B: 61 up to 2015, 73 from 2016 on (12 more
+    bytes, a f64 0.066 among them), 90 from 2025 on. Found in every text of the 255 files but
+    two empty ones (`SideFaceBottomNM.ipt`, `Speedometer.ipt`). Before the words: the
+    reference to the sketch, 2 × f64 where it stands (cm; the export's `origin`), f64 0, f64
+    π/2 or 0, floats (a colour). The words hold marks of their font (`\F29;JOB# F-6802 ...`)
+    and the texts of the parameters they name, already put in. After them a u32 (1 mostly; 4,
+    6, 7, 12, 20 seen), a u32 3, and references to its outlines, the numbers of its frame, the
+    sketch and the words again. A record of the same type with the name of an appearance in
+    place of the words (`Default`) is the last property of every Emboss.
+  - Beside each text stand a `7a98ad0e` (two empty kind-6 lists, a u32, then 8 references: the
+    four lines and four points of its frame; an f64 1.0) and a `2510347f` (two references: a
+    point and the text).
+  - **An outline** `19f763cb` is one closed loop: u32 0, u32, u16 0, u32 0x18, the 4 bytes of
+    the loops' pad in the releases that have it, u32 its place in the text (counted over all
+    its letters), u32 count of curves, the curves; then 28 bytes: the reference to the sketch
+    and 3 × f64, a point (cm; probably where the letter stands). All points are places in the
+    **part** (cm), not in the sketch.
+  - **Its curves**, each led by a u32 kind: 0x17 a line, 3 × f64 its start and 3 × f64 the way
+    from there to its end; 0x2a a spline, u32 0 (1 in 349 of 18,289), u32 0, u32 degree, f64
+    1e-9, the arrays of knots, of weights (empty in all) and of poles (3 × f64 each), f64
+    1e-12, u32 1, u32 1, 2 × f64 the range in use (all of the knots in all). Degree 2 in
+    18,166, 3 in 83, 4 in 37, 5 in 3.
+  - Evidence: 4164 of the 4165 outlines in the 255 files read to their last byte this way,
+    each of them one closed loop. The one left is `iPod Classic.ipt` #2976, whose first curve
+    has the kind 0.
+  - **Outer or hole**: within a text all outer outlines turn one way and all holes the other;
+    which way depends on the side of the sketch it is read from.
+  - Not decoded: which parameters a text names, font, height, alignment.
 - **Bodies** (run 31, the body list `0e6870ae` read after header B): a named body that a cut
   left in pieces loses its name (asked of the stored history only for the last step on it); a
   mirrored new-body step keeps its copy apart; profile regions that meet at one point are

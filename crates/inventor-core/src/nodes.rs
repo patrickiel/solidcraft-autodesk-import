@@ -88,6 +88,16 @@ pub const REVOLVE_SETTING: &str = "cefd3973";
 pub const COIL_KIND: &str = "4fb10cb8";
 pub const PATCH: &str = "22947391";
 pub const BOUND: &str = "f9884c43";
+/// A text in a sketch and one closed outline of it (FORMAT.md "Text in a sketch").
+pub const TEXT: &str = "1fbb3c01";
+pub const TEXT_OUTLINE: &str = "19f763cb";
+/// The point a text stands at, with the text.
+pub const TEXT_POINT: &str = "2510347f";
+/// The four lines and four points of a text's frame.
+pub const TEXT_FRAME: &str = "7a98ad0e";
+/// The kinds of curve in an outline.
+const OUTLINE_LINE: u32 = 0x17;
+const OUTLINE_SPLINE: u32 = 0x2a;
 /// Sweep features (FORMAT.md "Sweep"): the path, the node that ties its loop and sketch to
 /// it (laid out as a profile's bound), and three settings.
 pub const PATH: &str = "a477243b";
@@ -340,17 +350,31 @@ pub enum Body {
     Boolean {
         value: bool,
     },
-    Direction,
+    Direction {
+        along: [f64; 3],
+    },
     /// A line in the part: a point on it (cm) and its direction (any length).
     Axis {
         origin: [f64; 3],
         direction: [f64; 3],
     },
     Patch,
+    /// `loops`: the loops of a profile (`LOOP`), and the outlines of texts in it
+    /// (`TEXT_OUTLINE`); `texts`: those texts.
     Bound {
         loops: Vec<u32>,
+        texts: Vec<u32>,
         sketch: u32,
         patch: u32,
+    },
+    /// The words of a text in a sketch, with the marks of their font.
+    Text {
+        words: String,
+    },
+    /// One closed outline of a text: its curves end to end, in the part (cm).
+    TextOutline {
+        curves: Vec<OutlineCurve>,
+        sketch: u32,
     },
     Loop {
         items: Vec<u32>,
@@ -464,6 +488,18 @@ pub enum Body {
     },
 }
 
+/// A curve of a text's outline, in the part (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutlineCurve {
+    Line([f64; 3], [f64; 3]),
+    /// A B-spline without weights, all of it.
+    Spline {
+        degree: usize,
+        knots: Vec<f64>,
+        points: Vec<[f64; 3]>,
+    },
+}
+
 /// A decoded node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Record {
@@ -484,6 +520,7 @@ impl Record {
             | Body::Ellipse { sketch, .. }
             | Body::Spline { sketch, .. }
             | Body::Bound { sketch, .. }
+            | Body::TextOutline { sketch, .. }
             | Body::EntityReference { sketch, .. } => Some(sketch),
             _ => None,
         }
@@ -591,6 +628,43 @@ impl<'a> Reader<'a> {
             ));
         }
         (0..count * per_item).map(|_| self.f64()).collect()
+    }
+
+    fn three(&mut self) -> Result<[f64; 3], Error> {
+        Ok([self.f64()?, self.f64()?, self.f64()?])
+    }
+
+    /// One curve of a text's outline (FORMAT.md "Text in a sketch").
+    fn outline_curve(&mut self) -> Result<OutlineCurve, Error> {
+        match self.u32()? {
+            OUTLINE_LINE => {
+                let (a, along) = (self.three()?, self.three()?);
+                Ok(OutlineCurve::Line(a, [0, 1, 2].map(|i| a[i] + along[i])))
+            }
+            OUTLINE_SPLINE => {
+                self.skip(8)?;
+                let degree = self.u32()? as usize;
+                self.f64()?;
+                let (knots, weights) = (self.numbers(1)?, self.numbers(1)?);
+                let points: Vec<[f64; 3]> = self
+                    .numbers(3)?
+                    .chunks(3)
+                    .map(|p| [p[0], p[1], p[2]])
+                    .collect();
+                self.f64()?;
+                self.skip(8)?;
+                let range = [Some(self.f64()?), Some(self.f64()?)];
+                if !weights.is_empty() || range != [knots.first().copied(), knots.last().copied()] {
+                    return err("a spline in the outline of a text that is not understood".into());
+                }
+                Ok(OutlineCurve::Spline {
+                    degree,
+                    knots,
+                    points,
+                })
+            }
+            kind => err(format!("a curve of kind {kind} in the outline of a text")),
+        }
     }
 
     /// A spline as a curve node stores it: the curve and the range of its parameters in use.
@@ -996,8 +1070,9 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             value: r.at_end(1)?.c.u8()? != 0,
         },
         DIRECTION => {
-            r.at_end(24)?;
-            Body::Direction
+            let mut e = r.at_end(24)?;
+            let v = (0..3).map(|_| e.f64()).collect::<Result<Vec<_>, _>>()?;
+            Body::Direction { along: three(&v) }
         }
         AXIS => {
             let mut e = r.at_end(49)?;
@@ -1010,12 +1085,39 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         PATCH => Body::Patch,
         BOUND | PATH_BOUND => {
             r.head_as()?;
-            let loops = r.refs(2)?;
+            let mut loops = r.refs(2)?;
+            let mut texts = Vec::new();
+            if type_id == BOUND {
+                loops.extend(r.refs(2)?);
+                texts = r.refs(2)?;
+            }
             let mut e = r.at_end(8)?;
             Body::Bound {
                 loops,
+                texts,
                 sketch: e.reference()?,
                 patch: e.reference()?,
+            }
+        }
+        TEXT => {
+            r.head_b()?;
+            r.skip(r.layout.text_words)?;
+            Body::Text {
+                words: r.c.text16()?,
+            }
+        }
+        TEXT_OUTLINE => {
+            // the outline's place in the text comes before the number of its curves
+            r.skip(18 + lp)?;
+            let n = r.u32()? as usize;
+            if n > r.c.data.len() {
+                return err(format!("an outline of {n} curves"));
+            }
+            Body::TextOutline {
+                curves: (0..n)
+                    .map(|_| r.outline_curve())
+                    .collect::<Result<_, _>>()?,
+                sketch: r.reference()?,
             }
         }
         LOOP => {
@@ -1504,7 +1606,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 71] = [
+        const KNOWN: [&str; 73] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1561,6 +1663,8 @@ impl<'a> Model<'a> {
             COIL_KIND,
             PATCH,
             BOUND,
+            TEXT,
+            TEXT_OUTLINE,
             LOOP,
             ENTITY_REFERENCE,
             FILLET_SETS,
@@ -1882,5 +1986,80 @@ mod tests {
                 "{year}"
             );
         }
+    }
+
+    /// The texts of `472-2001.ipt` (2012), `472-7111 Back Plate, Molded Bumper.ipt` (2016),
+    /// `472-7317 Lower Flange.ipt` (2019), `LOCK GUIDE.ipt` (2023) and
+    /// `Adaptator-Monday-21-09-2026.ipt` (2026), cut off after their words: FORMAT.md "Text in
+    /// a sketch".
+    #[test]
+    fn reads_the_words_of_a_text() {
+        let cases = [
+            (2012, "000000000d130000000000020200030000805b01000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0007000000440065006600610075006c007400"),
+            (2016, "000000003d03000000000002020003000080b300000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2019, "0000000084180000000000020200030000809e010000ffffffff00000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2023, "000000003e130000000000020204030000805e010000ffffffff920a000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2026, "000000008414000000000002020c000000000300008087030000ffffffffbd0b000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf00000000000000000000000000000000000000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+        ];
+        for (year, hex) in cases {
+            let (raw, layout) = ([node(TEXT, hex)], Layout::for_year(year));
+            let words = "Default".to_string();
+            assert_eq!(
+                Model::new(&raw, &layout).get(1).map(|r| &r.body),
+                Some(&Body::Text { words }),
+                "{year}"
+            );
+        }
+    }
+
+    /// A triangle of `472-7111 Back Plate, Molded Bumper.ipt` (2016) and of
+    /// `conecter plate.ipt` (2021), and the first with its first line replaced by a spline.
+    #[test]
+    fn reads_the_outlines_of_a_text() {
+        let cases = [
+            (2016, 142, "0000000046030000000000000000010000000300000017000000b2078691a3a7e6bfa146e1cfb0c1e83f7c14ae47e17ac43f000000000000000068d400ce5f7abe3f000000000000000017000000b2078691a3a7e6bf2e61a1c9fc90ec3f7c14ae47e17ac43fb0f7f3d4cf3dbabf68d400ce5f7abebf000000000000000017000000a886248c5defe9bfa146e1cfb0c1e83f7c14ae47e17ac43fb0f7f3d4cf3dba3f000000000000000000000000000000008e000080747b078a2f39ebbf621e1ad7a25ae43f7c14ae47e17ac43f"),
+            (2021, 350, "000000000f2a000000000000000002000000030000001700000050c79c560d49dd3f7b14ae47e17a1e40e5619d7ec5f3e73f20fadde1775ec23f0000000000000000404260d89f27a8bf1700000030e2c5a3243ce33f7b14ae47e17a1e40c15d17814b71e63f20fadde1775ec2bf0000000000000000505e95d83f07a8bf1700000050c79c560d49dd3f7b14ae47e17a1e40dc078e83d7f0e43f0000000000000000000000000000000048d07ad86f17b83f5e010080e8e361a40adde23f7b14ae47e17a1e4030ebb32927cbd43f"),
+        ];
+        for (year, of, hex) in cases {
+            let (raw, layout) = ([node(TEXT_OUTLINE, hex)], Layout::for_year(year));
+            let m = Model::new(&raw, &layout);
+            let Some(Body::TextOutline { curves, sketch }) = m.get(1).map(|r| &r.body) else {
+                panic!("{year}");
+            };
+            assert_eq!((curves.len(), *sketch), (3, of), "{year}");
+            // each line starts where the one before it ends
+            for (i, curve) in curves.iter().enumerate() {
+                let OutlineCurve::Line(_, end) = curve else {
+                    panic!("{year}");
+                };
+                let OutlineCurve::Line(next, _) = &curves[(i + 1) % 3] else {
+                    panic!("{year}");
+                };
+                assert!((0..3).all(|k| (end[k] - next[k]).abs() < 1e-9), "{year}");
+            }
+        }
+        let mut raw = node(TEXT_OUTLINE, cases[0].2);
+        let mut spline = [0x2au32, 0, 0, 2].map(u32::to_le_bytes).concat();
+        spline.extend(1e-9f64.to_le_bytes());
+        spline.extend(numbers(6, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]));
+        spline.extend(numbers(0, &[]));
+        spline.extend(numbers(3, &[1.0, 2.0, 3.0, 4.0, 5.0, 3.0, 7.0, 8.0, 3.0]));
+        spline.extend(1e-12f64.to_le_bytes());
+        spline.extend([1u32, 1].map(u32::to_le_bytes).concat());
+        spline.extend([0.0f64, 1.0].map(f64::to_le_bytes).concat());
+        raw.data.splice(22..74, spline);
+        let (raw, layout) = ([raw], Layout::for_year(2016));
+        let m = Model::new(&raw, &layout);
+        let Some(Body::TextOutline { curves, .. }) = m.get(1).map(|r| &r.body) else {
+            panic!("a spline");
+        };
+        assert_eq!(
+            curves[0],
+            OutlineCurve::Spline {
+                degree: 2,
+                knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                points: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 3.0], [7.0, 8.0, 3.0]],
+            }
+        );
     }
 }

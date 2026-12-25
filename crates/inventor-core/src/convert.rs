@@ -137,6 +137,8 @@ struct SketchState {
     free: HashMap<u32, Rc<Flat>>,
     /// ids of the origin axes projected into the sketch
     axis_ids: HashSet<String>,
+    /// outline of a text (its node number) -> its curves end to end, in stored mm
+    outlines: HashMap<u32, Vec<Piece>>,
 }
 
 impl SketchState {
@@ -168,6 +170,8 @@ enum Kind {
     Extrude,
     Revolve,
     Coil,
+    /// a profile sunk into a face or raised from it
+    Emboss,
     Fillet,
     Chamfer,
     Mirror,
@@ -367,6 +371,10 @@ pub(crate) struct Converter<'a> {
     param_prefix: &'a str,
     /// curve nodes that some profile loop uses
     profile_curves: HashSet<u32>,
+    /// sketch -> the outlines of its texts that a profile names
+    outlines: HashMap<u32, Vec<u32>>,
+    /// the texts those outlines belong to
+    outlined: HashSet<u32>,
     /// The store of sketch curves, split into its records when a curve is first asked of it.
     curve_store: std::cell::OnceCell<Result<crate::brep::Parsed, String>>,
     /// sketches being converted right now
@@ -415,6 +423,67 @@ pub(crate) struct Converter<'a> {
     hole_cuts: HashMap<String, Vec<(V2, f64)>>,
     /// hole feature node number -> designation of its thread
     threads: HashMap<u32, String>,
+}
+
+/// A loop of a profile as a polygon, when its pieces join.
+fn polygon(pieces: &[Piece]) -> R<Vec<V2>> {
+    let mut poly: Vec<V2> = Vec::new();
+    let size = pieces
+        .iter()
+        .flat_map(|p| [p.at(0.0), p.at(0.5)])
+        .fold(0.0f64, |s, p| s.max(p[0].abs()).max(p[1].abs()));
+    for (i, piece) in pieces.iter().enumerate() {
+        let (from, to) = (piece.at(0.0), pieces[(i + 1) % pieces.len()].at(0.0));
+        let end = piece.at(1.0);
+        if hypot(end[0] - to[0], end[1] - to[1]) > 1e-6 * size.max(1.0) {
+            return Err("a loop of its profile is not closed".into());
+        }
+        let steps = match piece {
+            Piece::Line(..) => 1,
+            Piece::Arc { sweep, .. } => (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize,
+            Piece::Free { c, from, to } => {
+                let (lo, hi) = c.range();
+                ((c.samples() as f64 * (to - from).abs() / (hi - lo)).ceil() as usize).max(8)
+            }
+        };
+        for k in 0..steps {
+            let xy = if k == 0 {
+                from
+            } else {
+                piece.at(k as f64 / steps as f64)
+            };
+            if poly
+                .last()
+                .is_none_or(|l| hypot(l[0] - xy[0], l[1] - xy[1]) > 1e-9)
+            {
+                poly.push(xy);
+            }
+        }
+    }
+    if poly.len() < 3 {
+        return Err("a loop of its profile is not closed".into());
+    }
+    Ok(poly)
+}
+
+/// The words of a text without the marks of its font (`\\F1;`).
+fn plain_words(words: &str) -> String {
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(at) = rest.find("\\F") {
+        out.push_str(&rest[..at]);
+        let mark = &rest[at + 2..];
+        let digits = mark.chars().take_while(char::is_ascii_digit).count();
+        rest = match mark[digits..].strip_prefix(';') {
+            Some(after) if digits > 0 => after,
+            _ => {
+                out.push_str("\\F");
+                mark
+            }
+        };
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Where the walls an extrude made in its own step of the stored solid's history end.
@@ -670,6 +739,8 @@ impl<'a> Converter<'a> {
             param_names: HashMap::new(),
             param_prefix: "",
             profile_curves: HashSet::new(),
+            outlines: HashMap::new(),
+            outlined: HashSet::new(),
             curve_store: std::cell::OnceCell::new(),
             emitting: HashSet::new(),
             solid,
@@ -699,6 +770,24 @@ impl<'a> Converter<'a> {
                     c.profile_curves.insert(node);
                 }
             }
+        }
+        for r in m.of_type(&[n::BOUND]) {
+            let Body::Bound {
+                loops,
+                texts,
+                sketch,
+                ..
+            } = &r.body
+            else {
+                continue;
+            };
+            for &l in loops {
+                let of_sketch = c.outlines.entry(*sketch).or_default();
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) && !of_sketch.contains(&l) {
+                    of_sketch.push(l);
+                }
+            }
+            c.outlined.extend(texts);
         }
         c
     }
@@ -2031,6 +2120,7 @@ impl<'a> Converter<'a> {
         }
 
         // 3. circles
+        let mut lines = count;
         let mut count = 0;
         for c in all_circles.iter().filter(|c| c.closed) {
             let mut stand_in = None;
@@ -2304,6 +2394,22 @@ impl<'a> Converter<'a> {
             }
         }
 
+        // the outlines of texts that a profile names (MAPPING.md "Texts in sketches")
+        for outline in self.outlines.get(&st.number).cloned().unwrap_or_default() {
+            let counters = [&mut lines, &mut splines, &mut linked];
+            if let Err(why) = self.text_outline(st, outline, counters) {
+                self.lose(
+                    "dropped",
+                    &st.name,
+                    format!(
+                        "an outline of a text in sketch {} is not carried over: {why}",
+                        st.name
+                    ),
+                    "sketch-text",
+                );
+            }
+        }
+
         // 5. anything else that is geometry
         for e in others {
             let t = m.type_of(e).unwrap_or("?");
@@ -2321,8 +2427,17 @@ impl<'a> Converter<'a> {
         // 6. constraints and dimensions
         let mut offsets = Vec::new();
         let mut distances: HashMap<(u32, u32), (String, f64)> = HashMap::new();
+        let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
+            if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
+                self.text_said(st, e, words);
+                continue;
+            }
+            // what places a text goes with its words, which are named above
+            if texts && [n::TEXT_POINT, n::TEXT_FRAME].contains(&t) {
+                continue;
+            }
             if n::constraint_arity(t).is_none() && !n::is_dimension(t) {
                 self.lose(
                     "dropped",
@@ -4763,6 +4878,14 @@ impl<'a> Converter<'a> {
             Some(Kind::Extrude)
         } else if at(0) == Some(n::OPERATION)
             && at(1) == Some(n::PATCH)
+            && at(2) == Some(n::DIRECTION)
+            && at(5) == Some(n::PARAMETER)
+            && at(6) == Some(n::PARAMETER)
+            && at(13) == Some(n::TEXT)
+        {
+            Some(Kind::Emboss)
+        } else if at(0) == Some(n::OPERATION)
+            && at(1) == Some(n::PATCH)
             && at(2) == Some(n::AXIS)
             && at(3) == Some(n::EXTENT)
             && at(5) == Some(n::REVOLVE_SIDE)
@@ -4942,6 +5065,7 @@ impl<'a> Converter<'a> {
                 Kind::Extrude => "extrude",
                 Kind::Revolve => "revolve",
                 Kind::Coil => "coil",
+                Kind::Emboss => "emboss",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -4971,6 +5095,10 @@ impl<'a> Converter<'a> {
                 (Kind::Revolve, Body::Feature { properties }) => {
                     self.out.counts.revolve += 1;
                     self.profiled(f.number, properties, &name, Kind::Revolve)
+                }
+                (Kind::Emboss, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profiled(f.number, properties, &name, Kind::Emboss)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -5792,6 +5920,7 @@ impl<'a> Converter<'a> {
                         loops,
                         sketch,
                         patch,
+                        ..
                     } if r.type_id == t && *patch == owner && owner != 0 => {
                         Some((*sketch, loops.as_slice()))
                     }
@@ -6263,6 +6392,7 @@ impl<'a> Converter<'a> {
                         loops,
                         sketch,
                         patch: p,
+                        ..
                     } if *p == patch => Some((*sketch, loops.as_slice())),
                     _ => None,
                 })
@@ -6418,6 +6548,169 @@ impl<'a> Converter<'a> {
         self.m.get_as(number, type_id)
     }
 
+    /// Writes one closed outline of a text as the lines and splines it is stored as, end to
+    /// end. `counters`: the lines, splines and points made so far.
+    fn text_outline(
+        &mut self,
+        st: &mut SketchState,
+        outline: u32,
+        counters: [&mut usize; 3],
+    ) -> R<()> {
+        let Some(Body::TextOutline { curves, .. }) =
+            self.m.get_as(outline, n::TEXT_OUTLINE).map(|r| &r.body)
+        else {
+            return Err("it could not be read".into());
+        };
+        let [lines, splines, linked] = counters;
+        let frame = st.frame();
+        // a point of the part (cm) in the stored sketch (cm)
+        let flat = |p: &V3| -> R<V2> {
+            let [x, y, z] = frame.local(p.map(|v| v * 10.0));
+            if z.abs() > 1e-5 {
+                return Err(format!("it lies {} mm off the sketch plane", num(z.abs())));
+            }
+            Ok([x / 10.0, y / 10.0])
+        };
+        let mut made: Vec<(Vec<V2>, Option<(usize, &[f64])>)> = Vec::new();
+        for curve in curves {
+            made.push(match curve {
+                n::OutlineCurve::Line(a, b) => (vec![flat(a)?, flat(b)?], None),
+                n::OutlineCurve::Spline {
+                    degree,
+                    knots,
+                    points,
+                } => (
+                    points.iter().map(flat).collect::<R<_>>()?,
+                    Some((*degree, knots)),
+                ),
+            });
+        }
+        // a curve without length joins nothing
+        let long = |p: &[V2]| {
+            p.iter()
+                .any(|q| hypot(q[0] - p[0][0], q[1] - p[0][1]) > 1e-9)
+        };
+        made.retain(|(p, _)| p.len() > 1 && long(p));
+        let count = made.len();
+        for (i, (points, _)) in made.iter().enumerate() {
+            let (end, next) = (points[points.len() - 1], made[(i + 1) % count].0[0]);
+            if hypot(end[0] - next[0], end[1] - next[1]) > 1e-7 {
+                return Err("it is not closed".into());
+            }
+        }
+        if made.is_empty() {
+            return Err("it has no curves".into());
+        }
+        let mm = |p: V2| [p[0] * 10.0, p[1] * 10.0];
+        let mut pieces = Vec::new();
+        let mut ends: [Option<String>; 2] = [None, None];
+        for (i, (points, spline)) in made.iter().enumerate() {
+            let (first, last) = (points[0], points[points.len() - 1]);
+            let place = |known: Option<&String>, p: V2| match known {
+                Some(id) => Place::Id(id.clone()),
+                None => Place::At(st.at(p[0], p[1])),
+            };
+            let from = place(ends[1].as_ref(), first);
+            let closing = if i + 1 == count && i > 0 {
+                ends[0].as_ref()
+            } else {
+                None
+            };
+            let to = place(closing, last);
+            let (id, start, end) = match spline {
+                None => {
+                    *lines += 1;
+                    let id = format!("l{lines}");
+                    let item = Item::Line {
+                        id: id.clone(),
+                        a: from,
+                        b: to,
+                        ends: [st.at(first[0], first[1]), st.at(last[0], last[1])],
+                        construction: false,
+                    };
+                    self.items().push(item);
+                    let shape = Shape::Segment(mm(first), mm(last));
+                    st.set_shape(&id, shape);
+                    pieces.push(Piece::Line(mm(first), mm(last)));
+                    let ends = [format!("{id}.start"), format!("{id}.end")];
+                    let [start, end] = ends;
+                    (id, start, end)
+                }
+                Some((degree, knots)) => {
+                    *splines += 1;
+                    let id = format!("s{splines}");
+                    let mut named = Vec::new();
+                    let placed = points
+                        .iter()
+                        .enumerate()
+                        .map(|(k, p)| {
+                            let at = st.at(p[0], p[1]);
+                            let place = match k {
+                                0 => from.clone(),
+                                _ if k + 1 == points.len() => to.clone(),
+                                _ => Place::At(at),
+                            };
+                            named.push(match &place {
+                                Place::Id(known) => known.clone(),
+                                Place::At(_) => {
+                                    *linked += 1;
+                                    format!("p{linked}")
+                                }
+                            });
+                            (place, at)
+                        })
+                        .collect();
+                    let item = Item::Spline {
+                        id: id.clone(),
+                        degree: *degree,
+                        knots: knots.to_vec(),
+                        weights: Vec::new(),
+                        points: placed,
+                        construction: false,
+                    };
+                    self.items().push(item);
+                    let curve = Nurbs {
+                        degree: *degree,
+                        knots: knots.to_vec(),
+                        weights: Vec::new(),
+                        points: points.iter().map(|&p| mm(p)).collect(),
+                    };
+                    let curve = Rc::new(Flat::new(curve));
+                    st.set_shape(&id, Shape::Free(curve.clone()));
+                    pieces.push(Piece::whole(&curve));
+                    let last = named.pop().unwrap_or_default();
+                    (id, named.swap_remove(0), last)
+                }
+            };
+            st.ids.entry(outline).or_insert(id);
+            if i == 0 {
+                ends[0] = Some(start);
+            }
+            ends[1] = Some(end);
+        }
+        st.outlines.insert(outline, pieces);
+        Ok(())
+    }
+
+    /// Says what became of a text in a sketch: its outlines, when a profile names them.
+    fn text_said(&mut self, st: &SketchState, text: u32, words: &str) {
+        let words = plain_words(words);
+        let (severity, became) = if self.outlined.contains(&text) {
+            (
+                "degraded",
+                "is kept as its outlines (lines and splines); its words, font and frame can no longer be edited",
+            )
+        } else {
+            ("dropped", "is not carried over; no feature uses it")
+        };
+        self.lose(
+            severity,
+            &st.name,
+            format!("the text \"{words}\" in sketch {} {became}", st.name),
+            "sketch-text",
+        );
+    }
+
     /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
@@ -6433,6 +6726,7 @@ impl<'a> Converter<'a> {
                     loops,
                     sketch,
                     patch: p,
+                    ..
                 } if *p == patch => Some((*sketch, loops.as_slice())),
                 _ => None,
             })
@@ -6445,10 +6739,89 @@ impl<'a> Converter<'a> {
         let result = match kind {
             Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
             Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
+            Kind::Emboss => self.emboss_on(&st, number, properties, name, &bounds),
             _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
+    }
+
+    /// An Emboss on a flat face: a cut or a join of the profile by its depth
+    /// (FORMAT.md "Emboss", MAPPING.md "Emboss").
+    fn emboss_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        let flag = |i: usize| {
+            matches!(
+                self.prop(properties, i, n::BOOLEAN).map(|r| &r.body),
+                Some(Body::Boolean { value: true })
+            )
+        };
+        if flag(8) {
+            return Err("it is wrapped around a face, which is not carried over yet".into());
+        }
+        if flag(4) || flag(7) {
+            return Err("it has a form that is not understood".into());
+        }
+        let taper = properties.get(6).copied().unwrap_or(0);
+        if self.parameter_value(taper).unwrap_or(0.0).abs() > 1e-12 {
+            return Err("it has a taper, which is not understood".into());
+        }
+        let frame = st.frame();
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        let operation = self.operation(properties, 0)?;
+        b.operation = Some(operation);
+        let depth = properties.get(5).copied().unwrap_or(0);
+        let Some(distance) = self.parameter(depth).map(str::to_string) else {
+            return Err("its depth has no parameter".into());
+        };
+        let d = self.parameter_value(depth).unwrap_or(0.0) * 10.0;
+        if d <= 0.0 {
+            return Err("its depth is not above 0".into());
+        }
+        // a cut goes against the direction, a join along it, whichever way round the
+        // direction was picked
+        let along = match self.prop(properties, 2, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => dot(*along, frame.normal),
+            _ => 0.0,
+        };
+        if along.abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        b.sign = match operation {
+            Operation::Cut => -1,
+            Operation::Join => 1,
+            _ => return Err("it neither cuts nor joins".into()),
+        } * along.signum() as i32;
+        let direction = if (b.sign < 0) != st.flip {
+            Direction::Negative
+        } else {
+            Direction::Positive
+        };
+        b.exact_range = true;
+        (b.low, b.high) = if b.sign < 0 { (-d, 0.0) } else { (0.0, d) };
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch: st.name.clone(),
+            profiles,
+            operation,
+            direction,
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
     }
 
     fn extrude_on(
@@ -6781,6 +7154,12 @@ impl<'a> Converter<'a> {
             from,
             taper,
         }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
+    }
+
+    /// Notes what an extrude built, and what the solid may reach with it.
+    fn keep_extrude(&mut self, number: u32, mut b: Built, frame: &Frame, operation: Operation) {
         b.order = self.built.len() + 1;
         let corners: Vec<V3> = b
             .outer
@@ -6807,7 +7186,6 @@ impl<'a> Converter<'a> {
                 self.grow(c);
             }
         }
-        Ok(())
     }
 
     /// Docs: FORMAT.md "Revolve", MAPPING.md "Revolve".
@@ -7199,6 +7577,9 @@ impl<'a> Converter<'a> {
                 return Err("its profile spans several sketches".into());
             }
             for &l in items {
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) {
+                    continue;
+                }
                 let Some(Body::Loop { items, outer }) = m.get_as(l, n::LOOP).map(|r| &r.body)
                 else {
                     return Err("a loop of its profile could not be read".into());
@@ -7214,9 +7595,33 @@ impl<'a> Converter<'a> {
                 seen.push((key, *outer));
             }
         }
+        // the outlines of a text turn one way round, those of the holes in them the other
+        let outlines: HashMap<u32, f64> = bounds
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .filter_map(|l| Some((*l, regions::loop_area(st.outlines.get(l)?))))
+            .collect();
+        let way: f64 = outlines.values().sum();
         let mut at = 0;
         for &(_, items) in bounds {
             for &l in items {
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) {
+                    let Some(area) = outlines.get(&l) else {
+                        return Err(format!(
+                            "its profile is a text in sketch {} that is not carried over",
+                            st.name
+                        ));
+                    };
+                    let pieces = st.outlines[&l].clone();
+                    let (outer, poly) = (area * way > 0.0, polygon(&pieces)?);
+                    if outer {
+                        b.outer.push(poly);
+                    } else {
+                        b.holes.push(poly);
+                    }
+                    loops.push(regions::Loop { pieces, outer });
+                    continue;
+                }
                 let Some(Body::Loop { items, outer }) = m.get_as(l, n::LOOP).map(|r| &r.body)
                 else {
                     return Err("a loop of its profile could not be read".into());
@@ -7524,43 +7929,7 @@ impl<'a> Converter<'a> {
         if what == "path" {
             return Ok((pieces, Vec::new()));
         }
-        // the loop as a polygon, and whether its pieces join
-        let mut poly: Vec<V2> = Vec::new();
-        let size = pieces
-            .iter()
-            .flat_map(|p| [p.at(0.0), p.at(0.5)])
-            .fold(0.0f64, |s, p| s.max(p[0].abs()).max(p[1].abs()));
-        for (i, piece) in pieces.iter().enumerate() {
-            let (from, to) = (piece.at(0.0), pieces[(i + 1) % pieces.len()].at(0.0));
-            let end = piece.at(1.0);
-            if hypot(end[0] - to[0], end[1] - to[1]) > 1e-6 * size.max(1.0) {
-                return Err("a loop of its profile is not closed".into());
-            }
-            let steps = match piece {
-                Piece::Line(..) => 1,
-                Piece::Arc { sweep, .. } => (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize,
-                Piece::Free { c, from, to } => {
-                    let (lo, hi) = c.range();
-                    ((c.samples() as f64 * (to - from).abs() / (hi - lo)).ceil() as usize).max(8)
-                }
-            };
-            for k in 0..steps {
-                let xy = if k == 0 {
-                    from
-                } else {
-                    piece.at(k as f64 / steps as f64)
-                };
-                if poly
-                    .last()
-                    .is_none_or(|l| hypot(l[0] - xy[0], l[1] - xy[1]) > 1e-9)
-                {
-                    poly.push(xy);
-                }
-            }
-        }
-        if poly.len() < 3 {
-            return Err("a loop of its profile is not closed".into());
-        }
+        let poly = polygon(&pieces)?;
         Ok((pieces, poly))
     }
 
@@ -9732,6 +10101,28 @@ mod tests {
         // the two ways along an arc between the same points are two loops
         assert_ne!(loop_key([(7, 1, 2, true)].into_iter()), loop_key([(7, 1, 2, false)].into_iter()));
         assert_ne!(loop_key([(5, 0, 0, true)].into_iter()), loop_key([(6, 0, 0, true)].into_iter()));
+    }
+
+    #[test]
+    fn the_words_of_a_text_lose_only_the_marks_of_their_font() {
+        for (words, plain) in [
+            ("\\F1;472-7111", "472-7111"),
+            ("\\F29;JOB# \\F1;F-6802", "JOB# F-6802"),
+            ("C:\\Files \\F", "C:\\Files \\F"),
+            ("", ""),
+        ] {
+            assert_eq!(plain_words(words), plain);
+        }
+    }
+
+    #[test]
+    fn a_loop_whose_pieces_do_not_join_is_no_polygon() {
+        let corners = [[0.0, 0.0], [4.0, 0.0], [0.0, 3.0]];
+        let mut pieces: Vec<Piece> =
+            (0..3).map(|i| Piece::Line(corners[i], corners[(i + 1) % 3])).collect();
+        assert_eq!(polygon(&pieces), Ok(corners.to_vec()));
+        pieces.pop();
+        assert_eq!(polygon(&pieces), Err("a loop of its profile is not closed".into()));
     }
 
     #[test]
