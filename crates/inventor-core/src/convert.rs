@@ -296,6 +296,8 @@ pub(crate) struct Output {
     /// The places in `features` of those whose place in the history is not known (a node
     /// that could not be read, a feature the browser does not list).
     pub unlisted: Vec<usize>,
+    /// A feature that makes a surface is not carried over.
+    pub surface_lost: bool,
     pub parameters: Vec<Parameter>,
     pub text_parameters: Vec<TextParameter>,
     pub steps: Vec<Step>,
@@ -631,6 +633,7 @@ impl<'a> Converter<'a> {
             out: Output {
                 features: Vec::new(),
                 unlisted: Vec::new(),
+                surface_lost: false,
                 parameters: Vec::new(),
                 text_parameters: Vec::new(),
                 steps: Vec::new(),
@@ -2593,6 +2596,27 @@ impl<'a> Converter<'a> {
             return None;
         }
         let item = self.links.get(&number).copied().filter(|&i| i != 0)?;
+        let makers = self.edge_makers(item)?;
+        let mut found: Option<String> = None;
+        for maker in makers {
+            let feature = *self.by_index.get(&(false, maker))?;
+            let Some(Body::Feature { properties }) = self.m.get(feature).map(|r| &r.body) else {
+                return None;
+            };
+            let bodies = self.bodies_named(properties)?;
+            let [body] = bodies[..] else { return None };
+            let name = self.body_names.get(&body)?;
+            match &found {
+                Some(other) if other != name => return None,
+                _ => found = Some(name.clone()),
+            }
+        }
+        found
+    }
+
+    /// The features that made the edge `item` names, or the two faces it is named after
+    /// (their numbers among the features).
+    fn edge_makers(&self, item: u32) -> Option<Vec<u32>> {
         let mut makers: Vec<u32> = Vec::new();
         let makers_of = |entry: u32| match self.m.get(entry).map(|r| &r.body) {
             Some(Body::NameEntry { makers, .. })
@@ -2619,21 +2643,7 @@ impl<'a> Converter<'a> {
                 _ => makers.extend(makers_of(entry)?),
             }
         }
-        let mut found: Option<String> = None;
-        for maker in makers {
-            let feature = *self.by_index.get(&(false, maker))?;
-            let Some(Body::Feature { properties }) = self.m.get(feature).map(|r| &r.body) else {
-                return None;
-            };
-            let bodies = self.bodies_named(properties)?;
-            let [body] = bodies[..] else { return None };
-            let name = self.body_names.get(&body)?;
-            match &found {
-                Some(other) if other != name => return None,
-                _ => found = Some(name.clone()),
-            }
-        }
-        found
+        Some(makers)
     }
 
     /// The bodies just before and just after the step of the feature with this `index`.
@@ -5070,8 +5080,14 @@ impl<'a> Converter<'a> {
                 self.out.losses.truncate(lost);
                 self.out.losses.extend(kept);
                 self.built.retain(|(number, _)| *number != f.number);
-                // a surface leaves the body as it was
-                self.unfaithful |= !self.makes_a_surface(f);
+                // a surface leaves the body as it was, and so does what the file's own history
+                // proves to have changed no solid
+                let inert = f.index.is_some_and(|i| self.inert.contains(&i));
+                if self.makes_a_surface(f) {
+                    self.out.surface_lost = true;
+                } else if !inert {
+                    self.unfaithful = true;
+                }
                 if let Some(note) = self.out.features.last_mut() {
                     note.lost = Some(reason.clone());
                 }
@@ -7241,6 +7257,30 @@ impl<'a> Converter<'a> {
             .collect())
     }
 
+    /// Refuses a fillet or chamfer of a surface's edges (`edges`: what names them): one of
+    /// them was made by a feature that makes a surface, and the history kept with the
+    /// stored solid proves that the fillet left the solid as it was.
+    fn works_on_the_solid(&self, number: u32, edges: &[u32]) -> R<()> {
+        let index = self.m.index_of(number);
+        if !index.is_some_and(|i| self.inert.contains(&i)) {
+            return Ok(());
+        }
+        let of_a_surface = |maker: &u32| {
+            let feature = self.by_index.get(&(false, *maker));
+            feature
+                .and_then(|&f| self.m.get(f))
+                .is_some_and(|f| self.makes_a_surface(f))
+        };
+        let on_a_surface = edges
+            .iter()
+            .filter_map(|&item| self.edge_makers(item))
+            .any(|makers| makers.iter().any(of_a_surface));
+        if on_a_surface {
+            return Err("in the file it works on a surface and on no edge of the solid".into());
+        }
+        Ok(())
+    }
+
     /// Whether a feature made of a profile makes a surface and no solid (operation 5).
     fn makes_a_surface(&self, f: &Record) -> bool {
         let Body::Feature { properties } = &f.body else {
@@ -7577,7 +7617,8 @@ impl<'a> Converter<'a> {
         let mut made = 0;
         let mut first_reason: Option<String> = None;
         let before = self.edges_before(number);
-        // the keys of every edge the feature names, and those located without a name
+        // what names its edges, their keys, and those located without a name
+        let mut named: Vec<u32> = Vec::new();
         let mut listed: HashSet<u32> = HashSet::new();
         // the edges of all its sets on the file's body before it
         let mut listed_at: Vec<V3> = Vec::new();
@@ -7588,6 +7629,7 @@ impl<'a> Converter<'a> {
                 if let Some(Body::EdgeCollection { items }) =
                     m.get_as(*edges, n::EDGE_COLLECTION).map(|r| &r.body)
                 {
+                    named.extend(items);
                     listed.extend(items.iter().flat_map(|&item| self.edge_keys(item)));
                     for &item in items {
                         listed_at.extend(self.given(&before, item).points);
@@ -7595,6 +7637,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
+        self.works_on_the_solid(number, &named)?;
         for &sn in sets {
             let set = match m.get_as(sn, n::FILLET_SET).map(|r| &r.body) {
                 Some(Body::FilletSet { edges, radius }) => Some((*edges, *radius)),
@@ -8399,6 +8442,7 @@ impl<'a> Converter<'a> {
         else {
             return Err("its edges could not be read".into());
         };
+        self.works_on_the_solid(number, items)?;
         let kind = match self.prop(properties, 4, n::CHAMFER_KIND).map(|r| &r.body) {
             Some(Body::Enum { value }) if *value <= 2 => *value,
             Some(Body::Enum { value }) => {

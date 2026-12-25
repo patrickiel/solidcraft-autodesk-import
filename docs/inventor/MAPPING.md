@@ -1428,6 +1428,13 @@ document):
   body (*A lost feature that left the solid as it was*). The end trims of frame members
   that end square are of this kind. Without that proof (changed, not known, no stored
   solid) the split is written.
+- **A fillet or chamfer of a surface** goes the same way in a part with a surface that is
+  not carried over: the edges it names are that surface's, but SolidCraft would be asked for
+  them on the solid and refuse, and a refused feature counts as lost. When the history
+  proves that it left every solid as it was and a feature that makes a surface (operation 5)
+  is a maker of one of its edges, it is lost by name instead (`feature-error`, "in the file
+  it works on a surface and on no edge of the solid"). What is lost with that proof leaves
+  the body known, so the edges of later features are still looked for on it.
 - Not carried over, each a lost feature by name (`feature-error`, dropped, counts as lost),
   "feature NAME is not carried over: ...":
   - tool 1: "it trims a solid along curves of a sketch; only a split at a plane is carried

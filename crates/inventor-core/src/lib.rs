@@ -361,11 +361,12 @@ impl Source {
         let mut out = convert(&Default::default());
         // a split that is carried over although the history kept with the stored solid proves
         // that it left the solid as it was: SolidCraft would refuse it (its tool cuts nothing
-        // off), so the part is converted again without it (MAPPING.md "Split")
-        let inert = self.solid_effects(&mut out.features, &out.unlisted, &mut out.losses);
+        // off), so the part is converted again without it (MAPPING.md "Split"); so it is with
+        // a fillet or chamfer of a surface that is not carried over
+        let inert = self.solid_effects(&mut out);
         if !inert.is_empty() {
             out = convert(&inert);
-            self.solid_effects(&mut out.features, &out.unlisted, &mut out.losses);
+            self.solid_effects(&mut out);
         }
         let (features, mut losses) = (out.features, out.losses);
         if let Some(why) = unread {
@@ -479,18 +480,19 @@ impl Source {
 
     /// Notes on every feature that is not carried over what the history kept with the stored
     /// solid says it did to the solids of the part
-    /// (`FeatureNote::solid`), and says so in the feature's loss. `unlisted`: the places in
-    /// `features` of those whose place in the history is not known. The same is asked of
-    /// every split that is carried over; the result is the `index` of each of those that
+    /// (`FeatureNote::solid`), and says so in the feature's loss. The same is asked of
+    /// every split that is carried over, and of every fillet and chamfer when a feature that
+    /// makes a surface is lost; the result is the `index` of each of those that
     /// the history proves to have left the solids as they were.
-    fn solid_effects(
-        &self,
-        features: &mut [model::FeatureNote],
-        unlisted: &[usize],
-        losses: &mut [model::Loss],
-    ) -> std::collections::HashSet<u32> {
+    fn solid_effects(&self, out: &mut convert::Output) -> std::collections::HashSet<u32> {
+        let (features, unlisted) = (&mut out.features, &out.unlisted);
+        let (losses, surfaces) = (&mut out.losses, out.surface_lost);
         let mut inert = std::collections::HashSet::new();
-        let asked = |f: &model::FeatureNote| f.lost.is_some() || f.kind == "split";
+        let asked = |f: &model::FeatureNote| {
+            f.lost.is_some()
+                || f.kind == "split"
+                || surfaces && matches!(f.kind, "fillet" | "chamfer")
+        };
         if !features.iter().any(asked) {
             return inert;
         }
