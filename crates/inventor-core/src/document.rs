@@ -854,6 +854,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 (&s.name, feature)
             }
+            Step::OffsetFaces(s) => (
+                &s.name,
+                object(
+                    json!({ "type": "offset_face", "body": s.body, "faces": s.faces, "distance": s.distance }),
+                ),
+            ),
             // the turn about the face's own point, then the shift
             Step::MoveFace(s) => {
                 let (at, turned) = (s.moved.face, s.moved.angle != 0.0);
@@ -2357,6 +2363,24 @@ pub(crate) mod tests {
             d["features"][3]["extent"],
             json!({ "convention": "total_distance", "direction": "positive", "distance": "d7",
                     "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    /// As SolidCraft saves solid.offset_face.
+    #[test]
+    fn writes_offset_faces() {
+        let mut part = crate::model::tests::sample();
+        part.steps
+            .push(Step::OffsetFaces(crate::model::OffsetFaces {
+                name: "Size1".into(),
+                body: "Solid1".into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+                distance: "4 mm - d17 / 2".into(),
+            }));
+        assert_eq!(
+            write(&part, "plate").json["features"][3],
+            json!({ "type": "offset_face", "body": "Solid1", "faces": [[1.0, 2.0, 3.0]],
+                    "distance": "4 mm - d17 / 2", "id": 4, "name": "Size1" })
         );
     }
 

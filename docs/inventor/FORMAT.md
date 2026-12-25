@@ -1303,7 +1303,34 @@ names exactly one transform.
     goes +3.2 along x), `Spur Gear241.ipt` `Move Face1` (−z, 3 mm, 1: the face goes +3 along z).
   - Most shift one face (112 of 142 shifts). Several faces often touch each other
     (`FAB-CAM013.ipt` `Move2`: 8 faces, 9 shared edges).
-- The direct edit `Size` (`eff2257a 729abe28 …`) is not carried over yet.
+
+**Direct edit Size** (2026-12-25; the 30 features `99316e46` of the 12 different parts that have
+one, 2015 to 2026): faces moved along their own normals. 18 properties, the same in all:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `eff2257a` | the sets of faces, as a shell's (one set in every feature): a `bf8b8868` names a face collection `24bcb2f1` and the parameter of the size |
+| 1 | `729abe28` | operation, 5 |
+| 2, 3, 4, 7, 10 | `90874d28` | 0 |
+| 5 | `90874d47` or 0 | the body (in the parts of 2024 and 2026) |
+| 6, 8, 11 | 0 | |
+| 9 | `d83ef271` | header B; list of kind 2: the drawn dimension, one `797737b1` |
+| 12 | `90874d26` | `RDxVar…`, 10 mm: not used by what the feature does |
+| 13, 14 | `a3b0404c`, `637b1cc1` | 3, 1 |
+| 15 | `0e6870ae` | the body the faces are on |
+| 16, 17 | `90874d28` | 1, 0 |
+
+- **What the number means** stands in the drawn dimension `797737b1`: points and directions of
+  the drawing (not worked out; 95 to 167 bytes), and at the end a u8 and the reference to the
+  parameter of the set. The u8 is **0**: a distance along the face's outward normal, positive
+  adds material; or **3**: the new **diameter** of a cylinder. Nothing else tells the two apart.
+  Seen as 3 in two features: `gt2-20t-6-5.ipt` `Size3` (5 mm: the bore of radius 4 becomes one
+  of 2.5) and `472-4382-2.ipt` `Size8` (17.46 mm: radius 8.7315 becomes 8.73).
+- Checked on the stored solid before and after the feature's step: every plane (36 faces in 8
+  features) and every cone (6) stands where the offset puts it, and of 22 cylinders with a 0
+  20 do; the other two (`FAB-P0048 - Wedge Only Mt Upper.ipt` `Size1`, 1.5 mm) are gone after it.
+  The 8 features on spline faces (`plastic_case_3.2_TOP.ipt`, `plastic_case_TOP_reserve.ipt`)
+  were not compared. `FAB-P0033- Filter Cube- Emission.ipt` `Size1` has no step in the history.
 
 **Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
 parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow

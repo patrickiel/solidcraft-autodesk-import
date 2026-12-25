@@ -71,6 +71,7 @@ pub struct Counts {
     pub scaled: usize,
     pub deleted: usize,
     pub moved_faces: usize,
+    pub offset_faces: usize,
     pub unsupported: usize,
 }
 
@@ -289,6 +290,7 @@ pub enum Step {
     Scale(Scale),
     DeleteFaces(DeleteFaces),
     MoveFace(MoveFace),
+    OffsetFaces(OffsetFaces),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -819,6 +821,7 @@ impl Step {
             Step::Scale(s) => &s.name,
             Step::DeleteFaces(s) => &s.name,
             Step::MoveFace(s) => &s.name,
+            Step::OffsetFaces(s) => &s.name,
         }
     }
 
@@ -848,7 +851,8 @@ impl Step {
             | Step::Move(_)
             | Step::Scale(_)
             | Step::DeleteFaces(_)
-            | Step::MoveFace(_) => Vec::new(),
+            | Step::MoveFace(_)
+            | Step::OffsetFaces(_) => Vec::new(),
         }
     }
 }
@@ -886,6 +890,18 @@ pub struct Move {
     pub turn: Option<(V3, V3, String)>,
     /// The ways along x, y and z.
     pub translate: [String; 3],
+}
+
+/// Faces of a body moved along their own normals (MAPPING.md "Size").
+#[derive(Debug, Clone, PartialEq)]
+pub struct OffsetFaces {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each face.
+    pub faces: Vec<V3>,
+    /// How far outward, an expression.
+    pub distance: String,
 }
 
 /// One face of a body moved or turned, the faces beside it drawn along (MAPPING.md "Moved

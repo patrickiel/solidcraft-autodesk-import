@@ -1110,6 +1110,22 @@ end of a shaft made again. Here in addition:
 62 features in 28 parts are written, as 129 steps; 18 of these parts lose no feature then.
 SolidCraft has not yet confirmed them, nor that the command takes `name`.
 
+**Size**, the direct edit (FORMAT.md "Direct edit Size") → `solid.offset_face {faces, distance,
+body, name}` (document: `{"type": "offset_face", faces, distance, body}`). Both count along the
+face's outward normal. Faces, their points and the body's name as for moved faces.
+
+- `distance` is the typed parameter. For a new diameter it is worked out from the radius the
+  face has in the file before the feature: `d17 / 2 - 4 mm` for a shaft, `4 mm - d17 / 2` for a
+  bore (loss `diameter-by-offset`, degraded: an earlier feature that changes the first radius
+  changes the result too).
+- Not carried over (`feature-error`): as moved faces; several sets of faces, a number of
+  another kind than these two, a diameter for faces that are not round cylinders of one radius
+  (none of these three seen).
+
+7 features in 5 parts are written, and these parts lose no feature then; the other 23 stand
+behind an earlier feature that is lost (22) or have no step (1). SolidCraft has not yet
+confirmed them.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

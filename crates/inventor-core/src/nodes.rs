@@ -65,6 +65,8 @@ pub const CLASS_THREAD: &str = "0619aa28";
 pub const CLASS_TAGGING: &str = "e899dbdf";
 /// Features that bring in a finished body: from an imported file, from another part.
 pub const CLASS_BASE: &str = "2d11a90c";
+/// The direct edit `Size`.
+pub const CLASS_SIZE: &str = "99316e46";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";
@@ -136,6 +138,13 @@ pub const FACE_COLLECTION: &str = "24bcb2f1";
 /// How a feature that moves faces was told where to: freely, along a direction, ...
 pub const MOVED_FACES: &str = "ef8279fb";
 pub const THICKNESS_SETS: &str = "eff2257a";
+/// One of those sets: its faces and their thickness, or the distance a direct edit `Size` moves
+/// them by.
+pub const FACE_SET: &str = "bf8b8868";
+/// What the distance of a direct edit `Size` means (FORMAT.md "Direct edit Size").
+pub const SIZE_NOTE: &str = "797737b1";
+/// The drawn dimensions of a feature.
+pub const NOTES: &str = "d83ef271";
 pub const EDGE_COLLECTION: &str = "90874d51";
 /// The copies a pattern leaves out (FORMAT.md "Patterns").
 pub const LEFT_OUT_COPIES: &str = "8d6ef0be";
@@ -417,6 +426,21 @@ pub enum Body {
     /// The sets of faces to which a shell gives a thickness of their own.
     ThicknessSets {
         sets: Vec<u32>,
+    },
+    /// Faces and the parameter that is theirs.
+    FaceSet {
+        faces: u32,
+        parameter: u32,
+    },
+    /// The drawn dimensions of a feature.
+    Notes {
+        items: Vec<u32>,
+    },
+    /// What the number typed for a direct edit `Size` is.
+    SizeNote {
+        /// 0 a distance outward, 3 the new diameter; no other seen.
+        measure: u8,
+        parameter: u32,
     },
     /// The bodies a feature works on: body nodes.
     Bodies {
@@ -1211,6 +1235,29 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.head_b()?;
             Body::ThicknessSets { sets: r.refs(2)? }
         }
+        FACE_SET => {
+            r.head_b()?;
+            let (faces, parameter) = (r.reference()?, r.reference()?);
+            match r.done() {
+                Ok(()) => Body::FaceSet { faces, parameter },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        NOTES => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(items) => Body::Notes { items },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        // points of the drawn dimension, and at the end what it measures
+        SIZE_NOTE => {
+            let mut e = r.at_end(5)?;
+            Body::SizeNote {
+                measure: e.c.u8()?,
+                parameter: e.reference()?,
+            }
+        }
         LEFT_OUT_COPIES => {
             r.head_a()?;
             // before the list: no u32 0xFFFFFFFF (files up to 2018), one (2019) or two (2022)
@@ -1803,7 +1850,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 73] = [
+        const KNOWN: [&str; 76] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1825,6 +1872,9 @@ impl<'a> Model<'a> {
             SHELL_SIDE,
             FACE_COLLECTION,
             THICKNESS_SETS,
+            FACE_SET,
+            SIZE_NOTE,
+            NOTES,
             RECTANGULAR_PATTERN,
             CIRCULAR_PATTERN,
             INT_PARAMETER,
@@ -2216,6 +2266,39 @@ mod tests {
             );
         }
     }
+    /// The direct edits `Size2` (an offset) and `Size3` (a diameter) of `gt2-20t-6-5.ipt`.
+    #[test]
+    fn reads_what_a_size_measures() {
+        let body = |type_id: &str, hex: &str| {
+            let (raw, layout) = ([node(type_id, hex)], Layout::for_year(2015));
+            Model::new(&raw, &layout).get(1).map(|r| r.body.clone())
+        };
+        let set = "000000009115000000000000000003000080c4000000ad000080ac000080";
+        assert_eq!(
+            body(FACE_SET, set),
+            Some(Body::FaceSet {
+                faces: 173,
+                parameter: 172
+            })
+        );
+        let notes =
+            "00000000a015000000000000000003000080d000000002000030010000000100000000000000\
+             6f020080";
+        assert_eq!(
+            body(NOTES, notes),
+            Some(Body::Notes { items: vec![623] })
+        );
+        for (hex, measure, parameter) in [
+            ("333333333333eb3f008f000080", 0, 143),
+            ("303333333333fb3f03ac000080", 3, 172),
+        ] {
+            assert_eq!(
+                body(SIZE_NOTE, hex),
+                Some(Body::SizeNote { measure, parameter })
+            );
+        }
+    }
+
     /// The list of sections, one section and the node that ties it to its patch, from
     /// `Talon for encoder.ipt` (2019) and `Wednsday02-09-2026.ipt` (2026): FORMAT.md "Loft".
     #[test]

@@ -337,6 +337,9 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::DeleteFaces(s) => {
             json!({ "faces": s.faces, "body": s.body })
         }
+        Step::OffsetFaces(s) => {
+            json!({ "body": s.body, "faces": s.faces, "distance": s.distance })
+        }
         Step::MoveFace(s) => {
             json!({ "body": s.body, "moved": format!("{:?}", s.moved), "translate": s.translate })
         }

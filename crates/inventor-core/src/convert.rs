@@ -200,6 +200,7 @@ enum Kind {
     /// faces taken off a body
     DeleteFaces,
     MoveFaces,
+    OffsetFaces,
 }
 
 /// A feature that made it into the model.
@@ -5001,6 +5002,8 @@ impl<'a> Converter<'a> {
             && at(12) == Some(n::TRANSFORM)
         {
             Some(Kind::MoveFaces)
+        } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
+            Some(Kind::OffsetFaces)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5062,12 +5065,15 @@ impl<'a> Converter<'a> {
             })
             .collect();
         // a pattern of a whole solid names it too, and so does a feature that moves or scales it
-        // or moves faces of it
+        // or moves or offsets faces of it
         for r in m.records() {
             let named = match &r.body {
                 Body::Pattern { features, tail, .. } if features.is_empty() => tail,
                 Body::Feature { properties }
-                    if matches!(self.kind_of(r), Some(Kind::Move | Kind::Scale)) =>
+                    if matches!(
+                        self.kind_of(r),
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces)
+                    ) =>
                 {
                     properties
                 }
@@ -5191,6 +5197,7 @@ impl<'a> Converter<'a> {
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
                 Kind::MoveFaces => "move face",
+                Kind::OffsetFaces => "direct edit, size",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5275,6 +5282,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.moved_faces += 1;
                     self.move_faces(f.number, properties, &name)
                 }
+                (Kind::OffsetFaces, Body::Feature { properties }) => {
+                    self.out.counts.offset_faces += 1;
+                    self.offset_faces(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5316,6 +5327,7 @@ impl<'a> Converter<'a> {
                         Step::Scale(x) => Some(x.name.clone()),
                         Step::DeleteFaces(x) => Some(x.name.clone()),
                         Step::MoveFace(x) => Some(x.name.clone()),
+                        Step::OffsetFaces(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -6185,6 +6197,132 @@ impl<'a> Converter<'a> {
                      typed for it do not change them here"
                 ),
                 "placement-numbers",
+            );
+        }
+        Ok(())
+    }
+
+    /// The direct edit `Size`: faces moved along their normals by a distance, or a cylinder
+    /// given a new diameter (FORMAT.md "Direct edit Size", MAPPING.md "Size").
+    fn offset_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let unread = "the faces it sizes could not be read";
+        let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
+            Some(Body::ThicknessSets { sets }) => sets,
+            _ => return Err(unread.into()),
+        };
+        let [set] = sets[..] else {
+            return Err(format!(
+                "it has {} sets of faces with a size of their own, and no file seen shows how \
+                 they are told apart",
+                sets.len()
+            ));
+        };
+        let Some(&Body::FaceSet { faces, parameter }) =
+            m.get_as(set, n::FACE_SET).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let Some(Body::FaceCollection { items }) =
+            m.get_as(faces, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let notes = match self.prop(properties, 9, n::NOTES).map(|r| &r.body) {
+            Some(Body::Notes { items }) => &items[..],
+            _ => &[],
+        };
+        let measure = notes.iter().find_map(|&p| match m.get(p).map(|r| &r.body) {
+            Some(&Body::SizeNote {
+                measure,
+                parameter: of,
+            }) if of == parameter => Some(measure),
+            _ => None,
+        });
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its size could not be read")?
+            * 10.0;
+        if self.body.is_none() {
+            return Err("there is no body to size faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it sizes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "sizes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it sizes faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "sizes")?;
+        let named = self.bodies_named(properties).unwrap_or_default();
+        let body = match self.names_known(&named).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it sizes faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let distance = match measure {
+            Some(0) => self.typed(Amount::Given(0), &[parameter], " mm").0,
+            Some(3) => {
+                let mut radii = found.iter().map(|(solid, face, _)| outward_radius(solid, face));
+                let first = radii.next().flatten();
+                let radius = first
+                    .filter(|_| radii.all(|r| r == first))
+                    .ok_or("it sets the diameter of faces that are not cylinders of one radius")?;
+                to_diameter(
+                    radius,
+                    &self.typed(Amount::Given(0), &[parameter], " mm").0,
+                )
+            }
+            Some(other) => {
+                return Err(format!(
+                    "its number {} mm is of a kind ({other}) no file seen explains",
+                    text(value)
+                ))
+            }
+            None => return Err("what its number measures could not be read".into()),
+        };
+        let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
+        // where they were there is no face any more
+        self.opened.extend(faces.iter().copied());
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        self.out.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: name.to_string(),
+            body,
+            faces,
+            distance,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::OffsetFaces)));
+        if measure == Some(3) {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} sets a diameter: here the face is moved from the radius it has in the \
+                     file to the one typed, so an earlier feature that changes the first changes \
+                     the result too"
+                ),
+                "diameter-by-offset",
             );
         }
         Ok(())
@@ -11257,6 +11395,33 @@ fn is_the_count(parameter: Option<f64>, count: u32) -> bool {
     parameter.is_some_and(|v| (v - f64::from(count)).abs() <= 1e-9)
 }
 
+/// The radius of a round cylinder's face, below 0 when the face looks at the axis (a bore).
+fn outward_radius(solid: &Solid, face: &Face) -> Option<f64> {
+    match solid.surfaces[face.surface] {
+        crate::brep::Surface::Cone {
+            radius,
+            ratio,
+            sine,
+            cosine,
+            ..
+        } if sine == 0.0 && ratio == 1.0 => {
+            let outward = face.forward == (cosine > 0.0);
+            Some(if outward { radius } else { -radius })
+        }
+        _ => None,
+    }
+}
+
+/// How far outward a cylinder's face of that `outward_radius` goes to have this diameter.
+fn to_diameter(radius: f64, diameter: &str) -> String {
+    // a bore's face looks at its axis: outward is the smaller radius
+    if radius < 0.0 {
+        format!("{} mm - {diameter} / 2", text(-radius))
+    } else {
+        format!("{diameter} / 2 - {} mm", text(radius))
+    }
+}
+
 /// The faces with these ids on `bodies`, those the file had just before the feature that
 /// `does` something to them, each once and with a point that picks it.
 fn named_faces<'b>(
@@ -11406,6 +11571,13 @@ mod tests {
         assert!(super::is_the_count(Some(8.0), 8));
         assert!(!super::is_the_count(Some(7.9), 8));
         assert!(!super::is_the_count(None, 8));
+    }
+
+    #[test]
+    fn a_diameter_is_reached_by_an_offset() {
+        // gt2-20t-6-5.ipt Size3: a bore of radius 4 becomes one of diameter 5
+        assert_eq!(super::to_diameter(-4.0, "d17"), "4 mm - d17 / 2");
+        assert_eq!(super::to_diameter(4.0, "12 mm"), "12 mm / 2 - 4 mm");
     }
 
     #[test]

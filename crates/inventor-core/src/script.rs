@@ -657,6 +657,10 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("face.delete", params));
             }
+            Step::OffsetFaces(s) => out.push(command(
+                "solid.offset_face",
+                json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
+            )),
             Step::MoveFace(s) => {
                 let mut params = json!({ "face": s.moved.face, "body": s.body,
                                          "translate": s.moved.translate, "name": s.name });
@@ -1496,6 +1500,24 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_offset_faces() {
+        use crate::model::{OffsetFaces, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: "Size1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            distance: "d17".into(),
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.offset_face", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "distance": "d17",
+                "name": "Size1" } }))
         );
     }
 
