@@ -1661,6 +1661,27 @@ impl<'a> Model<'a> {
         Some(three(&v))
     }
 
+    /// The work point (`ce52df3e`) a feature is placed by, one that no sketch curve names: its
+    /// position (cm).
+    pub fn work_point(&self, number: u32) -> Option<[f64; 3]> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != WORK_POINT {
+            return None;
+        }
+        // before the two empty lists it ends with
+        let mut r = Reader::new(&n.data, self.layout).at_end(24 + 16).ok()?;
+        let v = (0..3)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        for _ in 0..2 {
+            if r.list_count(2).ok()? != 0 {
+                return None;
+            }
+        }
+        Some(three(&v))
+    }
+
     /// The cylinder (`528a064a`) a generated gear stands on: a point of its axis, its axis
     /// and its radius (cm).
     pub fn cylinder(&self, number: u32) -> Option<([f64; 3], [f64; 3], f64)> {

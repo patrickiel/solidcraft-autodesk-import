@@ -1039,6 +1039,23 @@ axis. The steps carry the feature's name:
 These are the gear's own numbers, never the stored solid's faces, and the result is checked like
 every history. Not carried over (`feature-error`): helical teeth; fewer than five teeth.
 
+**Shaft keyway, hub keyway** (FORMAT.md of the same name) → a sketch and a cut that carry the
+feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters:
+
+- Shaft: the slot seen from outside, on the plane that touches the shaft's wall: two lines and
+  two half circles, dimensioned with `da_X`, `da_gl` and `da_b`; cut `da_t` deep, and as far out
+  of the shaft, so that no face of the tool touches the wall. With `da_RR` the floor's edge is
+  rounded by a fillet `NAME_floor`.
+- Hub: the groove seen along the axis, on the start plane, from the axis to `da_d / 2 + da_t`,
+  `da_b` wide, with `da_RR` as arcs in the two corners; cut to the end plane (the distance is a
+  number: the generator has no parameter for it).
+- Several: `NAME_all`, a circular pattern of `da_N` over the full turn.
+- The angle of the first (`da_a`) is in the sketch's frame, and so is the shaft's `da_d`: a change
+  of these parameters does not move the keyway.
+
+Not carried over (`feature-error`): ends that are not round; copies that do not stand evenly;
+several slots with round corners at the floor.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

@@ -69,13 +69,15 @@ const CLASSES: &[(&str, &str)] = &[
     ("5925d773", SPUR_GEAR),
     ("67896236", SPUR_GEAR),
     ("066ba17b", SPUR_GEAR),
-    ("e4e0d41d", "shaft keyway"),
-    ("c3939949", "shaft keyway"),
-    ("716fd7b2", "hub keyway"),
-    ("a3da1129", "hub keyway"),
+    ("e4e0d41d", SHAFT_KEYWAY),
+    ("c3939949", SHAFT_KEYWAY),
+    ("716fd7b2", HUB_KEYWAY),
+    ("a3da1129", HUB_KEYWAY),
     ("9fe9c133", "hub groove"),
 ];
 const SPUR_GEAR: &str = "spur gear";
+const SHAFT_KEYWAY: &str = "shaft keyway";
+const HUB_KEYWAY: &str = "hub keyway";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
@@ -124,6 +126,16 @@ fn look(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
 /// Whether the class is the spur gear generator's.
 pub fn is_spur_gear(class: &str) -> bool {
     look(CLASSES, class) == Some(SPUR_GEAR)
+}
+
+/// Whether the class is that of the generator of keyways in shafts.
+pub fn is_shaft_keyway(class: &str) -> bool {
+    look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of the generator of keyways in hubs.
+pub fn is_hub_keyway(class: &str) -> bool {
+    look(CLASSES, class) == Some(HUB_KEYWAY)
 }
 
 /// What the entry is. `class`: that of its label; `node`: its node type; `properties`: the

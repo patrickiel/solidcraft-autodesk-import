@@ -13,6 +13,7 @@ use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
 use crate::gear::Teeth;
+use crate::keyway;
 use crate::kinds;
 use crate::model::*;
 use crate::nodes::{self as n, Body, Model, Record};
@@ -187,6 +188,9 @@ enum Kind {
     Split,
     /// the teeth the spur gear generator cuts
     SpurGear,
+    /// what the generators of keyways in shafts and in hubs cut
+    ShaftKeyway,
+    HubKeyway,
 }
 
 /// A feature that made it into the model.
@@ -4909,6 +4913,12 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_spur_gear) {
             return Some(Kind::SpurGear);
         }
+        if class.is_some_and(kinds::is_shaft_keyway) {
+            return Some(Kind::ShaftKeyway);
+        }
+        if class.is_some_and(kinds::is_hub_keyway) {
+            return Some(Kind::HubKeyway);
+        }
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
@@ -5133,6 +5143,8 @@ impl<'a> Converter<'a> {
                 Kind::Loft => "loft",
                 Kind::Split => "split",
                 Kind::SpurGear => "spur gear",
+                Kind::ShaftKeyway => "shaft keyway",
+                Kind::HubKeyway => "hub keyway",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5196,6 +5208,10 @@ impl<'a> Converter<'a> {
                 (Kind::SpurGear, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.spur_gear(f.number, properties, &name)
+                }
+                (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.keyway(f.number, properties, &name, kind)
                 }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
@@ -9520,25 +9536,41 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// A generator's parameter by its own name, which stands behind a prefix (`iFeature1:1:`):
+    /// the name it has here, and its value.
+    fn generated(&self, properties: &[u32], own: &str) -> R<(String, f64)> {
+        properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::PARAMETER)?.body {
+                Body::Parameter { name, value, .. } if name.rsplit(':').next() == Some(own) => {
+                    Some((self.parameter(p)?.to_string(), *value))
+                }
+                _ => None,
+            })
+            .ok_or_else(|| format!("its parameter {own} could not be read"))
+    }
+
+    /// The planes among a feature's properties: origin (cm) and the two directions.
+    fn planes_of(&self, properties: &[u32]) -> Vec<(V3, V3, V3)> {
+        properties
+            .iter()
+            .filter_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane {
+                    origin,
+                    dir_u,
+                    dir_v,
+                } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The teeth of the spur gear generator: the body is cut down to the tip circle where it
     /// reaches past it, then one gap between two teeth is cut and repeated about the axis.
     /// Docs: FORMAT.md "Spur gear", MAPPING.md "Spur gear".
     fn spur_gear(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
         let m = self.m;
-        // the generator's parameters by their own names, behind its prefix (`iFeature1:1:`)
-        let given = |own: &str| -> R<(String, f64)> {
-            properties
-                .iter()
-                .find_map(|&p| match &m.get_as(p, n::PARAMETER)?.body {
-                    Body::Parameter { name, value, .. }
-                        if name.rsplit(':').next() == Some(own) =>
-                    {
-                        Some((self.parameter(p)?.to_string(), *value))
-                    }
-                    _ => None,
-                })
-                .ok_or_else(|| format!("its parameter {own} could not be read"))
-        };
+        let given = |own: &str| self.generated(properties, own);
         if given("da_straighttooth")?.1 < 0.5 {
             return Err("its teeth are helical, which are not carried over yet".into());
         }
@@ -9556,16 +9588,9 @@ impl<'a> Converter<'a> {
             .iter()
             .find_map(|&p| m.cylinder(p))
             .ok_or("the cylinder it stands on could not be read")?;
-        let (origin, x, y) = properties
-            .iter()
-            .find_map(|&p| match m.get_as(p, n::PLANE)?.body {
-                Body::Plane {
-                    origin,
-                    dir_u,
-                    dir_v,
-                } => Some((origin, dir_u, dir_v)),
-                _ => None,
-            })
+        let (origin, x, y) = *self
+            .planes_of(properties)
+            .first()
             .ok_or("the plane its teeth start at could not be read")?;
         let (axis, x, y) = (unit(axis)?, unit(x)?, unit(y)?);
         let normal = cross(x, y);
@@ -9634,6 +9659,163 @@ impl<'a> Converter<'a> {
             skip: Vec::new(),
         }));
         b.more.push(all);
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// The keyways a generator cuts in a shaft or in a hub's bore
+    /// (docs/inventor/MAPPING.md "Shaft keyway, hub keyway").
+    fn keyway(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let given = |own: &str| -> R<(String, f64)> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let shaft = kind == Kind::ShaftKeyway;
+        let (diameter, width, depth) = (given("da_d")?, given("da_b")?, given("da_t")?);
+        let (count, copies) = self.generated(properties, "da_N")?;
+        if !(1.0..=1000.0).contains(&copies) || copies.fract() != 0.0 {
+            return Err(format!("its number of keyways {copies} is not a whole number"));
+        }
+        // the angle is the whole one, or the step from one keyway to the next
+        let apart = self.generated(properties, "da_angle")?.1;
+        let round = |angle: f64| (angle - TAU).abs() < 1e-6;
+        if copies > 1.0 && !round(apart) && !round(apart * copies) {
+            return Err(format!(
+                "its {copies} keyways do not stand evenly around the axis, which is not carried over yet"
+            ));
+        }
+        let turned = self.generated(properties, "da_a")?.1;
+        let corner = given("da_RR").ok().filter(|r| r.1 > 1e-6);
+
+        let on_axis = if shaft {
+            properties.iter().find_map(|&p| m.cylinder(p)).map(|c| c.0)
+        } else {
+            properties.iter().find_map(|&p| m.work_point(p))
+        }
+        .ok_or("the axis it stands about could not be read")?;
+        let planes = self.planes_of(properties);
+        let (Some(&start), Some(&reference)) = (planes.first(), planes.get(1)) else {
+            return Err("the planes it is placed by could not be read".into());
+        };
+        let normal = unit(cross(start.1, start.2))?;
+        let first = cross(normal, unit(cross(reference.1, reference.2))?);
+        if (dot(first, first) - 1.0).abs() > 1e-9 {
+            return Err("the plane its angle counts from does not stand along the axis".into());
+        }
+        // the angle counts down about the start plane's normal
+        let (sin, cos) = turned.sin_cos();
+        let out = sub(mul(first, cos), mul(cross(normal, first), sin));
+        // the start plane need not begin on the axis
+        let along = dot(sub(start.0, on_axis), normal);
+        let centre = mul(add(on_axis, mul(normal, along)), 10.0);
+
+        let (frame, items, inside, extent) = if shaft {
+            for own in ["da_X1", "da_X2"] {
+                if (given(own)?.1 - width.1 / 2.0).abs() > 1e-6 {
+                    return Err("its ends are not round, which is not carried over yet".into());
+                }
+            }
+            let (length, offset) = (given("da_gl")?, given("da_X")?);
+            let (items, inside) = keyway::Slot {
+                width: (&width.0, width.1),
+                length: (&length.0, length.1),
+                offset: (&offset.0, offset.1),
+            }
+            .outline()
+            .ok_or("its numbers do not give a slot")?;
+            // on the shaft's wall, along the shaft away from the start plane
+            let x = mul(normal, -1.0);
+            let frame = Frame {
+                origin: add(centre, mul(out, diameter.1 / 2.0)),
+                x,
+                y: cross(out, x),
+                normal: out,
+            };
+            let floor = (corner.as_ref()).map(|_| {
+                let along = add(mul(x, inside[0]), mul(frame.y, width.1 / 2.0));
+                add(add(frame.origin, along), mul(out, -depth.1))
+            });
+            (frame, items, inside, (depth.0.clone(), Some(depth.0.clone()), floor))
+        } else {
+            let &end = planes.get(2).ok_or("the plane it ends at could not be read")?;
+            let across = unit(cross(end.1, end.2))?;
+            let length = dot(sub(start.0, end.0), normal) * 10.0;
+            if (dot(across, normal).abs() - 1.0).abs() > 1e-9 || length < 1e-6 {
+                return Err("the plane it ends at does not lie behind the one it starts at".into());
+            }
+            let (items, inside) = keyway::Groove {
+                bore: (&diameter.0, diameter.1),
+                width: (&width.0, width.1),
+                depth: (&depth.0, depth.1),
+                corner: corner.as_ref().map(|c| (c.0.as_str(), c.1)),
+            }
+            .outline()
+            .ok_or("its numbers do not give a keyway")?;
+            let frame = Frame {
+                origin: centre,
+                x: cross(out, normal),
+                y: out,
+                normal,
+            };
+            (frame, items, inside, (format!("{} mm", num(length)), None, None))
+        };
+        let (distance, distance2, floor) = extent;
+        if floor.is_some() && copies > 1.0 {
+            return Err("its several keyways have round corners at the floor, which are not carried over yet".into());
+        }
+        let sketch = format!("{name}_sketch");
+        self.out.steps.push(Step::Sketch(Sketch {
+            name: sketch.clone(),
+            plane: SketchPlane::Free,
+            frame,
+            items,
+            wires: Vec::new(),
+            shown: Some(false),
+        }));
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch,
+            profiles: vec![inside],
+            operation: Operation::Cut,
+            direction: Direction::Negative,
+            distance: Some(distance),
+            distance2,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        let mut b = Built::new(name, kind);
+        if let (Some(at), Some((radius, _))) = (floor, corner) {
+            let own = format!("{name}_floor");
+            self.out.steps.push(Step::Fillet(Fillet {
+                name: own.clone(),
+                edges: vec![vec3(at)],
+                radius,
+                tangent_chain: true,
+                feature: None,
+            }));
+            b.more.push(own);
+        }
+        if copies > 1.0 {
+            let own = format!("{name}_all");
+            self.out.steps.push(Step::Pattern(Pattern {
+                name: own.clone(),
+                features: vec![name.to_string()],
+                solids: None,
+                kind: PatternKind::Circular {
+                    origin: vec3(centre),
+                    direction: vec3(normal),
+                    count,
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: Vec::new(),
+            }));
+            b.more.push(own);
+        }
         b.operation = Some(Operation::Cut);
         self.built.push((number, b));
         Ok(())

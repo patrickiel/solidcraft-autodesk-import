@@ -674,8 +674,8 @@ part). Every statement holds on all 148:
 
 ### The kinds that are not carried over
 
-Features of a kind the importer had no rule for when this was counted (coil, emboss and spur
-gear have one now), in the 2963 parts of the corpus (of 17,716
+Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
+gear and keyways have one now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -758,7 +758,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
-  of Inventor (spur gear: "Features" below, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
+  of Inventor (spur gear, keyways: "Features" below, `Flansch links` / `Left flange` `d3ad789a`) have fixed
   classes and the same form of properties: parameters, then planes, axes and points. A
   class that is not in the table is told by its number.
 - **All zeros** (older and converted files): only coils, face drafts and splits were found so
@@ -1199,6 +1199,47 @@ feature with no sketch and no reference to a face it made. 42 of them in 41 part
 - **Open: helical teeth** (`da_straighttooth` 0): `Front Drive Transfer Shaft.ipt` (z 15) and
   `Shaft1.ipt` (z 51). Their flanks are B-spline surfaces; how these follow from the numbers is
   not known.
+
+**Shaft keyway, hub keyway** (labelled `Shaft Keyway…`, `Hub Keyway…`, `Wellenkeilnut…`,
+`Nabenkeilnut…`; classes `e4e0d41d`, `c3939949` for the shaft, `716fd7b2`, `a3da1129` for the
+hub): the grooves made by Inventor's key connection generator, features with no sketch. 13 in 12
+different shafts, 11 in 11 different hubs (2011 to 2024), in one of four fixed orders (tag =
+`d83ef271`, the `Output:dN` are the generator's own numbers and say nothing more):
+
+| Form | Properties | Order |
+|---|---|---|
+| shaft (12) | 55 | tag, `Output:d8`, `d7`, tag, `d6`, `d5`, tag, `d4`, `d3`, tag, `d2`, tag, `d1`, `d0`, cylinder `528a064a`, start plane, reference plane, `da_N`, `da_R`, `da_X`, `da_X1`, `da_X2`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_gl`, `da_t`, then booleans and the solid `d5daaa83` |
+| shaft, round corners at the floor (1) | 67 | as above with `Output:d0` to `d9`, then `da_N`, `da_R`, `da_RR`, `da_X`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, `da_X1`, `da_X2`, `da_gl` |
+| hub (9) | 27 | tag, `d3`, `d2`, tag, `d1`, `d0`, start plane, work point `ce52df3e`, reference plane, `da_N`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, end plane, then booleans and the solid |
+| hub, round corners at the floor (2) | 39 | tag, `d4`, `d3`, tag, `d2`, tag, `d1`, `d0`, `da_N`, `da_RR`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, start plane, work point, reference plane, `da_a`, end plane, then as above |
+
+- **Parameters** (own names behind the generator's prefix, as in a spur gear): diameter of the
+  shaft or bore `da_d`, width `da_b`, depth `da_t`, whole length `da_gl`, number of keyways
+  `da_N`, angle of the first `da_a`, `da_angle` for the others, distance of the near end from
+  the start plane `da_X`, radii of the two ends `da_X1` (near) and `da_X2`, radius of the
+  corners at the floor `da_RR`, radius of the cutter `da_R`.
+- **The axis** goes through the cylinder's point (shaft) or the work point (hub: 3 × f64 before
+  its two empty lists), along the normal n = u × v of the start plane. The start plane's origin
+  can lie off the axis, on the wall.
+- **The direction of the first keyway** is n × (normal of the reference plane), turned about n by
+  −`da_a`. The keyway runs from the start plane against n.
+- **Several** stand evenly around the axis. `da_angle` is 360° (`da_N` 3) or 180° (`da_N` 2) in
+  the shafts and the step in the hubs (120° for 3, 180° for 2); with one keyway 360° or 0°. No
+  file shows another spacing.
+- **Shaft**: a floor at `da_d` / 2 − `da_t` from the axis, two sides `da_b` apart, and at both
+  ends a half cylinder of radius `da_b` / 2 square to the floor, so that the whole slot is
+  `da_gl` long from `da_X` on. `da_X1` and `da_X2` are `da_b` / 2 there. `da_RR` rounds the whole
+  edge of the floor (`Shaft2.ipt`, 0.16 mm).
+- **Hub**: a floor at `da_d` / 2 + `da_t` from the axis, two sides `da_b` apart, from the start
+  plane to the end plane. `da_RR` rounds the two corners at the floor (`Spur Gear11.ipt`
+  0.16 mm, `Spur Gear21.ipt` 0.25 mm).
+- **Evidence:** floor, sides and end cylinders of every keyway and every copy in the stored
+  solids of the 22 parts with these forms, within 2e-4 mm (the comparison's own limit; `da_t` is
+  not the diameter's depth, and the shaft's wall does not come in).
+- **Open: the end a disc cutter leaves.** `Shaft1.ipt` has `da_X`, `da_X1` and `da_X2` 0 and
+  `da_R` 25 mm (1 mm in all others, where it says nothing): the slot is open at the shaft's
+  end, its floor flat over `da_gl`, and runs out in an arc of radius `da_R` that touches the
+  floor there. One part, whose helical gear is lost too; what else says so is not known.
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By
