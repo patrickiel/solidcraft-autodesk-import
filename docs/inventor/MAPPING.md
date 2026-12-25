@@ -2485,9 +2485,9 @@ chooses the pole (an axis: both its ends are poles):
    (a whole sphere) holds every point.
 2. Else (a face holds a pole whatever the axis: a whole sphere, a hemisphere, a ball with a
    small hole) the rule of 0.44.1: for every loop of the sphere's faces a direction, the normal
-   of an edge that is a whole circle; for a loop of several edges the direction from the
-   centre to the mean of the edges' start vertices and of 4 points per knot span of their
-   spline curves. The pole is the direction whose axis stays furthest from all edges.
+   of an edge that is a whole circle; for a loop of several edges, or of one closed
+   spline, the direction from the centre to the mean of the edges' start vertices and of 4
+   points per knot span of their spline curves. The pole is the direction whose axis stays furthest from all edges.
 3. Else the stored pole, if that clear.
 4. Else the clearest of twelve fixed directions in the stored frame.
 
@@ -2498,7 +2498,10 @@ the samples of a circle: a hemisphere of `Power Module.ipt` got a pole on its ed
 turned over"). The seam direction is the stored `u`, made perpendicular to the pole.
 
 Measured on 0.44.1 for steps 2 to 4 on the 58 distinct corpus parts with a sphere: 57 import
-closed and whole. Measured on 0.48.1 for step 1: own shapes (caps of 2 to 80
+closed and whole. Without the direction of a loop of one closed spline (0.68.0) the ball's seat
+of `pin_quick_ring_.25_2.5.ipt` and `98320A143...ipt` was turned over (the volume a whole ball too
+large) and `Pacman-friday21.ipt` (a ball with a wedge cut out and a hole through it) read as its
+holes; with it all three read whole, Pacman equal to its history. Measured on 0.48.1 for step 1: own shapes (caps of 2 to 80
 degrees with the pole 0.3, 5 and 90 degrees outside, lenses 0.6 degrees wide, bands, a groove
 3 mm wide holding the pole, two caps of two solids on one sphere) all read closed with the pole
 outside, while a pole inside was refused at many places, even on the axis of the face's one
@@ -2720,8 +2723,7 @@ loops alone decide.
 
 Faces turned over that are no thin ring stay "no reference": a spline face with 14 holes
 (`ringOuter_Split_MIR.ipt`), a plane face of 31 arcs and lines (`Trimmed Leaktite ... Hopper
-V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`, sphere faces whose loops are all holes
-(`Pacman-friday21.ipt`: a ball with a wedge cut out and a hole through it; *Frame of a sphere*).
+V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`.
 
 **Torus faces that keep the handle** (measured on 0.52.0; `step::torus_seams`). A face on a
 ring torus (`TOROIDAL_SURFACE`) can be the whole torus but for some holes: none of its loops

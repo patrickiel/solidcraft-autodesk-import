@@ -704,7 +704,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   over", the ring without mass) unless its two seam circles bound it; the writer adds them
   (MAPPING "Torus faces that keep the handle"). Repro 3, reported: #25090. With them the remark "N faces on a
   sphere or torus that are the outside of their loops given the surface's seams" goes too.
-  The same on a sphere (every loop a hole, `Pacman-friday21.ipt`) is still turned over.
+  On a sphere the pole decides: one inside a hole reads (MAPPING "Frame of a sphere").
 - Its own `faces` count is lower than the kernel's (`kernel.faces`) whenever neighbouring faces
   lie on one surface (two half cylinders of a hole count as one). Compare the kernel's count;
   more faces than written is normal (a face split at its seam).

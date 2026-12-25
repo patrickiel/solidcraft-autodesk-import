@@ -756,8 +756,12 @@ fn sphere_points(solid: &Solid) -> HashMap<usize, SpherePoints> {
             match l {
                 Loop::Vertex(v) => on_edges.push(solid.points[*v]),
                 Loop::Edges(uses) => {
-                    // a loop of several edges: the direction to the middle of its points
-                    if uses.len() > 1 {
+                    // a loop of several edges, or of one closed spline (a circle has its normal,
+                    // below): the direction to the middle of its points
+                    let circle = |&(e, _): &(usize, bool)| {
+                        matches!(solid.curves[solid.edges[e].curve], Curve::Ellipse { .. })
+                    };
+                    if uses.len() > 1 || !uses.iter().all(circle) {
                         let mut sum = [0.0; 3];
                         for &(e, _) in uses {
                             let edge = &solid.edges[e];
@@ -2958,6 +2962,37 @@ mod tests {
         // the lens of the lifting lug: the pole goes beside it, far from its arcs
         let (axis, _, _) = frame_of(&sphere_shapes()[10].2);
         assert!(axis[1].abs() > 0.99, "{axis:?}");
+    }
+
+    #[test]
+    fn a_loop_of_one_closed_spline_gives_the_sphere_its_pole() {
+        // a ball's seat in a pin: the face is the ball but for the one hole its spline bounds,
+        // so a pole lies on it whatever the axis; SolidCraft 0.68.0 turned the face over with
+        // the stored pole
+        let n = unit([1.0, 0.2, 0.1]).unwrap();
+        let mut solid = Ball::new().cap(n, -60.0);
+        let Curve::Ellipse { centre, major, radius, .. } = solid.curves[0] else {
+            panic!()
+        };
+        let minor = cross(n, major);
+        // the circle as a closed polyline on its points
+        let points: Vec<V3> = (0..=64)
+            .map(|i| {
+                let t = (i % 64) as f64 * std::f64::consts::TAU / 64.0;
+                add(centre, add(mul(major, radius * t.cos()), mul(minor, radius * t.sin())))
+            })
+            .collect();
+        solid.curves[0] = Curve::Spline {
+            degree: 1,
+            multiplicities: (0..=64).map(|i| if i % 64 == 0 { 2 } else { 1 }).collect(),
+            knots: (0..=64).map(f64::from).collect(),
+            points,
+            weights: None,
+            closed: true,
+            tolerance: 0.0,
+        };
+        let (axis, _, _) = frame_of(&solid);
+        assert!(dot(axis, n).abs() > 0.999, "{axis:?}");
     }
 
     #[test]
