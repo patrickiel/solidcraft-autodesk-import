@@ -1,0 +1,169 @@
+//! The kind of a history entry that is not carried over, in words, whatever the user or the
+//! language of Inventor called it (docs/inventor/FORMAT.md "The kinds that are not carried
+//! over").
+
+/// By the class of the entry's label (its first four bytes). A kind may have several.
+const CLASSES: &[(&str, &str)] = &[
+    ("c65f5855", "sheet metal plate"),
+    ("f258f74c", "sheet metal bend"),
+    ("7f588068", "sheet metal corner"),
+    ("82df989f", "sheet metal corner"),
+    ("aaf21093", "flat pattern"),
+    ("1a406611", "unfold"),
+    ("e9a3cc35", "refold"),
+    ("e8ff374c", "fold"),
+    ("852f6bb0", "hem"),
+    ("9fc54604", "rip"),
+    ("63ce09fa", "contour roll"),
+    ("798f4de3", "surface"),
+    ("bbc4b180", "quilt"),
+    ("0843c7c2", "composite"),
+    ("f0a497e5", "extruded surface"),
+    ("424542cc", "swept surface"),
+    ("808b00af", "lofted surface"),
+    ("af008b80", "lofted surface"),
+    ("9ef02ca8", "offset surface"),
+    ("0b0f6588", "ruled surface"),
+    ("cd6c55f1", "derived surface"),
+    ("790289ff", "derived surface"),
+    ("8fbf948a", "boundary patch"),
+    ("9f738eba", "boundary patch"),
+    ("608ba39e", "stitch"),
+    ("e653f237", "sculpt"),
+    ("ecf48172", "thicken"),
+    ("3a37e84c", "trim"),
+    ("ad7178f4", "extend"),
+    ("da042b7e", "replace face"),
+    ("686e16d3", "delete face"),
+    ("62b03aab", "move face"),
+    ("dea6a68f", "direct edit, move"),
+    ("e6da3f26", "direct edit, rotate"),
+    ("99316e46", "direct edit, size"),
+    ("ff6fcb5b", "direct edit, scale"),
+    ("868bd695", "direct edit, delete"),
+    ("7b704ba8", "form"),
+    (COIL, "coil"),
+    (FACE_DRAFT, "face draft"),
+    (SPLIT, "split"),
+    ("05daba90", "sweep"),
+    ("2f54efe0", "loft"),
+    ("8c395e28", "emboss"),
+    ("e0d168d9", "rib"),
+    ("dc15f7f1", "fillet"),
+    ("07939640", "face fillet"),
+    ("3325ce83", "full round fillet"),
+    ("ec3d9be0", "rule fillet"),
+    ("3f7100f9", "chamfer"),
+    ("1a7d751f", "hole"),
+    ("12963cb8", "shell"),
+    ("07bf96d3", "bend part"),
+    ("e99f832b", "move body"),
+    ("336723c0", "combine"),
+    ("5bb87e87", "pattern of a solid"),
+    ("2f96d7b9", "derived solid"),
+    ("519157e2", "cavity separation"),
+    ("3454590c", "boss"),
+    ("ef6fe12a", "lip"),
+    ("aeaa5405", "grill"),
+    ("ea377238", "snap fit"),
+    ("5925d773", "spur gear"),
+    ("67896236", "spur gear"),
+    ("066ba17b", "spur gear"),
+    ("e4e0d41d", "shaft keyway"),
+    ("c3939949", "shaft keyway"),
+    ("716fd7b2", "hub keyway"),
+    ("a3da1129", "hub keyway"),
+    ("9fe9c133", "hub groove"),
+];
+const COIL: &str = "da1419b4";
+const FACE_DRAFT: &str = "0009faf4";
+const SPLIT: &str = "baa87183";
+/// The class of a label that holds none (older and converted files).
+const NONE: &str = "00000000";
+
+/// By the node type of an entry that is no feature node.
+const ENTRIES: &[(&str, &str)] = &[
+    ("255d7ed7", "derived part"),
+    ("27ecb60f", "derived assembly"),
+    ("ec2d4c66", "imported mesh"),
+    ("c098d3cf", "iFeature"),
+    ("a37b053c", "sketch driven pattern"),
+    ("39ddc933", "finishes"),
+    ("cadc79f0", "A-side definition"),
+    ("220226d5", "sketch blocks"),
+    (crate::nodes::CLIENT_FEATURE, "client feature"),
+    (crate::nodes::IMPORTED_FILE, "imported file"),
+];
+
+/// Where the class is all zeros: the node types of the first properties, for the kinds seen
+/// without a class.
+const PROPERTIES: &[(&[&str], &str)] = &[
+    (
+        &[
+            "729abe28", "22947391", "8ef06c89", "90874d28", "402a8f9f", "4fb10cb8",
+        ],
+        COIL,
+    ),
+    (
+        &[
+            "ce52df40", "24bcb2f1", "90874d51", "90874d26", "d5daaa83", "d83ef271",
+        ],
+        FACE_DRAFT,
+    ),
+    (
+        &["b8e19019", "90874d28", "24bcb2f1", "b8e19017", "22947391"],
+        SPLIT,
+    ),
+];
+
+fn look(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
+    table.iter().find(|(k, _)| *k == key).map(|(_, name)| *name)
+}
+
+/// What the entry is. `class`: that of its label; `node`: its node type; `properties`: the
+/// node types of a feature's properties (empty for another entry). A kind that has no name
+/// here is told by its class or, without one, by its node type.
+pub fn name(class: &str, node: &str, properties: &[&str]) -> String {
+    let by_properties = || {
+        PROPERTIES
+            .iter()
+            .find(|(first, _)| properties.starts_with(first))
+            .and_then(|(_, class)| look(CLASSES, class))
+    };
+    if class != NONE && !class.is_empty() {
+        if let Some(name) = look(CLASSES, class).or_else(|| look(ENTRIES, node)) {
+            return name.into();
+        }
+        return format!("class {class}");
+    }
+    look(ENTRIES, node)
+        .or_else(by_properties)
+        .map_or_else(|| format!("node type {node}"), Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kind_is_named_by_class_then_node_type_then_properties() {
+        let feature = crate::nodes::FEATURE;
+        assert_eq!(name("da1419b4", feature, &[]), "coil");
+        // an iFeature has a class of its own for each definition
+        assert_eq!(name("becb6165", "c098d3cf", &[]), "iFeature");
+        assert_eq!(name(NONE, "27ecb60f", &[]), "derived assembly");
+        let coil = [
+            "729abe28", "22947391", "8ef06c89", "90874d28", "402a8f9f", "4fb10cb8", "90874d26",
+        ];
+        assert_eq!(name(NONE, feature, &coil), "coil");
+        assert_eq!(name(NONE, feature, &coil[..3]), "node type 90874d91");
+        assert_eq!(name("0d87bd7b", feature, &coil), "class 0d87bd7b");
+    }
+
+    #[test]
+    fn no_class_stands_twice() {
+        let mut seen: Vec<&str> = CLASSES.iter().map(|(class, _)| *class).collect();
+        seen.sort_unstable();
+        assert!(seen.windows(2).all(|w| w[0] != w[1]));
+    }
+}

@@ -12,6 +12,7 @@ use crate::drill::{Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
+use crate::kinds;
 use crate::model::*;
 use crate::nodes::{self as n, Body, Model, Record};
 use crate::regions::{self, Piece};
@@ -4675,6 +4676,19 @@ impl<'a> Converter<'a> {
         self.lose("degraded", &name, message, "feature-aside");
     }
 
+    /// The kind of an entry that is not carried over, in words.
+    fn kind_in_words(&self, number: u32) -> String {
+        let class = self.tree.get(&number).map_or("", |(c, _)| c.as_str());
+        let properties: Vec<&str> = match self.m.get(number).map(|r| &r.body) {
+            Some(Body::Feature { properties }) => properties
+                .iter()
+                .map(|&p| self.m.type_of(p).unwrap_or(""))
+                .collect(),
+            _ => Vec::new(),
+        };
+        kinds::name(class, self.m.type_of(number).unwrap_or(""), &properties)
+    }
+
     /// What a feature is, or `None` for a kind that is not carried over.
     fn kind_of(&self, f: &Record) -> Option<Kind> {
         let properties = match &f.body {
@@ -4821,17 +4835,18 @@ impl<'a> Converter<'a> {
                 }
                 Entry::Unknown(number) => {
                     let name = self.name_of(number, "Entry");
+                    let kind = self.kind_in_words(number);
                     self.out.counts.unsupported += 1;
                     self.lose(
                         "dropped",
                         &name,
-                        format!("{name} is of a kind that is not carried over"),
+                        format!("{name} is of a kind that is not carried over ({kind})"),
                         "feature-kind",
                     );
                     self.out.features.push(FeatureNote {
                         name,
                         kind: "other",
-                        lost: Some("its kind is not carried over".into()),
+                        lost: Some(format!("its kind ({kind}) is not carried over")),
                         index: m.index_of(number),
                         solid: None,
                     });
@@ -4845,17 +4860,18 @@ impl<'a> Converter<'a> {
             };
             let name = self.name_of(f.number, "Feature");
             let Some(kind) = self.kind_of(f) else {
+                let kind = self.kind_in_words(f.number);
                 self.out.counts.unsupported += 1;
                 self.lose(
                     "dropped",
                     &name,
-                    format!("feature {name} is of a kind that is not carried over"),
+                    format!("feature {name} is of a kind that is not carried over ({kind})"),
                     "feature-kind",
                 );
                 self.out.features.push(FeatureNote {
                     name,
                     kind: "other",
-                    lost: Some("its kind is not carried over".into()),
+                    lost: Some(format!("its kind ({kind}) is not carried over")),
                     index: m.index_of(f.number),
                     solid: None,
                 });

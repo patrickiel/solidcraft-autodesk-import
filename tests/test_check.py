@@ -58,6 +58,33 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(codes['projection'], 1)
 
 
+class LostKinds(unittest.TestCase):
+    """The lost features ranked by kind (`check.lost_kinds`), from the text of their losses."""
+    @staticmethod
+    def lost(kind, effect='it changed the solid: x', code='feature-kind'):
+        return {'severity': 'dropped', 'subject': 'F1', 'code': code, 'message': 'feature F1 (old) is of a kind that is not carried over (%s); %s' % (kind, effect)}
+
+    def test_ranking(self):
+        coil, rib, idle = self.lost('coil'), self.lost('rib'), self.lost('trim', 'it did not change the solid: x')
+        failed = {'severity': 'dropped', 'subject': 'Fillet1', 'code': 'feature-error', 'message': 'feature Fillet1 is not carried over: y; it changed the solid: x'}
+        other = {'severity': 'dropped', 'subject': 'Sketch1', 'code': 'projection', 'message': 'z'}
+        rows = [dict(row('p%d.ipt' % i, result), loss_items=items) for i, (result, items) in enumerate([
+            ('DIFFERS', [coil, coil, idle, other]), ('DIFFERS', [coil, failed]), ('DIFFERS', [coil, rib]), ('EXACT', [rib]),
+            ('NO REFERENCE', [self.lost('hem', 'whether it changed the solid is not known: x')]), ('DIFFERS', [idle, failed])])]
+        self.assertEqual(check.lost_kinds(rows), [('coil', 3, 2, 1), ('hem', 1, 1, 1), ('rib', 1, 0, 0)])
+        self.assertIn('| coil | 3 | 2 | 1 |', check.markdown(rows, *check.blockers(rows)))
+        self.assertIn('<h3>Lost features by kind</h3>', check.page(rows, *check.blockers(rows)))
+        self.assertNotIn('Lost features by kind', '\n'.join(check.markdown(rows[3:4], *check.blockers(rows[3:4]))))
+
+    def test_the_importer_names_the_kind(self):
+        part = os.path.join(ROOT, 'tests', 'fixtures', 'nist', 'INV_nist_ftc_08_asme1_2021.ipt')
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run([check.autodesk2sc.tool(), part, '--no-run', '-o', out], capture_output=True, check=True)
+            told = json.load(open(glob.glob(os.path.join(out, '*.report.json'))[0], encoding='utf-8'))
+        rows = [dict(row('n.ipt', 'DIFFERS'), loss_items=told['loss'])]
+        self.assertEqual([k for k, *_ in check.lost_kinds(rows)], ['face draft'])
+
+
 class Lock(unittest.TestCase):
     def test_second_run_on_the_same_folder_stops(self):
         with tempfile.TemporaryDirectory() as top:

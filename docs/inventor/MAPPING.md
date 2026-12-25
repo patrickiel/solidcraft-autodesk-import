@@ -595,6 +595,10 @@ before that entry (it acts where its parent stands). Every entry ends as one of:
   document `timeline_groups: [{id, name, features: [ids], parent}]`, tried headless on
   0.45.0); writing the entry as such a folder is not done.
 - an entry of a node type not listed here: `feature-kind`, dropped, counts as lost;
+  its loss, like that of a feature with no rule, names the kind in brackets whatever the
+  feature is called ("feature Zwój1 is of a kind that is not carried over (coil)";
+  FORMAT.md "The kinds that are not carried over"), and `tools/check.py` ranks the parts by
+  it under "Lost features by kind";
 - nothing: the folders `Solid Bodies` / `Surface Bodies`, the origin, the end marker, 2D
   sketches (converted with the feature that uses them), entries that only hold nested
   features (those are reported one by one), work planes, work axes, work points and UCS

@@ -27,6 +27,7 @@ pub mod drill;
 pub mod finder;
 pub mod formula;
 pub mod iprops;
+pub mod kinds;
 pub mod layouts;
 pub mod model;
 pub mod nodes;

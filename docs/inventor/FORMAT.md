@@ -622,6 +622,106 @@ part). Every statement holds on all 148:
   step that changes 36 or 48 edges and no face), the 35 parts with `Body` and one `Split1`
   have one too.
 
+### The kinds that are not carried over
+
+Features of a kind the importer has no rule for, in the 2963 parts of the corpus (of 17,716
+checked) that lose an entry by its kind. The class tells the kind whatever the user or the
+language of Inventor called the feature: each class below stands under one default name and
+its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
+two or three classes. The whole class id is 16 bytes; its first four are enough, no two
+of the 90 classes looked at share them. "Properties": the node types of the first seven properties (`0` none,
+`*` not the same in every feature looked at, up to 12 parts of each class). The importer's
+names are in `crates/inventor-core/src/kinds.rs`.
+
+| Kind | Class | Default name | Features in parts | Properties |
+|---|---|---|---|---|
+| sheet metal plate | `c65f5855` | `Plate` | 1321 in 523 | `fc203f47 ce52df40 * 90874d26 * * 0` |
+| composite | `0843c7c2` | `Composite` | 393 in 368 | `ca02411f ca02411f 90874d28` |
+| sheet metal bend | `f258f74c` | `Bend` | 918 in 336 | `90874d51 90874d26 90874d26 * 96058864 0 d83ef271` |
+| surface | `798f4de3` | `Surface` | 1296 in 316 | `90874d47 90874d47 90874d28` |
+| sculpt | `e653f237` | `Sculpt` | 797 in 292 | `5fb25a7e 90874d28 d5daaa83 90874d28` |
+| emboss | `8c395e28` | `Emboss` | 325 in 264 | `729abe28 22947391 ce52df40 90874d28 90874d28 90874d26 90874d26` |
+| sheet metal corner | `7f588068` | `Corner` | 502 in 250 | `8677ce83 0 d83ef271 * fc203f47 * 0e6870ae` |
+| stitch | `608ba39e` | `Stitch Surface` | 420 in 224 | `* * * * * *` |
+| boundary patch | `8fbf948a` | `Boundary Patch` | 786 in 203 | `* * 0 * 90874d47 *` |
+| flat pattern | `aaf21093` | `Definition` | 188 in 188 | `90874d26 0e6870ae 0e6870ae 90874d47 5cbf4e92 0e6870ae 0e6870ae` |
+| extruded surface | `f0a497e5` | `ExtrusionSrf` | 9035 in 157 | `bb1dd5df bb1dd5df bb1dd5df 90874d47` |
+| coil | `da1419b4` | `Coil` | 226 in 152 | `729abe28 22947391 8ef06c89 90874d28 402a8f9f 4fb10cb8 90874d26` |
+| split | `baa87183` | `Split` | 292 in 141 | `b8e19019 90874d28 24bcb2f1 b8e19017 22947391 * 402a8f9f` |
+| thicken | `ecf48172` | `Thicken` | 465 in 141 | `* 729abe28 90874d28 90874d28 90874d28 * 90874d26` |
+| delete face | `686e16d3` | `Delete Face` | 315 in 105 | `24bcb2f1 90874d28 90874d28 d5daaa83` |
+| sweep | `05daba90` | `Sweep` | 176 in 105 | `22947391 fc203f47 729abe28 90874d26 92637d29 0 0` |
+| rib | `e0d168d9` | `Rib` | 160 in 80 | `22947391 22947391 90874d28 90874d26 92637d29 90874d28 90874d26` |
+| spur gear | `5925d773` | `Spur Gear` | 78 in 78 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
+| derived surface | `cd6c55f1` | `Srf1::Derived` | 214 in 71 | `90874d47 90874d47` |
+| face draft | `0009faf4` | `FaceDraft` | 132 in 61 | `ce52df40 24bcb2f1 90874d51 90874d26 d5daaa83 d83ef271 3170e5b0` |
+| combine | `336723c0` | `Combine` | 103 in 59 | `d5daaa83 0e6870ae 729abe28 90874d28` |
+| swept surface | `424542cc` | `SweepSrf` | 837 in 57 | `* * * * * * *` |
+| direct edit, move | `dea6a68f` | `Move` | 174 in 55 | `24bcb2f1 ef8279fb 0 0 0 0 0` |
+| fillet | `dc15f7f1` | `Fillet` | 108 in 51 | `0 * 90874d28 90874d28 90874d28 90874d28 0` |
+| offset surface | `9ef02ca8` | `OffsetSrf` | 47 in 35 | `* 729abe28 90874d28 90874d28 90874d28 * 90874d26` |
+| trim | `3a37e84c` | `Trim` | 128 in 35 | `ea680672 * * * 0 90874d47 f0677096` |
+| move body | `e99f832b` | `Move Body` | 77 in 34 | `0e6870ae 0800fe29 d83ef271` |
+| sheet metal corner | `82df989f` | `Corner` | 106 in 33 | `afd8a8e0 90874d28 90874d26 90874d26 90874d26 90874d51 0` |
+| unfold | `1a406611` | `Unfold` | 40 in 31 | `d5daaa83 509fb5cc 24bcb2f1 90874d28 7e15aa39 0 0` |
+| fold | `e8ff374c` | `Fold` | 50 in 27 | `06262cc1 90874d28 90874d28 90874d26 90874d26 833d1b91 96058864` |
+| refold | `e9a3cc35` | `Refold` | 36 in 27 | `d5daaa83 509fb5cc 24bcb2f1 90874d28 7e15aa39 0 0` |
+| bend part | `07bf96d3` | `Bend Part` | 43 in 24 | `22947391 * 90874d26 * 90874d28 90874d28 90874d28` |
+| shaft keyway | `e4e0d41d` | `Shaft Keyway` | 24 in 23 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
+| extend | `ad7178f4` | `Extend` | 51 in 21 | `90874d51 34fab548 92637d29 90874d26 0 0 0` |
+| hub keyway | `716fd7b2` | `Hub Keyway` | 20 in 20 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 ce52df42` |
+| face fillet | `07939640` | `Face Fillet` | 67 in 19 | `0 0 90874d28 90874d28 90874d28 90874d28 0` |
+| direct edit, scale | `ff6fcb5b` | `Scale` | 28 in 18 | `0e6870ae 0800fe29 d83ef271` |
+| cavity separation | `519157e2` | `Cavity Separation` | 16 in 16 | `d5daaa83 d5daaa83 0e6870ae 0e6870ae 0 ce52df40 90874d26` |
+| hem | `852f6bb0` | `Hem` | 40 in 16 | `fc203f47 ce52df40 90874d26 b310b8e5 90874d51 96058864 d5daaa83` |
+| boundary patch | `9f738eba` | `Boundary Patch` | 30 in 15 | `22947391 90874d47` |
+| derived solid | `2f96d7b9` | `Solid1::source.ipt` | 13 in 13 | `90874d47 90874d47` |
+| direct edit, size | `99316e46` | `Size` | 32 in 13 | `eff2257a 729abe28 90874d28 90874d28 90874d28 * 0` |
+| form | `7b704ba8` | `Form` | 28 in 13 | `76bdb118 0e6870ae` |
+| replace face | `da042b7e` | `Replace Face` | 14 in 13 | `24bcb2f1 24bcb2f1 d5daaa83 0 *` |
+| pattern of a solid | `5bb87e87` | `Pattern of Solid` | 23 in 11 | `bb1dd5df bb1dd5df bb1dd5df 90874d47` |
+| rule fillet | `ec3d9be0` | `Rule Fillet` | 14 in 10 | `d70e9dda 0 * 90874d28 90874d28 90874d28 90874d28` |
+| boss | `3454590c` | `Boss` | 12 in 8 | `90874d28 0 90874d28 0 90874d28 90874d26 4668c201` |
+| move face | `62b03aab` | `Move Face` | 9 in 8 | `24bcb2f1 ef8279fb * * * 0 0` |
+| spur gear | `67896236` | `Spur Gear` | 8 in 8 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
+| direct edit, rotate | `e6da3f26` | `Rotate` | 19 in 7 | `* * * * * * *` |
+| lofted surface | `808b00af` | `LoftSrf` | 46 in 6 | `bb1dd5df bb1dd5df bb1dd5df 90874d47` |
+| spur gear | `066ba17b` | `Spur Gear` | 6 in 5 | `d83ef271 d83ef271 90874d26 90874d26 d83ef271 d83ef271 90874d26` |
+| derived surface | `790289ff` | `Srf1::Derived` | 15 in 4 | `ca02411f ca02411f 1db92de1` |
+| direct edit, delete | `868bd695` | `Delete` | 7 in 4 | `24bcb2f1 90874d28 90874d28 d5daaa83` |
+| lip | `ef6fe12a` | `Lip` | 5 in 4 | `0 90874d51 90874d28 24bcb2f1 * 90874d26 90874d26` |
+| full round fillet | `3325ce83` | `Full Round Fillet` | 5 in 3 | `0 0 90874d28 90874d28 90874d28 90874d28 0` |
+| grill | `aeaa5405` | `Grill` | 2 in 2 | `22947391 0 22947391 22947391 0 0 90874d26` |
+| hub keyway | `a3da1129` | `Hub Keyway` | 2 in 2 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 d83ef271 90874d26` |
+| ruled surface | `0b0f6588` | `Ruled Surface` | 5 in 2 | `0 671ce131 9c38036e 90874d26 90874d28 90874d28 90874d28` |
+| shaft keyway | `c3939949` | `Shaft Keyway` | 2 in 2 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 d83ef271` |
+| contour roll | `63ce09fa` | `Contour Roll` | 1 in 1 | `0 fc203f47 8ef06c89 90874d26 90874d26 5e50b969 ce52df40` |
+| hub groove | `9fe9c133` | `Hub Groove` | 1 in 1 | `d83ef271 90874d26 90874d26 d83ef271 90874d26 90874d26 ce52df42` |
+| quilt | `bbc4b180` | `Quilt` | 11 in 1 | `90874d47 90874d47 90874d28` |
+| rip | `9fc54604` | `Rozdarcie` | 2 in 1 | `d5daaa83 90874d26 ce52df3e 0 509fb5cc 115f4501 5e50b969` |
+| snap fit | `ea377238` | `Snap Fit` | 1 in 1 | `15729f01 0 90874d28 0 90874d28 90874d26 90874d26` |
+
+- **An iFeature has a class of its own for each definition**: 29 classes on nodes of type
+  `c098d3cf` and 18 on ordinary feature nodes, all under the default name
+  `iFeature1`. The same holds for what a user or an add-in made from one: `IPS40SeriesCutout`
+  (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
+  names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil;
+  what sets it apart is not known. The generators
+  of Inventor (spur gear, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
+  classes and the same form of properties: parameters, then planes, axes and points. A
+  class that is not in the table is told by its number.
+- **All zeros** (older and converted files): only coils, face drafts and splits were found so
+  among the lost features; their first properties are those of the class `da1419b4`,
+  `0009faf4` and `baa87183`, and of no other kind.
+- Entries that are no feature nodes, by node type: derived part `255d7ed7` (90; it changes no
+  solid itself, its derived bodies below it do), derived assembly `27ecb60f` (115 in 114
+  parts, named after the `.iam`; it makes the solid itself), iFeature `c098d3cf` (105),
+  client feature `4ef32ef0`, imported file `fbc6c635`, `Finishes` `39ddc933` (29, never
+  changes a solid), `A-Side Definition` `cadc79f0` (11, never), `Blocks` `220226d5` (the folder
+  of the sketch blocks, 23, never), `Sketch Driven Pattern` `a37b053c` (1), and an imported
+  mesh `ec2d4c66` (27 parts, class zero or `236f3f27`: labelled by the name of an `.stl` file whose path stands in the
+  part, with a translation report that lists `Meshes`; 20 of the 27 hold no solid).
+
 ### Features that bring in a finished body
 
 Some features do not build a body, they bring one in: the solid of a file that was imported
