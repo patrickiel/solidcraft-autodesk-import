@@ -2818,9 +2818,10 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   digits 44 edges of one part stayed just above u). u ≤ 1.E-5: the file keeps 1.E-5.
 - u is kept at 1.E-5 (the warning and the cost with it)
   when u > 0.1 mm, when 2 · u is more than the solid's shortest edge or than the distance of
-  its nearest two vertices that are not in one place (1e-9 mm), and when a face is written
-  in half turns (*Winding faces in half turns*: the pieces' edges are shorter than the
-  stored ones). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
+  its nearest two vertices that are not in one place (1e-9 mm; the new vertices of faces
+  written in half turns, *Winding faces in half turns*, count: `Rotor-inventor-1.ipt`, one
+  face in pieces, had 291 edges off their faces with 1.E-5 and has none with its u of
+  0.015). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
   states a tolerance of 0.05 mm, but the part has edges as short as 4.934e-2 mm: read at
   1.233e-2 mm", a quarter of that edge), the edges then stay off their faces, and what it
   reads can be another body: a corpus part with an edge of 2.8e-4 mm written with u = 0.0042
@@ -2941,12 +2942,13 @@ second. The rule:
 - Which faces: every loop is a closed run of edges that does not go round the axis (its angle
   about the axis, followed along the loop, comes back to where it started), and one loop
   reaches round more than 2π (with a hair of 1e-9 for rounding). Faces with a vertex loop,
-  elliptical cylinders and cones, tori and spline surfaces stay as they are, and so does every
-  face of exactly one turn or less.
-- And a **band with no free ruling** (`winding::free_ruling`): two loops go round the axis (the
-  rims) and the other loops (holes, windows, slots) between them take every angle, so that no
-  ruling runs from rim to rim without meeting one (the angles each loop reaches, followed as
-  above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
+  elliptical cylinders and cones and spline surfaces stay as they are, and so does every
+  face of exactly one turn or less that is no band of the next kind.
+- And a **band with no free ruling** (`winding::free_ruling`), on a cylinder, cone, sphere or
+  torus: two loops go round the axis (the rims), and the other loops (holes, windows, slots)
+  between them and the angles where a rim turns back (a ruling meets it more than once)
+  take every angle, so that no ruling runs from rim to rim meeting each once and nothing else
+  (the angles, followed as above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
   band and refuses this one ("not supported yet: a band whose other loops leave its seam no
   angle"; with a ruling free in 0.001° it reads). Such a band is cut on two lines, a and a + π,
   taken modulo a turn: two pieces, or more where a loop reaches from one line to the other.
@@ -2955,6 +2957,18 @@ second. The rule:
   range, on past the curve's end; the part of such an edge across the curve's end is written
   as one spline (the piece up to the end and the piece from the start joined, the knot between
   them `degree` times; `winding::spline_between`). Every other band stays whole.
+- On a **sphere or torus** the "ruling" is the circle round the tube at one angle (a sphere's
+  meridian; the axis is the stored pole), the angle round the tube stands for the height along
+  the axis, and the seams are arcs of that circle. On a torus the tube angle is counted from
+  the middle of what the band leaves free, so that it rises from the lower rim to the upper;
+  the lower rim is the one that runs counter-clockwise about the axis where the face's normal
+  points out of the tube. Rims that leave nothing free, or a loop on the axis: the face stays
+  whole. A sphere's pieces are written with the stored pole as their axis.
+- A band on a **torus whose tube crosses its axis** (`DEGENERATE_TOROIDAL_SURFACE`) that has a
+  free ruling, but none at the surface's reference direction or a quarter turn, half a turn or
+  three quarters from it, is written whole on a surface of its own whose reference direction is
+  the middle of the widest free angle: SolidCraft tries those four only ("a band round a
+  revolved surface whose other loops reach each of its quarter lines").
 - Where: in the angle about the axis, measured from the stored surface's reference direction,
   at a + k·π for every k inside the face. a is the first of 0, π/64, 2π/64, ... that keeps half a
   degree from every vertex of the face and from every point where an edge turns back round the
@@ -2968,15 +2982,17 @@ second. The rule:
   knot is made at the knot (a knot span of almost nothing is refused: "portable B-rep: knot
   multiplicity"). The neighbouring face uses the same parts. On each cut line the crossings, sorted along the axis, pair up from below;
   each pair is a straight seam edge (a `LINE` between the two new vertices: a ruling of the
-  surface). The pieces are traced as arc of the loop, seam, arc, ...; each lies between two
+  surface; a `CIRCLE` on a sphere or torus). The pieces are traced as arc of the loop, seam, arc, ...; each lies between two
   neighbouring cut lines. A loop that meets no cut line (a hole) goes into the piece it lies in.
   Two faces that cut the same edge within 1e-9 of its length share the vertex.
 - Each piece is an `ADVANCED_FACE` on its own copy of the surface whose reference direction
   points across the axis from the piece's middle, so the surface's seam never touches the
   piece (SolidCraft's export does the same). The sense and the loops' direction are the face's.
+- An edge on a part of a closed spline is followed on that part, on past the spline's end
+  when it lies between the edge's vertices.
 - A face whose loops cannot be followed (a closed edge unless the face is a band with no free
-  ruling, an open edge on a closed spline, a spline edge whose vertex lies more than
-  1e-3 mm from its curve or against the edge's sense, an edge written as two halves for the thin
+  ruling, a spline edge whose vertex lies more than
+  1e-2 mm from its curve (`wheel.ipt`: 0.003 mm) or against the edge's sense, an edge written as two halves for the thin
   rings above) or whose cut does not give pieces between neighbouring lines (an odd number of
   crossings on a line, a hole in no piece or in two) stays whole.
 
@@ -2987,13 +3003,24 @@ numbers (unit tests `winding::tests`, measured by `tests/test_winding.py`): a cy
 face 2.5 turns, six pieces): volume π r² h = 3769.911184307752 (SolidCraft 3769.9111843077526),
 area 1382.300767579509 (1382.3007675795066); cone π h (r0² + r0 r1 + r1²)/3 = 2463.00864041439
 (2463.0086404143963), area 1063.0702498991623 (1063.0702498991616).
-142 corpus parts have such faces.
+142 corpus parts have such faces. Bands with no free ruling that SolidCraft refused and now
+closes, each with every face:
+
+| part | surface, what takes the rulings | volume (mm³), area (mm²) |
+|---|---|---|
+| `Rotor-inventor-1.ipt`, `30_Cube_Z_Focus_MGN_NEMA_adapter_RMS_bolted.ipt`, `M4-INSERT_THERMO-SET.ipt` | cylinder, a rim that turns back | 135256.662, 58055.631; 5131.357, 5021.416; 65.326, 193.598 |
+| `BiThread.ipt`, `Main Axis Shaft.ipt` | cylinder, a rim that turns back ("rulings from its vertices meet another loop first"); holes and rims | 3303.234, 4189.777; 198404.814, 44434.25 |
+| `Tire - 2.ipt`, `Rad.ipt` | sphere, 15 and 20 holes between two wavy rims | 9694.191, 18969.57; 150590.83, 28196.118 |
+| `OPENTRONS_Autofocus_spiral_Nema.ipt`, `9010679.ipt` | ring torus, wavy rims | 4895.569, 2681.729; 42.696, 129.316 |
+| `Nose Cone.ipt`, `00_LC_Duplex_Fiber_Connector.ipt` | torus whose tube crosses its axis | 47554.19, 39137.01; 371.119 + 462.354 |
+| `wheel.ipt` (and two copies), `XLN25P_M.ipt` | cylinders, a rim that turns back; hole edges on parts of closed splines | 14 bodies, each closed (13 before); 4 bodies, each closed |
+
 A band with no free ruling, own shape (`out/scratch` repro 2, by hand): a tube (radii 10 and 8, h
 10) with two windows through its wall, from -100° to 100° and from 80° to 280°: 879.645943 mm³;
 each wall as one face is refused, as two halves it reads closed with that volume and the area
 1373.16803 and no remark. Of the 33 corpus parts (22 names) SolidCraft refused for such a band,
-21 read whole with the rule; the rest have such a band on a sphere, a torus or a self-cutting
-torus, or loops the rule does not follow.
+21 read whole with the rule for two rims and holes; those of the table needed rims that turn
+back, spheres, tori and parts of closed splines.
 
 **What SolidCraft does not take.** Of the 346 corpus parts whose STEP was written and was no
 reference, 240 (172 distinct) were whole: closed, every face in the kernel, only SolidCraft's
@@ -3053,13 +3080,11 @@ curves, 318 import closed, whole and with the right body count; the failures see
 
 - Helix curves and surfaces (on the 68 corpus parts that have them, 51
   distinct names): 57 parts (40 names) import closed, with every face and no face turned
-  over. SolidCraft's own limits keep 5 open: a band on a cylinder or cone between two helix
+  over. SolidCraft's own limits keep 3 open: a band on a cylinder or cone between two helix
   edges of more than 64 turns ("a face that winds 115.8 turns about its axis, past the 64 a
   form takes", `SD.00.04.00.02.ipt`, a ball screw; "an edge of a face that winds round its
   axis, whose curve has too many knot spans", `01-Electronic-Compartment-Height-Adjusted.ipt`,
-  67 turns: the same with 8 spans a turn, the fewest a spline of degree 7 can do with), "a
-  band whose other loops leave its seam no angle" (`Main Axis Shaft.ipt`), "a band winding
-  round its axis whose rulings from its vertices meet another loop first" (`BiThread.ipt`),
+  67 turns: the same with 8 spans a turn, the fewest a spline of degree 7 can do with),
   a stored net left at its range end (`support_joint.ipt`).
   `Ch5_tut4.ipt` has three faces turned over that are no helix faces (turning the helix nets
   over on purpose adds exactly the helix faces to that count, on four parts tried: the

@@ -1204,7 +1204,7 @@ impl Topology<'_> {
         ids
     }
 
-    /// The straight seam edge between two pieces of a winding face.
+    /// The seam edge between two pieces of a winding face.
     fn seam(&mut self, w: &mut Writer, s: usize) -> usize {
         if let Some(&id) = self.seams.get(&s) {
             return id;
@@ -1215,11 +1215,23 @@ impl Topology<'_> {
             self.plan.point(self.solid, seam.from),
             self.plan.point(self.solid, seam.to),
         );
-        let line = w.curve(&Curve::Line {
-            origin: p,
-            direction: unit(sub(q, p)).unwrap_or([0.0, 0.0, 1.0]),
+        let curve = w.curve(&match seam.arc {
+            None => Curve::Line {
+                origin: p,
+                direction: unit(sub(q, p)).unwrap_or([0.0, 0.0, 1.0]),
+            },
+            Some((centre, normal)) => {
+                let out = |v: V3| dot(sub(v, centre), sub(v, centre)).sqrt();
+                Curve::Ellipse {
+                    centre,
+                    normal,
+                    major: perpendicular(normal, sub(p, centre)),
+                    radius: (out(p) + out(q)) / 2.0,
+                    ratio: 1.0,
+                }
+            }
         });
-        let id = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{line},.T.)"));
+        let id = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{curve},.T.)"));
         self.seams.insert(s, id);
         id
     }
@@ -1255,23 +1267,22 @@ const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
 /// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
 /// length is above [`UNCERTAINTY_MOST`] or not well below the solid's smallest edge, when it
-/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]), and when
-/// a face is written in pieces (`winding.rs`: the pieces' edges are shorter than the stored).
+/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]). The vertices of faces
+/// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
     let solid = &*crate::intersect::refined(solid);
-    let wanted = wanted_uncertainty(solid);
-    if wanted > UNCERTAINTY
-        && !crate::winding::plan(solid, &thin_ring_outers(solid))
-            .faces
-            .is_empty()
-    {
-        return UNCERTAINTY;
+    let whole = wanted_uncertainty(solid, &Default::default());
+    if whole == UNCERTAINTY {
+        return whole;
     }
-    wanted
+    wanted_uncertainty(
+        solid,
+        &crate::winding::plan(solid, &thin_ring_outers(solid)),
+    )
 }
 
-/// [`uncertainty`] but for the faces written in pieces.
-fn wanted_uncertainty(solid: &Solid) -> f64 {
+/// [`uncertainty`] with the faces cut as `plan` says.
+fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let gap = GAP_PER_DISTANCE * solid.edge_off;
     if !(gap.is_finite() && gap > UNCERTAINTY) {
         return UNCERTAINTY;
@@ -1285,7 +1296,7 @@ fn wanted_uncertainty(solid: &Solid) -> f64 {
     } else {
         f64::INFINITY
     };
-    let smallest = shortest.min(nearest_vertices(solid));
+    let smallest = shortest.min(nearest_vertices(solid, plan));
     let band = if solid.band > 0.0 {
         solid.band
     } else {
@@ -1345,9 +1356,10 @@ fn thinnest_face(solid: &Solid) -> f64 {
 }
 
 /// The smallest distance (mm) between two vertices that are not in the same place (within
-/// 1e-9 mm); infinite with fewer than two.
-fn nearest_vertices(solid: &Solid) -> f64 {
+/// 1e-9 mm), those where `plan` cuts edges among them; infinite with fewer than two.
+fn nearest_vertices(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let mut points = solid.points.clone();
+    points.extend(plan.cuts.values().flatten());
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut best = f64::INFINITY;
     for (i, p) in points.iter().enumerate() {
@@ -1483,11 +1495,7 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
     let halved = thin_ring_outers(solid);
     // faces that wind round their axis more than a turn are written in half turns
     let plan = crate::winding::plan(solid, &halved);
-    let accuracy = if plan.faces.is_empty() {
-        wanted_uncertainty(solid)
-    } else {
-        UNCERTAINTY
-    };
+    let accuracy = wanted_uncertainty(solid, &plan);
     let accuracy = w.add(&format!(
         "UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{mm},'distance_accuracy_value','')",
         real(accuracy)
@@ -1574,8 +1582,14 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                         }
                         // the same surface with its seam across the axis from the piece
                         let mut surface = written[face.surface].clone();
-                        if let Surface::Cone { major, .. } = &mut surface {
-                            *major = piece.reference;
+                        match (&mut surface, &solid.surfaces[face.surface]) {
+                            (Surface::Cone { major: u, .. }, _)
+                            | (Surface::Torus { u, .. }, _) => *u = piece.reference,
+                            // the pieces' rulings run to the stored poles
+                            (Surface::Sphere { pole, u, .. }, Surface::Sphere { pole: own, .. }) => {
+                                (*pole, *u) = (*own, piece.reference)
+                            }
+                            _ => {}
                         }
                         let (surface, as_stored) = w.surface(&surface);
                         face_ids.push(w.add(&format!(
@@ -1709,9 +1723,16 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                     // a loop runs counter-clockwise about the stored normal
                     bounds.push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
                 }
-                let (surface, as_stored) = match surfaces.get(&face.surface) {
-                    Some(&known) => known,
-                    None => {
+                let (surface, as_stored) = match (plan.turned.get(&f), surfaces.get(&face.surface)) {
+                    (Some(&reference), _) => {
+                        let mut surface = written[face.surface].clone();
+                        if let Surface::Torus { u, .. } = &mut surface {
+                            *u = reference;
+                        }
+                        w.surface(&surface)
+                    }
+                    (None, Some(&known)) => known,
+                    (None, None) => {
                         let made = w.surface(&written[face.surface]);
                         surfaces.insert(face.surface, made);
                         made
@@ -2627,7 +2648,8 @@ mod tests {
     fn uncertainty_stays_below_the_smallest_edge() {
         // the tube's four vertices: (15.5, 0, 0), (15.5, 0, 10), (-10, 0, 0), (-10, 0, 10)
         let mut s = tube(15.5, 10.0, 10.0);
-        assert_eq!(nearest_vertices(&s), 10.0);
+        let whole = crate::winding::Plan::default();
+        assert_eq!(nearest_vertices(&s, &whole), 10.0);
         s.edge_off = 0.002;
         s.shortest_edge = 0.012;
         assert_eq!(uncertainty(&s), 0.006);
@@ -2639,8 +2661,15 @@ mod tests {
         s.points.push([15.5, 0.0, 0.0]);
         assert_eq!(uncertainty(&s), 0.006);
         s.points.push([15.5, 0.011, 0.0]);
-        assert_eq!(nearest_vertices(&s), 0.011);
+        assert_eq!(nearest_vertices(&s, &whole), 0.011);
         assert_eq!(uncertainty(&s), 1e-5);
+        // the vertices where a face is cut count as well
+        s.points.pop();
+        let mut cut = whole.clone();
+        cut.cuts.insert(0, vec![[0.0, 15.5, 0.0], [-10.0, 0.013, 0.0]]);
+        assert_eq!(wanted_uncertainty(&s, &cut), 0.006);
+        cut.cuts.insert(1, vec![[0.0, 15.5, 0.011]]);
+        assert_eq!(wanted_uncertainty(&s, &cut), 1e-5);
     }
 
     /// A thin band between two edges of a face, a nearly flat cone and a torus whose tube
