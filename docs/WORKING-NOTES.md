@@ -1036,6 +1036,14 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   of a partial arc; `step_planes` follows arcs as chords and finds a point there. Four are round
   sides picked on the wall or rim (`Hopper Rest 8-32` Mate:4, `Spring Assembly` Mate:44,
   `scissors` Insert:2, `SM-ZA02` Mate:3), cause not looked for.
+- **One refused pick can cost an assembly all its later constraints.** On 141 assemblies with
+  changed solids 0.68.0 wrote 5226 constraints and 0.72.1 4781 (the program before the pick was
+  taken on the changed solid; that gives 4 more). 446 of the losses are two files that open
+  slowly: `FullAssembly (1)` (384 written, now 6) and `474-2000` (107, now 39). There 0.72.1
+  refuses picks 0.68.0 took ("joint origin: face `F173:face:26` is not planar or round", "no
+  cylindrical face there"), each refusal costs an opening, and past the 30 s the importer asks
+  no more: 381 and 67 constraints "not asked". Open: which picks these are, and whether asking
+  the unsure picks last keeps the others.
 
 ## SolidCraft 0.68.0 against 0.62.0
 
