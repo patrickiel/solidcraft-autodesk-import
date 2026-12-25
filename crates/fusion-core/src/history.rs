@@ -2922,6 +2922,36 @@ fn within_line(curves: &[Curve], k: usize) -> bool {
     })
 }
 
+/// How far an arc drawn on another reaches past its end at most, mm.
+const SLIP: f64 = 1e-3;
+
+/// Whether the arc `curves[k]` lies on another arc of the same circle, turned along it by a hair
+/// (at most [`SLIP`] at an end), or is such a hair at its end, with no other curve on the ends
+/// that differ: SolidCraft loses the regions along the two (docs/fusion/MAPPING.md "History",
+/// the sketch).
+fn within_arc(curves: &[Curve], k: usize) -> bool {
+    // of two that lie on each other alike the first one stays
+    (0..curves.len()).any(|n| n != k && on_arc(curves, k, n) && (k > n || !on_arc(curves, n, k)))
+}
+
+/// Whether `curves[k]` lies so on `curves[n]` ([`within_arc`]).
+fn on_arc(curves: &[Curve], k: usize, n: usize) -> bool {
+    let arc = |k: usize| match curves[k].piece {
+        Piece::Arc { c, r, sweep, .. } if !full(&curves[k].piece) => Some((c, r, r * sweep.abs(), [0.0, 0.5, 1.0].map(|t| curves[k].piece.at(t)))),
+        _ => None,
+    };
+    let (Some((c, r, length, [a, middle, b])), Some((d, s, whole, [from, half, to]))) = (arc(k), arc(n)) else { return false };
+    if !near(c, d, 1e-6) || (r - s).abs() > 1e-6 || whole < 10.0 * SLIP {
+        return false;
+    }
+    // an end is the other's, or a hair from it and met by no curve but these two
+    let met = |p: V2| curves.iter().enumerate().any(|(m, x)| m != k && m != n && !full(&x.piece) && [0.0, 1.0].iter().any(|&t| near(x.piece.at(t), p, 1e-6)));
+    let on = |p: V2, end: V2| near(p, end, 1e-6) || near(p, end, SLIP) && !met(p);
+    let either = |on: &dyn Fn(V2, V2) -> bool| on(a, from) && on(b, to) || on(a, to) && on(b, from);
+    let hair = length < SLIP && [from, to].iter().any(|&end| on(a, end) && on(b, end));
+    hair || near(middle, half, SLIP) && either(&on) && !either(&|p, q| near(p, q, 1e-6))
+}
+
 /// The sketch's tables for the curves: every point fixed where the file has it, but for
 /// [`on_circle`].
 fn tables(curves: &[Curve]) -> Value {
@@ -2952,10 +2982,11 @@ fn tables(curves: &[Curve]) -> Value {
             Piece::Arc { c, sweep, .. } => {
                 arcs += 1;
                 let (start, end) = (point(piece.at(0.0)), point(piece.at(1.0)));
+                let construction = within_arc(curves, k);
                 // stored counter-clockwise; `reversed` keeps start and end as drawn
                 match sweep > 0.0 {
-                    true => json!({ "type": "arc", "c": point(c), "a": start, "b": end, "id": format!("a{arcs}"), "construction": false }),
-                    false => json!({ "type": "arc", "c": point(c), "a": end, "b": start, "reversed": true, "id": format!("a{arcs}"), "construction": false }),
+                    true => json!({ "type": "arc", "c": point(c), "a": start, "b": end, "id": format!("a{arcs}"), "construction": construction }),
+                    false => json!({ "type": "arc", "c": point(c), "a": end, "b": start, "reversed": true, "id": format!("a{arcs}"), "construction": construction }),
                 }
             }
             Piece::Free { ref c, .. } => match curve.ellipse {
@@ -19991,6 +20022,24 @@ mod tests {
         for other in [([0.0, 0.0], [0.0, 7.0]), ([0.0, 0.01], [0.0, 7.0]), ([1e-5, short], [1e-5, 7.0 - short])] {
             assert_eq!(built(other), [false, false]);
         }
+    }
+
+    #[test]
+    fn an_arc_turned_by_a_hair_on_another_is_a_construction_curve() {
+        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
+        let arc = |from: f64, sweep: f64| curve(Piece::Arc { c: [0.0, 0.0], r: 0.4, from, sweep });
+        let built = |curves: &[Curve]| {
+            let written = tables(curves);
+            (0..curves.len()).map(|k| written["curves"][k]["construction"] == true).collect::<Vec<_>>()
+        };
+        let (half, hair) = (std::f64::consts::PI, 0.0015);
+        let sides = || [curve(Piece::Line([0.4, 0.0], [0.4, -4.0])), curve(Piece::Line([-0.4, 0.0], [-0.4, -4.0]))];
+        let with = |more: Vec<Curve>| built(&sides().into_iter().chain([arc(0.0, half)]).chain(more).collect::<Vec<_>>());
+        // `pcb_din_clip_x3.f3d` Sketch6: the turned one and the hair between
+        assert_eq!(with(vec![arc(hair, half), arc(-hair, hair)]), [false, false, false, true, true]);
+        // much further on, or met by another curve at its end: both stay
+        assert_eq!(with(vec![arc(0.1, half)]), [false; 4]);
+        assert_eq!(with(vec![arc(-hair, hair), curve(Piece::Line([0.4 * hair.cos(), -0.4 * hair.sin()], [1.0, -1.0]))]), [false; 5]);
     }
 
     #[test]

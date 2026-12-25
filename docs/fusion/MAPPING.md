@@ -1248,6 +1248,9 @@ component stays its solids):
   A line within another that is longer by at most 1e-4 mm at each end is a construction
   curve too (`within_line`), for the same reason. Sample: `Splad v25.f3z` "Case Bottom"
   Sketch9 (80 nm at each end).
+  So is an arc within another of the same circle whose ends lie at most 1e-3 mm from it
+  (`within_arc`): the regions along the two leak. Sample: `pcb_din_clip_x3.f3d` Sketch6 (6e-4 mm;
+  Extrude6 4966.16 mm³ with both for the file's 4412.20).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved
