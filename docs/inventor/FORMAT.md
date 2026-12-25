@@ -1310,13 +1310,13 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
 | Property | Type | Holds |
 |---|---|---|
 | 0 | `eff2257a` | the sets of faces, as a shell's (one set in every feature): a `bf8b8868` names a face collection `24bcb2f1` and the parameter of the size |
-| 1 | `729abe28` | operation, 5 |
+| 1 | `729abe28` | operation: 3, join, in all (also where the faces go inward) |
 | 2, 3, 4, 7, 10 | `90874d28` | 0 |
 | 5 | `90874d47` or 0 | the body (in the parts of 2024 and 2026) |
 | 6, 8, 11 | 0 | |
 | 9 | `d83ef271` | header B; list of kind 2: the drawn dimension, one `797737b1` |
 | 12 | `90874d26` | `RDxVar…`, 10 mm: not used by what the feature does |
-| 13, 14 | `a3b0404c`, `637b1cc1` | 3, 1 |
+| 13, 14 | `a3b0404c`, `637b1cc1` | 3, 0, as in a shell |
 | 15 | `0e6870ae` | the body the faces are on |
 | 16, 17 | `90874d28` | 1, 0 |
 
