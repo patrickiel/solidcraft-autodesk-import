@@ -176,8 +176,12 @@ from the type of its factor when the numerator has one factor and the denominato
 | `5f9d0023` | no unit (`ul`), as the unit of a number inside a formula | the `2 ul` of the issue's `tag_width / 2 ul`; the one factor of 41512 numbers in formulas (the fourth most frequent after `f8a779f5` 220171, `5c30cdf6` 81092 and `f8a779f6` 56723), 32052 of them whole numbers |
 | `f8a779f1`, `5c30cdf2`, `5f9d0025`, `f8a779f3`, `f8a779f7` | not known | `5c30cdf2` is the one factor of 1554 numbers in formulas |
 
-Whether a **parameter** whose own unit is the one factor `5f9d0023` is a plain number too has
-not been looked at (the importer writes such a parameter as a length).
+A **parameter** whose own unit is the one factor `5f9d0023` looks like a plain number too (the
+importer still writes it as a length): 574 in 147 of 1500 parts drawn at random, 317 of them
+whole numbers, with names like `TPU`, `N`, `Holes`, `Number_Bolts`, `NumberSteps`. Where another
+parameter is only a reference to one of them it is a count (`5f9d0022`, 124 times) and never a
+length. Open: some are called `d…`, `mdt_d…`, `Width` or `Length`; whether one of those drives a
+dimension directly has not been looked at.
 
 ### Sketch
 

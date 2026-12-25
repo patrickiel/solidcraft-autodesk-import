@@ -90,8 +90,10 @@ One `parameters.add {name, expression}` per parameter node with a name.
   right side of a difference or a quotient, a sum inside a product, a negative number on the
   right). A formula that comes to a plain number is added with `unit: ""` in a script: a
   bare number without it would be a length there.
-- Any other formula (a function, a power, a number of another unit, a result SolidCraft would
-  not come to) → the same number, plus loss `param-formula` (degraded).
+- Any other formula (a function, a power, a number of another unit, a reference to a parameter
+  that is written with another unit, a result SolidCraft would not come to) → the same number,
+  plus loss `param-formula` (degraded). A reference across units would hand its unit on: a count
+  that refers to a length is refused where a number is asked for.
 
 **Text parameters** (FORMAT.md "Text parameters"): one `parameters.add {name, expression,
 unit: "text"}` each after the numbers, in the file's order; in a document the list
@@ -952,7 +954,8 @@ operation, symmetric?}`)
 - A revolve whose property 9, 10 or 12 has another value than in FORMAT.md is not carried over
   (`feature-error` "it has a setting … that is not understood"): what it changes is not known.
 - A revolve with operation 5 (a surface) is not carried over (`feature-error`, as for an
-  extrude).
+  extrude). A lost feature that makes a surface does not count as "an earlier feature was lost"
+  for the features after it: it leaves the body as it was.
 - Remember per feature the box of the full turn of its profile (for the running bounding box
   of the body). Edges made by a revolve have no name rule; a fillet or chamfer on them is
   located by the face it left (*Edges*, rule 1). A sketch on a flat face of a revolve gets no

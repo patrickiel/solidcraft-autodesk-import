@@ -1273,6 +1273,12 @@ impl<'a> Converter<'a> {
                         _ => None,
                     };
                     match target.and_then(|t| w.first.get_key_value(t)) {
+                        Some((_, &at)) if quantity_of(c, w, &w.params[at]) != quantity => c.lose(
+                            "degraded",
+                            p.name,
+                            format!("parameter {} refers to a parameter of another unit; its value {value} is kept", p.name),
+                            "param-formula",
+                        ),
                         Some((&name, &at)) => {
                             put(c, w, at);
                             expression = w.safe[name].clone();
@@ -5031,7 +5037,8 @@ impl<'a> Converter<'a> {
                 self.out.losses.truncate(lost);
                 self.out.losses.extend(kept);
                 self.built.retain(|(number, _)| *number != f.number);
-                self.unfaithful = true;
+                // a surface leaves the body as it was
+                self.unfaithful |= !self.makes_a_surface(f);
                 if let Some(note) = self.out.features.last_mut() {
                     note.lost = Some(reason.clone());
                 }
@@ -7012,6 +7019,19 @@ impl<'a> Converter<'a> {
             .into_iter()
             .map(|p| st.at(p[0] / 10.0, p[1] / 10.0))
             .collect())
+    }
+
+    /// Whether a feature made of a profile makes a surface and no solid (operation 5).
+    fn makes_a_surface(&self, f: &Record) -> bool {
+        let Body::Feature { properties } = &f.body else {
+            return false;
+        };
+        properties.iter().any(|&p| {
+            matches!(
+                self.m.get_as(p, n::OPERATION).map(|r| &r.body),
+                Some(Body::Enum { value: 5 })
+            )
+        })
     }
 
     /// The operation of an extrude or revolve (property 0) or of a sweep (2); a cut or
@@ -9449,6 +9469,57 @@ mod tests {
         for name in ["Pi", "e", "Width", "d0", "MM", "p_pi"] {
             assert!(valid_name(name), "{name}");
         }
+    }
+
+    /// A count that is only a reference to a parameter written as a length keeps its number: the
+    /// reference would hand the length on. One to another count stays a reference.
+    #[test]
+    fn a_reference_to_a_parameter_of_another_unit_keeps_the_value() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let unit = |factor: u32| B::default().zeros(6).list(3, &[factor]).list(3, &[]);
+        let parameter = |name: &str, unit: u32, formula: u32, value: f64| {
+            let b = B::head(&l).text(name).zeros(4).r(unit).r(formula);
+            b.f64(value).f64(value)
+        };
+        let refers = |to: u32| B::default().zeros(6).u32(99).r(to);
+        let raw = nodes(vec![
+            (n::UNIT, unit(3)),
+            (n::UNIT, unit(4)),
+            ("624120bc", B::default()),
+            ("5f9d0022", B::default()),
+            (n::PARAMETER, parameter("fd_n", 1, 0, 10.0)),
+            (n::PARAMETER, parameter("turns", 2, 9, 10.0)),
+            (n::PARAMETER, parameter("teeth", 2, 0, 3.0)),
+            (n::PARAMETER, parameter("copies", 2, 10, 3.0)),
+            (n::FORMULA_PARAMETER, refers(5)),
+            (n::FORMULA_PARAMETER, refers(7)),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let out = Converter::new(
+            &m,
+            None,
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        )
+        .run();
+        let said = |name: &str| {
+            let p = out.parameters.iter().find(|p| p.name == name).unwrap();
+            p.expression.as_str()
+        };
+        assert_eq!(
+            [said("fd_n"), said("turns"), said("teeth"), said("copies")],
+            ["100 mm", "10", "3", "teeth"]
+        );
+        let lost: Vec<_> = out.losses.iter().map(|l| (l.code, &l.subject)).collect();
+        assert_eq!(lost, [("param-formula", &"turns".to_string())]);
     }
 
     #[test]

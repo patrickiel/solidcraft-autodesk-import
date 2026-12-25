@@ -255,7 +255,7 @@ pub(crate) mod tests {
             self.0.extend(0x3000u16.to_le_bytes());
             self = self.u32(items.len() as u32);
             if !items.is_empty() {
-                self = self.zeros(if kind == 8 { 4 } else { 8 });
+                self = self.zeros(if matches!(kind, 3 | 8) { 4 } else { 8 });
             }
             items.iter().fold(self, |b, &i| b.r(i))
         }
