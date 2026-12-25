@@ -722,6 +722,8 @@ pub enum Feature {
         /// The form's sizes by SolidCraft's keys (`tip_angle`, `cb_diameter`, `cb_depth`,
         /// `cs_diameter`, `cs_angle`), each an expression.
         sizes: Vec<(&'static str, String)>,
+        /// The bodies it is drilled in; empty: every one under it.
+        bodies: Vec<String>,
     },
     /// Faces moved along their outward normals: an OffsetFaces, and the cylinder a thread
     /// sets to its size.
@@ -976,7 +978,8 @@ impl Feature {
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
-            Feature::Rib { .. } | Feature::Sketch { .. } | Feature::Hole { .. } => Vec::new(),
+            Feature::Hole { bodies, .. } => bodies.iter_mut().collect(),
+            Feature::Rib { .. } | Feature::Sketch { .. } => Vec::new(),
         }
     }
 }
@@ -1095,7 +1098,29 @@ pub struct History {
     /// when it was picked: for a history in which the body's face is another by now
     /// ([`History::with_picked_faces`]).
     pub outlined: Vec<Outlined>,
+    /// The fillets and chamfers whose tangent chain the file marks with 0.
+    pub unchained: BTreeSet<String>,
+    /// How SolidCraft is asked for a fillet or chamfer it refuses as it is usually asked, by the
+    /// feature's name ([`History::asked_again`]).
+    pub turns: BTreeMap<String, AnotherWay>,
+    /// The edge sets of each fillet that do not stand in the file's order ([`largest_first`]):
+    /// their names as they stand, each with its place in the file.
+    pub reordered: Vec<Vec<(String, usize)>>,
 }
+
+/// Another way to ask SolidCraft for the same fillet or chamfer (docs/fusion/MAPPING.md "A
+/// fillet or chamfer asked for another way").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnotherWay {
+    /// The picked edges alone, without their tangent chains.
+    Picked,
+    /// One feature for each edge, in the file's order.
+    Each,
+}
+
+/// The most edges of a fillet or chamfer that is asked for as one feature for each: every one
+/// costs SolidCraft a feature, and a sample has a fillet of 132.
+const EACH_EDGES: usize = 8;
 
 /// The loss of `count` extrudes and sweeps of a face whose outline is drawn, `why` it is.
 fn drawn_outlines(count: usize, why: &str) -> Loss {
@@ -1162,6 +1187,145 @@ impl History {
         }
         out.losses.push(drawn_outlines(drawn, "a later change of the body changed the face"));
         Some(out)
+    }
+
+    /// The ways to ask again for the fillet or chamfer `name`, the likeliest first: what the
+    /// file marks as without its tangent chain is asked for so first. Empty for other features.
+    pub fn turns_of(&self, name: &str) -> Vec<AnotherWay> {
+        let edges = self.features.iter().find_map(|f| match f {
+            Feature::Fillet { name: n, edges, .. } | Feature::Chamfer { name: n, edges, .. } if n == name => Some(edges.len()),
+            _ => None,
+        });
+        match edges {
+            None => Vec::new(),
+            Some(n) if n < 2 || n > EACH_EDGES => vec![AnotherWay::Picked],
+            Some(_) if self.unchained.contains(name) => vec![AnotherWay::Picked, AnotherWay::Each],
+            Some(_) => vec![AnotherWay::Each, AnotherWay::Picked],
+        }
+    }
+
+    /// The history with the fillet or chamfer `name` asked for by `turn`.
+    pub fn asked_again(&self, name: &str, turn: AnotherWay) -> History {
+        let mut out = self.clone();
+        out.turns.insert(name.to_string(), turn);
+        out
+    }
+
+    /// The history with every edge set of the fillet or chamfer that `name` is one of asked for
+    /// without its tangent chain (`Fillet5`, `Fillet5 (2)`: Fusion blends them at once, and the chain of the first
+    /// can take the edges of the second). `None`: it is the only one, or the first.
+    pub fn sets_asked_again(&self, name: &str) -> Option<History> {
+        let blend = |f: &Feature| match f {
+            Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        let base = name.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).filter(|(_, k)| k.parse::<usize>().is_ok())?.0;
+        let at = self.features.iter().position(|f| blend(f).as_deref() == Some(name))?;
+        let first = self.features[..at].iter().rposition(|f| blend(f).as_deref() == Some(base))?;
+        let sets: Option<Vec<String>> = self.features[first..=at].iter().map(|f| blend(f).filter(|n| n.starts_with(base))).collect();
+        Some(sets?.iter().fold(self.clone(), |h, n| h.asked_again(n, AnotherWay::Picked)))
+    }
+
+    /// The history with every fillet and chamfer the file marks as without its tangent chain
+    /// asked for so; `None`: there is none that is not yet.
+    pub fn without_chains(&self) -> Option<History> {
+        let mut out = self.clone();
+        for name in &self.unchained {
+            out.turns.entry(name.clone()).or_insert(AnotherWay::Picked);
+        }
+        (out.turns != self.turns).then_some(out)
+    }
+
+    /// The history with the edge sets of its fillets in the file's order, named in that order.
+    /// `None`: they stand so.
+    pub fn sets_as_filed(&self) -> Option<History> {
+        let mut out = self.clone();
+        for sets in std::mem::take(&mut out.reordered) {
+            let named = |f: &Feature| matches!(f, Feature::Fillet { name, .. } if *name == sets[0].0);
+            let Some(run) = out.features.iter().position(named).and_then(|at| out.features.get_mut(at..at + sets.len())) else { continue };
+            // another feature between them: a copy that one of them takes its edges from
+            if !run.iter().zip(&sets).all(|(f, set)| matches!(f, Feature::Fillet { name, .. } if *name == set.0)) {
+                continue;
+            }
+            // a pattern or mirror repeats all of them: their places stay the same as a whole
+            let mut filed: Vec<(usize, Feature, bool)> = run.iter().zip(&sets).map(|(f, (name, place))| (*place, f.clone(), self.unchained.contains(name))).collect();
+            filed.sort_by_key(|f| f.0);
+            for ((place, (_, mut feature, off)), (now, _)) in run.iter_mut().zip(filed).zip(&sets) {
+                if let Feature::Fillet { name, .. } = &mut feature {
+                    *name = now.clone();
+                }
+                *place = feature;
+                match off {
+                    true => out.unchained.insert(now.clone()),
+                    false => out.unchained.remove(now),
+                };
+            }
+        }
+        (out.features != self.features).then_some(out)
+    }
+
+    /// Names in the losses what the fillets and chamfers asked for another way are not.
+    pub fn tell_turns(&mut self) {
+        let off = self.unchained.iter().filter(|n| self.turns.get(*n) == Some(&AnotherWay::Picked)).count();
+        for l in self.losses.iter_mut().filter(|l| l.code == "tangent-chain-default") {
+            l.count = l.count.saturating_sub(off);
+        }
+        self.losses.retain(|l| l.code != "tangent-chain-default" || l.count > 0);
+        let single = self.turns.iter().filter(|(_, t)| **t == AnotherWay::Each).count();
+        if single > 0 {
+            let message = "a fillet or a chamfer of several edges that SolidCraft does not build at once stands here as one feature for each edge";
+            self.losses.push(Loss { code: "blend-by-edge", count: single, message: message.to_string() });
+        }
+    }
+
+    /// How many features [`History::written`] writes.
+    pub fn count(&self) -> usize {
+        self.features.len() + self.features.iter().map(|f| self.pieces(f).saturating_sub(1)).sum::<usize>()
+    }
+
+    /// How many features stand for `f`.
+    fn pieces(&self, f: &Feature) -> usize {
+        match f {
+            Feature::Fillet { name, edges, .. } | Feature::Chamfer { name, edges, .. } if self.turns.get(name) == Some(&AnotherWay::Each) => edges.len().max(1),
+            _ => 1,
+        }
+    }
+
+    /// The features `out` with those asked for another way ([`History::turns`]) in their place;
+    /// the ids of the added ones start at `next`, and a pattern or mirror repeats them too.
+    fn turned(&self, out: Vec<Value>, mut next: u64) -> Vec<Value> {
+        let mut added: HashMap<u64, Vec<u64>> = HashMap::new();
+        let mut all = Vec::with_capacity(self.count());
+        for (feature, mut written) in self.features.iter().zip(out) {
+            if let Some(list) = written.get_mut("features").and_then(Value::as_array_mut) {
+                *list = list.iter().flat_map(|id| std::iter::once(id.clone()).chain(id.as_u64().and_then(|i| added.get(&i)).into_iter().flatten().map(|i| json!(i)))).collect();
+            }
+            let turn = match feature {
+                Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } => self.turns.get(name),
+                _ => None,
+            };
+            if turn == Some(&AnotherWay::Picked) {
+                written["tangent_chain"] = json!(false);
+            }
+            let pieces = self.pieces(feature);
+            if pieces < 2 {
+                all.push(written);
+                continue;
+            }
+            let edges = written["edges"].as_array().cloned().unwrap_or_default();
+            for (k, edge) in edges.into_iter().enumerate() {
+                let mut one = written.clone();
+                one["edges"] = json!([edge]);
+                if k > 0 {
+                    one["name"] = json!(format!("{} edge {}", written["name"].as_str().unwrap_or_default(), k + 1));
+                    one["id"] = json!(next);
+                    added.entry(written["id"].as_u64().unwrap_or_default()).or_default().push(next);
+                    next += 1;
+                }
+                all.push(one);
+            }
+        }
+        all
     }
 
     /// The bodies of base features the history imports, by their body objects.
@@ -1544,7 +1708,7 @@ impl History {
     }
 
     /// The features as the design document holds them, with the ids `first`, `first` + 1,
-    /// ... and in the component `component`.
+    /// ... and in the component `component` ([`History::count`] of them).
     pub fn written(&self, first: u64, component: u64) -> Vec<Value> {
         let mut out = Vec::with_capacity(self.features.len());
         for (k, feature) in self.features.iter().enumerate() {
@@ -1907,7 +2071,7 @@ impl History {
                     }
                     feature
                 }
-                Feature::Hole { name, position, direction, diameter, depth, form, sizes } => {
+                Feature::Hole { name, position, direction, diameter, depth, form, sizes, bodies } => {
                     let mut hole = json!({ "type": form });
                     for (key, size) in sizes {
                         hole[*key] = json!(size);
@@ -1924,6 +2088,9 @@ impl History {
                     // SolidCraft from the face, if it is not told
                     if depth.is_some() || *form == "counterbore" {
                         feature["measure_from"] = json!("position");
+                    }
+                    if !bodies.is_empty() {
+                        feature["participants"] = json!(bodies);
                     }
                     feature
                 }
@@ -2013,7 +2180,10 @@ impl History {
                 }),
             });
         }
-        out
+        if self.turns.is_empty() {
+            return out;
+        }
+        self.turned(out, first + self.features.len() as u64)
     }
 }
 
@@ -9004,6 +9174,24 @@ impl Known<'_> {
             }
             held.sort_by_key(|r| acts.used.contains(r));
         }
+        self.among_others(design, held, features)
+    }
+
+    /// As [`Known::acted`], for a hole: the bodies its holder `bodies` names.
+    fn drilled(&self, design: &Design, bodies: Option<u64>, features: &mut [Feature]) -> Vec<String> {
+        let mut held: Vec<u64> = Vec::new();
+        for selection in bodies.and_then(|h| selections(design, h)).unwrap_or_default() {
+            let [record] = design.refs_of(selection, BODY_RECORD)[..] else { return Vec::new() };
+            if !held.contains(&record) {
+                held.push(record);
+            }
+        }
+        self.among_others(design, held, features)
+    }
+
+    /// The names of the bodies `held` where the component has another one at this step; empty:
+    /// there is no other, or one of them can have no name here.
+    fn among_others(&self, design: &Design, held: Vec<u64>, features: &mut [Feature]) -> Vec<String> {
         let there = |r: &u64| !self.gone.contains(r) && !self.taken.iter().any(|t| t.used.contains(r));
         let mut others = self.before.iter().filter_map(|m| self.records.get(m)).flatten().filter(|r| there(r) && !held.contains(r));
         if held.is_empty() || others.next().is_none() || held.iter().any(|r| self.parted(design, *r)) {
@@ -9302,6 +9490,17 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// The edge sets of a fillet in the order they are blended one after the other: the largest
+/// radius first, sets of one radius as they stand. Fusion blends them all at once, and where the
+/// sets meet at a corner the smaller round runs on along the larger one, which has to be there.
+/// As they stand where one has no radius.
+fn largest_first<T>(mut sets: Vec<T>, radius: impl Fn(&T) -> Option<f64>) -> Vec<T> {
+    if sets.iter().all(|s| radius(s).is_some()) {
+        sets.sort_by(|a, b| radius(b).unwrap_or(0.0).total_cmp(&radius(a).unwrap_or(0.0)));
+    }
+    sets
+}
+
 /// The edge sets of the fillet `id`, in order; none of a rule fillet that has its radius itself.
 fn fillet_sets(design: &Design, id: u64) -> Option<Vec<u64>> {
     let d = design.bytes(id);
@@ -9583,6 +9782,11 @@ fn edge_point(design: &Design, id: u64, copy: u64) -> Result<[f64; 3], (&'static
 
 /// As [`edge_point`], not rounded, with the edge's direction there (unit).
 fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3]), (&'static str, String)> {
+    edge_at(design, id, copy, 0.5)
+}
+
+/// As [`edge_middle`], at the part `t` (0 to 1) of the edge's way from its start to its end.
+fn edge_at(design: &Design, id: u64, copy: u64, t: f64) -> Result<([f64; 3], [f64; 3]), (&'static str, String)> {
     let unread = |what: &'static str| (what, format!("names an edge (object {id}) that is not read: {what}"));
     let e = design.bytes(copy);
     let start = structure::header(e, copy).map(|h| h.1 + 2).filter(|s| e.len() >= *s).ok_or_else(|| unread("copy without header"))?;
@@ -9595,7 +9799,7 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
             if long * MM < 1e-7 {
                 return Err(unread("line without length"));
             }
-            Ok(([0, 1, 2].map(|k| (v[k] + v[k + 3] / 2.0) * MM), [3, 4, 5].map(|k| v[k] / long)))
+            Ok(([0, 1, 2].map(|k| (v[k] + v[k + 3] * t) * MM), [3, 4, 5].map(|k| v[k] / long)))
         }
         CIRCULAR_EDGE if tail(12) => {
             let v: [f64; 12] = f64s(&mut c).ok_or_else(|| unread("circle"))?;
@@ -9606,7 +9810,7 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
                 return Err(unread("circle whose numbers are not a circle's"));
             }
             let y = cross(normal, x);
-            let (sin, cos) = ((v[10] + v[11]) / 2.0).sin_cos();
+            let (sin, cos) = (v[10] + (v[11] - v[10]) * t).sin_cos();
             Ok(([0, 1, 2].map(|k| (centre[k] + r * (cos * x[k] + sin * y[k])) * MM), [0, 1, 2].map(|k| cos * y[k] - sin * x[k])))
         }
         ELLIPSE_EDGE if tail(13) => {
@@ -9617,12 +9821,12 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
             if !unit(x) || !unit(y) || dot(x, y).abs() > 1e-9 || a.min(b) * MM < 1e-7 || !(sweep > 0.0 && sweep <= TAU + 1e-9) {
                 return Err(unread("ellipse edge"));
             }
-            let (sin, cos) = ((v[11] + v[12]) / 2.0).sin_cos();
+            let (sin, cos) = (v[11] + (v[12] - v[11]) * t).sin_cos();
             let along = [0, 1, 2].map(|k| b * cos * y[k] - a * sin * x[k]);
             let long = dot(along, along).sqrt();
             Ok(([0, 1, 2].map(|k| (centre[k] + a * cos * x[k] + b * sin * y[k]) * MM), along.map(|v| v / long)))
         }
-        SPLINE_EDGE => spline_edge_middle(&mut c).ok_or_else(|| unread("spline edge")),
+        SPLINE_EDGE => spline_edge_at(&mut c, t).ok_or_else(|| unread("spline edge")),
         STRAIGHT_EDGE | CIRCULAR_EDGE => Err(unread("edge copy of another length")),
         ELLIPSE_EDGE => Err(unread("ellipse edge")),
         FACE_COPY => Err(unread("face")),
@@ -9630,10 +9834,11 @@ fn edge_middle(design: &Design, id: u64, copy: u64) -> Result<([f64; 3], [f64; 3
     }
 }
 
-/// The middle of a spline edge whose copy's numbers start at `c` (docs/fusion/FORMAT.md
-/// "Fillet"), mm, and its direction there: the spline at the middle of the edge's start and
-/// end parameter. None when the lists do not fit or the curve stands still there.
-fn spline_edge_middle(c: &mut Cursor) -> Option<([f64; 3], [f64; 3])> {
+/// The point at the part `part` of a spline edge whose copy's numbers start at `c`
+/// (docs/fusion/FORMAT.md "Fillet"), mm, and its direction there: the spline at that part of
+/// the way from the edge's start to its end parameter. None when the lists do not fit or the
+/// curve stands still there.
+fn spline_edge_at(c: &mut Cursor, part: f64) -> Option<([f64; 3], [f64; 3])> {
     c.p -= 2;
     if c.take(4)? != [0, 0, 0, 0] {
         return None;
@@ -9671,7 +9876,7 @@ fn spline_edge_middle(c: &mut Cursor) -> Option<([f64; 3], [f64; 3])> {
     }
     let (low, high) = (start.max(knots[degree]), end.min(knots[n]));
     let at = |t: f64| spline_point(degree, &knots, &weights, &points, t.clamp(low, high));
-    let (middle, step) = ((low + high) / 2.0, (high - low) * 1e-4);
+    let (middle, step) = (low + (high - low) * part, (high - low) * 1e-4);
     let (here, before, after) = (at(middle), at(middle - step), at(middle + step));
     let along = [0, 1, 2].map(|k| after[k] - before[k]);
     let long = dot(along, along).sqrt();
@@ -9722,14 +9927,18 @@ fn held_through(design: &Design, holder: u64) -> Option<Vec<u64>> {
     Some(inner.concat())
 }
 
+/// How far from its ends, as a part of the edge, the outer pieces of a parted edge are picked.
+const PIECE_END: f64 = 0.05;
+
 /// The edges the object `holder` lists, a point on each (on each piece of one that lies in
-/// several).
+/// several). An edge a feature parted is listed once for each piece, each time with the whole
+/// edge as its copy: the points then lie near its two ends and evenly between.
 fn edge_points(design: &Design, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of edges (object {holder}) that is not read")))?;
     if let Some(other) = list.iter().find(|s| !matches!(design.group(**s), FACES_PROFILE | RULE_PICK)) {
         return Err(("not an edge", format!("names something that is no edge (object {other})")));
     }
-    let mut points = Vec::with_capacity(list.len());
+    let (mut points, mut named) = (Vec::with_capacity(list.len()), Vec::with_capacity(list.len()));
     for s in list.into_iter().filter(|s| counts(design, only, *s)) {
         let copies = selection_copies(design, s, false).ok_or_else(|| ("selection of another layout", format!("names an edge (object {s}) that is not read: selection of another layout")))?;
         if copies.is_empty() {
@@ -9737,6 +9946,15 @@ fn edge_points(design: &Design, only: Option<&BTreeSet<u64>>, holder: u64) -> Re
         }
         for copy in copies {
             points.push(edge_point(design, s, copy)?);
+            named.push((s, copy));
+        }
+    }
+    let whole = points.clone();
+    for (k, at) in whole.iter().enumerate() {
+        let same: Vec<usize> = (0..whole.len()).filter(|j| whole[*j] == *at).collect();
+        if same.len() > 1 {
+            let nth = same.iter().position(|j| *j == k).unwrap_or(0) as f64 / (same.len() - 1) as f64;
+            points[k] = edge_at(design, named[k].0, named[k].1, PIECE_END + (1.0 - 2.0 * PIECE_END) * nth)?.0.map(num);
         }
     }
     Ok(points)
@@ -10169,6 +10387,8 @@ struct HoleRecord {
     edges: [Option<u64>; 2],
     thread: Option<u64>,
     tip: Option<u64>,
+    /// The holder of the bodies it is drilled in; none where it is not read.
+    bodies: Option<u64>,
 }
 
 /// A thread (docs/fusion/FORMAT.md "Thread"); lengths in cm.
@@ -10736,7 +10956,24 @@ fn hole_fields(design: &Design, id: u64, version: u32) -> Option<HoleRecord> {
         && is(plane, HOLE_PLANE)
         && is(second, HOLE_POINT)
         && edges.iter().all(|e| is(*e, PROFILE));
-    right.then_some(HoleRecord { tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+    let bodies = hole_bodies(design, &mut c, version);
+    right.then_some(HoleRecord { bodies, tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+}
+
+/// The holder of the bodies a hole is drilled in, behind the item of its tip angle.
+fn hole_bodies(design: &Design, c: &mut Cursor, version: u32) -> Option<u64> {
+    let ends = match version {
+        7 => c.count(1)?,
+        5 | 6 => 1,
+        _ => return None,
+    };
+    for _ in 0..ends {
+        design.reference(c)?;
+    }
+    // zero bytes, 8 to 20 by the stream, and a 1
+    let first = (0..=5).find_map(|_| c.u32().filter(|n| *n != 0))?;
+    let holder = design.reference(c)?.id()?;
+    (first == 1 && design.group(holder) == PROFILE).then_some(holder)
 }
 
 /// A hole's point (cm) and the number behind it: 17 and 6 a point on a face, 10 a sketch
@@ -13480,6 +13717,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 None if sets.is_empty() => return Err(refusal("fillet-header", "", me("has a header that is not read"))),
                 None => sets.into_iter().map(|s| (s, design.refs_of(s, ITEM), rule_set(&design, s))).collect(),
             };
+            let filed: Vec<u64> = sets.iter().map(|s| s.0).collect();
+            let mut placed: Vec<(String, usize)> = Vec::new();
+            let sets = largest_first(sets, |(_, items, _)| {
+                items.iter().filter_map(|r| by_item.get(r)).find(|p| matches!(p.role.as_str(), "Radius" | "radius")).map(|p| p.value)
+            });
             for (set, items, rule) in sets {
                 let own: Vec<&Parameter> = items.iter().filter_map(|r| by_item.get(r).copied()).collect();
                 if own.len() != items.len() {
@@ -13518,11 +13760,19 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if !wanted.iter().any(|p| std::ptr::eq(*p, radius)) {
                     wanted.push(radius);
                 }
-                chains += usize::from(no_chain);
                 distances.push((out.features.len(), radius));
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 let body = known.edged(&design, only, [picked, faces], &mut out.features);
-                out.features.push(Feature::Fillet { name: unique(named(d, "Fillet", place)), edges, radius: String::new(), body });
+                let name = unique(named(d, "Fillet", place));
+                if no_chain {
+                    chains += 1;
+                    out.unchained.insert(name.clone());
+                }
+                placed.push((name.clone(), filed.iter().position(|s| *s == set).unwrap_or_default()));
+                out.features.push(Feature::Fillet { name, edges, radius: String::new(), body });
+            }
+            if !placed.is_sorted_by_key(|s| s.1) {
+                out.reordered.push(placed);
             }
             continue;
         }
@@ -13564,7 +13814,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let what = if chain > 1 { "chamfer" } else { "set" };
                     return Err(refusal("chamfer-chain", what, me(&format!("has neither a 0 nor a 1 where the tangent chain of a {what} is said"))));
                 }
-                chains += usize::from(chain == 0 || set.lead == Some(0));
+                let no_chain = chain == 0 || set.lead == Some(0);
+                chains += usize::from(no_chain);
                 let edges = set_points(&design, shared, home, only, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
                 // a set of other bodies' edges alone
                 if edges.is_empty() && only.is_some() {
@@ -13606,7 +13857,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if way == Asked::Swapped {
                         swapped.push(out.features.len());
                     }
-                    out.features.push(Feature::Chamfer { name: unique(named(d, "Chamfer", place)), edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
+                    let name = unique(named(d, "Chamfer", place));
+                    if no_chain {
+                        out.unchained.insert(name.clone());
+                    }
+                    out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
                 }
             }
             continue;
@@ -14366,6 +14621,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 depth: None,
                 form: "simple",
                 sizes: Vec::new(),
+                bodies: Vec::new(),
             });
             continue;
         }
@@ -14485,6 +14741,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     wanted.push(p);
                 }
             }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.drilled(design, h.bodies, &mut out.features);
             for point in points {
                 let at = out.features.len();
                 if tapped.is_none() {
@@ -14500,6 +14758,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     depth: cone.map(|cone| format!("{} mm", num(cone * MM))),
                     form,
                     sizes: Vec::new(),
+                    bodies: bodies.clone(),
                 });
             }
             // its thread is a feature of the timeline too, and written there
@@ -17235,6 +17494,7 @@ mod tests {
     #[test]
     fn a_hole_is_written_with_its_place_its_direction_and_its_form() {
         let hole = |depth: Option<&str>, form, sizes| Feature::Hole {
+            bodies: Vec::new(),
             name: "Hole1".into(),
             position: [250.0, -9.09, -683.01],
             direction: [-1.0, 0.0, 0.0],
@@ -17658,6 +17918,13 @@ mod tests {
             hole.extend(slot(None));
         }
         hole.extend(slot(Some(26)));
+        if class >= 5 {
+            // no end, zero bytes, the bodies
+            hole.extend(if class == 7 { vec![0; 4] } else { slot(None) });
+            hole.extend(vec![0; if class == 5 { 12 } else { 20 }]);
+            hole.extend(1u32.to_le_bytes());
+            hole.extend(slot(Some(32)));
+        }
         let mut point = vec![0; 23];
         [1.0f64, 2.0, 0.6].iter().for_each(|v| point.extend(v.to_le_bytes()));
         point.extend(17u32.to_le_bytes());
@@ -17672,6 +17939,7 @@ mod tests {
                 item(20), item(21), item(22), item(23), item(24), item(25), item(26),
                 ("69EE2FA7-0000-0000-0000-000000000000", 30, "", point),
                 ("F2A7590D-0000-0000-0000-000000000000", 31, "", plane),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 32, "", vec![0, 0]),
             ],
             &[],
         )
@@ -17740,6 +18008,7 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         let h = hole_fields(&design, 10, 7).unwrap();
         assert_eq!((h.tap, h.shape, h.placement, h.depth, h.second), (Some(2), 2, 0, None, None));
+        assert_eq!(h.bodies, Some(32));
         assert_eq!((h.counterbore, h.countersink), ([None, None], [Some(22), Some(23)]));
     }
 
@@ -17753,6 +18022,7 @@ mod tests {
             let h = hole_fields(&design, 10, class).unwrap();
             assert_eq!((h.tap, h.flags, h.shape, h.along, h.placement), (None, [1, 1, 0, 0], 1, class == 4, 1), "{class}");
             assert_eq!((h.points, h.plane, h.depth, h.diameter, h.second, h.thread, h.tip), (vec![30], Some(31), Some(24), Some(25), Some(30), None, Some(26)));
+            assert_eq!(h.bodies, (class == 5).then_some(32), "{class}");
             // as another class version nothing of it is where it should be
             assert!(hole_fields(&design, 10, if class == 3 { 4 } else { 3 }).is_none(), "{class}");
         }
@@ -18016,6 +18286,66 @@ mod tests {
         assert_eq!(read(&[]), Err("edge not stored"));
     }
 
+    #[test]
+    fn an_edge_named_twice_is_picked_near_both_its_ends() {
+        let read = |copies: &[(&str, &[f64], usize)]| {
+            let (meta, bulk) = edge_streams(copies);
+            let meta = structure::meta(&meta).unwrap();
+            edge_points(&Design::new(&meta, &bulk).unwrap(), None, 10).unwrap()
+        };
+        // from (10, 0, 0) to (10, 20, 0), and another one between
+        let line: &[f64] = &[1.0, 0.0, 0.0, 0.0, 2.0, 0.0];
+        let other: &[f64] = &[0.0, 0.0, 0.0, 0.0, 0.0, 2.0];
+        let twice = read(&[(STRAIGHT_EDGE, line, 0), (STRAIGHT_EDGE, other, 0), (STRAIGHT_EDGE, line, 0)]);
+        assert_eq!(twice, [[10.0, 1.0, 0.0], [0.0, 0.0, 10.0], [10.0, 19.0, 0.0]]);
+        let thrice = read(&[(STRAIGHT_EDGE, line, 0); 3]);
+        assert_eq!(thrice, [[10.0, 1.0, 0.0], [10.0, 10.0, 0.0], [10.0, 19.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_blend_asked_for_another_way_is_repeated_with_all_its_pieces() {
+        let fillet = |name: &str, edges: usize| Feature::Fillet { name: name.into(), edges: (0..edges).map(|k| [k as f64, 0.0, 0.0]).collect(), radius: "d6".into(), body: None };
+        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![0, 1], bodies: vec![], made: vec![], plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let loss = Loss { code: "tangent-chain-default", count: 2, message: String::new() };
+        let h = History { features: vec![fillet("Fillet1", 3), fillet("Fillet2", 1), mirror], unchained: ["Fillet2".to_string()].into(), losses: vec![loss], ..Default::default() };
+        assert_eq!((h.count(), h.written(5, 2).len()), (3, 3));
+        assert_eq!(h.turns_of("Fillet1"), [AnotherWay::Each, AnotherWay::Picked]);
+        let many = |n| History { features: vec![fillet("Fillet1", n)], ..Default::default() }.turns_of("Fillet1").len();
+        assert_eq!((many(8), many(9)), (2, 1));
+        assert_eq!((h.turns_of("Fillet2"), h.turns_of("Mirror1")), (vec![AnotherWay::Picked], vec![]));
+        let sets = History { features: vec![fillet("Fillet1", 1), fillet("Fillet2", 1), fillet("Fillet2 (2)", 2)], ..Default::default() };
+        let turned = |name| sets.sets_asked_again(name).map(|h| h.turns.into_keys().collect::<Vec<_>>());
+        assert_eq!(turned("Fillet2 (2)"), Some(vec!["Fillet2".to_string(), "Fillet2 (2)".to_string()]));
+        assert_eq!((turned("Fillet2"), turned("Fillet1 (2)")), (None, None));
+
+        let mut each = h.asked_again("Fillet1", AnotherWay::Each).without_chains().unwrap();
+        assert_eq!(each.without_chains(), None);
+        let written = each.written(5, 2);
+        let of = |key: &str| written.iter().map(|f| f[key].clone()).collect::<Vec<_>>();
+        assert_eq!(of("name"), ["Fillet1", "Fillet1 edge 2", "Fillet1 edge 3", "Fillet2", "Mirror1"]);
+        assert_eq!(of("id"), [5, 8, 9, 6, 7]);
+        assert_eq!((each.count(), &written[1]["edges"]), (5, &json!([[1.0, 0.0, 0.0]])));
+        assert_eq!((written[0].get("tangent_chain"), &written[3]["tangent_chain"]), (None, &json!(false)));
+        assert_eq!(written[4]["features"], json!([5, 8, 9, 6]));
+        each.tell_turns();
+        assert_eq!(each.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("tangent-chain-default", 1), ("blend-by-edge", 1)]);
+    }
+
+    #[test]
+    fn the_sets_of_a_fillet_go_back_into_the_files_order() {
+        let fillet = |name: &str, radius: &str| Feature::Fillet { name: name.into(), edges: vec![], radius: radius.into(), body: None };
+        let sets = |names: [(&str, usize); 3]| names.map(|(n, k)| (n.to_string(), k)).to_vec();
+        let h = History {
+            features: vec![fillet("Fillet1", "d1"), fillet("Fillet2", "d4"), fillet("Fillet2 (2)", "d3"), fillet("Fillet2 (3)", "d2")],
+            unchained: ["Fillet2 (3)".to_string()].into(),
+            reordered: vec![sets([("Fillet2", 2), ("Fillet2 (2)", 1), ("Fillet2 (3)", 0)])],
+            ..Default::default()
+        };
+        let filed = h.sets_as_filed().unwrap();
+        assert_eq!(filed.features, [fillet("Fillet1", "d1"), fillet("Fillet2", "d2"), fillet("Fillet2 (2)", "d3"), fillet("Fillet2 (3)", "d4")]);
+        assert_eq!((filed.unchained.iter().map(String::as_str).collect::<Vec<_>>(), filed.sets_as_filed()), (vec!["Fillet2"], None));
+    }
+
     /// A spline edge's copy behind its head: of
     /// `degree`, with `knots`, `weights` and control `points`, from `start` to `end`.
     fn spline_copy(degree: u32, knots: &[f64], weights: &[f64], points: &[[f64; 3]], start: f64, end: f64) -> Vec<u8> {
@@ -18069,7 +18399,7 @@ mod tests {
 
     #[test]
     fn a_spline_edge_gives_the_point_at_its_middle_parameter() {
-        let middle = |d: &[u8]| spline_edge_middle(&mut Cursor { d, p: 2 });
+        let middle = |d: &[u8]| spline_edge_at(&mut Cursor { d, p: 2 }, 0.5);
         let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
         // a parabola by three points: at 1/2 it is a quarter of the ends and half the middle
         let knots = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
@@ -18109,6 +18439,15 @@ mod tests {
         assert_eq!(tangent_chain_of(&[0, 0, 0, 0, 0, 1, 0, 0], 9), None);
         // a layout that says nothing of the chain
         assert_eq!(tangent_chain_of(&[0, 0, 0, 1, 0, 0, 0], 7), Some(false));
+    }
+
+    #[test]
+    fn the_sets_of_a_fillet_are_blended_with_the_largest_radius_first() {
+        // Fillet1 of z_joint_upper_x4: the floor, the rim and the upright edges of a pocket
+        let order = |sets: Vec<(u64, Option<f64>)>| largest_first(sets, |s| s.1).iter().map(|s| s.0).collect::<Vec<_>>();
+        assert_eq!(order(vec![(1, Some(0.2)), (2, Some(0.1)), (3, Some(0.2))]), [1, 3, 2]);
+        // a full round has no radius of its own
+        assert_eq!(order(vec![(1, Some(0.1)), (2, None), (3, Some(0.2))]), [1, 2, 3]);
     }
 
     #[test]
@@ -20602,6 +20941,23 @@ mod tests {
         assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
         // an intersect keeps to the bodies it names, as a cut does
         assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "Body 33");
+    }
+
+    #[test]
+    fn a_hole_names_the_bodies_it_is_drilled_in_where_there_are_others() {
+        let (meta, bulk) = sweeps(EXTRUDE, vec![0, 0], &[], &[]);
+        let design = Design::new(&meta, &bulk).unwrap();
+        let drilled = |made: Vec<u64>, holder| {
+            let (records, mirrored) = (HashMap::from([(10, made)]), BTreeSet::from([32, 33, 34]));
+            let known = Known { before: &[10], gone: &BTreeSet::new(), makers: &HashMap::new(), records: &records, mirrored: &mirrored, patterned: &BTreeSet::new(), taken: &[], told: &BTreeSet::new() };
+            known.drilled(&design, holder, &mut [])
+        };
+        assert_eq!(drilled(vec![32, 33, 34], Some(15)), ["Body 33"]);
+        assert_eq!(drilled(vec![32, 33, 34], Some(14)), ["Body 32", "Body 33"]);
+        // no other body, a selection that names none, no holder
+        assert_eq!(drilled(vec![32, 33], Some(14)), [""; 0]);
+        assert_eq!(drilled(vec![32, 33, 34], Some(17)), [""; 0]);
+        assert_eq!(drilled(vec![32, 33, 34], None), [""; 0]);
     }
 
     /// `MGB_3.f3z`, `planet 4 v2`: its one join names a selection without a body record.

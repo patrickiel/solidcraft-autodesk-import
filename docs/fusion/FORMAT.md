@@ -3601,16 +3601,31 @@ sets.
   0.759559 at 3.5 mm, `wheel_mesh` 2 with a chord length (at an edge of 90° the ends are
   c/√2 = 1.414 mm from it for c = 2 mm, so the chord is from end to end).
 - **F** is 1 in about nine sets of ten (version 9: 116 + 48 + 25 sets with 0 against more
-  than 1850 with 1; version 10: 42 against 1291). Read as "tangent chain" (on by default
-  in Fusion), **not proved**: no design that builds tells the two apart. Of the 41
-  designs two have F = 0 (designs 1 and 7 of `b5492214701c95e8efee`); design 1 gives
+  than 1850 with 1; version 10: 42 against 1291): the **tangent chain** (on by default in
+  Fusion). One file shows 0 = off twice: Fillet7 of `rear_vertext_upper_brace.f3d`
+  (`VoronDesign__Voron-Trident`; 3 mm, two edges, F = 0): SolidCraft refuses it with the chain
+  and builds without it exactly the body the file keeps of that step (9334.87 mm³); its
+  Fillet8 (3 mm, F = 0) takes 30.06 mm³ off without the chain, as the file's step does. In the
+  other designs looked at the two are the same. Of the 41 designs two have F = 0 (designs 1 and 7 of `b5492214701c95e8efee`); design 1 gives
   exactly the stored solid with the chain and without (its edges have no smooth
   neighbours), and so do all 14 designs with F = 1 that build. Three more components with
   F = 0 give exactly their stored solids both ways: `Plug` of `Shifter_Cover`, design 2 of
   `Iteration 1.f3z`, design 0 of `RCM_f360_archive.f3z`; and so do 27 components with
   F, B and L of 1. The picks hold whole tangent chains at either value, so a file can
   carry every edge by itself. Versions 3 to 7 have no byte
-  that varies in the lead. A sample settles it (`docs/TEST-FILES-WANTED.md`).
+  that varies in the lead.
+- **The sets of one fillet are blended at once**, not one after the other in the list's order.
+  Fillet1 of `z_joint_upper_x4.f3d` lists sets of 2, 1 and 2 mm: SolidCraft's fillets one after
+  the other give the solid the file keeps of that step, 9497.268 mm³, with the 1 mm last, and
+  9496.762 as listed; Fillet1 of `z_drive_retainer_a_x2.f3d` (7.1 and 1 mm) 35361.28 with the larger
+  first, as the step, and 35314.49 the other way.
+- **An edge that a feature before the fillet parted** is listed once for each of its pieces,
+  each time with the same copy, the whole edge as it was before it was parted. Proved by Chamfer5
+  of `ptfe_holder.f3d` (a chamfer's selections are the same): four selections of two edges, one of them
+  parted into the pieces from 18 to 28.17 and from 29.66 to 34 mm, and what the file takes off, 232.2 mm³, is
+  8 mm² along both pieces of both. So also in two components of `Motor design v3` (Fillet2),
+  the `Minimalist Wallet` files (Fillet3), `front_idler.f3d` (Fillet12), `corner_ptfe_plate.f3d`
+  (Fillet4, Fillet11) and `deck_panel_rear_m3` (Chamfer33). Which selection is which piece is not told.
 - **Kinds by the roles of the set's parameters** (all 4340 fillets): `Radius` alone or
   with `TangencyWeight`: constant radius. `ChordLen` with `TangencyWeight` (lead
   `00 00 01 00 00 01 00`, the item first): chord length, 2 sets, both with another tangency weight
@@ -4668,6 +4683,9 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   version 5 in 680 files, each with this holder; no other but 8 has it) what it names is a
   **body** (its recipe is a body's), no face the hole ends at; most likely the body the hole is
   drilled in (not compared).
+  **The last holder's bodies are the ones drilled**, no other that lies in the hole's way: Hole1 of
+  `Digital Level Holder v7.f3d` goes on through a second body, which the step the file keeps leaves whole;
+  drilled in the named one alone the step is met (−150.296 mm³; the other would lose 84.84).
 - an s16 GUID (zero; another in tapped holes), the list of parts, s16 `Hole`, the number
   (the name as for an extrude).
 
