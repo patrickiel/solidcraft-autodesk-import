@@ -8748,13 +8748,16 @@ impl<'a> Converter<'a> {
                 .find_map(|l| match l.body {
                     Body::IntLink { parameter, int } if int == r => Some(parameter),
                     _ => None,
-                })
-                .and_then(|p| self.parameter(p));
+                });
+            let whole = is_the_count(linked.and_then(|p| self.parameter_value(p)), *value);
+            let linked = linked.and_then(|p| self.parameter(p));
             let plain = linked.filter(|name| {
-                self.out
-                    .parameters
-                    .iter()
-                    .any(|p| p.name == *name && p.plain(&self.out.parameters))
+                whole
+                    && self
+                        .out
+                        .parameters
+                        .iter()
+                        .any(|p| p.name == *name && p.plain(&self.out.parameters))
             });
             Ok(match (plain, linked) {
                 (Some(name), _) => (*value, name.to_string(), None),
@@ -9662,6 +9665,12 @@ impl<'a> Converter<'a> {
     }
 }
 
+/// Whether a parameter's value is the count tied to it: Inventor rounds, a parameter of 7.9
+/// makes 8 copies, and SolidCraft takes a whole number only.
+fn is_the_count(parameter: Option<f64>, count: u32) -> bool {
+    parameter.is_some_and(|v| (v - f64::from(count)).abs() <= 1e-9)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -9738,6 +9747,13 @@ mod tests {
         );
         let lost: Vec<_> = out.losses.iter().map(|l| (l.code, &l.subject)).collect();
         assert_eq!(lost, [("param-formula", &"turns".to_string())]);
+    }
+
+    #[test]
+    fn a_count_follows_only_a_parameter_of_its_value() {
+        assert!(super::is_the_count(Some(8.0), 8));
+        assert!(!super::is_the_count(Some(7.9), 8));
+        assert!(!super::is_the_count(None, 8));
     }
 
     #[test]

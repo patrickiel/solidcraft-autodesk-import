@@ -1467,7 +1467,8 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
   the other way in both programs. The turn is right-handed about the axis in both;
   `reversed: true` when the file's flag is set (not for a full turn).
 - `count` is the name of the parameter the count is tied to (`17b3e814`) when that parameter
-  is a plain number; else the number itself, and when a parameter was tied to it the loss
+  is a plain number of the same value (the balls of `STN 024630 - SKF 618_8.ipt`: a parameter of
+  7.9 for 8 copies); else the number itself, and when a parameter was tied to it the loss
   `pattern-count` (degraded).
 - **Copies the pattern leaves out** (the list `8d6ef0be`, FORMAT.md "Patterns"; 28 patterns
   of the corpus, 7 file names). SolidCraft's patterns make every copy and have no way to
