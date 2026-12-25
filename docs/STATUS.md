@@ -160,6 +160,10 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
   the edges and the size are the file's, whose fault is not settled.
+- Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
+  Checked against their bodies: nearly all are SolidCraft's limits (`docs/fusion/REFUSALS.md`). A refused blend is asked
+  again without its chain and edge by edge (`Non_movable_piece.f3d` whole). An earlier feature departs, cause open:
+  `pcb_din_clip_x3` Extrude6, `z_motor_mount_a_x2` Hole2, `C01_2_base_snapshot` Extrude8, `btt-hdmi-5` Extrude5.
 - Blends SolidCraft builds otherwise or refuses: 9 / 7 (`IntroCube.f3d` held by it alone). An
   import that builds fewer bodies: 4 / 2. An extrude of another form: `DeskPad`, `bearing-cap`, `Battery`. Single ones: `Hole1` of
   `Advance Design 2 v1.f3d` (2 components), joins that build another number of bodies
