@@ -2149,6 +2149,13 @@ three times the tolerance, except 5 edges that are 0.5 µm off. On a periodic cu
 parameters of an edge may lie outside the knot range: add or subtract the period (last knot −
 first knot); 28 edges do. Reading the weights as homogeneous coordinates fails on 400 edges.
 
+The vertices of such an edge are exact, the spline is what misses them: in both systems most
+vertices further than 1e-5 mm from their curve lie within the spline's own fit tolerance, with no
+tolerant record at the edge. `27 - 1x1 Angle (Thick 5-Wide).f3d` (Fusion; a cylinder of radius
+0.8128 cut by a spline surface): 1.02e-4 and 4.64e-4 mm off, fit tolerances 1.71e-3 and 5.11e-3 mm,
+the vertices' records allow less. Of 30,191 different parts 2594 have a vertex off its curve
+within what the file allows, 1328 of them off such splines only.
+
 Not decoded: `pcurve` (a curve in the parameter space of a surface, referenced by coedges only;
 not needed when the edge has a curve).
 

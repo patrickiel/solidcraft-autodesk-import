@@ -2629,9 +2629,10 @@ tolerance above 0 (largest 0.50 mm); of the 138 distinct parts that spline surfa
 in and SolidCraft imports whole, 15 have none, and for 21 the bound with the whole area of
 the body stays below 1e-5 of the volume (median of all: 4e-3).
 
-So the reference carries `tolerance_mm` t = the larger of `Solid::surface_tolerance()` and
-`Solid::gap` (tolerant vertices and edges): how far the STEP may be from the true part
-(`oracle::Tolerance`; the report also gives `approximated_mm3` and `gap_mm`, below). With t = 0
+So the reference carries `tolerance_mm` t = the largest of `Solid::surface_tolerance()`,
+`Solid::gap` (tolerant vertices and edges) and the move of a second try (*Vertices off their
+curve*, below): how far the STEP may be from the true part (`oracle::Tolerance`; the report
+also gives `approximated_mm3` and `gap_mm`, below; ends moved widen the box limit only). With t = 0
 the check is the exact one above. With t > 0 a rebuild that is not exact is compared again with
 widened limits (`oracle::Limits::widened`). V, A, D are volume, area and box diagonal of the
 stored solid; no limit is ever tighter than the exact one.
@@ -2892,6 +2893,55 @@ on 12). A lower u can bring a part under the limits above that kept 1.E-5 before
 (`Zespół1_Shrinkwrap_1.ipt`: now 0.0024, and SolidCraft joins 2 of its 1575 faces; volume the
 same to 1e-11). Edges of two other exact surfaces (two cylinders, two tori) are off the same way
 and are written as stored.
+
+**Vertices off their curve** (`mended`, both systems). SolidCraft wants the vertices of an edge on
+its curve; a body with one off it may "need repair" ("invalid geometry", tests on an edge's or a
+vertex's gap), and a Fusion history is then not built on it. A stored solid is written as the
+file has it, and one SolidCraft reads clean stays so. Only when SolidCraft says "needs repair
+before it can be modelled" is the solid opened once more with the two made to meet
+(`ends::on_vertices`), and that text takes the place of the first when SolidCraft (`Mended::stands`)
+
+- says nothing of a repair, and reads it whole (`measure::unusable` empty);
+- gives the same number of bodies, and volume, area, box and centre of mass within the limits of
+  EXACT, the box within the move;
+- names no gap between edges and faces larger than before, or than the move.
+
+It is then named: `ends-moved` (info) with how many and the furthest move, which is part of
+`tolerance_mm`. One place decides for each system, for the check, the command line and the plugin:
+`Reference::settle` for a part opened alone, `import::Read::settle` for a Fusion body
+(docs/fusion/MAPPING.md "The second try"). The parts of an Inventor assembly stay as stored. The
+plugin's `evaluate` may answer before SolidCraft has tested a body: with no remark there is no
+second try, and the body is the one stored.
+
+What is made to meet, where the file says which of the two is the exact one, for vertices further
+than 1.E-5 mm from the nearest point of the curve:
+
+- **the curve is a spline with a fit tolerance and both its vertices lie within it.** The edge
+  gets a spline of its own: the stored one cut to the edge (exact), its first and last control
+  point on the vertices, those next to them moved less and less over the piece up to the first
+  knot at least 100 times the move away (over the whole edge where there is none). So no point
+  moves by more than its end does, and the middle of a long edge not at all.
+  Written as stored when that takes the edge further from one of its faces: the mean distance
+  at 33 places, on every surface given by numbers. It nearly always brings the edge nearer: in
+  500 Inventor parts 10820 pairs of edge and face came nearer and 1048 went further off (by at
+  most 1.7e-4 mm in the mean). `M3-Nut.ipt`, the edges of its six sides and the two cones, fit
+  tolerance 3.3e-3 mm: 1.29e-3 mm off the cone in the mean as stored, 1.67e-4 with the ends moved.
+- **the edge is closed and nothing else uses its vertex.** The vertex is only the place where
+  the edge begins: it is written on the curve, which stays.
+
+Left as stored: every edge whose gap only a `tvertex-vertex` or `tedge-edge` record allows. Such
+a record says that the pieces do not meet, not which of them is off. Tried on 158 Inventor parts, a move
+by up to that tolerance (lines and arcs too) took the remark from 6 bodies, left 98 with it, moved
+the area of clean bodies by up to 7e-4 and opened 7 closed ones (`clw_10_01.ipt`, 0.11 mm;
+`5 Traction.ipt`, 0.15 mm). Moving the whole edge in proportion, not the piece next to the vertex,
+moved the area of clean bodies by up to 8e-5 and gave one the remark (`Component1189.ipt`).
+
+Checked: 1980 of 30191 different parts have such an edge. Of 1162 of them opened both ways
+SolidCraft says of 347 that the stored solid needs repair; mended, 148 are clean, and 146 of these
+are within the limits (`3620-42.ipt` and `McMaster-Carr 90291A103 ...` are not: their area moves by
+1.2e-5 and 2.1e-5, and they stay as stored). Written for every body, not only for one that needs
+repair, it would cost: 7 of 800 clean bodies got the remark, and the area of 34 moved by more than
+1e-5 (`M3-Nut.ipt`, 2.0e-4).
 
 **Thin faces** (measured on 0.49.1). With a raised u SolidCraft read 7 corpus stored solids
 open ("left out: face #N") and moved the volume of one (`Tapa de botones.ipt`, +0.0018 %);

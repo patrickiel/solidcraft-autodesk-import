@@ -234,6 +234,13 @@ importer, and other values add an approval step or fail `plugin check`.
    A staged design holds at
    most 32 MiB of STEP and 500 bodies (`Batch::DESIGN`: SolidCraft's answer for them is held
    whole); a larger design is checked in several, every body in one of them.
+   **The second try** (`import::Read::settle`; the rule, what is changed and what must stay the
+   same: docs/inventor/MAPPING.md "Vertices off their curve"). A body SolidCraft says "needs
+   repair" of, with an edge whose vertices the writer can put on it, is staged once more, alone,
+   as the mended text, and placed as that when it is clean and the same solid (`ends_moved_mm` of
+   its row in `parts`, the item `ends-moved`, info). The command line does the same
+   (`fusion_design::design`). For the largest designs of the corpus the second texts take up to
+   190 MB beside the first ones.
 4. **When SolidCraft does not answer.** A staged design that fails is staged again in
    halves; before the first answer the smallest body goes alone first. A body whose design
    fails alone while others answer is left out as `body-not-confirmed`. When no design was
@@ -2253,6 +2260,10 @@ bodies the first that fails is its reason in the report):
    SolidCraft builds the body, closed, and the comparison of 5 decides). Faces turned
    over, "imported as surfaces", "pcurves failed", "needs repair" and any other words
    stay `history-rebuild`.
+   A history refused so, with an imported body that needs repair and has a mended text ("The
+   plugin's loop", step 3), is opened once more with that text and stands when nothing is
+   refused then; its bodies are compared with the stored ones as always (`selfcheck::with_mended`;
+   the loss `ends-moved`).
 4. Each parameter has the file's value in SolidCraft (`history-parameter`).
 5. The bodies are the stored ones: as many, and each stored body equal to one built body in
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)
