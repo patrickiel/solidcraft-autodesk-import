@@ -3697,6 +3697,14 @@ fn stands_for(design: &Design, own: u64, object: u64) -> bool {
     own == object || design.refs_of(own, BODY).contains(&object) && design.refs_of(object, BODY).contains(&own)
 }
 
+/// The bodies of a base feature's `own` that it still makes: one that was edited again keeps
+/// its former bodies too, and those name no body of the timeline (docs/fusion/FORMAT.md
+/// "Base features"). All when none names one.
+fn still_made(design: &Design, own: Vec<u64>) -> Vec<u64> {
+    let made: Vec<u64> = own.iter().copied().filter(|b| !design.refs_of(*b, BODY).is_empty()).collect();
+    if made.is_empty() { own } else { made }
+}
+
 /// Names the import feature whose body the body record of the object `object` stands for: the
 /// record names the timeline's body, the import feature is of the base feature's own body, and
 /// each of the two names the other (a Form's body is one object). Whether there is one.
@@ -12958,6 +12966,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 false => design.refs_of(f, BODY),
             };
             let mut own: Vec<u64> = held.into_iter().filter(|b| own_body(design.bytes(*b))).collect();
+            if design.group(f) == BASE_FEATURE {
+                own = still_made(design, own);
+            }
             if let Some(records) = only {
                 // brought along for the bodies of the chain only
                 let objects: Vec<u64> = records.iter().filter_map(|r| body_record(design, *r)).filter(|b| b.1 == f).map(|b| b.0).collect();
@@ -21124,6 +21135,18 @@ mod tests {
         // a Form's body is one object
         assert_eq!(named(50), (true, vec![false, true]));
         assert_eq!(named(61), (false, vec![false, false]));
+    }
+
+    #[test]
+    fn a_base_feature_edited_again_makes_the_bodies_the_timeline_knows() {
+        use crate::structure::tests::{plain, streams};
+        let class = format!("{BODY}-0000-0000-0000-000000000000");
+        let (meta, bulk) = streams(8, &[(&class, 40, "", [vec![0, 0], plain(41, 8)].concat()), (&class, 41, "", vec![0, 0]), (&class, 42, "", vec![0, 0])], &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(still_made(&design, vec![42, 40]), [40]);
+        // none names one: nothing says that it is a former one
+        assert_eq!(still_made(&design, vec![42, 41]), [42, 41]);
     }
 
     #[test]
