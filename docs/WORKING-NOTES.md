@@ -710,7 +710,16 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   more faces than written is normal (a face split at its seam).
 - What the import says ("faces turned over", "imported as surfaces", "left out: face #N: ...")
   is in `timeline[0].warning` of the `eval` reply, not in the bodies' `notes`. It holds three
-  remarks; the rest is "(+N more)". `#N` is the entity number in the file.
+  remarks; the rest is "(+N more)". `#N` is the entity number in the file. `document.inspect`
+  gives every remark whole in `defects` (absent when there is none): `{body, detail, kind}`,
+  `kind` `repaired` or `needs_repair`, body after body, in the warning's order.
+- **"needs repair before it can be modelled" on a body with tolerant vertices.** STEP has one
+  tolerance for the file, none for a vertex or an edge. SolidCraft gives an edge the gap it has to
+  its faces, but not a vertex the gap it has to its curves, and then its own check fails
+  ("Vertex tolerance ...", "Edge/Vertex gap ... larger than tol"). Numbers:
+  `docs/fusion/FORMAT.md` "Open questions" 5. `evaluate` in a plugin does not say it of every body
+  the command line says it of (`4UCONN_18510`, `HDMI_MOLEX_47151-0001`, `HDMI` of `Halo
+  Controller v137`), so there the plugin keeps a history that the command line refuses.
 - To find the face behind a remark, write the file again with only some faces in its
   `CLOSED_SHELL` (imported as surfaces, the remark repeated, their area given), or one face as an
   open shell (`SHELL_BASED_SURFACE_MODEL`). A face that fails in its shell can be read right
@@ -1107,9 +1116,8 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   staged one). A rule that reads the face count or the warning must hold for both: Fusion's
   does (`fusion_core::selfcheck::unusable`); Inventor's `measure::unusable` does not count
   the healed faces (the check of the plugin measures a body that matches none of the
-  command line's again in the saved design, opened: MAPPING "Checking the plugin"), and
-  Fusion's `selfcheck::said` takes the heal's warning on a base
-  feature as a failure of the history; neither was measured for it. The same sliver in a STEP of
+  command line's again in the saved design, opened: MAPPING "Checking the plugin"), not
+  measured for it. The same sliver in a STEP of
   several solids is "1 faces narrower than 0.015 mm left out, their two sides made one
   edge" on every route, and no heal.
   **Which of the two a plugin's import gives is decided by the data folder, not by chance**
