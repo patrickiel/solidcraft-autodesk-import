@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::brep::{Around, Curve, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
-use crate::drill::{Bodies, Start};
+use crate::drill::{self, Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
@@ -9546,6 +9546,72 @@ impl<'a> Converter<'a> {
         )
     }
 
+    /// The flat face that the hole `number` ends at, named by the face item `item`, on the
+    /// body the file had before it: a point of its plane (mm) and its normal. `None` when the
+    /// face is not flat, not found there, or stands for faces in several planes. Docs:
+    /// FORMAT.md "Hole" (extent 7) and "Faces that a feature refers to".
+    fn hole_end_plane(&self, number: u32, item: u32) -> Option<(V3, V3)> {
+        let ids = match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
+            Some(Body::FaceItem { ids }) => ids,
+            _ => return None,
+        };
+        let around = self.around_of(self.m.get(number)?.index?);
+        let around = around.as_ref().as_ref().ok()?;
+        let mut plane: Option<(V3, V3)> = None;
+        for solid in &around.before {
+            for face in &solid.faces {
+                if !face.matched.iter().any(|(id, _)| ids.contains(id)) {
+                    continue;
+                }
+                let Some(Surface::Plane { origin, normal, .. }) = solid.surfaces.get(face.surface)
+                else {
+                    return None;
+                };
+                let normal = geom::unit(*normal)?;
+                let (o, n) = *plane.get_or_insert((*origin, normal));
+                if dot(n, normal).abs() < 1.0 - 1e-9 || dot(sub(*origin, o), n).abs() > 1e-5 {
+                    return None;
+                }
+            }
+        }
+        plane
+    }
+
+    /// How far from its plane (mm) the hole `number` ends that goes up to a face which does
+    /// not lie across it: the walls it left in its own step of the stored solid's history
+    /// end on that face, and the hole ends a little behind the last of them, in the air
+    /// before the body goes on. Docs: MAPPING.md "Hole".
+    fn hole_past(&self, number: u32, centres: &[V3], direction: V3, radius: f64) -> R<f64> {
+        let index = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = around
+            .as_ref()
+            .as_ref()
+            .map_err(|why| format!("the body after it cannot be read from the file ({why})"))?;
+        let after = Bodies::of(&around.after);
+        let mut end = f64::NEG_INFINITY;
+        let mut room = f64::INFINITY;
+        for &centre in centres {
+            let wall = drill::wall_end(&around.after, centre, direction, radius)
+                .ok_or("its step in the file made no wall up to the face it ends at")?;
+            let free = after
+                .room(add(centre, mul(direction, wall)), direction, radius)
+                .map_err(|why| format!("it ends at a face that does not lie across it, and {why}"))?;
+            end = end.max(wall);
+            room = room.min(wall + free / 2.0);
+        }
+        if room <= end {
+            return Err("it ends at faces that do not lie across it, at different depths".into());
+        }
+        // the walls are asked at a few points of their edges: up to a tenth of the radius
+        // short of where they end
+        Ok((end + radius / 5.0).min(room))
+    }
+
     /// The circles of a hole made as cuts, about its centres: drawn into its sketch when
     /// that holds no curve that bounds a region (a circle would divide the regions an
     /// earlier feature picked), otherwise into a sketch of the hole's own in the same
@@ -9657,13 +9723,7 @@ impl<'a> Converter<'a> {
         };
         let value = |i: usize| self.parameter_value(at(i)).unwrap_or(0.0);
 
-        if flag(27) {
-            return Err(
-                "its start is extended back through the material in front of it, which \
-                 SolidCraft's hole does not do"
-                    .into(),
-            );
-        }
+        let extended = flag(27);
         if flag(26) || at(22) != 0 || at(23) != 0 {
             return Err("it has a setting (property 22, 23 or 26) that is not understood".into());
         }
@@ -9703,6 +9763,18 @@ impl<'a> Converter<'a> {
             let tip = value(i);
             (tip > 1e-9 && tip < std::f64::consts::PI - 1e-9).then(|| parameter(i, "drill point"))
         };
+        // it ends at a face that does not lie across it: behind that face, in the air
+        let mut past = false;
+        // the point of the first axis in a plane across it
+        let level = |point: V3, across: V3, what: &str| {
+            let depth = dot(sub(point, start), direction);
+            if dot(across, direction).abs() < 1.0 - 1e-9 || depth < 1e-6 {
+                return Err(format!(
+                    "{what} it ends at does not lie across its axis in front of it"
+                ));
+            }
+            Ok(add(start, mul(direction, depth)))
+        };
         let (end, tip_angle) = match enum_value(9, n::EXTENT) {
             Some(5) => (HoleEnd::Through, None),
             Some(1) => {
@@ -9715,29 +9787,33 @@ impl<'a> Converter<'a> {
                 )
             }
             Some(7) => {
-                let Some(Body::Plane {
-                    origin,
-                    dir_u,
-                    dir_v,
-                }) = self.prop(properties, 13, n::PLANE).map(|r| &r.body)
-                else {
-                    return Err(if m.type_of(at(14)) == Some(n::HOLE_END_FACE) {
-                        "it ends at a face, which is not read yet".into()
-                    } else {
-                        "the plane it ends at could not be read".into()
-                    });
+                let to = match self.prop(properties, 13, n::PLANE).map(|r| &r.body) {
+                    Some(Body::Plane {
+                        origin,
+                        dir_u,
+                        dir_v,
+                    }) => {
+                        let across = unit(cross(*dir_u, *dir_v))?;
+                        level(mul(*origin, 10.0), across, "the plane")?
+                    }
+                    _ if m.type_of(at(14)) == Some(n::FACE_ITEM) => {
+                        match self.hole_end_plane(number, at(14)) {
+                            Some((point, normal))
+                                if dot(normal, direction).abs() > 1.0 - 1e-9 =>
+                            {
+                                level(point, normal, "the face")?
+                            }
+                            _ => {
+                                past = true;
+                                let deep = self.hole_past(number, &centres, direction, bore)?;
+                                add(start, mul(direction, deep))
+                            }
+                        }
+                    }
+                    _ => return Err("the plane it ends at could not be read".into()),
                 };
-                let across = unit(cross(*dir_u, *dir_v))?;
-                let depth = dot(sub(mul(*origin, 10.0), start), direction);
-                if dot(across, direction).abs() < 1.0 - 1e-9 || depth < 1e-6 {
-                    return Err(
-                        "the plane it ends at does not lie across its axis in front of it".into(),
-                    );
-                }
-                (
-                    HoleEnd::To(vec3(add(start, mul(direction, depth)))),
-                    blind(6).transpose()?,
-                )
+                let tip = if past { None } else { blind(6).transpose()? };
+                (HoleEnd::To(vec3(to)), tip)
             }
             other => {
                 return Err(format!(
@@ -9758,13 +9834,32 @@ impl<'a> Converter<'a> {
         }
         let near_end = reach.iter().copied().fold(f64::INFINITY, f64::min);
         let far_end = reach.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        if far_end < 1e-6 {
+        // all of the body lies before the plane: only what an extended start takes is cut
+        let behind = far_end < 1e-6;
+        if behind && !extended {
             return Err("it runs away from the body".into());
         }
         // Inventor drills from the plane of the centres, SolidCraft from where the axis
         // enters the body: another hole when a centre is in the air (MAPPING.md "Hole")
         let plain = form == HoleForm::Plain && tip_angle.is_none();
-        let starts = match &points {
+        let widest = if form == HoleForm::Plain { bore } else { bore.max(wide) };
+        // what lies before the plane and goes with the hole when its start is extended
+        let back = extended
+            && near_end < -1e-6
+            && self
+                .hole_starts(number, &centres, mul(direction, -1.0), widest)
+                .is_none_or(|starts| {
+                    starts.iter().any(|s| {
+                        !matches!(
+                            s,
+                            Start::Air {
+                                enters: None,
+                                beside: false
+                            }
+                        )
+                    })
+                });
+        let mut starts = match &points {
             // within its widest cylinder: what stands beside a counterbore counts too
             Some(_) if form != HoleForm::Plain => {
                 self.hole_starts(number, &centres, direction, bore.max(wide))
@@ -9772,6 +9867,14 @@ impl<'a> Converter<'a> {
             Some(_) => self.hole_starts(number, &centres, direction, bore),
             None => None,
         };
+        if back {
+            // the material before the plane is gone when the hole is drilled
+            for s in starts.iter_mut().flatten() {
+                if *s == Start::Inside {
+                    *s = Start::Face;
+                }
+            }
+        }
         let off = near_end > 1e-6 && end != HoleEnd::Through;
         // a centre in the material: SolidCraft's hole drills what lies behind the plane too
         let inside = starts
@@ -9799,6 +9902,31 @@ impl<'a> Converter<'a> {
                     _ => false,
                 })
             });
+        // the cut that takes out what lies before the plane: the widest circle of the hole,
+        // the other way, through all
+        let backwards = |name: String, sketch: &str, at: &[V2], flip: bool, ring: bool| {
+            Step::Extrude(Extrude {
+                name,
+                sketch: sketch.to_string(),
+                profiles: at
+                    .iter()
+                    .flat_map(|&c| {
+                        std::iter::once(c).chain(ring.then(|| [c[0] + (bore + wide) / 2.0, c[1]]))
+                    })
+                    .collect(),
+                operation: Operation::Cut,
+                direction: if along != flip {
+                    Direction::Negative
+                } else {
+                    Direction::Positive
+                },
+                distance: None,
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            })
+        };
         let mut from_plane = false;
         if off || inside || other.is_some() {
             let above = match other {
@@ -9887,6 +10015,16 @@ impl<'a> Converter<'a> {
                         Some(format!("{diameter} / 2 / tan({tip} / 2)")),
                         Some(vec3(add(start, mul(direction, deep)))),
                         Some(format!("-{tip} / 2")),
+                    ));
+                }
+                if back {
+                    b.more.push(format!("{name}_{}", steps.len() + 1));
+                    steps.push(backwards(
+                        b.more[b.more.len() - 1].clone(),
+                        &sketch,
+                        &at,
+                        flip,
+                        rings.len() > 1,
                     ));
                 }
                 self.out.steps.extend(steps);
@@ -9998,6 +10136,55 @@ impl<'a> Converter<'a> {
                 .any(|s| matches!(s, Start::Air { enters: None, .. }))
         });
         let mut b = Built::new(name, Kind::Hole);
+        if behind && !back {
+            return Err("it runs away from the body".into());
+        }
+        if back {
+            let (Some((_, ids)), Some((slot, at))) = (&points, &flats) else {
+                return Err(
+                    "its start is extended back through the material in front of it, and it was \
+                     placed by other geometry of the part"
+                        .into(),
+                );
+            };
+            let ring = match &form {
+                HoleForm::Plain => (diameter.as_str(), bore),
+                HoleForm::Countersink { diameter, .. }
+                | HoleForm::Counterbore { diameter, .. } => (diameter.as_str(), widest),
+            };
+            let flip = self.sketches[*slot].flip;
+            let Some(sketch) =
+                self.hole_circles(*slot, ids, at, &[ring], &format!("{name}_sketch"))
+            else {
+                return Err(
+                    "its start is extended back through the material in front of it, and the \
+                     circles about its centres touch"
+                        .into(),
+                );
+            };
+            if behind {
+                self.out
+                    .steps
+                    .push(backwards(name.to_string(), &sketch, at, flip, false));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "all of the body lies before the plane of {name}, whose start is \
+                         extended: {name} is a cut of circles of its widest diameter from that \
+                         plane, the same body, not a hole feature"
+                    ),
+                    "hole-as-cut",
+                );
+                self.built.push((number, b));
+                return Ok(());
+            }
+            let own = format!("{name}_start");
+            self.out
+                .steps
+                .push(backwards(own.clone(), &sketch, at, flip, false));
+            b.more.push(own);
+        }
         match points {
             None => {
                 self.lose(
@@ -10045,9 +10232,17 @@ impl<'a> Converter<'a> {
             self.lose(
                 "degraded",
                 name,
-                format!(
-                    "{name} ends at a plane of the part; it now ends at a fixed point of that plane"
-                ),
+                if past {
+                    format!(
+                        "{name} ends at a face of the part that does not lie across it; it now \
+                         ends flat at a fixed place just behind that face, the same body"
+                    )
+                } else {
+                    format!(
+                        "{name} ends at a plane of the part; it now ends at a fixed point of \
+                         that plane"
+                    )
+                },
                 "hole-extent",
             );
         }

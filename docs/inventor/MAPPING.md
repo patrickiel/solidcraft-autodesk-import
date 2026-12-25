@@ -1149,8 +1149,26 @@ starts*, below); a revolved cut never.
   across the axis in front of the start → `to: [x, y, z]`, the point where the axis of the
   first centre meets that plane (SolidCraft ends every hole of the feature in the plane
   through that point across the axis), plus loss `hole-extent` (degraded: the plane is not
-  referred to, only a point of it). Extent 7 with a face in place of the plane, a plane that
-  does not lie across the axis, any other extent: `feature-error`.
+  referred to, only a point of it). A plane that does not lie across the axis, any other
+  extent: `feature-error`. Extent 7 with a face in place of the plane:
+  - the face is flat and lies across the axis (found by its ids on the bodies the file had
+    just before the hole) → `to` as for a plane.
+  - any other face (slanted, round, several planes, not found there): Inventor's cylinder ends
+    on the face, a SolidCraft hole `to` a point on it is cut flat there or drilled on to the
+    far side of the bore. The hole ends flat in the air behind the face instead, which is the
+    same body: `wall` = the farthest edge point of the round walls of the bore's radius about
+    the axis in the bodies just after the hole's step (`drill::wall_end`); behind it the
+    air is asked on the axis and at 0.9 of the radius on four sides (`Bodies::room`); `to` =
+    the point of the first axis at the farthest `wall` + a fifth of the radius, at most
+    halfway to what follows. No drill point (the file's solid has none there). Loss
+    `hole-extent` says that the end is a fixed place behind the face.
+- **Extended start** (property 27): asked backwards from the plane as *Where a hole starts*
+  asks forwards, with the widest radius of the hole. Air that never ends with nothing beside
+  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle,
+  backwards through all, comes first: `name_start`, its circles drawn as for the cuts below;
+  a centre inside the material then counts as one on a face. Where the hole itself is made
+  of cuts, it is one more of them (`name_<n>`). All of the body in front of the plane → that
+  cut alone, under the hole's name (loss `hole-as-cut`).
 - The direction is the normal of the hole's plane (of the centres' sketch as the file stores
   it, or of the hole's own frame), reversed unless *flip* is set.
 - **Centres are sketch points** → the sketch is converted first (its centre points are made
@@ -1254,6 +1272,9 @@ starts*, below); a revolved cut never.
       stored solid then gives the exact body in the plugin. A hole that is only hidden
       stays `solid.hole` with no loss: it may be the same one (the cuts above are made
       for it because they are the file's hole either way).
+  - Every ray from a point hidden somewhere (a part with sphere or spline faces all around): what
+    each ray meets first tells it, when that is a face it goes through and no two rays
+    contradict each other.
   - Not told, and so left as it was: an earlier feature is lost (the body is not the
     file's); the history has no step of the hole or a body before it cannot be read; at the
     centre the axis passes an edge, runs in a face or passes a spline face's box and no ray
@@ -1266,8 +1287,11 @@ starts*, below); a revolved cut never.
     SolidCraft's hole would be the same (13 parts of the corpus that were equal as holes).
 - Not carried over (`feature-error`): no body yet; the body's box lies wholly behind the start
   ("it runs away from the body"); a hole by a depth or to a plane whose start plane lies off
-  the body's box and that can be neither the hole from its position nor the cuts above; an extended start (property 27);
-  properties 22, 23 or 26 set.
+  the body's box and that can be neither the hole from its position nor the cuts above; an
+  extended start with material in front of the plane when the hole was placed by other
+  geometry or its circles touch; an end at a face that does not lie across the axis when the
+  hole's step made no wall, the body goes on right behind the face or what lies there is not
+  told; properties 22, 23 or 26 set.
 
 **Shell** (FORMAT.md "Shell") → `solid.shell {faces: [[x, y, z], ...], thickness, direction?,
 name}` (document: `{"type": "shell", faces, thickness, direction?}`). SolidCraft's shell

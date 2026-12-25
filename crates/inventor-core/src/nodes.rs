@@ -126,7 +126,6 @@ pub const CHAMFER_KIND: &str = "7daa0032";
 pub const HOLE_KIND: &str = "43cd7c11";
 pub const HOLE_CENTRES: &str = "936522b1";
 pub const HOLE_PLACEMENT: &str = "7256922c";
-pub const HOLE_END_FACE: &str = "509fb5cc";
 pub const THREAD_NOTE: &str = "a4087e1f";
 /// Shell features (FORMAT.md "Shell"): the side the wall is put on, the faces that are
 /// removed, and the faces with a thickness of their own.

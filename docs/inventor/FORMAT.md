@@ -1169,7 +1169,7 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 | 8 | transform `90874d18`: with centres, the transform of their sketch; with a placement, a frame whose origin is the centre of the hole |
 | 9 | extent `92637d29` (its s16 is 11 up to 2017, 12 later): 1 by the depth, 5 through all, 7 up to a plane or face (13 to 15) |
 | 13 | with extent 7: a plane `ce52df42` where the hole ends |
-| 14 | with extent 7 in place of 13: a `509fb5cc` (not decoded; presumably a face) |
+| 14 | with extent 7 in place of 13: a face item `509fb5cc` ("Faces that a feature refers to"), the face where the hole ends |
 | 15 | with extent 7: a `3d8924fd` (not decoded) |
 | 16 | direction `ce52df40`: equal to the normal of the transform (8) in all 1588 holes |
 | 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it |
@@ -1263,9 +1263,25 @@ The other positions are null. All parameters are always there; the kind says whi
   and lies on the side the hole runs to (1.5 to 70 mm away; in sheet metal parts by the
   thickness of the sheet). 394 of them have a `3d8924fd` at 15 too, 36 other holes a
   `509fb5cc` at 14 in place of the plane. The plane has a label in two holes.
-- **Extended start** (27 true, 11 holes of the 2019 samples): the stored solid has one more
-  cylinder on the other side of the sketch plane, with the diameter of the countersink or
-  counterbore (`Rear Casing.ipt` `Hole4`: radius 3.765 from the plane 0.7 mm outwards).
+  **A face at 14**: its ids name a face of the body just before the hole's step (the history
+  kept with the stored solid), as those of a shell's or draft's face items do. Studied on 24
+  parts that lost nothing else. The face is flat and across the axis (then it
+  is as a plane at 13), or flat and slanted, or a round face: mostly the wall of a bore the
+  hole opens into. **The hole's cylinder ends on that face itself**, not in a plane:
+  `THOR M NTF Pendulum Weight.ipt` `Hole2`, `Hole3` (radii 2.75 and 2.0701, about the x axis)
+  end on the wall of the bore of radius 6.35 about z, their edges between x = 5.7236 and the
+  bore's 6.35, and -6.0031 and -6.35. The drill point parameter (6) is set (118°) and leaves
+  no trace in the stored solid. The body goes on right behind the face in one part (`Gas
+  Regulator.ipt` `Hole2`: the wall of a bore and, beside the axis, the cone at its end).
+- **Extended start** (27 true; a loss in 54 parts of a full run): what lies on the
+  other side of the sketch plane within the widest circle of the hole (the bore; the
+  countersink or counterbore) goes too, through all. The stored solid then has one more
+  cylinder there (`Rear Casing.ipt` `Hole4`: radius 3.765 from the plane 0.7 mm outwards).
+  Evidence: `Fuselage JF.ipt` rebuilds exactly with a cut of that circle backwards through
+  all, and with 0.0723 % too much volume without it. In most of the parts the flag is set with
+  nothing on that side, and the hole is the plain one (10 of 12 parts tried rebuild exactly
+  with the flag ignored). In `Y-Carriage_Belt_Mount_LM3035.ipt` `Hole1` the whole body lies
+  on that side: only the cut backwards is there, and it is the hole.
 - **Placement** `7256922c` (header B; reference transform; reference to a `ce52df3e` point;
   reference to a definition), 141 holes. The definition's type and what it refers to:
   `3a083c7b` a plane, two edge items, two parameters and two booleans (presumably the
@@ -4410,8 +4426,7 @@ as it stands are in `docs/STATUS.md`.
   not carried over 36 (11) / 64; named iFeature `IPS40SeriesCutout` 35 (7) / 35; coil 33 (19) /
   62; extrude: the plane or face it ends at could not be read 30 (14) / 51; revolve or extrude
   profile from a projected curve that is not carried over 27 (7) + 12 (8) / 44 + 31; face
-  draft 25 (8) / 70; rib 16 (8) / 79; hole whose start is extended back through the material in
-  front of it 24 (24) / 49; extrude profile empty or not found 17 (12) + 13 (5) / 52 + 27;
+  draft 25 (8) / 70; rib 16 (8) / 79; extrude profile empty or not found 17 (12) + 13 (5) / 52 + 27;
   chamfer refused 17 (9) / 52; shell with a thickness per face 10 (2) / 16. 263 DIFFERS parts
   had no feature-level loss at all.
 - **Text in a sketch.** 255 distinct corpus files have one (releases 2012 to 2027), 329 of the
