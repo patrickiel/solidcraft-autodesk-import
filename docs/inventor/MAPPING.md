@@ -2402,8 +2402,9 @@ Reading rules:
   touched beyond that; SolidCraft notes such edges ("edges lie off their faces' surfaces ...:
   their tolerances are the gaps they have"). Both vertices of the edge must lie on the spline
   at the edge's parameters within 0.001 mm + 3 × tolerance (on a closed curve after moving
-  the parameter into the knot range by whole periods), else: reason
-  `intcurve-curve (vertex off the curve)` (not seen in the corpus). A definition that is not
+  the parameter into the knot range by whole periods; on an open one a parameter past an end
+  by at most 1e-5 of the range is that end, FORMAT.md "Edge"), else: reason
+  `intcurve-curve (vertex off the curve)` (Fusion only: `docs/fusion/FORMAT.md`). A definition that is not
   a spline and no helix: reason `intcurve-curve (<name>)` (not seen in the corpus).
 - A spline surface is taken as its stored net (FORMAT.md "Spline surfaces"): the first net
   found directly inside its definition, whatever the sub-kind; the recipe is skipped. A

@@ -290,6 +290,15 @@ Open:
 - No volume from Fusion itself was at hand, so the numbers SolidCraft measures on the STEP
   files are not compared with anything yet.
 
+**Damaged rims.** Six bodies of the `PrintNC V4` designs hold holes whose rims have lost arcs, and
+stay refused (`intcurve-curve (vertex off the curve)`). In `PrintNC V4 Woodcutter V4.0.38.f3d` the
+rim of a hole of radius 1.3 mm about (-16.1957, -0.3148, -35.75) is written as two edges on
+quarter arcs (records 7809 and 8296), end to end by their vertices; the two quarters between
+them are not there. Each of the two vertices lies in the middle of the chord of a missing
+quarter, 0.919 mm off both of its curves' ends, and states no tolerance. The rim about
+(16.1957, -0.3148, -38.51) has three quarters and one such vertex. Nothing in the body says
+where the missing arcs ran, but the circle does; that is a repair, not a reading.
+
 ## 3. The design streams
 
 A segment folder (`Design1`, `FusionDesignSegmentType1`, ...) holds two members that belong

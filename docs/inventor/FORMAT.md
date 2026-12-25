@@ -1689,6 +1689,9 @@ unless a number is given):
   curve(−start parameter), its end vertex at curve(−end parameter). An edge with the same start
   and end vertex and a curve is a closed curve (a full circle). An edge without a curve has the
   same start and end vertex: it is a point (the tip of a cone, the pole of a sphere).
+  A parameter may lie just past the end of an open curve: on two edges of `Vent Filter.ipt` (five
+  copies) the end parameter is 0.500000992 and 0.500000916 on a spline whose range is 0..0.5,
+  and the vertex lies on the spline's end within 3e-13 mm: the edge ends where the curve does.
 - **Coedge.** The use of an edge in one loop. Forward = along the edge from start to end.
   Following `next` walks the loop: the end of each coedge is the start of the next (359 005 of
   359 005). `partner` is the coedge of the neighbouring face on the same edge and has the

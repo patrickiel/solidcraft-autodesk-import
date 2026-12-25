@@ -2318,7 +2318,8 @@ impl<'a> Reader<'a> {
                 if *closed {
                     t = first + (t - first).rem_euclid(last - first);
                 }
-                let outside = t < first - 1e-9 || t > last + 1e-9;
+                let past = f64::max(first - t, t - last);
+                let outside = past > f64::max(1e-9, SPLINE_PAST * (last - first));
                 let p = self.out.curves[curve].spline_point(t);
                 off = off.max(match p {
                     Some(p) if !outside => {
@@ -2350,8 +2351,17 @@ impl<'a> Reader<'a> {
             curve,
             forward: !reversed,
         });
-        self.spans
-            .push(if reversed { (-from, -to) } else { (from, to) });
+        let mut span = if reversed { (-from, -to) } else { (from, to) };
+        if let Curve::Spline {
+            knots,
+            closed: false,
+            ..
+        } = &self.out.curves[curve]
+        {
+            let (first, last) = (knots[0], knots[knots.len() - 1]);
+            span = (span.0.clamp(first, last), span.1.clamp(first, last));
+        }
+        self.spans.push(span);
         self.out.gap = self.out.gap.max(gap);
         self.edge_gaps.push(gap);
         self.out.edge_offs.push(0.0);
@@ -3467,6 +3477,9 @@ fn off_curve(curve: &Curve, t: f64, p: V3) -> f64 {
 /// How far a vertex may lie from the spline of its edge or of its face, beyond three times the
 /// spline's own tolerance (mm).
 const SPLINE_END: f64 = 1e-3;
+/// How far past the end of its spline an edge may state its parameter, as a part of the
+/// spline's range: the edge ends where the spline does, and its vertex must lie there.
+const SPLINE_PAST: f64 = 1e-5;
 
 /// Widens the box `b` to hold `p`.
 fn take(b: &mut Option<[V3; 2]>, p: V3) {
@@ -7137,6 +7150,61 @@ mod tests {
             Ok(index) => Ok(reader.out.curves[index].clone()),
             Err(Stop) => Err(reader.reasons.into_iter().collect()),
         }
+    }
+
+    #[test]
+    fn an_edge_may_state_its_end_just_past_its_curve() {
+        // a spline from (0, 0, 0) to (4, 0, 0) cm over 0..1, an edge from its start to `to`
+        // whose end vertex lies at `x`
+        let edge = |to: f64, x: f64| {
+            let mut edge = fields(&[3], &[]);
+            float(&mut edge, 0.0);
+            refs(&mut edge, &[4]);
+            float(&mut edge, to);
+            refs(&mut edge, &[-1, 1]);
+            edge.push(0x0b);
+            text(&mut edge, 0x07, "unknown");
+            let vertex = |point: i32| {
+                let mut v = fields(&[2], &[]);
+                int(&mut v, 0x04, 0);
+                refs(&mut v, &[point]);
+                v
+            };
+            let point = |p: V3| {
+                let mut out = Vec::new();
+                triple(&mut out, p);
+                out
+            };
+            let mut inside = Vec::new();
+            int(&mut inside, 0x15, 0);
+            inside.extend_from_slice(&spline_bytes(
+                "nubs",
+                2,
+                &[&[0.0, 0.0, 0.0], &[2.0, 2.0, 0.0], &[4.0, 0.0, 0.0]],
+            ));
+            let curve = spline_record("exact_int_cur", &inside);
+            let records: Vec<(&[&str], Vec<u8>)> = vec![
+                (&["asmheader"], vec![]),
+                (&["intcurve", "curve"], curve),
+                (&["edge"], edge),
+                (&["vertex"], vertex(5)),
+                (&["vertex"], vertex(6)),
+                (&["point"], point([0.0; 3])),
+                (&["point"], point([x, 0.0, 0.0])),
+            ];
+            let node = stream(&records);
+            let mut reader = reader_of(super::records(&node).unwrap(), 0);
+            match reader.edge(2, None) {
+                Ok(_) => Ok(reader.spans[0]),
+                Err(Stop) => Err(reader.reasons.into_iter().collect::<Vec<_>>()),
+            }
+        };
+        assert_eq!(edge(1.0, 4.0), Ok((0.0, 1.0)));
+        assert_eq!(edge(1.0 + 2e-6, 4.0), Ok((0.0, 1.0)));
+        // the vertex must lie on the end, and the parameter near it
+        let off = Err(vec!["intcurve-curve (vertex off the curve)".to_string()]);
+        assert_eq!(edge(1.0 + 2e-6, 4.001), off);
+        assert_eq!(edge(1.01, 4.0), off);
     }
 
     #[test]
