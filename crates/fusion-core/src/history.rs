@@ -709,6 +709,8 @@ pub enum Feature {
         distance: String,
         /// SolidCraft's key of the second size (`distance2` or `angle`) and the size.
         second: Option<(&'static str, String)>,
+        /// Close a corner of three chamfers with a flat triangle.
+        facet: bool,
         /// The distance is on the face SolidCraft would not take by itself.
         flip: bool,
         /// As a fillet's.
@@ -2140,12 +2142,15 @@ impl History {
                     }
                     feature
                 }
-                Feature::Chamfer { name, edges, distance, second, flip, body } => {
+                Feature::Chamfer { name, edges, distance, second, facet, flip, body } => {
                     let mut feature = json!({
                         "type": "chamfer", "id": id, "name": name, "edges": edges, "distance": distance, "component": component,
                     });
                     if let Some((key, size)) = second {
                         feature[*key] = json!(size);
+                    } else if *facet {
+                        // SolidCraft supports a flat corner for an equal-distance chamfer.
+                        feature["corner"] = json!("chamfer");
                     }
                     if *flip {
                         feature["flip"] = json!(true);
@@ -10237,9 +10242,10 @@ struct ChamferSet {
     others: bool,
 }
 
-/// The chamfer `id`: the byte B of its header and its sets, in order (FORMAT.md "Chamfer").
+/// The chamfer `id`: the byte B, whether its header specifies a triangular corner, and its sets
+/// in order (FORMAT.md "Chamfer").
 /// Class version 0 holds its one set itself, versions 2 and 3 name sets `0D383DB2`.
-fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
+fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, bool, Vec<ChamferSet>)> {
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p };
@@ -10258,11 +10264,11 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
     };
     let item = |c: &mut Cursor| -> Option<Option<u64>> { Some(design.reference(c)?.id()) };
     let version = design.class_version(id);
-    let (chain, mut sets) = match version {
+    let (chain, facet, mut sets) = match version {
         0 => {
             let (kind, chain) = (c.u32()?, c.u8()?);
             let (distance, second, angle) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
-            (chain, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
+            (chain, false, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
         }
         2 | 3 => {
             if c.u32()? != 1 || (version == 3 && c.u8()? != 0) {
@@ -10277,7 +10283,8 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
                 let set = design.reference(&mut c)?.id().filter(|s| design.group(*s) == CHAMFER_SET)?;
                 sets.push(chamfer_set(design, set, &holder, &item)?);
             }
-            (chain, sets)
+            // The accepted corner code 1 makes a flat triangle.
+            (chain, true, sets)
         }
         _ => return None,
     };
@@ -10293,7 +10300,7 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
             _ => return None,
         }
     }
-    (!sets.is_empty()).then_some((chain, sets))
+    (!sets.is_empty()).then_some((chain, facet, sets))
 }
 
 /// The set `id` of a chamfer of class version 2 or 3.
@@ -14114,7 +14121,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == CHAMFER {
             let me = |what: &str| format!("the chamfer {} (object {f}) {what}", named(d, "Chamfer", place));
-            let Some((chain, sets)) = chamfer_sets(&design, f) else {
+            let Some((chain, facet, sets)) = chamfer_sets(&design, f) else {
                 return Err(refusal("chamfer-header", "", me("has a header or a set that is not read")));
             };
             for set in sets {
@@ -14197,7 +14204,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if no_chain {
                         out.unchained.insert(name.clone());
                     }
-                    out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
+                    out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, facet, flip: way == Asked::Flipped, body });
                 }
             }
             continue;
@@ -14248,7 +14255,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     FaceStep::Move(moved) => Feature::MoveFace { name, body, moved },
                     FaceStep::Chamfer { edges, distance, second } => {
                         let second = second.map(|s| ("distance2", format!("{s} mm")));
-                        Feature::Chamfer { name, edges, distance: format!("{distance} mm"), second, flip: false, body: Some(body) }
+                        Feature::Chamfer { name, edges, distance: format!("{distance} mm"), second, facet: false, flip: false, body: Some(body) }
                     }
                 });
             }
@@ -17821,7 +17828,7 @@ mod tests {
     #[test]
     fn a_chamfer_is_written_with_a_point_on_each_edge_and_its_distance() {
         let h = History {
-            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into(), second: None, flip: false, body: None }],
+            features: vec![Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], distance: "d4".into(), second: None, facet: false, flip: false, body: None }],
             ..History::default()
         };
         assert_eq!(h.written(5, 2), vec![json!({ "type": "chamfer", "id": 5, "name": "Chamfer1", "component": 2,
@@ -18668,19 +18675,19 @@ mod tests {
         let set = |lead, edges, faces: Option<u64>| ChamferSet { kind: 1, distance: Some(20), second: None, angle: None, marked: false, lead: Some(lead), edges, faces, others: false };
         let one = [None, Some(20), None];
         // equal distance on edges
-        assert_eq!(read(1, 1, 1, 0, one, [Some(12), None, None]), Some((1, vec![set(1, Some(12), None)])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), None, None]), Some((1, true, vec![set(1, Some(12), None)])));
         // the two bytes whose 0 is not understood come out as they are
-        assert_eq!(read(0, 0, 1, 0, one, [Some(12), None, None]), Some((0, vec![set(0, Some(12), None)])));
+        assert_eq!(read(0, 0, 1, 0, one, [Some(12), None, None]), Some((0, true, vec![set(0, Some(12), None)])));
         // two distances; distance and angle, with the byte that is 1 in some
-        assert_eq!(read(1, 1, 2, 0, [None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![ChamferSet { kind: 2, second: Some(21), ..set(1, Some(12), None) }])));
+        assert_eq!(read(1, 1, 2, 0, [None, Some(20), Some(21)], [Some(12), None, None]), Some((1, true, vec![ChamferSet { kind: 2, second: Some(21), ..set(1, Some(12), None) }])));
         for marked in [0, 1] {
             let angle = ChamferSet { kind: 3, angle: Some(21), marked: marked == 1, ..set(1, Some(12), None) };
-            assert_eq!(read(1, 1, 3, marked, [Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![angle])));
+            assert_eq!(read(1, 1, 3, marked, [Some(21), Some(20), None], [Some(12), None, None]), Some((1, true, vec![angle])));
         }
         assert_eq!(read(1, 1, 3, 2, [Some(21), Some(20), None], [Some(12), None, None]), None);
         // faces: alone, and beside edges
-        assert_eq!(read(1, 1, 1, 0, one, [None, Some(13), None]), Some((1, vec![set(1, None, Some(13))])));
-        assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((1, vec![set(1, Some(12), Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [None, Some(13), None]), Some((1, true, vec![set(1, None, Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((1, true, vec![set(1, Some(12), Some(13))])));
         // a slot that names something that is no holder: not read
         assert_eq!(read(1, 1, 1, 0, one, [Some(20), None, None]), None);
     }
@@ -20996,7 +21003,7 @@ mod tests {
     fn bodies_of_two_histories_have_names_of_their_own_and_one_alone_has_none() {
         let extrude = |bodies: &[&str]| Feature::Extrude { name: "Extrude1".into(), sketch: 0, points: vec![[1.0, 2.0]], distance: "5 mm".into(), positive: true, operation: "new_body", symmetric: None, all: false, offset: None, from: None, bodies: bodies.iter().map(|b| b.to_string()).collect(), face: false, more: Sides::default() };
         let fillet = |body: &str| Feature::Fillet { name: "Fillet1".into(), edges: vec![[0.0; 3]], radius: "1 mm".into(), body: Some(body.into()) };
-        let chamfer = |body: &str| Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: Some(body.into()) };
+        let chamfer = |body: &str| Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, facet: false, flip: false, body: Some(body.into()) };
         let history = |features| History { features, ..History::default() };
         let one = history(vec![extrude(&["Body 3"]), fillet("Body 3"), chamfer("Body 3")]);
         let written = one.written(1, 2);
@@ -22310,6 +22317,7 @@ mod tests {
         assert_eq!(written[2]["participants"], json!(["Body 978", "Body 1189"]));
         assert_eq!(written[4].get("participants"), None);
         assert_eq!(written[5]["edges"].as_array().map(Vec::len), Some(20));
+        assert_eq!(written[5]["corner"], "chamfer");
         assert_eq!(written[6]["bodies"], json!(["Body 978"]));
         assert_eq!(written[6]["body_names"].as_array().map(Vec::len), Some(10));
         assert_eq!(written[7]["target"], json!("Body 1429"));

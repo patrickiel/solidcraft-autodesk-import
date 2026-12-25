@@ -3452,7 +3452,7 @@ mod tests {
         let refused = Refusal { code: "feature-kind", what: "Sweep".into(), message: "m".into() };
         let large = json!({ "volume": 27.0, "area": 24.0, "center": [5.0, 5.0, 5.0], "bbox": [[0.0, 0.0, 0.0], [2.0, 2.0, 2.0]] });
         let mut chamfered = a_history();
-        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, facet: false, flip: false, body: None });
         let all = |c: &History| vec![import::Candidate { stored: Some(vec![large.clone()]), ..candidate(4, "top", Err(refused.clone())) }, candidate(5, "b", Ok(a_history())), candidate(6, "c", Ok(c.clone()))];
         let ask = |c: &History, beside: Value, keep: bool| {
             let mut host = Meets { beside, asked: 0, solids: Vec::new() };
@@ -3664,7 +3664,7 @@ mod tests {
             *sketch = 1;
         }
         let mut chamfered = a_history();
-        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, facet: false, flip: false, body: None });
         let all = || vec![candidate(4, "a", Ok(a_history())), candidate(5, "b", Ok(based.clone())), candidate(6, "c", Ok(based.clone())), candidate(7, "d", Ok(chamfered.clone()))];
         // both imports give way at once, and the history not as built is moved in front in
         // the same step
@@ -3730,7 +3730,7 @@ mod tests {
             "components": [{ "id": 4, "name": "a", "parent": 0 }, { "id": 7, "name": "d", "parent": 4 }],
             "occurrences": [{ "id": 8, "component": 4 }, { "id": 11, "component": 7 }], "assembly": { "id": 12 } });
         let mut chamfered = a_history();
-        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, facet: false, flip: false, body: None });
         for (never, opened, reasons) in [(false, vec![vec![4, 7], vec![7, 4]], ["", ""]), (true, vec![vec![4, 7], vec![7, 4], vec![4]], ["", "history-rebuild"])] {
             for opens in [false, true] {
                 let mut host = Refuses { never, opens, opened: Vec::new() };
