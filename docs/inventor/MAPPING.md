@@ -88,8 +88,8 @@ One `parameters.add {name, expression}` per parameter node with a name.
     the value is smaller) of the parameter's value in mm or degrees.
   Brackets are written wherever the file's order of operations would otherwise change (the
   right side of a difference or a quotient, a sum inside a product, a negative number on the
-  right). A formula that comes to a plain number is added with `unit: ""` in a script: a
-  bare number without it would be a length there.
+  right). A plain number, its formula or the name of another one is added with `unit: ""` in a
+  script: a bare number without it would be a length there.
 - Any other formula (a function, a power, a number of another unit, a reference to a parameter
   that is written with another unit, a result SolidCraft would not come to) → the same number,
   plus loss `param-formula` (degraded). A reference across units would hand its unit on: a count

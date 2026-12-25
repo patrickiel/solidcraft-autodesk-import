@@ -254,12 +254,10 @@ pub struct TextParameter {
 }
 
 impl Parameter {
-    /// Whether SolidCraft has it as a number without a unit: a plain number that is its own
-    /// value or a formula (which comes to one: MAPPING.md "Parameters"), not the name of
-    /// one of `all`, whose unit it would have.
-    pub fn plain(&self, all: &[Parameter]) -> bool {
+    /// Whether SolidCraft has it as a number without a unit. The name of another parameter
+    /// is written only when that one is a plain number too (MAPPING.md "Parameters").
+    pub fn plain(&self) -> bool {
         self.quantity == Quantity::Number
-            && (self.literal || !all.iter().any(|p| p.name == self.expression))
     }
 }
 

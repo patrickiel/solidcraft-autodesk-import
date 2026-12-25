@@ -176,7 +176,7 @@ pub fn unit_kind(factor_type: &str) -> Option<&'static str> {
     match factor_type {
         "624120bc" | "f8a779f5" | "f8a779f6" => Some("length"),
         "5c30cdf0" | "5c30cdf6" => Some("angle"),
-        "5f9d0022" => Some("number"),
+        "5f9d0022" | "5f9d0023" => Some("number"),
         _ => None,
     }
 }

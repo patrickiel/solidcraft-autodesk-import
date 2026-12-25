@@ -396,8 +396,8 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
     for p in &part.parameters {
         let mut params = object(json!({ "name": p.name, "expression": p.expression }));
         // a number without a unit, or a formula that comes to one: said, or SolidCraft would
-        // take a bare number for a length (the name of another parameter has that one's unit)
-        if p.plain(&part.parameters) {
+        // take a bare number for a length
+        if p.plain() {
             params.insert("unit".into(), json!(""));
         }
         out.push(command("parameters.add", Value::Object(params)));

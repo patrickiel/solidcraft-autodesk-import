@@ -8757,7 +8757,7 @@ impl<'a> Converter<'a> {
                         .out
                         .parameters
                         .iter()
-                        .any(|p| p.name == *name && p.plain(&self.out.parameters))
+                        .any(|p| p.name == *name && p.plain())
             });
             Ok(match (plain, linked) {
                 (Some(name), _) => (*value, name.to_string(), None),
