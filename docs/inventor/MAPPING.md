@@ -2443,13 +2443,18 @@ Reading rules:
 - Every vertex of a face on a spline surface must lie on the net within 0.001 mm + 3 × its
   tolerance, and 7 points between the ends of each of its edges within that + 0.01 mm + 3 ×
   the tolerance of the edge's curve; else: reason `spline-surface (vertex off the surface)`
-  or `spline-surface (edge off the surface)` (neither seen in the corpus: these catch a net
-  that is not the face's surface). The nearest point of the net is searched from the four
+  or `spline-surface (edge off the surface)` (these catch a net that is not
+  the face's surface). The nearest point of the net is searched from the four
   nearest points of a grid (4 or the degree per knot span, at most 240 per direction; along
   a helix 8 points per pitch of arc, 4 to 64 per span: the next turn of a thread is nearer
   than a knot span is long, and a coarser grid starts the search on the wrong turn) by
   Newton steps that are halved until they come closer; past the end of a direction in which
   the net closes the search goes on at the other end.
+  When the distance found is over the limit, the point is sought again in every patch of the
+  net whose control points come within the limit of it, each from its own 6 × 6 points
+  (`SplineSurface::nearest_by_patches`): on a cut thread's net of 400 to 580 rows all four grid
+  points can lie on another turn. A distance found is always one to a point of the surface, so
+  a search can refuse a good face and never pass a bad one.
 - A face with no loop of edges (a whole ring on a torus has no loop at all; a whole ball has
   at most its poles, as vertex loops) is written as an `ADVANCED_FACE` without bounds, its
   vertex loops left out (points, no boundary): SolidCraft reads that on a sphere and on a

@@ -581,6 +581,69 @@ impl SplineSurface {
                 starts.truncate(GRID_STARTS);
             }
         }
+        self.descend(&grid.full, p, starts.iter().map(|s| s.1))
+    }
+
+    /// The same as [`SplineSurface::nearest`], sought in every patch of the net that can come
+    /// within `reach` of `p`: a patch lies in the box around its control points. For a net with
+    /// many turns side by side, where the grid's nearest points can all be on another turn.
+    /// `None` when no patch can.
+    fn nearest_by_patches(&self, grid: &SurfaceGrid, p: V3, reach: f64) -> Option<(f64, [f64; 2])> {
+        let [p0, p1] = self.degree;
+        crate::budget::spend(self.points.len());
+        let mut best: Option<(f64, [f64; 2])> = None;
+        for i in (p0..self.count[0]).filter(|&i| grid.full[0][i] < grid.full[0][i + 1]) {
+            for j in (p1..self.count[1]).filter(|&j| grid.full[1][j] < grid.full[1][j + 1]) {
+                let mut b = None;
+                for k in i - p0..=i {
+                    for l in j - p1..=j {
+                        take(&mut b, self.points[k * self.count[1] + l]);
+                    }
+                }
+                let Some([low, high]) = b else { continue };
+                let away = [0, 1, 2].map(|i| (low[i] - p[i]).max(p[i] - high[i]).max(0.0));
+                if dot(away, away).sqrt() > reach {
+                    continue;
+                }
+                let along = |d: usize, k: usize, n: usize| {
+                    let (a, b) = (grid.full[d][k], grid.full[d][k + 1]);
+                    a + (b - a) * (n as f64 + 0.5) / PATCH_POINTS as f64
+                };
+                let mut starts: Vec<(f64, [f64; 2])> = Vec::new();
+                for m in 0..PATCH_POINTS {
+                    for n in 0..PATCH_POINTS {
+                        let uv = [along(0, i, m), along(1, j, n)];
+                        let d = sub(p, self.at(&grid.full, uv[0], uv[1])[0]);
+                        starts.push((dot(d, d), uv));
+                    }
+                }
+                crate::budget::spend(starts.len());
+                starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                starts.truncate(GRID_STARTS);
+                let found = self.descend(&grid.full, p, starts.iter().map(|s| s.1));
+                if best.is_none_or(|b| found.0 < b.0) {
+                    best = Some(found);
+                }
+                if found.0 <= 1e-9 {
+                    return best;
+                }
+            }
+        }
+        best
+    }
+
+    /// From each of the parameters `starts` Newton steps that are shortened until they come
+    /// closer to `p`: the least distance met and its parameters.
+    fn descend(
+        &self,
+        full: &[Vec<f64>; 2],
+        p: V3,
+        starts: impl Iterator<Item = [f64; 2]>,
+    ) -> (f64, [f64; 2]) {
+        let distance = |q: V3| {
+            let d = sub(p, q);
+            dot(d, d).sqrt()
+        };
         let range = |d: usize| (self.knots[d][0], self.knots[d][self.knots[d].len() - 1]);
         // past an end: on to the other end where the surface closes there, else stay
         let wrap = |d: usize, t: f64, other: f64| {
@@ -591,7 +654,7 @@ impl SplineSurface {
             let (near, far) = if t < lo { (lo, hi) } else { (hi, lo) };
             let at = |end: f64| {
                 let (u, v) = if d == 0 { (end, other) } else { (other, end) };
-                self.at(&grid.full, u, v)[0]
+                self.at(full, u, v)[0]
             };
             let (a, b) = (at(near), at(far));
             let gap = sub(a, b);
@@ -603,8 +666,8 @@ impl SplineSurface {
             }
         };
         let mut best = (f64::INFINITY, [0.0; 2]);
-        for &(_, [mut u, mut v]) in &starts {
-            let [mut q, mut su, mut sv] = self.at(&grid.full, u, v);
+        for [mut u, mut v] in starts {
+            let [mut q, mut su, mut sv] = self.at(full, u, v);
             let mut d = distance(q);
             for _ in 0..40 {
                 let r = sub(p, q);
@@ -627,7 +690,7 @@ impl SplineSurface {
                         wrap(0, u + share * step_u, v),
                         wrap(1, v + share * step_v, u),
                     );
-                    let [next_q, next_su, next_sv] = self.at(&grid.full, next_u, next_v);
+                    let [next_q, next_su, next_sv] = self.at(full, next_u, next_v);
                     let next_d = distance(next_q);
                     if next_d < d {
                         (u, v, q, su, sv, d) = (next_u, next_v, next_q, next_su, next_sv, next_d);
@@ -802,6 +865,9 @@ const SPANS_MOST: usize = 32;
 
 /// The most grid points per direction used to start the search for a nearest point.
 const GRID_MOST: usize = 240;
+
+/// How many points per direction of one patch start the search in [`SplineSurface::nearest_by_patches`].
+const PATCH_POINTS: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Loop {
@@ -2907,20 +2973,27 @@ impl<'a> Reader<'a> {
                 let grid = self.grids.entry(index).or_insert_with(|| net.grid());
                 // the largest distance met, for `Solid::edge_off`
                 let furthest = std::cell::Cell::new(0.0_f64);
-                let off = |p: V3| {
-                    let d = grid.as_ref().map_or(f64::INFINITY, |g| net.nearest(g, p).0);
+                let off = |p: V3, limit: f64| {
+                    let mut d = f64::INFINITY;
+                    if let Some(g) = grid.as_ref() {
+                        d = net.nearest(g, p).0;
+                        if d > limit {
+                            let again = net.nearest_by_patches(g, p, limit);
+                            d = again.map_or(d, |again| d.min(again.0));
+                        }
+                    }
                     furthest.set(furthest.get().max(d));
-                    d
+                    d <= limit
                 };
                 let limit = |curve: f64| SPLINE_END + 3.0 * (net.tolerance + curve);
-                if !vertices.iter().all(|(p, gap)| off(*p) <= limit(0.0) + gap) {
+                if !vertices.iter().all(|(p, gap)| off(*p, limit(0.0) + gap)) {
                     self.reasons
                         .insert("spline-surface (vertex off the surface)".into());
                     failed = true;
                 } else if !along.iter().all(|(points, curve, gaps)| {
                     points
                         .iter()
-                        .all(|p| off(*p) <= SPLINE_EDGE + limit(*curve) + gaps)
+                        .all(|p| off(*p, SPLINE_EDGE + limit(*curve) + gaps))
                 }) {
                     self.reasons
                         .insert("spline-surface (edge off the surface)".into());
@@ -5942,6 +6015,42 @@ mod tests {
         assert!(!strictly_inside(b(0.0, 10.0), b(3.0, 7.0)));
         assert!(!strictly_inside(None, b(0.0, 10.0)));
         assert!(!strictly_inside(b(3.0, 7.0), None));
+    }
+
+    #[test]
+    fn a_point_on_one_of_many_close_turns_is_found() {
+        // a ribbon in 48 turns of 10.5 straight pieces, each turn 0.5 above the one before
+        let n = 500;
+        let ribbon = |r: f64| {
+            (0..n).map(move |i| {
+                let t = i as f64 / 10.5;
+                let (sin, cos) = (2.0 * std::f64::consts::PI * t).sin_cos();
+                [r * cos, r * sin, 0.5 * t]
+            })
+        };
+        let mut ends = vec![1; n];
+        (ends[0], ends[n - 1]) = (2, 2);
+        let net = SplineSurface {
+            degree: [1, 1],
+            knots: [vec![0.0, 1.0], (0..n).map(|i| i as f64).collect()],
+            multiplicities: [vec![2, 2], ends],
+            count: [2, n],
+            points: ribbon(9.0).chain(ribbon(10.0)).collect(),
+            weights: None,
+            closed: [false; 2],
+            forward: true,
+            tolerance: 0.0,
+            search: [0; 2],
+        };
+        let grid = net.grid().unwrap();
+        let p = net.point(&grid, 0.5, 210.5)[0];
+        assert!(net.nearest(&grid, p).0 > 0.1);
+        let (d, uv) = net.nearest_by_patches(&grid, p, 1e-3).unwrap();
+        assert!(d < 1e-9 && (uv[1] - 210.5).abs() < 1e-6);
+        // a point that is off the ribbon stays off it
+        let above = [p[0], p[1], p[2] + 0.1];
+        assert!(net.nearest_by_patches(&grid, above, 1e-3).is_none_or(|f| f.0 > 0.05));
+        assert!(net.nearest_by_patches(&grid, [50.0; 3], 1e-3).is_none());
     }
 
     #[test]
