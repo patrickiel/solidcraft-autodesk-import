@@ -1295,7 +1295,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         EDGE_ID => {
             r.head_a()?;
             Body::EdgeId {
-                key: r.at_end(4)?.reference()?,
+                key: r.at_end(r.layout.edge_key)?.reference()?,
             }
         }
         FACE_ITEM => {
