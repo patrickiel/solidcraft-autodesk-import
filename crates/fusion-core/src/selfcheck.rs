@@ -3033,7 +3033,7 @@ mod tests {
             }
         }
         let mut h = a_history();
-        let moved = crate::history::FaceMotion { face: [1.0, 1.0, 2.0], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, 1.0] };
+        let moved = autodesk_core::moved::FaceMotion { face: [1.0, 1.0, 2.0], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, 1.0] };
         h.features.push(Feature::MoveFace { name: "MoveFace1 (1)".into(), body: "Body 7".into(), moved });
         let body = |h: &History| match h.features.last() {
             Some(Feature::MoveFace { body, .. }) => body.clone(),
@@ -3760,7 +3760,7 @@ mod tests {
                 Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] }))
             }
         }
-        let moved = crate::history::FaceMotion { face: [1.0, 1.0, 2.0], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, 1.0] };
+        let moved = autodesk_core::moved::FaceMotion { face: [1.0, 1.0, 2.0], axis: [0.0, 0.0, 1.0], angle: 0.0, translate: [0.0, 0.0, 1.0] };
         let decided = |faces: usize, why| {
             let mut h = a_history();
             h.features.extend((1..=faces).map(|n| Feature::MoveFace { name: format!("MoveFace1 ({n})"), body: "Body 7".into(), moved: moved.clone() }));
