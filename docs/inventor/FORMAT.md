@@ -2213,12 +2213,26 @@ the tolerance: 24 364 of 24 364 faces of the solids of all parts that can be rea
 the `rot_spl_sur` faces off.
 
 **Normal.** With S the net, the surface normal is ∂S/∂u × ∂S/∂v when `sense` is forward and the
-opposite when reversed; the face's `sense` then applies as for every surface. One exception:
-in an `off_spl_sur` the recipe starts with the surface it is an offset of (name `spline`, that
-surface's own `sense` flag, its definition group); when that inner flag is reversed the normal
-is the opposite again. Checked on every face with one loop on a surface that is not closed:
-seen against the outward normal the loop must run counter-clockwise in (u, v). 22 956 of 22 956
-faces agree (without the `off_spl_sur` rule 105 faces of two parts disagree).
+opposite when reversed; the face's `sense` then applies as for every surface. One exception is
+the `off_spl_sur`. Its recipe:
+
+| Field | Content |
+|---|---|
+| s32 | a version |
+| surface | what it is an offset of: `spline` with that surface's own `sense` flag and its definition group, or `cone` with its numbers; then that surface's two ranges |
+| float | the distance |
+| 4 flags | the first is `0A` where the inner spline surface is reversed, and on an offset of a `cone` with the cosine > 0 and its own flag `0B`; the second is `0A` in parts made by mirroring (and in a few others); the last two are `0B` in every record seen |
+| | then the net; in one file (`4_4-VacuumSkirt38-Rev3.ipt`) a fifth flag `0A` and more numbers and curves before it |
+
+The normal is turned over once for its own `sense`, once for the first flag and once for the
+second. The inner surface's `sense` alone does not say it: it misses the second flag and the
+offsets of a cone.
+
+Checked on every face with one loop on a surface that is not closed: seen against the outward
+normal the loop must run counter-clockwise in (u, v). 22 956 of 22 956 faces agree on the kinds
+without a rule of their own. On the `off_spl_sur` faces of all files (138 different parts) 1 644
+agree, 217 are too narrow to say, and two different faces seem to disagree (`Hairdryer.ipt`,
+`ringInner.ipt`), which SolidCraft reads as written; with the inner `sense` alone 459 disagreed.
 
 ### A swept curve without a net
 

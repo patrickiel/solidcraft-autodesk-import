@@ -1745,6 +1745,61 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// A range: each of its two ends a flag and, where that is set, its value.
+    fn range(&mut self) -> Field<()> {
+        for _ in 0..2 {
+            if self.flag()? {
+                self.float()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// On behind the group opened last.
+    fn skip_group(&mut self) -> Field<()> {
+        let mut depth = 1;
+        while depth > 0 {
+            match self.next()? {
+                Value::Open => depth += 1,
+                Value::Close => depth -= 1,
+                Value::End => return Err(()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The recipe of an `off_spl_sur`: whether its normal is turned over against its net's
+    /// (FORMAT.md "Normal").
+    fn offset_turned(&mut self) -> Field<bool> {
+        self.int()?;
+        match self.name()? {
+            b"spline" => {
+                self.flag()?;
+                self.open()?;
+                self.skip_group()?;
+            }
+            b"cone" => {
+                for _ in 0..3 {
+                    self.triple()?;
+                }
+                self.float()?;
+                self.range()?;
+                for _ in 0..3 {
+                    self.float()?;
+                }
+                self.flag()?;
+            }
+            // no other surface was seen here
+            _ => return Err(()),
+        }
+        self.range()?;
+        self.range()?;
+        // the distance
+        self.float()?;
+        Ok(self.flag()? ^ self.flag()?)
+    }
+
     /// A range end that must be bounded: its value.
     fn bound(&mut self) -> Field<f64> {
         if self.flag()? {
@@ -2083,20 +2138,12 @@ impl<'a> Reader<'a> {
     /// The net of a `cyl_spl_sur` that stores none, from its recipe: point(u, v) = curve(u) +
     /// v · direction (docs/inventor/FORMAT.md "A swept curve without a net").
     fn swept(&self, f: &mut Fields<'a>) -> Field<SplineSurface> {
-        let range = |f: &mut Fields| -> Field<()> {
-            for _ in 0..2 {
-                if f.flag()? {
-                    f.float()?;
-                }
-            }
-            Ok(())
-        };
         f.int()?;
         let curve = match f.name()? {
             b"ellipse" => {
                 let (centre, normal, major) = (f.triple()?, f.triple()?, f.triple()?);
                 let ratio = f.float()?;
-                range(f)?;
+                f.range()?;
                 Ok((centre, normal, major, ratio))
             }
             b"intcurve" => {
@@ -2117,17 +2164,8 @@ impl<'a> Reader<'a> {
                 inner.int()?;
                 inner.enumeration()?;
                 let curve = inner.spline()?;
-                // on behind the definition's group
-                let mut depth = 1;
-                while depth > 0 {
-                    match f.next()? {
-                        Value::Open => depth += 1,
-                        Value::Close => depth -= 1,
-                        Value::End => return Err(()),
-                        _ => {}
-                    }
-                }
-                range(f)?;
+                f.skip_group()?;
+                f.range()?;
                 Err(if reversed { reverse(curve) } else { curve })
             }
             _ => return Err(()),
@@ -2226,10 +2264,12 @@ impl<'a> Reader<'a> {
             };
         }
         if kind == b"off_spl_sur" {
-            // the net runs as the surface this one is an offset of, without that one's sense
+            // the net runs as the surface this one is an offset of; two flags after the distance
+            // say what that does to the normal
             let at = f.at;
-            if let (Ok(_), Ok(b"spline"), Ok(true)) = (f.int(), f.name(), f.flag()) {
-                forward = !forward;
+            match f.offset_turned() {
+                Ok(turned) => forward ^= turned,
+                Err(()) => return self.stop("malformed spline-surface (off_spl_sur)"),
             }
             f.at = at;
         }
@@ -7459,21 +7499,28 @@ mod tests {
             panic!("no net")
         };
         assert!(!net.forward);
-        // an offset of a surface whose own sense is reversed: turned over once more
-        let offset = |inner: u8| {
+        // an offset: two of the flags after its distance turn it over, each once; the sense of
+        // the surface it is an offset of does not
+        let offset = |inner: u8, flags: [u8; 4]| {
             let mut inside = Vec::new();
             text(&mut inside, 0x0d, "spline");
             inside.extend_from_slice(&[inner, 0x0f]);
             text(&mut inside, 0x0d, "exact_spl_sur");
-            inside.push(0x10);
+            inside.extend_from_slice(&[0x10, 0x0b, 0x0b, 0x0b, 0x0b]);
             float(&mut inside, -0.12);
+            inside.extend_from_slice(&flags);
+            int(&mut inside, 0x15, 0);
             inside.extend_from_slice(&quarter_cylinder());
             match spline(spline_record("off_spl_sur", &inside)) {
                 Ok(Surface::Spline(net)) => net.forward,
                 _ => panic!("no net"),
             }
         };
-        assert!(offset(0x0b) && !offset(0x0a));
+        let (no, yes) = (0x0b, 0x0a);
+        assert!(offset(no, [no; 4]));
+        assert!(!offset(yes, [yes, no, no, no]));
+        assert!(!offset(no, [no, yes, no, no]));
+        assert!(offset(yes, [yes, yes, no, no]));
     }
 
     /// The middle of half a circle by the edge's range, whichever way its curve runs; an edge its
