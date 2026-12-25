@@ -854,6 +854,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 (&s.name, feature)
             }
+            Step::Combine(s) => (
+                &s.name,
+                object(
+                    json!({ "type": "combine", "operation": s.does(), "target": s.target, "tools": s.tools, "keep_tools": s.keep_tools }),
+                ),
+            ),
             Step::OffsetFaces(s) => (
                 &s.name,
                 object(
@@ -2363,6 +2369,24 @@ pub(crate) mod tests {
             d["features"][3]["extent"],
             json!({ "convention": "total_distance", "direction": "positive", "distance": "d7",
                     "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    /// As SolidCraft saves solid.combine.
+    #[test]
+    fn writes_a_combine() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Combine(crate::model::Combine {
+            name: "Combine1".into(),
+            target: "Solid1".into(),
+            tools: vec!["Solid2".into()],
+            operation: Operation::Cut,
+            keep_tools: true,
+        }));
+        assert_eq!(
+            write(&part, "plate").json["features"][3],
+            json!({ "type": "combine", "operation": "cut", "target": "Solid1", "tools": ["Solid2"],
+                    "keep_tools": true, "id": 4, "name": "Combine1" })
         );
     }
 

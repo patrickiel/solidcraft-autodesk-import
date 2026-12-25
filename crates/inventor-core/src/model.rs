@@ -72,6 +72,7 @@ pub struct Counts {
     pub deleted: usize,
     pub moved_faces: usize,
     pub offset_faces: usize,
+    pub combine: usize,
     pub unsupported: usize,
 }
 
@@ -291,6 +292,7 @@ pub enum Step {
     DeleteFaces(DeleteFaces),
     MoveFace(MoveFace),
     OffsetFaces(OffsetFaces),
+    Combine(Combine),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -822,6 +824,7 @@ impl Step {
             Step::DeleteFaces(s) => &s.name,
             Step::MoveFace(s) => &s.name,
             Step::OffsetFaces(s) => &s.name,
+            Step::Combine(s) => &s.name,
         }
     }
 
@@ -852,7 +855,8 @@ impl Step {
             | Step::Scale(_)
             | Step::DeleteFaces(_)
             | Step::MoveFace(_)
-            | Step::OffsetFaces(_) => Vec::new(),
+            | Step::OffsetFaces(_)
+            | Step::Combine(_) => Vec::new(),
         }
     }
 }
@@ -890,6 +894,29 @@ pub struct Move {
     pub turn: Option<(V3, V3, String)>,
     /// The ways along x, y and z.
     pub translate: [String; 3],
+}
+
+/// Bodies joined to one, cut from it or intersected with it (MAPPING.md "Combine").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Combine {
+    pub name: String,
+    /// The name of the body that stays.
+    pub target: String,
+    /// The names of the others.
+    pub tools: Vec<String>,
+    pub operation: Operation,
+    /// Do the others stay as well?
+    pub keep_tools: bool,
+}
+
+impl Combine {
+    pub fn does(&self) -> &'static str {
+        match self.operation {
+            Operation::New | Operation::Join => "join",
+            Operation::Cut => "cut",
+            Operation::Intersect => "intersect",
+        }
+    }
 }
 
 /// Faces of a body moved along their own normals (MAPPING.md "Size").

@@ -1332,6 +1332,26 @@ one, 2015 to 2026): faces moved along their own normals. 18 properties, the same
   The 8 features on spline faces (`plastic_case_3.2_TOP.ipt`, `plastic_case_TOP_reserve.ipt`)
   were not compared. `FAB-P0033- Filter Cube- Emission.ipt` `Size1` has no step in the history.
 
+**Combine** (`336723c0`; 2026-12-25, the 94 features of the 54 differently named parts that have
+one, 2012 to 2027): one body joined with others, cut by them or intersected with them. Four
+properties, the same in all:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `d5daaa83` | the one body that stays (Inventor's base) |
+| 1 | `0e6870ae` | the bodies it uses (its tools): one in 88 features, 2 to 5 or 18 in the others |
+| 2 | `729abe28` | what it does: 2 cut (43), 3 join (48), 4 intersect (3) |
+| 3 | `90874d28` | 1: the tools stay as bodies of their own (3 features: `0.125 Pop Rivet.ipt` `Combine1`, `Fan Cover Mold_Fan Cover_MP.ipt` `Combine3` and `Combine4`) |
+
+Evidence, the solids before and after the feature in the history kept with the stored solid:
+in 92 of the 94 the number of bodies falls by the number of tools, or stays where property 3
+is 1, and what is left of the base is one body, also after a cut. The two others show
+nothing: `hand.ipt` `Combine2` has an empty step, and at `P07.01.ipt` `Combine1` the tool,
+brought in from another part, is not among the solids before. In a cut the result has the
+place and the faces of property 0's body and not of property 1's (`5P.00.17.01-IB-VTP-Control-Horn.ipt`
+`Combine2`: a horn cut by the wing's body, which is gone after it). A feature after it names
+the base by the same body node.
+
 **Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
 parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow
 for the viewer). The two have the same four properties:

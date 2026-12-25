@@ -657,6 +657,11 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("face.delete", params));
             }
+            Step::Combine(s) => out.push(command(
+                "solid.combine",
+                json!({ "target": s.target, "tools": s.tools, "operation": s.does(),
+                        "keep_tools": s.keep_tools, "name": s.name }),
+            )),
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -1500,6 +1505,25 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_a_combine() {
+        use crate::model::{Combine, Operation, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Combine(Combine {
+            name: "Combine1".into(),
+            target: "Solid1".into(),
+            tools: vec!["Solid2".into(), "Solid3".into()],
+            operation: Operation::Join,
+            keep_tools: false,
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.combine", "params": {
+                "target": "Solid1", "tools": ["Solid2", "Solid3"], "operation": "join",
+                "keep_tools": false, "name": "Combine1" } }))
         );
     }
 

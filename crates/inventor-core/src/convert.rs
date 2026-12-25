@@ -201,6 +201,8 @@ enum Kind {
     DeleteFaces,
     MoveFaces,
     OffsetFaces,
+    /// bodies joined, cut or intersected
+    Combine,
 }
 
 /// A feature that made it into the model.
@@ -5004,6 +5006,8 @@ impl<'a> Converter<'a> {
             Some(Kind::MoveFaces)
         } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
             Some(Kind::OffsetFaces)
+        } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
+            Some(Kind::Combine)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5065,7 +5069,7 @@ impl<'a> Converter<'a> {
             })
             .collect();
         // a pattern of a whole solid names it too, and so does a feature that moves or scales it
-        // or moves or offsets faces of it
+        // or moves or offsets faces of it, or combines it with others
         for r in m.records() {
             let named = match &r.body {
                 Body::Pattern { features, tail, .. } if features.is_empty() => tail,
@@ -5080,6 +5084,10 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
                     self.split_bodies.extend(self.one_body(properties, 8));
                     continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                    self.split_bodies.extend(self.one_body(properties, 0));
+                    properties
                 }
                 _ => continue,
             };
@@ -5198,6 +5206,7 @@ impl<'a> Converter<'a> {
                 Kind::DeleteFaces => "delete face",
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
+                Kind::Combine => "combine",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5286,6 +5295,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.offset_faces += 1;
                     self.offset_faces(f.number, properties, &name)
                 }
+                (Kind::Combine, Body::Feature { properties }) => {
+                    self.out.counts.combine += 1;
+                    self.combine(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5328,6 +5341,7 @@ impl<'a> Converter<'a> {
                         Step::DeleteFaces(x) => Some(x.name.clone()),
                         Step::MoveFace(x) => Some(x.name.clone()),
                         Step::OffsetFaces(x) => Some(x.name.clone()),
+                        Step::Combine(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5665,9 +5679,26 @@ impl<'a> Converter<'a> {
         let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
         match (self.around)(index) {
             Ok(a) if a.left_out.is_empty() => {
-                Some(pieces(&a.after).saturating_sub(pieces(&a.before)))
+                Some((pieces(&a.after) + self.used_up(number)).saturating_sub(pieces(&a.before)))
             }
             _ => None,
+        }
+    }
+
+    /// How many bodies the feature at `number` takes away: the tools of a Combine that does
+    /// not keep them.
+    fn used_up(&self, number: u32) -> usize {
+        let Some(r) = self.m.get(number) else {
+            return 0;
+        };
+        match &r.body {
+            Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+                    Some(Body::Boolean { value: true }) => 0,
+                    _ => self.bodies_named(properties).map_or(0, |b| b.len()),
+                }
+            }
+            _ => 0,
         }
     }
 
@@ -6199,6 +6230,54 @@ impl<'a> Converter<'a> {
                 "placement-numbers",
             );
         }
+        Ok(())
+    }
+
+    /// `Combine`: bodies joined to the first, cut from it or intersected with it (FORMAT.md
+    /// "Combine", MAPPING.md "Combine").
+    fn combine(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let operation = match self.prop(properties, 2, n::OPERATION).map(|r| &r.body) {
+            Some(Body::Enum { value: 2 }) => Operation::Cut,
+            Some(Body::Enum { value: 3 }) => Operation::Join,
+            Some(Body::Enum { value: 4 }) => Operation::Intersect,
+            _ => return Err("what it does with the bodies could not be read".into()),
+        };
+        let keep_tools = match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => value,
+            _ => return Err("whether it keeps the bodies it uses could not be read".into()),
+        };
+        let unread = "the bodies it combines could not be read";
+        let target = self.one_body(properties, 0).ok_or(unread)?;
+        let tools = self
+            .bodies_named(properties)
+            .filter(|t| !t.is_empty() && !t.contains(&target))
+            .ok_or(unread)?;
+        let all: Vec<u32> = std::iter::once(target).chain(tools.iter().copied()).collect();
+        let Some(names) = self.names_known(&all) else {
+            return Err(
+                "a body it combines has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        if !keep_tools {
+            for tool in &tools {
+                self.body_names.remove(tool);
+            }
+        }
+        // what a join leaves is one body, also in pieces apart
+        if operation != Operation::Join {
+            self.worked_on.insert(target, number);
+        }
+        self.out.steps.push(Step::Combine(Combine {
+            name: name.to_string(),
+            target: names[0].clone(),
+            tools: names[1..].to_vec(),
+            operation,
+            keep_tools,
+        }));
+        self.built.push((number, Built::new(name, Kind::Combine)));
         Ok(())
     }
 

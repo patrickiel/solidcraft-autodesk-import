@@ -953,7 +953,8 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   of the limited step leaves alone (`Lifting frame.ipt` `Mirror1` of `Extrusion1` and
   `Extrusion2`: two bodies where the file has one). The limited step is then written
   without `targets`, with `feature-bodies`.
-- Not done: bodies brought in whole (only for a split, see *Split*), bodies made by a
+- Not done: bodies brought in whole (only when a step on whole bodies or on faces names them: *Split*,
+  *Combine*), bodies made by a
   mirror or pattern, a body a cut divides (its pieces).
 
 **Revolve** → `solid.revolve {sketch, profiles, exact_regions, name, operation, axis, angle?, direction?}`
@@ -1125,6 +1126,22 @@ face's outward normal. Faces, their points and the body's name as for moved face
 7 features in 5 parts are written, and these parts lose no feature then; the other 23 stand
 behind an earlier feature that is lost (22) or have no step (1). SolidCraft has not yet
 confirmed them.
+
+**Combine** (FORMAT.md "Combine") → `solid.combine {target, tools, operation, keep_tools, name}`
+(document: `{"type": "combine", operation, target, tools, keep_tools}`), the bodies by their
+names (*Several bodies*, whose rule of when a body can be named holds here too).
+
+- The target keeps its name for the features after it; the tools' names are gone, unless they
+  are kept. A cut or an intersection that leaves the target in more pieces than it was takes
+  its name as any cut does, counted without the tools that are used up.
+- Not carried over (`feature-error`): a body without a name that SolidCraft knows it by.
+- Not settled: a join of bodies that meet only along an edge or at a point. The file has one
+  body; SolidCraft's `touching` is `separate` by default and makes them bodies of their own, and
+  `one_body` would keep them together. No such case is known.
+
+27 features in 23 parts are written (13 joins, 14 cuts); 16 of these parts lose no feature then.
+The other 67 stand behind an earlier feature that is lost. SolidCraft has not yet confirmed
+them.
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is

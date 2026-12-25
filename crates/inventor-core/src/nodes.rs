@@ -65,6 +65,8 @@ pub const CLASS_THREAD: &str = "0619aa28";
 pub const CLASS_TAGGING: &str = "e899dbdf";
 /// Features that bring in a finished body: from an imported file, from another part.
 pub const CLASS_BASE: &str = "2d11a90c";
+/// `Combine`.
+pub const CLASS_COMBINE: &str = "336723c0";
 /// The direct edit `Size`.
 pub const CLASS_SIZE: &str = "99316e46";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
