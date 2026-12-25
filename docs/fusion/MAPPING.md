@@ -1382,8 +1382,9 @@ component stays its solids):
     `negative`: both programs run along the sketch's normal;
   - symmetric: the direction `symmetric`; measure 1 (the whole length) `total_distance`,
     measure 2 (each side's) `legacy_per_side`;
-  - through all: `through_all` with the distance `0`; one side: `positive`,
-    or `negative` when the header's byte P is 1;
+  - through all: `through_all` with the distance `0`; one side: the way from
+    the start faces it made to its end faces, where a blob keeps both; else `positive`, or
+    `negative` when the header's byte P is 1;
     symmetric: `symmetric`;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
@@ -1887,7 +1888,7 @@ component stays its solids):
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses. When the solids are not the stored ones, the cuts through all on one side that
   removed nothing are asked for to the other side of their sketch (`History::cuts_turned`; loss
-  `cut-other-side`, degraded; `Anchor` of `door_hinge_x4.f3d`, FORMAT.md "Through all").
+  `cut-other-side`, degraded): for those whose own faces do not tell the way (FORMAT.md "Through all").
 - **Pieces a later feature joins, closed cavities**: SolidCraft warns too of a join with a
   piece that does not touch its body ("the joined piece doesn't touch `B`, so `B` is now in 2
   separate pieces") and of a cut wholly inside one ("the cut leaves a closed cavity inside

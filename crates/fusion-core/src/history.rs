@@ -16445,6 +16445,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join" && !several) {
                 taken.push(Taken { into, used, at: out.features.len() });
             }
+            // the side the faces it made lie on, where they tell; else the sign or the header's P
+            // (FORMAT.md "Extrude", "Through all")
+            let mut run = side(&header, two, distance.map(|d| d.value));
+            if all && header.sides == 1 && !two && symmetric.is_none() {
+                run = operations(design, f).and_then(|made| text::way(shared.stored.get_or_init(|| (shared.faces)()), &made, sketch.normal)).unwrap_or(run);
+            }
             // a face starts the extrude in the plane through a point; where any body's face lies
             // SolidCraft takes that face's plane, so the point stands where no body is
             let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
@@ -16459,7 +16465,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
                 // along the sketch's normal; the face's place says the side of an extent to one
-                positive: length.filter(|_| !two).unwrap_or(side(&header, two, distance.map(|d| d.value))) > 0.0,
+                positive: length.filter(|_| !two).unwrap_or(run) > 0.0,
                 operation,
                 symmetric,
                 all,

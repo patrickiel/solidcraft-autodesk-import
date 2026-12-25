@@ -2252,7 +2252,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   stored planes 104 of 104 so, 3 of them with a direction that is not the normal ("An
   extrude runs along its sketch's normal").
 - **Through all (t1 = 4)**: no distance item; cuts in all but 1 of the 331. One side: **P
-  = 1 → against the direction of field 7, P = 0 → along it**. Checked by where the
+  = 1 → against the direction of field 7, P = 0 → along it, unless the faces it made say
+  otherwise** (from its start faces, tag `(1, op)`, to its end faces, `(2, op)`). Checked by where the
   design's stored solids lie from the sketch's plane along that direction, on 95 such
   extrudes of the smallest designs: where all material lies on one side of the plane, P =
   1 has it against the direction in 14 of 14 (`Design 2 v1.f3d` object 694: −146 to 0 mm;
@@ -2260,9 +2261,13 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   along it in 7 of 8 (`Soft Jaw.f3d` object 438: 0 to 25.4 mm; designs 45 and 76 of
   `d1d000b9f9f6258756fb`; `SINGLE Encoder.f3d` 10228); the one other
   (`rear_vertext_upper_brace.f3d` object 5715, P = 0, material −44 to 0) is not
-  explained (features after it may have taken the material away). Not explained either:
-  Extrude4 of `Anchor` in `door_hinge_x4.f3d` (object 6388, P = 0, direction (0, 1, 0)), whose
-  cut runs against the direction by the stored solid; along it there is no material. Checked by the solids
+  explained (features after it may have taken the material away). Of the 89 through all on
+  one side whose blobs keep both kinds of face, 85 run as P says and 4 against it, each as its
+  faces show: Extrude4 of `Anchor` in `door_hinge_x4.f3d` (object 6388, P = 0, direction (0, 1,
+  0); along it there is no material), Extrude8 of `z_motor_mount_a_x2.f3d`, Extrude3 of
+  `VacuumCleanerNozzle.f3d`, Extrude18 of `C01_2_base_snapshot.f3d`. What else in the header
+  says it is not found. An extrude by a distance never disagrees with its sign (about 2500
+  with both faces). Checked by the solids
   of a whole history: `Design 2 v1.f3d` (P = 1; written along the direction SolidCraft's
   cut removes nothing). Symmetric through all (29, P = 0 in all): no history checked.
 - **To an object (t1 = 2)** and **from an object (start = 2)**: the holder `2CA5A1CD`
