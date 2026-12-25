@@ -329,8 +329,9 @@ pub(crate) struct Converter<'a> {
     /// Body node -> the last feature that worked on it under its name, not yet asked whether
     /// its step left the body in more pieces (asked only when a later feature names the body).
     worked_on: HashMap<u32, u32>,
-    /// The body nodes that a split which is carried over works on: these get a name also
-    /// in a part whose features name one body (MAPPING.md "Split").
+    /// The body nodes that a split which is carried over works on, or that a pattern repeats
+    /// whole: these get a name also in a part whose features name one body (MAPPING.md
+    /// "Split", "Patterns").
     split_bodies: HashSet<u32>,
     /// The `index` of each split that left the solid as it was in the file (the history
     /// kept with the stored solid proves it): it is not carried over.
@@ -5008,6 +5009,15 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
+        // a pattern of a whole solid names it too
+        for r in m.records() {
+            if let Body::Pattern { features, tail, .. } = &r.body {
+                if features.is_empty() {
+                    let named = self.bodies_named(tail).unwrap_or_default();
+                    self.split_bodies.extend(named);
+                }
+            }
+        }
         let (history, listed) = self.history();
         for (place, entry) in history.into_iter().enumerate() {
             if place >= listed {
@@ -5409,20 +5419,7 @@ impl<'a> Converter<'a> {
             }
             return;
         }
-        // a cut that divided a body, or a join whose piece did not touch it, left it in pieces
-        // that SolidCraft makes bodies of their own: the name then stands for one piece only
-        for b in &named {
-            if let Some(step) = self.worked_on.remove(b) {
-                if self.pieces_added(step).is_some_and(|n| n > 0) {
-                    self.body_names.remove(b);
-                }
-            }
-        }
-        let known: Option<Vec<String>> = named
-            .iter()
-            .map(|b| self.body_names.get(b).cloned())
-            .collect();
-        match known {
+        match self.names_known(&named) {
             Some(names) => {
                 for (step, _) in &steps {
                     self.out.bodies.entry(step.clone()).or_default().works_on = names.clone();
@@ -5453,6 +5450,23 @@ impl<'a> Converter<'a> {
                 "feature-bodies",
             ),
         }
+    }
+
+    /// The names of `bodies` here; none when one of them has none that stands for all of it.
+    fn names_known(&mut self, bodies: &[u32]) -> Option<Vec<String>> {
+        // a cut that divided a body, or a join or copy whose piece did not touch it, left it in
+        // pieces that SolidCraft makes bodies of their own: the name then stands for one only
+        for b in bodies {
+            if let Some(step) = self.worked_on.remove(b) {
+                if self.pieces_added(step).is_some_and(|n| n > 0) {
+                    self.body_names.remove(b);
+                }
+            }
+        }
+        bodies
+            .iter()
+            .map(|b| self.body_names.get(b).cloned())
+            .collect()
     }
 
     /// A mirror or pattern (`name`) that copies a step making a new body together with steps
@@ -9104,6 +9118,35 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// What a pattern without a list of features repeats: the bodies it names whole, when its
+    /// flag says so (FORMAT.md "Patterns", *A pattern of whole solids*).
+    fn pattern_solids(&mut self, tail: &[u32]) -> R<PatternSolids> {
+        let flag = |i: usize| match self.m.get_as(tail[i], n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        let list = tail
+            .iter()
+            .position(|&r| self.m.type_of(r) == Some(n::BODIES));
+        let whole = list.is_some_and(|k| (0..k).any(|i| flag(i) == Some(true)));
+        let named = self.bodies_named(tail).unwrap_or_default();
+        let (Some(k), true, false) = (list, whole, named.is_empty()) else {
+            return Err("it repeats no feature, and no solid it names".into());
+        };
+        let own = (k + 1 < tail.len()).then(|| flag(k + 1)).flatten();
+        let Some(own) = own else {
+            return Err("whether its copies join the solid it repeats is not stored".into());
+        };
+        let Some(bodies) = self.names_known(&named) else {
+            return Err(
+                "it repeats a whole solid that is in several pieces here, or that no feature \
+                 carried over makes"
+                    .into(),
+            );
+        };
+        Ok(PatternSolids { bodies, join: !own })
+    }
+
     /// A rectangular or circular pattern (FORMAT.md "Patterns", MAPPING.md "Patterns").
     fn pattern(
         &mut self,
@@ -9115,9 +9158,11 @@ impl<'a> Converter<'a> {
         name: &str,
     ) -> R<()> {
         let m = self.m;
-        if features.is_empty() {
-            return Err("it repeats no feature (a pattern of a whole solid)".into());
-        }
+        let solids = if features.is_empty() {
+            Some(self.pattern_solids(tail)?)
+        } else {
+            None
+        };
         let mut sources = Vec::new();
         let mut aside = Vec::new();
         for &f in features {
@@ -9131,7 +9176,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        if sources.is_empty() {
+        if sources.is_empty() && solids.is_none() {
             let other = self.name_of(features[0], "feature ");
             return Err(format!("it repeats {other}, which is not carried over"));
         }
@@ -9202,10 +9247,16 @@ impl<'a> Converter<'a> {
             Ok((value, name.to_string()))
         };
         let type_at = |i: usize| tail.get(i).and_then(|&r| m.type_of(r));
-        let boxes: Vec<[V3; 2]> = features
-            .iter()
-            .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
-            .collect();
+        // the corners of what it repeats
+        let repeated: Vec<V3> = if solids.is_some() {
+            self.body_corners()
+        } else {
+            features
+                .iter()
+                .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
+                .flat_map(|b| corners(&b))
+                .collect()
+        };
         let mut reach: Vec<V3> = Vec::new();
         // how many places the pattern has along each direction, and whether its left-out
         // copies can be counted off along them
@@ -9272,18 +9323,16 @@ impl<'a> Converter<'a> {
             } else {
                 1.0
             };
-            for b in &boxes {
-                for corner in corners(b) {
-                    let r = sub(corner, origin);
-                    let along = mul(direction, dot(r, direction));
-                    let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
-                    for i in 1..copies.min(720) {
-                        let t = sign * step * place(i, centred);
-                        reach.push(add(
-                            origin,
-                            add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
-                        ));
-                    }
+            for &corner in &repeated {
+                let r = sub(corner, origin);
+                let along = mul(direction, dot(r, direction));
+                let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
+                for i in 1..copies.min(720) {
+                    let t = sign * step * place(i, centred);
+                    reach.push(add(
+                        origin,
+                        add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
+                    ));
                 }
             }
             PatternKind::Circular {
@@ -9372,10 +9421,8 @@ impl<'a> Converter<'a> {
                     centred,
                 });
             }
-            for b in &boxes {
-                for corner in corners(b) {
-                    reach.extend(offsets.iter().map(|&o| add(corner, o)));
-                }
+            for &corner in &repeated {
+                reach.extend(offsets.iter().map(|&o| add(corner, o)));
             }
             let mut rows = rows.into_iter();
             let Some(first) = rows.next() else {
@@ -9412,9 +9459,14 @@ impl<'a> Converter<'a> {
         }
         self.copies_join(&sources);
         self.copies_named(name, &sources);
+        if solids.as_ref().is_some_and(|s| s.join) {
+            let joined = self.bodies_named(tail).unwrap_or_default();
+            self.worked_on.extend(joined.iter().map(|&b| (b, number)));
+        }
         self.out.steps.push(Step::Pattern(Pattern {
             name: name.to_string(),
             features: sources,
+            solids,
             kind,
             skip: skip.unwrap_or_default(),
         }));

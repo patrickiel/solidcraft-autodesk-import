@@ -728,7 +728,17 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
             }
             Step::Pattern(p) => {
                 let mut params = Map::new();
-                params.insert("features".into(), json!(p.features));
+                match &p.solids {
+                    None => {
+                        params.insert("features".into(), json!(p.features));
+                    }
+                    Some(solids) => {
+                        params.insert("bodies".into(), json!(solids.bodies));
+                        if solids.join {
+                            params.insert("join".into(), json!(true));
+                        }
+                    }
+                }
                 let id = match &p.kind {
                     PatternKind::Rectangular { first, second } => {
                         params.insert("dir1".into(), json!(first.direction));
@@ -840,7 +850,7 @@ mod tests {
         };
         let skip = vec![LeftOut { number: 5, steps: [1, 1] }];
         let name = "Pattern1".to_string();
-        part.steps.push(Step::Pattern(Pattern { name, features: vec![], kind, skip }));
+        part.steps.push(Step::Pattern(Pattern { name, features: vec![], solids: None, kind, skip }));
         let script = super::write(&part, "plate");
         let made = script.iter().find(|c| c["command"] == "solid.pattern.rectangular");
         let params = &made.unwrap()["params"];
@@ -850,6 +860,40 @@ mod tests {
         let text = crate::document::write(&part, "plate").json.to_string();
         assert!(text.contains(r#""skip":[[[0,1,1]]]"#), "{text}");
         assert!(text.contains(r#""alignment2":"center""#));
+    }
+
+    /// A pattern of a whole solid names the body in place of features; its copies join it, or
+    /// are bodies of their own.
+    #[test]
+    fn a_pattern_of_a_whole_solid_names_the_body() {
+        use crate::model::{Pattern, PatternKind, PatternSolids, Step};
+        for join in [true, false] {
+            let mut part = crate::document::tests::with_texts_and_3d_sketch();
+            part.steps.push(Step::Pattern(Pattern {
+                name: "Pattern1".into(),
+                features: vec![],
+                solids: Some(PatternSolids { bodies: vec!["Solid1".into()], join }),
+                kind: PatternKind::Circular {
+                    origin: [0.0; 3],
+                    direction: [0.0, 0.0, 1.0],
+                    count: "3".into(),
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: vec![],
+            }));
+            let script = super::write(&part, "plate");
+            let made = script.iter().find(|c| c["command"] == "solid.pattern.circular");
+            let params = &made.unwrap()["params"];
+            assert_eq!(params["bodies"], json!(["Solid1"]));
+            assert!(params.get("features").is_none());
+            assert_eq!(params.get("join"), join.then_some(&json!(true)));
+            let text = crate::document::write(&part, "plate").json.to_string();
+            assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
+            assert!(text.contains(r#""features":[]"#), "{text}");
+            assert_eq!(text.contains(r#""join":true"#), join, "{text}");
+        }
     }
 
     /// A text goes between quotes of a kind it does not hold; a formula that comes to a

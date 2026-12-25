@@ -783,7 +783,7 @@ or nothing (71 of 631).
 
 Header AS; u32; list (kind 2, empty); u32 0; list (kind 2) of references `features`: the
 repeated entries (features, also mirrors, other patterns, work planes and work points; empty
-in 6 patterns, probably a pattern of the whole solid). Then six references `head`: transform
+in a pattern of whole solids, below). Then six references `head`: transform
 `90874d18`, `8d6ef0be`, `bb1dd5df`, a boolean (circular) or none (rectangular), `99684a5a`,
 `d83ef271`. Then one byte (0; 1 in one variant that stores no flags, not understood), then
 references to the end of the node, `tail`. Newer releases put six or more empty references
@@ -831,6 +831,16 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   round (3 of 3 where it is set). The second sets the copies on both sides of the original, as
   the fourth of a rectangular direction does (`00_Galvo_Taobao.ipt`, `support_canon.ipt`: 3
   copies); the third is 0 in every pattern looked at.
+- **A pattern of whole solids** (found 2026-12-25; 31 files of the corpus). `features` is
+  empty and `tail` starts with a boolean that is set; in every pattern with features it is
+  clear. After it the list `0e6870ae` names the body nodes repeated, and the boolean behind
+  that list says what becomes of the copies. Clear: they join the solid they copy
+  (`Winding Handle.ipt`, `Drag Sprocket.ipt`, `WashingtonMonument.ipt`; `Plaction Tread 6-Inch
+  Wheel V2.ipt` has two such patterns one after the other). Set: each copy is a body of its
+  own, and a list `1a26ff54` stands between the first boolean and `0e6870ae` with the body and
+  a `90874d91` entry for each copy, labelled `Pattern of Solid1:1`, `:2`, ... (`tiny dual
+  sprocket.ipt`, `Water Heater.ipt`, `RO_PROTEC_ARISWA.ipt`). Count, spacing or angle,
+  direction or axis and the flags follow as in the other patterns.
 - **Copies that are left out** (found 2026-11-21). The second reference of `head`,
   `8d6ef0be`: header A; one u32 0xFFFFFFFF in the files of 2019, two in those of 2022, none
   up to 2018; a list of kind 4 (u16 4, u16 0x3000, u32 n; when n > 0, eight zero bytes and n pairs of

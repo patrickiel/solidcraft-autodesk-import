@@ -985,11 +985,22 @@ pub enum PatternKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pattern {
     pub name: String,
-    /// Names of the repeated features.
+    /// Names of the repeated features; empty when it repeats whole bodies.
     pub features: Vec<String>,
+    /// The bodies it repeats whole.
+    pub solids: Option<PatternSolids>,
     pub kind: PatternKind,
     /// The copies it does not make.
     pub skip: Vec<LeftOut>,
+}
+
+/// What a pattern of whole bodies repeats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternSolids {
+    /// The bodies' names.
+    pub bodies: Vec<String>,
+    /// The copies join the body where they touch it; else each is a body of its own.
+    pub join: bool,
 }
 
 /// A copy a pattern leaves out.

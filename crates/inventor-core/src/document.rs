@@ -953,10 +953,15 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     let skip: Vec<_> = p.skip.iter().map(|c| [[0, c.steps[0], c.steps[1]]]).collect();
                     pattern.insert("skip".into(), json!(skip));
                 }
-                (
-                    &p.name,
-                    object(json!({ "type": "pattern", "features": sources, "pattern": pattern })),
-                )
+                let mut feature =
+                    object(json!({ "type": "pattern", "features": sources, "pattern": pattern }));
+                if let Some(solids) = &p.solids {
+                    feature.insert("bodies".into(), json!(solids.bodies));
+                    if solids.join {
+                        feature.insert("join".into(), json!(true));
+                    }
+                }
+                (&p.name, feature)
             }
         };
         feature.insert("id".into(), json!(id));

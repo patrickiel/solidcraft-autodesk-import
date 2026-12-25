@@ -1557,9 +1557,18 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
   exactly. Loss `pattern-skipped` (degraded), the pattern written whole, where a pair cannot
   be placed: in a pattern with copies on both sides (no sample says how they are numbered) or
   outside the counts.
+- **A pattern of whole solids** (FORMAT.md "Patterns"): `bodies: [names]` in place of
+  `features` (in the document beside `"features": []`), and `join: true` when the copies join
+  the solid; without it each is a body of its own. SolidCraft wants the bodies' names (`"*"`
+  is refused), so the step that makes such a body gives it the label of its node, as for a
+  Split. A joined copy that touches nothing stays a body `NAME (2)`: after a pattern whose own
+  step left more pieces the name is not used again, and a further pattern of that solid is not
+  carried over. The entries `Pattern of Solid1:1`, ... are named as `feature-kind`; they
+  change nothing. Exact: the six files FORMAT.md names except `RO_PROTEC_ARISWA.ipt`, whose
+  stored solid is no reference.
 - The repeated features are named by what they became. Not carried over, each with loss
   `feature-error` naming the reason, and counting as a lost feature for everything after it:
-  a pattern with an empty list (a pattern of the whole solid), one that repeats a lost
+  a pattern of a whole solid that has no name here or is in several pieces, one that repeats a lost
   feature or a hole, or only entries that make no geometry (see *Mirror*), a direction of another
   kind, any of the flags that are not understood set, a spacing or count that is not
   positive, a spacing or angle whose parameter is missing or of another unit.
