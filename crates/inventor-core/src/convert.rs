@@ -8888,7 +8888,7 @@ impl<'a> Converter<'a> {
         };
         let d = d * 10.0;
         // (name, value) of the second distance or the angle
-        let (distance2, angle) = match kind {
+        let (mut distance2, angle) = match kind {
             0 => (None, None),
             1 => (
                 None,
@@ -8930,6 +8930,26 @@ impl<'a> Converter<'a> {
             }
         }
         let fits = |a: f64, b: f64| (a - b).abs() <= 1e-6 * (1.0 + a.abs().max(b.abs()));
+        // the file can say one distance of a cut that stands at the two (FORMAT.md "Chamfer")
+        let mut kind = kind;
+        if let (0, Some((second, v))) = (kind, parameter(3)) {
+            let at_both = |c: &crate::blend::Cut| {
+                let [a, b] = [c.faces[0].distance, c.faces[1].distance];
+                let v = v * 10.0;
+                !fits(d, v) && (fits(a, d) && fits(b, v) || fits(a, v) && fits(b, d))
+            };
+            let two = items.iter().any(|&item| {
+                self.edge_keys(item).iter().any(|&key| {
+                    after
+                        .iter()
+                        .filter_map(|s| crate::blend::cut_edge(s, index, key).ok())
+                        .any(|cuts| cuts.iter().any(at_both))
+                })
+            });
+            if two {
+                (kind, distance2) = (2, Some((second, v)));
+            }
+        }
         // two distances that are one: no face needs to be the first
         let alike = kind == 2 && distance2.as_ref().is_some_and(|(_, v)| fits(d, v * 10.0));
         // edges by whether the first face is the one that looks upwards less

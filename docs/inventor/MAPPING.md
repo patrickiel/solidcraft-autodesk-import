@@ -1079,7 +1079,8 @@ and `bar.ipt` need an extrude "to a face" first.
 
 - kind 0 → `distance` = the distance parameter's name; kind 2 → also `distance2` = the second
   distance; kind 1 → `distance` and `angle` = the angle parameter. Another kind, or a boolean
-  5 or 6 that is not true: `feature-error`.
+  5 or 6 that is not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
+  body just after the step stands at the two distances and they differ (one part of 2008).
 - Each edge is located by *Edges*, rule 0, else by the face the chamfer left (rule 1). That
   face also says how the cut lies: for each of the two faces beside it, how far the cut reaches
   along the face and at what angle it stands to it. It is looked for on the body **just after
