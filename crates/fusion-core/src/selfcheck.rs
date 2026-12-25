@@ -13,7 +13,7 @@ use autodesk_core::measure::{self, Measure, Tolerance, Verdict, ABS, REL};
 use autodesk_core::step;
 use serde_json::{json, Value};
 
-use crate::history::{AnotherWay, sheet_rules, Feature, History};
+use crate::history::{sheet_rules, Feature, History};
 use crate::import::{self, Read};
 use crate::{status_colors, Error};
 
@@ -937,7 +937,7 @@ fn blends_another_way(name: &str, h: &History, why: &str, ask: &mut dyn FnMut(&V
             let single = h.count() > h.features.len();
             [false, true].iter().filter(|whole| **whole || single).all(|whole| ask(&up_to_a_blend(name, h, &blend, *whole)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
         };
-        let sets = [AnotherWay::Picked, AnotherWay::EachPicked].into_iter().filter_map(|t| h.sets_asked_again(&blend, t));
+        let sets = h.sets_asked_again(&blend);
         h = h.turns_of(&blend).into_iter().map(|t| h.asked_again(&blend, t)).chain(sets).find(|h| builds(h, ask))?;
         let reply = ask(&alone_document(name, &h));
         why = refusals(&reply);
@@ -1179,6 +1179,11 @@ fn no_outline(about: &Value) -> bool {
     about["reason"] == "history-rebuild" && about["message"].as_str().is_some_and(|m| m.contains(" (face) has no closed profiles") || m.contains(" (face) of the history (projected face"))
 }
 
+/// What the history `h` does not carry over, as its report names it.
+fn losses(h: &History) -> Value {
+    h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect()
+}
+
 /// [`decide`] for the history as it stands.
 fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
@@ -1236,7 +1241,7 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
     let [surfaces, _] = h.surfaces();
     out.about["surfaces"] = json!(surfaces);
     out.about["surfaces_placed"] = json!(surfaces * out.placements.len());
-    out.about["loss"] = h.losses.iter().map(|l| json!({ "code": l.code, "count": l.count, "message": l.message })).collect();
+    out.about["loss"] = losses(&h);
     out.about["left_out"] = h.neutral.iter().map(|(kind, n)| json!({ "kind": kind, "count": n })).collect();
     out.about["stored"] = json!(want.len());
     let mut document = alone_document(&name, &h);
@@ -1261,6 +1266,7 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
         }
     }
     if let Some((other, again)) = out.history.as_ref().and_then(|h| blends_another_way(&name, h, &refusals(&reply), &mut ask)) {
+        out.about["loss"] = losses(&other);
         (reply, out.history) = (Ok(again), Some(other));
     }
     let reply = match reply {
@@ -2893,13 +2899,17 @@ mod tests {
             let decided = |way, volume| {
                 let mut host = Blends { way, plugin, volume };
                 let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), true);
-                (got.about["reason"].clone(), got.history.map(|h| h.turns.into_values().collect::<Vec<_>>()))
+                {
+                    let told = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "blend-by-edge");
+                    let turns = got.history.map(|h| h.turns.into_values().collect::<Vec<_>>());
+                    assert_eq!(told, turns.iter().flatten().any(|t| *t == crate::history::AnotherWay::Each));
+                    (got.about["reason"].clone(), turns)
+                }
             };
-            use crate::history::AnotherWay::{Each, EachPicked, Picked};
+            use crate::history::AnotherWay::{Each, Picked};
             assert_eq!(decided(Some((false, false)), 8.0), (Value::Null, Some(vec![])));
             assert_eq!(decided(Some((true, false)), 8.0), (Value::Null, Some(vec![Each, Each])));
             assert_eq!(decided(Some((false, true)), 8.0), (Value::Null, Some(vec![Picked, Picked])));
-            assert_eq!(decided(Some((true, true)), 8.0), (Value::Null, Some(vec![EachPicked, EachPicked])));
             // in no way: it stays as it is usually asked for
             assert_eq!(decided(None, 8.0), (json!("history-rebuild"), Some(vec![])));
             // built, but not the stored solid

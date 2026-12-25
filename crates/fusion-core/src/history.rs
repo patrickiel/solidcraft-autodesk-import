@@ -1116,9 +1116,11 @@ pub enum AnotherWay {
     Picked,
     /// One feature for each edge, in the file's order.
     Each,
-    /// One feature for each edge, each without its tangent chain.
-    EachPicked,
 }
+
+/// The most edges of a fillet or chamfer that is asked for as one feature for each: every one
+/// costs SolidCraft a feature, and a sample has a fillet of 132.
+const EACH_EDGES: usize = 8;
 
 /// The loss of `count` extrudes and sweeps of a face whose outline is drawn, `why` it is.
 fn drawn_outlines(count: usize, why: &str) -> Loss {
@@ -1196,9 +1198,9 @@ impl History {
         });
         match edges {
             None => Vec::new(),
-            Some(0 | 1) => vec![AnotherWay::Picked],
-            Some(_) if self.unchained.contains(name) => vec![AnotherWay::Picked, AnotherWay::EachPicked, AnotherWay::Each],
-            Some(_) => vec![AnotherWay::Each, AnotherWay::Picked, AnotherWay::EachPicked],
+            Some(n) if n < 2 || n > EACH_EDGES => vec![AnotherWay::Picked],
+            Some(_) if self.unchained.contains(name) => vec![AnotherWay::Picked, AnotherWay::Each],
+            Some(_) => vec![AnotherWay::Each, AnotherWay::Picked],
         }
     }
 
@@ -1210,9 +1212,9 @@ impl History {
     }
 
     /// The history with every edge set of the fillet or chamfer that `name` is one of asked for
-    /// by `turn` (`Fillet5`, `Fillet5 (2)`: Fusion blends them at once, and the chain of the first
+    /// without its tangent chain (`Fillet5`, `Fillet5 (2)`: Fusion blends them at once, and the chain of the first
     /// can take the edges of the second). `None`: it is the only one, or the first.
-    pub fn sets_asked_again(&self, name: &str, turn: AnotherWay) -> Option<History> {
+    pub fn sets_asked_again(&self, name: &str) -> Option<History> {
         let blend = |f: &Feature| match f {
             Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } => Some(name.clone()),
             _ => None,
@@ -1221,7 +1223,7 @@ impl History {
         let at = self.features.iter().position(|f| blend(f).as_deref() == Some(name))?;
         let first = self.features[..at].iter().rposition(|f| blend(f).as_deref() == Some(base))?;
         let sets: Option<Vec<String>> = self.features[first..=at].iter().map(|f| blend(f).filter(|n| n.starts_with(base))).collect();
-        Some(sets?.iter().fold(self.clone(), |h, n| h.asked_again(n, turn)))
+        Some(sets?.iter().fold(self.clone(), |h, n| h.asked_again(n, AnotherWay::Picked)))
     }
 
     /// The history with every fillet and chamfer the file marks as without its tangent chain
@@ -1264,12 +1266,12 @@ impl History {
 
     /// Names in the losses what the fillets and chamfers asked for another way are not.
     pub fn tell_turns(&mut self) {
-        let off = self.unchained.iter().filter(|n| matches!(self.turns.get(*n), Some(AnotherWay::Picked | AnotherWay::EachPicked))).count();
+        let off = self.unchained.iter().filter(|n| self.turns.get(*n) == Some(&AnotherWay::Picked)).count();
         for l in self.losses.iter_mut().filter(|l| l.code == "tangent-chain-default") {
             l.count = l.count.saturating_sub(off);
         }
         self.losses.retain(|l| l.code != "tangent-chain-default" || l.count > 0);
-        let single = self.turns.iter().filter(|(_, t)| **t != AnotherWay::Picked).count();
+        let single = self.turns.iter().filter(|(_, t)| **t == AnotherWay::Each).count();
         if single > 0 {
             let message = "a fillet or a chamfer of several edges that SolidCraft does not build at once stands here as one feature for each edge";
             self.losses.push(Loss { code: "blend-by-edge", count: single, message: message.to_string() });
@@ -1284,7 +1286,7 @@ impl History {
     /// How many features stand for `f`.
     fn pieces(&self, f: &Feature) -> usize {
         match f {
-            Feature::Fillet { name, edges, .. } | Feature::Chamfer { name, edges, .. } if matches!(self.turns.get(name), Some(AnotherWay::Each | AnotherWay::EachPicked)) => edges.len().max(1),
+            Feature::Fillet { name, edges, .. } | Feature::Chamfer { name, edges, .. } if self.turns.get(name) == Some(&AnotherWay::Each) => edges.len().max(1),
             _ => 1,
         }
     }
@@ -1302,7 +1304,7 @@ impl History {
                 Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } => self.turns.get(name),
                 _ => None,
             };
-            if matches!(turn, Some(AnotherWay::Picked | AnotherWay::EachPicked)) {
+            if turn == Some(&AnotherWay::Picked) {
                 written["tangent_chain"] = json!(false);
             }
             let pieces = self.pieces(feature);
@@ -18307,10 +18309,12 @@ mod tests {
         let loss = Loss { code: "tangent-chain-default", count: 2, message: String::new() };
         let h = History { features: vec![fillet("Fillet1", 3), fillet("Fillet2", 1), mirror], unchained: ["Fillet2".to_string()].into(), losses: vec![loss], ..Default::default() };
         assert_eq!((h.count(), h.written(5, 2).len()), (3, 3));
-        assert_eq!(h.turns_of("Fillet1"), [AnotherWay::Each, AnotherWay::Picked, AnotherWay::EachPicked]);
+        assert_eq!(h.turns_of("Fillet1"), [AnotherWay::Each, AnotherWay::Picked]);
+        let many = |n| History { features: vec![fillet("Fillet1", n)], ..Default::default() }.turns_of("Fillet1").len();
+        assert_eq!((many(8), many(9)), (2, 1));
         assert_eq!((h.turns_of("Fillet2"), h.turns_of("Mirror1")), (vec![AnotherWay::Picked], vec![]));
         let sets = History { features: vec![fillet("Fillet1", 1), fillet("Fillet2", 1), fillet("Fillet2 (2)", 2)], ..Default::default() };
-        let turned = |name| sets.sets_asked_again(name, AnotherWay::Picked).map(|h| h.turns.into_keys().collect::<Vec<_>>());
+        let turned = |name| sets.sets_asked_again(name).map(|h| h.turns.into_keys().collect::<Vec<_>>());
         assert_eq!(turned("Fillet2 (2)"), Some(vec!["Fillet2".to_string(), "Fillet2 (2)".to_string()]));
         assert_eq!((turned("Fillet2"), turned("Fillet1 (2)")), (None, None));
 

@@ -2546,7 +2546,10 @@ SolidCraft can refuse a fillet or chamfer as it is usually written (every edge i
 their tangent chains) and build the same one asked for otherwise. When the first refusal of a
 history is a blend's, `selfcheck::blends_another_way` asks, up to that feature, for each edge as a feature
 of its own (`Fillet3`, `Fillet3 edge 2`, ... in the file's order), then for the picked edges without
-their chains, then for both; where the file marks the chain as off, without the chain first. Last, for
+their chains; where the file marks the chain as off, without the chain first. Each edge as a
+feature is asked for of at most 8 edges (`EACH_EDGES`; it frees `Non_movable_piece.f3d`, 2 edges): without
+that limit PrintNC V4 Metalcutter B1 took much longer and gained nothing. Both
+at once gave no component of the samples its history and is not asked for. Last, for
 a later set of a fillet, all its sets up to this one without their chains
 (`History::sets_asked_again`): the chain of the first can take the edges of the second (Fillet5 of
 `ButtonPocket` in `TinyEngineerBellButton.f3d`). The
