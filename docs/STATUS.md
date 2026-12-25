@@ -165,6 +165,10 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
   the edges and the size are the file's, whose fault is not settled.
+- Histories on an imported body that "needs repair before it can be modelled": about 15 files, refused. Mostly the
+  file's own vertex tolerances, which STEP cannot carry; not explained: the VEX angles and channels and others
+  (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.
+  The plugin keeps a few such histories the command line refuses (`evaluate` does not say the words).
 - Files read whole whose history gives other solids, cause open: `z_chain_guide` Loft1, `Closed_Exhaust_Plate_MM`
   (`Component`), `nozzle_probe` C-Pattern1. The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
