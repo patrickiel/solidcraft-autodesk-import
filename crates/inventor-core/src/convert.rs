@@ -102,13 +102,15 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// Names SolidCraft's expressions keep for themselves and refuse as a parameter name
-/// (`parameters.complete` of 0.45.0 and `parameters.add` tried one by one; case-sensitive).
+/// (0.68.0; case-sensitive). `tests/test_names.py` asks SolidCraft whether the list is whole.
 const RESERVED_NAMES: &[&str] = &[
     "pi", "PI", // constants
     "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "ceil", "cos", "cosh",
-    "exp", "floor", "hypot", "ln", "log", "log10", "max", "min", "mod", "pow", "round", "sign",
-    "sin", "sinh", "sqrt", "tan", "tanh", "trunc", // functions
-    "cm", "deg", "ft", "in", "inch", "km", "m", "mil", "mm", "nm", "rad", "um", "yd", // units
+    "eq", "exp", "floor", "ge", "gt", "hypot", "if", "le", "ln", "log", "log10", "lt", "max",
+    "min", "mod", "ne", "pow", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh",
+    "trunc", // functions
+    "cm", "deg", "ft", "g", "in", "inch", "kg", "km", "lb", "m", "mil", "ml", "mm", "nm", "rad",
+    "um", "yd", // units
 ];
 
 /// What is known about one sketch while and after it is converted.
@@ -9690,7 +9692,7 @@ mod tests {
 
     #[test]
     fn names_solidcraft_keeps_for_itself_are_not_parameter_names() {
-        for name in ["pi", "PI", "sin", "mm", "in", "log10"] {
+        for name in ["pi", "PI", "sin", "mm", "in", "log10", "le", "g"] {
             assert!(!valid_name(name), "{name}");
         }
         for name in ["Pi", "e", "Width", "d0", "MM", "p_pi"] {

@@ -59,10 +59,11 @@ One `parameters.add {name, expression}` per parameter node with a name.
   else what its unit node says (FORMAT.md): length → mm, angle → degrees, plain number → the bare
   value with `unit: ""`; else mm.
 - A name SolidCraft refuses (anything but letters, digits and `_`, starting with a letter; or
-  one of the names its expressions keep, case-sensitive, from `parameters.complete` of 0.45.0
-  and tried one by one: the constants `pi` and `PI`, the functions `abs acos acosh asin asinh
-  atan atan2 atanh ceil cos cosh exp floor hypot ln log log10 max min mod pow round sign sin
-  sinh sqrt tan tanh trunc`, the units `cm deg ft in inch km m mil mm nm rad um yd`) is
+  one of the names its expressions keep, case-sensitive: the constants `pi` and `PI`, the
+  functions `abs acos acosh asin asinh atan atan2 atanh ceil cos cosh eq exp floor ge gt hypot
+  if le ln log log10 lt max min mod ne pow round sign sin sinh sqrt tan tanh trunc`, the units
+  `cm deg ft g in inch kg km lb m mil ml mm nm rad um yd`; SolidCraft adds to them, so
+  `tests/test_names.py` compares the list with the release in use) is
   rewritten (other characters → `_`, `p_` in front if needed or if the name is a kept one, so
   `pi` → `p_pi`, `_2`, `_3` to stay unique): loss `param-name` (degraded). Every reference to
   it (formulas, dimensions, feature fields) uses the new name. A file's `pi` is renamed even
