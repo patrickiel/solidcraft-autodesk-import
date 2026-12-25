@@ -1280,11 +1280,30 @@ names exactly one transform.
   sign (`NEMA_17_39mm.ipt`: typed 61 mm, moved −61 mm along z), except where it was snapped to
   something: then the matrix says the way, and the parameters do not (`FAB-CAM013.ipt`
   `Move4`, of faces).
-- **The other form, on faces** (151 of the features `Move`, 18 of `Rotate`): property 0 is a
-  list of faces `24bcb2f1`, 1 `ef8279fb`; further on the solid `d5daaa83`, the tag
-  `d83ef271`, a boolean and the transform `90874d18` itself, which the same nodes define.
-  Such a feature has a step of its own in the history. Not carried over yet; nor is the
-  direct edit `Size` (`eff2257a 729abe28 …`).
+- **The other form, on faces** (151 of the features `Move`, 18 of `Rotate`; and every `Move
+  Face` `62b03aab`). The same 13 properties in the releases seen (2015 to 2027):
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `24bcb2f1` | the faces, as a deleted face's |
+| 1 | `ef8279fb` | not read |
+| 2, 3, 4 | `ce52df40`, `90874d26`, `90874d28` | `Move Face` along a direction only: the direction, the distance, 1 = against the direction; else 0 |
+| 8 | `d5daaa83` | the body: a list of one |
+| 9 | `d83ef271` | a tag, not read |
+| 11 | `90874d28` | 1 in the direct edits looked at, 0 in `Move Face` along a direction; not understood |
+| 12 | `90874d18` | the transform, which a direct move or turn or a free drag above defines; that of no motion with a direction |
+
+  - **What it does**: the feature has a step of its own in the history, and after it the body
+    has the surface of each named face taken by the matrix (translation in cm). The ids are no
+    longer on the faces then: compare by surface. So in 134 features; not shown in 25, with
+    faces on splines (`mouse.ipt`), faces the step swallowed (`RAMPSDrakon_1.75_Body.ipt`
+    `Move2`) or bodies that are not read (`474-2110_3.ipt`); 14 features in 5 parts have no
+    step (`Rear Compression Fan.ipt` `Rotate2`, `transit-original-size-boxy.ipt` `Move3`).
+  - The direction form's sense: `Paper Holder.ipt` `Move Face2` and `3` (+x, 3.2 mm, 0: the face
+    goes +3.2 along x), `Spur Gear241.ipt` `Move Face1` (−z, 3 mm, 1: the face goes +3 along z).
+  - Most shift one face (112 of 142 shifts). Several faces often touch each other
+    (`FAB-CAM013.ipt` `Move2`: 8 faces, 9 shared edges).
+- The direct edit `Size` (`eff2257a 729abe28 …`) is not carried over yet.
 
 **Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
 parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow

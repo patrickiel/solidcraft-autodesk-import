@@ -657,6 +657,16 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("face.delete", params));
             }
+            Step::MoveFace(s) => {
+                let mut params = json!({ "face": s.moved.face, "body": s.body,
+                                         "translate": s.moved.translate, "name": s.name });
+                if s.moved.angle != 0.0 {
+                    params["origin"] = json!(s.moved.face);
+                    params["axis"] = json!(s.moved.axis);
+                    params["angle"] = json!(format!("{} rad", s.moved.angle));
+                }
+                out.push(command("solid.transform_face", params));
+            }
             Step::Scale(s) => {
                 let mut params =
                     json!({ "bodies": s.bodies, "origin": s.origin, "name": s.name });
@@ -1486,6 +1496,44 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_moved_faces() {
+        use crate::model::{MoveFace, Step};
+        use crate::moved::FaceMotion;
+        let mut part = crate::model::tests::sample();
+        let moved = |angle: f64, translate: [f64; 3]| FaceMotion {
+            face: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            angle,
+            translate,
+        };
+        for (name, moved, translate) in [
+            ("Move1", moved(0.0, [0.0, 0.0, -2.0]), ["0 mm", "0 mm", "-d3"]),
+            ("Rotate1", moved(0.5, [0.0, 0.0, 0.0]), ["0 mm", "0 mm", "0 mm"]),
+        ] {
+            part.steps.push(Step::MoveFace(MoveFace {
+                name: name.into(),
+                body: "Solid1".into(),
+                moved,
+                translate: translate.map(String::from),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        assert_eq!(
+            commands[commands.len() - 2..],
+            [
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, -2.0], "name": "Move1" } }),
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, 0.0], "name": "Rotate1",
+                        "origin": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0],
+                        "angle": "0.5 rad" } }),
+            ]
         );
     }
 

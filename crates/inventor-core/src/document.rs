@@ -854,6 +854,18 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 (&s.name, feature)
             }
+            // the turn about the face's own point, then the shift
+            Step::MoveFace(s) => {
+                let (at, turned) = (s.moved.face, s.moved.angle != 0.0);
+                let mut feature = object(
+                    json!({ "type": "transform_face", "body": s.body, "face": at, "rotate_axis": s.moved.axis, "translate": s.translate }),
+                );
+                if turned {
+                    feature.insert("origin".into(), json!(at));
+                    feature.insert("angle".into(), json!(format!("{} rad", s.moved.angle)));
+                }
+                (&s.name, feature)
+            }
             Step::Scale(s) => {
                 let mut feature = object(
                     json!({ "type": "scale", "bodies": s.bodies, "origin": s.origin, "factor": "1" }),
@@ -2345,6 +2357,44 @@ pub(crate) mod tests {
             d["features"][3]["extent"],
             json!({ "convention": "total_distance", "direction": "positive", "distance": "d7",
                     "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    /// As SolidCraft saves solid.transform_face.
+    #[test]
+    fn writes_moved_faces() {
+        use crate::model::MoveFace;
+        use crate::moved::FaceMotion;
+        let mut part = crate::model::tests::sample();
+        let moved = |angle: f64, translate: [f64; 3]| FaceMotion {
+            face: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            angle,
+            translate,
+        };
+        for (name, moved, translate) in [
+            ("Move1", moved(0.0, [0.0, 0.0, -2.0]), ["0 mm", "0 mm", "-d3"]),
+            ("Rotate1", moved(0.5, [0.0, 0.0, 0.0]), ["0 mm", "0 mm", "0 mm"]),
+        ] {
+            part.steps.push(Step::MoveFace(MoveFace {
+                name: name.into(),
+                body: "Solid1".into(),
+                moved,
+                translate: translate.map(String::from),
+            }));
+        }
+        let d = write(&part, "plate").json;
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "transform_face", "body": "Solid1", "face": [1.0, 2.0, 3.0],
+                    "rotate_axis": [0.0, 0.0, 1.0], "translate": ["0 mm", "0 mm", "-d3"],
+                    "id": 4, "name": "Move1" })
+        );
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "transform_face", "body": "Solid1", "face": [1.0, 2.0, 3.0],
+                    "rotate_axis": [0.0, 0.0, 1.0], "translate": ["0 mm", "0 mm", "0 mm"],
+                    "origin": [1.0, 2.0, 3.0], "angle": "0.5 rad", "id": 5, "name": "Rotate1" })
         );
     }
 

@@ -1087,6 +1087,29 @@ The points are kept as a shell's are: a later sketch gets no face pick on a face
 - whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
 - no body yet, or an earlier feature lost that the picks would need (33).
 
+**Moved faces**: the direct edits `Move` and `Rotate` of faces, and `Move Face` (FORMAT.md
+"Move body, direct edit", the other form) → `solid.transform_face {face, body, translate,
+origin, axis, angle}` (document: `{"type": "transform_face", body, face, rotate_axis,
+translate, origin, angle}`), one for each face the motion changes. The rules of the motion are
+shared with Fusion (`autodesk_core::moved`; `docs/fusion/MAPPING.md` "MoveFace"): only the part
+that changes the face, a turn about the face's own point, the foremost first, a chamfer at the
+end of a shaft made again. Here in addition:
+
+- The faces and the points that pick them are those of the stored bodies just before the
+  feature's step. The body needs a name (the command requires it): the label of its node, as for
+  a split.
+- `translate` in the document is the parameter typed for it where that is the way along x, y or
+  z; the command gets the numbers. Snapped or oblique moves, and turns, stand as numbers (loss
+  `placement-numbers`, degraded; 16 features in 7 parts).
+- Several faces: `Move1 (1)`, `Move1 (2)`, ... (loss `faces-one-by-one`, degraded; 15 features
+  in 7 parts).
+- The old points are kept as a shell's are: no later pick lands on a face that has moved away.
+- Not carried over (`feature-error`): the feature has no step in the history, a face is not on
+  the bodies before it, no name for the body, no body yet, an earlier feature lost.
+
+62 features in 28 parts are written, as 129 steps; 18 of these parts lose no feature then.
+SolidCraft has not yet confirmed them, nor that the command takes `name`.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

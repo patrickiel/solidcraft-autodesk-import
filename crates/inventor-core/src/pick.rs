@@ -5,8 +5,40 @@
 //! edge of the face. Lengths are mm.
 
 use crate::blend::nearest;
-use crate::brep::{distance_from_curve, Face, Loop, Solid, Surface};
+use crate::brep::{distance_from_curve, Curve, Face, Loop, Solid, Surface};
 use crate::geom::{add, cross, dot, mul, sub, unit, V3};
+
+/// Points along each edge of a face, with its ends: of an ellipse or its arc four points of the
+/// whole curve, of a spline four in each of its spans.
+pub fn borders(solid: &Solid, face: &Face) -> Vec<Vec<V3>> {
+    let of = |edge: usize| -> Option<Vec<V3>> {
+        let edge = solid.edges.get(edge)?;
+        let mut points = vec![*solid.points.get(edge.start)?, *solid.points.get(edge.end)?];
+        match solid.curves.get(edge.curve)? {
+            Curve::Line { .. } => {}
+            Curve::Ellipse {
+                centre,
+                normal,
+                major,
+                radius,
+                ratio,
+            } => {
+                let minor = mul(cross(*normal, *major), ratio * radius);
+                let major = mul(*major, *radius);
+                for way in [major, minor, mul(major, -1.0), mul(minor, -1.0)] {
+                    points.push(add(*centre, way));
+                }
+            }
+            spline => points.extend(spline.spline_samples(4)),
+        }
+        Some(points)
+    };
+    let edges = face.loops.iter().flat_map(|l| match l {
+        Loop::Edges(edges) => &edges[..],
+        Loop::Vertex(_) => &[],
+    });
+    edges.filter_map(|&(edge, _)| of(edge)).collect()
+}
 
 /// A place on the way from the edge counts as inside the face while every edge of the face is
 /// at least this share of the way gone away from it.
@@ -150,6 +182,30 @@ mod tests {
         );
         let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         crate::stored_solid(&data, None).unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    /// Every edge of a face gives points that lie on its curve, a round one more than its ends.
+    #[test]
+    fn borders_follow_the_edges_of_a_face() {
+        let solid = fixture("verbinder");
+        for face in &solid.faces {
+            let uses = face.loops.iter().flat_map(|l| match l {
+                Loop::Edges(edges) => &edges[..],
+                Loop::Vertex(_) => &[],
+            });
+            let curves: Vec<_> = uses
+                .map(|&(e, _)| &solid.curves[solid.edges[e].curve])
+                .collect();
+            let borders = borders(&solid, face);
+            assert_eq!(borders.len(), curves.len());
+            for (points, curve) in borders.iter().zip(curves) {
+                let line = matches!(curve, Curve::Line { .. });
+                assert!(if line { points.len() == 2 } else { points.len() > 4 });
+                for &p in points {
+                    assert!(distance_from_curve(curve, p) < 1e-6);
+                }
+            }
+        }
     }
 
     /// Nearly every face of the fixtures gets a point; it lies on the face's surface and off

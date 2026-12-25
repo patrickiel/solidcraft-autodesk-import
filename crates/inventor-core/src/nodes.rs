@@ -133,6 +133,8 @@ pub const PIPE_THREAD_NOTE: &str = "b269acef";
 /// removed, and the faces with a thickness of their own.
 pub const SHELL_SIDE: &str = "b3a169e4";
 pub const FACE_COLLECTION: &str = "24bcb2f1";
+/// How a feature that moves faces was told where to: freely, along a direction, ...
+pub const MOVED_FACES: &str = "ef8279fb";
 pub const THICKNESS_SETS: &str = "eff2257a";
 pub const EDGE_COLLECTION: &str = "90874d51";
 /// The copies a pattern leaves out (FORMAT.md "Patterns").

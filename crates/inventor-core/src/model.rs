@@ -3,6 +3,7 @@
 
 use crate::container::Release;
 use crate::geom::{Frame, V2, V3};
+use crate::moved::FaceMotion;
 use crate::nodes::Health;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +70,7 @@ pub struct Counts {
     pub moved: usize,
     pub scaled: usize,
     pub deleted: usize,
+    pub moved_faces: usize,
     pub unsupported: usize,
 }
 
@@ -286,6 +288,7 @@ pub enum Step {
     Move(Move),
     Scale(Scale),
     DeleteFaces(DeleteFaces),
+    MoveFace(MoveFace),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -815,6 +818,7 @@ impl Step {
             Step::Move(s) => &s.name,
             Step::Scale(s) => &s.name,
             Step::DeleteFaces(s) => &s.name,
+            Step::MoveFace(s) => &s.name,
         }
     }
 
@@ -843,7 +847,8 @@ impl Step {
             | Step::Split(_)
             | Step::Move(_)
             | Step::Scale(_)
-            | Step::DeleteFaces(_) => Vec::new(),
+            | Step::DeleteFaces(_)
+            | Step::MoveFace(_) => Vec::new(),
         }
     }
 }
@@ -880,6 +885,18 @@ pub struct Move {
     /// A point of the axis (mm), its direction (right-handed) and the angle; none: only moved.
     pub turn: Option<(V3, V3, String)>,
     /// The ways along x, y and z.
+    pub translate: [String; 3],
+}
+
+/// One face of a body moved or turned, the faces beside it drawn along (MAPPING.md "Moved
+/// faces").
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveFace {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    pub moved: FaceMotion,
+    /// The shift along x, y and z as expressions, the parameters the user typed where they say it.
     pub translate: [String; 3],
 }
 

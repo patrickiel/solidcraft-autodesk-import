@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::brep::{Around, Curve, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
 use crate::geom::{
@@ -16,6 +16,7 @@ use crate::gear::Teeth;
 use crate::keyway;
 use crate::kinds;
 use crate::model::*;
+use crate::moved::{face_motions, FaceStep, FaceToMove};
 use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
@@ -198,6 +199,7 @@ enum Kind {
     Scale,
     /// faces taken off a body
     DeleteFaces,
+    MoveFaces,
 }
 
 /// A feature that made it into the model.
@@ -4993,6 +4995,12 @@ impl<'a> Converter<'a> {
             && properties.len() == 4
         {
             Some(Kind::DeleteFaces)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::MOVED_FACES)
+            && at(8) == Some(n::SPLIT_BODY)
+            && at(12) == Some(n::TRANSFORM)
+        {
+            Some(Kind::MoveFaces)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5054,6 +5062,7 @@ impl<'a> Converter<'a> {
             })
             .collect();
         // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // or moves faces of it
         for r in m.records() {
             let named = match &r.body {
                 Body::Pattern { features, tail, .. } if features.is_empty() => tail,
@@ -5061,6 +5070,10 @@ impl<'a> Converter<'a> {
                     if matches!(self.kind_of(r), Some(Kind::Move | Kind::Scale)) =>
                 {
                     properties
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
+                    self.split_bodies.extend(self.one_body(properties, 8));
+                    continue;
                 }
                 _ => continue,
             };
@@ -5177,6 +5190,7 @@ impl<'a> Converter<'a> {
                 Kind::Move => "move",
                 Kind::Scale => "scale",
                 Kind::DeleteFaces => "delete face",
+                Kind::MoveFaces => "move face",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5257,6 +5271,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.deleted += 1;
                     self.delete_faces(f.number, properties, &name)
                 }
+                (Kind::MoveFaces, Body::Feature { properties }) => {
+                    self.out.counts.moved_faces += 1;
+                    self.move_faces(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5297,6 +5315,7 @@ impl<'a> Converter<'a> {
                         Step::Move(x) => Some(x.name.clone()),
                         Step::Scale(x) => Some(x.name.clone()),
                         Step::DeleteFaces(x) => Some(x.name.clone()),
+                        Step::MoveFace(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5936,7 +5955,7 @@ impl<'a> Converter<'a> {
             let bodies = (self.before_shell)(index).map_err(|why| {
                 format!("the body it hollows out cannot be read from the file ({why})")
             })?;
-            faces = self.removed_faces(&self.face_ids(items)?, &bodies)?;
+            faces = self.removed_faces(&self.face_ids(items, "removes")?, &bodies)?;
         }
         if outside {
             // the wall stands on the outside: the body grows by it on every side at most
@@ -5957,16 +5976,16 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// The face ids of the items of a face collection.
-    fn face_ids(&self, items: &[u32]) -> R<Vec<u32>> {
+    /// The face ids of the items of a face collection; `does` is what the feature does to them.
+    fn face_ids(&self, items: &[u32], does: &str) -> R<Vec<u32>> {
         let mut all = Vec::new();
         for &item in items {
             match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
                 Some(Body::FaceItem { ids }) if !ids.is_empty() => all.extend(ids),
                 Some(Body::FaceItem { .. }) => {
-                    return Err("a face it removes has lost its name in the file".into())
+                    return Err(format!("a face it {does} has lost its name in the file"))
                 }
-                _ => return Err("a face it removes could not be read".into()),
+                _ => return Err(format!("a face it {does} could not be read")),
             }
         }
         Ok(all)
@@ -5975,40 +5994,200 @@ impl<'a> Converter<'a> {
     /// A point on each of the faces with these ids, on the bodies the file had just before the
     /// feature that removes them.
     fn removed_faces(&self, ids: &[u32], bodies: &[Solid]) -> R<Vec<V3>> {
-        let mut faces: Vec<V3> = Vec::new();
-        for &id in ids {
-            let found: Vec<(&Solid, &crate::brep::Face)> = bodies
-                .iter()
-                .flat_map(|solid| {
-                    solid
-                        .faces
-                        .iter()
-                        .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
-                        .map(move |f| (solid, f))
-                })
-                .collect();
-            let (solid, face) = match found[..] {
-                [one] => one,
-                [] => {
-                    return Err("a face it removes is not on the bodies the file had \
-                                before it"
-                        .into())
-                }
-                _ => {
-                    return Err(format!(
-                        "a face it removes stands for {} faces of the body the file \
-                         had before it",
-                        found.len()
-                    ))
-                }
+        let found = named_faces(ids, bodies, "removes")?;
+        Ok(found.into_iter().map(|(_, _, p)| p).collect())
+    }
+
+    /// Faces of a body moved or turned in their place, the faces beside them drawn along: Move
+    /// Face, and the direct edits Move and Rotate of faces (MAPPING.md "Moved faces"). The
+    /// stored motion says where each goes; SolidCraft moves one face at a time.
+    fn move_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it moves could not be read".into());
+        };
+        let Some(Body::Transform { matrix }) =
+            self.prop(properties, 12, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it moves the faces by could not be read".into());
+        };
+        let mut matrix = *matrix;
+        // the parameters typed for the shift
+        let (mut by, mut straight) = ([0; 3], false);
+        if properties.get(2).is_some_and(|&p| p != 0) {
+            // along a direction by a distance: the matrix is that of no motion
+            let along = self.prop(properties, 2, n::DIRECTION).map(|r| &r.body);
+            let against = self.prop(properties, 4, n::BOOLEAN).map(|r| &r.body);
+            let distance = properties.get(3).and_then(|&p| self.parameter_value(p));
+            let (
+                Some(Body::Direction { along }),
+                Some(Body::Boolean { value: against }),
+                Some(distance),
+            ) = (along, against, distance)
+            else {
+                return Err(
+                    "the direction and the distance it moves the faces by could not be read"
+                        .into(),
+                );
             };
-            let p = crate::pick::face_point(solid, face)
-                .ok_or("no point is worked out that picks one of the faces it removes")?;
-            if !faces.contains(&vec3(p)) {
-                faces.push(vec3(p));
+            let (turned, shift) = placing::parts(&matrix);
+            if placing::axis_and_angle(&turned).is_some() || shift.iter().any(|v| num(*v) != 0.0) {
+                return Err("it moves the faces by a distance and by a matrix as well".into());
+            }
+            let way = if *against { -distance } else { distance };
+            for (row, along) in matrix.iter_mut().zip(along) {
+                row[3] = way * along;
+            }
+            by[0] = properties[3];
+        } else {
+            match m.placed_by(properties[12]) {
+                Some(Placed::Move { by: typed }) => by = typed,
+                Some(Placed::Drag { by: typed }) => (by, straight) = (typed, true),
+                _ => {}
             }
         }
-        Ok(faces)
+        if self.body.is_none() {
+            return Err("there is no body to move faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it moves cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "moves")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it moves faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "moves")?;
+        let on = self
+            .one_body(properties, 8)
+            .ok_or("the body it moves faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it moves faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let borders: Vec<_> = found
+            .iter()
+            .map(|(solid, face, _)| crate::pick::borders(solid, face))
+            .collect();
+        let faces: Vec<FaceToMove> = found
+            .iter()
+            .zip(&borders)
+            .map(|((solid, face, p), b)| (*p, &solid.surfaces[face.surface], &b[..]))
+            .collect();
+        let flat = std::array::from_fn(|i| matrix[i / 4][i % 4]);
+        let steps = face_motions(&faces, &flat)
+            .ok_or("its matrix mirrors or distorts the faces")?;
+        if steps.is_empty() {
+            return Err("it leaves each of its faces where it is".into());
+        }
+        let given = by.map(|p: u32| self.parameter_value(p).unwrap_or(f64::NAN) * 10.0);
+        let several = steps.len() > 1;
+        let (mut linked, mut chamfered) = (true, false);
+        let mut names = Vec::new();
+        for (k, step) in steps.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            self.out.steps.push(match step {
+                FaceStep::Move(moved) => {
+                    let amounts = placing::moved_by(moved.translate, given, straight);
+                    linked &= moved.angle == 0.0;
+                    let translate = amounts.map(|a| {
+                        let (text, typed) = self.typed(a, &by, " mm");
+                        linked &= typed || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                        text
+                    });
+                    Step::MoveFace(MoveFace {
+                        name,
+                        body: body.clone(),
+                        moved,
+                        translate,
+                    })
+                }
+                FaceStep::Chamfer {
+                    edges,
+                    distance,
+                    second,
+                } => {
+                    chamfered = true;
+                    Step::Chamfer(Chamfer {
+                        name,
+                        edges,
+                        distance: format!("{} mm", text(distance)),
+                        distance2: second.map(|v| format!("{} mm", text(v))),
+                        angle: None,
+                        flip: false,
+                    })
+                }
+            });
+        }
+        // where they were there is no face any more
+        self.opened.extend(found.iter().map(|(_, _, p)| *p));
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::MoveFaces);
+        built.more.extend(names);
+        self.built.push((number, built));
+        if chamfered {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} takes a chamfer along with its face: here the face is moved past \
+                     the chamfer, which removes it, and to its place, and the chamfer is made \
+                     there again"
+                ),
+                "chamfers-made-again",
+            );
+        } else if several {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} moves several faces at once: here it is one feature for each face \
+                     it changes"
+                ),
+                "faces-one-by-one",
+            );
+        }
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the faces where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
     }
 
     /// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete
@@ -6047,7 +6226,7 @@ impl<'a> Converter<'a> {
                     .into(),
             );
         }
-        let ids = self.face_ids(items)?;
+        let ids = self.face_ids(items, "removes")?;
         if ids.is_empty() {
             return Err("it names no face".into());
         }
@@ -11076,6 +11255,49 @@ fn place(i: u32, centred: bool) -> f64 {
 /// makes 8 copies, and SolidCraft takes a whole number only.
 fn is_the_count(parameter: Option<f64>, count: u32) -> bool {
     parameter.is_some_and(|v| (v - f64::from(count)).abs() <= 1e-9)
+}
+
+/// The faces with these ids on `bodies`, those the file had just before the feature that
+/// `does` something to them, each once and with a point that picks it.
+fn named_faces<'b>(
+    ids: &[u32],
+    bodies: &'b [Solid],
+    does: &str,
+) -> R<Vec<(&'b Solid, &'b Face, V3)>> {
+    let mut faces: Vec<(&Solid, &Face, V3)> = Vec::new();
+    for &id in ids {
+        let found: Vec<(&Solid, &Face)> = bodies
+            .iter()
+            .flat_map(|solid| {
+                solid
+                    .faces
+                    .iter()
+                    .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
+                    .map(move |f| (solid, f))
+            })
+            .collect();
+        let (solid, face) = match found[..] {
+            [one] => one,
+            [] => {
+                return Err(format!(
+                    "a face it {does} is not on the bodies the file had before it"
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "a face it {does} stands for {} faces of the body the file had before it",
+                    found.len()
+                ))
+            }
+        };
+        let p = crate::pick::face_point(solid, face).ok_or_else(|| {
+            format!("no point is worked out that picks one of the faces it {does}")
+        })?;
+        if !faces.iter().any(|f| f.2 == vec3(p)) {
+            faces.push((solid, face, vec3(p)));
+        }
+    }
+    Ok(faces)
 }
 
 #[cfg(test)]
