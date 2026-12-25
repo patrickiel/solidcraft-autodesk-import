@@ -2569,6 +2569,7 @@ others within a second of before.
 | `torus-surface`, \|minor\| > \|major\| | `DEGENERATE_TOROIDAL_SURFACE` with radii \|major\| and \|minor\| and select_outer = major > 0 (the outer part; `.F.` is the inner part) |
 | face | `ADVANCED_FACE(bounds, surface, same_sense)`; same_sense = sense is forward when the STEP normal is the stored normal, the opposite otherwise. The STEP normal is the stored one for a plane; for cylinder and cone (STEP: away from the axis) when cosine > 0; for a sphere (STEP: away from the centre) when radius > 0; for a torus (STEP: away from the centre line of the tube) when minor > 0, and the other way round on the inner part of a self-cutting torus, where the STEP normal points to the centre line; for a spline surface (STEP: ∂/∂u × ∂/∂v) when the reading rule above says so |
 | face on a ring torus that keeps the handle (every loop a hole) | the same `ADVANCED_FACE` with a first bound of its own: the torus's two seam circles (*Torus faces that keep the handle*, below) |
+| face with edge loops on a torus whose tube crosses its axis, both tips as vertex loops | the same `ADVANCED_FACE` with a seam from tip to tip in place of the two vertex loops (*Torus faces that hold both tips*, below) |
 | lump with one shell | `MANIFOLD_SOLID_BREP` on a `CLOSED_SHELL` |
 | lump with voids | `BREP_WITH_VOIDS(outer CLOSED_SHELL, (voids))`. Each void is `ORIENTED_CLOSED_SHELL(*, CLOSED_SHELL, .F.)`: STEP wants the shell as seen from inside the void and then turned over, so its faces are written with the opposite same_sense and their bounds as `FACE_BOUND(.., .F.)` (the loops still run for the stored normal) |
 
@@ -2724,6 +2725,23 @@ loops alone decide.
 Faces turned over that are no thin ring stay "no reference": a spline face with 14 holes
 (`ringOuter_Split_MIR.ipt`), a plane face of 31 arcs and lines (`Trimmed Leaktite ... Hopper
 V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`.
+
+**Torus faces that hold both tips** (measured on 0.68.0; `step::tip_seam`). A ball's seat
+revolved a little off its axis lies on a lemon (|minor| > |major|), and the face can be the
+whole lemon but for a hole: its loops are the hole and the two tips, each a loop of one vertex.
+With the tips as `VERTEX_LOOP`s SolidCraft keeps the other side of the hole ("N faces turned
+over", "needs repair", and the body closed, its volume wrong). With the tips left out it does
+the same, and with `same_sense` turned as well it says nothing at all and still has the wrong
+side: a missing remark proves no side here, the volume does. So in place of the two vertex loops
+the writer gives the face one bound along the arc of the tube's circle from tip to tip and back,
+in the middle of the widest angle round the axis that the other loops leave free (0.02 rad at
+least, else the vertex loops stay). The loop has no area: the face is the same.
+
+`20_Cube_Insert_Kinematic_Mirrormount_Plate.ipt`: a plate 40 × 30 × 4 mm with four such seats
+(tube 2.45, 0.13352 off the axis, the plate's face 0.7 mm beside the axis). By the lemon's
+integral each seat holds 38.8769 mm³ and the cap on the other side of the plane 15.0884 mm³:
+4800 − 4 · 38.8769 = 4644.492 mm³ is the part, and what the seam gives (area 3076.235 mm²);
+4860.354 = 4800 + 4 · 15.0884 mm³, four bumps, is what the vertex loops gave.
 
 **Torus faces that keep the handle** (measured on 0.52.0; `step::torus_seams`). A face on a
 ring torus (`TOROIDAL_SURFACE`) can be the whole torus but for some holes: none of its loops

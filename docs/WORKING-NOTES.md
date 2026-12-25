@@ -705,6 +705,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (MAPPING "Torus faces that keep the handle"). Repro 3, reported: #25090. With them the remark "N faces on a
   sphere or torus that are the outside of their loops given the surface's seams" goes too.
   On a sphere the pole decides: one inside a hole reads (MAPPING "Frame of a sphere").
+- **A lemon torus but for a hole** (`DEGENERATE_TOROIDAL_SURFACE`, both tips as `VERTEX_LOOP`s)
+  reads as the hole, also with `same_sense` turned, then without any remark: compare a volume
+  calculated by hand before taking a silent import for right. The writer adds a seam from tip to
+  tip (MAPPING "Torus faces that hold both tips").
+- What is still "turned over" in the corpus (0.68.0) are slivers and folded faces the files store: a
+  loop that runs along a line and back (`upper_plate.ipt`), an arc and a spline on one circle
+  (`ME-2.ipt`), two splines 0.002 mm apart (`472-1321.ipt`). Nothing to write otherwise.
 - Its own `faces` count is lower than the kernel's (`kernel.faces`) whenever neighbouring faces
   lie on one surface (two half cylinders of a hole count as one). Compare the kernel's count;
   more faces than written is normal (a face split at its seam).

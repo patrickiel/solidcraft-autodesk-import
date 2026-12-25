@@ -893,6 +893,9 @@ fn sphere_frame(centre: V3, pole: V3, u: V3, radius: f64, points: &SpherePoints)
 /// The least angle (radians) the loops of a torus face must leave free for a seam circle.
 const SEAM_ROOM: f64 = 0.02;
 
+/// How far (mm) a face's vertex may lie from the point where its torus meets the axis.
+const TIP_OFF: f64 = 0.001;
+
 /// For a face on a ring torus whose loops are all holes (none goes round the axis or round
 /// the tube, and the face lies outside each: it keeps the handle of the torus): the angles
 /// round the axis and round the tube of its two seam circles, each in the middle of the
@@ -977,20 +980,81 @@ fn torus_seams(
             }
         }
     }
-    let free = |taken: &mut Vec<(f64, f64)>| -> Option<f64> {
-        taken.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut reach = taken.first()?.1;
-        let mut best: Option<(f64, f64)> = None;
-        for &(a, b) in &taken[1..] {
-            if (0.0..TAU).contains(&reach) && a - reach > best.map_or(SEAM_ROOM, |g| g.0) {
-                best = Some((a - reach, (a + reach) / 2.0));
-            }
-            reach = reach.max(b);
-        }
-        best.map(|g| g.1)
-    };
     let [mut round_axis, mut round_tube] = taken;
-    Some((free(&mut round_axis)?, free(&mut round_tube)?))
+    Some((widest_free(&mut round_axis)?, widest_free(&mut round_tube)?))
+}
+
+/// For a face with edge loops on a torus whose tube crosses its axis (apple or lemon) that
+/// holds both points where the surface meets the axis, each as a vertex loop: those two
+/// vertices, the one below the centre first, and the arc of the tube's circle from the one to
+/// the other in the middle of the widest angle round the axis the loops leave free
+/// (docs/inventor/MAPPING.md "Torus faces that hold both tips").
+fn tip_seam(solid: &Solid, loops: &[Loop], surface: &Surface) -> Option<([usize; 2], Curve)> {
+    use std::f64::consts::{PI, TAU};
+    let &Surface::Torus { centre, axis, u, major, minor, .. } = surface else {
+        return None;
+    };
+    if major.abs() >= minor {
+        return None;
+    }
+    let x = perpendicular(axis, u);
+    let y = cross(axis, x);
+    let height = (minor * minor - major * major).sqrt();
+    let mut tips = [None; 2];
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    for l in loops {
+        let uses = match l {
+            Loop::Vertex(v) => {
+                let side = usize::from(dot(sub(solid.points[*v], centre), axis) > 0.0);
+                let tip = add(centre, mul(axis, if side == 1 { height } else { -height }));
+                let off = sub(solid.points[*v], tip);
+                if dot(off, off).sqrt() > TIP_OFF || tips[side].replace(*v).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            Loop::Edges(uses) => uses,
+        };
+        let angles: Vec<f64> = loop_polyline(solid, uses)
+            .iter()
+            .map(|p| sub(*p, centre))
+            .map(|d| dot(d, y).atan2(dot(d, x)))
+            .collect();
+        for (i, &a) in angles.iter().enumerate() {
+            let step = (angles[(i + 1) % angles.len()] - a + PI).rem_euclid(TAU) - PI;
+            let from = (a + step.min(0.0)).rem_euclid(TAU);
+            for turn in [-TAU, 0.0, TAU] {
+                taken.push((from + turn, from + turn + step.abs()));
+            }
+        }
+    }
+    let [Some(below), Some(above)] = tips else { return None };
+    let angle = widest_free(&mut taken)?;
+    let away = add(mul(x, angle.cos()), mul(y, angle.sin()));
+    let arc = Curve::Ellipse {
+        centre: add(centre, mul(away, major)),
+        normal: cross(away, axis),
+        major: away,
+        radius: minor,
+        ratio: 1.0,
+    };
+    Some(([below, above], arc))
+}
+
+/// The middle of the widest angle in one turn that the `taken` ones leave free (each given in
+/// the turn before, the turn and the one after), when it is wider than `SEAM_ROOM`.
+fn widest_free(taken: &mut [(f64, f64)]) -> Option<f64> {
+    use std::f64::consts::TAU;
+    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut reach = taken.first()?.1;
+    let mut best: Option<(f64, f64)> = None;
+    for &(a, b) in &taken[1..] {
+        if (0.0..TAU).contains(&reach) && a - reach > best.map_or(SEAM_ROOM, |g| g.0) {
+            best = Some((a - reach, (a + reach) / 2.0));
+        }
+        reach = reach.max(b);
+    }
+    best.map(|g| g.1)
 }
 
 /// The outer circles of the thin flat rings: for every plane face bounded by two whole
@@ -1546,7 +1610,23 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                             .push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
                     }
                 }
+                // SolidCraft takes two tips as vertex loops for no part of the face and keeps the
+                // other side of its holes: a seam from the one to the other instead
+                let tips = tip_seam(solid, &face.loops, &written[face.surface]).filter(|_| edged);
+                if let Some((ends, arc)) = &tips {
+                    let [from, to] = ends.map(|v| topology.vertex(&mut w, Vertex::Stored(v)));
+                    let c = w.curve(arc);
+                    let seam = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{c},.T.)"));
+                    let there_and_back = [true, false].map(|along| {
+                        w.add(&format!("ORIENTED_EDGE('',*,*,#{seam},{})", logical(along)))
+                    });
+                    let boundary = w.add(&format!("EDGE_LOOP('',({}))", list(&there_and_back)));
+                    bounds.push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
+                }
                 for l in face.loops.iter().filter(|_| edged) {
+                    if tips.is_some() && matches!(l, Loop::Vertex(_)) {
+                        continue;
+                    }
                     let boundary = match l {
                         Loop::Vertex(v) => {
                             let v = topology.vertex(&mut w, Vertex::Stored(*v));
@@ -2993,6 +3073,58 @@ mod tests {
         };
         let (axis, _, _) = frame_of(&solid);
         assert!(dot(axis, n).abs() > 0.999, "{axis:?}");
+    }
+
+    #[test]
+    fn a_lemon_that_holds_both_tips_is_written_with_a_seam_between_them() {
+        // a ball's seat of revolution (tube 2.45 about a line 0.1335 off the axis) cut by a
+        // plane 0.7 beside the axis: the face is the side with the tips, which SolidCraft
+        // 0.68.0 gave up for the other one when they were written as vertex loops
+        let (major, minor, cut) = (-0.1335_f64, 2.45_f64, 0.7_f64);
+        let mut ball = Ball::new();
+        ball.s.surfaces[0] = Surface::Torus {
+            centre: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+            major,
+            minor,
+            outward: true,
+        };
+        let height = (minor * minor - major * major).sqrt();
+        let (top, bottom) = (ball.point([0.0, 0.0, height]), ball.point([0.0, 0.0, -height]));
+        // the plane x = 0.7 meets the lemon where the distance from the axis is at least 0.7
+        let reach = ((cut - major) / minor).acos();
+        let rim = |t: f64, side: f64| {
+            let away = major + minor * t.cos();
+            let y = (away * away - cut * cut).max(0.0).sqrt();
+            [cut, side * y, minor * t.sin()]
+        };
+        let mut points: Vec<V3> = (0..=32)
+            .map(|i| rim(reach * (i as f64 / 16.0 - 1.0), 1.0))
+            .collect();
+        points.extend((1..=32).map(|i| rim(reach * (1.0 - i as f64 / 16.0), -1.0)));
+        let start = ball.point(points[0]);
+        let rim = ball.curve(Curve::Spline {
+            degree: 1,
+            multiplicities: (0..=64).map(|i| if i % 64 == 0 { 2 } else { 1 }).collect(),
+            knots: (0..=64).map(f64::from).collect(),
+            points,
+            weights: None,
+            closed: true,
+            tolerance: 0.0,
+        });
+        let rim = ball.edge(start, start, rim);
+        ball.face(0, vec![vec![(rim, true)]]);
+        let mut solid = ball.s;
+        solid.faces[0].loops.extend([Loop::Vertex(top), Loop::Vertex(bottom)]);
+        let ([below, above], arc) =
+            tip_seam(&solid, &solid.faces[0].loops, &solid.surfaces[0]).unwrap();
+        assert_eq!((below, above), (bottom, top));
+        let Curve::Ellipse { centre, major: away, .. } = arc else { panic!() };
+        // across the axis from the hole, its circle's centre on the hole's side
+        assert!(away[0] < -0.999 && centre[0] > 0.13, "{away:?} {centre:?}");
+        // one tip alone is no such face
+        assert!(tip_seam(&solid, &solid.faces[0].loops[..2], &solid.surfaces[0]).is_none());
     }
 
     #[test]
