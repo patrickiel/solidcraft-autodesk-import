@@ -466,6 +466,17 @@ fn no_solid(
     }
 }
 
+/// The item on an exact body whose edges and vertices were made to meet (`remark`:
+/// `Reference::remark`).
+fn ends_moved_item(remark: &str) -> Loss {
+    Loss {
+        severity: "info",
+        subject: "exact body".into(),
+        message: remark.to_string(),
+        code: inventor_core::mended::CODE,
+    }
+}
+
 fn exact_body_item(why: &str) -> Loss {
     Loss {
         severity: "dropped",
@@ -812,7 +823,10 @@ impl Guest for Plugin {
             _ => file.name.as_str(),
         };
         control::progress(0.6, "Reading the stored solid");
-        let reference = source.reference(name);
+        let mut reference = match exact_only {
+            true => source.reference(name),
+            false => source.own_reference(name),
+        };
         source.forget_solid();
         // the file is asked again only for the body after a fillet SolidCraft refuses
         let source = Some(source).filter(|_| {
@@ -827,13 +841,13 @@ impl Guest for Plugin {
         }
         control::progress(0.75, "Writing the design");
         let document = inventor_core::document::write(&part, name);
-        let exact = |history: &Value| {
+        let exact = |history: &Value, reference: &Result<inventor_core::Reference, Vec<String>>| {
             reference
                 .as_ref()
                 .ok()
                 .map(|r| inventor_core::document::exact_body_bytes(history, &r.step, name))
         };
-        let mut exact_bytes = exact(&document.json);
+        let mut exact_bytes = exact(&document.json, &reference);
         control::progress(
             0.85,
             if exact_only {
@@ -854,7 +868,14 @@ impl Guest for Plugin {
         // with the option nothing is staged and `evaluate` is not called
         let mut checked = match exact_only {
             true => selfcheck::unchecked(part, document, &reference),
-            false => selfcheck::check(part, document, name, &reference, &mut host, &mut after),
+            false => selfcheck::check(
+                part,
+                document,
+                name,
+                &mut reference,
+                &mut host,
+                &mut after,
+            ),
         };
         if !exact_only {
             evaluate::reset();
@@ -863,6 +884,12 @@ impl Guest for Plugin {
             return Err(PluginError::Cancelled);
         }
         let mut outcome = decide(&checked, choice);
+        // the stored solid is the text of the second try: said where that solid is given (the
+        // note of the check says it where the history is)
+        let remark = reference.as_ref().ok().and_then(|r| r.remark.as_deref());
+        if outcome.design == Design::ExactBody {
+            outcome.loss.extend(remark.map(ends_moved_item));
+        }
         // the part's component coloured by how it came in, and the legend as the second item
         let look = part_status(&outcome).filter(|_| colors);
         if colors {
@@ -888,10 +915,10 @@ impl Guest for Plugin {
         }
         let bytes = if outcome.design == Design::ExactBody && exact_bytes.is_some() {
             // the sketches of the design as it is now: one SolidCraft refused is not in it;
-            // and its colour
-            if checked.left_out.iter().any(|l| l.sketch) || look.is_some() {
+            // its colour; and the solid of the second try
+            if checked.left_out.iter().any(|l| l.sketch) || look.is_some() || remark.is_some() {
                 drop(exact_bytes.take());
-                exact_bytes = exact(&checked.document);
+                exact_bytes = exact(&checked.document, &reference);
             }
             exact_bytes.unwrap_or_default()
         } else {
@@ -1131,6 +1158,8 @@ mod tests {
             faces: 6,
             pieces: 1,
             tolerance: oracle::Tolerance::default(),
+            mended: None,
+            remark: None,
         });
         let checked = run(&solid);
         {

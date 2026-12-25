@@ -166,12 +166,15 @@ fn one(
         return Err((UNCHECKED, "the part has no stored solid".into()));
     };
     // the text held for the part is the reference: lent to the check, not written again
-    let reference: Result<Reference, Vec<String>> = Ok(Reference {
+    let mut reference: Result<Reference, Vec<String>> = Ok(Reference {
         step: std::mem::take(&mut body.step),
         solids: body.solids,
         faces: body.faces,
         pieces: body.pieces,
         tolerance: body.tolerance,
+        // an assembly places its parts' solids as the files have them
+        mended: None,
+        remark: None,
     });
     let mut asked = Some((part, written));
     let mut found = None;
@@ -189,7 +192,7 @@ fn one(
             part,
             written,
             &name,
-            &reference,
+            &mut reference,
             &mut recording,
             &mut after,
         );

@@ -8,6 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+use crate::ends::Loose;
 use crate::geom::{add, cross, dot, mul, sub, unit, V3};
 use crate::helix;
 use crate::layouts;
@@ -969,9 +970,18 @@ pub struct Solid {
     /// is measured for a solid whose edges lie on their faces; docs/inventor/MAPPING.md "The
     /// uncertainty written").
     pub band: f64,
+    /// The edges with a vertex off their curve that can be made to meet (`ends.rs`): the
+    /// second try writes them so (`mended.rs`).
+    pub loose: Vec<Loose>,
 }
 
 impl Solid {
+    /// How far (mm) the end of an edge or its vertex is moved at most for them to meet
+    /// ([`Solid::loose`]).
+    pub fn ends_moved(&self) -> f64 {
+        self.loose.iter().map(|l| l.off).fold(0.0, f64::max)
+    }
+
     /// The largest fit tolerance (mm) among the spline surfaces the faces lie on: how far a
     /// face may be from the true face of the part. 0 when every face is on an exact surface.
     pub fn surface_tolerance(&self) -> f64 {
@@ -2401,6 +2411,18 @@ impl<'a> Reader<'a> {
             let (first, last) = (knots[0], knots[knots.len() - 1]);
             span = (span.0.clamp(first, last), span.1.clamp(first, last));
         }
+        // what the file allows between a vertex and its curve
+        let fit = match &self.out.curves[curve] {
+            Curve::Spline { tolerance, .. } => *tolerance,
+            _ => 0.0,
+        };
+        self.out.loose.extend(crate::ends::loose(
+            self.out.edges.len() - 1,
+            &self.out.curves[curve],
+            span,
+            [self.out.points[a], self.out.points[b]],
+            [a, b].map(|v| self.point_gaps[v] + gap + fit),
+        ));
         self.spans.push(span);
         self.out.gap = self.out.gap.max(gap);
         self.edge_gaps.push(gap);
@@ -4667,6 +4689,7 @@ fn body_at(stream: &mut Stream<'_>, body: usize, open: bool) -> Result<Solid, Ve
     if reader.out.solids.is_empty() {
         return Err(vec![NO_SOLID.into()]);
     }
+    crate::ends::settle(&mut reader.out);
     Ok(reader.out)
 }
 
@@ -5302,6 +5325,7 @@ fn model(stream: Stream<'_>, bodies: &[usize], other_bodies: usize) -> Result<So
     if reader.out.solids.is_empty() {
         return Err(Blocked::one(NO_SOLID));
     }
+    crate::ends::settle(&mut reader.out);
     Ok(reader.out)
 }
 

@@ -11,7 +11,8 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use autodesk_core::design::{self, Tree};
-use autodesk_core::measure::Tolerance;
+use autodesk_core::measure::{Measure, Tolerance};
+use autodesk_core::mended::{self, Mended};
 use autodesk_core::step;
 use serde_json::{json, Value};
 
@@ -47,6 +48,7 @@ const INFO: &[&str] = &[
     "component-removed",
     "body-removed",
     "occurrence-removed-with-component",
+    mended::CODE,
 ];
 /// The codes of what the timeline removed: not in the design, so no loss.
 const REMOVED: &[&str] = &[
@@ -381,6 +383,11 @@ pub struct Body {
     pub tolerance: Tolerance,
     /// The body as STEP, lengths in mm.
     pub step: String,
+    /// The body for the second try ([`Read::settle`]), when it has edges that miss a vertex.
+    pub mended: Option<Box<Mended>>,
+    /// How far edges and vertices were moved (mm), once `step` and `tolerance` are those of
+    /// the second try.
+    pub moved_mm: Option<f64>,
     /// The timeline joined it into another body ([`Structure::joined`]).
     pub joined: bool,
     /// What the caller had SolidCraft measure of the STEP alone, for the report.
@@ -406,7 +413,13 @@ pub struct Read {
     /// one component's; which component of a design of several a feature is in is not
     /// read. Whether a history gives the stored solids is `selfcheck::history`'s.
     pub history: BTreeMap<usize, Result<History, Refusal>>,
+    /// Per component, the imported bodies of its history for a second try, by the body's id.
+    pub mended: BTreeMap<usize, MendedBases>,
 }
+
+/// The imported bodies of a history that have edges that miss a vertex ([`Mended`]), by the
+/// body's id ([`History::set_base`]).
+pub type MendedBases = BTreeMap<u64, Box<Mended>>;
 
 /// A component whose design's history was read or refused, for `selfcheck::history`.
 #[derive(Debug, Clone, PartialEq)]
@@ -429,6 +442,8 @@ pub struct Candidate {
     pub joined: Vec<(u64, std::ops::Range<usize>)>,
     /// Where the design has it: rotation and translation (mm) of each of its placements.
     pub placements: Vec<([[f64; 3]; 3], [f64; 3])>,
+    /// The bodies its history imports, for the second try.
+    pub mended: MendedBases,
 }
 
 /// The code of the bodies of components that are not placed, and what it says.
@@ -528,9 +543,10 @@ fn read_designs(
                 },
                 h => h,
             };
+            let mut mended = MendedBases::new();
             let history = match history {
                 // a base feature beside other features, a Form: its bodies as it made them
-                Ok(mut h) if !h.base_bodies().is_empty() => match base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h) {
+                Ok(mut h) if !h.base_bodies().is_empty() => match base_steps(&designs[d].1, own, &out.plan.components[c].name, &mut h, &mut mended) {
                     Ok(()) => Ok(h),
                     Err((false, what)) => refuse("base-feature-body", "body not read", &format!("a body of a base feature is not read ({what})")),
                     Err((true, what)) => refuse("form", "body not read", &format!("the body of a Form is not read ({what})")),
@@ -549,6 +565,9 @@ fn read_designs(
                 }
                 other => other,
             };
+            if history.is_ok() && !mended.is_empty() {
+                out.mended.insert(c, mended);
+            }
             out.history.insert(c, history);
         }
     }
@@ -640,8 +659,13 @@ fn tool_steps(data: &[u8], structure: Option<&Structure>, h: &mut History) -> Re
 /// of the component `own` in the design `data` that lists it (docs/fusion/FORMAT.md "Base
 /// features"), and each Form's body its own, from the record of the model blob that keeps
 /// it ("Form"), and the solid of a Convert Mesh as it was made ("Mesh bodies"); a body that is no solid is left out of the history, named. `Err`: a body
-/// that is not found or not carried over, whether it is a Form's, and why.
-fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, name: &str, h: &mut History) -> Result<(), (bool, String)> {
+/// that is not found or not carried over, whether it is a Form's, and why. `mended`: takes
+/// those that have edges that miss a vertex.
+fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, name: &str, h: &mut History, mended: &mut MendedBases) -> Result<(), (bool, String)> {
+    let mut set = |h: &mut History, body: u64, solid: &autodesk_core::brep::Solid| {
+        h.set_base(body, Some(step::write(solid, name)));
+        mended.extend(Mended::of(solid, name).map(|m| (body, m)));
+    };
     let kept = h.kept_bodies();
     let of_base = |why: String| (kept.len() == h.base_bodies().len(), why);
     let (structure, own) = own.ok_or_else(|| of_base("the design's components are not read".into()))?;
@@ -656,7 +680,7 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
             return Err(of_form("the record its blob keeps for it is no body".into()));
         }
         match open.body(record) {
-            Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+            Ok(solid) => set(h, body, &solid),
             Err(why) => {
                 let why = why.to_string();
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
@@ -682,7 +706,7 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         let member = members.iter().filter(|b| structure.folder.is_empty() || b.folder == structure.folder).find(|b| b.name == list.name);
         let blob = member.ok_or_else(|| of_base("its blob is not in the file".into()))?.read(data).map_err(|e| of_base(e.to_string()))?;
         match crate::as_made(&blob, key) {
-            Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+            Ok(solid) => set(h, body, &solid),
             Err(why) => {
                 let why = why.to_string();
                 if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
@@ -716,7 +740,7 @@ fn base_steps(data: &[u8], own: Option<(&Structure, &structure::Component)>, nam
         for (key, body) in here {
             let record = open.asked.iter().find(|a| a.0 == Some(key)).ok_or_else(|| of_base(crate::NOT_IN_BLOB.into()))?.1;
             match open.body(record) {
-                Ok(solid) => h.set_base(body, Some(step::write(&solid, name))),
+                Ok(solid) => set(h, body, &solid),
                 Err(why) => {
                     let why = why.to_string();
                     if !check::not_a_solid(&why) && why != autodesk_core::brep::NO_SOLID {
@@ -771,10 +795,10 @@ impl Read {
             let read = open.body(record).map(|solid| {
                 let mut text = step::write(&solid, name);
                 text.shrink_to_fit();
-                (solid.solids.len(), solid.solids.iter().map(Vec::len).sum::<usize>(), Tolerance::of(&solid), text)
+                (solid.solids.len(), solid.solids.iter().map(Vec::len).sum::<usize>(), Tolerance::of(&solid), text, Mended::of(&solid, name))
             });
             let losses = &mut self.plan.losses;
-            let (solids, faces, tolerance, text) = match read {
+            let (solids, faces, tolerance, text, mended) = match read {
                 Ok(read) => read,
                 Err(why) => {
                     let why = why.to_string();
@@ -798,6 +822,8 @@ impl Read {
                 faces,
                 tolerance,
                 step: text,
+                mended,
+                moved_mm: None,
                 joined: key.is_some_and(|k| joined.contains(&k)),
                 alone: None,
                 left_out: None,
@@ -816,9 +842,37 @@ impl Read {
         }
     }
 
+    /// The one place that decides which text of the body `k` stands (docs/fusion/MAPPING.md
+    /// "The second try"): `first` is what SolidCraft says of the body as the file has
+    /// it. When it says that it needs repair and there is a mended text, `open` asks for the
+    /// body with that one as its `step`, and it stays when it [stands](Mended::stands). What
+    /// SolidCraft says of the text that stands.
+    pub fn settle(&mut self, k: usize, first: Value, open: &mut dyn FnMut(&Read) -> Result<Value, String>) -> Value {
+        let Some(mut mended) = self.bodies[k].mended.take() else { return first };
+        let Some(was) = Measure::from_reply(&first).filter(|m| mended::needs_repair(&m.notes)) else { return first };
+        std::mem::swap(&mut self.bodies[k].step, &mut mended.step);
+        let again = open(self);
+        let body = &mut self.bodies[k];
+        let stands = |reply: &Value| Measure::from_reply(reply).is_some_and(|m| {
+            let faces = body.faces.saturating_sub(crate::selfcheck::slivers_healed(&m.notes));
+            mended.stands(&was, &m, body.solids, faces)
+        });
+        match again {
+            Ok(again) if stands(&again) => {
+                body.tolerance = mended.tolerance;
+                body.moved_mm = Some(mended.moved_mm);
+                again
+            }
+            _ => {
+                body.step = mended.step;
+                first
+            }
+        }
+    }
+
     /// The design document and the report. The STEP texts move into the document.
     pub fn write(self) -> Imported {
-        let Read { root, plan, bodies, refused, mut short, history, .. } = self;
+        let Read { root, plan, bodies, refused, mut short, history, mut mended } = self;
         let mut stored: Vec<Option<Vec<Value>>> = vec![Some(Vec::new()); plan.components.len()];
         let mut kept = vec![0usize; plan.components.len()];
         // per component, its bodies joined into another: the place among its solids, and
@@ -839,7 +893,10 @@ impl Read {
         let mut left = Vec::new();
         let mut step_bytes = 0usize;
         for b in bodies {
-            let about = json!({ "component": plan.components[b.component].name, "blob": b.blob, "key": b.key, "record": b.record });
+            let mut about = json!({ "component": plan.components[b.component].name, "blob": b.blob, "key": b.key, "record": b.record });
+            if let Some(mm) = b.moved_mm {
+                about["ends_moved_mm"] = json!(mm);
+            }
             if let Some(why) = &b.left_out {
                 let mut about = about;
                 *unconfirmed.entry(why.clone()).or_insert(0) += 1;
@@ -1018,6 +1075,7 @@ impl Read {
                     stored: stored[c].take(),
                     joined: joined[c].iter().filter_map(|(at, bodies)| Some((written.solids.get(c)?.get(*at)?.as_ref()?.0, bodies.clone()))).collect(),
                     placements: std::mem::take(&mut placements[c]),
+                    mended: mended.remove(&c).unwrap_or_default(),
                 })
             })
             .collect();
@@ -1085,6 +1143,8 @@ pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections:
     let mut number: Vec<Option<usize>> = Vec::new();
     let mut pieces: Vec<u64> = Vec::new();
     let mut named: Vec<Value> = Vec::new();
+    // the solids of the design that are those of the second try, and the furthest move
+    let (mut mended, mut moved_mm) = (0usize, 0.0f64);
     // the components that hold their history: their solids are no imports of the design
     // handed over, and with a history given unproved they are not in it at all
     let held: std::collections::BTreeMap<u64, bool> = report["history"]["components"].as_array().into_iter().flatten().filter(|c| c["outcome"] == "history").filter_map(|c| Some((c["component"].as_u64()?, c["reason"].is_null()))).collect();
@@ -1114,6 +1174,10 @@ pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections:
             }
             if p["joined"] == true && proved != Some(false) {
                 named.push(json!({ "name": own.join(", "), "component": p["component"], "component_id": p["component_id"], "blob": p["blob"], "key": p["key"], "step": p["step"] }));
+            }
+            if let (Some(mm), None) = (p["ends_moved_mm"].as_f64(), proved) {
+                mended += 1;
+                moved_mm = moved_mm.max(mm);
             }
             true
         });
@@ -1159,6 +1223,9 @@ pub fn settle(report: &mut Value, json: &mut Value, left_out: &std::collections:
         }
     };
     add(structure::USED_UP, bodies as usize, structure::USED_UP_MESSAGE.into());
+    if mended > 0 {
+        add(mended::CODE, mended, format!("{} and with the same volume, area and bounding box", mended::remark_on_bodies(moved_mm)));
+    }
     let said = |b: &Value| format!("{} (component {})", b["name"].as_str().unwrap_or_default(), b["component"].as_str().unwrap_or_default());
     let more = named.len().saturating_sub(MOST_NAMED);
     let list: Vec<String> = named.iter().take(MOST_NAMED).map(said).collect();
@@ -1416,6 +1483,8 @@ mod tests {
             faces: 6,
             tolerance: Tolerance::default(),
             step: format!("ISO-10303-21; /* {name} */ END-ISO-10303-21;"),
+            mended: None,
+            moved_mm: None,
             alone: None,
             left_out: None,
             joined: false,

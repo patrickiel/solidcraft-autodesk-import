@@ -10,6 +10,7 @@ use std::io::Write;
 
 use autodesk_core::design;
 use autodesk_core::measure::{self, Measure, Tolerance, Verdict, ABS, REL};
+use autodesk_core::mended;
 use autodesk_core::step;
 use serde_json::{json, Value};
 
@@ -42,7 +43,7 @@ const HEALED: &str = "healed SMLib's check failures";
 
 /// How many faces SolidCraft says its heal removed from the solids of a measure, as
 /// slivers between coincident edges (`notes`: the import features' warnings).
-fn slivers_healed(notes: &[String]) -> usize {
+pub(crate) fn slivers_healed(notes: &[String]) -> usize {
     let mut sum = 0;
     for part in notes.iter().flat_map(|n| n.split("; ")).filter(|p| p.contains(HEALED)) {
         for (at, _) in part.match_indices(SLIVERS_HEALED) {
@@ -204,11 +205,9 @@ fn staged(out: &mut dyn Write, read: &Read, batch: &[usize]) -> std::io::Result<
     out.write_all(b"]}")
 }
 
-/// What SolidCraft's answer `reply` says of the body `k`: its measure alone, or why it is
-/// not confirmed.
-fn answer(reply: &Value, read: &Read, k: usize) -> Result<Value, String> {
+/// What SolidCraft's answer `reply` says of the body `k` alone: `bodies` and `timeline`.
+fn reply_on(reply: &Value, k: usize) -> Result<Value, String> {
     let name = token(k);
-    let body = &read.bodies[k];
     let features = reply["timeline"].as_array().into_iter().flatten();
     let Some(feature) = features.into_iter().find(|f| f["name"] == name.as_str()) else {
         return Err("SolidCraft's answer does not name the body".into());
@@ -231,8 +230,14 @@ fn answer(reply: &Value, read: &Read, k: usize) -> Result<Value, String> {
         })
         .cloned()
         .collect();
-    let mut alone = confirmed(&json!({ "bodies": bodies, "timeline": [feature] }), body.solids, body.faces)?;
-    named_as_design(&mut alone, &name, &body.name);
+    Ok(json!({ "bodies": bodies, "timeline": [feature] }))
+}
+
+/// The measure alone of the body `k` from `reply` ([`reply_on`]), or why it is not confirmed.
+fn answer(reply: &Value, read: &Read, k: usize) -> Result<Value, String> {
+    let body = &read.bodies[k];
+    let mut alone = confirmed(reply, body.solids, body.faces)?;
+    named_as_design(&mut alone, &token(k), &body.name);
     Ok(alone)
 }
 
@@ -327,7 +332,15 @@ pub fn check(
             Ok(reply) => {
                 answered += 1;
                 for &k in &staging {
-                    match answer(&reply, read, k) {
+                    let said = reply_on(&reply, k).map(|first| {
+                        // the second try, for a body SolidCraft says needs repair
+                        read.settle(k, first, &mut |read| {
+                            out.staged += 1;
+                            out.bytes_staged += read.bodies[k].step.len();
+                            host.look(&mut |w| staged(w, read, &[k])).and_then(|reply| reply_on(&reply, k))
+                        })
+                    });
+                    match said.and_then(|reply| answer(&reply, read, k)) {
                         Ok(alone) => {
                             read.bodies[k].alone = Some(alone);
                             out.confirmed += 1;
@@ -785,6 +798,24 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
     reply["timeline"].as_array().into_iter().flatten().filter_map(of).collect()
 }
 
+/// The history `h` with the texts of `mended` for those of its imported bodies that
+/// SolidCraft says need repair in `reply`; how many, and the furthest move (mm). `None`: none.
+fn with_mended(h: &History, reply: &Value, mut mended: import::MendedBases) -> Option<(History, usize, f64)> {
+    let repair = |f: &&Value| f["type"] == "BaseFeature" && f["warning"].as_str().is_some_and(|w| mended::needs_repair(&[w]));
+    let named: Vec<&str> = reply["timeline"].as_array()?.iter().filter(repair).filter_map(|f| f["name"].as_str()).collect();
+    let bodies = h.features.iter().filter_map(|f| match f {
+        Feature::Base { name, body, .. } if named.contains(&name.as_str()) => Some(*body),
+        _ => None,
+    });
+    let taken: Vec<_> = bodies.filter_map(|body| Some((body, mended.remove(&body)?))).collect();
+    let moved_mm = taken.iter().map(|(_, m)| m.moved_mm).reduce(f64::max)?;
+    let (mut other, count) = (h.clone(), taken.len());
+    for (body, m) in taken {
+        other.set_base(body, Some(m.step));
+    }
+    Some((other, count, moved_mm))
+}
+
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
 /// That it removes nothing, repeats the copies of its source alone, joins a piece apart from
 /// its body, leaves a closed cavity, or leaves an edge that is smooth already, is not against
@@ -1101,7 +1132,7 @@ fn no_outline(about: &Value) -> bool {
 
 /// [`decide`] for the history as it stands.
 fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
-    let import::Candidate { component, design, name, history, left_out, stored, joined, placements, .. } = candidate;
+    let import::Candidate { component, design, name, history, left_out, stored, joined, placements, mended, .. } = candidate;
     let mut out = Decided {
         component,
         about: json!({ "name": name, "component": component, "outcome": "solids", "checked": false }),
@@ -1178,6 +1209,17 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
         let again = ask(&document);
         if again.as_ref().is_ok_and(|a| not_built(a, &values, usize::MAX).is_none()) {
             (reply, out.history) = (again, Some(other));
+        }
+    }
+    // the second try, for the imported bodies SolidCraft says need repair
+    let asked = reply.as_ref().ok().zip(out.history.as_ref()).and_then(|(reply, h)| with_mended(h, reply, mended));
+    if let Some((other, bodies, moved_mm)) = asked {
+        let again = ask(&alone_document(&name, &other));
+        if again.as_ref().is_ok_and(|a| not_built(a, &values, usize::MAX).is_none()) {
+            (reply, out.history) = (again, Some(other));
+            if let Some(loss) = out.about["loss"].as_array_mut() {
+                loss.push(json!({ "code": mended::CODE, "count": bodies, "moved_mm": moved_mm, "message": mended::remark_on_bodies(moved_mm) }));
+            }
         }
     }
     let reply = match reply {
@@ -1528,7 +1570,13 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
     let mut loss: Vec<Value> = Vec::new();
     for l in kept.iter().flat_map(|d| d.about["loss"].as_array().into_iter().flatten()) {
         match loss.iter_mut().find(|x| x["code"] == l["code"]) {
-            Some(x) => x["count"] = json!(x["count"].as_u64().unwrap_or(0) + l["count"].as_u64().unwrap_or(0)),
+            Some(x) => {
+                x["count"] = json!(x["count"].as_u64().unwrap_or(0) + l["count"].as_u64().unwrap_or(0));
+                // the words give the furthest move of all
+                if l["moved_mm"].as_f64() > x["moved_mm"].as_f64() {
+                    (x["moved_mm"], x["message"]) = (l["moved_mm"].clone(), l["message"].clone());
+                }
+            }
             None => loss.push(l.clone()),
         }
     }
@@ -1612,6 +1660,9 @@ fn plain(text: &str, max: usize) -> String {
     cut
 }
 
+/// The title of the bodies of the second try ([`mended`]).
+const ENDS_MOVED: &str = "Edges written to end on their vertices";
+
 /// One line that says what a kind of loss is, and what its count counts.
 fn title(code: &str) -> (&'static str, &'static str) {
     match code {
@@ -1654,6 +1705,7 @@ fn title(code: &str) -> (&'static str, &'static str) {
         "body-mesh" => ("Mesh bodies left out", "body"),
         import::NOT_CONFIRMED => ("Solid body SolidCraft does not read as written", "body"),
         "design-not-placed" => ("Design of the file that nothing places", "design"),
+        mended::CODE => (ENDS_MOVED, "body"),
         "occurrence-not-rigid" => ("Mirrored or scaled occurrence", "occurrence"),
         "joints" => ("Joints not imported", "joint"),
         "sheet-metal-rules" => ("Sheet metal rules not imported, the bodies stay", "body"),
@@ -1745,6 +1797,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "base-feature-empty" => ("Base feature without a body left out", "feature", "dropped"),
         "form-empty" => ("Form without a body left out", "form", "dropped"),
         "form-no-solid" => ("Surface of a Form left out", "body", "dropped"),
+        mended::CODE => (ENDS_MOVED, "body", "info"),
         _ => ("Not carried over", "case", "dropped"),
     }
 }
@@ -2134,6 +2187,8 @@ mod tests {
             faces: 6,
             tolerance: Tolerance::default(),
             step: text(name, bytes),
+            mended: None,
+            moved_mm: None,
             alone: None,
             left_out: None,
             joined: false,
@@ -2260,6 +2315,96 @@ mod tests {
         assert_eq!(w.report["totals"]["bodies"], 2);
         assert_eq!(w.report["totals"]["left_out"], json!({ "body-not-confirmed": 2 }));
         assert_eq!(w.json["features"].as_array().unwrap().len(), 2);
+    }
+
+    /// The box of 8 mm³ with an edge that misses its vertex: `text` for the second try.
+    fn mended_text(text: &str) -> Box<mended::Mended> {
+        Box::new(mended::Mended { step: text.into(), tolerance: Tolerance { mm: 0.002, ..Tolerance::default() }, edges: 1, moved_mm: 0.002 })
+    }
+
+    #[test]
+    fn a_body_that_needs_repair_is_looked_at_mended_and_stays_so_when_it_is_the_same() {
+        /// Says that a body needs repair unless its text is a mended one, whose volume is the
+        /// number behind "mended ".
+        struct Repairs(Vec<usize>);
+        impl Host for Repairs {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                self.0.push(features.len());
+                let (mut timeline, mut bodies) = (Vec::new(), Vec::new());
+                for f in features {
+                    let mended: Option<f64> = f["step"].as_str().unwrap().strip_prefix("mended ").map(|v| v.parse().unwrap());
+                    let warning = mended.is_none().then_some("solid #3: needs repair before it can be modelled: 1 failed test");
+                    // a text that is not the writer's keeps its name
+                    timeline.push(json!({ "name": f["name"], "error": null, "warning": warning }));
+                    bodies.push(json!({ "name": f["name"], "closed": true, "faces": 6, "volume_mm3": mended.unwrap_or(8.0), "area_mm2": 24.0,
+                        "center_of_mass": [1.0, 1.0, 1.0], "bbox": { "min": [0.0, 0.0, 0.0], "max": [2.0, 2.0, 2.0] } }));
+                }
+                Ok(json!({ "timeline": timeline, "bodies": bodies }))
+            }
+        }
+        let mut r = read(vec![body("a", 900), body("b", 800), body("c", 700)]);
+        r.bodies[0].mended = Some(mended_text("mended 8"));
+        r.bodies[1].mended = Some(mended_text("mended 9"));
+        let as_stored = r.bodies[1].step.clone();
+        let mut host = Repairs(Vec::new());
+        let c = check(&mut r, Some(&mut host), "", &Batch::DESIGN);
+        // the bodies together, then each that has a mended text alone
+        assert_eq!(host.0, [3, 1, 1]);
+        assert_eq!((c.staged, c.confirmed, c.not_confirmed), (3, 3, 0));
+        assert_eq!((r.bodies[0].step.as_str(), r.bodies[0].moved_mm, r.bodies[0].tolerance.mm), ("mended 8", Some(0.002), 0.002));
+        assert_eq!((&r.bodies[1].step, r.bodies[1].moved_mm, r.bodies[1].tolerance.mm), (&as_stored, None, 0.0));
+        let import::Imported { mut json, mut report, .. } = r.write();
+        import::settle(&mut report, &mut json, &BTreeSet::new());
+        assert_eq!(report["parts"][0]["ends_moved_mm"], 0.002);
+        let loss = report["loss"].as_array().unwrap();
+        assert_eq!(loss.len(), 1, "{loss:?}");
+        assert_eq!((&loss[0]["code"], &loss[0]["severity"], &loss[0]["count"]), (&json!("ends-moved"), &json!("info"), &json!(1)));
+        assert!(loss[0]["message"].as_str().unwrap().contains("at most 2.0e-3 mm"));
+    }
+
+    #[test]
+    fn an_imported_body_of_a_history_that_needs_repair_is_asked_mended() {
+        /// Says of an imported body that it needs repair unless its text is the mended one.
+        struct Repairs(usize);
+        impl Host for Repairs {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.0 += 1;
+                let timeline: Vec<Value> = design["features"].as_array().unwrap().iter().map(|f| match f["type"] == "import" {
+                    true => json!({ "type": "BaseFeature", "name": f["name"], "warning": (f["step"] != "mended").then_some("solid #3: needs repair before it can be modelled: 1 failed test") }),
+                    false => json!({ "type": "Other", "name": f["name"] }),
+                }).collect();
+                Ok(json!({ "timeline": timeline, "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] }))
+            }
+        }
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [], "features": [
+            { "type": "import", "id": 7, "name": "body", "component": 1, "step": "ISO" },
+        ], "components": [{ "id": 1, "name": "d", "parent": 0 }], "occurrences": [{ "id": 2, "component": 1 }] });
+        let mut based = a_history();
+        based.features.insert(0, Feature::Base { name: "Base Feature1".into(), body: 5, kept: None, step: "ISO".into(), surfaces: [0; 2], named: None });
+        let ask = |mended: import::MendedBases| {
+            let mut host = Repairs(0);
+            let one = import::Candidate { mended, ..candidate(1, "d", Ok(based.clone())) };
+            let got = history(vec![one], &solids, Some(&mut host), false);
+            (got, host.0)
+        };
+        let (got, _) = ask([(5, mended_text("mended"))].into());
+        assert_eq!(got.report["outcome"], "history", "{}", got.report);
+        let imports = got.document.as_ref().unwrap()["features"].as_array().unwrap().iter().filter(|f| f["type"] == "import");
+        assert_eq!(imports.map(|f| f["step"].as_str().unwrap()).collect::<Vec<_>>(), ["mended"]);
+        let loss = got.report["loss"].as_array().unwrap().iter().find(|l| l["code"] == "ends-moved").unwrap();
+        assert_eq!(loss["count"], 1);
+        // no text for a second try, or that of another body: refused as before, asked once
+        for mended in [import::MendedBases::new(), [(6, mended_text("mended"))].into()] {
+            let (got, asked) = ask(mended);
+            assert_eq!((&got.report["components"][0]["reason"], asked), (&json!("history-rebuild"), 1));
+        }
     }
 
     /// SolidCraft names the body of a STEP file opened alone after the file when the product's
@@ -2501,6 +2646,7 @@ mod tests {
             stored: Some(vec![stored()]),
             joined: vec![],
             placements: vec![(UNIT, [0.0; 3])],
+            mended: import::MendedBases::new(),
         }
     }
 

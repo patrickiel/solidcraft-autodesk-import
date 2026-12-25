@@ -348,6 +348,15 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// [`Host::solid`], its time counted.
+    fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String> {
+        let reply = self.host.solid(step, stored);
+        self.spent.ms += reply.as_ref().map_or(solid_open_ms(step.len()), |r| {
+            open_ms(timeline_ms(r), step.len())
+        });
+        reply
+    }
+
     /// Whether the user has not ended the import; if so, `undone` (what is not done for
     /// it) goes to `stopped`.
     fn goes_on(&mut self, undone: &str) -> bool {
@@ -453,12 +462,7 @@ impl Run<'_> {
         }
         let body = (self.after)(feature).ok()?;
         self.spent.rounds += 1;
-        let reply = self.host.solid(&body.step, false);
-        self.spent.ms += reply
-            .as_ref()
-            .map_or(solid_open_ms(body.step.len()), |r| {
-                open_ms(timeline_ms(r), body.step.len())
-            });
+        let reply = self.solid(&body.step, false);
         let want = Measure::from_reply(&reply.ok()?)
             .filter(|m| oracle::unusable(m, body.solids, body.faces).is_empty())?
             .with_pieces(body.pieces);
@@ -751,13 +755,14 @@ fn helped(
 
 /// Checks the history of `part` (`document`: its design document, named `name`) against the
 /// solid stored in the file (`reference`: `inventor_core::reference`), with the helps, in `host`.
+/// The reference then holds the text of the solid that stands ([`Reference::settle`]).
 /// `after` gives the body the file had just after the step of the feature with an index
 /// (`inventor_core::body_after`).
 pub fn check(
     part: Part,
     document: document::Document,
     name: &str,
-    reference: &Result<Reference, Vec<String>>,
+    reference: &mut Result<Reference, Vec<String>>,
     host: &mut dyn Host,
     after: &mut dyn FnMut(u32) -> Result<Reference, Vec<String>>,
 ) -> Checked {
@@ -791,7 +796,7 @@ pub fn check(
     };
     // no reference from the reader ends it, but for a file with no solid body: whether the
     // history builds one is measured
-    let stored = match reference {
+    let mut stored = match reference {
         Err(reasons) if !oracle::no_solid(reasons) => {
             let compared = Compared::NoReference(reasons.clone());
             return finish(checked, written, compared);
@@ -809,13 +814,11 @@ pub fn check(
     };
     // The stored solid, then the history as it is written. The
     // history is the design that stays open: the helps roll it.
-    let want = stored.map(|r| {
-        let solid = run.host.solid(&r.step, true);
-        run.spent.ms += solid
-            .as_ref()
-            .map_or(solid_open_ms(r.step.len()), |s| {
-                open_ms(timeline_ms(s), r.step.len())
-            });
+    let want = stored.as_deref_mut().map(|r| {
+        let solid = run.solid(&r.step, true).map(|first| {
+            // the second try, for a solid SolidCraft says needs repair
+            r.settle(first, &mut |step| run.solid(step, false))
+        });
         match solid {
             Err(e) => Err(format!("the stored solid could not be measured: {e}")),
             Ok(s) => Measure::from_reply(&s)
@@ -842,7 +845,7 @@ pub fn check(
     run.history_ms = open_ms(timeline_ms(&reply), written.bytes.len());
     run.spent.ms += run.history_ms;
     let (mut written, mut reply) = helped(&mut run, written, reply, &mut checked);
-    if let (Some(r), Some(Ok(want))) = (stored, &want) {
+    if let (Some(r), Some(Ok(want))) = (&stored, &want) {
         if oracle::unusable(want, r.solids, r.faces).is_empty() {
             let want = want.clone().with_pieces(r.pieces);
             (written, reply) =
@@ -872,6 +875,7 @@ pub fn check(
                 let notes: Vec<String> = oracle::note(&want, got.as_ref(), verdict)
                     .into_iter()
                     .chain(oracle::gap_note(&want, got.as_ref(), &r.tolerance))
+                    .chain(r.remark.clone())
                     .collect();
                 let note = Some(notes.join("; ")).filter(|n| !n.is_empty());
                 Compared::Solid {
@@ -1023,6 +1027,8 @@ mod tests {
             faces: 6,
             pieces: 1,
             tolerance: Tolerance::default(),
+            mended: None,
+            remark: None,
         }
     }
 
@@ -1080,7 +1086,7 @@ mod tests {
             part,
             document,
             "plate",
-            &Ok(stored(100)),
+            &mut Ok(stored(100)),
             &mut host,
             &mut after,
         );
@@ -1262,7 +1268,7 @@ mod tests {
             part,
             document,
             "plate",
-            &Ok(stored(96)),
+            &mut Ok(stored(96)),
             &mut host,
             &mut after);
         assert_eq!(asked, [7]);
@@ -1364,7 +1370,7 @@ mod tests {
             part,
             document,
             "plate",
-            &Ok(stored(solid)),
+            &mut Ok(stored(solid)),
             &mut host,
             &mut body_after,
         );
@@ -1424,6 +1430,57 @@ mod tests {
         assert_eq!(checked.given(), oracle::Given::ExactBodyDiffers);
     }
 
+    /// The plate's stored solid needs repair in SolidCraft's eyes, and its mended text is as long
+    /// as `mended` mm³: that text is asked for once, and stands when it is the same body.
+    #[test]
+    fn a_stored_solid_that_needs_repair_is_asked_mended() {
+        struct Repairs(Vec<usize>, Value);
+        impl Host for Repairs {
+            fn open(&mut self, document: &Value, _: &[u8]) -> Result<(), String> {
+                self.1 = document.clone();
+                Ok(())
+            }
+            fn look(&mut self, after: Option<u64>) -> Result<Value, String> {
+                Ok(json!({ "bodies": [body(100.0)], "timeline": timeline(&self.1, after, |_| None) }))
+            }
+            fn solid(&mut self, step: &str, stored: bool) -> Result<Value, String> {
+                self.0.push(step.len());
+                let warning = stored.then_some("solid #5: needs repair before it can be modelled: 1 failed test");
+                let volume = if step.starts_with('m') { step.len() - 1 } else { step.len() };
+                Ok(json!({ "bodies": [body(volume as f64)], "timeline": [{ "name": "Solid", "warning": warning }] }))
+            }
+        }
+        let checked = |mended: usize| {
+            let part = sample(None, 0);
+            let mut reference = Ok(Reference {
+                mended: Some(Box::new(crate::mended::Mended {
+                    step: format!("m{}", "x".repeat(mended)),
+                    tolerance: Tolerance { mm: 0.002, ..Tolerance::default() },
+                    edges: 2,
+                    moved_mm: 0.002,
+                })),
+                ..stored(100)
+            });
+            let mut host = Repairs(Vec::new(), Value::Null);
+            let document = document::write(&part, "plate");
+            let checked = check(part, document, "plate", &mut reference, &mut host, &mut |_| Err(vec![]));
+            (checked, reference.unwrap(), host.0)
+        };
+        let (same, reference, asked) = checked(100);
+        assert_eq!(asked, [100, 101]);
+        assert!(reference.step.starts_with('m') && reference.mended.is_none());
+        assert!(reference.remark.as_deref().is_some_and(|r| r.contains("2 edges")));
+        assert_eq!(same.tolerance_mm, 0.002);
+        let Compared::Solid { verdict, note, .. } = &same.compared else { panic!() };
+        assert_eq!(*verdict, Verdict::Exact);
+        assert!(note.as_deref().is_some_and(|n| n.contains("moved by at most 2.0e-3 mm")), "{note:?}");
+        // another volume: the solid as the file has it stays the reference
+        let (other, reference, asked) = checked(101);
+        assert_eq!(asked, [100, 102]);
+        assert!(reference.step.starts_with('x') && reference.remark.is_none());
+        assert_eq!(other.tolerance_mm, 0.0);
+    }
+
     /// A host whose user has ended the import.
     struct Ended<H: Host>(H);
 
@@ -1452,7 +1509,7 @@ mod tests {
         });
         let document = document::write(&part, "plate");
         let mut after = |_: u32| Ok(stored(96));
-        let checked = check(part, document, "plate", &Ok(stored(100)), &mut host, &mut after);
+        let checked = check(part, document, "plate", &mut Ok(stored(100)), &mut host, &mut after);
         assert_eq!(host.0.opened, 1, "the history alone");
         assert!(checked.ways.is_empty());
         // what is known to fail is left out and named all the same, and said not to be looked at
@@ -1512,12 +1569,12 @@ mod tests {
         };
         let mut after = |_: u32| Err(vec![]);
         let document = || document::write(&part, "plate");
-        let blocked = Err(vec!["a face is not read".to_string()]);
+        let mut blocked = Err(vec!["a face is not read".to_string()]);
         let checked = check(
             part.clone(),
             document(),
             "plate",
-            &blocked,
+            &mut blocked,
             &mut host,
             &mut after);
         assert_eq!((host.opened, &checked.document), (0, &document().json));
@@ -1526,7 +1583,7 @@ mod tests {
             part.clone(),
             document(),
             "plate",
-            &Ok(stored(100)),
+            &mut Ok(stored(100)),
             &mut host,
             &mut after);
         assert_eq!(

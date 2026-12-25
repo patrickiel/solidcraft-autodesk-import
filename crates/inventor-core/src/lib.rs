@@ -39,7 +39,7 @@ pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
 
-pub use autodesk_core::{curve, geom, helix, regions, step, winding};
+pub use autodesk_core::{curve, geom, helix, mended, regions, step, winding};
 
 use std::cell::OnceCell;
 
@@ -422,6 +422,16 @@ impl Source {
         Ok(Reference::of(solid, name))
     }
 
+    /// [`Source::reference`] of a part opened alone, with the text for the second try
+    /// ([`Reference::settle`]).
+    pub fn own_reference(&self, name: &str) -> Result<Reference, Vec<String>> {
+        let mut reference = self.reference(name)?;
+        if let Ok(solid) = self.stored_solid() {
+            reference.mended = mended::Mended::of(solid, name);
+        }
+        Ok(reference)
+    }
+
     /// As [`body_after`].
     pub fn body_after(&self, feature: u32, name: &str) -> Result<Reference, Vec<String>> {
         if let Err(e) = &self.stored {
@@ -598,6 +608,11 @@ pub struct Reference {
     /// fit tolerance and the gaps of tolerant vertices and edges); all 0 when it is exact. See
     /// [`oracle::verdict`].
     pub tolerance: oracle::Tolerance,
+    /// The text for the second try ([`Reference::settle`]): of a part opened alone, when the
+    /// solid has edges that miss a vertex.
+    pub mended: Option<Box<mended::Mended>>,
+    /// The remark on the solid once `step` and `tolerance` are those of the second try.
+    pub remark: Option<String>,
 }
 
 /// The stored solid as STEP (product name `name`), or why there is no reference.
@@ -615,6 +630,52 @@ impl Reference {
             faces: solid.solids.iter().map(Vec::len).sum(),
             pieces: solid.pieces(),
             tolerance: oracle::Tolerance::of(solid),
+            mended: None,
+            remark: None,
+        }
+    }
+
+    /// [`Reference::settle`] in `host`, for a check that is not [`selfcheck::check`]. Nothing is
+    /// asked when there is no mended text.
+    pub fn try_again(&mut self, host: &mut dyn selfcheck::Host) {
+        if self.mended.is_none() {
+            return;
+        }
+        if let Ok(first) = host.solid(&self.step, true) {
+            self.settle(first, &mut |step| host.solid(step, false));
+        }
+    }
+
+    /// The one place that decides which text of the stored solid stands (docs/inventor/MAPPING.md
+    /// "Vertices off their curve"): `first` is what SolidCraft says of the solid as the file
+    /// has it. When it says that it needs repair and there is a mended text, that one is opened
+    /// (`open`) and, when it [stands](mended::Mended::stands), taken in its place. What
+    /// SolidCraft says of the text that stands.
+    pub fn settle(
+        &mut self,
+        first: Value,
+        open: &mut dyn FnMut(&str) -> Result<Value, String>,
+    ) -> Value {
+        let Some(mended) = self.mended.take() else {
+            return first;
+        };
+        let Some(was) = oracle::Measure::from_reply(&first) else {
+            return first;
+        };
+        if !mended::needs_repair(&was.notes) {
+            return first;
+        }
+        let Ok(again) = open(&mended.step) else {
+            return first;
+        };
+        match oracle::Measure::from_reply(&again) {
+            Some(m) if mended.stands(&was, &m, self.solids, self.faces) => {
+                self.remark = Some(mended.remark());
+                self.step = mended.step;
+                self.tolerance = mended.tolerance;
+                again
+            }
+            _ => first,
         }
     }
 }

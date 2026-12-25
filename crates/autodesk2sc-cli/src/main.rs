@@ -867,6 +867,19 @@ impl inventor_core::selfcheck::Host for CliHost<'_> {
     }
 }
 
+/// Writes the stored solid's file again when its text is that of the second try.
+fn write_mended(
+    folder: &Path,
+    step_file: &str,
+    reference: &Result<inventor_core::Reference, Vec<String>>,
+) {
+    if let Ok(r) = reference {
+        if r.remark.is_some() {
+            let _ = std::fs::write(folder.join(step_file), &r.step);
+        }
+    }
+}
+
 /// `--as-plugin`: what the plugin would hand the user for this part, for `NAME.plugin.json`.
 /// The check is the plugin's own (`inventor_core::selfcheck::check`):
 /// the document is opened and measured, features SolidCraft cannot build are left out, a
@@ -881,7 +894,7 @@ fn as_plugin(
     source: &inventor_core::Source,
     name: &str,
     input: &str,
-    reference: &Result<inventor_core::Reference, Vec<String>>,
+    reference: &mut Result<inventor_core::Reference, Vec<String>>,
     step_file: &str,
 ) -> Value {
     use inventor_core::selfcheck::{self, Compared};
@@ -899,6 +912,7 @@ fn as_plugin(
         false => selfcheck::check(part, document, name, reference, &mut host, &mut after),
     };
     let _ = std::fs::write(args.outdir.join(input), pretty(&checked.document));
+    write_mended(&args.outdir, step_file, reference);
     let short = |text: &str| {
         text.lines()
             .next()
@@ -1106,6 +1120,7 @@ fn check(
                 let notes: Vec<String> = oracle::note(&want, built, v)
                     .into_iter()
                     .chain(oracle::gap_note(&want, built, &tolerance))
+                    .chain(reference.as_ref().ok().and_then(|r| r.remark.clone()))
                     .collect();
                 (
                     v.as_str(),
@@ -2927,7 +2942,7 @@ fn run(args: &Args) -> Result<u8, String> {
         "document"
     };
     let mut report = inventor_core::summary(&part);
-    let reference = source.reference(&name);
+    let mut reference = source.own_reference(&name);
     report["reference"] = match &reference {
         Ok(r) => {
             json!({ "kind": "stored solid", "tolerance_mm": r.tolerance.mm, "note": "written as STEP; whether SolidCraft reads it right is checked only when the part is rebuilt" })
@@ -2977,7 +2992,13 @@ fn run(args: &Args) -> Result<u8, String> {
     }
     if args.as_plugin {
         let gives = as_plugin(
-            args, part, &source, &name, &input, &reference, &step_file,
+            args,
+            part,
+            &source,
+            &name,
+            &input,
+            &mut reference,
+            &step_file,
         );
         write(format!("{name}.plugin.json"), &gives)?;
         let more = ["differences", "lost_that_count", "blocked"]
@@ -3033,6 +3054,18 @@ fn run(args: &Args) -> Result<u8, String> {
     }
     let mut rebuilt = None;
     if !args.no_run {
+        // the second try with the stored solid, before anything is compared with it
+        if let Ok(r) = &mut reference {
+            let mut host = CliHost {
+                folder: &args.outdir,
+                cache: args.cache.as_deref(),
+                input: &input,
+                step_file: &step_file,
+                content: Vec::new(),
+            };
+            r.try_again(&mut host);
+        }
+        write_mended(&args.outdir, &step_file, &reference);
         let mut r = rebuild(
             &args.outdir,
             &input,

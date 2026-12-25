@@ -313,10 +313,17 @@ pub fn design(args: &Args) -> Result<u8, String> {
     let started = Instant::now();
     if !args.no_run {
         for k in 0..read.bodies.len() {
-            let body = &read.bodies[k];
-            let answer = alone(args, &body.step)
+            let answer = alone(args, &read.bodies[k].step)
                 .map_err(|e| format!("SolidCraft cannot measure the stored solid: {e}"))
-                .and_then(|(reply, seconds)| confirmed(&reply, &body.name, body.solids, body.faces, seconds));
+                .and_then(|(first, mut seconds)| {
+                    let reply = read.settle(k, first, &mut |read| {
+                        let (again, more) = alone(args, &read.bodies[k].step)?;
+                        seconds += more;
+                        Ok(again)
+                    });
+                    let body = &read.bodies[k];
+                    confirmed(&reply, &body.name, body.solids, body.faces, seconds)
+                });
             match answer {
                 Ok(alone) => read.bodies[k].alone = Some(alone),
                 Err(why) => read.leave_out(k, &why),

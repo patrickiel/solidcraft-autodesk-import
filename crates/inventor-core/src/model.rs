@@ -102,6 +102,7 @@ impl Loss {
     pub fn title(&self) -> &'static str {
         match self.code {
             "param-name" => "Parameter renamed",
+            "ends-moved" => "Edges written to end on their vertices",
             "appearance" => "Inventor appearance as the colour",
             "appearance-unknown" => "Inventor appearance without a colour",
             "param-formula" => "Parameter formula replaced by its value",
