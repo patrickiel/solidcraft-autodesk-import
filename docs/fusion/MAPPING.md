@@ -922,10 +922,10 @@ component stays its solids):
 - Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
-  (`loft-surface`). It is two sections of sketch regions or of faces and nothing else: SolidCraft's
-  loft takes sections only (WORKING-NOTES.md "solid.loft"), what is left out would change
-  the body, and only between two sections are its faces Fusion's (FORMAT.md "Loft",
-  "Checked by the solids"):
+  (`loft-surface`). It is two sections of sketch regions or of faces and nothing else. SolidCraft's
+  loft has rails, a tip, end conditions and mapped points too (WORKING-NOTES.md "solid.loft"),
+  but where the file could be compared its body is another (below), and only between two
+  sections are its faces Fusion's (FORMAT.md "Loft", "Checked by the solids"):
   - Each section is planar faces of a body, found as an extrude's profile of faces is
     (`loft-section` with `a face` and what is missing), or regions of a sketch
     (`loft-section` with `a point`, `single sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
@@ -933,12 +933,15 @@ component stays its solids):
     is written, picked as a sweep's profile is (`profile-sketch` with the sweep's reasons,
     and `a loft's, of a component that stood elsewhere`; `profile-regions` and the other
     reasons of a profile).
-  - No region has a hole (`loft-section` with `a region with a hole`): Fusion runs the
-    loft through the region's outline and fills the hole, SolidCraft lofts the hole too
-    and refuses sections of different numbers of holes.
-  - No rails (`loft-rails`).
+  - Of a region with a hole the outline is taken, with a point in each region within it: Fusion
+    runs the loft through the outline and fills the hole, SolidCraft would loft the hole too.
+  - No rails (`loft-rails`). On `2-15 Sample File.f3d` (three sections, one rail) SolidCraft
+    is 31 % of the volume off with `rail_fit` `scale`, 18.5 % with `stretch`, 1.4 % without
+    the rail, and refuses it as a centre line.
   - Nothing asked of its first or its last section (`loft-condition` with `direction`: an
     angle and a weight, `tangent`: a weight at a section that is a face, or `not read`).
+    On `FanBlades.f3d` SolidCraft's nearest, `continuity` `g1` at both ends, is +0.08 % of the
+    volume and +0.56 % of the area; at the one end the file asks for it, +2.4 % and +2.6 %.
   - No points mapped by hand, in its record or in a section (`loft-points`).
   - The flags and numbers every such loft has: the four bytes in front of the operation
     1, the byte in front of the count of mapped points 1, the first number of each end 0
@@ -946,7 +949,12 @@ component stays its solids):
   - No more than two sections (`loft-through` with `N sections`, the last asked of the
     record): through
     three SolidCraft's one smooth face is not Fusion's surface, by 1.2 % and 1.7 % of the
-    volume on the two measured.
+    volume on the two measured. Rails drawn by the importer would bring it near: on
+    `2-14 Sample File v1.f3d` 4 are 0.73 % off, 8 0.32 %, 12 0.10 % and 16, the most
+    SolidCraft takes, 0.013 % (within the tolerance), each a parabola in a sketch of its own.
+    Not done: the parameter of the middle section is known only from the stored solid itself
+    (FORMAT.md "Through three sections"), and the made rails would hold the loft in place when
+    a section is edited.
 
   Between two sections of several pieces that meet tangent Fusion stores one spline face,
   an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume
@@ -955,14 +963,13 @@ component stays its solids):
   not SolidCraft's: `z_chain_guide.f3d` Loft1 (a square with round corners to a circle, a
   cut) takes 4.27 mm³ of 693 less there, so its component stays the exact solid.
 
-  Leads: a region with a hole could be written as its outline, a point in each region
-  within it (a ring and its disc give SolidCraft the filled outline); no file that has
-  one would hold its history by it today (`Casing.f3z` for other features, `ptfe_plate.f3d`
-  for fillets SolidCraft does not build). A point as a section is SolidCraft's apex
-  and is not written: the one loft that has one and no rails (`TinyEngineerHalloween.f3d`)
-  was not tried. A Loft is not taken by a mirror or a pattern of features (`mirror-feature`,
-  `circular-feature` with `Loft`), and a join of one that took a body in whole is not
-  counted under "Bodies of a join or cut", rule 1 (four in the corpus, none of this form).
+  Leads: a point as a section is SolidCraft's apex (`{sketch, profiles: {type: all}, point}` in
+  a document). Tried on the two bevel gears of `MOD_JOINT.f3z`, whose rails to the point are
+  straight and add nothing: a tooth gap is 8 % smaller than in the file, and the pattern of 32
+  of them (65 faces each, where the file has 4) was not built after five minutes. The one
+  other, `TinyEngineerHalloween.f3d`, has no stored body to compare. A join of a loft that took a
+  body in whole is not counted under "Bodies of a join or cut", rule 1 (four in the corpus,
+  none of this form).
   Its body is not brought by ComponentFromBodies ("A body moved into a new component":
   `body made by Loft`, 7 components in 5 files): its sections' sketches stand in the
   component it was taken from and would have to be brought as an extrude's are. Tried
@@ -1772,7 +1779,7 @@ component stays its solids):
   Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
   the features written for those it selects (their sketches left out), `bodies` empty,
   no `combine`: SolidCraft replays each step, a cut cuts, a join
-  joins, a new body is one more body. Taken: extrudes, revolves, boxes and cylinders,
+  joins, a new body is one more body. Taken: extrudes, revolves, lofts, boxes and cylinders,
   fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),

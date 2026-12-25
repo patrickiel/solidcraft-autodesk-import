@@ -1930,7 +1930,7 @@ impl History {
                     }
                     feature
                 }
-                // the sections in their order, nothing else: SolidCraft's loft has no more
+                // the sections in their order, nothing else (docs/fusion/MAPPING.md "History")
                 Feature::Loft { name, sketches, points, operation, bodies } => {
                     let sections: Vec<Value> = sketches
                         .iter()
@@ -4596,11 +4596,12 @@ fn plane_through(points: &[[f64; 3]]) -> Option<[[f64; 3]; 3]> {
     points.iter().all(|p| dot(from(p), normal).abs() <= FLAT * MM).then_some([o, x, y])
 }
 
-/// Whether a loft's section may be the profile of the loops `loops`: Fusion runs the loft
-/// through the outline of a region and fills its holes, SolidCraft through the region as it
-/// is (docs/fusion/FORMAT.md "Loft", "Checked by the solids").
-fn loft_filled(loops: &[Loop]) -> bool {
-    loops.iter().all(|l| l.outer)
+/// The loops a loft's section of the loops `loops` is written with: Fusion runs the loft
+/// through the outline of a region and fills its holes, SolidCraft through the regions as they
+/// are, so whatever lies within the outline is taken too (docs/fusion/FORMAT.md "Loft",
+/// "Checked by the solids").
+fn loft_outline(loops: Vec<Loop>) -> Vec<Loop> {
+    loops.into_iter().filter(|l| l.outer).collect()
 }
 
 /// The ids the curves of a written sketch have in its tables, in their order.
@@ -8456,7 +8457,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL | LOFT | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -15701,10 +15702,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         r.message = me(&format!("has a section that is not read: {}", r.message));
                         r
                     };
-                    if !loft_filled(&profile_loops(&design, *q, sketch).map_err(named)?) {
-                        return Err(refusal("loft-section", "a region with a hole", me("has a section with a hole, which Fusion fills and SolidCraft does not")));
-                    }
-                    for p in profile(&design, *q, sketch).map_err(named)? {
+                    let loops = loft_outline(profile_loops(&design, *q, sketch).map_err(named)?);
+                    for p in region_points(&sketch.curves, &loops).map_err(named)? {
                         if !inside.iter().any(|o| near(*o, p, 1e-6)) {
                             inside.push(p);
                         }
@@ -25046,11 +25045,11 @@ mod tests {
     }
 
     #[test]
-    fn a_section_of_a_loft_with_a_hole_is_not_taken() {
+    fn a_section_of_a_loft_is_the_outline_of_its_region() {
         let ring = |outer| Loop { pieces: Vec::new(), outer };
-        assert!(loft_filled(&[ring(true)]));
-        assert!(loft_filled(&[ring(true), ring(true)]));
-        assert!(!loft_filled(&[ring(true), ring(false)]));
+        let outlines = |loops| loft_outline(loops).iter().map(|l| l.outer).collect::<Vec<_>>();
+        assert_eq!(outlines(vec![ring(true), ring(true)]), [true, true]);
+        assert_eq!(outlines(vec![ring(true), ring(false)]), [true]);
     }
 
     #[test]

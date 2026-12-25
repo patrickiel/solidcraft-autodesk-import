@@ -424,10 +424,20 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
   sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
   the profile in its middle).
-- `solid.loft`: sections are sketch profiles (`{sketch, profiles}`) or an apex (`{sketch,
-  point}`), 2 to 50; no end conditions, no closed loop, no centre line, no point mapping
-  (`surface.loft` has `continuity`, a surface only); `rails` 1 to 16 (`rail_fit` only with one
-  or two), not tried.
+- `solid.loft` (0.68.0): 2 to 50 sections: sketch profiles (`{sketch, profiles}`), a face (`{face:
+  [x, y, z], body}`) or, at an end, a point (`{sketch, point, tip}`). No closed loop. Beside them:
+  - `rails`, 1 to 16, each `{sketch, curves}` from the first section to the last; not with
+    holes. `rail_fit` `scale` or `stretch` acts with one or two; with three or more every
+    section is warped through them all.
+  - `centerline`: lines and tangent arcs only, not with rails, a tip or holes.
+  - `connectors`, up to 64: mapped points; not with holes, a tip or a centre line.
+  - `continuity: [first, last]`, `g0` to `g3`, `g1` square to the section's plane; only `g0` beside
+    rails, a tip, a centre line or connectors.
+  - `leave: [null | {angle, strength}, ...]`, angle to ±85, strength 0 to 3, measured from the loft
+    without it; a document needs both fields; not with rails, a tip, a centre line or a
+    `continuity` other than `g0`.
+  - In a document a point section needs `profiles` too: `{"sketch": id, "profiles": {"type":
+    "all"}, "point": "p1"}`.
   - `profiles: [{point}]` takes exactly the region the point is in; two points in regions that
     share an edge give one outline, a ring and its disc the filled outline; `"all"` and indices
     work. `[{curves: [ids]}]` is refused when another curve cuts the region. A wrong count is
@@ -440,7 +450,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     volume on `2-14 Sample File v1.f3d` and `butane torch v2.f3z`).
   - A region with a hole is lofted with its hole, and sections of different numbers of holes
     are refused ("every loft section must have the same number of holes"). Fusion lofts the
-    outline and fills the hole (`Casing.f3z`).
+    outline and fills the hole (`Casing.f3z`): a point in the ring and one in the disc give that.
   - `operation` `new` (with `body_name`), `join`, `cut`, `intersect` as for an extrude.
   - Document feature: `{"type": "loft", "sections": [{"sketch": id, "profiles": {"type":
     "points", "points": [[x, y]]}}], "operation": "new_body", "body_names"}`; a script's picks
