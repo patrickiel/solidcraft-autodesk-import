@@ -5,7 +5,7 @@
 //! is the net the file stores for it, with the fit tolerance the file gives it.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::geom::{add, cross, dot, mul, sub, unit, V3};
@@ -1781,6 +1781,8 @@ struct Reader<'a> {
     /// For every point of `Solid::points` and every edge of `Solid::edges` its tolerance (mm),
     /// 0 for a plain vertex or edge.
     point_gaps: Vec<f64>,
+    /// Vertices whose tolerance the file leaves open (-1).
+    open_points: HashSet<usize>,
     edge_gaps: Vec<f64>,
     /// Whether a body that is not closed is taken as its open shells ([`Bodies::read_open`]).
     open: bool,
@@ -1865,6 +1867,9 @@ impl<'a> Reader<'a> {
                 Ok((point, gap))
             })?;
         let p = self.decode(point, "point", |f| f.triple())?;
+        // -1: the tolerance was never worked out; `edge` then asks for none
+        let open = gap == -1.0;
+        let gap = if open { 0.0 } else { gap };
         if gap < 0.0 {
             return self.stop("malformed tvertex-vertex");
         }
@@ -1872,6 +1877,9 @@ impl<'a> Reader<'a> {
         self.point_gaps.push(gap * MM);
         self.out.points.push(mul(p, MM));
         let i = self.out.points.len() - 1;
+        if open {
+            self.open_points.insert(i);
+        }
         self.vertices.insert(number, i);
         Ok(i)
     }
@@ -2257,6 +2265,17 @@ impl<'a> Reader<'a> {
             let gaps = gap + self.point_gaps[a].max(self.point_gaps[b]);
             if off > SPLINE_END + 3.0 * tolerance + gaps {
                 return self.stop("intcurve-curve (vertex off the curve)");
+            }
+        } else {
+            // a vertex without a stated tolerance must lie on a line or an ellipse as well
+            for (t, vertex) in [(from, a), (to, b)] {
+                if self.open_points.contains(&vertex) {
+                    let t = if reversed { -t } else { t };
+                    let off = off_curve(&self.out.curves[curve], t, self.out.points[vertex]);
+                    if !(off <= SPLINE_END + gap) {
+                        return self.stop("tvertex-vertex (off its edge, no tolerance)");
+                    }
+                }
             }
         }
         self.out.edges.push(Edge {
@@ -3372,6 +3391,30 @@ pub(crate) fn reverse(curve: Curve) -> Curve {
         }
         other => other,
     }
+}
+
+/// How far `p` is from the line, or from the ellipse's point at parameter `t` (mm).
+fn off_curve(curve: &Curve, t: f64, p: V3) -> f64 {
+    let on = match curve {
+        Curve::Line { origin, direction } => {
+            let along = dot(sub(p, *origin), *direction);
+            crate::geom::add(*origin, mul(*direction, along))
+        }
+        Curve::Ellipse {
+            centre,
+            normal,
+            major,
+            radius,
+            ratio,
+        } => {
+            let x = mul(*major, radius * t.cos());
+            let y = mul(crate::geom::cross(*normal, *major), radius * ratio * t.sin());
+            crate::geom::add(*centre, crate::geom::add(x, y))
+        }
+        Curve::Spline { .. } => return f64::INFINITY,
+    };
+    let d = sub(p, on);
+    dot(d, d).sqrt()
 }
 
 /// How far a vertex may lie from the spline of its edge or of its face, beyond three times the
@@ -4995,6 +5038,7 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
         grids: HashMap::new(),
         spans: Vec::new(),
         point_gaps: Vec::new(),
+        open_points: HashSet::new(),
         edge_gaps: Vec::new(),
         open: false,
     }
@@ -6499,6 +6543,7 @@ mod tests {
             grids: HashMap::new(),
             spans: Vec::new(),
             point_gaps: Vec::new(),
+            open_points: HashSet::new(),
             edge_gaps: Vec::new(),
         };
         match reader.surface(1) {
@@ -6556,6 +6601,7 @@ mod tests {
                 grids: HashMap::new(),
                 spans: Vec::new(),
                 point_gaps: Vec::new(),
+                open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
             };
             let vertex = reader.vertex(1).is_ok();
@@ -6578,6 +6624,34 @@ mod tests {
             assert_eq!(out.points, [[10.0, 20.0, 30.0]]);
             assert!((out.gap - 3e-4).abs() < 1e-18);
         }
+        // the tolerance left open (-1) is none; another negative number is malformed
+        for (gap, read) in [(-1.0, true), (-2.0, false)] {
+            let mut f = fields(&[-1], &[]);
+            int(&mut f, 0x04, 1);
+            refs(&mut f, &[2]);
+            for v in [-1.0, gap, gap] {
+                float(&mut f, v);
+            }
+            let (vertex, _, out) = read_one(&["tvertex", "vertex"], f);
+            assert_eq!(vertex, read);
+            assert_eq!(out.gap, 0.0);
+        }
+        // such a vertex is measured against the line or the ellipse of its edge
+        let line = Curve::Line {
+            origin: [1.0, 0.0, 0.0],
+            direction: [0.0, 0.0, 1.0],
+        };
+        assert_eq!(off_curve(&line, 0.0, [1.0, 0.5, 7.0]), 0.5);
+        let ellipse = Curve::Ellipse {
+            centre: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 4.0,
+            ratio: 0.5,
+        };
+        let top = std::f64::consts::FRAC_PI_2;
+        assert!(off_curve(&ellipse, top, [0.0, 2.0, 0.0]) < 1e-12);
+        assert!((off_curve(&ellipse, 0.0, [4.0, 0.0, 0.1]) - 0.1).abs() < 1e-12);
         // a tolerant coedge: range, reference, number, then a curve of its own
         let mut f = fields(&[5, 6, 7, 8], &[0x0a]);
         refs(&mut f, &[9]);
@@ -7608,6 +7682,7 @@ mod tests {
                 grids: HashMap::new(),
                 spans: Vec::new(),
                 point_gaps: Vec::new(),
+                open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
             };
             (1..=4)

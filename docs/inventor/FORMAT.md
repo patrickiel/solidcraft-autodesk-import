@@ -1704,12 +1704,23 @@ places where the pieces do not meet exactly; the extra fields say by how much:
 
 | Record | After the fields of the plain record |
 |---|---|
-| `tvertex-vertex` | f64 (−1 in every record), 2 × f64: the tolerance in cm (the two are equal; 4e-11 to 0.043, mostly below 1e-4), in a fifth of the records one more s32 (0) |
+| `tvertex-vertex` | f64 (−1 in every record), 2 × f64: the tolerance in cm (the two are equal; 4e-11 to 0.043, mostly below 1e-4) or −1 twice: not worked out (below), in a fifth of the records one more s32 (0) |
 | `tedge-edge` | f64: the tolerance in cm (up to 0.026), s32 (a version, e.g. 22300), in a fifth of the records one more s32 |
 | `tcoedge-coedge` | 2 × f64 (a parameter range), reference, s32, then a curve of its own written out in place (`null_curve` names or an `intcurve` with its definition group, which counts in the numbering of groups); not decoded past the s32 |
 
 The edge of a tolerant coedge still has its `curve`; the vertices of a tolerant edge lie
 within the tolerances of its curve.
+
+**A tolerance of −1** stands in `tvertex-vertex` records of 25 parts whose solid came from
+another system (imported or catalogue parts, releases 2016 and 2017: `SPANN.ipt`,
+`RS4P_M.ipt`, `LX10_M.ipt`); both numbers are then −1. It states nothing about a gap, and there
+is none: measured at every edge of the 25 parts, the vertices lie within 0.0012 mm of the
+edge's curve, in most of them within 1e-6 mm. The one exception is `692141030100_23.ipt`, with
+a vertex 0.01 mm off a line. The reader therefore takes −1 as no tolerance and asks such a
+vertex to lie on the curves of its edges, a line or an ellipse too, within the 0.001 mm it
+allows at a spline; otherwise the solid is refused ("tvertex-vertex (off its edge, no
+tolerance)"). SolidCraft reads 23 of the 25 as closed bodies; of `217-2428-001 Rev1.ipt` it
+leaves faces out.
 
 ### Edges where the body touches itself
 
