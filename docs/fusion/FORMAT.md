@@ -1218,6 +1218,12 @@ which bodies one owns. Not read: the rest of the object.
   `FORMFEAT_DM_SUBD_REF` 57 (a Form's body: "Form"). Base features by what
   they hold: one body (one `.smbh` body, one `.smb` body, one record) 5960; several 850;
   two 299; none (an empty base feature: it may hold sketches or surfaces only) 244.
+- **A base feature edited again keeps its former bodies**: its list of body objects then holds
+  more own bodies than it has records, and the former ones name no timeline's body. In the 525
+  `.f3d` below 6 MB the two are as many in 947 base features and differ in 7:
+  `Adafruit PyGamer.f3d` 13535 (10 own bodies, 6 records), 14440 (2, 1), 14481 (7, 6), 14619
+  (2, 1) and `PrintNC_Logo.f3d` 11293, 19086, 20629; in all 7 the bodies that name one are as
+  many as the records. The components of PyGamer rebuild exactly from those alone.
 - **Designs by their timeline** (designs of one component with one non-empty feature
   list that holds a base feature: 561; 440 more have several components): (a) **base
   features only: 352**; (b) base features and then only sketches, extrudes, fillets and
@@ -2223,7 +2229,9 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   along it in 7 of 8 (`Soft Jaw.f3d` object 438: 0 to 25.4 mm; designs 45 and 76 of
   `d1d000b9f9f6258756fb`; `SINGLE Encoder.f3d` 10228); the one other
   (`rear_vertext_upper_brace.f3d` object 5715, P = 0, material −44 to 0) is not
-  explained (features after it may have taken the material away). Checked by the solids
+  explained (features after it may have taken the material away). Not explained either:
+  Extrude4 of `Anchor` in `door_hinge_x4.f3d` (object 6388, P = 0, direction (0, 1, 0)), whose
+  cut runs against the direction by the stored solid; along it there is no material. Checked by the solids
   of a whole history: `Design 2 v1.f3d` (P = 1; written along the direction SolidCraft's
   cut removes nothing). Symmetric through all (29, P = 0 in all): no history checked.
 - **To an object (t1 = 2)** and **from an object (start = 2)**: the holder `2CA5A1CD`
@@ -4701,7 +4709,12 @@ component's coordinates (cm), at byte 37 in version 0, 38 in version 1, 42 in ve
 3, and right behind them a u32, its **kind**. In version 1 two f64 stand before it, at 21 and
 29: the point's place in the plane, the same two the plane's object holds. Read at byte 42 in
 every version (as this section once did) a point of version 0 or 1 is garbage with the kinds
-1 and 16777216, which do not exist. Holes 9570 (version 1) and 42832 (version 3) of
+1 and 16777216, which do not exist. The coordinates are those of the component of what was picked:
+the point and the plane each name one transform `2DF7DA30`, which carries them to the hole's own.
+All 656 points and 463 planes of the 525 `.f3d` below 6 MB name one, the identity but for one
+hole: Hole1 of `Brush Mount Spacer` in `Nozzle_Brush_Assembly_for_Kinematic_Mounts_Jaans v5.f3d`
+(point 2112, plane 2123, transforms 2164 and 2166: 4.838, −0.306 and 3 mm), picked on a face of
+another component; the history equals the stored solid with the point so carried. Holes 9570 (version 1) and 42832 (version 3) of
 `MOD_JOINT.f3z`, one hole saved twice, give the same point so. The kinds:
 
 - 10: a sketch point (909 points; exactly the holes with picks; three f64 −1 follow).
@@ -5830,8 +5843,8 @@ bodies in pieces: 498 in 113 files, 485 in a feature list, 13 in a timeline only
   Split3 the same (2628 is the 1720.55 that Split4 cuts). `uniDelta.f3z`, `endstop`, Split1:
   records 127880, 127885, 127890, step 7 keeps after the body 84.94 (at x 169), 4065.51, 84.94
   (x 188), and Extrude5 cuts 127885, the big one. SolidCraft makes 12137.85 before 5177.19 and
-  84.94 (x 188), 84.94 (x 169), 4065.51, by no rule found, so both components fail the check.
-  A lead: name the lumps after a trial build, by the volumes of that step. With several planes
+  84.94 (x 188), 84.94 (x 169), 4065.51, by no rule found: the importer tries the orders
+  (MAPPING.md "Split"), and both components rebuild exactly in one of them. With several planes
   the step's order is another one (`MicroServo` 1390: 1433 before 1428).
 - **Several bodies: each is cut into itself and one new piece, and the made records stand in
   the order of the bodies split**: `mira_propellers_guard.f3d`, 7083 (2651 gives 7124, 7076
@@ -6388,7 +6401,10 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   chamfer (`100um_straight_triangle_grooves v1.f3d` 1282: Extrude 610, Chamfer 1252), a cut
   and its fillet. A face that one extrude made and a later one carried on has a tag of each
   (`Cable_Chain_Mounts_15mm.f3d` 15187: (`18`, 383), (`9`, 385)). `1739 Pizero Large.f3d`
-  and `Design 4 v1.f3d` rebuild exactly with those features repeated. A face of an imported
+  and `Design 4 v1.f3d` rebuild exactly with those features repeated. A round that lies on a
+  later feature's face is one face with it and has a tag of each: face 1308 of Mirror1 (1293)
+  in Design 4 has (`1`, 308) of Fillet2 (1063) and (`3`, 310) of the cylinder behind it, and the
+  Mirror repeats both. A face of an imported
   body has only numbers no feature has, or a base feature's.
 - **The faces of a pattern** that no feature made: their selections keep no copy (the count of
   copies is 0), yet the component's model blob holds each picked face alone, a root before its

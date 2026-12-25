@@ -1101,6 +1101,8 @@ struct Decided {
     /// The import features of its bodies that the timeline joined into another and the
     /// history rightly does not build; empty when it builds every stored body.
     without: Vec<u64>,
+    /// Its cuts that removed nothing, as "NAME: remark".
+    idle: Vec<String>,
 }
 
 /// The outcome of a component of a design that stores no history.
@@ -1141,7 +1143,10 @@ impl Decided {
 /// ([`History::with_picked_faces`]): the body's face can have changed since. One that gives
 /// other solids is asked before that with the tangent chains off that the file marks with 0.
 /// One refused, or that gives other solids, is asked with the edge sets of its fillets in the
-/// file's order.
+/// file's order. One that gives other solids and has cuts through all that remove nothing is
+/// asked first with these cuts to the other side ([`History::cuts_turned`]). Last, one refused or
+/// that gives other solids is asked with the new pieces of its Splits named in another order
+/// ([`History::pieces_renamed`]).
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
     let unchained = candidate.history.as_ref().ok().and_then(History::without_chains).map(|mut h| {
@@ -1150,7 +1155,17 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
     });
     let filed = candidate.history.as_ref().ok().and_then(History::sets_as_filed).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
+    let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
     let out = decide_as_read(candidate, host, keep);
+    if let Some(turnable) = turnable.filter(|_| out.about["reason"] == "history-differs") {
+        if let Some(turned) = turnable.history.as_ref().ok().and_then(|h| h.cuts_turned(&out.idle)) {
+            let second = decide_as_read(import::Candidate { history: Ok(turned), ..turnable }, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
+        }
+    }
     if let Some(unchained) = unchained.filter(|_| out.about["reason"] == "history-differs") {
         let second = decide_as_read(unchained, host, false);
         if second.about["outcome"] == "history" {
@@ -1163,13 +1178,21 @@ fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: 
             return second;
         }
     }
-    match again {
-        Some(again) if out.about["reason"] == "history-differs" || no_outline(&out.about) => {
-            let second = decide_as_read(again, host, false);
-            if second.about["outcome"] == "history" { second } else { out }
+    if let Some(again) = again.filter(|_| out.about["reason"] == "history-differs" || no_outline(&out.about)) {
+        let second = decide_as_read(again, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
         }
-        _ => out,
     }
+    if let Some(renamed) = renamed.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
+        for h in renamed.history.as_ref().map(History::pieces_renamed).into_iter().flatten() {
+            let second = decide_as_read(import::Candidate { history: Ok(h), ..renamed.clone() }, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
+        }
+    }
+    out
 }
 
 /// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
@@ -1195,6 +1218,7 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
         stored: stored.clone(),
         placements,
         without: Vec::new(),
+        idle: Vec::new(),
     };
     let h = match history {
         Ok(h) => h,
@@ -1309,6 +1333,7 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
                           "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
     }
+    out.idle = idle;
     let apart = noted(&reply, pieces_apart);
     if let (false, Some(loss)) = (apart.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "joined-later", "count": apart.len(),
@@ -1797,6 +1822,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "join-new-body" => ("Join that found no body, as a new body", "extrude", "degraded"),
         "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
         "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
+        "cut-other-side" => ("Cut through all to the side that has material", "extrude", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -2919,6 +2945,74 @@ mod tests {
         assert_eq!(blend_refused(&h, "Fillet10: too large; Fillet1: too large"), Some("Fillet10"));
         assert_eq!(blend_refused(&h, "Fillet1 edge 2: too large"), Some("Fillet1"));
         assert_eq!(blend_refused(&h, "Extrude1: too large; Fillet1: too large"), None);
+    }
+
+    #[test]
+    fn a_cut_that_meets_nothing_is_asked_for_to_the_other_side() {
+        /// Holds material on one side of the sketch only; `built_mm3` after a cut there.
+        struct OneSided {
+            built_mm3: f64,
+            asked: usize,
+        }
+        impl Host for OneSided {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let cut = design["features"].as_array().unwrap().iter().find(|f| f["name"] == "Extrude2").unwrap();
+                let meets = cut["extent"]["direction"] == "negative";
+                let warning = (!meets).then_some("the cut removes no material");
+                let volume = if meets { self.built_mm3 } else { 9.0 };
+                Ok(json!({ "timeline": [{ "name": "Extrude2", "type": "ExtrudeFeature", "warning": warning }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let mut cut = h.features[1].clone();
+        let Feature::Extrude { name, operation, all, .. } = &mut cut else { unreachable!() };
+        (*name, *operation, *all) = ("Extrude2".into(), "cut", true);
+        h.features.push(cut);
+        let decided = |h: &History, built_mm3| {
+            let mut host = OneSided { built_mm3, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), true);
+            let told = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "cut-other-side");
+            (got.about["reason"].clone(), told, host.asked)
+        };
+        assert_eq!(decided(&h, 8.0), (Value::Null, true, 2));
+        // the other side gives other solids too: the first answer stands
+        assert_eq!(decided(&h, 7.0), (json!("history-differs"), false, 2));
+        // a cut with a length stays as it is
+        let Some(Feature::Extrude { all, .. }) = h.features.last_mut() else { unreachable!() };
+        *all = false;
+        assert_eq!(decided(&h, 8.0), (json!("history-differs"), false, 1));
+    }
+
+    #[test]
+    fn a_split_is_asked_for_with_its_pieces_named_the_other_way() {
+        /// Builds the stored solid when the first new piece of the Split has the name `first`.
+        struct Named {
+            first: &'static str,
+            asked: usize,
+        }
+        impl Host for Named {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let split = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "split").unwrap();
+                let volume = if split["body_names"][0] == self.first { 8.0 } else { 9.0 };
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let plane = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        h.features.push(Feature::Split { name: "Split1".into(), body: "Body 1".into(), pieces: vec!["Body 2".into(), "Body 3".into()], cut: crate::history::Cut::Planes(vec![plane]) });
+        for (first, answer, asked) in [("Body 2", Value::Null, 1), ("Body 3", Value::Null, 2), ("Body 4", json!("history-differs"), 2)] {
+            let mut host = Named { first, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), true);
+            assert_eq!((got.about["reason"].clone(), host.asked), (answer, asked), "{first}");
+        }
     }
 
     #[test]

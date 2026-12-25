@@ -165,6 +165,8 @@ for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corne
 | `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it |
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
+| `Filter_Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-water-filter-...`), `Clamping Insert`, Fillet1 | 17064.911 / 17064.555 mm³, 7129.498 / 7129.653 mm² | the round itself; what of it was not looked at |
+| `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.5 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the round is wider than the ring beside it. SolidCraft rolls past the ring also with `overflow: "keep_edges"` (own shaft, r 12 and r 10: 15235.070 mm³ with either word), which most likely is what the file does |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
 of the face** (0.68.0, 2026-12-24). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
@@ -176,6 +178,16 @@ too. The command `solid.extrude {face}` gives the right body on the sample's pla
 as curves (`auto_face`), and what is lost is lost when a document's link is projected. The sample:
 Extrude3 of `case bottom v6` in `case bottom - F3Z.f3z`, 55649.6 against 20950.684 mm³. The
 importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude of a face").
+
+## Looked at and not to be had from the history
+
+- `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
+  a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
+  1574 belong to no feature of the file: most likely its feature was deleted.
+- `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
+  the whole rounded square, SolidCraft eight: another surface between the same sections.
+- `Drone_5pol` of `mira_assembly.f3z`, Extrusão1: 107127.212 against 104977.311 mm³. The sketch has
+  curves twice, almost on each other, and SolidCraft fills the hole between them.
 
 ## Looked at and ours
 
@@ -189,5 +201,5 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
 - An earlier feature gives another body than the file's step, so the refused fillet proves
   nothing: `pcb_din_clip_x3` Extrude6 (4966.16 against 4412.20 mm³), `z_motor_mount_a_x2` Hole2
   (15913.49 against 15912.51) and Extrude8 (takes nothing off), `C01_2_base_snapshot` Extrude8,
-  `Anchor` of `door_hinge_x4` Loft1, `btt-hdmi-5` Extrude5, `Nozzle_Brush` Combine1, `ButtonPocket` of
+  `btt-hdmi-5` Extrude5, `ButtonPocket` of
   `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed once).
