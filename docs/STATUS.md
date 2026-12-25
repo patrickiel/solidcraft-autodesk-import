@@ -21,7 +21,9 @@ undo. An item leaves when it is answered.
 - May the importer write small sketches and cuts the designer never made, where SolidCraft builds a chamfer's corner
   otherwise than Fusion? Example: eight cuts in place of the corners of Chamfer1 would free the three `Soft Jaw.f3d`,
   and may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails. Recommendation: no, the history would no longer
-  be the designer's. Until then these files open as their exact solids.
+  be the designer's. Until then these files open as their exact solids. The same question for Inventor's Spur Gear
+  generator (41 part names lose nothing else): its teeth could be a cut drawn from the stored solid's faces. A gear
+  computed from the generator's own parameters would need no answer.
 
 Taken, and can be undone:
 
