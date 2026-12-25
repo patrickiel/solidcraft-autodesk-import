@@ -3708,6 +3708,15 @@ struct Acts {
     holders: Vec<u64>,
 }
 
+impl Acts {
+    /// Whether it acts on bodies and no selection of them names a body record: the file has
+    /// none of them, and none was taken in.
+    fn names_none(&self, design: &Design) -> bool {
+        let named = |h: &u64| selections(design, *h).is_none_or(|s| s.iter().any(|s| !design.refs_of(*s, BODY_RECORD).is_empty()));
+        self.used.is_empty() && !self.holders.is_empty() && !self.holders.iter().any(named)
+    }
+}
+
 /// The lists of bodies of an extrude or a revolve, the cursor behind the list of its
 /// profile's holders: the last two of the lists in front of the GUID.
 fn acts(design: &Design, c: &mut Cursor) -> Option<Acts> {
@@ -9096,6 +9105,12 @@ fn name_made(features: &mut [Feature], at: usize, made: &[u64], taken: &[Taken])
     }
 }
 
+/// Whether the join whose lists `acts` are found no body to join: it made its bodies itself,
+/// and no selection of a body names one (docs/fusion/FORMAT.md "A join that makes a body").
+fn joins_nothing(design: &Design, acts: &Acts) -> bool {
+    !acts.made.is_empty() && acts.names_none(design)
+}
+
 /// The record of the body a joining extrude went into and the records of the bodies it
 /// took in whole (docs/fusion/FORMAT.md "The bodies an extrude or a revolve acts
 /// on": the participant that is not in list 2, and list 2), when it names exactly one
@@ -12581,6 +12596,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut told: BTreeSet<u64> = BTreeSet::new();
     // the base features that hold no body
     let mut empty_bases = 0;
+    // the joins with nothing to join, which made a body
+    let mut joins_of_none = 0;
     // the Forms whose bodies are import features, and those that hold no body
     let (mut forms, mut empty_forms) = (0, 0);
     let mut derived = 0;
@@ -15182,6 +15199,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         let direction = header.direction;
         let operation = match header.operation {
             4 => "new_body",
+            1 if header.acts.as_ref().is_some_and(|a| joins_nothing(design, a)) => {
+                joins_of_none += 1;
+                "new_body"
+            }
             1 => "join",
             2 => "cut",
             3 => "intersect",
@@ -15685,7 +15706,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     points.push(p);
                 }
             }
-            if let (4, Some(acts), [(_, q)]) = (header.operation, &header.acts, &found[..]) {
+            if let ("new_body", Some(acts), [(_, q)]) = (operation, &header.acts, &found[..]) {
                 let made = records.get(&f).filter(|r| r.len() > 1 && r.len() == acts.made.len() && r.iter().all(|r| acts.made.contains(r)));
                 if let Some(ordered) = made.and_then(|_| told_apart(design, &acts.made, *q, sketch, &points)) {
                     records.insert(f, ordered);
@@ -15781,7 +15802,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // SolidCraft takes that face's plane, so the point stands where no body is
             let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
-            let bodies = known.acted(design, f, several, &mut out.features);
+            let bodies = if operation == "new_body" { Vec::new() } else { known.acted(design, f, several, &mut out.features) };
             out.features.push(Feature::Extrude {
                 bodies,
                 name: unique(named(d, "Extrude", place)),
@@ -16122,6 +16143,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("thin-outlines-drawn", outlines_drawn, "a thin extrude along the outline of regions its sketch's curves run on beyond stands on a sketch of that outline: it no longer follows its sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
+    lose("join-new-body", joins_of_none, "an extrude is a join in the file and found no body to join there: it makes a new body, as it did in Fusion, and stays one where a body is brought to it");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
     lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
@@ -20439,7 +20461,7 @@ mod tests {
     /// What [`taken_in`] gives for the feature 10 and the features behind it (class, id,
     /// fields), those of `own` in its component with the bodies. The body records 32 (body
     /// 42) and 33 (body 43) are gone when `gone` holds them; the selections of the holder
-    /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44).
+    /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44), the one of 17 none.
     fn joined(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> BTreeSet<u64> {
         both(kind, join, later, own, gone).0
     }
@@ -20492,8 +20514,9 @@ mod tests {
         let mut objects = vec![(kind, 10, join)];
         objects.extend(later.iter().cloned());
         objects.extend([12, 13].map(|id| (PROFILE, id, vec![0, 0])));
-        objects.extend([(14, vec![22, 23]), (15, vec![23]), (16, vec![24])].map(|(id, l)| (PROFILE, id, list(&l))));
+        objects.extend([(14, vec![22, 23]), (15, vec![23]), (16, vec![24]), (17, vec![27])].map(|(id, l)| (PROFILE, id, list(&l))));
         objects.extend([22, 23, 24].map(|id| (BODY_SELECTION, id, [vec![0, 0], plain(id + 10, v)].concat())));
+        objects.push((BODY_SELECTION, 27, vec![0, 0]));
         objects.extend([32, 33, 34].map(|id| (BODY_RECORD, id, record(id))));
         objects.extend([42, 43, 44].map(|id| (BODY, id, vec![0, 0])));
         objects.push((ITEM, 40, vec![0, 0]));
@@ -20571,6 +20594,24 @@ mod tests {
         assert_eq!(acted(4, &[&[34], &[], &[]], &[], false), "");
         // an intersect keeps to the bodies it names, as a cut does
         assert_eq!(acted(3, &[&[], &[], &[15]], &[], false), "Body 33");
+    }
+
+    /// `MGB_3.f3z`, `planet 4 v2`: its one join names a selection without a body record.
+    #[test]
+    fn a_join_whose_selections_name_no_body_has_none_to_join() {
+        let nothing = |lists: &[&[u64]]| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, 1, lists, 0), &[], &[]);
+            let design = Design::new(&meta, &bulk).unwrap();
+            joins_nothing(&design, &super::sweep(&design, 10).unwrap().1.unwrap())
+        };
+        // the holder 17 has a selection that names no body
+        assert!(nothing(&[&[34], &[], &[17]]));
+        // it made none, took one in, names one beside it or alone, has no holder
+        assert!(!nothing(&[&[], &[], &[17]]));
+        assert!(!nothing(&[&[34], &[32], &[17]]));
+        assert!(!nothing(&[&[34], &[], &[17, 15]]));
+        assert!(!nothing(&[&[34], &[], &[15]]));
+        assert!(!nothing(&[&[34], &[], &[]]));
     }
 
     #[test]
