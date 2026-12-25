@@ -1616,7 +1616,9 @@ component stays its solids):
   primitive, a Mirror, a pattern and an import feature do: a base feature's or a Form's body
   is named as for a Move, `history::name_imported`; confirmed: `Y 1610 Ballscrew` of `PrintNC V4
   Woodcutter V4.0.38.f3d`), and one of the several
-  bodies of one extrude unless a join that keeps no tools takes them all
+  bodies of one extrude unless they are all among its tools (a join or a cut, kept or
+  not: which is which does not matter; confirmed: `Rotating Platform` of
+  `tangletron-3000.f3z`) or a join that keeps no tools takes them all
   (`combine-body`, with what). The bodies of one feature that a joining extrude made one
   count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
   ("Bodies of a join or cut", rule 2).
@@ -2429,10 +2431,16 @@ tried in SolidCraft.
    survivor, or several when it takes none in: each region joins the named body it touches,
    the named bodies stay apart, and one that is not named is left as it is though a region
    touches it. Otherwise it is written without names, on every body it meets, and SolidCraft's
-   check decides. A join that makes a body besides (list 1, FORMAT.md) has no form here yet:
-   SolidCraft gives the loose piece to the named body with a warning, and the history is
-   refused with that warning (it is all SolidCraft names for `ActionEmblem` of
-   `TinyEngineerBellButton.f3d`: Extrude2, six bodies made). A Split needs it nearly always, for both pieces are there from then on: the
+   check decides. A join that makes a body besides its participants (list 1, FORMAT.md) is
+   written as a join: SolidCraft gives the loose piece to the named body with a warning, and
+   where a later join connects the piece the body is the same (loss `joined-later`; `ActionEmblem`
+   of `TinyEngineerBellButton.f3d`, `case bottom v6`). Where a later feature names the piece it
+   would need the profile's regions parted into a join and a new body; the one component that
+   asks for it is `Crankcase body` of `3D Printable Radial Engine`. Not built.
+   A joining extrude that made its bodies and whose selections name no body record
+   (`history::joins_nothing`) is a `new_body`: a join would meet every body it touches, or have
+   none. Loss `join-new-body`, degraded; confirmed: `planet 4 v2` of `MGB_3.f3z`.
+   A Split needs names nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a
    profile of one sketch whose bodies, the survivor and those of list 2, are all the bodies one

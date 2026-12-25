@@ -1698,6 +1698,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "hole-through" => ("Hole through all where its depth is not what ends it", "hole", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
         "smooth-edges-skipped" => ("Smooth edges a fillet or chamfer names are skipped", "feature", "degraded"),
+        "join-new-body" => ("Join that found no body, as a new body", "extrude", "degraded"),
         "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
         "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
