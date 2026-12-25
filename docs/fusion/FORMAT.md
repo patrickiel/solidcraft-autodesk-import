@@ -3391,11 +3391,14 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
 
   So: **a section's hole is filled**: the loft runs through the outline of the picked
   region, whatever lies within (the pieces object of a `Casing.f3z` section has one entry
-  of two loops, and the body is solid). **Between two sections of lines and circles the
+  of two loops, and the body is solid; `Prusa Spool Holder Center Support` of
+  `Prusawire.2026.R1_Modeled_Belts.f3z`, a join of two such sections, adds 3371.72 mm³ and
+  1159.47 mm² in the file and in SolidCraft through the outlines, and so does its mirrored
+  copy). **Between two sections of lines and circles the
   faces are the ruled ones** (a cone between circles); around a section of several pieces
   that meet tangent Fusion stores one spline face, an approximation. **Through three
-  sections the surface is not the one SolidCraft builds** through the same regions; which
-  it is was not worked out (the stored face would say).
+  sections the surface is not the one SolidCraft builds** through the same regions ("Through
+  three sections" below).
   **A face as a section**: `z_chain_guide.f3d` object 1070 (a cut from a square of 14 mm with
   corners of 2 mm radius to the circle of 11 mm that is the bottom of a hole) leaves
   6637.786 mm³ in the file and 6642.057 mm³ in SolidCraft, which pairs 8 pieces with one
@@ -3408,8 +3411,33 @@ picked for it. Samples walked: `Design 15 v1.f3d` 1294 and `Design 16 v1.f3d` 53
   compare), `z_chain_lower.f3d` 24591 (a join, three regions to one: it overlaps what it
   joins), `Device Stand.f3d` 376 and `Robotito v3.f3z` 2492 (the body is moved into another
   component), `ptfe_plate.f3d` 22946 (a cut whose second section has a circle within:
-  SolidCraft refuses sections of different numbers of holes). `entire assembly v5.f3z` 2476
+  SolidCraft builds it, but not the fillets in front of it). `entire assembly v5.f3z` 2476
   names a curve (218) its sketch no longer holds.
+- **Through three sections** (`2-14 Sample File v1.f3d`: circles at z = 0 and between, a
+  rectangle on top; from the stored spline faces): along the loft every curve is the parabola
+  through its three section points, written as a cubic, with the middle section at one
+  parameter T = 0.6611984772770515 for the whole loft. Around, each side of the rectangle has
+  one arc of the circles, from corner to corner: along the sides whose arc is 81.8° the angle runs
+  linearly with the place on the side; on the 98.2° arcs it is φ(s) = (h − b) s + b s³, s from
+  -1 to 1, h the arc's half angle (49.09°), b = (k − h) / 2 with k the neighbour's (40.91°), so
+  that its slope at the corner is the neighbour's. The volume computed from this is 618998.05 mm³
+  against the stored 618966.33. **Open: the rule for T.** The chord's share below the middle
+  section is 0.6496 at the corners and 0.6611 to 0.6622 as an average around, by how it is
+  taken; no average tried gives T. The angle map has this one sample.
+  SolidCraft's surface is a parabola too, with its middle section near 0.6354.
+- **A direction at an end** (`FanBlades.f3d` 464: 3 and 4 arcs 20 mm apart, `End TakeOff Angle`
+  0, `End Weight` 1; 28340.92 mm³, 8130.84 mm²): the sides are cubic along the loft. The corner
+  curve has the control points P0, P0 + (2/3 of the way across, 1/3 of the way up), (P1's place
+  across, z 9.6755) and P1: straight at the free end, square to the section's plane at the
+  other. Which length the weight 1 stands for is open.
+- **Rails to a point**: the two lofts of `MOD_JOINT.f3z` with a point and two rails (3722 of design
+  `…05206bfd`, 41988: tooth gaps of bevel gears, cuts, repeated round the axis 32 times) have
+  one straight sketch line each as a rail, from the outline to the point, which is a line of
+  the cone already. SolidCraft's loft of the section to that point takes 22.30 mm³ for a tooth where
+  the file's steps take 24.29; why is open.
+- **A section that is a patch**: the last section of `BiomecanichalLegProsthesisPrototype_Version2.f3d`
+  2153 is the spline face of a SurfacePatch (`BF77AE1A`, object 398) over a closed spline that
+  lies in no plane (z -0.97 to 7 mm).
 - **Open**: f1, f2, f4 and the byte of field 7; A; whether a rail's holder is a rail or a
   centre line (no field was found that tells them: the one loft with a single rail,
   `2-15 Sample File.f3d` 905, has nothing the others lack); a closed loft (no field varies
