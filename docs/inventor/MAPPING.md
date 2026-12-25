@@ -308,7 +308,7 @@ onto the curve exactly as the sketch stores it:
    - When rule 4 gives a point on the same edge (the same middle within 1e-6 mm, or a point on
      the same whole circle), that point is given.
    - **The edge is there and projects onto another curve**: SolidCraft would draw that other
-     curve, so nothing is projected, unless rule 4 gives a point. Stand-in, "the edge its id
+     curve, so nothing is projected, unless rule 4 gives a point that holds. Stand-in, "the edge its id
      stands on in the file's body at the sketch's place does not project onto it". This is the
      answer for an edge that was cut between the sketch and its feature, and for an arc seen
      from its side (the file stores its whole shadow; what SolidCraft makes of such an arc
@@ -357,6 +357,14 @@ onto the curve exactly as the sketch stores it:
    equal; for an arc, also both ends and the point half-way; for a line that stands for a
    circle seen from its side, the planes are perpendicular and the line runs across the
    circle's centre with its diameter as length.
+   - **Not when the edge is cut or gone by then.** The name gives the edge as its feature made
+     it. When the file's body just before the feature that uses the sketch is known, a straight
+     edge of it must pass through the point and project onto the line with its two ends (a round
+     edge there is left to the point); otherwise stand-in, "the edge its name gives is cut or
+     gone in the file's body at the sketch's place". `Base.ipt` (2012) `Sketch3`: the upright
+     edge at x = 38.1 mm went in a fillet, SolidCraft takes the fillet's edge at 34.925, and
+     the distance to it moves four circles by 3.175 mm. `472-5740.ipt` `Sketch3`: the bore of
+     `Hole1` cut the edge, so the middle of the line is another point.
 5. **By shape**, when rule 3 has no answer, the name gives nothing and the stored solid can be
    read: an edge of the
    stored solid (the final body) whose projection along the sketch normal is the stored curve:
@@ -1136,8 +1144,8 @@ to?, "hole": {type, tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?
 volumes against the formulas): `depth` is the length of the full-diameter cylinder from the
 start, a counterbore lies inside it, the cone of the drill point (`tip_angle`, the full angle)
 beyond it; a countersink has `cs_diameter` at the start and the full angle `cs_angle`; without
-`depth` the hole goes through all. Cuts stand in its place in one case only (*Where a hole
-starts*, below); a revolved cut never.
+`depth` the hole goes through all. Cuts stand in its place only as *Where a hole
+starts*, below, says; a revolved cut never.
 
 - `diameter` = the diameter parameter's name, for a tapped hole too (it is the diameter of the
   body's hole, FORMAT.md "Thread").

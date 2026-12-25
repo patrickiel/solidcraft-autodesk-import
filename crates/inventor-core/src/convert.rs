@@ -2689,6 +2689,10 @@ impl<'a> Converter<'a> {
             then => then,
         };
         let name = match name {
+            Ok(at) if self.edge_changed(st, stored, at) => {
+                "the edge its name gives is cut or gone in the file's body at the sketch's place"
+                    .to_string()
+            }
             Ok(at) => return Ok(at),
             Err(why) => why,
         };
@@ -2699,6 +2703,38 @@ impl<'a> Converter<'a> {
                 .source_edge(st, stored)
                 .map_err(|shape| format!("{name}; {then}; {shape}")),
         }
+    }
+
+    /// Whether the straight edge that a name gives at `at` is no longer what the sketch
+    /// stores as `stored`: the file's body at the sketch's place is known, and of its edges
+    /// through `at` none is round and none projects onto the line with its two ends. SolidCraft
+    /// would draw what is left of the edge, or the edge next to it.
+    fn edge_changed(&self, st: &SketchState, stored: &Stored, at: V3) -> bool {
+        let index = self.current.and_then(|c| self.m.get(c)?.index);
+        let (Stored::Line(..), Some(index)) = (stored, index) else {
+            return false;
+        };
+        let around = self.around_of(index);
+        let Ok(around) = &*around else { return false };
+        if !around.left_out.is_empty() || around.before.is_empty() {
+            return false;
+        }
+        let f = st.frame();
+        let tol = 1e-5 * Self::size_of(stored).max(1.0);
+        !around.before.iter().any(|solid| {
+            solid.edges.iter().any(|e| {
+                let (Some(&s), Some(&t), Some(curve)) = (
+                    solid.points.get(e.start),
+                    solid.points.get(e.end),
+                    solid.curves.get(e.curve),
+                ) else {
+                    return true;
+                };
+                crate::brep::distance_from_curve(curve, at) <= tol
+                    && (!matches!(curve, Curve::Line { .. })
+                        || Self::projects(&f, stored, s, t, curve, true, tol).is_some())
+            })
+        })
     }
 
     /// The name of the body whose edge the projected curve (node `number`) comes from, in a
