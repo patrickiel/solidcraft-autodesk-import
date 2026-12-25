@@ -6891,3 +6891,34 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    volume); the gallery's `Boolean*` files for join and cut (new bodies only); one fixed
    meaning of a symmetric distance; `c` as the kind of the first side's extent (it is
    t1); a length stored in an extrude to an object.
+5. **Base features whose body SolidCraft calls "needs repair"** (the component stays exact
+   solids). Mostly the blob's own `tvertex-vertex` and `tedge-edge`: the vertex lies off its
+   curve by what its record allows, and STEP cannot say so (docs/WORKING-NOTES.md "Reading our
+   STEP"). Largest distance of a vertex from its curve in our STEP, beside the tolerance of the
+   blob's record (mm):
+
+   | body | off its curve | tolerance in the file |
+   |---|---|---|
+   | Voron2 core | 1.90e-3 | 1.92e-3 |
+   | `BTN_KMR2_4.6X2.8` | 1.40e-3 | 1.42e-3 |
+   | `MOLEX_104031-0811` | 2.82e-4 | 2.93e-4 |
+   | `4UCONN_18510` | 7.57e-5 | 8.58e-5 (an edge 9.26e-3) |
+   | `HDMI_MOLEX_47151-0001` | 8.70e-2 | 8.86e-2 (308 vertices, 250 edges) |
+   | `Wheel-Assembly` | 2.98e-3 | 2.99e-3 |
+   | `OOM-E03-03` | 9.43e-3 | up to 1.57e-2 |
+   | `Motor Hat` | 1.67e-3 | up to 1.05e-2 |
+
+   In `hitbox box v18` the ends lie on their curves; its records allow 1.15e-2 (vertices) and
+   9.71e-5 (edges), and SolidCraft names "partially Coincident Edges". Not explained by it:
+   - VEX `1x1 Angle`, `3x C-Chan`: an intersection spline (cylinder r 0.8128 with a B-spline
+     surface) misses its vertices by 1.02e-4 to 5.26e-4 where their records allow 6.05e-5. The
+     first to look at: whether the curve we write is the file's own approximation.
+   - The McMaster screw: no tolerant record, ends on their curves, three edges (17, 44, 59) up to
+     1.332e-3 off their B-spline faces.
+   - `quadruped-v1` baseUp: edges 182 and 203 off their faces, ends off by 1.39e-5 at most
+     (records 2.55e-5). `cover-preheat`: no tolerant record, two splines (edges 238, 240) with a
+     cusp. `CR1220-2`: a face "near missing seam".
+
+   What follows such a base feature: in the Adafruit parts (`4UCONN`, `BTN_KMR2`, `MOLEX`,
+   `CR1220-2`, `HDMI`) nothing, it is the last feature and the extrude before it makes another
+   body; in all others a Split, extrudes, fillets, chamfers or Moves.

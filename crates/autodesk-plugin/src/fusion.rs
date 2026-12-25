@@ -29,6 +29,7 @@ impl selfcheck::Host for Evaluate {
         design(&mut pieces).map_err(|e| e.to_string())?;
         pieces.end()?;
         let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#)?;
+        selfcheck::all_words(&mut features);
         let bodies = measure_bodies()?;
         Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies }))
     }

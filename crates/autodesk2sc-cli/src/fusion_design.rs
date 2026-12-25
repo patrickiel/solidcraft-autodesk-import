@@ -97,12 +97,23 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
     };
     let ran = run.status.code().is_some();
     match replies {
-        Some(Value::Array(mut r)) if r.len() == 2 && r[0].get("timeline").is_some() => (
-            json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take() } }),
-            ran,
-        ),
+        Some(Value::Array(mut r)) if r.len() == 2 && r[0].get("timeline").is_some() => {
+            selfcheck::all_words(&mut r[0]);
+            (
+                json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take() } }),
+                ran,
+            )
+        }
         _ => (json!({ "error": crate::failure(&run.stderr, &run.stdout) }), ran),
     }
+}
+
+/// Whether an answer about a history lacks the remarks its import's warning leaves out
+/// ("(+N more)"): one kept before they were asked for does.
+fn words_missing(answer: &Value) -> bool {
+    let timeline = || answer["reply"]["timeline"].as_array().into_iter().flatten();
+    timeline().any(|f| f["type"] != "BaseFeature")
+        && timeline().any(|f| f["type"] == "BaseFeature" && f["words"].is_null() && f["warning"].as_str().is_some_and(|w| w.ends_with(" more)")))
 }
 
 impl selfcheck::Host for CliHost<'_> {
@@ -118,6 +129,11 @@ impl selfcheck::Host for CliHost<'_> {
         let mut answer = asked(self.cache, folder, "fusion bodies look", &bytes, || {
             look_once(folder, STAGED)
         });
+        if words_missing(&answer) {
+            answer = asked(self.cache, folder, "fusion bodies look, all words", &bytes, || {
+                look_once(folder, STAGED)
+            });
+        }
         self.seconds += started.elapsed().as_secs_f64();
         let _ = std::fs::remove_file(folder.join(STAGED));
         match answer["error"].as_str() {
