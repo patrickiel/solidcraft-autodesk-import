@@ -16,7 +16,8 @@ use crate::gear::Teeth;
 use crate::keyway;
 use crate::kinds;
 use crate::model::*;
-use crate::nodes::{self as n, Body, Model, Record};
+use crate::nodes::{self as n, Body, Model, Placed, Record};
+use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use std::f64::consts::TAU;
 
@@ -191,6 +192,10 @@ enum Kind {
     /// what the generators of keyways in shafts and in hubs cut
     ShaftKeyway,
     HubKeyway,
+    /// whole bodies turned and moved
+    Move,
+    /// whole bodies scaled
+    Scale,
 }
 
 /// A feature that made it into the model.
@@ -4919,6 +4924,13 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
         }
+        if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
+            return Some(if class.is_some_and(kinds::is_scale) {
+                Kind::Scale
+            } else {
+                Kind::Move
+            });
+        }
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
@@ -5029,14 +5041,19 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
-        // a pattern of a whole solid names it too
+        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
         for r in m.records() {
-            if let Body::Pattern { features, tail, .. } = &r.body {
-                if features.is_empty() {
-                    let named = self.bodies_named(tail).unwrap_or_default();
-                    self.split_bodies.extend(named);
+            let named = match &r.body {
+                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Feature { properties }
+                    if matches!(self.kind_of(r), Some(Kind::Move | Kind::Scale)) =>
+                {
+                    properties
                 }
-            }
+                _ => continue,
+            };
+            let named = self.bodies_named(named).unwrap_or_default();
+            self.split_bodies.extend(named);
         }
         let (history, listed) = self.history();
         for (place, entry) in history.into_iter().enumerate() {
@@ -5145,6 +5162,8 @@ impl<'a> Converter<'a> {
                 Kind::SpurGear => "spur gear",
                 Kind::ShaftKeyway => "shaft keyway",
                 Kind::HubKeyway => "hub keyway",
+                Kind::Move => "move",
+                Kind::Scale => "scale",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5213,6 +5232,14 @@ impl<'a> Converter<'a> {
                     self.out.counts.extrude += 1;
                     self.keyway(f.number, properties, &name, kind)
                 }
+                (Kind::Move, Body::Feature { properties }) => {
+                    self.out.counts.moved += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Move)
+                }
+                (Kind::Scale, Body::Feature { properties }) => {
+                    self.out.counts.scaled += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Scale)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5250,6 +5277,8 @@ impl<'a> Converter<'a> {
                         Step::Loft(x) => Some(x.name.clone()),
                         Step::Split(x) => Some(x.name.clone()),
                         Step::Remove(x) => Some(x.name.clone()),
+                        Step::Move(x) => Some(x.name.clone()),
+                        Step::Scale(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -9563,6 +9592,189 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A typed number of a step as an expression: the parameter by its name, or the number
+    /// with its unit. Says also whether a parameter stands there.
+    fn typed(&self, amount: Amount, nodes: &[u32], unit: &str) -> (String, bool) {
+        let name = |i: usize| nodes.get(i).and_then(|&p| self.parameter(p));
+        let number = |v: f64| (format!("{}{unit}", text(v)), false);
+        let value = |i: usize| {
+            let value = nodes.get(i).and_then(|&p| self.parameter_value(p));
+            value.unwrap_or(0.0) * if unit == " mm" { 10.0 } else { 1.0 }
+        };
+        match amount {
+            Amount::Number(v) => number(v),
+            Amount::Given(i) => match name(i) {
+                Some(p) => (p.to_string(), true),
+                None => number(value(i)),
+            },
+            Amount::Negated(i) => match name(i) {
+                Some(p) => (format!("-{p}"), true),
+                None => number(-value(i)),
+            },
+        }
+    }
+
+    /// A feature that moves, turns or scales whole bodies: Move Body, and the direct edits
+    /// Move, Rotate and Scale of bodies. The stored matrix says what it does; the numbers the
+    /// user typed stand for it where they say the same (FORMAT.md, MAPPING.md "Move body,
+    /// direct edit").
+    fn place_bodies(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let list = properties.get(1).and_then(|&p| m.placements(p));
+        let transform = match list.as_deref() {
+            Some([one]) => *one,
+            Some([]) | None => return Err("how it places the bodies could not be read".into()),
+            Some(_) => {
+                return Err("it places the bodies several times over, which is not carried over yet"
+                    .into())
+            }
+        };
+        let Some(Body::Transform { matrix }) =
+            m.get_as(transform, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it places the bodies by could not be read".into());
+        };
+        let named = self.bodies_named(properties).unwrap_or_default();
+        if named.is_empty() {
+            return Err("the bodies it works on could not be read".into());
+        }
+        let Some(bodies) = self.names_known(&named) else {
+            return Err(
+                "a body it works on has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        let placed = m.placed_by(transform);
+        let values = |nodes: &[u32; 3]| {
+            let value = |p: u32| self.parameter_value(p).unwrap_or(f64::NAN);
+            nodes.map(value)
+        };
+        let point = |p: u32| m.work_point(p).map(|p| mul(p, 10.0));
+        let corners = self.body_corners();
+        // whether every number of the step that the user typed is a parameter there
+        let mut linked = true;
+
+        let (step, moved): (Step, Vec<V3>) = if kind == Kind::Scale {
+            let Some(Placed::Scale {
+                point: centre,
+                factors,
+                uniform,
+            }) = placed
+            else {
+                return Err("the numbers it scales by could not be read".into());
+            };
+            let centre = point(centre).ok_or("the point it scales about could not be read")?;
+            let uniform = match m.get_as(uniform, n::BOOLEAN).map(|r| &r.body) {
+                Some(Body::Boolean { value }) => *value,
+                _ => return Err("the numbers it scales by could not be read".into()),
+            };
+            let by = placing::scaled_by(matrix, centre).ok_or(
+                "it does not scale along the part's own directions about its point, which is \
+                 not carried over",
+            )?;
+            let amounts = placing::factors_by(by, values(&factors), uniform);
+            let mut texts = Vec::new();
+            for a in amounts {
+                let (text, given) = self.typed(a, &factors, "");
+                linked &= given;
+                texts.push(text);
+            }
+            let moved = corners.iter().map(|&p| placing::scale(by, centre, p));
+            (
+                Step::Scale(Scale {
+                    name: name.to_string(),
+                    bodies,
+                    origin: vec3(centre),
+                    factors: texts,
+                }),
+                moved.collect(),
+            )
+        } else {
+            let (turned, shift) = placing::parts(matrix);
+            if !placing::is_turn(&turned) {
+                return Err("its matrix mirrors or distorts the bodies".into());
+            }
+            let mut turn = None;
+            let mut rest = shift;
+            if let Some((axis, angle)) = placing::axis_and_angle(&turned) {
+                // about the axis it names, by the angle typed
+                let given = match placed {
+                    Some(Placed::Turn {
+                        angle,
+                        axis,
+                        point: through,
+                    }) => (|| {
+                        let Body::Axis { origin, direction } = &m.get_as(axis, n::AXIS)?.body
+                        else {
+                            return None;
+                        };
+                        let through = match through {
+                            Some(p) => point(p)?,
+                            None => mul(*origin, 10.0),
+                        };
+                        let by = self.parameter_value(angle)?;
+                        let axis = geom::unit(*direction)?;
+                        let axis = placing::turned_by(&turned, shift, through, axis, by)?;
+                        Some((vec3(through), axis, self.parameter(angle)?.to_string()))
+                    })(),
+                    _ => None,
+                };
+                if given.is_some() {
+                    rest = [0.0; 3];
+                } else {
+                    linked = false;
+                }
+                let plain = format!("{} deg", text(angle.to_degrees()));
+                turn = Some(given.unwrap_or(([0.0; 3], axis, plain)));
+            }
+            let (by, amounts) = match (&turn, placed) {
+                (None, Some(Placed::Drag { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, true))
+                }
+                (None, Some(Placed::Move { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, false))
+                }
+                _ => ([0; 3], rest.map(Amount::Number)),
+            };
+            let translate = amounts.map(|a| {
+                let (text, given) = self.typed(a, &by, " mm");
+                linked &= given || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                text
+            });
+            let moved = corners.iter().map(|&p| placing::place(&turned, shift, p));
+            (
+                Step::Move(Move {
+                    name: name.to_string(),
+                    bodies,
+                    turn,
+                    translate,
+                }),
+                moved.collect(),
+            )
+        };
+        for p in moved {
+            self.grow(p);
+        }
+        self.out.steps.push(step);
+        self.built.push((number, Built::new(name, kind)));
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the bodies where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
     }
 
     /// The teeth of the spur gear generator: the body is cut down to the tip circle where it

@@ -331,6 +331,12 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece })
         }
         Step::Remove(r) => json!({ "bodies": r.bodies }),
+        Step::Move(s) => {
+            json!({ "bodies": s.bodies, "turn": s.turn, "translate": s.translate })
+        }
+        Step::Scale(s) => {
+            json!({ "bodies": s.bodies, "origin": s.origin, "factors": s.factors })
+        }
     }
 }
 

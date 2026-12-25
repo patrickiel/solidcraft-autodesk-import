@@ -675,7 +675,7 @@ part). Every statement holds on all 148:
 ### The kinds that are not carried over
 
 Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
-gear and keyways have one now), in the 2963 parts of the corpus (of 17,716
+gear, keyways and the moves and scales of whole bodies have one now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -1240,6 +1240,51 @@ different shafts, 11 in 11 different hubs (2011 to 2024), in one of four fixed o
   `da_R` 25 mm (1 mm in all others, where it says nothing): the slot is open at the shaft's
   end, its floor flat over `da_gl`, and runs out in an arc of radius `da_R` that touches the
   floor there. One part, whose helical gear is lost too; what else says so is not known.
+
+**Move body, direct edit** (2026-12-25; all 109 features of the corpus that move, turn or scale
+whole bodies, in 53 different parts: `Move Body…`, `Körper verschieben…`,
+`Scale…`, and those of `Move…` and `Rotate…` that were given bodies): a feature with 3
+properties: 0 the bodies it works on (`0e6870ae`), 1 its placements `0800fe29` (header B, a
+list of kind 2 of transforms `90874d18`), 2 a tag `d83ef271` (no parameter). Every list seen
+names exactly one transform.
+
+- **The matrix is what the feature does** (cm), after all earlier ones: a turn with a
+  translation, or a scale; none mirrors or distorts. The history kept with the stored solid has
+  no step of such a feature, so it was checked between the steps around it: the vertices of
+  the last state before, taken through the matrices in their order, are those of the next
+  state (or of the stored solid) within 0.003 mm (`PiTFT 2.8in capacitive.ipt` 934 of 934,
+  `Arduino Uno.ipt` 826 of 826 through two scales, the chess pieces of `ChessSet v2.ipt` 1343
+  to 2304 through three moves). Not told where the stored solid is empty or not read, or where
+  a feature between is lost.
+- **A scale has two forms.** Up to 2019 (16 of 2019, 1 of 2017) the matrix is the map itself:
+  factors on the diagonal, translation centre × (1 − factor). In 2026 and 2027 (9; none of a
+  release between in the corpus) its translation **is** the centre and its columns are the
+  directions times the factors; the map is centre + directions · factors · directionsᵀ ·
+  (p − centre) (`wheel.ipt` 1.25 about z −2 mm, `cap.ipt` 3.5 about y 0.1 mm). The centre in
+  the definition below tells which it is. Only `M-RS-0022-A Kumho Tyre (Left).ipt` has
+  factors that differ (1, 1.2222, 1.2222).
+- **What the user typed** is in a node that names the transform (as do `90874d63` and
+  `90874d74`, which hold no numbers). It has header B and references, and is 4 bytes longer
+  from release 2024 on; its fields stand at the same distance from its **end** in all:
+
+| Node | Bytes | From the end |
+|---|---|---|
+| `90874d21` free drag (Move Body) | 46 / 50 | 16 transform; 12, 8, 4 parameters: the ways along x, y, z |
+| `45825754` turn about a line (Move Body) | 43 / 47 | 13 transform; 9 parameter: the angle; 5 axis `8ef06c89`; last byte 0 or 1, not understood (not the sense of the turn) |
+| `36c24a82` scale | 58 / 62 | 32 centre (work point `ce52df3e`); 28 directions, may be 0 (`8ef06c89`, `ce52df40`, `cafe99df`); 20, 16, 12 parameters: the factors; 8 boolean `90874d28`: 1 = uniform, only the first factor counts; 4 transform |
+| `6480700a` direct turn | 55 / 59 | 29 a point of the axis (`ce52df3e`); 25 axis `8ef06c89` or direction `ce52df40`; 17 parameter: the angle; 8 transform |
+| `7da7f733` direct move | 72 / 76 | 46 point; 42 directions (`8ef06c89`, `ce52df40`, `cafe99df`), may be 0; 34, 30, 26 parameters: the ways along those directions; 18, 14, 10 what it was snapped to (`ce52df42`, `8ef06c89`, `9e43716a`, `ce52df3e`), or 0; 4 transform |
+
+  A free drag's parameters are the translation in all 46. A turn's angle goes about the axis
+  or about its opposite. A direct move's parameters are the translation up to their order and
+  sign (`NEMA_17_39mm.ipt`: typed 61 mm, moved −61 mm along z), except where it was snapped to
+  something: then the matrix says the way, and the parameters do not (`FAB-CAM013.ipt`
+  `Move4`, of faces).
+- **The other form, on faces** (151 of the features `Move`, 18 of `Rotate`): property 0 is a
+  list of faces `24bcb2f1`, 1 `ef8279fb`; further on the solid `d5daaa83`, the tag
+  `d83ef271`, a boolean and the transform `90874d18` itself, which the same nodes define.
+  Such a feature has a step of its own in the history. Not carried over yet; nor are the
+  direct edits `Size` (`eff2257a 729abe28 …`) and `Delete` (the properties of delete face).
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By

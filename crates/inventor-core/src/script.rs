@@ -640,6 +640,25 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     json!({ "bodies": r.bodies, "name": r.name }),
                 ));
             }
+            Step::Move(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "translate": s.translate, "name": s.name });
+                if let Some((origin, axis, angle)) = &s.turn {
+                    params["origin"] = json!(origin);
+                    params["axis"] = json!(axis);
+                    params["angle"] = json!(angle);
+                }
+                out.push(command("solid.move", params));
+            }
+            Step::Scale(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "origin": s.origin, "name": s.name });
+                match &s.factors[..] {
+                    [one] => params["factor"] = json!(one),
+                    each => params["factors"] = json!(each),
+                }
+                out.push(command("solid.scale", params));
+            }
             Step::Shell(s) => {
                 let mut params = Map::new();
                 params.insert("faces".into(), json!(s.faces));
@@ -1460,6 +1479,49 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_moves_and_scales_of_bodies() {
+        use crate::model::{Move, Scale, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Move(Move {
+            name: "Move Body1".into(),
+            bodies: vec!["Solid1".into()],
+            turn: None,
+            translate: ["d1".into(), "-d2".into(), "0 mm".into()],
+        }));
+        part.steps.push(Step::Move(Move {
+            name: "Move Body2".into(),
+            bodies: vec!["Solid1".into()],
+            turn: Some(([-10.0, 0.0, 0.5], [0.0, 1.0, 0.0], "d4".into())),
+            translate: ["0 mm".into(), "0 mm".into(), "0 mm".into()],
+        }));
+        for (name, factors) in [("Scale1", vec!["d5"]), ("Scale2", vec!["1", "d6", "d7"])] {
+            part.steps.push(Step::Scale(Scale {
+                name: name.into(),
+                bodies: vec!["Solid1".into()],
+                origin: [0.0, 0.0, -2.0],
+                factors: factors.into_iter().map(String::from).collect(),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        let last: Vec<_> = commands[commands.len() - 4..].iter().collect();
+        assert_eq!(
+            last,
+            [
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["d1", "-d2", "0 mm"], "name": "Move Body1" } }),
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["0 mm", "0 mm", "0 mm"], "origin": [-10.0, 0.0, 0.5],
+                         "axis": [0.0, 1.0, 0.0], "angle": "d4", "name": "Move Body2" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factor": "d5", "name": "Scale1" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factors": ["1", "d6", "d7"],
+                         "name": "Scale2" } }),
+            ]
         );
     }
 

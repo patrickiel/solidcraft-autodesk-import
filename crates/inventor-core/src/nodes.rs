@@ -140,6 +140,14 @@ pub const LEFT_OUT_COPIES: &str = "8d6ef0be";
 /// The bodies a feature works on: the body it makes (operation new body), or the bodies it
 /// cuts, joins to or intersects (FORMAT.md "The bodies a feature works on").
 pub const BODIES: &str = "0e6870ae";
+/// The transforms a feature places whole bodies with, and the nodes that hold what the user
+/// typed for one (FORMAT.md "Move body, direct edit").
+pub const PLACEMENTS: &str = "0800fe29";
+const FREE_DRAG: &str = "90874d21";
+const TURN_ABOUT_LINE: &str = "45825754";
+const SCALING: &str = "36c24a82";
+const DIRECT_TURN: &str = "6480700a";
+const DIRECT_MOVE: &str = "7da7f733";
 /// A Split (FORMAT.md "Split"): what it does, the kind of its tool, the side a trim removes
 /// and the body it works on.
 pub const SPLIT_KIND: &str = "b8e19019";
@@ -1501,6 +1509,28 @@ pub struct Health {
     pub unnamed_types: usize,
 }
 
+/// What was typed for the placement of whole bodies, by node number (FORMAT.md "Move body,
+/// direct edit"): parameters, an axis, a work point, a boolean.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Placed {
+    /// The ways along x, y and z.
+    Drag { by: [u32; 3] },
+    /// The angle about an axis, which goes through `point` where one is named.
+    Turn {
+        angle: u32,
+        axis: u32,
+        point: Option<u32>,
+    },
+    /// The ways along three axes of their own.
+    Move { by: [u32; 3] },
+    /// The factors about a point; `uniform`: the first holds for all directions.
+    Scale {
+        point: u32,
+        factors: [u32; 3],
+        uniform: u32,
+    },
+}
+
 /// All nodes of the design segment, decoded where a layout is known.
 pub struct Model<'a> {
     pub layout: &'a Layout,
@@ -1680,6 +1710,67 @@ impl<'a> Model<'a> {
             }
         }
         Some(three(&v))
+    }
+
+    /// The transforms in a feature's list of placements.
+    pub fn placements(&self, number: u32) -> Option<Vec<u32>> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != PLACEMENTS {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout);
+        r.head_b().ok()?;
+        r.refs(2).ok()
+    }
+
+    /// What was typed for `transform`: the node of a placement that names it. Its fields
+    /// stand at the same distance from its end in every release.
+    pub fn placed_by(&self, transform: u32) -> Option<Placed> {
+        self.raw.iter().find_map(|n| {
+            // the transform and the other references, by their distance from the end
+            let (at, others): (usize, &[usize]) = match n.type_id.as_str() {
+                FREE_DRAG => (16, &[12, 8, 4]),
+                TURN_ABOUT_LINE => (13, &[9, 5]),
+                SCALING => (4, &[32, 20, 16, 12, 8]),
+                DIRECT_TURN => (8, &[29, 25, 17]),
+                DIRECT_MOVE => (4, &[34, 30, 26]),
+                _ => return None,
+            };
+            let from_end = |distance: usize| {
+                let mut r = Reader::new(&n.data, self.layout).at_end(distance).ok()?;
+                r.reference().ok()
+            };
+            if from_end(at)? != transform {
+                return None;
+            }
+            let v = others
+                .iter()
+                .map(|&d| from_end(d))
+                .collect::<Option<Vec<u32>>>()?;
+            Some(match n.type_id.as_str() {
+                FREE_DRAG => Placed::Drag {
+                    by: [v[0], v[1], v[2]],
+                },
+                TURN_ABOUT_LINE => Placed::Turn {
+                    angle: v[0],
+                    axis: v[1],
+                    point: None,
+                },
+                SCALING => Placed::Scale {
+                    point: v[0],
+                    factors: [v[1], v[2], v[3]],
+                    uniform: v[4],
+                },
+                DIRECT_TURN => Placed::Turn {
+                    angle: v[2],
+                    axis: v[1],
+                    point: Some(v[0]),
+                },
+                _ => Placed::Move {
+                    by: [v[0], v[1], v[2]],
+                },
+            })
+        })
     }
 
     /// The cylinder (`528a064a`) a generated gear stands on: a point of its axis, its axis
@@ -2316,5 +2407,109 @@ mod tests {
         assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 8]), (0, 0x28));
         // from 2012 the bound names it
         assert_eq!(read(2012, &format!("{numbers}1600008028000080"), [7, 7]), (0x16, 0x28));
+    }
+
+    /// The list of placements and what was typed for one: a turn of Move Body
+    /// (`PiTFT 2.8in capacitive.ipt`), a free drag (`05-Safety-Pin.ipt`), a scale of either
+    /// length (`wheel.ipt`, `Arduino Uno.ipt`), a direct move (`NEMA_17_39mm.ipt`) and a
+    /// direct turn (`Owis - 46.095.51KN - 2 Inch Flip.ipt`).
+    #[test]
+    fn reads_what_was_typed_for_a_placement() {
+        let with = |year: u32, type_id: &str, hex: &str, read: &dyn Fn(&Model)| {
+            let raw = [node(type_id, hex)];
+            read(&Model::new(&raw, &Layout::for_year(year)));
+        };
+        with(
+            2026,
+            PLACEMENTS,
+            "000000003b000000000000000000000000000300008017000000ffffffffbd0b0000020000300100\
+             0000010000001000000022000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![34])),
+        );
+        with(
+            2019,
+            PLACEMENTS,
+            "00000000480500000000000000000300008053000000ffffffff0200003001000000010000000000\
+             00002b000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![43])),
+        );
+        with(
+            2026,
+            TURN_ABOUT_LINE,
+            "000000006500000000000002000000000000030000801d000000ffffffff00000000220000802300\
+             00802400008001",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 35,
+                    axis: 36,
+                    point: None,
+                };
+                assert_eq!(m.placed_by(34), Some(turn));
+                // what was typed for another placement
+                assert_eq!(m.placed_by(35), None);
+            },
+        );
+        with(
+            2023,
+            FREE_DRAG,
+            "000000009a0000000000000200000300008033000000ffffffff0000000037000080380000803900\
+             00803a000080",
+            &|m| {
+                let drag = Placed::Drag { by: [56, 57, 58] };
+                assert_eq!(m.placed_by(55), Some(drag));
+            },
+        );
+        with(
+            2026,
+            SCALING,
+            "00000000bb03000000000002300000000000030000805300000000000000580000805a0000800000\
+             00005c0000805d0000805e0000805f00008067000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 88,
+                    factors: [92, 93, 94],
+                    uniform: 95,
+                };
+                assert_eq!(m.placed_by(103), Some(scale));
+            },
+        );
+        with(
+            2019,
+            SCALING,
+            "000000005b0000000000000230000300008012000000ffffffff2500008027000080000000001b00\
+             00801c0000801d0000801e0000802b000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 37,
+                    factors: [27, 28, 29],
+                    uniform: 30,
+                };
+                assert_eq!(m.placed_by(43), Some(scale));
+            },
+        );
+        with(
+            2015,
+            DIRECT_MOVE,
+            "000000003a0100000000000230000300008014000000ffffffff1e00008020000080000000002200\
+             008023000080240000800000000000000000000000000000000000012c000080",
+            &|m| {
+                let by = [34, 35, 36];
+                assert_eq!(m.placed_by(44), Some(Placed::Move { by }));
+            },
+        );
+        with(
+            2020,
+            DIRECT_TURN,
+            "00000000d3040000000000023000030000808b000000ffffffff7d0000807f000080000000008100\
+             00800000000002b100008000000000",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 129,
+                    axis: 127,
+                    point: Some(125),
+                };
+                assert_eq!(m.placed_by(177), Some(turn));
+            },
+        );
     }
 }

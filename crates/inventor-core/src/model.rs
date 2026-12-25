@@ -66,6 +66,8 @@ pub struct Counts {
     pub coil: usize,
     pub loft: usize,
     pub split: usize,
+    pub moved: usize,
+    pub scaled: usize,
     pub unsupported: usize,
 }
 
@@ -140,6 +142,7 @@ impl Loss {
             "hole-placement" => "Hole detached from the geometry that placed it",
             "hole-extent" => "Hole detached from the plane it ends at",
             "hole-as-cut" => "Hole made as a cut",
+            "placement-numbers" => "Move or scale carried over as numbers",
             "hole-start" => "Hole starts on the body, not in its plane",
             "exact-body" => "Exact body instead of the feature history",
             "history-exact" => "Feature history equals the stored solid",
@@ -279,6 +282,8 @@ pub enum Step {
     Loft(Loft),
     Split(Split),
     Remove(Remove),
+    Move(Move),
+    Scale(Scale),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -805,6 +810,8 @@ impl Step {
             Step::Loft(s) => &s.name,
             Step::Split(s) => &s.name,
             Step::Remove(s) => &s.name,
+            Step::Move(s) => &s.name,
+            Step::Scale(s) => &s.name,
         }
     }
 
@@ -830,7 +837,9 @@ impl Step {
             | Step::Chamfer(_)
             | Step::Import(_)
             | Step::Shell(_)
-            | Step::Split(_) => Vec::new(),
+            | Step::Split(_)
+            | Step::Move(_)
+            | Step::Scale(_) => Vec::new(),
         }
     }
 }
@@ -856,6 +865,29 @@ pub struct Remove {
     pub bodies: Vec<String>,
     /// The name of the split that made them.
     pub split: String,
+}
+
+/// Whole bodies turned about an axis, then moved (MAPPING.md "Move body, direct edit").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Move {
+    pub name: String,
+    /// The names of the bodies.
+    pub bodies: Vec<String>,
+    /// A point of the axis (mm), its direction (right-handed) and the angle; none: only moved.
+    pub turn: Option<(V3, V3, String)>,
+    /// The ways along x, y and z.
+    pub translate: [String; 3],
+}
+
+/// Whole bodies scaled about a point that stays where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scale {
+    pub name: String,
+    /// The names of the bodies.
+    pub bodies: Vec<String>,
+    pub origin: V3,
+    /// One factor for all directions, or one each along x, y and z.
+    pub factors: Vec<String>,
 }
 
 /// A body hollowed out to a wall.

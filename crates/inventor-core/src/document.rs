@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Map, Value};
 
-use crate::geom::{cross, dot, mul, sub, unit, vec3, V2, V3};
+use crate::geom::{cross, dot, mul, sub, text, unit, vec3, V2, V3};
 use crate::model::*;
 
 pub use autodesk_core::design::{body_only, component as component_object, FORMAT};
@@ -833,6 +833,29 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 &r.name,
                 object(json!({ "type": "remove", "bodies": r.bodies })),
             ),
+            Step::Move(s) => {
+                let (origin, axis, angle) = s.turn.clone().unwrap_or_else(|| {
+                    let nowhere = [0.0; 3];
+                    (nowhere, [0.0, 0.0, 1.0], "0 deg".into())
+                });
+                let origin = origin.map(|v| format!("{} mm", text(v)));
+                (
+                    &s.name,
+                    object(
+                        json!({ "type": "move", "bodies": s.bodies, "origin": origin, "rotate_axis": axis, "angle": angle, "translate": s.translate }),
+                    ),
+                )
+            }
+            Step::Scale(s) => {
+                let mut feature = object(
+                    json!({ "type": "scale", "bodies": s.bodies, "origin": s.origin, "factor": "1" }),
+                );
+                match &s.factors[..] {
+                    [one] => feature.insert("factor".into(), json!(one)),
+                    each => feature.insert("factors".into(), json!(each)),
+                };
+                (&s.name, feature)
+            }
             Step::Shell(s) => {
                 let mut feature =
                     object(json!({ "type": "shell", "faces": s.faces, "thickness": s.thickness }));
@@ -2314,6 +2337,56 @@ pub(crate) mod tests {
             d["features"][3]["extent"],
             json!({ "convention": "total_distance", "direction": "positive", "distance": "d7",
                     "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_moves_and_scales_of_bodies() {
+        use crate::model::{Move, Scale};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Move(Move {
+            name: "Move Body1".into(),
+            bodies: vec!["Solid1".into()],
+            turn: None,
+            translate: ["d1".into(), "-d2".into(), "0 mm".into()],
+        }));
+        part.steps.push(Step::Move(Move {
+            name: "Move Body2".into(),
+            bodies: vec!["Solid1".into()],
+            turn: Some(([-10.0, 0.0, 0.5], [0.0, 1.0, 0.0], "d4".into())),
+            translate: ["0 mm".into(), "0 mm".into(), "0 mm".into()],
+        }));
+        for (name, factors) in [("Scale1", vec!["d5"]), ("Scale2", vec!["1", "d6", "d7"])] {
+            part.steps.push(Step::Scale(Scale {
+                name: name.into(),
+                bodies: vec!["Solid1".into()],
+                origin: [0.0, 0.0, -2.0],
+                factors: factors.into_iter().map(String::from).collect(),
+            }));
+        }
+        let d = write(&part, "plate").json;
+        // as SolidCraft saves solid.move and solid.scale
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "move", "bodies": ["Solid1"], "origin": ["0 mm", "0 mm", "0 mm"],
+                    "rotate_axis": [0.0, 0.0, 1.0], "angle": "0 deg",
+                    "translate": ["d1", "-d2", "0 mm"], "id": 4, "name": "Move Body1" })
+        );
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "move", "bodies": ["Solid1"], "origin": ["-10 mm", "0 mm", "0.5 mm"],
+                    "rotate_axis": [0.0, 1.0, 0.0], "angle": "d4",
+                    "translate": ["0 mm", "0 mm", "0 mm"], "id": 5, "name": "Move Body2" })
+        );
+        assert_eq!(
+            d["features"][5],
+            json!({ "type": "scale", "bodies": ["Solid1"], "origin": [0.0, 0.0, -2.0],
+                    "factor": "d5", "id": 6, "name": "Scale1" })
+        );
+        assert_eq!(
+            d["features"][6],
+            json!({ "type": "scale", "bodies": ["Solid1"], "origin": [0.0, 0.0, -2.0],
+                    "factor": "1", "factors": ["1", "d6", "d7"], "id": 7, "name": "Scale2" })
         );
     }
 

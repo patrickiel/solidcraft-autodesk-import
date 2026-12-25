@@ -1056,6 +1056,25 @@ feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters
 Not carried over (`feature-error`): ends that are not round; copies that do not stand evenly;
 several slots with round corners at the floor.
 
+**Move body, direct edit** of whole bodies (FORMAT.md of the same name; `placing.rs`) → one
+`solid.move` or `solid.scale` with the feature's name, on the bodies it names by the names they
+have in SolidCraft. The matrix says what is done; a typed parameter is written where it says the
+same:
+
+- A turn: `{origin, axis, angle}` with the axis the file names and the angle's parameter, about
+  the opposite axis where the matrix turns that way. A turn the typed angle does not give: about
+  the part's origin with the matrix's own axis and angle, then the translation.
+- A translation: the free drag's parameters in order; a direct move's where one parameter alone
+  has the length of one coordinate alone, with a minus where the file moves the other way.
+- A scale: `origin` the centre, `factor` the first parameter when it is uniform, else `factors`.
+
+A number no parameter says is written as a number, and the loss `placement-numbers` (degraded)
+names the feature: none in the corpus. Not carried over (`feature-error`): a body without a name
+of its own here (its maker is lost, made it in pieces or joined it from several: 16 of 109), a
+matrix that mirrors or distorts, a scale along other directions than the part's, several
+placements in one feature. The body box that decides how far a cut "through all" goes takes in
+the moved body.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

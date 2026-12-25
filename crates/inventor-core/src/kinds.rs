@@ -39,7 +39,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("dea6a68f", "direct edit, move"),
     ("e6da3f26", "direct edit, rotate"),
     ("99316e46", "direct edit, size"),
-    ("ff6fcb5b", "direct edit, scale"),
+    ("ff6fcb5b", SCALE),
     ("868bd695", "direct edit, delete"),
     ("7b704ba8", "form"),
     (COIL, "coil"),
@@ -75,6 +75,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("a3da1129", HUB_KEYWAY),
     ("9fe9c133", "hub groove"),
 ];
+const SCALE: &str = "direct edit, scale";
 const SPUR_GEAR: &str = "spur gear";
 const SHAFT_KEYWAY: &str = "shaft keyway";
 const HUB_KEYWAY: &str = "hub keyway";
@@ -131,6 +132,11 @@ pub fn is_spur_gear(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in shafts.
 pub fn is_shaft_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of the direct edit that scales bodies.
+pub fn is_scale(class: &str) -> bool {
+    look(CLASSES, class) == Some(SCALE)
 }
 
 /// Whether the class is that of the generator of keyways in hubs.
