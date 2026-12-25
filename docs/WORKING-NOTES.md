@@ -164,7 +164,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   profiles". The projection can refuse a face it finds ("projected face boundaries cross, touch
   or have ambiguous topology", then "has no closed profiles"): of the four faces that are turned
   copies of one another at z = 5 of `Final gear box for robotic arm shoulder v2` (`Iteration 1.f3z`,
-  Extrude12) it takes two and refuses two. The direction counts along the normal of the plane written (x × y), not the
+  Extrude12) it takes two and refuses two. A face with a hole that touches its outer edge at a
+  corner is taken without its holes, all of them, and nothing is said (`docs/fusion/REFUSALS.md` "Builds,
+  and is not the stored solid"). The direction counts along the normal of the plane written (x × y), not the
   face's.
 - `solid.extrude` `to` takes one point and decides by itself what it is: on a face (also 0.1 mm
   off it) the extrude ends on that face and is trimmed by it, curved or slanted; away from every
@@ -183,6 +185,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
 - `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
   ("the second side's To Object on a curved face or a face not parallel to the sketch").
+- `to` a curved face with `extend_to_face` beside `distance2` (0.68.0): a positive `distance2` is
+  built; **a negative one makes no body and no error**. The same solid as one side that starts there
+  (`from`, or `start_offset`) is built exactly, of a sketch's region and of a linked face alike.
+- `extend_to_face` takes a plane, cylinder, cone, sphere or torus; a spline face is "not supported
+  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus".
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and
@@ -554,7 +561,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   not touch `NAME` makes a body of its own, `NAME (1)` (warning "the joined piece doesn't touch
   ..."); in a document's `participants` (0.68.0) that piece becomes a second lump of the first
   body, whether it touches an unnamed body or not; `run` says nothing, the feature carries the
-  warning, and the importer's check takes it as not built. A document's join of several
+  warning, and a later join that fills the gap makes it whole (the importer's check compares the
+  bodies all the same). A document's join of several
   `participants` with a region at each keeps them apart, in any order of the names; a cut that
   parts `NAME` and a join that fills the gap, named or not, leave one body `NAME`.
   `solid.mirror` of a `new` step with a join limited by `targets` gives the copy as a body

@@ -445,7 +445,7 @@ component stays its solids):
   feature. A feature other than a timeline group that names no item list refuses the
   design (`feature-component`); a design whose structure is not read takes its one
   component's history or none (`several-components`).
-- **A sketch of another component under an extrude or a revolve** (FORMAT.md "Extrude",
+- **A sketch of another component under an extrude, a revolve or a sweep** (FORMAT.md "Extrude",
   "Which sketch"; `history::lent`): SolidCraft takes a sketch of the feature's own component
   only. When the sketch's feature stands before the feature that takes it (in the feature
   list when both are in it, else in the timeline), it is put in front of that feature in its
@@ -877,7 +877,9 @@ component stays its solids):
     read` when the item is no such parameter).
   - The profile, as an extrude's regions, of one sketch that is written
     (`profile-sketch` with `sketch not named`, `single sketch curves`, `no profile`, `of
-    several sketches` or what the sketch lacks; `profile-faces` with `a sweep's`). Neither
+    several sketches` or what the sketch lacks), or one face of a body, taken as an extrude
+    takes it ("An extrude of a face"; `profile-faces` with that rule's reasons, or `a
+    sweep's: several faces, or beside sketch regions`). Neither
     the profile's holder nor the path's has a transform that moves it (`profile-sketch`
     with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
     place a sketch for a sweep.
@@ -900,13 +902,14 @@ component stays its solids):
     curve with that number (`curve named twice`, `sketch not as written`).
   - It runs the whole path (`history::whole_path`): of AgainstDistance and
     AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
-    of the profile's sketch. `sweep-extent` with `distances not read`, `both ways` (both
-    1), `a part of the path` (every other pair of values), `a closed path` or `one way
+    of the profile's sketch, or both are 1 on an open path whose ends that plane lies
+    between. `sweep-extent` with `distances not read`, `both ways` (both
+    1 otherwise), `a part of the path` (every other pair of values), `a closed path` or `one way
     from a profile that is at no end of the path`: none of them proved.
 
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
-  `circular-feature` with `Sweep`), and its sketches are not
-  lent to or brought from another component.
+  `circular-feature` with `Sweep`). A sketch of another component, its profile's or its
+  path's, is lent to it as to an extrude, where neither component was moved.
 - Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
   (`flange-record` with its class version, `flange-rule`), its sizes as parameters
   (`flange-size`), a position and a height datum that are known and an angle that is not 0
@@ -1060,8 +1063,15 @@ component stays its solids):
   refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
   beside it), as is one no point is found on (`no point found on the face`; `face with an edge
   not read`, also of a curved face kept only in a body, whose borders are not collected: 10
-  components of 7 files, none held by it alone; `face without edges`). A start on such a face, and an end of one of two sides, which
-  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`.
+  components of 7 files, none held by it alone; `face without edges`). Of two sides, the first to a
+  curved face and the second by a distance (no taper, no start of its own), the extrude is written as one
+  side that starts where the second ends (`from`, that distance against the sketch's normal) and ends on
+  the face: `Piston` of `3d-printable-radial-engine-final-f3d.f3d`, second distance
+  -31.902 mm. A start on such a face, an end of a face's extrude, and a second side to one, which
+  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`: held by
+  the second side alone are `leadscrew-knob` of `the-circuit-graver-ii v42.f3z` and `PulleyLarge2Sup`
+  of `MOD_JOINT.f3z`; `Prong` of `Yesoul S3.f3d` is a face extruded to a spline face, which
+  SolidCraft does not extend.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
   tells; from a point it counts along the sketch's normal, the second side's end against it.
@@ -1230,7 +1240,7 @@ component stays its solids):
   sketch line, the axis, the edge or the face it was picked as: loss `revolve-axis-fixed`
   (degraded), counted by revolves. Body names as for an extrude.
 - **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
-  as an extrude's (the region's points), `path_sketch` the path's sketch and `path` the
+  as an extrude's (the region's points, or the sketch `NAME (face)`), `path_sketch` the path's sketch and `path` the
   ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
   profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
   whole path whatever the order of its curves and wherever on it the profile stands,
@@ -1464,10 +1474,27 @@ component stays its solids):
   stored solids decides.
   - **The face as it was picked.** A later edit of an earlier feature changes the body's
     face, and the extrude keeps the outline it was made with. A history that gives other
-    solids is therefore asked once more with the outline the selections' copies keep, drawn
+    solids, or a face of which SolidCraft draws no outline (`has no closed profiles`, or on the plugin's route `projected face: ...` said of the sketch `NAME (face)`; `shoulder` of
+    `ROBOTIC ARM.f3z`, Extrude5, whose drawn outline gives the stored solid), is therefore asked once more with the outline the selections' copies keep, drawn
     as plain curves in the sketch `NAME (face)` (`History::with_picked_faces`,
     `selfcheck::decide`); it is taken only when it gives the stored solids. Loss
     `face-outlines` (degraded): the outline follows no change of the body.
+  - **A face of another component's body** (nothing before the feature in its own component
+    makes a body, so a link would find no face; `link_1` to `link_6` of `ArmBot v1.f3d`):
+    the outline the copy keeps is drawn from the start, the same loss.
+  - **A face of a component that stood elsewhere** (the holder that names it has a transform
+    that is not the identity, FORMAT.md "The holder's transform"): its point, its normal and its outline
+    are carried by that transform and the outline is drawn from the start, the same loss,
+    whatever body stands there (`WasteBoard` of `PrintNC-V3.0.f3d`; `Components` and `LEDs` of
+    `Air_Quality_Sensor_Assembly.f3z`). Refused by name: `of
+    components that stood apart`, `of a component that stood elsewhere, outline not
+    read` (the gears of `ROBOTIC ARM.f3z`: a spline of degree 5 with weights), `of a component that stood turned, through all` (whose coordinates the
+    direction is in is not shown).
+  - **A hole that touches the outer edge at a corner** (FORMAT.md "Loops that touch at a
+    vertex"): SolidCraft fills the holes of a linked face of this kind without a word
+    (`docs/fusion/REFUSALS.md` "Builds, and is not the stored solid"), so such an extrude has the outline its
+    copy keeps from the start, the same loss. A walk along the edges that comes back to a corner it
+    passed has closed a loop; holes that touch only one another stay a link.
   **Several face selections** (FORMAT.md "A profile of faces", "Several faces") → the
   same two features, the one sketch with a link for each face (`j1`, `j2`, ...: the form
   SolidCraft saves for `solid.extrude {faces}`) on the plane through the first face's
@@ -1579,8 +1606,7 @@ component stays its solids):
   it; where it made several, no later feature that names one is read. Such a component is a
   history without an extrude too, as one that starts from a base feature. Not built: a join
   whose bodies do not all touch, of which Fusion makes a body each and SolidCraft one body of
-  separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`); a cut that
-  leaves a closed cavity (`round_hydrogel_mould_smaller v5.f3d`).
+  separate pieces, with a warning (`BASE GEAR BOX v1` and `v2` of `ROBOTIC ARM.f3z`).
   Refused: a header that is not read and the operation 2 (`combine-kind`);
   a target no earlier feature of the component made, a tool
   whose transform is no rotation with a translation, a GUID or a list in front without such a
@@ -1810,6 +1836,13 @@ component stays its solids):
   pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses.
+- **Pieces a later feature joins, closed cavities**: SolidCraft warns too of a join with a
+  piece that does not touch its body ("the joined piece doesn't touch `B`, so `B` is now in 2
+  separate pieces") and of a cut wholly inside one ("the cut leaves a closed cavity inside
+  `B`"). Neither refuses a history: where no later feature joins the piece the file has a body
+  more, and where the file has no such cavity the volumes differ. The features are named (losses `joined-later`,
+  `closed-cavities`; `selfcheck::pieces_apart`, `hollows`). Confirmed: `case bottom v6`
+  (Extrude36, 38 and 39).
 - **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
@@ -2253,8 +2286,12 @@ beside it, so every component with one gives way in the same opening; of the oth
 only the first counts, since one behind it may fail for it. When SolidCraft only warned of
 imports, the bodies of the other components are compared in that opening too, and those not
 where they belong are written in front (next paragraph) in the next one. When SolidCraft does not open the design at all and its
-answer begins with a feature's name, the last component with a feature of that name gives
-way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
+answer begins with a feature's name, the last component with a feature of that name is
+written in front, once, when it holds a feature that names an edge, a face or a body (`6a -
+Gantry Left` of `PrintNC-V3.0.f3d`, whose Shell1 finds no face behind the history of `WasteBoard`); the plugin's design opens
+there with the failure on the feature, and the component of the first such feature, no import, is written in front in
+the same way; else, or when the
+answer stays, it gives way in the same manner (the thread of the M5 nut of `New assembly.f3z`, whose face is not
 found there though the nut opens alone).
 
 When built bodies are missing where their components are placed and one of those components

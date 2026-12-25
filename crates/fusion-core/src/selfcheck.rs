@@ -754,6 +754,19 @@ fn copies_alone(note: &str) -> bool {
     note.starts_with("copies only the copies `")
 }
 
+/// What SolidCraft warns of a join with a piece that does not touch its body: the body stands in
+/// pieces until a later feature joins them (docs/fusion/MAPPING.md "Pieces a later feature
+/// joins"). Where none does, the bodies are not those of the file.
+fn pieces_apart(note: &str) -> bool {
+    note.starts_with("the joined piece doesn't touch `") && note.contains(" separate pieces")
+}
+
+/// What SolidCraft warns of a cut that lies inside a body whole: the hollow it makes is in the
+/// solid the file stores too, or the volumes differ.
+fn hollows(note: &str) -> bool {
+    note.starts_with("the cut leaves a closed cavity inside `")
+}
+
 /// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
 /// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
 /// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
@@ -773,8 +786,9 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
 }
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
-/// That it removes nothing, repeats the copies of its source alone, or leaves an edge that is
-/// smooth already, is not against it: the bodies are compared.
+/// That it removes nothing, repeats the copies of its source alone, joins a piece apart from
+/// its body, leaves a closed cavity, or leaves an edge that is smooth already, is not against
+/// it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says is what leaves a stored solid the reference
 /// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
@@ -788,7 +802,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = text(&f["warning"])?;
     let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || smooth_already(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || smooth_already(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -1062,19 +1076,27 @@ impl Decided {
 /// another body (all of those and at least one; docs/fusion/MAPPING.md "Bodies of a join or
 /// cut").
 ///
-/// A history that gives other solids is asked once more with the faces its extrudes take drawn
-/// as they were picked ([`History::with_picked_faces`]): the body's face can have changed since.
+/// A history that gives other solids, or a face of which SolidCraft draws no outline, is asked
+/// once more with the faces its extrudes take drawn as they were picked
+/// ([`History::with_picked_faces`]): the body's face can have changed since.
 fn decide(candidate: import::Candidate, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let out = decide_as_read(candidate, host, keep);
     match again {
-        Some(again) if out.about["reason"] == "history-differs" => {
+        Some(again) if out.about["reason"] == "history-differs" || no_outline(&out.about) => {
             let second = decide_as_read(again, host, false);
             if second.about["outcome"] == "history" { second } else { out }
         }
         _ => out,
     }
+}
+
+/// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
+/// (docs/WORKING-NOTES.md "An extrude of a face"): the command line's design does not open
+/// for the extrude, the plugin's opens with the failure on the sketch of the face.
+fn no_outline(about: &Value) -> bool {
+    about["reason"] == "history-rebuild" && about["message"].as_str().is_some_and(|m| m.contains(" (face) has no closed profiles") || m.contains(" (face) of the history (projected face"))
 }
 
 /// [`decide`] for the history as it stands.
@@ -1197,6 +1219,16 @@ fn decide_as_read(candidate: import::Candidate, host: &mut Option<&mut dyn Host>
     if let (false, Some(loss)) = (idle.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "cuts-without-effect", "count": idle.len(),
                           "message": format!("cuts, holes or cut copies meet no material, in the file as here: they stand in the history, and SolidCraft marks them with a warning ({})", idle.join(", ")) }));
+    }
+    let apart = noted(&reply, pieces_apart);
+    if let (false, Some(loss)) = (apart.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "joined-later", "count": apart.len(),
+                          "message": format!("joins have a piece that touches the body only by a later feature, in the file as here: SolidCraft marks them with a warning ({})", apart.join(", ")) }));
+    }
+    let hollow = noted(&reply, hollows);
+    if let (false, Some(loss)) = (hollow.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "closed-cavities", "count": hollow.len(),
+                          "message": format!("cuts leave a closed cavity inside a body, in the file as here: SolidCraft marks them with a warning ({})", hollow.join(", ")) }));
     }
     let smooth = noted(&reply, smooth_already);
     if let (false, Some(loss)) = (smooth.is_empty(), out.about["loss"].as_array_mut()) {
@@ -1335,6 +1367,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         // is handed over is opened once they stand, unless they can meet nothing
         let last = alone_in_place(solids, &kept(&all), most);
         let others = !(last || (!among && many_others(solids, &kept(&all), most)));
+        let finds = |d: &Decided| d.history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry));
         match write(&all, others) {
             None => whole = Some((false, "history-not-written", "", "the design's history could not be written".into())),
             Some(document) => match host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)) {
@@ -1345,6 +1378,12 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let names = |d: &Decided| d.history.as_ref().is_some_and(|h| names_a_feature(h, &why));
                     let kept = all.iter().filter(|d| d.history.is_some()).count();
                     match all.iter().rposition(names) {
+                        // what it finds by a point can lie on a body built before it: it is
+                        // written first and asked again, once, as one that is not as built
+                        Some(k) if !keep && kept > 1 && finds(&all[k]) && moved.insert(all[k].component) => {
+                            front = vec![all[k].component];
+                            continue;
+                        }
                         Some(k) if !keep && kept > 1 => again = vec![(vec![k], "history-rebuild", "", format!("SolidCraft does not open the history in the design ({why})"))],
                         _ => whole = Some((false, "history-not-checked", "", format!("SolidCraft did not open the design with its histories ({why})"))),
                     }
@@ -1365,7 +1404,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                     let Unplaced { astray, left, .. } = unplaced(&built, &[], &bodies);
                     let holders: Vec<usize> = all.iter().enumerate().filter(|(_, d)| d.history.is_some() && d.built.is_some()).map(|(k, _)| k).collect();
                     let astray: Vec<usize> = astray.into_iter().filter_map(|k| holders.get(k).copied()).collect();
-                    let finds = |k: usize| all[k].history.as_ref().is_some_and(|h| h.features.iter().any(names_geometry));
+                    let finds = |k: usize| finds(&all[k]);
                     if let Some((code, why)) = not_built(&reply, &values, features) {
                         // the first feature costs its component the history. A base feature's
                         // import takes nothing from the features before it, so what SolidCraft
@@ -1373,16 +1412,27 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
                         // not one for each opening
                         let failed = failed_at(&reply, features);
                         let mut owners: Vec<(usize, String)> = Vec::new();
+                        // whose feature fails first, when that is no import
+                        let mut failing: Option<usize> = None;
                         let mut from = 0;
                         for (k, d) in all.iter().enumerate() {
                             let end = from + d.history.as_ref().map_or(0, |h| h.features.len());
                             let own = failed.iter().find(|&&(at, import)| (from..end).contains(&at) && (import || at == failed[0].0));
-                            if let Some(&(at, _)) = own {
+                            if let Some(&(at, import)) = own {
+                                if !import {
+                                    failing = Some(k);
+                                }
                                 owners.push((k, feature_not_built(&reply["timeline"][at]).unwrap_or_default()));
                             }
                             from = end;
                         }
                         let kept = all.iter().filter(|d| d.history.is_some()).count();
+                        // the plugin's design opens with the failure on the feature, where the
+                        // command line's does not open: the component is written first once, too
+                        if let Some(k) = failing.filter(|&k| !keep && kept > 1 && finds(k) && moved.insert(all[k].component)) {
+                            front = vec![all[k].component];
+                            continue;
+                        }
                         // an import SolidCraft only warns of leaves its body there: whoever
                         // else is not as built would be moved in front in the next opening
                         let noted = failed.iter().all(|&(at, import)| import && reply["timeline"][at]["error"].as_str().is_none_or(str::is_empty));
@@ -1648,6 +1698,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "hole-through" => ("Hole through all where its depth is not what ends it", "hole", "degraded"),
         "hole-tapped-fixed" => ("Tapped hole drilled to its thread's size as a number", "hole", "degraded"),
         "smooth-edges-skipped" => ("Smooth edges a fillet or chamfer names are skipped", "feature", "degraded"),
+        "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
+        "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -2531,6 +2583,20 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_joined_later_and_a_closed_cavity_stand_and_are_named() {
+        let feature = |warning: &str| json!({ "name": "Extrude1", "type": "ExtrudeFeature", "error": null, "warning": warning });
+        let apart = "the joined piece doesn't touch `Body 5`, so `Body 5` is now in 2 separate pieces (New Body makes it a body of its own)";
+        let cavity = "the cut leaves a closed cavity inside `Body 5` that opens on no face, taking 90.79 mm³ (extend the tool through the face to open it)";
+        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows)] {
+            assert_eq!(said(&feature(words)), None);
+            assert_eq!(noted(&json!({ "timeline": [feature(words), feature("")] }), such), [format!("Extrude1: {words}")]);
+            let other = format!("{words}; something else");
+            assert_eq!(said(&feature(&other)), Some(other.as_str()));
+        }
+        assert!(said(&feature("the joined piece doesn't touch `Body 5`")).is_some());
+    }
+
+    #[test]
     fn a_pattern_of_copies_alone_stands_without_a_word() {
         let copies = "copies only the copies `P1` made, not `Cut1` itself: add `Cut1` to repeat it too";
         let reply = |error: Option<&str>, warning: &str| json!({ "parameters": [], "timeline": [{ "name": "P2", "type": "RectangularPatternFeature", "error": error, "warning": warning }] });
@@ -2700,6 +2766,8 @@ mod tests {
             linked: f64,
             drawn: f64,
             asked: usize,
+            /// What the timeline says when SolidCraft finds no outline of the face.
+            none: (&'static str, &'static str),
         }
         impl Host for Faces {
             fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
@@ -2709,23 +2777,32 @@ mod tests {
                 self.asked += 1;
                 let extrude = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "extrude").unwrap();
                 let volume = if extrude["profiles"]["type"] == "points" { self.drawn } else { self.linked };
-                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+                // no volume: SolidCraft finds no outline of the face
+                let error = volume.is_nan().then_some(self.none.1);
+                Ok(json!({ "timeline": [{ "name": if volume.is_nan() { self.none.0 } else { "Extrude1" }, "type": "ExtrudeFeature", "error": error }], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
             }
         }
         let mut h = a_history();
         let Feature::Extrude { face, points, .. } = &mut h.features[1] else { unreachable!() };
         (*face, *points) = (true, vec![]);
-        let decided = |h: &History, linked, drawn| {
-            let mut host = Faces { linked, drawn, asked: 0 };
+        let by = |h: &History, linked, drawn, none| {
+            let mut host = Faces { linked, drawn, asked: 0, none };
             let got = decide(candidate(1, "Part", Ok(h.clone())), &mut Some(&mut host as &mut dyn Host), false);
             let said = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "face-outlines");
             (got.about["outcome"].clone(), got.about["reason"].clone(), said, host.asked)
         };
+        let decided = |h: &History, linked, drawn| by(h, linked, drawn, ("Extrude1", "Extrude1 (face) has no closed profiles"));
         // the file keeps no outline of the face
         assert_eq!(decided(&h, 9.0, 8.0), (json!("solids"), json!("history-differs"), false, 1));
         h.outlined = vec![crate::history::Outlined::of("Sketch1", json!({ "points": [], "curves": [], "constraints": [] }), vec![[1.0, 1.0]])];
         assert_eq!(decided(&h, 8.0, 9.0), (json!("history"), Value::Null, false, 1));
         assert_eq!(decided(&h, 9.0, 8.0), (json!("history"), Value::Null, true, 2));
+        assert_eq!(decided(&h, f64::NAN, 8.0), (json!("history"), Value::Null, true, 2));
+        assert_eq!(decided(&h, f64::NAN, 7.0), (json!("solids"), json!("history-rebuild"), false, 2));
+        // as the plugin is told it; another failure of the same extrude is not asked again
+        let crossing = ("Extrude1 (face)", "projected face: invalid value: projected face boundaries cross, touch or have ambiguous topology");
+        assert_eq!(by(&h, f64::NAN, 8.0, crossing), (json!("history"), Value::Null, true, 2));
+        assert_eq!(by(&h, f64::NAN, 8.0, ("Extrude1", "no body to cut")), (json!("solids"), json!("history-rebuild"), false, 1));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
     }
@@ -3173,10 +3250,10 @@ mod tests {
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![7, 4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", ""]);
         // a feature refused behind them may be so for a feature before it: it is asked again
-        // without the imports, and then costs its own component
+        // without the imports, then once with its component in front, and then costs that one
         let mut host = Warns { also: Some("no edge at"), astray: false, opened: Vec::new(), solids: Vec::new() };
         let got = history(all(), &solids, Some(&mut host), false);
-        assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![4]]);
+        assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![4, 7], vec![7, 4], vec![4]]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-rebuild"]);
         // many solids beside them: one that stands nowhere gives way, and the next opening is
         // the whole design although the histories left name an edge (the two bodies are
@@ -3188,6 +3265,57 @@ mod tests {
         assert_eq!(host.opened, [vec![4, 5, 6, 7], vec![7, 4], vec![4, 7], vec![4]]);
         assert_eq!(host.solids, [0, 0, 0, 3]);
         assert_eq!(reasons(&got), ["", "history-rebuild", "history-rebuild", "history-differs"]);
+    }
+
+    #[test]
+    fn a_history_the_design_does_not_open_with_is_written_first_once() {
+        /// Does not open a design of several histories unless `d`, or for `never` no order
+        /// at all, is written first; `opens`: opens it with the failure on the feature, as
+        /// the plugin is told it.
+        struct Refuses {
+            never: bool,
+            opens: bool,
+            opened: Vec<Vec<u64>>,
+        }
+        impl Host for Refuses {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let made: Vec<u64> = features.iter().filter(|f| f["type"] == "extrude").map(|f| f["component"].as_u64().unwrap()).collect();
+                let mut error = Value::Null;
+                if design["components"].as_array().unwrap().len() > 1 {
+                    self.opened.push(made.clone());
+                    if made.contains(&7) && (self.never || made[0] != 7) {
+                        if !self.opens {
+                            return Err("Chamfer1: invalid input: no edge at [0, 0, 0]".into());
+                        }
+                        error = json!("invalid input: no edge at [0, 0, 0]");
+                    }
+                }
+                let timeline: Vec<Value> = features.iter().map(|f| json!({ "type": "Other", "name": f["name"], "error": if f["name"] == "Chamfer1" { error.clone() } else { Value::Null } })).collect();
+                let bodies: Vec<Value> = features.iter().filter(|f| f["type"] == "extrude" || f["type"] == "import").map(|_| built(8.0, [1.0; 3])).collect();
+                let parameters: Vec<Value> = design["params"].as_array().unwrap().iter().map(|p| json!({ "name": p["name"], "value": 2.0 })).collect();
+                Ok(json!({ "timeline": timeline, "parameters": parameters, "bodies": bodies }))
+            }
+        }
+        let imports: Vec<Value> = [4, 7].map(|c| json!({ "type": "import", "id": c - 3, "name": "solid", "component": c, "step": "ISO" })).into();
+        let solids = json!({ "format": design::FORMAT, "name": "the design", "params": [],
+            "features": imports,
+            "components": [{ "id": 4, "name": "a", "parent": 0 }, { "id": 7, "name": "d", "parent": 4 }],
+            "occurrences": [{ "id": 8, "component": 4 }, { "id": 11, "component": 7 }], "assembly": { "id": 12 } });
+        let mut chamfered = a_history();
+        chamfered.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[0.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        for (never, opened, reasons) in [(false, vec![vec![4, 7], vec![7, 4]], ["", ""]), (true, vec![vec![4, 7], vec![7, 4], vec![4]], ["", "history-rebuild"])] {
+            for opens in [false, true] {
+                let mut host = Refuses { never, opens, opened: Vec::new() };
+                let got = history(vec![candidate(4, "a", Ok(a_history())), candidate(7, "d", Ok(chamfered.clone()))], &solids, Some(&mut host), false);
+                assert_eq!(host.opened, opened);
+                let said: Vec<&str> = got.report["components"].as_array().unwrap().iter().map(|c| c["reason"].as_str().unwrap_or("")).collect();
+                assert_eq!(said, reasons);
+            }
+        }
     }
 
     #[test]

@@ -2408,6 +2408,16 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
       - The holders of a revolve's axis, of faces and of bodies have the transform too
         (`Fixing`: axis holder 12341 and profile holder 12328 the same one), and so has the
         placement of a Box or Cylinder ("Box and Cylinder").
+      - **A face that is a profile** is kept in the coordinates of the component whose body
+        it is, and the transform of the holder that names it (the face has no
+        frame) takes it to the extrude's. `PrintNC-V3.0.f3d`, `WasteBoard`, Extrude3 1323296
+        (holder 1323304, transform 65.48 mm along −y): the kept face (`BREP.989a8bfc`,
+        record 2; 591 357 mm², the volume the 1 mm cut takes) lies at y −476 to 494; drawn
+        there the body has the stored volume, area and box and its centre of mass 3.13 mm off
+        in y, which is what 65.48 mm of the cut make. The other holders of the profile name nothing
+        and have the identity. Turned ones hold too: `Air_Quality_Sensor_Assembly.f3z`, `Components` 14436
+        (Extrudes 14497 and 15349, a quarter turn about z either way) and `LEDs` 27755 (27816)
+        give the stored solids.
       - No component takes one sketch by two different transforms.
       - Open: the null, in about 45 holders of other components' sketches (`Al-rail bracket Z`
         38494 of `CNC-Router v34.f3z`, `Encoder terminal` 67863 of `macro keyboard v2.f3z`).
@@ -3072,7 +3082,15 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     6.24344686) cm: from the point of the circle straight above its centre.
   - Both are confirmed by the build ("Checked by the solids").
 
-  Not proved: both 1 (12; by the name the whole path with the profile anywhere on it), a
+  **Both 1 is the whole path, with the profile between its ends**: proved by Sweep1 of
+  `link_1` to `link_6` of `ArmBot v1.f3d` (898, 1265, 1591, 2028, 2348, 2692; a new body
+  each, line, arc, line in the root's sketch), whose profile's plane lies 0.006 to 0.41 mm
+  inside one end of the path: the build of the whole path is exactly the stored solid.
+  The same place, not judged: `5360 Mag Connector (3-pin, Right Angle, Pads).f3d` 4278
+  (0.1 mm inside, its component's solids are not carried over) and `5906 Proto Doubler
+  PiCowBell.f3d` 5785 (0.23 mm inside).
+
+  Not proved: both 1 on a closed path or from outside the path, a
   closed path, a profile that stands at no end and not in the middle, two shares that
   differ (the middle and equal shares do not tell "of the part on its side" from "of half
   the path", nor which way is along), a whole path of edges. Not settled: which way along
@@ -3107,6 +3125,9 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     the fillets that follow (Fillet1 of six edges: "Unable to Process Rollover"), so the
     component stays its exact solid, as do `8-3 Sample File.f3d` (the same) and `6-12 END
     File.f3d` (its `Fillet1 (2)` and Fillet4 are not built).
+  - **A face as the profile** (`5662F619`): the six links of `ArmBot v1.f3d`, each of the
+    face at the end of the component before it (`base_link`, then the link before) and
+    along a sketch of the root component: exact, all six.
   - **No cut is checked**: the 29 are in components that other features hold back, or
     have a path of edges (Tool_DCET0702V3L-SN v0 of `the-circuit-graver-ii v42.f3z`, held
     back by that alone).
@@ -4107,6 +4128,19 @@ vertices:
   3.8e-3. Two groups: below a micrometre (ten faces) and from 1.3e-3 mm up (three). No
   component with such a face is confirmed by its stored solids (each has features that
   are not read).
+- **Loops that touch at a vertex.** `case bottom - F3Z.f3z` component `case bottom v6`
+  (`case bottom v4` of `Final Assembly - Gethin75.f3z`, `github/gethin101__Gethin-75/CAD/`),
+  Extrude3 (new body, 4 mm): the kept face is the frame an extrude of four strips left, 14
+  edges, 5237.671 mm². The left strip ends at y = 146.118614901 and the top one begins at
+  146.098076235 (its sketch's mm), so a void of 4.9988 by 0.0205 mm stands between them
+  whose opposite corners are a vertex of the outer loop and one of the inner loop: at each
+  of the two vertices four of the face's edges end. The body the file keeps of that step
+  is exactly the drawn face times 4 mm (20950.684 mm³). In the same
+  history **a join whose piece does not touch its body leaves the piece as a body of its
+  own**: Extrude36 (two regions) adds one piece of 70.686 mm³ to the body (87732.644 →
+  87803.329) and the file keeps the other beside it, until Extrude37 joins both (87874.052);
+  and the cuts Extrude38 and 39 leave closed cavities of 90.79 mm³ in the stored solid
+  (`autodesk2sc --history-steps`, steps 50 to 56).
 - A long narrow face. `plate - F3D.f3d` (`plate v3`): the profile is a face of 379.16
   by 1.5 mm, the side of a plate; the best point of a grid of 40 by 40 lies 0.733875 mm
   from the outline, less than two thousandths of the face's size. With that point
@@ -4150,6 +4184,16 @@ tag, no text, the id 301; `single chanel pipette holder (spring).f3d` recipe 195
 two items, of 5 and of 7 ids. The ids are those of the entries' tags by the look; what
 the list says is not known. 74 of the 675 face selections of profiles counted below have
 one (59 one item, 15 two); their first entry finds the kept face as the others' does.
+Two forms of a profile's face are not read (`face not read`):
+- `FlangeCutter.f3z` (sheet metal) recipes 2041, 2309 and 540057: the u32 behind a tag's ids is
+  not 0 but `0x04000022`, `0x04000042`, `0x04000102`, `0x04000200`, `0x04000222` or `0x04000242`.
+  Read over it, the rest is laid out as ever, but the faces so named have no copy alone or
+  none at all; what the marks say is not known.
+- `HapCompass.f3z` Extrude3 (700, selection 260): recipe 263 is a `face_recipe_data` of one entry with
+  a negative id (tag `74`, −300). The kept face with that tag is the ring from radius 6 to
+  11.3665, and it is **not** what the extrude cut: the step removes 112.33 mm³, which are the four rings
+  of radii 1.1 to 2 of its sketch profiles alone (35.06 mm², 3.204 mm deep); with the kept face
+  786 go.
 The names:
 `bounded_face_recipe_data` (a face), `edge_recipe_data`, `vertex_recipe_data`,
 `face_recipe_data`, `body_recipe_data` (one tag, no ids: `('305', [])`). **The first
