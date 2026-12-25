@@ -3846,14 +3846,18 @@ hold, else it is a loss item with the first reason that applies:
    `constraints::pick_in_solid` gives it with its kind, `constraints::Pick`):
    for a plane (`face`) a point inside the named planar face of the part's stored solid
    (`constraints::inside_plane_face`: the copy's origin where it lies inside, else beside the
-   middle of a straight edge; inside is told by a ray's crossings with the face's edges), the
-   copy's origin where none is found (the origin alone, often on an edge or off the face, made
-   SolidCraft take the face beside it: 194 of 750 conflicted at 90° on 60 assemblies, 26 with
-   the point inside); for the axis of a
+   middle of an edge; inside is told by a ray's crossings with the face's edges, each followed
+   as it runs, and the point is 1 mm off every edge where the face has such a point, else as
+   far as is found, down to 0.01 mm: SolidCraft takes a spline wall half a millimetre away).
+   The copy's origin is given only where the stored solid has no planar face of that name on
+   the copy's plane or the name does not read; the proof decides, and most of these hold. For
+   the axis of a
    round face or a circle edge (`circle`) a point found in the part's stored solid
    (`constraints::pick_in_solid`: on the cylindrical wall a quarter of the way from its lower
    rim to the upper, not half way, which is a tie between the rims when the design is opened
-   (WORKING-NOTES "a pick half way between two rims"); on the
+   (WORKING-NOTES "a pick half way between two rims"); where an oblique cut, a slot or a
+   crossing hole took the wall away at that spot, a quarter up the longest piece of wall along
+   the axis that its edges leave (`constraints::on_wall_left`); on the
    circle, which must be a rim of a cylindrical face, as SolidCraft takes round edges only
    there; each such part file is read once more for it); for a tangent's round face a point on
    its cylindrical wall as for an axis; for an angle's direction copy (the copy has no place)

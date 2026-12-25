@@ -1763,8 +1763,135 @@ fn in_hull(h: &[[f64; 2]], p: [f64; 2]) -> bool {
 /// of one of its straight edges. Inside is told by the crossings of a ray with the face's
 /// edges, each partial arc or spline taken as its chord, which counts the same for a point
 /// outside the arc's circle (or the convex hull of the spline's control points), so the point must lie outside those; a
-/// whole circle (a hole) counts when the point is within it.
-pub(crate) fn inside_plane_face(named: &Named, f: usize, origin: V3, normal: V3) -> Result<V3, String> {
+/// whole circle (a hole) counts when the point is within it. Where that finds none, an edge is of
+/// another kind, or the point is less than [`CLEAR`] off an edge, the edges are followed as they
+/// run ([`beside_the_courses`]).
+pub(crate) fn inside_plane_face(
+    named: &Named,
+    f: usize,
+    origin: V3,
+    normal: V3,
+    along: Along,
+) -> Result<V3, String> {
+    let found = beside_the_chords(named, f, origin, normal);
+    beside_the_courses(named, f, origin, normal, along, found.as_ref().ok().copied()).map_or(found, Ok)
+}
+
+/// How far (mm) a point inside a planar face is to be off its edges where the face has such a
+/// point: half a millimetre beside a spline wall SolidCraft 0.72.1 takes the wall (WORKING-NOTES).
+const CLEAR: f64 = 1.0;
+
+/// The points along an edge from its start to its end ([`crate::brep::Edges::courses`]), by its
+/// key in [`Named::edges`]; none where it does not read.
+pub type Along<'a> = &'a dyn Fn(usize) -> Option<Vec<V3>>;
+
+/// The points along the edge `k`: a straight edge's ends, another's course.
+fn course(named: &Named, k: usize, along: Along) -> Option<Vec<V3>> {
+    let e = named.edges.get(&k)?;
+    match (&e.curve, e.ends) {
+        (Some(Curve::Line { .. }), Some((a, b))) => Some(vec![a, b]),
+        _ => along(k),
+    }
+}
+
+/// How far a course may run beside its curve: the most a piece bulges out.
+fn slack(path: &[V3]) -> f64 {
+    path.windows(3)
+        .map(|w| length(sub(w[1], mul(add(w[0], w[2]), 0.5))) / 4.0)
+        .fold(0.0, f64::max)
+}
+
+/// The two axes of the plane across `n` (unit).
+fn across(n: V3) -> Option<(V3, V3)> {
+    let seed = if n[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let u = unit(cross(n, seed))?;
+    Some((u, cross(n, u)))
+}
+
+/// A point inside the planar face `f` found with every edge followed as it runs (a ring's
+/// sector or half a disc lies whole within the circle of its own arc): `found` or the plane's
+/// origin when [`CLEAR`] of the edges, else a point as far off them as is found up to that; not
+/// one worse than `found` may be. None where an edge does not read.
+fn beside_the_courses(
+    named: &Named,
+    f: usize,
+    origin: V3,
+    normal: V3,
+    along: Along,
+    found: Option<V3>,
+) -> Option<V3> {
+    let (u, v) = across(unit(normal)?)?;
+    let flat = |p: V3| [dot(sub(p, origin), u), dot(sub(p, origin), v)];
+    let mut pieces: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    let mut bulge = 0.0f64;
+    for &k in &named.faces[f].edges {
+        let path = course(named, k, along)?;
+        bulge = bulge.max(slack(&path));
+        let path: Vec<[f64; 2]> = path.into_iter().map(flat).collect();
+        pieces.extend(path.windows(2).map(|w| (w[0], w[1])));
+    }
+    let inside = |p: [f64; 2], clear: f64| {
+        let mut odd = false;
+        for &(a, b) in &pieces {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let q = [p[0] - a[0], p[1] - a[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 > 0.0 {
+                ((q[0] * d[0] + q[1] * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            if (q[0] - t * d[0]).hypot(q[1] - t * d[1]) <= clear {
+                return false;
+            }
+            // a ray along +u
+            if (a[1] > p[1]) != (b[1] > p[1]) && a[0] + (p[1] - a[1]) / d[1] * d[0] > p[0] {
+                odd = !odd;
+            }
+        }
+        odd
+    };
+    if let Some(p) = [found, Some(origin)]
+        .into_iter()
+        .flatten()
+        .find(|p| inside(flat(*p), CLEAR + bulge))
+    {
+        return Some(p);
+    }
+    // of a face of many pieces some hundred are tried
+    let every = pieces.len().div_ceil(400).max(1);
+    for clear in [CLEAR, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01] {
+        if clear <= bulge {
+            break;
+        }
+        if let Some(p) = found.filter(|p| inside(flat(*p), clear)) {
+            return Some(p);
+        }
+        for (a, b) in pieces.iter().step_by(every) {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]);
+            if len < 1e-6 {
+                continue;
+            }
+            for side in [2.0, -2.0, 1.1, -1.1].map(|s| s * clear / len) {
+                let p = [
+                    (a[0] + b[0]) / 2.0 - side * d[1],
+                    (a[1] + b[1]) / 2.0 + side * d[0],
+                ];
+                if inside(p, clear) {
+                    return Some(add(origin, add(mul(u, p[0]), mul(v, p[1]))));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn beside_the_chords(named: &Named, f: usize, origin: V3, normal: V3) -> Result<V3, String> {
     let n = unit(normal).ok_or("no normal")?;
     let seed = if n[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]
@@ -1969,11 +2096,95 @@ impl Pick {
     }
 }
 
+/// A point on the wall of the round cylindrical face `face`: [`beside_the_rims`] when the face
+/// is there, else a point of the wall as its edges leave it ([`on_wall_left`]).
+fn on_wall(
+    named: &Named,
+    face: usize,
+    (centre, axis, radius): (V3, V3, f64),
+    along: Along,
+) -> Result<V3, String> {
+    let at = beside_the_rims(named, face, centre, axis)?;
+    Ok(on_wall_left(named, face, (centre, axis, radius), at, along).unwrap_or(at))
+}
+
+/// `at` when it lies on the wall of the cylindrical face as its edges trim it, else a point a
+/// quarter of the way up the longest piece of wall along the axis (a crossing hole, a slot or an
+/// oblique cut takes parts of a wall away between its rims). None where an edge does not read.
+fn on_wall_left(
+    named: &Named,
+    face: usize,
+    (centre, axis, radius): (V3, V3, f64),
+    at: V3,
+    along: Along,
+) -> Option<V3> {
+    use std::f64::consts::{PI, TAU};
+    let (u, v) = across(axis)?;
+    // the wall unrolled: the turn about the axis and the height along it
+    let flat = |p: V3| {
+        let d = sub(p, centre);
+        [dot(d, v).atan2(dot(d, u)), dot(d, axis)]
+    };
+    let turned = |from: f64, to: f64| (to - from + PI).rem_euclid(TAU) - PI;
+    let mut pieces: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for &k in &named.faces[face].edges {
+        let path: Vec<[f64; 2]> = course(named, k, along)?.into_iter().map(flat).collect();
+        pieces.extend(path.windows(2).map(|w| (w[0], w[1])));
+    }
+    // the heights at which a line along the axis at the turn `t` crosses the edges
+    let crossed = |t: f64| {
+        let mut heights: Vec<f64> = pieces
+            .iter()
+            .filter_map(|(a, b)| {
+                let (from, turn) = (turned(t, a[0]), turned(a[0], b[0]));
+                let to = from + turn;
+                ((from > 0.0) != (to > 0.0) && from.abs() < PI / 2.0)
+                    .then(|| a[1] - from / turn * (b[1] - a[1]))
+            })
+            .collect();
+        heights.sort_by(f64::total_cmp);
+        heights
+    };
+    let walls = |t: f64| {
+        let h = crossed(t);
+        let pairs: Vec<(f64, f64)> = h.chunks_exact(2).map(|w| (w[0], w[1])).collect();
+        (h.len() % 2 == 0).then_some(pairs)
+    };
+    let [turn, height] = flat(at);
+    // beside `at` on both sides, as it often stands on the line through an edge's end
+    let beside = 0.01 / radius.max(0.02);
+    let there = [turn - beside, turn + beside].iter().all(|&t| {
+        walls(t).is_some_and(|w| w.iter().any(|(a, b)| a + 0.01 < height && height < b - 0.01))
+    });
+    if there {
+        return Some(at);
+    }
+    let (t, (low, high)) = (0..72)
+        .map(|i| (f64::from(i) + 0.37) * TAU / 72.0 - PI)
+        .filter_map(|t| {
+            let longest = |w: Vec<(f64, f64)>| {
+                w.into_iter()
+                    .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+            };
+            // the wall must be there a little to both sides as well
+            let near = [t - 4.0 * beside, t + 4.0 * beside]
+                .iter()
+                .all(|&t| walls(t).is_some_and(|w| !w.is_empty()));
+            Some((t, longest(walls(t)?).filter(|_| near)?))
+        })
+        .max_by(|a, b| (a.1 .1 - a.1 .0).total_cmp(&(b.1 .1 - b.1 .0)))?;
+    let out = add(mul(u, t.cos()), mul(v, t.sin()));
+    Some(add(
+        add(centre, mul(out, radius)),
+        mul(axis, low + (high - low) / 4.0),
+    ))
+}
+
 /// A point on the wall of the round cylindrical face `face`: a quarter of the way from its
 /// lower rim to the upper, not half way: SolidCraft saves the pick alone where the body's faces
 /// have no names and takes the rim nearest to it when the design is opened; half way that is a
 /// tie, which it broke otherwise than when it made the joint (WORKING-NOTES).
-fn on_wall(named: &Named, face: usize, centre: V3, axis: V3) -> Result<V3, String> {
+fn beside_the_rims(named: &Named, face: usize, centre: V3, axis: V3) -> Result<V3, String> {
     let edges: Vec<&crate::brep::NamedEdge> = named.faces[face]
         .edges
         .iter()
@@ -2004,8 +2215,9 @@ fn wall_pick(
     named: &Named,
     list: &[usize],
     fits: impl Fn(V3, V3, f64) -> bool,
+    along: Along,
 ) -> Result<V3, String> {
-    let Some((face, (centre, axis, _))) = list.iter().find_map(|&f| {
+    let Some((face, round)) = list.iter().find_map(|&f| {
         Some((
             f,
             round_cylinder(named.faces[f].surface.as_ref()).filter(|(c, a, r)| fits(*c, *a, *r))?,
@@ -2022,7 +2234,7 @@ fn wall_pick(
             },
         );
     };
-    on_wall(named, face, centre, axis)
+    on_wall(named, face, round, along)
 }
 
 /// A pick at which SolidCraft finds the side's entity as `assembly.constraint.create` takes
@@ -2032,7 +2244,7 @@ fn wall_pick(
 /// axis of a circle edge (a point on the circle; the edge must be a rim of a cylindrical face),
 /// the direction of a planar or round face, of a circle edge or of a straight edge. Or why
 /// there is none (docs/inventor/MAPPING.md "Assemblies: writing constraints").
-pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
+pub fn pick_in_solid(named: &Named, side: &Side, along: Along) -> Result<Pick, String> {
     let parallel = |a: V3, d: V3| angle(a, d).min(angle(mul(a, -1.0), d)) <= ANGLE;
     match (&side.entity, &side.geometry) {
         (
@@ -2046,9 +2258,10 @@ pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
             if list.is_empty() {
                 return Err("no face of that name in the stored solid".into());
             }
-            wall_pick(named, &list, |c, a, _| {
+            let fits = |c: V3, a: V3, _: f64| {
                 parallel(a, *direction) && off_line(c, *point, *direction) <= LENGTH
-            })
+            };
+            wall_pick(named, &list, fits, along)
             .map(Pick::Circle)
         }
         (
@@ -2063,11 +2276,12 @@ pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
             if list.is_empty() {
                 return Err("no face of that name in the stored solid".into());
             }
-            wall_pick(named, &list, |c, a, r| {
+            let fits = |c: V3, a: V3, r: f64| {
                 parallel(a, *axis)
                     && off_line(c, *point, *axis) <= LENGTH
                     && (r - radius).abs() <= LENGTH
-            })
+            };
+            wall_pick(named, &list, fits, along)
             .map(Pick::Circle)
         }
         (Entity::Face { of: Of::Face, name }, Geometry::Plane { origin, normal }) => {
@@ -2088,7 +2302,7 @@ pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
                 if !on_plane(*o, *n) {
                     continue;
                 }
-                match inside_plane_face(named, f, *origin, *normal) {
+                match inside_plane_face(named, f, *origin, *normal, along) {
                     Ok(p) => return Ok(Pick::Face(p)),
                     Err(w) => why = w,
                 }
@@ -2113,7 +2327,7 @@ pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
                 if !parallel(*normal, *d) {
                     continue;
                 }
-                match inside_plane_face(named, f, *origin, *normal) {
+                match inside_plane_face(named, f, *origin, *normal, along) {
                     Ok(p) => return Ok(Pick::Face(p)),
                     Err(w) => why = w,
                 }
@@ -2122,7 +2336,7 @@ pub fn pick_in_solid(named: &Named, side: &Side) -> Result<Pick, String> {
                 round_cylinder(named.faces[f].surface.as_ref())
                     .is_some_and(|(_, a, _)| parallel(a, *d))
             }) {
-                return wall_pick(named, &list, |_, a, _| parallel(a, *d)).map(Pick::Circle);
+                return wall_pick(named, &list, |_, a, _| parallel(a, *d), along).map(Pick::Circle);
             }
             Err(why)
         }
@@ -3801,7 +4015,7 @@ mod tests {
             }],
             edges,
         };
-        let p = inside_plane_face(&named, 0, [0.0; 3], z).unwrap();
+        let p = inside_plane_face(&named, 0, [0.0; 3], z, &|_| None).unwrap();
         assert!(
             p[2].abs() < 1e-12 && p[0].abs() < 10.0 && p[1].abs() < 10.0,
             "{p:?}"
@@ -3814,6 +4028,92 @@ mod tests {
         // without the hole the origin itself is inside
         let mut solid = named.clone();
         solid.faces[0].edges.pop();
-        assert_eq!(inside_plane_face(&solid, 0, [0.0; 3], z).unwrap(), [0.0; 3]);
+        assert_eq!(inside_plane_face(&solid, 0, [0.0; 3], z, &|_| None).unwrap(), [0.0; 3]);
+    }
+
+    /// Points of `at` from `from` to `to`, as [`crate::brep::Edges::courses`] gives them.
+    fn sampled(at: impl Fn(f64) -> V3, from: f64, to: f64) -> Vec<V3> {
+        (0..=128)
+            .map(|i| at(from + (to - from) * f64::from(i) / 128.0))
+            .collect()
+    }
+
+    /// One face with edges that only their course tells.
+    fn of_courses(surface: Surface, edges: usize) -> Named {
+        let unread = NamedEdge {
+            curve: None,
+            ends: None,
+        };
+        Named {
+            faces: vec![NamedFace {
+                names: vec![],
+                surface: Some(surface),
+                forward: true,
+                edges: (0..edges).collect(),
+            }],
+            edges: (0..edges).map(|k| (k, unread.clone())).collect(),
+        }
+    }
+
+    /// A ring's sector between the radii 8 and 12, which lies whole within the circle of its
+    /// outer arc: the point is on it, a millimetre off its edges, and one given half a
+    /// millimetre beside an edge is moved.
+    #[test]
+    fn a_point_inside_a_ring_sector_is_found_along_its_edges() {
+        let z = [0.0, 0.0, 1.0];
+        let arc = |r: f64| move |t: f64| [r * t.cos(), r * t.sin(), 0.0];
+        let paths = [
+            sampled(arc(8.0), 0.0, 1.0),
+            sampled(arc(12.0), 1.0, 0.0),
+            vec![arc(8.0)(1.0), arc(12.0)(1.0)],
+            vec![arc(12.0)(0.0), arc(8.0)(0.0)],
+        ];
+        let plane = Surface::Plane {
+            origin: [0.0; 3],
+            normal: z,
+            u: [1.0, 0.0, 0.0],
+        };
+        let named = of_courses(plane, 4);
+        let along = |k: usize| paths.get(k).cloned();
+        let on_it = |p: V3| {
+            let turn = p[1].atan2(p[0]);
+            let r = length(p);
+            assert!(p[2].abs() < 1e-9 && r > 9.0 && r < 11.0, "{p:?}");
+            assert!(r * turn.sin() > 1.0 && r * (1.0 - turn).sin() > 1.0, "{p:?}");
+        };
+        on_it(inside_plane_face(&named, 0, [0.0; 3], z, &along).unwrap());
+        let near = arc(8.5)(0.5);
+        on_it(beside_the_courses(&named, 0, [0.0; 3], z, &along, Some(near)).unwrap());
+        let clear = arc(10.0)(0.5);
+        let kept = beside_the_courses(&named, 0, [0.0; 3], z, &along, Some(clear));
+        assert_eq!(kept, Some(clear));
+        // an edge that does not read: nothing is known
+        assert_eq!(beside_the_courses(&named, 0, [0.0; 3], z, &|_| None, Some(near)), None);
+    }
+
+    /// A wall of radius 5 that an oblique cut leaves up to z = 10 + 2x: a point on the part cut
+    /// away moves onto the wall, one on the wall stays.
+    #[test]
+    fn a_point_on_a_wall_cut_away_moves_onto_the_wall_left() {
+        let rim = |t: f64| [5.0 * t.cos(), 5.0 * t.sin(), 0.0];
+        let cut = |t: f64| [5.0 * t.cos(), 5.0 * t.sin(), 10.0 + 10.0 * t.cos()];
+        let paths = [
+            sampled(rim, 0.0, std::f64::consts::TAU),
+            sampled(cut, 0.0, std::f64::consts::TAU),
+        ];
+        let plane = Surface::Plane {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+        };
+        let named = of_courses(plane, 2);
+        let along = |k: usize| paths.get(k).cloned();
+        let round = ([0.0; 3], [0.0, 0.0, 1.0], 5.0);
+        let p = on_wall_left(&named, 0, round, [-5.0, 0.0, 8.0], &along).unwrap();
+        assert!((p[0].hypot(p[1]) - 5.0).abs() < 1e-9, "{p:?}");
+        assert!(p[2] > 1.0 && p[2] < 10.0 + 2.0 * p[0] - 1.0, "{p:?}");
+        let there = [5.0, 0.0, 8.0];
+        assert_eq!(on_wall_left(&named, 0, round, there, &along), Some(there));
+        assert_eq!(on_wall_left(&named, 0, round, there, &|_| None), None);
     }
 }
