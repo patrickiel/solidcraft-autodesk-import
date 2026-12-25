@@ -9981,13 +9981,19 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(Option<u64>, Op
     Ok((edges, faces, no_chain))
 }
 
-/// The one copy of the edge or face the selection `id` names; `marked`: its third lead byte
+/// The one copy of the edge or face the selection `id` names; `marked`: its last lead byte
 /// may be 1, as in the selections a hole measures from.
 fn selection_copy(design: &Design, id: u64, marked: bool) -> Option<u64> {
     match selection_copies(design, id, marked)?[..] {
         [copy] => Some(copy),
         _ => None,
     }
+}
+
+/// Whether the bytes a selection starts with, two to four by its class and version, are the
+/// known ones: zeros; with `marked` the last of three or of four may be 1.
+fn lead_known(lead: &[u8], marked: bool) -> bool {
+    lead.iter().enumerate().all(|(k, b)| *b == 0 || marked && k >= 2 && k + 1 == lead.len() && *b == 1)
 }
 
 /// The copies the selection `id` keeps of what it names: one for each piece an edge lies
@@ -10005,7 +10011,7 @@ fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> 
         _ => return None,
     };
     let lead = c.take(lead)?;
-    if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
+    if !lead_known(lead, marked) {
         return None;
     }
     design.reference(&mut c)?.id().filter(|r| design.group(*r) == names)?;
@@ -10636,6 +10642,8 @@ struct HoleRecord {
     edges: [Option<u64>; 2],
     thread: Option<u64>,
     tip: Option<u64>,
+    /// The holder of what a hole without a depth ends at: a face, or the body it goes through.
+    end: Option<u64>,
     /// The holder of the bodies it is drilled in; none where it is not read.
     bodies: Option<u64>,
 }
@@ -11211,24 +11219,55 @@ fn hole_fields(design: &Design, id: u64, version: u32) -> Option<HoleRecord> {
         && is(plane, HOLE_PLANE)
         && is(second, HOLE_POINT)
         && edges.iter().all(|e| is(*e, PROFILE));
-    let bodies = hole_bodies(design, &mut c, version);
-    right.then_some(HoleRecord { bodies, tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
+    let (end, bodies) = hole_holders(design, &mut c, version).unwrap_or_default();
+    right.then_some(HoleRecord { end, bodies, tap, flags, shape, along: along == 1, placement, counterbore, countersink, points, plane, depth, diameter, second, distances, edges, thread, tip })
 }
 
-/// The holder of the bodies a hole is drilled in, behind the item of its tip angle.
-fn hole_bodies(design: &Design, c: &mut Cursor, version: u32) -> Option<u64> {
+/// The holder of what a hole ends at, where it names one, and the one of the bodies it is
+/// drilled in, behind the item of its tip angle.
+fn hole_holders(design: &Design, c: &mut Cursor, version: u32) -> Option<(Option<u64>, Option<u64>)> {
     let ends = match version {
         7 => c.count(1)?,
         5 | 6 => 1,
         _ => return None,
     };
+    let mut end = None;
     for _ in 0..ends {
-        design.reference(c)?;
+        end = end.or(design.reference(c)?.id());
     }
     // zero bytes, 8 to 20 by the stream, and a 1
     let first = (0..=5).find_map(|_| c.u32().filter(|n| *n != 0))?;
     let holder = design.reference(c)?.id()?;
-    (first == 1 && design.group(holder) == PROFILE).then_some(holder)
+    (first == 1 && design.group(holder) == PROFILE).then_some((end.filter(|e| design.group(*e) == PROFILE), Some(holder)))
+}
+
+/// The plane of the one face the holder `end` of a hole without a depth names: of the copy kept
+/// when it was picked, else of the faces that carry its tags. None for a body, a face that is
+/// not planar and one that is not found.
+fn hole_end(design: &Design, shared: &Shared, component: u64, end: u64) -> Option<HeldPlane> {
+    let [selection] = held(design, end)?[..] else { return None };
+    if design.group(selection) != FACES_PROFILE {
+        return None;
+    }
+    let copies = face_copies(design, selection)
+        .and_then(|numbers| numbered_faces(shared.stored.get_or_init(|| (shared.faces)()), shared.kept.get_or_init(|| kept_records(design)), component, &numbers));
+    match copies.as_deref().and_then(copied_plane) {
+        Some(plane) => {
+            let HeldPlane { point, normal, outward } = plane.ok()?;
+            Some(match transform(design, end) {
+                Some(t) => HeldPlane { point: carried(&t, point.map(|c| c / MM)).map(|c| c * MM), normal: turned(&t, normal), outward },
+                None => HeldPlane { point, normal, outward },
+            })
+        }
+        None => selected_plane(design, shared, Some(component), Some(end), Some(vec![selection]), recipe_whole_face).ok(),
+    }
+}
+
+/// How deep a hole from `from` along `way` (unit) runs to the plane through `point` across
+/// `normal`, mm: none where the plane is not square to it or lies behind it.
+fn depth_to(point: [f64; 3], normal: [f64; 3], from: [f64; 3], way: [f64; 3]) -> Option<f64> {
+    let deep = dot([0, 1, 2].map(|k| point[k] - from[k]), way);
+    (dot(normal, way).abs() > 1.0 - 1e-9 && deep > 1e-4).then_some(deep)
 }
 
 /// A hole's point (cm) and the number behind it: 17 and 6 a point on a face, 10 a sketch
@@ -11841,11 +11880,17 @@ fn is_off(near: [f64; 3], normal: [f64; 3], from: [f64; 3], across: [f64; 3], di
     (dot(across, across) - 1.0).abs() < 1e-9 && dot(across, normal).abs() < 1e-7 && (off.abs() - distance.abs()).abs() < 1e-6
 }
 
-/// Whether `second` lies on the line through `first` along the unit vector `normal`.
-fn on_axis(first: [f64; 3], second: [f64; 3], normal: [f64; 3]) -> bool {
+/// The place of a hole put on a round edge: `second`, the edge's centre, moved along the unit
+/// vector `normal` into the plane through `first`, the stored point; `first` itself where the
+/// second lies on its axis (docs/fusion/FORMAT.md "Hole").
+fn centred(first: [f64; 3], second: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
     let away = [0, 1, 2].map(|k| second[k] - first[k]);
     let along = dot(away, normal);
-    (0..3).all(|k| (away[k] - along * normal[k]).abs() < 1e-7)
+    let aside = [0, 1, 2].map(|k| away[k] - along * normal[k]);
+    match aside.iter().all(|c| c.abs() < 1e-7) {
+        true => first,
+        false => [0, 1, 2].map(|k| first[k] + aside[k]),
+    }
 }
 
 /// The point in the plane through `near` across `normal` that stands `distances[k]` from
@@ -13088,6 +13133,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // the holes written with their thread's size, which the thread then need not set
     let mut bored: BTreeSet<u64> = BTreeSet::new();
     let mut holes_past = 0;
+    let mut holes_to_faces = 0;
     let mut grooves = 0;
     let mut names: BTreeSet<String> = BTreeSet::new();
     let mut unique = |name: String| -> String {
@@ -15000,7 +15046,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut points: Vec<[f64; 3]> = Vec::new();
             for &t in &h.points {
                 match hole_point(&design, t) {
-                    Some((point, 6 | 10 | 17)) => points.push(point),
+                    Some((point, 6 | 10 | 12 | 17)) => points.push(point),
                     Some((_, number)) => return Err(refusal("hole-position", "point of another kind", me(&format!("stands at a point of a kind that is not understood ({number})")))),
                     None => return Err(refusal("hole-position", "point not read", me("has a point that is not read"))),
                 }
@@ -15008,10 +15054,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             match h.placement {
                 0 => {}
                 1 => {
-                    // the second reference says no other place, but where along the axis at most
-                    let same = h.second.is_none_or(|t| hole_point(&design, t).is_some_and(|(second, _)| on_axis(points[0], second, normal)));
-                    if points.len() != 1 || !same {
-                        return Err(refusal("hole-position", "second reference", me("is placed by a second reference that is not its point")));
+                    // on the axis through the second point, the centre of the round edge it was put
+                    // on, from the plane of the first
+                    let second = match h.second.map(|t| hole_point(&design, t)) {
+                        None => None,
+                        Some(Some((second, _))) => Some(second),
+                        Some(None) => return Err(refusal("hole-position", "second reference", me("is placed by a second point that is not read"))),
+                    };
+                    if points.len() != 1 {
+                        return Err(refusal("hole-position", "second reference", me("is placed by a second reference beside several points")));
+                    }
+                    if let Some(second) = second {
+                        points[0] = centred(points[0], second, normal);
                     }
                 }
                 _ => {
@@ -15040,8 +15094,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.drilled(design, h.bodies, &mut out.features);
+            // without a depth it ends at the face it names, else it goes through all
+            let end = h.end.filter(|_| h.depth.is_none()).and_then(|end| hole_end(design, shared, component, end));
             for (point, past) in points.into_iter().zip(past) {
                 let at = out.features.len();
+                let to_face = end.as_ref().and_then(|end| depth_to(end.point, end.normal, point.map(|c| c * MM), if h.along { normal } else { normal.map(|c| -c) }));
+                holes_to_faces += to_face.is_some() as usize;
                 if tapped.is_none() {
                     hole_sizes.push((at, "diameter", diameter));
                 }
@@ -15052,7 +15110,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     position: point.map(|c| num(c * MM)),
                     direction: normal.map(|c| num(if h.along { c } else { -c })),
                     diameter: tapped.map_or(String::new(), |minor| format!("{} mm", num(minor * MM))),
-                    depth: cone.filter(|_| !past).map(|cone| format!("{} mm", num(cone * MM))),
+                    depth: cone.filter(|_| !past).map(|cone| cone * MM).or(to_face).map(|deep| format!("{} mm", num(deep))),
                     form: if past { form } else { ending },
                     sizes: Vec::new(),
                     bodies: bodies.clone(),
@@ -16830,7 +16888,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("pcb-plating", plated, "the plating of a board's holes is drawn as two plain circles for each hole: the drill hole and one smaller by the copper's thickness the design keeps");
     lose("pcb-drills", drills, "the drill holes of a board come from its PCB layout, which is not in the file: they are one cut of circles, each with the place and the size of the hole the file keeps, as plain numbers");
     lose("primitive-fixed", standing, "a box, a cylinder or a sphere stands where the file has it: it no longer follows the plane, the face or the point it was placed on");
-    lose("extrude-to-face", to_faces, "an extrude to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it or, where the face is curved, of its other side's length");
+    lose("extrude-to-face", to_faces + holes_to_faces, "an extrude or a hole to a face has the length it has in the file: it no longer follows the face, nor the parameter of its offset from it or, where the face is curved, of its other side's length");
     lose("sketch-fixed", sketches - outlines, "the constraints, dimensions and free points of sketches are not read: each sketch holds its curves fixed where the file has them");
     lose("align-fixed", aligns, "an Align moves its bodies as far as the file says: it no longer follows the points, edges and faces it laid on each other");
     lose("move-fixed", moves_by_parameters, "a Move by distances or by an angle moves its bodies or faces as far as the file says: it no longer follows its parameters");
@@ -18345,8 +18403,14 @@ mod tests {
         }
         hole.extend(slot(Some(26)));
         if class >= 5 {
-            // no end, zero bytes, the bodies
-            hole.extend(if class == 7 { vec![0; 4] } else { slot(None) });
+            // what it ends at without a depth, zero bytes, the bodies
+            let end = depth.is_none().then_some(33);
+            if class == 7 {
+                hole.extend((end.is_some() as u32).to_le_bytes());
+            }
+            if class < 7 || end.is_some() {
+                hole.extend(slot(end));
+            }
             hole.extend(vec![0; if class == 5 { 12 } else { 20 }]);
             hole.extend(1u32.to_le_bytes());
             hole.extend(slot(Some(32)));
@@ -18366,6 +18430,7 @@ mod tests {
                 ("69EE2FA7-0000-0000-0000-000000000000", 30, "", point),
                 ("F2A7590D-0000-0000-0000-000000000000", 31, "", plane),
                 ("2CA5A1CD-0000-0000-0000-000000000000", 32, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 33, "", vec![0, 0]),
             ],
             &[],
         )
@@ -18469,8 +18534,25 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         let h = hole_fields(&design, 10, 7).unwrap();
         assert_eq!((h.tap, h.shape, h.placement, h.depth, h.second), (Some(2), 2, 0, None, None));
-        assert_eq!(h.bodies, Some(32));
+        assert_eq!((h.end, h.bodies), (Some(33), Some(32)));
         assert_eq!((h.counterbore, h.countersink), ([None, None], [Some(22), Some(23)]));
+        let (meta, bulk) = hole_streams_of(6, true, 0, 0, 0, None);
+        let meta = structure::meta(&meta).unwrap();
+        let h = hole_fields(&Design::new(&meta, &bulk).unwrap(), 10, 6).unwrap();
+        assert_eq!((h.end, h.bodies), (Some(33), Some(32)));
+    }
+
+    /// Hole 243064 of `Y-MainBeam` (`FlangeCutter.f3z`), through one wall of a box beam, and
+    /// 2944 of `TerminalBlock v3`, whose face leans.
+    #[test]
+    fn a_hole_to_a_face_is_as_deep_as_the_face_is_far() {
+        let (from, way) = ([101.6, -3637.534, 170.2816], [-1.0, 0.0, 0.0]);
+        let deep = depth_to([92.075, 0.0, 9.525], [-1.0, 0.0, 0.0], from, way).unwrap();
+        assert!((deep - 9.525).abs() < 1e-9);
+        // behind the point, and at it
+        assert_eq!(depth_to([110.0, 0.0, 0.0], [-1.0, 0.0, 0.0], from, way), None);
+        assert_eq!(depth_to(from, [1.0, 0.0, 0.0], from, way), None);
+        assert_eq!(depth_to([4.7, 6.25, -0.27], [-0.9961946980917455, 0.08715574274765815, 0.0], [8.5, 2.7, 1.27], way), None);
     }
 
     #[test]
@@ -18483,7 +18565,7 @@ mod tests {
             let h = hole_fields(&design, 10, class).unwrap();
             assert_eq!((h.tap, h.flags, h.shape, h.along, h.placement), (None, [1, 1, 0, 0], 1, class == 4, 1), "{class}");
             assert_eq!((h.points, h.plane, h.depth, h.diameter, h.second, h.thread, h.tip), (vec![30], Some(31), Some(24), Some(25), Some(30), None, Some(26)));
-            assert_eq!(h.bodies, (class == 5).then_some(32), "{class}");
+            assert_eq!((h.end, h.bodies), (None, (class == 5).then_some(32)), "{class}");
             // as another class version nothing of it is where it should be
             assert!(hole_fields(&design, 10, if class == 3 { 4 } else { 3 }).is_none(), "{class}");
         }
@@ -18501,10 +18583,18 @@ mod tests {
     }
 
     #[test]
-    fn a_holes_second_point_may_lie_along_its_axis_only() {
+    fn the_mark_of_a_selection_is_the_last_byte_of_its_lead() {
+        assert!(lead_known(&[0, 0, 1], true) && lead_known(&[0, 0, 0, 1], true) && lead_known(&[0; 4], true));
+        assert!(!lead_known(&[0, 0, 1], false) && !lead_known(&[0, 0, 0, 1], false));
+        assert!(!lead_known(&[0, 0, 1, 0], true) && !lead_known(&[0, 0, 0, 2], true) && !lead_known(&[0, 1], true));
+    }
+
+    #[test]
+    fn a_hole_on_a_round_edge_stands_at_the_edges_centre() {
         let (first, normal) = ([5.0, 2.0, 1.0], [0.0, 0.0, 1.0]);
-        assert!(on_axis(first, first, normal) && on_axis(first, [5.0, 2.0, -20.5], normal));
-        assert!(!on_axis(first, [5.0, 2.02, 1.0], normal));
+        assert_eq!((centred(first, first, normal), centred(first, [5.0, 2.0, -20.5], normal)), (first, first));
+        // off it the hole stands on the second point's axis, in the first one's plane
+        assert_eq!(centred(first, [5.0, 2.02, 1.0], normal), [5.0, 2.02, first[2]]);
     }
 
     /// Hole 377774 of `OneRing_v2.f3d`: 6 mm, 60 degrees, on a hole of 1 mm.

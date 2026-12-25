@@ -4736,8 +4736,9 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   `01 01 01 01` in 18, `00 01 00 00` in 2, `01 00 00 00` in 2 (`Arms_Body v1`). b3 is 1
   in exactly the clearance holes. b2 is 1 in 122 of the 276 holes with a depth in class
   version 5 and in 1 of 284 in version 7, and in 44 of the 66 without a depth (26 of 27
-  in version 7, 18 of 18 in version 5, 0 of 21 in version 6): **not understood**. b0 and b1
-  are not understood either (the side of the first and the second distance from its edge by
+  in version 7, 18 of 18 in version 5, 0 of 21 in version 6): without a depth it says
+  **through all**, 0 to a face ("The extent" below); beside a depth it is not understood. b0 and b1
+  are not understood (the side of the first and the second distance from its edge by
   the look: they are 0 in holes of placement 2 only, 104430, 104501, 104572 and 104643 of
   `Arms_Body v1`, but no sign of the distances follows them); the four holes stand at their
   stored points and end at their depths in the stored solid.
@@ -4774,8 +4775,8 @@ feature list, of 194 designs). The listed ones by stream and class version: (8, 
   those of version 5 with one (where b2 is 1); it names a selection `9716F783`
   over a copy `C46D3EEB` or a selection `5662F619`, or is empty. With b2 = 1 (98 of the 210 holes of
   version 5 in 680 files, each with this holder; no other but 8 has it) what it names is a
-  **body** (its recipe is a body's), no face the hole ends at; most likely the body the hole is
-  drilled in (not compared).
+  **body** (its recipe is a body's), most likely the one the hole is drilled in (not compared).
+  What it says of a hole without a depth: "The extent" below.
   **The last holder's bodies are the ones drilled**, no other that lies in the hole's way: Hole1 of
   `Digital Level Holder v7.f3d` goes on through a second body, which the step the file keeps leaves whole;
   drilled in the named one alone the step is met (−150.296 mm³; the other would lose 84.84).
@@ -4811,11 +4812,10 @@ another component; the history equals the stored solid with the point so carried
   from 17 is not known.
 - 12: two holes of `oat_guide_scope.f3z`, 26871 and 30089, whose planes have the number 14:
   the point lies on the normal through the plane's point, 2.65 and 2.825 cm off the plane.
-  26871 ends at its depth from the stored point; 30089 has its cylinder on that axis, but
-  with circles at 0.4, 0.425 and 0.725 cm where the depth is 1.1.
-  Written at the stored point, SolidCraft builds both; the two components
-  (`front_holder`, `mid_holder`) then stop on Extrusion4 (a face profile it finds not closed) and
-  an offset of faces it refuses, so the point is not confirmed and stays refused.
+  **The hole starts at the stored point**, not in the plane: 26871 has its circles at z 2.65,
+  2.95 and 3.25 (counterbore 0.6 deep), 30089 its counterbore's cylinder from 2.825 to 3.225 (0.4
+  deep). Built from there each is the step the file keeps behind it (step 11 of `mid_holder` and
+  of `front_holder`, with their Bohrung1 through: the table below).
 
 **The plane `F2A7590D`**: u32 8 at byte 21, a point at 25, a unit normal at 49, two f64 at 73
 and 81 (the hole's point in the plane), a u32 at 89: 13 under sketch points, 19 under points
@@ -4833,27 +4833,29 @@ stored from 0 to +0.14 cm, 317869 (byte 0) from −0.14 to 0. With the byte 1 al
 **The placements**
 
 - 0: at its points. Sketch points (picks, number 10) or points on a face (17).
-- 1: one point and mostly a second point. What the second reference says (the centre of a
-  round edge by the look: in `Design 9 v1.f3d` both holes are concentric to an arc of the
-  body) is **not proved**, but the hole stands at its first point: the second is the same
-  place, or lies elsewhere on the hole's axis (`Design 3 v1.f3d` 815, 1209;
+- 1: one point and mostly a second point, the centre of the round edge the hole was put on
+  (kind 5 in 123 holes, 11 in 2). **The second gives the axis, the first the plane the hole starts
+  in**: mostly the second is the same place, or lies elsewhere on the hole's axis (`Design 3 v1.f3d` 815, 1209;
   `[a]_z_tensioner_x4_6mm.f3d` 693; `Arms_Body v1.f3d` 97755, by 21.5 cm;
   `RCM_f360_archive.f3z` 2247, 2291: the depth counts from the first), or is not there (23
   holes, among them `DecorativeVase.f3d` 3061, `Robotito v3.f3z` 29495 and 29546,
   `Arms_Body v1.f3d` 140943, `umi_pen_end_effector.f3z` 3286 and 4094): each ends at its
-  depth from the first point in the stored solid. **Open**: a second point off the axis
-  (`sr42-keyboard.f3d` 26509, tapped, by 0, 0.0578, −0.0071 cm; `Prusawire.2026.R1` 5967 and
-  6022 by 0.02, 41802 by 0.75).
+  depth from the first point in the stored solid. In four holes of the 2925 `.f3d` the second
+  lies off the first's axis (`sr42-keyboard.f3d` 26509, tapped, by 0, 0.0578, −0.0071 cm;
+  `Prusawire.2026.R1` 5967 and 6022 by 0.02, 41802 by 0.75): the stored solid has the cylinder on
+  the second's axis and none on the first's, and 26509 so built is the file's step behind it.
 - 2: one point on a face, and its distances `RefDim1` and `RefDim2` from two straight
-  edges of that face. Each holder names one selection `5662F619` whose lead bytes are
-  `00 00 01` (`00 00 00` under a fillet or chamfer) and whose copy is the edge `50AEE8B4`
+  edges of that face. Each holder names one selection `5662F619` whose last lead byte is 1
+  (`00 00 01` in class version 2, `00 00 00 01` in version 3: 167348 of `FlangeCutter.f3z`; all
+  zeros under a fillet or chamfer) and whose copy is the edge `50AEE8B4`
   (start, vector). **The stored point is not always the hole's place**: it can be where the
   hole was first put, and then the place is the point of the plane that has the two distances from the
   two lines, of the four such points the one nearest to the stored point. Hole 607 of
   `Design 8 v1.f3d`: the point (25, 0, −68.301), edge 1 from (25, −20, −93.301) along z
   with 19.091, edge 2 from (25, −20, −43.301) along y with 25; the stored solid has the
   hole's cylinder (radius 10) on the axis y = −0.909, z = −68.301: −20 + 19.091 and
-  −43.301 − 25.
+  −43.301 − 25. 167348 likewise: stored at z 2.936875, its cylinder 0.625 in from edge 1
+  (y −365.76) and 1.25 in from edge 2 (z 0), at y −364.1725, z 3.175.
 
   **One edge and one distance** (11 holes of 9 files): the stored point already has the
   distance from the edge, and is the place: `skr_1.3_1.4_bracket_x2.f3d` 453 (2.565 cm),
@@ -4865,10 +4867,28 @@ stored from 0 to +0.14 cm, 317869 (byte 0) from −0.14 to 0. With the byte 1 al
   instead (its copy is a `C46D3EEB`, its place that of the stored face its recipe `face_recipe_data` names, as for a Mirror's plane):
   `Advance Design 2 v1.f3d` 2722 (10 cm) and `Cardan Joint v1.f3d` 1302 (2 cm).
 
-**The extent** is the depth item, or none: a hole without one goes through all in the
-one looked at (hole 4960 above: the cylinder runs from z = +0.6 to −0.6, and the saved
-depth is that 1.2). Whether a hole to an object is told apart from one through all, and
-where, is **not known** (the optional holder and b2 are the leads).
+**The extent** is the depth item, or none. A hole without one goes through all or **to a face**;
+the optional holder behind the tip angle and b2 say which, and agree in 119 of the 120 looked at
+(designs below 40 MB, class versions 5 to 7):
+
+- b2 = 1, the holder names a **body** (`9716F783`): through all (15 of version 5, 3 of 6, 69 of 7).
+- b2 = 0, the holder names a **face** (`5662F619` over a copy `C46D3EEB`, the recipe a
+  `face_recipe_data`): the hole ends at that face (21 of version 6, 11 of 7).
+- 209006 of design `9.f3d` of `the-circuit-graver-ii v42.f3z` (version 6, b2 = 0) names nothing: open.
+
+`SavedHoleDepthInNonDistanceExtentsCase` is the hole's length to that end when it was last
+computed. The distance along the axis from the hole's point to the plane of the named face's
+copy equals it in 30 of the 32: Hole6 to Hole10 and the two of 16 and 1 points of `Y-MainBeam` of
+`FlangeCutter.f3z` 9.525 mm (321404 and 482760 the last two), 130182 and 130589 of its design
+`25.f3d` 1.8974, 22363, 28721 and 30891 of `tangletron-3000.f3z` 3, 5 and 3, 705 of
+`Prusawire.2026.R1_Modeled_Belts.f3z` 5.4, and those of `the-circuit-graver-ii v42.f3z` (3.5 to 30).
+The other two: 171387 of that file saved 13 where the face lies 12 away, and the stored wall
+ends at 12, so the face is right and not the number; and 2944 of `TerminalBlock v3`
+(`FlangeCutter.f3z`, tapped, 2 points), whose face leans 5° against the square of the axis: saved
+4.1662 mm where the axis meets it at 4.111, by the look the depth at which the whole
+circle (radius 0.635) is past the face. `Y-MainBeam` is a box beam: through all, its holes would
+pierce the far wall too (18 441 mm³ less than the stored solid); to the face the
+history is the stored solid.
 
 **Evidence**
 
@@ -4931,6 +4951,15 @@ where, is **not known** (the optional holder and b2 are the leads).
   `Design 8 v1.f3d`). Ruled out: a depth counted from where the drill first cuts its full width
   (1302 would still end inside), and "it goes on when it breaks through in part" (1302 does
   not reach the far side).
+  **Two more, with a flat far side, behind a gap of the body** (not carried over: they end at
+  their depth in the history): Bohrung1 of `mid_holder` and `front_holder` of `oat_guide_scope.f3z`
+  (26419, 29637: version 5, 3.4 mm, counterbore 6.5 by 3.4, depth 12 mm) run on to 14 and 13.2 mm.
+  The file's step 8 loses 190.90 and 199.98 mm³, with the depth 172.7 and 189.1; written through
+  all, steps 8, 9 and 11 are met. The final solid keeps the wall in pieces, 6 to 6.9, 7.1 to 8 and
+  11.3 to 14 mm from the point, and 10.5 to 13.2. "A piece of the wall that starts behind a gap
+  and ends flat past the depth means through" is **ruled out** as a rule: hole 848 of
+  `Advance Design 1 v1.f3d` (150 mm, depth 700) has pieces 0 to 220 and 530 to 750 mm, and its
+  history with the depth is already the stored solid.
 - **Open**, design 57 of `d1d000b9f9f6258756fb` (counterbored holes with a depth of 20 mm
   through profiles 20 mm thick, tip angle 118°, b2 = 1): `2020 Top Cross Member` builds
   with the stored volume (51 551.48995 against 51 551.48995 mm³) but 0.034 mm² less area
@@ -6956,13 +6985,11 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    8. Chamfers ("Chamfer"): what B = 0 and L = 0 are, the u32 2 and 3 of the header,
       the third holder, the 13 sets of kind 3
       without an angle item, the area of design 2 of `641992bb91ff0366c027`.
-   9. Holes ("Hole"): what tells a hole to an object from one through all (b2 and the
-      optional holder are the leads; the two tapped holes of `TerminalBlock v3` in
-      `FlangeCutter.f3z` have no depth and end inside the body: 5.2 mm³ each where through
-      all takes 6.8 and cuts the pins behind off), b0 and b1, a point of kind 12
-      whose hole does not end at its depth (30089 of `oat_guide_scope.f3z`), why a
-      hole goes through past its depth (the table under "Hole"), what the second
-      reference of placement 1 names and a second point off the hole's axis, fewer points than picks, the two
+   9. Holes ("Hole"): how a hole ends at a face that is not square to it (the two tapped
+      ones of `TerminalBlock v3` in `FlangeCutter.f3z`: 5.2 mm³ each where through all takes
+      6.8 and cuts the pins behind off), b0 and b1, b2 beside a depth, why a
+      hole goes through past its depth (the table under "Hole" and the two of
+      `oat_guide_scope.f3z` below it), fewer points than picks, the two
       cross members of design 57 of `d1d000b9f9f6258756fb`
       (`docs/TEST-FILES-WANTED.md`).
    10. Constraints and dimensions as rules (a dimension's parameter is known through its
