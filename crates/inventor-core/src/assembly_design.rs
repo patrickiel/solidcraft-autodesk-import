@@ -361,6 +361,9 @@ pub struct Written {
     /// The top's is the first.
     pub variant_ids: Vec<(usize, Vec<Option<u64>>)>,
     pub variant_at: HashMap<u64, usize>,
+    /// The occurrences of the document that show a changed solid in place of their part, with
+    /// the entry of [`Plan::changed`].
+    pub shows_changed: HashMap<u64, usize>,
 }
 
 impl Written {
@@ -385,6 +388,7 @@ impl Written {
             bead_instances: Vec::new(),
             variant_ids: Vec::new(),
             variant_at: HashMap::new(),
+            shows_changed: HashMap::new(),
         }
     }
 
@@ -421,6 +425,15 @@ impl Written {
         for &b in &self.bead_features {
             back(features.next(), plan.beads.get_mut(b).map(|b| &mut b.body));
         }
+    }
+
+    /// The STEP text of the changed solid `c` (an entry of [`Plan::changed`]), which the document
+    /// holds while it is written ([`Written::give_back`] tells the order of its features).
+    pub fn changed_step(&self, c: usize) -> Option<&str> {
+        let histories: usize = self.history_parts.iter().map(|h| h.1).sum();
+        let parts = self.feature_parts.len().saturating_sub(self.history_features);
+        let at = self.changed_features.iter().position(|&x| x == c)?;
+        self.json["features"][histories + parts + at]["step"].as_str()
     }
 
     /// The bytes of the STEP texts in the document (a body a part's history brings in whole
@@ -2128,6 +2141,7 @@ pub fn write(plan: &mut Plan) -> Written {
     let mut named = vec![false; assemblies.len()];
     let mut variant_ids: Vec<(usize, Vec<Option<u64>>)> = Vec::new();
     let mut variant_at: HashMap<u64, usize> = HashMap::new();
+    let mut shows_changed: HashMap<u64, usize> = HashMap::new();
     let mut top_occurrence = None;
     let top_name = assemblies
         .first()
@@ -2195,6 +2209,9 @@ pub fn write(plan: &mut Plan) -> Written {
             members.push(id);
             if let Lead::Variant(w) = lead {
                 variant_at.insert(id, w);
+            }
+            if let Lead::Changed(c) = lead {
+                shows_changed.insert(id, c);
             }
             ids.push(Some(id));
             if first {
@@ -2724,6 +2741,7 @@ pub fn write(plan: &mut Plan) -> Written {
         bead_instances,
         variant_ids,
         variant_at,
+        shows_changed,
     }
 }
 
@@ -3724,6 +3742,7 @@ mod tests {
             ]
         );
         assert_eq!(w.changed_features, [0, 1, 2]);
+        assert_eq!(w.changed_step(1), Some("pin drilled by top"));
         assert_eq!(w.changed[0]["file"], "bar_1.step");
         let placed: Vec<(String, Option<usize>, Option<usize>)> = w
             .instances

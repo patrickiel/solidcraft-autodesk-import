@@ -4494,11 +4494,16 @@ order are those of the walk above.
 from the top through the copies (`Written::variant_ids`, `variant_at`; `assembly_constraints::
 follow`). A joint's frames are in the component's coordinates, which are the part's: the
 changed solid is in the part's coordinates (proved, above), so the same frames hold. A
-constraint's pick is a point on the part's face: where the face is cut away there, SolidCraft
-takes the face around it (tested: a pick inside a pocket gives the same face as one beside
-it); where the face is gone whole, it takes another, finds that the constraint does not hold
-("off by"), and the constraint is left out by the existing rule (`assembly-constraint-refused`),
-never written to conflict (`tests/test_assembly_changed.py`).
+constraint's planar side is picked on the changed solid: its STEP text is read for the planar
+faces (`step_planes`: straight edges, circles and arcs; the names of the part's faces are not in
+it), and where the point found in the part's own solid is not inside a face on the same plane
+with the same outward normal, the nearest point found inside one takes its place. The part's
+point alone does not do: where the face is cut away there, SolidCraft takes the nearest face, a
+pocket's floor among them. Where the text gives no such face (the face is gone whole, or it has
+an edge of another kind) the part's point is asked; SolidCraft then takes another face, finds
+that the constraint does not hold, and the constraint is left out by the existing rule
+(`assembly-constraint-refused`), never written to conflict (`tests/test_assembly_changed.py`).
+A round side, and a direction (an angle's), keep the part's point.
 
 **The check before handing over** (`assembly_check`): a changed solid whose import feature
 SolidCraft refuses is set to `Err` ("SolidCraft does not import it (…)",
