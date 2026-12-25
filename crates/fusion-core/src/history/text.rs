@@ -95,6 +95,17 @@ pub(super) fn way(stored: &[StoredFace], operations: &BTreeSet<u64>, normal: [f6
 /// there is a region at least for each of the text's `characters` (the numbers of a text that
 /// was changed have gaps).
 pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
+    started_with(stored, operations, plane, characters, true)
+}
+
+/// As [`outline`], to be laid over the sketch's own curves and not drawn: its numbers may have
+/// gaps, and an edge may be a spline that SolidCraft's sketch does not take or one the file
+/// keeps only nearly.
+pub(super) fn traced(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3]) -> Result<Outline, Why> {
+    started_with(stored, operations, plane, Some(0), false)
+}
+
+fn started_with(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: [[f64; 3]; 3], characters: Option<usize>, drawn: bool) -> Result<Outline, Why> {
     let mut blobs: BTreeMap<&str, (Vec<&StoredFace>, BTreeSet<i32>)> = BTreeMap::new();
     for (blob, kind, face) in own(stored, operations) {
         let (caps, sides) = blobs.entry(blob).or_default();
@@ -105,7 +116,7 @@ pub(super) fn outline(stored: &[StoredFace], operations: &BTreeSet<u64>, plane: 
         }
     }
     let whole = blobs.values().map(|(caps, sides)| (caps, sides.len(), sides.last().is_none_or(|n| *n as usize != sides.len() + 2)));
-    agreed(whole, plane, characters)
+    agreed(whole, plane, characters, drawn)
 }
 
 /// The plane the extrude with the operations `operations` started in (a point and its unit
@@ -184,19 +195,19 @@ pub(super) fn embossed(stored: &[StoredFace], operations: &BTreeSet<u64>, plane:
             _ => {}
         }
     }
-    agreed(blobs.values().map(|(caps, sides)| (caps, sides.len(), true)), plane, characters)
+    agreed(blobs.values().map(|(caps, sides)| (caps, sides.len(), true)), plane, characters, true)
 }
 
 /// The one outline the bodies `blobs` show: of each its caps, the count of its side faces, and
 /// whether one of these may be missing.
-fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, usize, bool)>, plane: [[f64; 3]; 3], characters: Option<usize>) -> Result<Outline, Why> {
+fn agreed<'a>(blobs: impl Iterator<Item = (&'a Vec<&'a StoredFace>, usize, bool)>, plane: [[f64; 3]; 3], characters: Option<usize>, drawn: bool) -> Result<Outline, Why> {
     let mut found: Option<Outline> = None;
     let mut missing: Why = ("its faces not kept", "whose outline no kept face shows".into());
     for (caps, sides, gap) in blobs {
         if caps.is_empty() || sides == 0 {
             continue;
         }
-        let read = match of_caps(caps, plane) {
+        let read = match outline_of(caps, plane, drawn, loops) {
             Ok(read) => read,
             Err(why) => {
                 missing = why;
@@ -223,14 +234,14 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
 /// The outline the faces `caps` in one plane show (an extrude's start faces, or faces picked as
 /// a profile), each face once. A face whose loops touch is refused ([`of_faces`]).
 pub(super) fn of_caps(caps: &[&StoredFace], plane: [[f64; 3]; 3]) -> Result<Outline, Why> {
-    outline_of(caps, plane, loops)
+    outline_of(caps, plane, true, loops)
 }
 
 /// As [`of_caps`], of faces picked as a profile, whose loops may touch at a corner; and whether
 /// the outer loop of one of them does.
 pub(super) fn of_faces(faces: &[&StoredFace], plane: [[f64; 3]; 3]) -> Result<(Outline, bool), Why> {
     let mut touched = false;
-    let read = outline_of(faces, plane, |pieces| {
+    let read = outline_of(faces, plane, true, |pieces| {
         let loops = touching_loops(pieces)?;
         let corners = |l: &Loop| l.pieces.iter().map(|p| p.at(0.0)).collect::<Vec<_>>();
         let outer: Vec<V2> = loops.iter().filter(|l| l.outer).flat_map(corners).collect();
@@ -240,7 +251,7 @@ pub(super) fn of_faces(faces: &[&StoredFace], plane: [[f64; 3]; 3]) -> Result<(O
     Ok((read, touched))
 }
 
-fn outline_of(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3], mut loops: impl FnMut(&[Piece]) -> Result<Vec<Loop>, Why>) -> Result<Outline, Why> {
+fn outline_of(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3], drawn: bool, mut loops: impl FnMut(&[Piece]) -> Result<Vec<Loop>, Why>) -> Result<Outline, Why> {
     let normal = cross(x, y);
     let mut height: Option<f64> = None;
     let mut out = Outline { curves: Vec::new(), loops: Vec::new() };
@@ -259,7 +270,7 @@ fn outline_of(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3], mut loops: im
         };
         let edges = cap.around.as_deref().or(cap.alone.as_deref()).filter(|e| !e.is_empty()).ok_or(("edges not read", "whose faces have edges that are not read".to_string()))?;
         let along = |k: usize| cap.outline.as_ref().or(cap.courses.as_ref()).filter(|o| o.len() == edges.len()).map(|o| o[k].as_slice());
-        let pieces = edges.iter().enumerate().map(|(k, e)| piece(e, along(k), &flat)).collect::<Result<Vec<_>, _>>()?;
+        let pieces = edges.iter().enumerate().map(|(k, e)| piece(e, along(k), &flat, drawn)).collect::<Result<Vec<_>, _>>()?;
         // a copy of a face seen is that face
         let mut corners: Vec<V2> = pieces.iter().map(|p| p.at(0.5)).collect();
         corners.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
@@ -275,7 +286,7 @@ fn outline_of(caps: &[&StoredFace], [origin, x, y]: [[f64; 3]; 3], mut loops: im
 
 /// The curve of an edge between its ends, in the sketch's plane. `along`: points along it from
 /// end to end; an arc needs one between its ends to tell which way round it runs.
-fn piece(edge: &NamedEdge, along: Option<&[[f64; 3]]>, flat: &dyn Fn([f64; 3]) -> V2) -> Result<Piece, Why> {
+fn piece(edge: &NamedEdge, along: Option<&[[f64; 3]]>, flat: &dyn Fn([f64; 3]) -> V2, drawn: bool) -> Result<Piece, Why> {
     let no = |why: &str| Err(("edges not read", format!("whose faces have {why}")));
     let (Some(curve), Some((a, b))) = (&edge.curve, edge.ends) else { return no("edges that are not read") };
     let (a, b) = (flat(a), flat(b));
@@ -295,12 +306,15 @@ fn piece(edge: &NamedEdge, along: Option<&[[f64; 3]]>, flat: &dyn Fn([f64; 3]) -
         }
         EdgeCurve::Ellipse { .. } => no("an arc of an ellipse as an edge"),
         EdgeCurve::Spline { degree, knots, multiplicities, points, weights, tolerance, .. } => {
-            if *tolerance > NEARLY {
+            if drawn && *tolerance > NEARLY {
                 return no(&format!("an edge that is kept only to {tolerance:.6} mm"));
             }
             let knots = knots.iter().zip(multiplicities).flat_map(|(k, n)| std::iter::repeat_n(*k, *n)).collect();
             let curve = Nurbs { degree: *degree, knots, weights: weights.clone().unwrap_or_default(), points: points.iter().map(|p| flat(*p)).collect() };
-            if let Some(why) = curve.refused() {
+            // a rational one can be laid over a curve whatever its degree
+            let sound = !drawn && curve.weights.len() == curve.points.len() && curve.weights.iter().all(|w| *w > 0.0);
+            let asked = if sound { Nurbs { weights: Vec::new(), ..curve.clone() }.refused() } else { curve.refused() };
+            if let Some(why) = asked {
                 return no(&format!("a spline as an edge that SolidCraft's sketch does not take: {why}"));
             }
             let (first, last) = curve.range();
@@ -571,7 +585,7 @@ mod tests {
         let flat = |p: [f64; 3]| -> V2 { [p[0], p[1]] };
         let arc = |a: [f64; 3], b: [f64; 3]| NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0; 3], normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 2.0, ratio: 1.0 }), ends: Some((a, b)) };
         let (a, b, top, under) = ([2.0, 0.0, 0.0], [-2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, -2.0, 0.0]);
-        let sweep = |ends: ([f64; 3], [f64; 3]), along: &[[f64; 3]]| match piece(&arc(ends.0, ends.1), Some(along), &flat) {
+        let sweep = |ends: ([f64; 3], [f64; 3]), along: &[[f64; 3]]| match piece(&arc(ends.0, ends.1), Some(along), &flat, true) {
             Ok(Piece::Arc { sweep, .. }) => sweep / PI,
             other => panic!("{other:?}"),
         };
@@ -581,8 +595,8 @@ mod tests {
         // the points run either way
         assert!((sweep((a, top), &[top, b, under, a]) + 1.5).abs() < 1e-12);
         assert!((sweep((a, a), &[]) - 2.0).abs() < 1e-12);
-        assert_eq!(piece(&arc(a, b), None, &flat).unwrap_err().0, "edges not read");
-        assert_eq!(piece(&arc(a, b), Some(&[a, b]), &flat).unwrap_err().0, "edges not read");
+        assert_eq!(piece(&arc(a, b), None, &flat, true).unwrap_err().0, "edges not read");
+        assert_eq!(piece(&arc(a, b), Some(&[a, b]), &flat, true).unwrap_err().0, "edges not read");
     }
 
     #[test]
@@ -593,7 +607,7 @@ mod tests {
             curve: Some(EdgeCurve::Spline { degree: 2, knots: vec![0.0, 1.0], multiplicities: vec![3, 3], points: vec![a, [2.0, 3.0, 0.0], b], weights: None, closed: false, tolerance }),
             ends: Some((to, a)),
         };
-        let read = |to: [f64; 3], tolerance: f64| piece(&spline(to, tolerance), None, &flat).map_err(|why| why.1);
+        let read = |to: [f64; 3], tolerance: f64| piece(&spline(to, tolerance), None, &flat, true).map_err(|why| why.1);
         assert!(matches!(read(b, 0.0), Ok(Piece::Free { .. })));
         assert!(matches!(read(b, 2.1e-4), Ok(Piece::Free { .. })));
         assert_eq!(read(b, 0.02).unwrap_err(), "whose faces have an edge that is kept only to 0.020000 mm");
@@ -601,6 +615,19 @@ mod tests {
         let Ok(Piece::Free { c, from, to }) = read([2.0, 1.5, 0.0], 0.0) else { panic!("no part") };
         assert!(near(c.at(from), [0.0, 0.0], 1e-9) && near(c.at(to), [2.0, 1.5], 1e-9));
         assert_eq!(read([2.0, 1.0, 0.0], 0.0).unwrap_err(), "whose faces have a part of a spline as an edge whose ends are not on it");
+        // to be laid over a curve: kept nearly, or rational of a degree the sketch does not take
+        let laid = |edge: &NamedEdge, drawn: bool| piece(edge, None, &flat, drawn).map_err(|why| why.0);
+        assert!(laid(&spline(b, 0.02), false).is_ok());
+        let rational = |weights: Vec<f64>| NamedEdge {
+            curve: Some(EdgeCurve::Spline { degree: 5, knots: vec![0.0, 1.0], multiplicities: vec![6, 6], points: (0..6).map(|k| [f64::from(k) * 0.8, f64::from(k * (5 - k)), 0.0]).collect(), weights: Some(weights), closed: false, tolerance: 0.0 }),
+            ends: Some((a, b)),
+        };
+        let sound = rational(vec![1.0, 0.9, 0.8, 0.8, 0.9, 1.0]);
+        assert_eq!(laid(&sound, true).unwrap_err(), "edges not read");
+        assert!(matches!(laid(&sound, false), Ok(Piece::Free { .. })));
+        for bad in [vec![1.0, 0.9, 0.0, 0.8, 0.9, 1.0], vec![1.0, 1.0]] {
+            assert_eq!(laid(&rational(bad), false).unwrap_err(), "edges not read");
+        }
     }
 
     /// A text entity: an attribute, `lead` bytes, the font, `between` and the text.

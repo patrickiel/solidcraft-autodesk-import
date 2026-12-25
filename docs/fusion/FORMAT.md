@@ -1850,6 +1850,22 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
       (7 before such a part was cut out of its spline, `Nurbs::part`; 1 since). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
+    - **An offset curve stands on the start face as a rational spline of degree 5**, in the
+      sketch as its own spline: `IC Bike SE v8.f3d`, Extrude23 (object 47904), a whole start
+      face whose spline edges run along the sketch's curves. Its regions are the right ones: the
+      body after Extrude23, 24 and Combine1 is that of the file's steps 3, 4 and 5 (15074.0546,
+      19705.9563, 26861.1333 mm³).
+    - **A start face kept beside others that are gone does not tell the whole profile.** The
+      side faces are numbered from 3, one for each edge of the profile, so the highest number
+      less 2 says how many edges it has at least. Of the refused profiles whose kept start
+      faces all run along the sketch's curves, most have fewer: `DUAL Encoder.f3d` Extrude29
+      (21757) 14 of 16, `Case_Revision 1 v52.f3d` Extrude9 (1729, five versions) 34 of 42,
+      `Iteration 1.f3z` Extrude13 (63395; one face touches itself at a corner) 29 of 39,
+      `Main.f3z` Extrude8 (7794) 6 of 7, `PrintNC V4 Metalcutter V4.0.39-B2.f3d` 4567283 37
+      of 65; `body.f3z` Extrude2 (1099) alone has them all (68 for 33). Tried on the kept faces
+      alone, Extrude1 of `XY Cable Chain Bridge` (PrintNC) is 1126.4 mm³ short of the file's
+      step 2: not used. Lead: each side face left has material on one side, which names a
+      region of the sketch beside its edge; not tried. No whole file waits for it.
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check

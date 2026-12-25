@@ -1145,7 +1145,10 @@ component stays its solids):
   not meet), the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
   are its regions, when the file keeps them whole and every edge around them runs along the
   sketch's curves, to a millionth of the sketch's size; the sketch's regions inside them are
-  the profile (`history::shown_regions`). Without such faces the rules above decide.
+  the profile (`history::shown_regions`). The edges are laid over the sketch, not drawn
+  (`text::traced`): one may be a rational spline of any degree, as an offset curve's is, or
+  kept only nearly. Without such faces the rules above decide; start faces of which some are
+  gone are not used, as they do not say what is missing (FORMAT.md "Extrude", "A start face kept beside others").
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch

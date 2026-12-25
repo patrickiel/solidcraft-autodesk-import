@@ -3855,7 +3855,7 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
 /// the start faces of the extrude with the operations `made` cover: every edge around them
 /// must run along the sketch's curves. `None` where the file keeps no such faces.
 fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 3], sketch: &Sketch) -> Option<Vec<V2>> {
-    let outline = text::outline(stored, made, plane, Some(0)).ok()?;
+    let outline = text::traced(stored, made, plane).ok()?;
     let tol = 1e-6 * sketch.size();
     let drawn = |p: V2| sketch.curves.iter().any(|c| c.piece.distance(p) <= tol);
     let all = outline.curves.iter().all(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|t| drawn(e.at(*t))));
