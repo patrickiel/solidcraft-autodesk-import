@@ -1711,16 +1711,18 @@ places where the pieces do not meet exactly; the extra fields say by how much:
 The edge of a tolerant coedge still has its `curve`; the vertices of a tolerant edge lie
 within the tolerances of its curve.
 
-**A tolerance of −1** stands in `tvertex-vertex` records of 25 parts whose solid came from
-another system (imported or catalogue parts, releases 2016 and 2017: `SPANN.ipt`,
-`RS4P_M.ipt`, `LX10_M.ipt`); both numbers are then −1. It states nothing about a gap, and there
-is none: measured at every edge of the 25 parts, the vertices lie within 0.0012 mm of the
-edge's curve, in most of them within 1e-6 mm. The one exception is `692141030100_23.ipt`, with
-a vertex 0.01 mm off a line. The reader therefore takes −1 as no tolerance and asks such a
-vertex to lie on the curves of its edges, a line or an ellipse too, within the 0.001 mm it
-allows at a spline; otherwise the solid is refused ("tvertex-vertex (off its edge, no
-tolerance)"). SolidCraft reads 23 of the 25 as closed bodies; of `217-2428-001 Rev1.ipt` it
-leaves faces out.
+**A tolerance of −1** stands in `tvertex-vertex` records of 115 of the 33,033 sample parts,
+whose solid came from another system (imported or catalogue parts: `SPANN.ipt`, `RS4P_M.ipt`,
+`LX10_M.ipt`, the VEX library of `62019S__2020-2021_CAD`); both numbers are then −1. It states
+nothing about a gap. In 105 of the parts there is none: each such vertex lies within 0.001 mm
+of the curves of its edges. In the others some lie off a line or an ellipse, by 0.002 to
+0.011 mm (`692141030100_23.ipt` 0.01 mm, `276-2193-002.ipt` 0.011 mm, `WHEEL-HUB-OUT-R.ipt`
+0.0033 mm), or off a spline surface (`Battery Clip.ipt`). The reader therefore takes −1 as no
+tolerance and asks such a vertex to lie on the curves of its edges, a line or an ellipse too,
+within the 0.001 mm it allows at a spline and the tolerance the edge itself states; otherwise
+the solid is refused ("tvertex-vertex (off its edge, no tolerance)"). SolidCraft reads
+all but two of the solids so read as closed bodies; of `217-2428-001 Rev1.ipt` and
+`276-2194-NONE-42108.ipt` it leaves faces out.
 
 ### Edges where the body touches itself
 
