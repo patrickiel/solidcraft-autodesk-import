@@ -808,14 +808,29 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   (along `vector`, against it when `reversed` is set: 42 of 42). One pattern has a direction
   of type `d2d440c0`, not read.
 - First boolean of a direction: 0, the parameter is the distance from one copy to the next;
-  1, it is the whole length, and the step is value / (count − 1) (13 of 13). The other
-  booleans are 0 in all but two patterns; meaning not known.
+  1, it is the whole length, and the step is value / (count − 1) (13 of 13).
+- **Fourth boolean of a direction** (found 2026-12-25): the copies stand on both sides of the
+  original, by turns, the first along the direction; so with an even count that side has one
+  more. The step is as before, also where the first boolean gives the whole length
+  (`474-5394.ipt`: 5 copies over 20 mm). Each direction has its own (`V3 Mounting
+  Plate.ipt`: 19 × 7 with the second alone, 3 × 2 with the first alone, both exact);
+  even counts: `00_96_LED_IR_PCB.ipt`, 8 × 12 with both. 17 of the 34 different parts that
+  set it (or the circular one below) rebuild exactly; those left differ by other features.
+- Second and third boolean of a direction: 0 in all but one pattern (`GlassLinedSteelTank.ipt`
+  `Vertical Bolt spots`: the third; 18 copies and a parameter of 1571 mm, half the rim of a circle of
+  radius 500, with an edge as the direction, so probably copies along a path); not read.
+- A hole drawn beside the plate that cuts nothing is not repeated, though a copy of it would
+  meet the plate: `30_Basplate_OT2-Base_Adapter.ipt` `Rectangular Pattern1` repeats 15 holes
+  3 × 3; the stored solid has the 54 copies of the six that stand on the plate and none of the
+  nine others, whose copies at x = −190.8 would lie on it.
 - Copies are numbered along direction 1 first (k = 2 … n1), then row by row.
 - Circular, boolean in `head` 0: the angle is the whole angle. A full turn (2π) is shared out
   evenly, step = angle / count (37 patterns); a smaller angle has a copy at both ends, step =
   angle / (count − 1) (3). Boolean 1: the angle is the step from one copy to the next (2).
   The turn is right-handed about the axis direction; the first boolean of the tail turns it
-  round (3 of 3 where it is set).
+  round (3 of 3 where it is set). The second sets the copies on both sides of the original, as
+  the fourth of a rectangular direction does (`00_Galvo_Taobao.ipt`, `support_canon.ipt`: 3
+  copies); the third is 0 in every pattern looked at.
 - **Copies that are left out** (found 2026-11-21). The second reference of `head`,
   `8d6ef0be`: header A; one u32 0xFFFFFFFF in the files of 2019, two in those of 2022, none
   up to 2018; a list of kind 4 (u16 4, u16 0x3000, u32 n; when n > 0, eight zero bytes and n pairs of
@@ -830,7 +845,7 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   pairs (1, 55), (1, 56). `SICK_AFM60A_S1LA000256__1_.ipt` `Circular Pattern1`: count 9,
   pair (2, 1); the file's pattern adds 7 times the 3.796 mm³ of a copy, not 8.
 - Not explained: 10 rectangular and about 25 circular patterns whose measured places do not
-  fit these rules. The measurement takes the centre of the faces a copy made; where a
+  fit these rules (measured before the copies on both sides were known). The measurement takes the centre of the faces a copy made; where a
   pattern repeats several features, or copies merge into other faces, it may be the
   measurement that is off. The rebuild check decides (MAPPING.md "Patterns").
 

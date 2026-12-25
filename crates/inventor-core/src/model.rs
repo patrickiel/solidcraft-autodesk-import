@@ -957,6 +957,9 @@ pub struct PatternRow {
     pub count: String,
     /// The distance from one to the next: an expression of parameters.
     pub spacing: String,
+    /// The copies stand on both sides of the original; with an even count the side of
+    /// `direction` has one more.
+    pub centred: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -974,6 +977,8 @@ pub enum PatternKind {
         /// The angle from the first to the last; `None` for a full turn shared out evenly.
         angle: Option<String>,
         reversed: bool,
+        /// The copies stand on both sides of the original, as in a [`PatternRow`].
+        centred: bool,
     },
 }
 

@@ -9256,6 +9256,7 @@ impl<'a> Converter<'a> {
             };
             let mut flags = tail[k + 4..].iter().map(|&r| flag(r));
             let reversed = flags.next().transpose()?.flatten().unwrap_or(false);
+            let centred = flags.next().transpose()?.flatten().unwrap_or(false);
             for other in flags {
                 if other? == Some(true) {
                     return Err("it has a setting that is not understood".into());
@@ -9286,7 +9287,9 @@ impl<'a> Converter<'a> {
             } else {
                 return Err(format!("its angle {value} is more than a full turn"));
             };
-            let reversed = reversed && !(whole && !incremental) && angle.is_some();
+            let part = !(whole && !incremental) && angle.is_some();
+            // on both sides of a full turn the copies stand where they do on one
+            let (reversed, centred) = (reversed && part, centred && part);
             let sign = if reversed != (signed < 0.0) {
                 -1.0
             } else {
@@ -9298,7 +9301,7 @@ impl<'a> Converter<'a> {
                     let along = mul(direction, dot(r, direction));
                     let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
                     for i in 1..copies.min(720) {
-                        let t = sign * step * f64::from(i);
+                        let t = sign * step * place(i, centred);
                         reach.push(add(
                             origin,
                             add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
@@ -9312,6 +9315,7 @@ impl<'a> Converter<'a> {
                 count,
                 angle,
                 reversed,
+                centred,
             }
         } else {
             let Some(k) = (0..tail.len()).find(|&i| {
@@ -9352,9 +9356,12 @@ impl<'a> Converter<'a> {
                     .map_while(|j| tail.get(k + 6 + 2 * j + d))
                     .map(|&r| flag(r));
                 let extent = flags.next().transpose()?.flatten().unwrap_or(false);
-                for other in flags {
-                    if other? == Some(true) {
-                        return Err("it has a setting that is not understood".into());
+                let mut centred = false;
+                for (j, other) in flags.enumerate() {
+                    match (j, other? == Some(true)) {
+                        (2, set) => centred = set,
+                        (_, true) => return Err("it has a setting that is not understood".into()),
+                        _ => {}
                     }
                 }
                 if copies < 1 || value <= 0.0 {
@@ -9371,12 +9378,18 @@ impl<'a> Converter<'a> {
                 } else {
                     (value, spacing)
                 };
-                let far = mul(direction, 10.0 * step * (f64::from(copies) - 1.0));
-                offsets = offsets.iter().flat_map(|&o| [o, add(o, far)]).collect();
+                // the outermost copies: the last, and with copies on both sides the one before it
+                let far = |i: u32| mul(direction, 10.0 * step * place(i, centred));
+                let ends = [far(copies - 1), far(copies.saturating_sub(2))];
+                offsets = offsets
+                    .iter()
+                    .flat_map(|&o| [o, add(o, ends[0]), add(o, ends[1])])
+                    .collect();
                 rows.push(PatternRow {
                     direction: vec3(direction),
                     count,
                     spacing,
+                    centred,
                 });
             }
             for b in &boxes {
@@ -10308,6 +10321,16 @@ impl<'a> Converter<'a> {
         let late = std::mem::take(&mut self.sketches_3d);
         self.out.steps.extend(late.into_iter().map(Step::Sketch));
         self.out
+    }
+}
+
+/// How many steps from the original the copy `i` of a pattern stands (0 the original): one
+/// after the other, or by turns on both sides of it, the first on the side of the direction.
+fn place(i: u32, centred: bool) -> f64 {
+    match (centred, i % 2) {
+        (false, _) => f64::from(i),
+        (true, 1) => f64::from(i.div_ceil(2)),
+        _ => -f64::from(i / 2),
     }
 }
 

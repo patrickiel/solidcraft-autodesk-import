@@ -738,6 +738,12 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                             params.insert("dir2".into(), json!(row.direction));
                             params.insert("count2".into(), json!(row.count));
                             params.insert("spacing2".into(), json!(row.spacing));
+                            if row.centred {
+                                params.insert("alignment2".into(), json!("center"));
+                            }
+                        }
+                        if first.centred {
+                            params.insert("alignment".into(), json!("center"));
                         }
                         "solid.pattern.rectangular"
                     }
@@ -747,6 +753,7 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         count,
                         angle,
                         reversed,
+                        centred,
                     } => {
                         params.insert("axis".into(), json!({ "origin": origin, "dir": direction }));
                         params.insert("count".into(), json!(count));
@@ -755,6 +762,9 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         }
                         if *reversed {
                             params.insert("reversed".into(), json!(true));
+                        }
+                        if *centred {
+                            params.insert("alignment".into(), json!("center"));
                         }
                         "solid.pattern.circular"
                     }

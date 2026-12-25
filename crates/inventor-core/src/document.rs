@@ -919,6 +919,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                             o.insert("dir2".into(), json!(row.direction));
                             o.insert("count2".into(), json!(row.count));
                             o.insert("spacing2".into(), json!(row.spacing));
+                            if row.centred {
+                                o.insert("alignment2".into(), json!("center"));
+                            }
+                        }
+                        if first.centred {
+                            o.insert("alignment".into(), json!("center"));
                         }
                         o
                     }
@@ -928,6 +934,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         count,
                         angle,
                         reversed,
+                        centred,
                     } => {
                         let angle = angle.clone().unwrap_or_else(|| "360 deg".to_string());
                         let mut o = object(
@@ -935,6 +942,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         );
                         if *reversed {
                             o.insert("reversed".into(), json!(true));
+                        }
+                        if *centred {
+                            o.insert("alignment".into(), json!("center"));
                         }
                         o
                     }
