@@ -1009,7 +1009,15 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.refs(2)?;
             r.u32()?;
             let features = r.refs(2)?;
-            let head = (0..6).map(|_| r.reference()).collect::<Result<_, _>>()?;
+            let mut head = (0..2)
+                .map(|_| r.reference())
+                .collect::<Result<Vec<_>, _>>()?;
+            if r.layout.pattern_body {
+                r.reference()?;
+            }
+            for _ in 2..6 {
+                head.push(r.reference()?);
+            }
             r.skip(1)?;
             let mut tail = Vec::new();
             while let Ok(x) = r.reference() {
@@ -1824,6 +1832,22 @@ mod tests {
                  26000000400000002e0000002800008036000000000000000000000000000000000000000200\
                  0030000000000200003000000000",
             ),
+            // of `wrist_pin.ipt` and `ring-oill.ipt`
+            (
+                EDGE_ID,
+                "000000007400060000008a0000800002000012000000040000802c0000001e000000ffffffff\
+                 260000002a00000001050700008006000000020000000e000000020000001600000008000030\
+                 0100000000000000190000000800003000000000600000003a000080000000002dac26ae33cd\
+                 d311b58900902707c6f20300000001",
+            ),
+            (
+                CIRCULAR_PATTERN,
+                "00000000cd02060000000c0100800062000012000000040000803b0100001e00000001000000\
+                 260000002a0000000300000002000030000000003a0000000000000042000000020000300100\
+                 000001000000000000000c000080e9000080040100800700008002010080f6000080ea000080\
+                 f70000800100000000000000000000000083000000f2000080f4000080ed000080ec000080f5\
+                 00008000000000",
+            ),
         ]
         .iter()
         .zip(1..)
@@ -1836,7 +1860,7 @@ mod tests {
         })
         .collect();
         let sizes: Vec<_> = raw.iter().map(|n| n.data.len()).collect();
-        assert_eq!(sizes, [58, 20, 62]);
+        assert_eq!(sizes[..3], [58, 20, 62]);
         let layout = Layout::for_year(2008);
         assert!(layout.offset_words && !Layout::for_year(2011).offset_words);
         let model = Model::new(&raw, &layout);
@@ -1846,6 +1870,23 @@ mod tests {
             if name == "d0" && *value == 4.175));
         assert!(matches!(body(2), Body::FormulaNumber));
         assert!(matches!(body(3), Body::Point { sketch: 40, x: 0.0, y: 0.0, reference: true }));
+        assert!(matches!(body(4), Body::EdgeId { key: 3 }));
+        assert!(matches!(body(5), Body::Pattern { features, head, tail }
+            if features[..] == [12]
+                && head[..] == [233, 260, 258, 246, 234, 247]
+                && tail[..] == [0, 0, 0, 242, 244, 237, 236, 245, 0]));
+    }
+
+    /// A number that is its own offset by chance stays: the 50 before the entities of the
+    /// sketch of `Extrusion20` in `Pneumatics_Festo_13026684.ipt` (2009).
+    #[test]
+    fn keeps_a_number_that_is_its_own_offset() {
+        let mut node = vec![0u8; 56];
+        for at in [6usize, 18, 30, 38, 42, 46, 50] {
+            node[at..at + 4].copy_from_slice(&(at as u32).to_le_bytes());
+        }
+        let left = |type_id| crate::layouts::without_offset_words(type_id, &node).len();
+        assert_eq!((left(SKETCH), left(BOOLEAN)), (56 - 24, 56 - 28));
     }
 
     /// The nodes of sketch curves, put together here field by field (FORMAT.md "Ellipses and

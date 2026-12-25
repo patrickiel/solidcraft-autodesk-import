@@ -105,9 +105,39 @@ Sketches of releases 2011 and 2012 are those of 2013 without some fields (compar
 | the *curve tail* of ellipses and splines; and the u32 0 between `kind` and `id` of a `317b7346` is one byte | 2011, 2012 |
 | the reference `sketch` of a bound `f9884c43` (its last field is `patch`, as always). The sketch is the one the entity references of its loops name | 2011 |
 
-The nodes of 2008 to 2010 (24 parts) differ in more places and are not decoded: their features
-have no name that is found ("Feature12 could not be read"). A line `ce52df3a` has 118 to 126 bytes
-there.
+**Releases 2008 to 2010** write between the fields of a node u32 words that state **their own
+offset in the node** (`06 00 00 00` at 6, `12 00 00 00` at 18, `1e 00 00 00` at 30, `26 00 00 00`
+at 38, ...). Without these words a node has the layout of 2011 (22 different parts, 20 307 nodes
+of the design segment; what else differs is in the table below). E.g. `wrist_pin.ipt`, a
+boolean `90874d28`: 43 bytes with the words 6, 18, 30, 34, 38, and 23 without them. They stand
+one in front of each group of fields, so how many there are depends on the
+type and on the lengths of the lists and texts before them.
+
+A number in such a node can be its own offset by chance and must stay:
+
+| Where | Number |
+|---|---|
+| the count of a list (after the list's `00 00 30`) | |
+| header A, offset 26 | the `index` 26 |
+| label `2b48a42b`, 38 | the position |
+| sketch entity `90874d15`, 42 | the number of the entity |
+| entity reference `90874d13`, 38 and 50 | the points it starts and ends at |
+| sketch `90874d11`, 50 | the number before the list of its entities (50 in the sketch of `Extrusion20` of `Pneumatics_Festo_13026684.ipt`, whose list has 28) |
+| parameters `90874d26`, `bb1dd5df` and edge ids `90874d53`, after the sixth word | the text and the values; the id and the key |
+
+What differs from 2011 beside the words:
+
+| What | In |
+|---|---|
+| no u32 0 after the name of a parameter (`90874d26`, `bb1dd5df`): an offset word stands there | 2008 to 2010 |
+| a number in a formula ("Formulas") has 20 bytes, not 24 | 2008 to 2010 |
+| an edge id `90874d53` ends with its `key` and a byte 01; before the key a 16-byte id stands instead of the reference to the name table | 2008 (2009: the reference and the key at the end, as in 2011) |
+| a pattern's `head` has a reference to a body `90874d47` after its second ("Patterns") | 2008 (no pattern of 2009 and 2010 is known) |
+| no version in front of the names on faces and edges of the stored solid ("Names on faces") | 2008 to 2010 |
+
+The other segments have such words too: the u32 6 in front of a body's `index` ("The stream of
+releases 2008 to 2013"), and the 4 more bytes after the first 6 of the nodes that name the
+styles.
 
 **Headers.** Most nodes start with one of these (offsets from the start of the node):
 
@@ -161,8 +191,9 @@ parameters' values are, so a tree worked out as it stands gives the parameter's 
 - The u16 after a number's value: 0 in 178947 numbers, then 1, 2, 0xffff, 3, 6, 8, 4; not
   decoded (which unit the number was typed in, presumably: `tag_length = 5.25 in` has 2 and
   the value 13.335).
-- Releases up to 2008 write longer nodes (a number 28 bytes, a reference 22, an operator
-  34): not decoded.
+- Releases up to 2010 write longer nodes (a number 28 bytes, a reference 22, an operator
+  34): the offset words of "Release-dependent sizes". Without them a number has 20 bytes (514 of
+  the 515 there; the last one has no word 6 and was not looked at) and the others are as here.
 - Shown by `MIDWAY JOB LABEL.ipt` (issue 2, release 2016; the reporter's own export of the
   part names the formula): `d15 = tag_width / 2 ul` is a `09` whose left is an `05` to
   `tag_width` and whose right is the number 2 with a unit of the one factor `5f9d0023`; the
@@ -245,7 +276,7 @@ parameter is twice the stored distance (a diameter across the centre line).
 **Ellipses and splines.** Counted over the 622 parts of the corpus that have such a curve
 (1165 ellipses, 2013 splines with fit points, 3214 other curves; 1160, 1999 and 3213 of them in releases from 2013 on); the layouts hold for every
 node of releases 2011 to 2027 (2011 and 2012 without the curve tail, "Release-dependent sizes");
-the 7 nodes of 2008 and 2009 are not decoded.
+the 7 nodes of 2008 and 2009 were not compared.
 
 - *Curve tail* (what follows `points` in all three types). Up to 2012: nothing. Up to 2019: one list of references
   (kind 2; empty in every node seen). From 2020: u32 n (0 or 1), u32 0, and when n = 1 two
@@ -787,7 +818,8 @@ in a pattern of whole solids, below). Then six references `head`: transform
 `90874d18`, `8d6ef0be`, `bb1dd5df`, a boolean (circular) or none (rectangular), `99684a5a`,
 `d83ef271`. Then one byte (0; 1 in one variant that stores no flags, not understood), then
 references to the end of the node, `tail`. Newer releases put six or more empty references
-at its start; find the fields by their types:
+at its start; find the fields by their types. In 2008 a seventh reference, to a body `90874d47`,
+stands in `head` after the second (`ring-oill.ipt`, `bore.ipt`, `crank.ipt`: circular):
 
 - rectangular: count 1 `bb1dd5df`, count 2 or none, spacing 1 (parameter `90874d26`), spacing
   2 or none, direction 1, direction 2 or none, then booleans in pairs (one for each
@@ -1158,6 +1190,12 @@ keep a default such as 0.2 cm or π/4):
 | 2 | *distance* along one face, *second distance* along the other | the same measurement gives the two values, one per face |
 | 1 | *distance* along one face; the cut face stands at *angle* to that face (the angle between their outward normals) | the same measurement; e.g. the 30° chamfers of the hexagon nuts `ANSI B18.2.2` |
 
+One chamfer says kind 0 and is cut at both distances: `Chamfer1` of `wrist_pin.ipt` (2008), with
+the parameters 0.5 and 0.3 mm. The cut on the body just after its step reaches 0.5 mm along one
+face and 0.3 along the other. Its kind node and booleans are those of the seven others of 2008,
+whose two parameters are equal, so nothing told the two apart. The kind 0 of `Chamfer1` in
+`Pneumatics_NASON_SM-2B-115R.ipt` (2009; 1 mm, the second parameter 3.175) is one distance.
+
 **The first face** (the one *distance* lies on, and from which *angle* is measured) is the
 face that property 1 names. Property 1 is empty in every chamfer of kind 0 and a face collection
 `24bcb2f1` with one face item `509fb5cc` holding one face id in every chamfer of kinds 1 and 2
@@ -1471,7 +1509,7 @@ the enumeration has in the release that made the feature (operation 5 with value
 `af008b80` on surface lofts, zero in 12; found 2026-11-21): a feature whose property 0 is a list
 of sections (`312f9e50`) and 1 an operation. It has 14 properties in every release. Studied on
 the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 2027; one file of
-2008 has lofts too, with another layout, and was not read. By position:
+2008 has lofts too and was not looked at. By position:
 
 | Position | Content |
 |---|---|
@@ -1632,7 +1670,7 @@ Fillet:
 | `aad64116` one set | header B; reference `edges` (edge collection); reference `radius` (parameter) |
 | `90874d51` edge collection | header B; list of references to edge items. Also property 0 of a chamfer |
 | `375c6982` edge item | header B; list (kind 2) of u32: the `index` values (header A) of edge ids |
-| `90874d53` edge id | header A; from the end: u32 `key` at −4 (low 31 bits) |
+| `90874d53` edge id | header A; from the end: u32 `key` at −4 (low 31 bits); in 2008 at −5, a byte 01 after it (`wrist_pin.ipt`: ids 44 and 83 have the keys 3 and 8, as the `NMx_Matched_Entity` records 44 and 83 of its solid say) |
 
 ## 5. How edges are named
 
@@ -2009,7 +2047,8 @@ and starts, after the five fields above, with a text that says the kind (`INV_NM
 `INV_NMX_BLEND_TAG`, `INV_NMX_SWEEPGENERATED_TAG`, `INV_NMX_HOLE_TAG`, ...) and an s32 (1);
 what follows is the same as in the named records.
 
-A name is: s32 version (40 to 44, rising with the release); s32 n; n × (s32 `feature`,
+A name is: s32 version (37 in 2011, 38 in 2012, 40 to 44 later; **missing in the streams before
+21600**, 2008 to 2010, whose names start with n, those of `NMx_Matched_Entity` too); s32 n; n × (s32 `feature`,
 s32 `instance`): the **makers**; then numbers that depend on the kind. `feature` is the `index`
 (header A) of a feature node. The last maker is the feature that made the face and has
 `instance` −1; makers before it are features that copied the result: a pattern or mirror

@@ -22,9 +22,12 @@ const BOUND_SKETCH: [(u32, bool); 2] = [(0, false), (2012, true)];
 const OFFSET_WORDS: [(u32, bool); 2] = [(0, true), (2011, false)];
 /// See `Layout::edge_key` (FORMAT.md "How edges are named"): a byte follows it in 2008.
 const EDGE_KEY: [(u32, usize); 2] = [(0, 5), (2009, 4)];
+/// See `Layout::pattern_body` (FORMAT.md "Patterns"); no pattern of 2009 or 2010 is known.
+const PATTERN_BODY: [(u32, bool); 2] = [(0, true), (2009, false)];
 /// The numbers of a node of 2008 to 2010 that may be their own offset by chance: node type,
 /// where they stand (FORMAT.md "Release-dependent sizes").
-const NO_OFFSET_WORD: [(&str, &[usize]); 3] = [
+const NO_OFFSET_WORD: [(&str, &[usize]); 4] = [
+    ("90874d11", &[50]),     // the number before the entities of a sketch
     ("2b48a42b", &[38]),     // position of a label
     ("90874d15", &[42]),     // number of an entity
     ("90874d13", &[38, 50]), // the points of an entity reference
@@ -141,6 +144,8 @@ pub struct Layout {
     /// Whether fields of a node come after a u32 that states its own offset in the node
     /// ([`without_offset_words`]).
     pub offset_words: bool,
+    /// Whether a pattern names a body between the second and third reference of its head.
+    pub pattern_body: bool,
     /// Where the key of an edge id stands, from the end of the node.
     pub edge_key: usize,
     /// The length of a number in a formula (without offset words).
@@ -174,6 +179,7 @@ impl Layout {
             bound_sketch: pick(&BOUND_SKETCH, file_year),
             offset_words: pick(&OFFSET_WORDS, file_year),
             edge_key: pick(&EDGE_KEY, file_year),
+            pattern_body: pick(&PATTERN_BODY, file_year),
             formula_number: pick(&FORMULA_NUMBER_LEN, file_year),
             text_words: pick(&TEXT_WORDS, file_year),
             status,
