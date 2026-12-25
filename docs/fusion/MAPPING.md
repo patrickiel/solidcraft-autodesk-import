@@ -1205,9 +1205,9 @@ component stays its solids):
   one, and the sizes of its counterbore or countersink read under their roles and above 0
   (`hole-size` with `diameter`, `tip angle`, `counterbore` or `countersink`;
   `hole-extent` with `depth not read`), and stands where the bytes say it for certain
-  (`hole-position`): its plane is read (`plane not read`), each point is of the kind 6, 10
+  (`hole-position`): its plane is read (`plane not read`), each point is of the kind 6, 10, 12
   or 17 (`point not read`, `point of another kind`); with placement 1 it is one
-  point, and a second point lies nowhere but on the hole's axis (`second reference`); with
+  point, and its second point, where it has one, is read (`second reference`); with
   placement 2 it is one point that already has each distance it names from its straight
   edge or its planar face, or else two straight edges in the hole's plane that do not run
   alike and a distance from each, and one of the four places they give is nearest to the
@@ -1918,7 +1918,7 @@ component stays its solids):
   the check decides.
 - **Hole** → one hole for each of its points (FORMAT.md "Hole"), in the hole's place,
   under its name (made unique: `Hole1`, `Hole1 (2)`, ...): `position` the point (cm × 10;
-  with placement 2 the point that has the two distances from the two edges and is nearest
+  with a second point the place on that one's axis in the plane of the first; with placement 2 the point that has the two distances from the two edges and is nearest
   to the stored one, which it is itself when it has them),
   `direction` against the normal of the hole's plane, or along it where the hole says so,
   `diameter` and, where the hole has
