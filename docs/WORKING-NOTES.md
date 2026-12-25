@@ -1048,23 +1048,32 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   `face` name. A pick nearest to a face that is neither planar nor round is refused ("joint
   origin: face ... is not planar or round"), which ends the run and costs the constraint: no
   pick is tried blindly. Joints saved with a face name still hold.
-- **Constraints 0.68.0 wrote and 0.72.1 does not**, the same program on 119 assemblies without
-  changed solids: 1949 of 2033 written before, 1983 now; 8 assemblies lose one each. Four are
-  mates and flushes picked at the plane's origin because no point inside the face was found
-  (`PC Chassis` Mate:37, `A-Platform` Flush:154, `M178-2000-Base_Phantom` Mate:1,
-  `DGB_000_DriveGearBox_MIR1` Mate:10): the point lies off the face, and moving it out along
-  the normal does not help. Lead: `constraints::inside_plane_face` keeps clear of the whole disc
-  of a partial arc; `step_planes` follows arcs as chords and finds a point there. Four are round
-  sides picked on the wall or rim (`Hopper Rest 8-32` Mate:4, `Spring Assembly` Mate:44,
-  `scissors` Insert:2, `SM-ZA02` Mate:3), cause not looked for.
-- **One refused pick can cost an assembly all its later constraints.** On 141 assemblies with
-  changed solids 0.68.0 wrote 5226 constraints and 0.72.1 4781 (the program before the pick was
-  taken on the changed solid; that gives 4 more). 446 of the losses are two files that open
-  slowly: `FullAssembly (1)` (384 written, now 6) and `474-2000` (107, now 39). There 0.72.1
-  refuses picks 0.68.0 took ("joint origin: face `F173:face:26` is not planar or round", "no
-  cylindrical face there"), each refusal costs an opening, and past the 30 s the importer asks
-  no more: 381 and 67 constraints "not asked". Open: which picks these are, and whether asking
-  the unsure picks last keeps the others.
+- **Which picks 0.72.1 refused that 0.68.0 took** (`FullAssembly (1)`, `474-2000`), and what
+  the importer gives now (`docs/inventor/MAPPING.md` "Assemblies: writing constraints", 5):
+  - the plane's origin, off the trimmed face, where no point inside was found: a ring's sector
+    and half a disc lie whole within the circle of their own arc (`P02.01.ipt`), and faces
+    bounded by ellipses or splines were not followed (`474-2339`, `474-2338`);
+  - **a point inside the planar face but 0.45 to 0.56 mm beside a spline wall** (`P06.01.ipt`):
+    0.72.1 takes the wall ("face ... is not planar or round"). Of 13 points tried there, the
+    ones 1 mm and more off the edge gave the planar face, one 0.5 mm off as well, two did not;
+  - a point between a wall's rims where an oblique cut took the wall away (`474-2340`).
+- **An import SolidCraft has read before opens fast**: it keeps the result of each STEP text
+  under `$XDG_DATA_HOME/solidcraft/imports`. A design with 14.8 MB of STEP took 31 s, then
+  6 s; the timeline's `ms` of a kept import are near 0, so they do not tell the opening's time.
+- **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
+  `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
+  next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
+  host runs one script for each opening. It is the way to the constraints still "not asked"
+  after a refusal: `472-IRTRACC Fixture Assy-Setup 1` (165, one refused "no cylindrical face
+  there"), `474-6500-1 FOR DERIVE` (17), `THOR M NTF Complete Assembly` (209),
+  `Combined_imaging` (444).
+- **Counting an opening again as cheap does not do** (a quarter of the estimate, as its solids
+  are kept): it wrote the 165 and 16 more of the 17, but took `THOR M NTF Complete Assembly`
+  from 4 openings and 46 s to 7 and 219 s with nothing gained. There making the constraints
+  takes the time, not the solids.
+- Still lost of what 0.68.0 wrote: `PC Chassis` Mate:37. The stored solid of `Motherboard
+  Support.ipt` has no planar face of the side's name on its plane, so the plane's origin is
+  given, and the mate conflicts.
 
 ## SolidCraft 0.68.0 against 0.62.0
 
@@ -1866,8 +1875,8 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   take as a cylinder: no `cylinder` in `model.faces`); the importer does not ask again a
   constraint with a round side on the same spot of a part it was refused on.
 - **A refused command ends the whole run** (`error: step N (assembly.constraint.create): …`,
-  nothing written, no partial `--json-out`). A refusal costs one more opening without that
-  constraint.
+  nothing written; `--json-out` holds the replies before it). A refusal costs one more opening
+  without that constraint.
 - **Ids**: SolidCraft gave a new joint the id of the existing rigid group; the importer
   renumbers the joints it copies above every id of its document.
 - **Time**: making N constraints grows with N² (each re-solves the rest): 100 mates in a chain
