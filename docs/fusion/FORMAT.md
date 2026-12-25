@@ -3493,9 +3493,8 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   the gap between the halves 1282 and 8533 of a Split, both ending on 8533; it names 1282
   alone. One pin joins 1282, the other starts 0.01 mm beside it and is the body 9185 of list
   1, which Extrude37 (9186) takes into 1282; 8533 stays as it is (the bodies kept of steps 51
-  to 54). 21 joins of 19 components in 14 files have a list 1 (counted without four files that
-  are not read in 200 s: `DECODE_Differential_Turret`, `OpenEarable ExG Earpiece`, `Left Finger
-  BioMech V2 beta`, `vz200`). Two forms:
+  to 54). 21 joins of 19 components in 14 files have a list 1 (counted without three files that
+  are not read in 200 s: `DECODE_Differential_Turret`, `Left Finger BioMech V2 beta`, `vz200`). Two forms:
   - **Beside participants**: `xy_joints.f3d` 13231, `SINGLE Encoder.f3d` 7866,
     `TinyEngineerBellButton.f3d` 5278734 (`ActionEmblem`, a base body and six pieces that a
     later join connects), `3D Printable Radial Engine` 1219 (`Crankcase body`: participants 1404
@@ -3503,7 +3502,8 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   - **No participant**: every selection of list 3 names no body record, list 2 is empty. The
     body it was drawn to join is not in the file any more; the join made its bodies alone.
     `MGB_3.f3z` 95109 (`planet 4 v2`: the first feature with a body), `Arms_Body` 139662,
-    `end effector v23` 101692, 111242 and 62825 in its three copies.
+    `vz200.f3d` 51223, `DUAL Encoder.f3d` 4430 (two bodies), `end effector v23` 101692, 111242
+    and 62825 in its three copies.
   The holder of list 3 also refers to the feature itself and so to what it made: only the
   selections `9716F783` tell the participants.
 - **Participants are a choice, not every body there is** (by the makers in the feature
@@ -3518,8 +3518,8 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   (`Slider_bottom.f3d` cut 868: 1032, 1027 and 307) or bodies joined since; which of them
   is meant is not read. 29 name none (`Monitor_5-Zoll.f3d` 960, `DUAL Encoder.f3d` 2629); a
   join among them made a body of its own (above). A cut among them can stand in front of every
-  body of its component (`SINGLE Encoder.f3d` Extrude7, two revolves of a component without
-  bodies in `MGB_3.f3z`): it changed nothing, and SolidCraft refuses a cut with no body.
+  body of its component (the first three cuts of `SINGLE Encoder.f3d` and `DUAL Encoder.f3d`,
+  two revolves of a component without bodies in `MGB_3.f3z`): it changed nothing, and SolidCraft refuses a cut with no body.
   Leaving it out was tried: `SINGLE Encoder` then stops at its Extrude27, a face SolidCraft
   finds "on the nearest geometry", so the import does not do it.
 - **A cut that parts a body** leaves one piece the body's record and makes a record for the
