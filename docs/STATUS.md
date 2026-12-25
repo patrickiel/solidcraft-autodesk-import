@@ -173,9 +173,8 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   its thread Filetage1 ends where a later chamfer's cone begins, which only the file's step bodies show, and
   Chanfrein6 takes its edges from an older copy of the picked face (15.877 mm³ off, the file 24.555); it
   waits for a face outline SolidCraft cannot be given besides. `z_chain_guide` Loft1 and `nozzle_probe` C-Pattern1 are
-  SolidCraft's (`docs/fusion/REFUSALS.md`). Two read since their last hole form is: `sr42-keyboard.f3d` departs at
-  Fillet13 (0.65 mm³ of 74 804, then Fillet15, 36 and 38; every hole is the file's), `Y-MainBeam` of `FlangeCutter.f3z`
-  18 441 mm³ short of 38 953 140 (no steps to compare, not looked into). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
+  SolidCraft's (`docs/fusion/REFUSALS.md`). Read since its last hole form is: `sr42-keyboard.f3d` departs at
+  Fillet13 (0.65 mm³ of 74 804, then Fillet15, 36 and 38; every hole is the file's). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).
   Checked against their bodies: nearly all are SolidCraft's limits (`docs/fusion/REFUSALS.md`). A refused blend is asked
   again without its chain and edge by edge (`Non_movable_piece.f3d` whole).

@@ -1923,7 +1923,10 @@ component stays its solids):
   `direction` against the normal of the hole's plane, or along it where the hole says so,
   `diameter` and, where the hole has
   one, `depth` as the parameters' names (a length in mm when a parameter is not written);
-  without a depth item no `depth`: through all. With a depth or a counterbore
+  without a depth item the distance from each point to the plane of the face the hole names, as a
+  length and with a flat end (`history::hole_end`, `depth_to`; loss `extrude-to-face`, degraded); no
+  `depth`, through all, when it names a body or nothing, or a face that is not found, not
+  planar, not square to the hole or not ahead of it: the check decides. With a depth or a counterbore
   `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
   the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
   otherwise from where the axis enters the body. A hole whose wall the file keeps longer than
