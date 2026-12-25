@@ -2044,6 +2044,14 @@ along `major` and ratio · |major| along axis × major (every vertex of the 309 
 cylinders in the solids of the corpus fits that ellipse within 1e-8 mm). The normal rule is
 the same.
 
+A face's own sense can be wrong in the file: in `91257A552.ipt` and `91257A560.ipt` (github
+HuskieRobotics frc-cad, stream version 21900) the cylinder at the root of the thread (radius
+2.3555 mm, cosine 1) is stored reversed, while its loop runs counter-clockwise seen from
+outside and fits its neighbours, as in `91257A551.ipt`, the same screw 1/8 inch shorter, whose
+face is stored forward. SolidCraft goes by the loops, gives the right volume (2293.291 mm³, on
+the line of the other lengths) and says "31 faces turned over", so that these two have no
+reference. No other part of the corpus is known to do it.
+
 With sine ≠ 0 and a ratio other than 1 the surface is an **elliptical cone**: the
 cross-section at height h is that ellipse scaled about the axis by s = 1 + h · sine / (cosine ·
 |major|), both half-axes alike, so every point lies on a line through the apex at
