@@ -214,7 +214,7 @@ pub fn point_on(faces: &Named, at: V3, normal: V3) -> Option<V3> {
             if angle(out, normal) > ANGLE || dot(sub(origin, at), normal).abs() > LENGTH {
                 return None;
             }
-            inside_plane_face(faces, f, at, normal).ok()
+            inside_plane_face(faces, f, at, normal, &|_| None).ok()
         })
         .min_by(|a, b| far(*a).total_cmp(&far(*b)))
 }

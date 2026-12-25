@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Map, Value};
 
 use crate::assembly_design::{rigid, Plan, Target, Written};
-use crate::brep::{self, Named};
+use crate::brep::{self, Edges, Named};
 use crate::constraints::{self, Constraint, Entity, Geometry, Kind, Of, Pick, OPPOSED};
 use crate::finder::{self, Folder};
 use crate::geom::{dot, sub, V3};
@@ -449,7 +449,9 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
         let named = paths
             .get(part)
             .ok_or_else(|| "the part's file is not known".to_string())
-            .and_then(|p| named_solid(folder, p));
+            .and_then(|p| solid_node(folder, p))
+            .map(|(data, parsed)| (brep::named(&parsed, &data), data, parsed));
+        let named = named.as_ref().map(|(n, data, parsed)| (n, Edges::of(parsed, data)));
         for (which, ci, s) in sides {
             let list = match which {
                 None => plan
@@ -462,8 +464,10 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
                 continue;
             };
             let pick = match &named {
-                Ok(n) => constraints::pick_in_solid(n, side),
-                Err(why) => Err(why.clone()),
+                Ok((n, edges)) => {
+                    constraints::pick_in_solid(n, side, &|k| edges.courses([k]).remove(&k))
+                }
+                Err(why) => Err((*why).clone()),
             };
             picks.push((which, (ci, s), pick));
         }
@@ -479,8 +483,11 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
     }
 }
 
-/// The named faces and edges of the stored solid of the part file at `path`.
-pub fn named_solid(folder: &dyn Folder, path: &finder::Path) -> Result<brep::Named, String> {
+/// The node of the stored solid of the part file at `path`, and as it is split.
+fn solid_node(
+    folder: &dyn Folder,
+    path: &finder::Path,
+) -> Result<(Vec<u8>, brep::Parsed), String> {
     let data = folder.read(path).ok_or("the part cannot be read")?;
     let file = crate::container::PartFile::open_segments(&data, None, &[crate::SOLID_SEGMENT])
         .map_err(|e| e.to_string())?;
@@ -490,11 +497,11 @@ pub fn named_solid(folder: &dyn Folder, path: &finder::Path) -> Result<brep::Nam
         .map_err(|e| e.to_string())?
         .ok_or("no stored solid in the part")?;
     let node = nodes
-        .iter()
+        .into_iter()
         .find(|n| n.type_id == brep::SOLID_NODE)
         .ok_or("no solid node in the part")?;
     let parsed = brep::Parsed::of(&node.data).map_err(|b| b.to_string())?;
-    Ok(brep::named(&parsed, &node.data))
+    Ok((node.data, parsed))
 }
 
 /// The SolidCraft rule of a constraint of the kinds written now, from its kind and the kinds
