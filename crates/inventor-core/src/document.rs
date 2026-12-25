@@ -846,6 +846,14 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     ),
                 )
             }
+            Step::DeleteFaces(s) => {
+                let mut feature =
+                    object(json!({ "type": "delete_face", "faces": s.faces, "grow": true }));
+                if let Some(body) = &s.body {
+                    feature.insert("body".into(), json!(body));
+                }
+                (&s.name, feature)
+            }
             Step::Scale(s) => {
                 let mut feature = object(
                     json!({ "type": "scale", "bodies": s.bodies, "origin": s.origin, "factor": "1" }),
@@ -2342,7 +2350,7 @@ pub(crate) mod tests {
 
     #[test]
     fn writes_moves_and_scales_of_bodies() {
-        use crate::model::{Move, Scale};
+        use crate::model::{DeleteFaces, Move, Scale};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Move(Move {
             name: "Move Body1".into(),
@@ -2364,6 +2372,13 @@ pub(crate) mod tests {
                 factors: factors.into_iter().map(String::from).collect(),
             }));
         }
+        for (name, body) in [("Delete Face1", None), ("Delete Face2", Some("Solid1"))] {
+            part.steps.push(Step::DeleteFaces(DeleteFaces {
+                name: name.into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+                body: body.map(String::from),
+            }));
+        }
         let d = write(&part, "plate").json;
         // as SolidCraft saves solid.move and solid.scale
         assert_eq!(
@@ -2378,6 +2393,12 @@ pub(crate) mod tests {
                     "rotate_axis": [0.0, 1.0, 0.0], "angle": "d4",
                     "translate": ["0 mm", "0 mm", "0 mm"], "id": 5, "name": "Move Body2" })
         );
+        assert_eq!(
+            d["features"][7],
+            json!({ "type": "delete_face", "faces": [[1.0, 2.0, 3.0]], "grow": true,
+                    "id": 8, "name": "Delete Face1" })
+        );
+        assert_eq!(d["features"][8]["body"], "Solid1");
         assert_eq!(
             d["features"][5],
             json!({ "type": "scale", "bodies": ["Solid1"], "origin": [0.0, 0.0, -2.0],

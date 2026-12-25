@@ -196,6 +196,8 @@ enum Kind {
     Move,
     /// whole bodies scaled
     Scale,
+    /// faces taken off a body
+    DeleteFaces,
 }
 
 /// A feature that made it into the model.
@@ -398,6 +400,7 @@ pub(crate) struct Converter<'a> {
     as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+    before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
     /// the edges that carried an edge id just before the feature with this `index` changed
@@ -703,6 +706,7 @@ impl<'a> Converter<'a> {
         solid: Option<&'a Solid>,
         as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+        before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
         given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
         edges_then: &'a dyn Fn(Option<u32>) -> Result<Vec<IdEdge>, String>,
         around: &'a dyn Fn(u32) -> Result<Around, String>,
@@ -759,6 +763,7 @@ impl<'a> Converter<'a> {
             solid,
             as_made,
             before_shell,
+            before_deleted,
             given_edges,
             edges_then,
             around,
@@ -4981,6 +4986,13 @@ impl<'a> Converter<'a> {
             && at(3) == Some(n::PARAMETER)
         {
             Some(Kind::Shell)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::BOOLEAN)
+            && at(2) == Some(n::BOOLEAN)
+            && at(3) == Some(n::SPLIT_BODY)
+            && properties.len() == 4
+        {
+            Some(Kind::DeleteFaces)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5164,6 +5176,7 @@ impl<'a> Converter<'a> {
                 Kind::HubKeyway => "hub keyway",
                 Kind::Move => "move",
                 Kind::Scale => "scale",
+                Kind::DeleteFaces => "delete face",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5240,6 +5253,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.scaled += 1;
                     self.place_bodies(f.number, properties, &name, Kind::Scale)
                 }
+                (Kind::DeleteFaces, Body::Feature { properties }) => {
+                    self.out.counts.deleted += 1;
+                    self.delete_faces(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5279,6 +5296,7 @@ impl<'a> Converter<'a> {
                         Step::Remove(x) => Some(x.name.clone()),
                         Step::Move(x) => Some(x.name.clone()),
                         Step::Scale(x) => Some(x.name.clone()),
+                        Step::DeleteFaces(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5633,7 +5651,12 @@ impl<'a> Converter<'a> {
 
     /// The body a split works on (FORMAT.md "Split", property 7).
     fn split_body(&self, properties: &[u32]) -> Option<u32> {
-        match &self.prop(properties, 7, n::SPLIT_BODY)?.body {
+        self.one_body(properties, 7)
+    }
+
+    /// The one body that the list of bodies at the place `i` names.
+    fn one_body(&self, properties: &[u32], i: usize) -> Option<u32> {
+        match &self.prop(properties, i, n::SPLIT_BODY)?.body {
             Body::Bodies { bodies } => match bodies[..] {
                 [one] if self.m.type_of(one) == Some(n::BODY) => Some(one),
                 _ => None,
@@ -5913,47 +5936,7 @@ impl<'a> Converter<'a> {
             let bodies = (self.before_shell)(index).map_err(|why| {
                 format!("the body it hollows out cannot be read from the file ({why})")
             })?;
-            for &item in items {
-                let ids = match m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
-                    Some(Body::FaceItem { ids }) if !ids.is_empty() => ids,
-                    Some(Body::FaceItem { .. }) => {
-                        return Err("a face it removes has lost its name in the file".into())
-                    }
-                    _ => return Err("a face it removes could not be read".into()),
-                };
-                for &id in ids {
-                    let found: Vec<(&Solid, &crate::brep::Face)> = bodies
-                        .iter()
-                        .flat_map(|solid| {
-                            solid
-                                .faces
-                                .iter()
-                                .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
-                                .map(move |f| (solid, f))
-                        })
-                        .collect();
-                    let (solid, face) = match found[..] {
-                        [one] => one,
-                        [] => {
-                            return Err("a face it removes is not on the bodies the file had \
-                                        before it"
-                                .into())
-                        }
-                        _ => {
-                            return Err(format!(
-                                "a face it removes stands for {} faces of the body the file \
-                                 had before it",
-                                found.len()
-                            ))
-                        }
-                    };
-                    let p = crate::pick::face_point(solid, face)
-                        .ok_or("no point is worked out that picks one of the faces it removes")?;
-                    if !faces.contains(&vec3(p)) {
-                        faces.push(vec3(p));
-                    }
-                }
-            }
+            faces = self.removed_faces(&self.face_ids(items)?, &bodies)?;
         }
         if outside {
             // the wall stands on the outside: the body grows by it on every side at most
@@ -5971,6 +5954,118 @@ impl<'a> Converter<'a> {
             outside,
         }));
         self.built.push((number, Built::new(name, Kind::Shell)));
+        Ok(())
+    }
+
+    /// The face ids of the items of a face collection.
+    fn face_ids(&self, items: &[u32]) -> R<Vec<u32>> {
+        let mut all = Vec::new();
+        for &item in items {
+            match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
+                Some(Body::FaceItem { ids }) if !ids.is_empty() => all.extend(ids),
+                Some(Body::FaceItem { .. }) => {
+                    return Err("a face it removes has lost its name in the file".into())
+                }
+                _ => return Err("a face it removes could not be read".into()),
+            }
+        }
+        Ok(all)
+    }
+
+    /// A point on each of the faces with these ids, on the bodies the file had just before the
+    /// feature that removes them.
+    fn removed_faces(&self, ids: &[u32], bodies: &[Solid]) -> R<Vec<V3>> {
+        let mut faces: Vec<V3> = Vec::new();
+        for &id in ids {
+            let found: Vec<(&Solid, &crate::brep::Face)> = bodies
+                .iter()
+                .flat_map(|solid| {
+                    solid
+                        .faces
+                        .iter()
+                        .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
+                        .map(move |f| (solid, f))
+                })
+                .collect();
+            let (solid, face) = match found[..] {
+                [one] => one,
+                [] => {
+                    return Err("a face it removes is not on the bodies the file had \
+                                before it"
+                        .into())
+                }
+                _ => {
+                    return Err(format!(
+                        "a face it removes stands for {} faces of the body the file \
+                         had before it",
+                        found.len()
+                    ))
+                }
+            };
+            let p = crate::pick::face_point(solid, face)
+                .ok_or("no point is worked out that picks one of the faces it removes")?;
+            if !faces.contains(&vec3(p)) {
+                faces.push(vec3(p));
+            }
+        }
+        Ok(faces)
+    }
+
+    /// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete
+    /// face"). They are picked on the body the file had just before.
+    fn delete_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it removes could not be read".into());
+        };
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("what it does with the gap could not be read".to_string()),
+        };
+        let (heal, pieces) = (says(1)?, says(2)?);
+        if pieces {
+            return Err(
+                "it takes separate pieces off a body whole; that is not carried over yet".into(),
+            );
+        }
+        if !heal {
+            return Err(
+                "it leaves the gap open, which makes a surface of the solid, and surfaces are \
+                 not carried over"
+                    .into(),
+            );
+        }
+        if self.body.is_none() {
+            return Err("there is no body to take faces off yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it removes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items)?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let bodies = (self.before_deleted)(&ids).map_err(|why| {
+            format!("the body it takes faces off cannot be read from the file ({why})")
+        })?;
+        let faces = self.removed_faces(&ids, &bodies)?;
+        let body = self
+            .one_body(properties, 3)
+            .and_then(|on| self.body_names.get(&on).cloned());
+        self.opened.extend(faces.iter().copied());
+        self.out.steps.push(Step::DeleteFaces(DeleteFaces {
+            name: name.to_string(),
+            faces,
+            body,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::DeleteFaces)));
         Ok(())
     }
 
@@ -11061,6 +11156,7 @@ mod tests {
         let out = Converter::new(
             &m,
             None,
+            &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),

@@ -1075,6 +1075,18 @@ matrix that mirrors or distorts, a scale along other directions than the part's,
 placements in one feature. The body box that decides how far a cut "through all" goes takes in
 the moved body.
 
+**Delete face**, and the direct edit `Delete` (FORMAT.md "Delete face") → one `face.delete
+{faces: [[x, y, z], ...], name, body}` when the feature heals (document: `{"type":
+"delete_face", faces, "grow": true, body}`). Each face is given by a point on it, taken from the
+stored bodies before the feature; `body` is written when the body has a name of its own here.
+The points are kept as a shell's are: a later sketch gets no face pick on a face that is gone.
+49 features in 9 parts are written; SolidCraft has not yet confirmed them, nor that
+`face.delete` takes `name`. Not carried over (`feature-error`):
+
+- the gap stays open (163 in 41 parts): the result is a surface body, or was one before;
+- whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
+- no body yet, or an earlier feature lost that the picks would need (33).
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

@@ -1283,8 +1283,37 @@ names exactly one transform.
 - **The other form, on faces** (151 of the features `Move`, 18 of `Rotate`): property 0 is a
   list of faces `24bcb2f1`, 1 `ef8279fb`; further on the solid `d5daaa83`, the tag
   `d83ef271`, a boolean and the transform `90874d18` itself, which the same nodes define.
-  Such a feature has a step of its own in the history. Not carried over yet; nor are the
-  direct edits `Size` (`eff2257a 729abe28 …`) and `Delete` (the properties of delete face).
+  Such a feature has a step of its own in the history. Not carried over yet; nor is the
+  direct edit `Size` (`eff2257a 729abe28 …`).
+
+**Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
+parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow
+for the viewer). The two have the same four properties:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `24bcb2f1` | the faces: a list of face items `509fb5cc`, each with its face ids, as a shell's removed faces |
+| 1 | `90874d28` | heal: 1 the faces beside the gap are carried on until it is closed; 0 the gap stays |
+| 2 | `90874d28` | whole pieces: 1 an id stands for the separate piece (lump) its face is on, and that goes whole |
+| 3 | `d5daaa83` | the body: a list of one |
+
+- The three settings that occur, with what the step did to the faces of the body:
+
+| Heal, pieces | Features / parts | The step |
+|---|---|---|
+| 1, 0 | 76 / 23 | mostly exactly the named faces go, or more with them; the body stays a solid (`Z24de.ipt`: 94 faces) |
+| 0, 0 | 87 / 34 | the solid becomes an open surface body (39 in 28), or the faces go off a surface body (33 in 15) |
+| 0, 1 | 18 / 13 | more faces go than ids are named: each lump whole |
+
+- Pieces: `472-7803-1.ipt` 2 → 1 lumps, `472-7804-1.ipt` 3 → 1, `474-3700_D` 10 → 2,
+  `474-3705-1.ipt` 4 → 3. The setting could stand for a void as well; no sample takes one.
+- With heal 0 and pieces 0, naming every face of a lump takes that lump too and leaves a solid:
+  `Fan Cover Mold` (35 of 35 and 42 of 42 faces), `Foam next to elevator.ipt` `Delete Face3`.
+- **Where the faces are.** The feature's step in the stored history names no face, so its index
+  does not lead to them. The ids are on the faces (`INV_NMX_MATCHED_ATTRIB`, one face for each
+  id) until one step takes these links away: the bodies just before the newest step that
+  removes a link of one of the ids are the bodies the feature worked on. All faces of the 49
+  features carried over are found so (`brep::read_before_deleted`).
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By

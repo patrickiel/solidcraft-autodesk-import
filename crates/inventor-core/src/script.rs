@@ -650,6 +650,13 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("solid.move", params));
             }
+            Step::DeleteFaces(s) => {
+                let mut params = json!({ "faces": s.faces, "name": s.name });
+                if let Some(body) = &s.body {
+                    params["body"] = json!(body);
+                }
+                out.push(command("face.delete", params));
+            }
             Step::Scale(s) => {
                 let mut params =
                     json!({ "bodies": s.bodies, "origin": s.origin, "name": s.name });
@@ -1484,7 +1491,7 @@ mod tests {
 
     #[test]
     fn writes_moves_and_scales_of_bodies() {
-        use crate::model::{Move, Scale, Step};
+        use crate::model::{DeleteFaces, Move, Scale, Step};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Move(Move {
             name: "Move Body1".into(),
@@ -1506,8 +1513,15 @@ mod tests {
                 factors: factors.into_iter().map(String::from).collect(),
             }));
         }
+        for (name, body) in [("Delete Face1", None), ("Delete Face2", Some("Solid1"))] {
+            part.steps.push(Step::DeleteFaces(DeleteFaces {
+                name: name.into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+                body: body.map(String::from),
+            }));
+        }
         let commands = super::write(&part, "p");
-        let last: Vec<_> = commands[commands.len() - 4..].iter().collect();
+        let last: Vec<_> = commands[commands.len() - 6..].iter().collect();
         assert_eq!(
             last,
             [
@@ -1521,6 +1535,10 @@ mod tests {
                 &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
                          "origin": [0.0, 0.0, -2.0], "factors": ["1", "d6", "d7"],
                          "name": "Scale2" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face1" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face2", "body": "Solid1" } }),
             ]
         );
     }

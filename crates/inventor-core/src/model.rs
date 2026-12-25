@@ -68,6 +68,7 @@ pub struct Counts {
     pub split: usize,
     pub moved: usize,
     pub scaled: usize,
+    pub deleted: usize,
     pub unsupported: usize,
 }
 
@@ -284,6 +285,7 @@ pub enum Step {
     Remove(Remove),
     Move(Move),
     Scale(Scale),
+    DeleteFaces(DeleteFaces),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -812,6 +814,7 @@ impl Step {
             Step::Remove(s) => &s.name,
             Step::Move(s) => &s.name,
             Step::Scale(s) => &s.name,
+            Step::DeleteFaces(s) => &s.name,
         }
     }
 
@@ -839,7 +842,8 @@ impl Step {
             | Step::Shell(_)
             | Step::Split(_)
             | Step::Move(_)
-            | Step::Scale(_) => Vec::new(),
+            | Step::Scale(_)
+            | Step::DeleteFaces(_) => Vec::new(),
         }
     }
 }
@@ -877,6 +881,16 @@ pub struct Move {
     pub turn: Option<(V3, V3, String)>,
     /// The ways along x, y and z.
     pub translate: [String; 3],
+}
+
+/// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete face").
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeleteFaces {
+    pub name: String,
+    /// A point (mm) on each face.
+    pub faces: Vec<V3>,
+    /// The name of the body, when it has one here.
+    pub body: Option<String>,
 }
 
 /// Whole bodies scaled about a point that stays where it is.
