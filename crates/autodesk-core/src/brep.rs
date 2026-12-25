@@ -3283,7 +3283,7 @@ impl<'a> Reader<'a> {
             if shells.len() > 1 {
                 let boxes: Vec<_> = shells.iter().map(|f| shell_boxes(&self.out, f)).collect();
                 let outer = (0..shells.len()).find(|&i| {
-                    (0..shells.len()).all(|j| i == j || strictly_inside(boxes[j][1], boxes[i][0]))
+                    (0..shells.len()).all(|j| i == j || is_around(boxes[i], boxes[j]))
                 });
                 match outer {
                     Some(i) => shells.swap(0, i),
@@ -3405,7 +3405,7 @@ fn take(b: &mut Option<[V3; 2]>, p: V3) {
 }
 
 /// Two boxes `[min, max]` around the shell `faces` of `s`: one it reaches on every side at least
-/// (points that lie on it, whole circles, whole spheres and tori) and one it stays inside.
+/// (points that lie on it, its arcs, whole spheres and tori) and one it stays inside.
 fn shell_boxes(s: &Solid, faces: &[Face]) -> [Option<[V3; 2]>; 2] {
     let (mut least, mut most) = (None, None);
     let around = |b: &mut Option<[V3; 2]>, centre: V3, reach: V3| {
@@ -3468,14 +3468,30 @@ fn shell_boxes(s: &Solid, faces: &[Face]) -> [Option<[V3; 2]>; 2] {
                         radius,
                         ratio,
                     } => {
-                        let minor = crate::geom::cross(*normal, *major);
-                        let reach = [0, 1, 2].map(|i| {
-                            let (a, b) = (major[i], minor[i] * ratio);
-                            radius.abs() * (a * a + b * b).sqrt()
-                        });
-                        around(&mut most, *centre, reach);
-                        if edge.start == edge.end {
-                            around(&mut least, *centre, reach);
+                        // the points where the arc turns back along an axis
+                        let minor = mul(crate::geom::cross(*normal, *major), *ratio);
+                        let angle = |p: V3| {
+                            let d = sub(p, *centre);
+                            dot(d, minor).atan2(dot(d, *major) * ratio * ratio)
+                        };
+                        let [a, b, c] = s.inner[e];
+                        let on = [s.points[edge.start], a, b, c, s.points[edge.end]].map(angle);
+                        let turn = 2.0 * std::f64::consts::PI;
+                        let sweep: f64 = on
+                            .windows(2)
+                            .map(|w| (w[1] - w[0] + turn / 2.0).rem_euclid(turn) - turn / 2.0)
+                            .sum();
+                        let (from, to) = (on[0].min(on[0] + sweep), on[0].max(on[0] + sweep));
+                        for i in 0..3 {
+                            let first = minor[i].atan2(major[i]);
+                            let mut t = first + ((from - first) / (turn / 2.0)).ceil() * turn / 2.0;
+                            while t <= to {
+                                let across = crate::geom::add(mul(*major, t.cos()), mul(minor, t.sin()));
+                                let p = crate::geom::add(*centre, mul(across, *radius));
+                                take(&mut least, p);
+                                take(&mut most, p);
+                                t += turn / 2.0;
+                            }
                         }
                     }
                     Curve::Spline {
@@ -3490,6 +3506,16 @@ fn shell_boxes(s: &Solid, faces: &[Face]) -> [Option<[V3; 2]>; 2] {
         }
     }
     [least, most]
+}
+
+/// Whether of two shells of one lump, given by their [`shell_boxes`], `a` is the outer one:
+/// what `b` reaches for certain lies inside what `a` reaches, and on some side `a` reaches
+/// further than `b` can, so `b` is not around `a`.
+fn is_around(a: [Option<[V3; 2]>; 2], b: [Option<[V3; 2]>; 2]) -> bool {
+    let further = |a: [V3; 2], b: [V3; 2]| {
+        (0..3).any(|i| a[0][i] < b[0][i] - 1e-6 || a[1][i] > b[1][i] + 1e-6)
+    };
+    strictly_inside(b[0], a[0]) && matches!((a[0], b[1]), (Some(a), Some(b)) if further(a, b))
 }
 
 /// Whether box `a` lies inside box `b` with room on every side. A missing box is never inside.
@@ -5936,6 +5962,7 @@ mod tests {
             radius: 10.0,
             ratio: 1.0,
         };
+        let quarters = |z| [[0.0, 10.0, z], [-10.0, 0.0, z], [0.0, -10.0, z]];
         let edge = |v, curve| Edge {
             start: v,
             end: v,
@@ -5946,7 +5973,7 @@ mod tests {
             points: vec![[10.0, 0.0, -5.0], [10.0, 0.0, 5.0]],
             curves: vec![circle(-5.0), circle(5.0)],
             edges: vec![edge(0, 0), edge(1, 1)],
-            inner: vec![[[0.0, 10.0, -5.0]; 3], [[0.0, 10.0, 5.0]; 3]],
+            inner: vec![quarters(-5.0), quarters(5.0)],
             surfaces: vec![
                 Surface::Cone {
                     centre: [0.0; 3],
@@ -5969,15 +5996,35 @@ mod tests {
         };
         let edges = |e| Loop::Edges(vec![(e, true)]);
         let ring = shell_boxes(&s, &[face(0, vec![edges(0), edges(1)])]);
-        assert_eq!(ring, [Some([[-10.0, -10.0, -5.0], [10.0, 10.0, 5.0]]); 2]);
+        for b in ring {
+            let [low, high] = b.unwrap();
+            for (v, e) in low.into_iter().chain(high).zip([-10.0, -10.0, -5.0, 10.0, 10.0, 5.0]) {
+                assert!((v - e as f64).abs() < 1e-9, "{b:?}");
+            }
+        }
         let ball = shell_boxes(&s, &[face(1, vec![])]);
         assert_eq!(ball, [Some([[-3.0, -4.0, -4.0], [5.0, 4.0, 4.0]]); 2]);
-        assert!(strictly_inside(ball[1], ring[0]));
-        assert!(!strictly_inside(ring[1], ball[0]));
+        assert!(is_around(ring, ball));
+        assert!(!is_around(ball, ring));
+        assert!(!is_around(ring, ring));
         // a part of a ball reaches its edges for certain, the whole ball at most
         let cap = shell_boxes(&s, &[face(1, vec![Loop::Vertex(1)])]);
         assert_eq!(cap[0], Some([[10.0, 0.0, 5.0]; 2]));
         assert_eq!(cap[1], Some([[-3.0, -4.0, -4.0], [10.0, 4.0, 5.0]]));
+        // a short arc of the circle is no wider than its bow
+        let mut arc = s.clone();
+        let at = |t: f64| [10.0 * t.cos(), 10.0 * t.sin(), -5.0];
+        arc.points = vec![at(-0.4), at(0.4)];
+        arc.edges[0].end = 1;
+        arc.inner[0] = [at(-0.2), at(0.0), at(0.2)];
+        let bow = shell_boxes(&arc, &[face(0, vec![edges(0)])]);
+        assert_eq!(bow[0], bow[1]);
+        let [low, high] = bow[0].unwrap();
+        assert!((low[0] - 10.0 * 0.4f64.cos()).abs() < 1e-9 && (high[0] - 10.0).abs() < 1e-9);
+        assert!((high[1] - 10.0 * 0.4f64.sin()).abs() < 1e-9 && (low[1] + high[1]).abs() < 1e-9);
+        // inside as far as is known, but it may reach further on every side
+        let wide = [Some([[-1.0; 3], [1.0; 3]]), Some([[-20.0; 3], [20.0; 3]])];
+        assert!(!is_around(ring, wide));
     }
 
     fn fixture(name: &str) -> Solid {
