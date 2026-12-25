@@ -1,15 +1,17 @@
 # Fusion histories SolidCraft refuses
 
-What SolidCraft 0.68.0 says of a feature of a Fusion history that is read, where the file's
+What SolidCraft 0.72.1 says of a feature of a Fusion history that is read, where the file's
 stored solid shows the feature built. For a report to SolidCraft's maintainers: each case has
 a small design of our own in `docs/fusion/refusals/` (written by `make.py` there; no byte,
 name or number of a third-party file) and one command that shows it. Third-party files are
 not attached.
 
-Every design below was run on 0.68.0 on 2026-12-19: SolidCraft still refuses the five cases,
-the first, the second and both of the fourth in the words 0.62.0 had, the third in new words;
-the three designs that show a feature possible still build. The fifth case is of 2026-12-21,
-on 0.68.0, reported with its four designs as tangency-labs/solidcraft#35976 (2026-12-21). The counts and the words of the
+Every design below was run on 0.72.1 on 2026-12-25: SolidCraft refuses and builds each as
+0.68.0 did and in its words (a refusal no longer begins "not supported yet: ";
+`round-at-a-foot-onto-a-rounded-edge.both-pieces` adds that one pick lies on no edge of the
+body now and was carried to the nearest one), and the two `face-with-a-hole` designs give the
+volumes they gave. The fifth case was reported with its four designs as
+tangency-labs/solidcraft#35976 (2026-12-21). The counts and the words of the
 corpus are run 13's, on 0.62.0, with the check run again on 2026-12-18 for the files concerned
 (`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
 or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
@@ -25,7 +27,7 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 
 ## Reproduced in a design of our own
 
-| | Design (`NAME.json`) | SolidCraft 0.68.0 | In the corpus (0.62.0): components / files | Smallest file |
+| | Design (`NAME.json`) | SolidCraft 0.72.1 | In the corpus (0.62.0): components / files | Smallest file |
 |---|---|---|---|---|
 | 1 | `round-wider-than-cylinder` | "the fillet is larger than the faces beside its edges allow, at the edge at (-5.000, -0.000, 10.000): the rolling ball does not fit a face it rolls on; it builds at a radius of 5 mm" | 3 / 3, the same words | `github/Magum23__DTS-diy-wheel-truing-stand/pin.f3d` |
 | 2 | `round-wider-than-the-face-above` | "the fillet is larger than the faces beside its edges allow" | 12 / 12, the same words | `github/sahko123__Analog-Watch/analclock v1/finger shim v4.f3d` |
@@ -173,7 +175,7 @@ for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corne
 | `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.5 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the round is wider than the ring beside it. SolidCraft rolls past the ring also with `overflow: "keep_edges"` (own shaft, r 12 and r 10: 15235.070 mm³ with either word), which most likely is what the file does |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
-of the face** (0.68.0, 2026-12-24). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
+of the face** (0.72.1, 2026-12-25). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
 mm with a square hole that stands on its corner at the middle of one side, and its top face
 extruded by 5 mm as a document's link to the face (`linked_faces`): the new body is 50000 mm³
 with 6 faces, the plate below it 49000 with 10. With the hole 1 mm away from the side

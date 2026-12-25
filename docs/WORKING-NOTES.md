@@ -1020,6 +1020,21 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
   saved document); a document that says `solidcraft/96` still opens. `plugin check` says of the
   zip what it said (no problems, the two importer entries with their fields).
 
+- Nothing in the release notes on the plugin interface, the manifest, `evaluate` or
+  `solidcraft-cli`'s flags; File > Open takes several files at once since 0.70.0 (the notes do
+  not say what an importer sees of it). New refusals the notes name: a fillet that would
+  swallow a hole or a boss (0.69 removed it without a word), opposite rounds that meet, a
+  join that would lose part of a body, a cut that would leave the body whole. A flat-face Mate
+  closes the gap without sliding sideways (0.70.0).
+- The designs of `docs/fusion/refusals/` and the two of
+  `docs/solidcraft-reports/revolve-cut-axis-origin/` are refused and built as on 0.68.0. A
+  refusal's words no longer begin "not supported yet: " ("Fillet6: the fillet is larger than
+  ..."); "invalid input: not supported yet: ..." stays where it was. No code matches on the
+  prefix (`tools/fusion_blockers.py` strips it when it is there).
+- A pick of a fillet or chamfer that lies on no edge of the body is carried to the nearest
+  edge, and the feature's words say so when it fails ("1 pick(s) lie on no edge of the body
+  now ... and were carried to the nearest one": `round-at-a-foot-onto-a-rounded-edge.both-pieces`).
+
 ## SolidCraft 0.68.0 against 0.62.0
 
 Found by testing on 2026-12-19: the installed package carries no release notes for 0.63 to
