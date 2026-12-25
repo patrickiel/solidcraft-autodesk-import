@@ -1181,6 +1181,12 @@ starts*, below, says; a revolved cut never.
   a centre inside the material then counts as one on a face. Where the hole itself is made
   of cuts, it is one more of them (`name_<n>`). All of the body in front of the plane → that
   cut alone, under the hole's name (loss `hole-as-cut`).
+- **Both ways** (property 26; a plain hole through all) → as an extended start: what lies in
+  front of the plane goes with the same circle.
+- Either of them on a plain hole through all that was placed by other geometry → one hole that
+  starts where its axis enters the body from outside (asked as *Where a hole starts* from a
+  point in front of the whole body, with nothing beside the axis): SolidCraft wants the
+  position on a face, and the plane may lie inside the material.
 - The direction is the normal of the hole's plane (of the centres' sketch as the file stores
   it, or of the hole's own frame), reversed unless *flip* is set.
 - **Centres are sketch points** → the sketch is converted first (its centre points are made
@@ -1210,6 +1216,8 @@ starts*, below, says; a revolved cut never.
   as `thread`: SolidCraft takes a drill from the thread's minor diameter upwards and refuses
   Inventor's rounded value just below it (M4x0.7: 3.242 against 3.2422). The thread is
   cosmetic on both sides, so the body is the same.
+- A tapered pipe thread → the hole with its drilled diameter and the loss `hole-taper`
+  (degraded): the cone Inventor cuts for it is not made, so the body differs where it is left.
 - **Where a hole starts.** Inventor drills from the plane of the centres (FORMAT.md "Hole");
   SolidCraft's hole starts where its axis enters the body, measures its depths from there
   and leaves what other faces bound beside the axis above that place
@@ -1300,10 +1308,11 @@ starts*, below, says; a revolved cut never.
 - Not carried over (`feature-error`): no body yet; the body's box lies wholly behind the start
   ("it runs away from the body"); a hole by a depth or to a plane whose start plane lies off
   the body's box and that can be neither the hole from its position nor the cuts above; an
-  extended start with material in front of the plane when the hole was placed by other
-  geometry or its circles touch; an end at a face that does not lie across the axis when the
+  extended start with material in front of the plane when its circles touch, or when the hole
+  was placed by other geometry and is not a plain one through all, or where its axis enters
+  the body is not told; *both ways* on any but a plain hole through all; an end at a face that does not lie across the axis when the
   hole's step made no wall, the body goes on right behind the face or what lies there is not
-  told; properties 22, 23 or 26 set.
+  told.
 
 **Shell** (FORMAT.md "Shell") → `solid.shell {faces: [[x, y, z], ...], thickness, direction?,
 name}` (document: `{"type": "shell", faces, thickness, direction?}`). SolidCraft's shell

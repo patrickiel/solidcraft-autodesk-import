@@ -1212,10 +1212,10 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 | 16 | direction `ce52df40`: equal to the normal of the transform (8) in all 1588 holes |
 | 17 | boolean *flip*: false = the hole runs **against** that normal, true = along it |
 | 19, 24 | `d83ef271`, `0e6870ae` as in other features |
-| 20 | a parameter (presumably the depth of a thread), missing in 65 holes |
+| 20 | parameter: depth of the thread, missing in 65 holes |
 | 21 | placement `7256922c`, when there are no centres (below) |
-| 22, 23 | parameters in one hole only (values 0.62 mm and 62°); not understood |
-| 26, 27 | on 67 holes of the files of 2019 and later: booleans. 26 is false in all; 27 = *the start is extended* (below) |
+| 22, 23 | parameters of a tapered pipe thread: its taper and the diameter at its end (below, *Tapered thread*); they stay behind when the hole is made another kind |
+| 26, 27 | in files of 2019 and later: booleans. 26 = *both ways* (below); 27 = *the start is extended* (below) |
 
 The other positions are null. All parameters are always there; the kind says which count
 (the others keep defaults).
@@ -1324,6 +1324,28 @@ The other positions are null. All parameters are always there; the kind says whi
   nothing on that side, and the hole is the plain one (10 of 12 parts tried rebuild exactly
   with the flag ignored). In `Y-Carriage_Belt_Mount_LM3035.ipt` `Hole1` the whole body lies
   on that side: only the cut backwards is there, and it is the hole.
+- **Both ways** (26 true; 24 holes in 19 parts of a full run, all plain and through all): the
+  bore runs through all of the body on both sides of the sketch plane. Evidence: 10 of the
+  parts rebuild exactly and one more within the tolerance with a bore the other way, too
+  (`30_IM_LED_holder_v3.ipt`, `bottom idler housing.ipt`, `am-4714 wrist gear.ipt`,
+  `15_Opentrons_Additional_Slide.ipt`); in `double-head pulley.ipt` the body is the file's
+  right after the hole. The flag on a countersink, a counterbore or another extent was not
+  seen.
+- **Tapered thread** (22, 23; 3 parts of a full run). A hole tapped with a tapered pipe thread
+  has a note `b269acef` in place of `a4087e1f`: at offset 14 + C a reference `owner`, two more
+  references, text16 the nominal size (`1/4`), the pitch in inches (`5.55555555555556E-02`)
+  and the standard (`NPT`, `NPT for PVC Pipe and Fitting`), 20 bytes, text16 the designation
+  (`1/4 - 18 NPT`), then 17 numbers as decimal text, inches (outer diameter `0.54`, threads
+  per inch `18`, `0.47739`, ...; the last but one is the tap drill `0.422`). Its cone
+  **is** in the solid: from the plane of the hole down to the depth 20 the wall is a cone
+  whose diameter is 23 at that depth and grows towards the plane by 22 for each unit of
+  length; below it comes the bore of diameter 1. Evidence: `AVT-32-32_End Cap.ipt` `Hole1`
+  (diameter 10.719, a countersink 12.7 at 45°, 20 = 10.033, 22 = 0.0625, 23 = 10.744): the
+  stored solid has a cone of the slope 1/32 from the radius 5.6314, where it meets the
+  countersink, to 5.3721 at 10.033 below the plane, then a cylinder of 5.3594. In
+  `472-5411.ipt` (`1/16 - 27 NPT`) nothing of the cone is left in the solid. Without the note
+  22 and 23 say nothing: `Front Compression Cap.ipt` `Hole1` has both and is a plain bore of
+  its diameter 1 (exact).
 - **Placement** `7256922c` (header B; reference transform; reference to a `ce52df3e` point;
   reference to a definition), 141 holes. The definition's type and what it refers to:
   `3a083c7b` a plane, two edge items, two parameters and two booleans (presumably the

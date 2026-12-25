@@ -122,11 +122,12 @@ pub const FILLET_SETS: &str = "1b48e9da";
 pub const FILLET_SET: &str = "aad64116";
 pub const CHAMFER_KIND: &str = "7daa0032";
 /// Hole features (FORMAT.md "Hole"): the kind, the list of centre points, the placement of a
-/// hole without centre points, and the note of a tapped hole.
+/// hole without centre points, the note of a tapped hole, and that of a tapered pipe thread.
 pub const HOLE_KIND: &str = "43cd7c11";
 pub const HOLE_CENTRES: &str = "936522b1";
 pub const HOLE_PLACEMENT: &str = "7256922c";
 pub const THREAD_NOTE: &str = "a4087e1f";
+pub const PIPE_THREAD_NOTE: &str = "b269acef";
 /// Shell features (FORMAT.md "Shell"): the side the wall is put on, the faces that are
 /// removed, and the faces with a thickness of their own.
 pub const SHELL_SIDE: &str = "b3a169e4";
@@ -435,10 +436,12 @@ pub enum Body {
     HoleCentres {
         points: Vec<u32>,
     },
-    /// The thread of a tapped hole: the hole feature and the designation (`M4x0.7`).
+    /// The thread of a tapped hole: the hole feature, the designation (`M4x0.7`) and
+    /// whether it is a tapered pipe thread (`1/4 - 18 NPT`), whose cone is in the solid.
     ThreadNote {
         owner: u32,
         designation: String,
+        tapered: bool,
     },
     EdgeItem {
         ids: Vec<u32>,
@@ -1259,6 +1262,22 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             Body::ThreadNote {
                 owner,
                 designation: r.c.text16()?,
+                tapered: false,
+            }
+        }
+        PIPE_THREAD_NOTE => {
+            r.skip(14 + lp)?;
+            let owner = r.reference()?;
+            r.skip(8)?;
+            // the size, the pitch, the standard
+            for _ in 0..3 {
+                r.c.text16()?;
+            }
+            r.skip(20)?;
+            Body::ThreadNote {
+                owner,
+                designation: r.c.text16()?,
+                tapered: true,
             }
         }
         EDGE_ITEM => {
@@ -2047,6 +2066,19 @@ mod tests {
                 "{year}"
             );
         }
+    }
+
+    /// The note of the tapered pipe thread of `AVT-32-32_End Cap.ipt` (2014), up to its
+    /// designation.
+    #[test]
+    fn reads_the_note_of_a_tapered_thread() {
+        let raw = [node(PIPE_THREAD_NOTE, "000000008902000000000000000010000080b40000804e0100800300000031002f0034001400000035002e003500350035003500350035003500350035003500350035003500360045002d0030003200030000004e005000540000000000f60000000000000000000000000000000c00000031002f00340020002d0020003100380020004e0050005400")];
+        let layout = Layout::for_year(2014);
+        let m = Model::new(&raw, &layout);
+        let Some(Body::ThreadNote { designation, tapered, .. }) = m.get(1).map(|r| &r.body) else {
+            panic!("no note: {:?}", m.failed);
+        };
+        assert_eq!((designation.as_str(), *tapered), ("1/4 - 18 NPT", true));
     }
 
     /// A triangle of `472-7111 Back Plate, Molded Bumper.ipt` (2016) and of

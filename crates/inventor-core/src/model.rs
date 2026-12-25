@@ -136,6 +136,7 @@ impl Loss {
             "pattern-source" => "Pattern source set aside",
             "suppressed" => "Suppressed feature left out",
             "hole-thread" => "Thread of a hole not carried over",
+            "hole-taper" => "Tapered thread of a hole not cut",
             "hole-placement" => "Hole detached from the geometry that placed it",
             "hole-extent" => "Hole detached from the plane it ends at",
             "hole-as-cut" => "Hole made as a cut",

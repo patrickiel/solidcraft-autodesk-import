@@ -422,8 +422,8 @@ pub(crate) struct Converter<'a> {
     hole_points: HashSet<u32>,
     /// sketch name -> the circles drawn into it for holes made as cuts (centre, radius; mm)
     hole_cuts: HashMap<String, Vec<(V2, f64)>>,
-    /// hole feature node number -> designation of its thread
-    threads: HashMap<u32, String>,
+    /// hole feature node number -> designation of its thread, whether that is tapered
+    threads: HashMap<u32, (String, bool)>,
 }
 
 /// A loop of a profile as a polygon, when its pieces join.
@@ -860,10 +860,14 @@ impl<'a> Converter<'a> {
                     self.on_face.insert(*transform);
                 }
                 Body::HoleCentres { points } => self.hole_points.extend(points),
-                Body::ThreadNote { owner, designation } => {
+                Body::ThreadNote {
+                    owner,
+                    designation,
+                    tapered,
+                } => {
                     self.threads
                         .entry(*owner)
-                        .or_insert_with(|| designation.clone());
+                        .or_insert_with(|| (designation.clone(), *tapered));
                 }
                 _ => {}
             }
@@ -9807,6 +9811,32 @@ impl<'a> Converter<'a> {
         Some(name)
     }
 
+    /// Names the thread of a tapped hole, which stays a plain bore.
+    fn lose_thread(&mut self, number: u32, name: &str) {
+        match self.threads.get(&number).cloned() {
+            Some((thread, false)) => self.lose(
+                "degraded",
+                name,
+                format!(
+                    "the thread {thread} of {name} is not carried over; the hole keeps its \
+                     drilled diameter"
+                ),
+                "hole-thread",
+            ),
+            Some((thread, true)) => self.lose(
+                "degraded",
+                name,
+                format!(
+                    "the tapered thread {thread} of {name} is not carried over: the hole keeps \
+                     its drilled diameter, and the cone the file cuts for the thread stays in \
+                     the body"
+                ),
+                "hole-taper",
+            ),
+            None => {}
+        }
+    }
+
     /// Docs: FORMAT.md "Hole", MAPPING.md "Hole".
     fn hole(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
         let m = self.m;
@@ -9829,10 +9859,9 @@ impl<'a> Converter<'a> {
         };
         let value = |i: usize| self.parameter_value(at(i)).unwrap_or(0.0);
 
-        let extended = flag(27);
-        if flag(26) || at(22) != 0 || at(23) != 0 {
-            return Err("it has a setting (property 22, 23 or 26) that is not understood".into());
-        }
+        // drilled both ways from its plane
+        let both = flag(26);
+        let extended = flag(27) || both;
         let diameter = parameter(1, "diameter")?;
         if value(1) <= 0.0 {
             return Err("its diameter is not positive".into());
@@ -9859,6 +9888,18 @@ impl<'a> Converter<'a> {
         let (normal, centres, points, flats) = placed;
         let along = flag(17);
         let direction = if along { normal } else { mul(normal, -1.0) };
+        if both && (kind != Some(0) || enum_value(9, n::EXTENT) != Some(5)) {
+            return Err(
+                "it runs both ways from its plane, which is understood only for a plain hole \
+                 through all"
+                    .into(),
+            );
+        }
+        let extends = if both {
+            "runs both ways"
+        } else {
+            "extends its start back"
+        };
         // the radius of the hole and of its counterbore, mm
         let (bore, wide) = (value(1) * 5.0, value(3) * 5.0);
         // a spotface is a counterbore whose hole is as deep as stated below its floor
@@ -10161,17 +10202,7 @@ impl<'a> Converter<'a> {
                     ),
                     "hole-as-cut",
                 );
-                if let Some(thread) = self.threads.get(&number).cloned() {
-                    self.lose(
-                        "degraded",
-                        name,
-                        format!(
-                            "the thread {thread} of {name} is not carried over; the hole keeps \
-                             its drilled diameter"
-                        ),
-                        "hole-thread",
-                    );
-                }
+                self.lose_thread(number, name);
                 self.built.push((number, b));
                 return Ok(());
             }
@@ -10248,13 +10279,32 @@ impl<'a> Converter<'a> {
         if behind && !back {
             return Err("it runs away from the body".into());
         }
-        if back {
+        // a hole placed by other geometry has no sketch to cut from, and SolidCraft wants its
+        // position on a face: a plain one through all starts where its axis enters the body
+        let mut outside = start;
+        if back && points.is_none() && plain && end == HoleEnd::Through && !behind {
+            let far = add(start, mul(direction, near_end - 10.0));
+            match self.hole_starts(number, &[far], direction, bore).as_deref() {
+                Some(
+                    [Start::Air {
+                        enters: Some(gap),
+                        beside: false,
+                    }],
+                ) => outside = add(far, mul(direction, *gap)),
+                _ => {
+                    return Err(format!(
+                        "it {extends} through the material in front of its plane, it was placed \
+                         by other geometry of the part, and where its axis enters the body is \
+                         not told"
+                    ))
+                }
+            }
+        } else if back {
             let (Some((_, ids)), Some((slot, at))) = (&points, &flats) else {
-                return Err(
-                    "its start is extended back through the material in front of it, and it was \
-                     placed by other geometry of the part"
-                        .into(),
-                );
+                return Err(format!(
+                    "it {extends} through the material in front of its plane, and it was placed \
+                     by other geometry of the part"
+                ));
             };
             let ring = match &form {
                 HoleForm::Plain => (diameter.as_str(), bore),
@@ -10265,11 +10315,10 @@ impl<'a> Converter<'a> {
             let Some(sketch) =
                 self.hole_circles(*slot, ids, at, &[ring], &format!("{name}_sketch"))
             else {
-                return Err(
-                    "its start is extended back through the material in front of it, and the \
-                     circles about its centres touch"
-                        .into(),
-                );
+                return Err(format!(
+                    "it {extends} through the material in front of its plane, and the circles \
+                     about its centres touch"
+                ));
             };
             if behind {
                 self.out
@@ -10279,9 +10328,9 @@ impl<'a> Converter<'a> {
                     "degraded",
                     name,
                     format!(
-                        "all of the body lies before the plane of {name}, whose start is \
-                         extended: {name} is a cut of circles of its widest diameter from that \
-                         plane, the same body, not a hole feature"
+                        "all of the body lies before the plane of {name}, which {extends}: \
+                         {name} is a cut of circles of its widest diameter from that plane, the \
+                         same body, not a hole feature"
                     ),
                     "hole-as-cut",
                 );
@@ -10307,7 +10356,7 @@ impl<'a> Converter<'a> {
                 );
                 self.out
                     .steps
-                    .push(make(name.to_string(), None, false, start));
+                    .push(make(name.to_string(), None, false, outside));
             }
             Some((sketch, ids)) if ids.len() == 1 => {
                 self.out
@@ -10355,17 +10404,7 @@ impl<'a> Converter<'a> {
                 "hole-extent",
             );
         }
-        if let Some(thread) = self.threads.get(&number).cloned() {
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "the thread {thread} of {name} is not carried over; the hole keeps its \
-                     drilled diameter"
-                ),
-                "hole-thread",
-            );
-        }
+        self.lose_thread(number, name);
         self.built.push((number, b));
         Ok(())
     }
