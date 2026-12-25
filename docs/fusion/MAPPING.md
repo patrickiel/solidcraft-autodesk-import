@@ -1513,7 +1513,12 @@ component stays its solids):
   closed profiles`) where the rebuilt design has no such face at the point: `Extrude1` of
   `Closed_Exhaust_Plate_MM.f3d` and of `mockup.f3d`, `Extrude6` of `end effector.f3d`.
 - **Fillet** → one fillet for each edge set (FORMAT.md "Fillet"), in the fillet's place
-  and under its name (`Fillet1`, `Fillet1_2`, ... for several sets): `edges` as one point
+  and under its name (`Fillet1`, `Fillet1_2`, ... for several sets), the set with the largest
+  radius first and sets of one radius as they stand (`history::largest_first`): Fusion blends all
+  sets at once, and at a corner the smaller round runs on along the larger one, which has to be
+  there (FORMAT.md "Fillet"). A history that is refused or gives other solids so is asked once more
+  with the sets in the file's order (`History::sets_as_filed`; `Clamp` of
+  `TinyEngineerBellButton.f3d` needs it). `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
   the vector; a circular edge: the point at the middle angle; an edge on an ellipse: the
   point at the middle angle, its two directions being its axes; an edge on a spline: the
@@ -1527,15 +1532,16 @@ component stays its solids):
   cm × 10; a selection with
   several copies: each of them; a copy longer than its layout: its first bytes), `radius` as the
   parameter's name (a length in mm when the parameter is not written). The tangent chain
-  is SolidCraft's default, on, also where F (a chamfer's B or L) is 0: what 0 means is not
-  proved, chain on and off gave the same in every exact component tried, and a wrong chain is
-  another solid, which the check refuses (with `tangent_chain: false` SolidCraft refuses a picked
-  edge that runs on into one not picked); loss `tangent-chain-default` (degraded), counted by
+  is SolidCraft's default, on, also where F (a chamfer's B or L) is 0 (off): on and off are the same
+  in every exact component tried but one. Off is asked for second ("A fillet or chamfer asked for
+  another way"); loss `tangent-chain-default` (degraded), counted by
   edge sets. `overflow` is not written: the round rolls past a face
   narrower than itself (the document's default; written `keep_edges`, the 10 percent sample
   builds the same bodies, so what Fusion does there is not known). The copy is the edge as
   it was when the fillet was made:
-  SolidCraft takes the edge nearest to the point, and the check decides.
+  SolidCraft takes the edge nearest to the point, and the check decides. Copies that are the
+  same are the pieces of one edge parted since (FORMAT.md "Fillet"): their points lie at 5 and 95 percent of
+  the edge and evenly between, not all on its middle, which is on one piece or on none.
   `body` names the body the edges are of, since SolidCraft looks a point up among the bodies of
   every component: the one body record all the selections name (FORMAT.md "Fillet"), by the name its maker then
   gives it ("Bodies of a join or cut"). Not written where the body can have no name, where an
@@ -2534,11 +2540,33 @@ dropped silently, the design SolidCraft gets) are in `CLAUDE.md` and
 [the Inventor mapping](../inventor/MAPPING.md); what Fusion shares with them moves to a shared
 doc when its first rule is written.
 
+#### A fillet or chamfer asked for another way
+
+SolidCraft can refuse a fillet or chamfer as it is usually written (every edge in one feature, with
+their tangent chains) and build the same one asked for otherwise. When the first refusal of a
+history is a blend's, `selfcheck::blends_another_way` asks, up to that feature, for each edge as a feature
+of its own (`Fillet3`, `Fillet3 edge 2`, ... in the file's order), then for the picked edges without
+their chains, then for both; where the file marks the chain as off, without the chain first. Last, for
+a later set of a fillet, all its sets up to this one without their chains
+(`History::sets_asked_again`): the chain of the first can take the edges of the second (Fillet5 of
+`ButtonPocket` in `TinyEngineerBellButton.f3d`). The
+first way that builds is kept, and the next refused blend has its turn. When one is refused in every
+way, or something else is refused, the history stays as it was, refused. The edges and the size are
+the file's in every way and the solids are compared all the same. A pattern or mirror that repeats
+the blend repeats all its pieces. A history that builds other solids than the stored ones is asked
+once more with the chains off that the file marks so (`History::without_chains`).
+With the chain off SolidCraft builds the picked edges and warns of those they run on into ("N edges
+that the picked edges run on into smoothly are still sharp because tangent_chain: false ..."). That
+refuses no history (`selfcheck::chain_left_sharp`): Fusion leaves them sharp too, and the bodies are
+compared (loss `chain-left-sharp`, degraded).
+Loss `blend-by-edge` (degraded), counted by blends; one whose chain is off as in the file no longer counts in
+`tangent-chain-default`.
+
 #### More forms of fillets and chamfers (not implemented)
 
 The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
-for a feature, so each set stays a feature of its own, in the sets' order (with the two sets of
-`[a]_Railstops_x6.f3d` the order makes no difference). The check against the stored solids
+for a feature, so each set stays a feature of its own, a fillet's in the order "Fillet" says, a
+chamfer's as they stand. The check against the stored solids
 decides every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set

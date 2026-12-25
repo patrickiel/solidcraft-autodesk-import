@@ -114,7 +114,7 @@ after the extrude ("Extrude", "Profile" and "Checked by volume").
 
 ### 9. A fillet with and without the tangent chain
 
-Settles what the byte F of a fillet's edge set says, and the tangency weight
+Confirms the byte F of a fillet's edge set, which one file shows so far, and the tangency weight
 (`docs/fusion/FORMAT.md` "Fillet").
 
 1. A sketch on XY: a rectangle 40 × 20 mm with two corners rounded by sketch fillets of
