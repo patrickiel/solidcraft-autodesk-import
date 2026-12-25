@@ -11134,12 +11134,21 @@ fn made_by(pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>
     place.map(|at| list[at])
 }
 
+/// The fillets and chamfers of `list` that an operation in the tags `tags` of a face belongs
+/// to: a round that lies on a later feature's face is one face with it, and has both's tags.
+fn blends_in(design: &Design, pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>)]) -> Vec<u64> {
+    let numbers = tags.iter().flat_map(|t| &t.1).filter_map(|n| u64::try_from(*n).ok());
+    let of = numbers.flat_map(|n| pairs.range((n, 0)..=(n, u64::MAX))).map(|p| p.1);
+    of.filter(|f| [FILLET, CHAMFER].contains(&design.group(*f)) && list.contains(f)).collect()
+}
+
 /// The features that made the faces the holder of a pattern or a Mirror lists, a feature it
-/// names itself among them. Else what stands in the way.
+/// names itself among them, in the timeline's order. Else what stands in the way.
 fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &'static str> {
     let pairs = operation_pairs(design).ok_or("a table of operations that is not read")?;
     let mut out = Vec::new();
     for selection in listed(design, holder).filter(|l| !l.is_empty()).ok_or("a list of faces that is not read")? {
+        let mut blends = Vec::new();
         let maker = if design.group(selection) == PLANE_SELECTION {
             held_feature(design, selection)
         } else {
@@ -11148,13 +11157,14 @@ fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &
                 _ => None,
             };
             let tags = tags.ok_or("a face whose recipe is not read")?;
+            blends = blends_in(design, &pairs, list, &tags);
             made_by(&pairs, list, &tags)
         };
-        let maker = maker.ok_or("a face no feature before it made")?;
-        if !out.contains(&maker) {
-            out.push(maker);
-        }
+        out.push(maker.ok_or("a face no feature before it made")?);
+        out.extend(blends);
     }
+    out.sort_by_key(|f| list.iter().position(|g| g == f));
+    out.dedup();
     Ok(out)
 }
 
@@ -22167,6 +22177,10 @@ mod tests {
                 (&holder, 11, "", list(&[20, 23])),
                 (&holder, 12, "", list(&[24])),
                 (&holder, 13, "", list(&[25])),
+                (&holder, 14, "", list(&[26])),
+                (&face, 26, "", refs(&[34])),
+                // a round of the fillet that lies on a face of the later cut
+                (&tags, 34, "", recipe(&[&[("1", &[303]), ("3", &[302])]], "bounded_face_recipe_data")),
                 (&face, 20, "", refs(&[30])),
                 (&face, 21, "", refs(&[31])),
                 (&face, 22, "", refs(&[32])),
@@ -22196,7 +22210,10 @@ mod tests {
         assert_eq!(face_makers(&design, &list, 11), Ok(vec![50, 52]));
         assert_eq!(face_makers(&design, &list, 12), Err("a face no feature before it made"));
         assert_eq!(face_makers(&design, &list, 13), Err("a face whose recipe is not read"));
+        assert_eq!(face_makers(&design, &[50, 52, 51], 14), Ok(vec![52, 51]));
+        assert_eq!(face_makers(&design, &list, 14), Ok(vec![52]));
         // only what stands before the pattern
+        assert_eq!(face_makers(&design, &[51], 14), Ok(vec![51]));
         assert_eq!(face_makers(&design, &[51], 11), Err("a face no feature before it made"));
         assert_eq!(operations(&design, 51), Some(BTreeSet::from([302])));
     }
