@@ -440,6 +440,8 @@ pub struct FaceEnd {
     pub point: [f64; 3],
     /// How far past the face it goes on, the face moved along its normal.
     pub past: f64,
+    /// A spline surface, which SolidCraft takes only as far as the face goes.
+    pub spline: bool,
 }
 
 impl Sides {
@@ -449,7 +451,7 @@ impl Sides {
             extent["distance2"] = json!("0");
             extent["through_all2"] = json!(true);
         }
-        if let Some(FaceEnd { point, past }) = self.onto {
+        if let Some(FaceEnd { point, past, spline }) = self.onto {
             // as SolidCraft saves it
             extent["distance"] = json!("0");
             extent["to"] = json!(point);
@@ -457,7 +459,7 @@ impl Sides {
                 extent["to_offset"] = json!(format!("{} mm", num(past)));
             }
             // it does not take the two together
-            if self.taper.is_none() {
+            if self.taper.is_none() && !spline {
                 extent["extend_to_face"] = json!(true);
             }
         }
@@ -5626,6 +5628,35 @@ fn shown_plane(faces: &[StoredFace], made: &BTreeSet<u64>, way: [f64; 3], code: 
     found.map(|point| HeldPlane { point, normal: way, outward: true })
 }
 
+/// How far along `way` from the plane through `start` square to it the side faces the extrude
+/// with the operations `made` made reach, mm, with its sign, and the ends of their straight
+/// edges from that plane along `way`, which say it (docs/fusion/MAPPING.md "History", "An end at a face that runs along
+/// the extrude"); `None` for no such edge and for edges of several lengths.
+fn sides_reach(faces: &[StoredFace], made: &BTreeSet<u64>, start: [f64; 3], way: [f64; 3]) -> Option<(f64, Vec<[f64; 3]>)> {
+    let own = |t: &(String, Vec<i32>)| !["1", "2"].contains(&&*t.0) && matches!(t.1[..], [n] if u64::try_from(n).is_ok_and(|n| made.contains(&n)));
+    let mut found: Option<(f64, Vec<[f64; 3]>)> = None;
+    for edge in faces.iter().filter(|f| f.face.tags.iter().any(own)).flat_map(|f| f.around.iter().flatten()) {
+        let (Some(EdgeCurve::Line { .. }), Some((a, b))) = (&edge.curve, edge.ends) else { continue };
+        let run = [0, 1, 2].map(|k| b[k] - a[k]);
+        let length = dot(run, way);
+        if length.abs() < 1e-6 || dot(run, run).sqrt() - length.abs() > 1e-6 {
+            continue;
+        }
+        let [from, to] = [a, b].map(|p| dot([0, 1, 2].map(|k| p[k] - start[k]), way));
+        let end = match (from.abs() < 1e-6, to.abs() < 1e-6) {
+            (true, _) => (to, b),
+            (_, true) => (from, a),
+            _ => continue,
+        };
+        match &mut found {
+            None => found = Some((end.0, vec![end.1])),
+            Some((reach, _)) if (*reach - end.0).abs() > 1e-6 => return None,
+            Some((_, ends)) => ends.push(end.1),
+        }
+    }
+    found
+}
+
 /// The axis of the stored cylinders that carry exactly the tags `tags`, as (a point in cm,
 /// the unit direction), or (what, the sentence's end) when they do not give one line.
 fn tagged_axis(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
@@ -7346,30 +7377,75 @@ fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
         };
         paths.push((path, at));
     }
-    // the borders in the surface's numbers, each without a jump
-    let round = chart.rounds();
-    let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
-    for (path, _) in &paths {
-        let mut line: Vec<[f64; 2]> = Vec::with_capacity(path.len());
-        for p in path {
-            let mut q = chart.numbers(*p).ok_or(NO)?;
-            if let Some(last) = line.last() {
-                for k in 0..2 {
-                    q[k] += round[k].map_or(0.0, |r| ((last[k] - q[k]) / r).round() * r);
+    Outline::of(chart, paths).ok_or(NO)?.inside(face.forward, true).ok_or(NO)
+}
+
+/// A point inside the face `face` of a larger body, whose edges run through the points
+/// `courses`: as [`curved_point`], but which side of an edge the face lies on is not told. So
+/// both are tried, and only a surface with an open end tells which one is the face.
+fn course_point(face: &StoredFace, courses: &[Vec<[f64; 3]>]) -> Option<[f64; 3]> {
+    Outline::along(face, courses)?.inside(face.forward, false)
+}
+
+/// The borders of a face on a curved surface, with the middle of each among its points, and
+/// the same in the surface's two numbers, each without a jump.
+struct Outline<'a> {
+    chart: Chart<'a>,
+    paths: Vec<(Vec<[f64; 3]>, usize)>,
+    lines: Vec<Vec<[f64; 2]>>,
+    /// Whole turns of the two numbers.
+    rounds: Vec<[f64; 2]>,
+}
+
+impl<'a> Outline<'a> {
+    fn of(chart: Chart<'a>, paths: Vec<(Vec<[f64; 3]>, usize)>) -> Option<Self> {
+        let round = chart.rounds();
+        let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
+        for (path, _) in &paths {
+            let mut line: Vec<[f64; 2]> = Vec::with_capacity(path.len());
+            for p in path {
+                let mut q = chart.numbers(*p)?;
+                if let Some(last) = line.last() {
+                    for k in 0..2 {
+                        q[k] += round[k].map_or(0.0, |r| ((last[k] - q[k]) / r).round() * r);
+                    }
                 }
+                line.push(q);
             }
-            line.push(q);
+            lines.push(line);
         }
-        lines.push(line);
+        let [firsts, seconds] = round.map(|r| r.map_or(vec![0.0], |r| (-3..=3).map(|k| f64::from(k) * r).collect::<Vec<f64>>()));
+        let rounds = firsts.iter().flat_map(|a| seconds.iter().map(move |b| [*a, *b])).collect();
+        Some(Outline { chart, paths, lines, rounds })
     }
-    let [firsts, seconds] = round.map(|r| r.map_or(vec![0.0], |r| (-3..=3).map(|k| f64::from(k) * r).collect::<Vec<f64>>()));
-    let rounds: Vec<[f64; 2]> = firsts.iter().flat_map(|a| seconds.iter().map(move |b| [*a, *b])).collect();
-    // how far along the ray from `from` by `d` each border is met, but for the two pieces at `own`
-    let met = |from: [f64; 2], d: [f64; 2], own: Option<(usize, usize)>| {
+
+    /// Of the face `face` whose edges run through the points `courses`.
+    fn along(face: &'a StoredFace, courses: &[Vec<[f64; 3]>]) -> Option<Self> {
+        let chart = Chart::of(face.face.surface.as_ref()?)?;
+        let middle = |path: &Vec<[f64; 3]>| match path[..] {
+            [] | [_] => None,
+            [a, b] => Some((vec![a, [0, 1, 2].map(|k| (a[k] + b[k]) / 2.0), b], 1)),
+            _ => Some((path.clone(), path.len() / 2)),
+        };
+        Outline::of(chart, courses.iter().map(middle).collect::<Option<_>>()?)
+    }
+
+    /// Whether the point `q` of the surface lies in the face: from it to the surface's open
+    /// end an odd number of borders is crossed. None for a surface without one.
+    fn holds(&self, q: [f64; 2]) -> Option<bool> {
+        let (up, way) = self.chart.open(q)?;
+        let side = 1 - up;
+        let crossed = self.lines.iter().flat_map(|l| l.windows(2)).flat_map(|piece| self.rounds.iter().map(move |r| (piece[0][side] + r[side], piece[0][up], piece[1][side] + r[side], piece[1][up])));
+        let above = crossed.filter(|(a, ha, b, hb)| (*a <= q[side]) != (*b <= q[side]) && (ha + (hb - ha) * (q[side] - a) / (b - a) - q[up]) * way > 0.0).count();
+        Some(above % 2 == 1)
+    }
+
+    /// How far along the ray from `from` by `d` each border is met, but for the two pieces at `own`.
+    fn met(&self, from: [f64; 2], d: [f64; 2], own: Option<(usize, usize)>) -> Vec<f64> {
         let mut found: Vec<f64> = Vec::new();
-        for (k, line) in lines.iter().enumerate() {
+        for (k, line) in self.lines.iter().enumerate() {
             for (j, piece) in line.windows(2).enumerate() {
-                for round in &rounds {
+                for round in &self.rounds {
                     if *round == [0.0; 2] && own.is_some_and(|(e, at)| e == k && (j + 1 == at || j == at)) {
                         continue;
                     }
@@ -7388,41 +7464,68 @@ fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static s
             }
         }
         found
-    };
-    let mut best: Option<(f64, [f64; 3])> = None;
-    for (k, (path, at)) in paths.iter().enumerate().take(16) {
-        let (from, here) = (lines[k][*at], path[*at]);
-        let Some(normal) = chart.normal(from) else { continue };
-        let normal = if face.forward { normal } else { normal.map(|c| -c) };
-        let (a, b) = (path[*at - 1], path[*at + 1]);
-        let into = cross(normal, [0, 1, 2].map(|k| b[k] - a[k]));
-        let long = dot(into, into).sqrt();
-        if !(long > 1e-9) {
-            continue;
-        }
-        let Some(d) = chart.step(from, into.map(|c| c / long)) else { continue };
-        let once = (0..2).filter(|k| d[*k].abs() > 1e-12).filter_map(|k| Some(round[k]? / d[k].abs())).fold(f64::INFINITY, f64::min);
-        let end = met(from, d, Some((k, *at))).into_iter().fold(chart.end(from, d).min(once), f64::min);
-        if !end.is_finite() {
-            continue;
-        }
-        let q = [from[0] + d[0] * end / 2.0, from[1] + d[1] * end / 2.0];
-        let point = chart.at(q);
-        // an odd number of borders between it and the surface's end
-        if let Some((up, way)) = chart.open(q) {
-            let side = 1 - up;
-            let crossed = lines.iter().flat_map(|l| l.windows(2)).flat_map(|piece| rounds.iter().map(move |r| (piece[0][side] + r[side], piece[0][up], piece[1][side] + r[side], piece[1][up])));
-            let above = crossed.filter(|(a, ha, b, hb)| (*a <= q[side]) != (*b <= q[side]) && (ha + (hb - ha) * (q[side] - a) / (b - a) - q[up]) * way > 0.0).count();
-            if above % 2 == 0 {
+    }
+
+    /// The point inside the face farthest from its borders ([`curved_point`]). `told`: the
+    /// borders run as the face's loops do.
+    fn inside(&self, forward: bool, told: bool) -> Option<[f64; 3]> {
+        let far = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        let Outline { chart, paths, lines, .. } = self;
+        let round = chart.rounds();
+        let mut best: Option<(f64, [f64; 3])> = None;
+        for ((k, (path, at)), sign) in paths.iter().enumerate().take(16).flat_map(|p| [1.0, -1.0].map(|sign| (p, sign))) {
+            if sign < 0.0 && told {
                 continue;
             }
+            let (from, here) = (lines[k][*at], path[*at]);
+            let Some(normal) = chart.normal(from) else { continue };
+            let normal = if forward { normal } else { normal.map(|c| -c) };
+            let (a, b) = (path[*at - 1], path[*at + 1]);
+            let into = cross(normal, [0, 1, 2].map(|k| b[k] - a[k]));
+            let long = dot(into, into).sqrt() * sign;
+            if !(long.abs() > 1e-9) {
+                continue;
+            }
+            let Some(d) = chart.step(from, into.map(|c| c / long)) else { continue };
+            let once = (0..2).filter(|k| d[*k].abs() > 1e-12).filter_map(|k| Some(round[k]? / d[k].abs())).fold(f64::INFINITY, f64::min);
+            let end = self.met(from, d, Some((k, *at))).into_iter().fold(chart.end(from, d).min(once), f64::min);
+            if !end.is_finite() {
+                continue;
+            }
+            let q = [from[0] + d[0] * end / 2.0, from[1] + d[1] * end / 2.0];
+            let point = chart.at(q);
+            if !self.holds(q).unwrap_or(told) {
+                continue;
+            }
+            let clear = paths.iter().flat_map(|(path, _)| path).map(|p| far(*p, point)).fold(f64::INFINITY, f64::min);
+            if clear > 1e-3 && best.is_none_or(|(most, _)| clear > most) && far(here, point) > 1e-3 {
+                best = Some((clear, point));
+            }
         }
-        let clear = paths.iter().flat_map(|(path, _)| path).map(|p| far(*p, point)).fold(f64::INFINITY, f64::min);
-        if clear > 1e-3 && best.is_none_or(|(most, _)| clear > most) && far(here, point) > 1e-3 {
-            best = Some((clear, point));
-        }
+        best.map(|(_, point)| point)
     }
-    best.map(|(_, point)| point).ok_or(NO)
+
+    /// Where the lines from the points `from` along `way` first meet the face, on a round
+    /// cylinder: of the meetings inside the face, one that is no graze and lies ahead.
+    fn first_met(&self, from: &[[f64; 3]], way: [f64; 3]) -> Option<[f64; 3]> {
+        let Chart::Turned(Turned { centre, axis, form: TurnedForm::Cone { radius, slope: 0.0, .. }, .. }) = &self.chart else { return None };
+        let axis_: [f64; 3] = *axis;
+        let square = |v: [f64; 3]| {
+            let along = dot(v, axis_);
+            [0, 1, 2].map(|k| v[k] - along * axis_[k])
+        };
+        let d = square(way);
+        from.iter().find_map(|p| {
+            let o = square([0, 1, 2].map(|k| p[k] - centre[k]));
+            let (a, b, c) = (dot(d, d), dot(o, d), dot(o, o) - radius * radius);
+            // a graze: less than a tenth of the radius beside the edge of the cylinder
+            let root = (b * b - a * c).max(0.0).sqrt();
+            if a < 1e-12 || root < 0.1 * radius * a.sqrt() {
+                return None;
+            }
+            [(-b - root) / a, (-b + root) / a].into_iter().filter(|t| *t > 1e-6).map(|t| [0, 1, 2].map(|k| p[k] + t * way[k])).find(|p| self.chart.numbers(*p).and_then(|q| self.holds(q)) == Some(true))
+        })
+    }
 }
 
 /// As [`picked_face`], of the stored faces `faces` by the tags `tags`.
@@ -7669,10 +7772,73 @@ fn held_goal(design: &Design, shared: &Shared, component: u64, holder: Option<u6
 }
 
 /// The one face the object `holder` of an extrude lists, for an extrude that starts at
-/// `from` and runs along `way`: a point where it meets the face, mm, and the face's outward
-/// normal there where it is told; else (what, the sentence's end). SolidCraft ends an extrude
+/// `from`, points of its profile, and runs along `way`: a point where it meets the face, mm, the
+/// face's outward normal there where it is told, and whether it is a spline surface; else (what, the sentence's end). SolidCraft ends an extrude
 /// given a point of a face on the face itself, at the place the point is.
-fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64>, from: [f64; 3], way: [f64; 3]) -> Result<([f64; 3], Option<[f64; 3]>), (&'static str, &'static str)> {
+fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64>, from: &[[f64; 3]], way: [f64; 3]) -> Result<([f64; 3], Option<[f64; 3]>, bool), (&'static str, &'static str)> {
+    let copies = end_copies(design, shared, component, holder)?;
+    // a face of another component: where that stood when the feature was made
+    let stood = holder.and_then(|h| transform(design, h)).filter(|t| !alike(t, &IDENTITY));
+    let (from, way) = match &stood {
+        Some(t) => {
+            let back = |v: [f64; 3]| [0, 1, 2].map(|k| t[k] * v[0] + t[4 + k] * v[1] + t[8 + k] * v[2]);
+            (from.iter().map(|p| back([0, 1, 2].map(|k| p[k] - t[4 * k + 3] * MM))).collect(), back(way))
+        }
+        None => (from.to_vec(), way),
+    };
+    // the outward normal, of a surface `normal_at` does not take from its chart
+    let outward = |face: &StoredFace, point: [f64; 3]| {
+        normal_at(face, point).or_else(|| {
+            let chart = Chart::of(face.face.surface.as_ref()?)?;
+            let normal = chart.normal(chart.numbers(point)?)?;
+            Some(if face.forward { normal } else { normal.map(|c| -c) })
+        })
+    };
+    let along = |face: &StoredFace, point: [f64; 3]| outward(face, point).is_some_and(|n| dot(n, way).abs() < 1e-6);
+    let mut found: Vec<(&StoredFace, [f64; 3])> = Vec::new();
+    let mut why = ("face not stored", "names a face the design stores no copy of");
+    for face in copies {
+        // the others lie on the same surface, or none is taken
+        if let Some((first, _)) = found.first() {
+            if face.face.surface == first.face.surface {
+                continue;
+            }
+        }
+        let flat = matches!(face.face.surface, Some(Surface::Plane { .. }) | None);
+        let courses = || face.outline.clone().filter(|_| face.borders.is_some()).or_else(|| face.record.as_ref().and_then(|(blob, record)| (shared.courses)(blob, *record)));
+        match end_point(face, from[0], way) {
+            Ok(point) if flat || !along(face, point) => found.push((face, point)),
+            // the point taken lies where the extrude passes by: where the profile meets the face
+            Ok(point) => found.push((face, courses().and_then(|c| Outline::along(face, &c)?.first_met(&from, way)).unwrap_or(point))),
+            // of a face in a body the edges are read when they are asked for
+            Err(("face with an edge not read", _)) if !flat && face.borders.is_none() => match courses() {
+                None => why = ("face with an edge not read", "names a face with an edge that is not read"),
+                Some(c) => match course_point(face, &c).filter(|p| !along(face, *p)).or_else(|| Outline::along(face, &c)?.first_met(&from, way)) {
+                    Some(point) => found.push((face, point)),
+                    None => why = ("no point found on the face", "names a face no point is found well inside of"),
+                },
+            },
+            Err(no) => why = no,
+        }
+    }
+    let &(face, point) = found.first().ok_or(why)?;
+    if !found.iter().all(|(_, p)| on_surface(face.face.surface.as_ref(), *p)) {
+        return Err(("face stored in several places", "names a face the design stores in several places"));
+    }
+    let normal = outward(face, point);
+    if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
+        return Err(("face along the extrude", "names a face that runs along it at the point taken"));
+    }
+    let spline = matches!(face.face.surface, Some(Surface::Spline(_)));
+    Ok(match &stood {
+        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n)), spline),
+        None => (point.map(num), normal, spline),
+    })
+}
+
+/// The copies the design keeps of the one face the object `holder` of an extrude lists; else
+/// (what, the sentence's end).
+fn end_copies<'a>(design: &Design, shared: &'a Shared, component: u64, holder: Option<u64>) -> Result<Vec<&'a StoredFace>, (&'static str, &'static str)> {
     let faces = holder.and_then(|h| held(design, h)).ok_or(("object not read", "names an object that is not read"))?;
     let [selection] = faces[..] else { return Err(("several faces", "names several faces")) };
     let tags = match design.refs_of(selection, RECIPE)[..] {
@@ -7681,46 +7847,20 @@ fn face_end(design: &Design, shared: &Shared, component: u64, holder: Option<u64
     }
     .ok_or(("face not read", "names a face whose recipe is not read"))?;
     // the copies kept of the picked face, else those in the bodies
-    let copies = copies_of(design, shared, component, &[selection], std::slice::from_ref(&tags)).unwrap_or_else(|| {
+    Ok(copies_of(design, shared, component, &[selection], std::slice::from_ref(&tags)).unwrap_or_else(|| {
         let same = |f: &&StoredFace| f.face.tags.len() == tags.len() && f.face.tags.iter().all(|t| tags.contains(t));
         let mut found: Vec<&StoredFace> = shared.stored.get_or_init(|| (shared.faces)()).iter().filter(same).collect();
         found.sort_by_key(|f| f.alone.is_none());
         found
-    });
-    // a face of another component: where that stood when the feature was made
-    let stood = holder.and_then(|h| transform(design, h)).filter(|t| !alike(t, &IDENTITY));
-    let (from, way) = match &stood {
-        Some(t) => {
-            let back = |v: [f64; 3]| [0, 1, 2].map(|k| t[k] * v[0] + t[4 + k] * v[1] + t[8 + k] * v[2]);
-            (back([0, 1, 2].map(|k| from[k] - t[4 * k + 3] * MM)), back(way))
-        }
-        None => (from, way),
-    };
-    let mut found: Vec<(&StoredFace, [f64; 3])> = Vec::new();
-    let mut why = ("face not stored", "names a face the design stores no copy of");
-    for face in copies {
-        match end_point(face, from, way) {
-            Ok(point) => found.push((face, point)),
-            Err(no) => why = no,
-        }
-    }
-    let &(face, point) = found.first().ok_or(why)?;
-    if !found.iter().all(|(_, p)| on_surface(face.face.surface.as_ref(), *p)) {
-        return Err(("face stored in several places", "names a face the design stores in several places"));
-    }
-    // the outward normal, of a surface `normal_at` does not take from its chart
-    let normal = normal_at(face, point).or_else(|| {
-        let chart = Chart::of(face.face.surface.as_ref()?)?;
-        let normal = chart.normal(chart.numbers(point)?)?;
-        Some(if face.forward { normal } else { normal.map(|c| -c) })
-    });
-    if normal.is_some_and(|n| dot(n, way).abs() < 1e-6) {
-        return Err(("face along the extrude", "names a face that runs along it at the point taken"));
-    }
-    Ok(match &stood {
-        Some(t) => (carried(t, point.map(|c| c / MM)).map(|c| num(c * MM)), normal.map(|n| turned(t, n))),
-        None => (point.map(num), normal),
-    })
+    }))
+}
+
+/// Whether the round cylinder the object `holder` of an extrude lists only touches the sides
+/// of an extrude along `way` that end at `ends`: each lies on it where it runs along `way`.
+fn touched(design: &Design, shared: &Shared, component: u64, holder: Option<u64>, ends: &[[f64; 3]], way: [f64; 3]) -> bool {
+    let moved = holder.and_then(|h| transform(design, h)).is_some_and(|t| !alike(&t, &IDENTITY));
+    let touches = |face: &&StoredFace| ends.iter().all(|p| on_surface(face.face.surface.as_ref(), *p) && normal_at(face, *p).is_some_and(|n| dot(n, way).abs() < 1e-6));
+    !moved && end_copies(design, shared, component, holder).is_ok_and(|copies| copies.iter().any(touches))
 }
 
 /// A point of the face `face` where an extrude from `from` along `way` meets it, mm: of a
@@ -12291,6 +12431,9 @@ struct Shared<'a> {
     lone: std::cell::OnceCell<KeptAlone>,
     /// The plane of a sheet ([`flat_sheet`]), asked for by a Split by a body.
     sheet: &'a dyn Fn(&str, usize) -> Option<FlatSheet>,
+    /// The points along the edges of a face of a larger body ([`face_courses`]), asked for by
+    /// an extrude that ends on a curved one.
+    courses: &'a dyn Fn(&str, usize) -> Option<Courses>,
     all: Vec<Parameter>,
     /// Parameter objects of a layout that is not read.
     unread_parameters: usize,
@@ -12336,12 +12479,12 @@ pub fn read(meta_stream: &[u8], bulk: &[u8]) -> Result<Vec<(u64, Result<History,
 /// As [`read`]; `faces` gives the tagged faces of the design's model blobs (`.smb`), asked
 /// for once when a feature names a face.
 pub fn read_with(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>) -> Result<Vec<(u64, Result<History, Refusal>)>, Refusal> {
-    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, &|_, _| None, None)
+    read_past(meta_stream, bulk, faces, &Vec::new, &KeptAlone::default, &|_, _| None, &|_, _| None, None)
 }
 
 /// [`read_with`]; `blockers` is given, for each component, everything that stands in the
 /// way of its history ([`blockers`]). What is read and refused is the same with or without.
-fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, sheet: &dyn Fn(&str, usize) -> Option<FlatSheet>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
+fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace>, body_faces: &dyn Fn() -> Vec<StoredFace>, alone: &dyn Fn() -> KeptAlone, sheet: &dyn Fn(&str, usize) -> Option<FlatSheet>, courses: &dyn Fn(&str, usize) -> Option<Courses>, mut blockers: Option<&mut Vec<(u64, Vec<Blocker>)>>) -> Result<Histories, Refusal> {
     let unread = |why: String| refusal("streams", "", why);
     let meta = structure::meta(meta_stream).map_err(unread)?;
     let design = Design::new(&meta, bulk).map_err(unread)?;
@@ -12397,6 +12540,7 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
         kept: std::cell::OnceCell::new(),
         alone,
         sheet,
+        courses,
         lone: std::cell::OnceCell::new(),
         all,
         unread_parameters,
@@ -15615,17 +15759,23 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         };
         let (from, from_shown) = (from.map(|f| f.0), from.is_some_and(|f| f.1));
         let no_end = |(what, why): (&str, &str)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}")));
-        let goes = |object: Option<u64>| held_goal(design, shared, component, object).map_err(no_end);
         // the only side may end on a face that is not flat, and one beside a distance
         let (to, curved) = match header.extent {
             2 => match held_goal(design, shared, component, header.to_object) {
-                Err(("face not planar", _)) if header.sides == 1 || (header.sides == 2 && header.second_extent == Some(1) && header.start == 0) => (None, true),
+                Err(("face not planar", _)) if header.sides == 1 || (header.sides == 2 && (header.second_extent == Some(2) || header.second_extent == Some(1) && header.start == 0)) => (None, true),
                 found => (Some(shown(found, header.to_offset.flatten(), "2").map_err(no_end)?), false),
             },
             _ => (None, false),
         };
         let (to, to_shown) = (to.map(|t| t.0), to.is_some_and(|t| t.1));
-        let second_to = if header.sides == 2 && header.second_extent == Some(2) { Some(goes(header.second_object)?) } else { None };
+        let (second_to, second_curved) = if header.sides == 2 && header.second_extent == Some(2) {
+            match held_goal(design, shared, component, header.second_object) {
+                Err(("face not planar", _)) => (None, true),
+                found => (Some(found.map_err(no_end)?), false),
+            }
+        } else {
+            (None, false)
+        };
         if header.sides == 3 && to.is_some() {
             return Err(refusal("extrude-sides", "symmetric to an object", me("is symmetric and goes to an object")));
         }
@@ -15715,7 +15865,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
         };
         let mut more = more_sides(&header, at, me)?;
-        let begun = if curved { more.one_from_the_second().map_err(no_end)? } else { None };
+        let begun = if curved && header.second_extent != Some(2) { more.one_from_the_second().map_err(no_end)? } else { None };
         if wall.is_some() && more.values.iter().any(|v| v.0.starts_with("taper")) {
             return Err(refusal("extrude-thin", "with a taper angle", me("is thin and has a taper angle")));
         }
@@ -15736,6 +15886,26 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             (3, false, _) => return Err(refusal("extrude-sides", "symmetric", me("is symmetric and does not say whether its distance is the whole length or each side's"))),
             _ => None,
         };
+        // where the side to the object `object` ends on the face itself, of an extrude from
+        // the points `from` of its profile along `way`
+        let ending = |object: Option<u64>, item: Option<Option<u64>>, role: &str, from: &[[f64; 3]], way: [f64; 3]| -> Result<FaceEnd, Refusal> {
+            let (point, normal, spline) = face_end(design, shared, component, object, from, way).map_err(no_end)?;
+            // the offset counts along the face's outward normal
+            let past = match item {
+                Some(None) => 0.0,
+                item => {
+                    let offset = item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == role).ok_or_else(|| no_end(("offset not read", "its offset from it is not read")))?.value * MM;
+                    match normal.map(|n| dot(n, way)).filter(|c| c.abs() > 1e-6) {
+                        _ if offset.abs() < 1e-7 => 0.0,
+                        Some(c) => offset * c.signum(),
+                        None => return Err(no_end(("with an offset, side of the face not told", "ends at an offset from a face whose outer side is not told"))),
+                    }
+                }
+            };
+            Ok(FaceEnd { point, past, spline })
+        };
+        // a face that is flat and not square to the extrude
+        let leans = |goal: Option<Goal>, normal: [f64; 3]| matches!(goal, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if (dot(n, normal).abs() - 1.0).abs() > 1e-9);
         // a profile that is a face (docs/fusion/MAPPING.md "History", "An extrude of a face")
         let (mut plain, mut beside): (Option<(Vec<[f64; 3]>, [f64; 3])>, Option<(Vec<[f64; 3]>, [f64; 3])>) = (None, None);
         // a profile that is not read, as the faces the extrude made show it
@@ -15793,10 +15963,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if (along.abs() - 1.0).abs() > 1e-9 {
                 return Err(no("not along the face's normal", "is a face and does not run along its normal"));
             }
-            // an end on a face that is not flat is a sketch profile's only
-            if curved {
+            // of two sides an end on a face that is not flat is a sketch profile's only
+            if (curved || second_curved) && more.two || begun.is_some() {
                 return Err(no_end(("face not planar", "names a face that is not planar")));
             }
+            let slanted = header.sides == 1 && leans(to, normal);
+            let to = to.filter(|_| !slanted);
             // a face or point it starts from or goes to: where its plane lies along the profile's
             // outward normal, as along a sketch's
             let level = |goal: Option<Goal>, past: f64, way: f64, code: &'static str, what: &str| match goal.map(|g| g.plane(normal, way)) {
@@ -15806,6 +15978,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1);
             let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
+            let onto = if curved || slanted {
+                let way = normal.map(|c| c * along * side(&header, false, None));
+                let begins: Vec<[f64; 3]> = points.iter().map(|p| [0, 1, 2].map(|k| p[k] + start * normal[k])).collect();
+                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins, way)?)
+            } else {
+                None
+            };
             let end_at = |goal: Option<Goal>, past: f64, way: f64| -> Result<Option<f64>, Refusal> {
                 let Some(end) = level(goal, past, way, "extrude-extent", "to")? else { return Ok(None) };
                 // one of two sides may end where it starts
@@ -15832,7 +16011,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
             }
             from_faces += usize::from(from.is_some());
-            to_faces += usize::from(length.is_some() || second_length.is_some());
+            to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
             for p in distance.into_iter().chain(offset).chain(more.values.iter().map(|v| v.1)) {
                 if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
                     wanted.push(p);
@@ -15876,7 +16055,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 symmetric,
                 all,
                 offset: None,
-                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, ..Sides::default() },
+                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, ..Sides::default() },
             });
             continue;
         }
@@ -16008,7 +16187,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         if of.len() > 1 && !["join", "cut"].contains(&operation) {
             return Err(refusal("profile-sketch", "of several sketches, neither a join nor a cut", me("has a profile of several sketches and is neither a join nor a cut")));
         }
-        let several = of.len() > 1 || beside.is_some();
+        // two sides one of which SolidCraft takes on no side but the first: an extrude for each
+        let split = more.two && (curved || second_curved || [to, second_to].iter().any(|g| sketches.get(&object).is_some_and(|s| leans(*g, s.normal))));
+        if split && !["join", "cut"].contains(&operation) {
+            return Err(refusal("extrude-sides", "two sides, one to a face not square to it, neither a join nor a cut", me("is of two sides, one of them to a face that is curved or slanted, and is neither a join nor a cut")));
+        }
+        if split && (more.tapered || more.second_all || beside.is_some() || wall.is_some()) {
+            return Err(refusal("extrude-sides", "two sides, one to a face not square to it, with a taper angle, a wall or faces", me("is of two sides, one of them to a face that is curved or slanted, and has a taper angle, a wall or faces beside its sketch")));
+        }
+        let several = of.len() > 1 || beside.is_some() || split;
         of_several += usize::from(of.len() > 1);
         beside_sketches += usize::from(beside.is_some());
         let mut first: Option<([f64; 3], [f64; 3])> = None;
@@ -16110,8 +16297,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let Some(distance) = distance.filter(|_| !more.two) {
                 distances.push((out.features.len(), distance));
             }
-            side_values.extend(more.values.iter().map(|(key, p)| (out.features.len(), *key, *p)));
-            if let Some(offset) = offset {
+            side_values.extend(more.values.iter().filter(|_| !split).map(|(key, p)| (out.features.len(), *key, *p)));
+            if let Some(offset) = offset.filter(|_| !split) {
                 offsets.push((out.features.len(), offset));
             }
             if operation == "new_body" {
@@ -16128,24 +16315,28 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1).or(begun);
             let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
             // the face itself where it is not flat or not parallel to the sketch
-            let slanted = matches!(to, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if header.sides == 1 && (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9);
-            let to = to.filter(|_| !slanted);
-            let onto = if curved || slanted {
-                let way = sketch.normal.map(|c| c * side(&header, false, None));
-                let (point, normal) = face_end(design, shared, component, header.to_object, [0, 1, 2].map(|k| sketch.origin[k] + start * sketch.normal[k]), way).map_err(no_end)?;
-                // the offset counts along the face's outward normal
-                let past = match header.to_offset {
-                    Some(None) => 0.0,
-                    item => {
-                        let offset = item.flatten().and_then(|i| by_item.get(&i)).filter(|p| p.role == "Side1Offset").ok_or_else(|| no_end(("offset not read", "its offset from it is not read")))?.value * MM;
-                        match normal.map(|n| dot(n, way)).filter(|c| c.abs() > 1e-6) {
-                            _ if offset.abs() < 1e-7 => 0.0,
-                            Some(c) => offset * c.signum(),
-                            None => return Err(no_end(("with an offset, side of the face not told", "ends at an offset from a face whose outer side is not told"))),
-                        }
-                    }
-                };
-                Some(FaceEnd { point, past })
+            let slanted = !more.two && leans(to, sketch.normal);
+            // the profile where it starts
+            let begins = || {
+                let Feature::Sketch { plane, .. } = &out.features[sketch.place] else { unreachable!("a sketch's place holds a sketch") };
+                let [o, u, v] = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+                let own = points.iter().map(|p| [0, 1, 2].map(|k| o[k] + p[0] * u[k] + p[1] * v[k]));
+                std::iter::once(sketch.origin).chain(own).map(|p| [0, 1, 2].map(|k| p[k] + start * sketch.normal[k])).collect::<Vec<_>>()
+            };
+            // a face it runs along says no end: the faces it made do
+            let runs_along = slanted && matches!(to, Some(Goal::Plane(HeldPlane { normal: n, .. })) if dot(n, sketch.normal).abs() < 1e-9);
+            let along = if !more.two && (curved || runs_along) {
+                let reach = operations(design, f).and_then(|made| sides_reach(shared.stored.get_or_init(|| (shared.faces)()), &made, begins()[0], sketch.normal));
+                reach.filter(|(_, ends)| runs_along || touched(design, shared, component, header.to_object, ends, sketch.normal)).map(|(end, _)| end)
+            } else {
+                None
+            };
+            let (to, past) = match along {
+                Some(end) => (Some(Goal::Point([0, 1, 2].map(|k| sketch.origin[k] + (start + end) * sketch.normal[k]))), 0.0),
+                None => (to.filter(|_| !slanted), past),
+            };
+            let onto = if !split && (curved || slanted) && along.is_none() {
+                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins(), sketch.normal.map(|c| c * side(&header, false, None)))?)
             } else {
                 None
             };
@@ -16158,6 +16349,60 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 reach(start, end).map(Some).map_err(|why| refusal("extrude-extent", "no length", me(why)))
             };
+            if split {
+                let second_offset = header.measure.map(|_| header.second_offset);
+                let mut sides: Vec<(Option<f64>, Option<FaceEnd>, f64, Option<&Parameter>)> = Vec::new();
+                // a second side by a distance counts against the normal
+                let second_run = more.values.iter().find(|(key, _)| *key == "distance2").map(|(_, p)| -p.value * MM);
+                for (goal, bent, object, item, role, past, way, distance) in [
+                    (to, curved, header.to_object, header.to_offset, "Side1Offset", past, 1.0, distance),
+                    (second_to, second_curved, header.second_object, second_offset, "Side2Offset", second_past, -1.0, None),
+                ] {
+                    if bent || leans(goal, sketch.normal) {
+                        let run = |way: f64| ending(object, item, role, &begins(), sketch.normal.map(|c| c * way));
+                        let ahead = |end: &FaceEnd| (dot([0, 1, 2].map(|k| end.point[k] - sketch.origin[k]), sketch.normal) - start).signum();
+                        let (mut end, mut way) = (run(way)?, way);
+                        // the face's place says the side
+                        if ahead(&end) != way {
+                            way = -way;
+                            end = run(way)?;
+                        }
+                        sides.push((None, Some(end), way, None));
+                    } else if let Some(distance) = distance {
+                        sides.push((Some(distance.value * MM), None, distance.value.signum(), Some(distance)));
+                    } else if let Some(length) = second_run.filter(|_| way < 0.0).map_or_else(|| end_at(goal, past, way), |run| Ok(Some(run)))?.filter(|l| *l != 0.0) {
+                        sides.push((Some(length), None, length.signum(), None));
+                    }
+                }
+                if matches!(sides[..], [(_, _, a, _), (_, _, b, _)] if a == b) {
+                    return Err(refusal("extrude-sides", "two sides that end on one side of the start, one at a face not square to it", me("is of two sides that end on one side of its start, one of them at a face that is curved or slanted")));
+                }
+                from_faces += usize::from(from.is_some());
+                to_faces += 1;
+                let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
+                let start_at = from.or(offset.map(|o| o.value * MM)).map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k])));
+                let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+                let bodies = known.acted(design, f, several, &mut out.features);
+                for (length, onto, way, distance) in sides {
+                    distances.extend(distance.map(|p| (out.features.len(), p)));
+                    out.features.push(Feature::Extrude {
+                        bodies: bodies.clone(),
+                        name: unique(named(d, "Extrude", place)),
+                        sketch: sketch.place,
+                        points: points.clone(),
+                        distance: length.map_or(String::new(), |l| format!("{} mm", num(l.abs()))),
+                        from: start_at,
+                        positive: way > 0.0,
+                        operation,
+                        symmetric,
+                        all,
+                        offset: None,
+                        face: false,
+                        more: Sides { onto, ..Sides::default() },
+                    });
+                }
+                continue;
+            }
             let length = end_at(to, past, 1.0)?;
             // the second side counts against the normal
             let second_length = end_at(second_to, second_past, -1.0)?.map(|l| -l);
@@ -16795,7 +17040,7 @@ pub(crate) fn removed(meta: &Meta, bulk: &[u8]) -> BTreeSet<u64> {
 pub fn blockers(data: &[u8]) -> Result<Vec<(u64, Vec<Blocker>)>, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
     let mut out = Vec::new();
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), Some(&mut out))?;
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), Some(&mut out))?;
     Ok(out)
 }
 
@@ -16805,7 +17050,7 @@ pub type Histories = Vec<(u64, Result<History, Refusal>)>;
 /// The histories of the design in the archive `data` (a `.f3d`), by component ([`read`]).
 pub fn of_design(data: &[u8]) -> Result<Histories, Refusal> {
     let (_, meta, bulk) = structure::streams(data).map_err(|e| refusal("streams", "", e.to_string()))?;
-    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), None)
+    read_past(&meta, &bulk, &|| stored_faces(data, false), &|| stored_faces(data, true), &|| stored_alone(data), &|blob, record| flat_sheet(data, blob, record), &|blob, record| face_courses(data, blob, record), None)
 }
 
 /// The tagged faces of the model blobs (`.smb`) of the design in the archive `data`, as far
@@ -16873,6 +17118,29 @@ fn flat_sheet(data: &[u8], name: &str, record: usize) -> Option<FlatSheet> {
         Surface::Plane { origin, normal, .. } => Some([*origin, if face.forward { *normal } else { normal.map(|c| -c) }]),
         _ => None,
     }
+}
+
+/// The points along each edge around a face, mm.
+type Courses = Vec<Vec<[f64; 3]>>;
+
+/// The points along the edges of the face whose tag record is the record `record` of the
+/// model blob `name` of the design in the archive `data`; none where one of them does not read.
+fn face_courses(data: &[u8], name: &str, record: usize) -> Option<Courses> {
+    let members = crate::blob_members(data).ok()?;
+    let blob = members.iter().find(|m| !m.history && m.name == name)?.read(data).ok()?;
+    let (parsed, stream) = crate::parsed(&blob).ok()?;
+    let tagged = autodesk_core::brep::tagged_faces(&parsed, &stream);
+    let all = autodesk_core::brep::named(&parsed, &stream);
+    let same: Vec<_> = all.faces.iter().filter(|f| f.names.iter().any(|n| n.0 == "generic_tag_attrib_def")).collect();
+    let place = tagged.iter().position(|(r, _)| *r == record).filter(|_| same.len() == tagged.len())?;
+    let face = same[place];
+    if face.surface != tagged[place].1.surface {
+        return None;
+    }
+    let mut read = autodesk_core::brep::Edges::of(&parsed, &stream).courses(face.edges.iter().copied());
+    // an edge listed twice is a seam: no border
+    let borders = face.edges.iter().filter(|e| face.edges.iter().filter(|o| o == e).count() == 1);
+    borders.map(|e| read.remove(e)).collect()
 }
 
 /// The tagged faces of a blob with their edges: `all` holds every face of the blob in the
@@ -18921,15 +19189,17 @@ mod tests {
         // a start offset, along the sketch's normal
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
         // on a curved or slanted face, past it, and with a taper, which takes no extended face
-        let onto = |past, taper: Option<&str>| {
-            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past }), taper: taper.map(String::from), ..Sides::default() };
+        let onto = |past, taper: Option<&str>, spline| {
+            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, spline }), taper: taper.map(String::from), ..Sides::default() };
             let mut extent = json!({ "distance": "d1" });
             more.write(&mut extent);
             extent
         };
-        assert_eq!(onto(0.0, None), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "extend_to_face": true }));
-        assert_eq!(onto(-0.5, None), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "to_offset": "-0.5 mm", "extend_to_face": true }));
-        assert_eq!(onto(0.0, Some("2 deg")).get("extend_to_face"), None);
+        assert_eq!(onto(0.0, None, false), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "extend_to_face": true }));
+        assert_eq!(onto(-0.5, None, false), json!({ "distance": "0", "to": [0.0, 15.1, 6.65], "to_offset": "-0.5 mm", "extend_to_face": true }));
+        assert_eq!(onto(0.0, Some("2 deg"), false).get("extend_to_face"), None);
+        // nor a spline face past its edges
+        assert_eq!(onto(0.0, None, true), json!({ "distance": "0", "to": [0.0, 15.1, 6.65] }));
     }
 
     /// MAPPING.md "DeleteFace": the plane among curved faces.
@@ -24228,6 +24498,56 @@ mod tests {
         let mut bare = half(false);
         bare.face.surface = None;
         assert_eq!(deleted_point(&bare).unwrap_err().0, "face on a surface not read");
+    }
+
+    #[test]
+    fn a_point_on_a_face_of_a_body_whose_loops_do_not_say_their_sense() {
+        let up = [0.0, 0.0, 1.0];
+        let cylinder = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: 0.0, cosine: 1.0 };
+        // half a turn, y > 0, between z = 0 and z = 10, its edges in any sense
+        let arc = |z: f64| -> Vec<[f64; 3]> { (0..=32).map(|k| f64::from(k) * PI / 32.0).map(|a| [5.0 * a.cos(), 5.0 * a.sin(), z]).collect() };
+        let edges = vec![arc(0.0), arc(10.0), vec![[-5.0, 0.0, 0.0], [-5.0, 0.0, 10.0]], vec![[5.0, 0.0, 0.0], [5.0, 0.0, 10.0]]];
+        for forward in [true, false] {
+            let face = StoredFace { alone: None, borders: None, outline: None, ..turned_face(cylinder.clone(), forward, vec![]) };
+            let point = course_point(&face, &edges).unwrap();
+            assert!(close(Ok(point), [0.0, 5.0, 5.0]), "{point:?}");
+            let outline = Outline::along(&face, &edges).unwrap();
+            // along +y the line meets the face beyond the axis only: the near half is no face
+            assert!(close(outline.first_met(&[[1.4, -20.0, 3.0]], [0.0, 1.0, 0.0]).ok_or(("", "")), [1.4, (25f64 - 1.96).sqrt(), 3.0]));
+            assert!(close(outline.first_met(&[[1.4, 20.0, 3.0]], [0.0, -1.0, 0.0]).ok_or(("", "")), [1.4, (25f64 - 1.96).sqrt(), 3.0]));
+            // behind the start, above the face, beside the cylinder, a graze, along the axis
+            for (from, way) in [([1.4, 20.0, 3.0], [0.0, 1.0, 0.0]), ([1.4, 20.0, 12.0], [0.0, -1.0, 0.0]), ([5.1, 20.0, 3.0], [0.0, -1.0, 0.0]), ([4.99, 20.0, 3.0], [0.0, -1.0, 0.0]), ([5.0, 0.0, -3.0], up)] {
+                assert_eq!(outline.first_met(&[from], way), None);
+            }
+            // the first of several points that meets it
+            assert!(outline.first_met(&[[9.0, 20.0, 3.0], [0.0, 20.0, 3.0]], [0.0, -1.0, 0.0]).is_some());
+        }
+        // a surface without an open end does not tell which side is the face
+        let torus = Surface::Torus { centre: [0.0; 3], axis: up, u: [1.0, 0.0, 0.0], major: 10.0, minor: 2.0, outward: true };
+        assert_eq!(course_point(&turned_face(torus, true, vec![]), &[ring(12.0, 0.0, false), ring(10.0, 2.0, true)]), None);
+    }
+
+    #[test]
+    fn the_sides_an_extrude_made_show_how_far_it_reaches() {
+        let line = |a: [f64; 3], b: [f64; 3]| NamedEdge { curve: Some(EdgeCurve::Line { origin: a, direction: [0, 1, 2].map(|k| b[k] - a[k]) }), ends: Some((a, b)) };
+        let side = |code: &str, id: i32, edges: Vec<NamedEdge>| StoredFace {
+            face: TaggedFace { tags: vec![(code.to_string(), vec![id])], surface: None },
+            forward: true,
+            alone: None,
+            around: Some(edges),
+            borders: None,
+            outline: None,
+            courses: None,
+            record: None,
+        };
+        let (made, start, up): (BTreeSet<u64>, _, _) = ([7].into(), [0.0, 0.0, 2.0], [0.0, 0.0, 1.0]);
+        // up from the start plane by 3, an edge across, one that begins elsewhere, either way round
+        let own = side("4", 7, vec![line([1.0, 0.0, 2.0], [1.0, 0.0, 5.0]), line([1.0, 0.0, 5.0], [4.0, 0.0, 5.0]), line([4.0, 0.0, 5.0], [4.0, 0.0, 2.0]), line([4.0, 0.0, 3.0], [4.0, 0.0, 4.0])]);
+        assert_eq!(sides_reach(&[own.clone()], &made, start, up), Some((3.0, vec![[1.0, 0.0, 5.0], [4.0, 0.0, 5.0]])));
+        assert_eq!(sides_reach(&[own.clone()], &made, start, [0.0, 0.0, -1.0]).map(|r| r.0), Some(-3.0));
+        // another extrude's faces, a face at its end, and one of its own of another length
+        assert_eq!(sides_reach(&[side("4", 8, own.around.clone().unwrap()), side("2", 7, own.around.clone().unwrap())], &made, start, up), None);
+        assert_eq!(sides_reach(&[own, side("5", 7, vec![line([9.0, 0.0, 2.0], [9.0, 0.0, 6.0])])], &made, start, up), None);
     }
 
     #[test]

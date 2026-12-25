@@ -189,7 +189,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   built; **a negative one makes no body and no error**. The same solid as one side that starts there
   (`from`, or `start_offset`) is built exactly, of a sketch's region and of a linked face alike.
 - `extend_to_face` takes a plane, cylinder, cone, sphere or torus; a spline face is "not supported
-  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus".
+  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus". `to` alone on
+  one is built where the face lies over the whole profile (`Yesoul S3.f3d` `Prong`).
+- `extend_to_face` to a cylinder exactly as wide as the profile, or a plane along the extrude, is
+  refused ("the To face, extended, does not meet the whole profile"); with a `to_offset` the
+  same is "the profile reaches past the offset surface of the To face".
+- `extend_to_face` to the body's own outer cylinder where flutes cut into it takes out more than there
+  is, with no error (`the-circuit-graver-ii v42.f3z` `leadscrew-knob` Extrude5: 106.46 of at most
+  102.60 mm³). A `to` point in the air beside the face gives the right cut there by chance.
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and
