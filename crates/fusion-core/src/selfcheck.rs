@@ -1897,7 +1897,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "thin-outlines-drawn" => ("Outline of a thin extrude drawn", "sketch", "degraded"),
         "extrude-of-faces-and-sketch" => ("Extrude of faces and a sketch split", "extrude", "degraded"),
         "extrude-from-face" => ("Extrude from a face starts at a fixed place", "extrude", "degraded"),
-        "extrude-to-face" => ("Extrude to a face given as a length", "extrude", "degraded"),
+        "extrude-to-face" => ("Extrude or hole to a face given as a length", "extrude", "degraded"),
         "edges-of-faces" => ("Fillet or chamfer of a face given by its edges", "feature", "degraded"),
         "full-round-fixed" => ("Full round with a fixed radius", "feature", "degraded"),
         "rule-fillet-edges" => ("Rule fillet on fixed edges", "feature", "degraded"),
