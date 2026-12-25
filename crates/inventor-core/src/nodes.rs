@@ -75,6 +75,7 @@ pub const INT_LINK: &str = "17b3e814";
 /// A pattern direction taken from an edge.
 pub const EDGE_DIRECTION: &str = "a244457b";
 pub const PLANE: &str = "ce52df42";
+pub const CYLINDER: &str = "528a064a";
 pub const FACE_SURFACE: &str = "151280f0";
 pub const FACE_ITEM: &str = "509fb5cc";
 pub const FACE_ID: &str = "03aa812c";
@@ -1658,6 +1659,21 @@ impl<'a> Model<'a> {
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
         Some(three(&v))
+    }
+
+    /// The cylinder (`528a064a`) a generated gear stands on: a point of its axis, its axis
+    /// and its radius (cm).
+    pub fn cylinder(&self, number: u32) -> Option<([f64; 3], [f64; 3], f64)> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != CYLINDER {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout).at_end(136).ok()?;
+        let v = (0..8)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        Some((three(&v[..3]), three(&v[5..]), v[3]))
     }
 
     /// Every record, decoded or not, in node order.

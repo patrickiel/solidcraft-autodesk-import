@@ -12,6 +12,7 @@ use crate::drill::{self, Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
+use crate::gear::Teeth;
 use crate::kinds;
 use crate::model::*;
 use crate::nodes::{self as n, Body, Model, Record};
@@ -184,6 +185,8 @@ enum Kind {
     Loft,
     /// trims a solid at a plane or divides it in two there
     Split,
+    /// the teeth the spur gear generator cuts
+    SpurGear,
 }
 
 /// A feature that made it into the model.
@@ -4903,6 +4906,9 @@ impl<'a> Converter<'a> {
         {
             return Some(Kind::Body);
         }
+        if class.is_some_and(kinds::is_spur_gear) {
+            return Some(Kind::SpurGear);
+        }
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
@@ -5126,6 +5132,7 @@ impl<'a> Converter<'a> {
                 Kind::Sweep => "sweep",
                 Kind::Loft => "loft",
                 Kind::Split => "split",
+                Kind::SpurGear => "spur gear",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5185,6 +5192,10 @@ impl<'a> Converter<'a> {
                 (Kind::Split, Body::Feature { properties }) => {
                     self.out.counts.split += 1;
                     self.split(f.number, properties, &name)
+                }
+                (Kind::SpurGear, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.spur_gear(f.number, properties, &name)
                 }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
@@ -9506,6 +9517,125 @@ impl<'a> Converter<'a> {
         for p in reach {
             self.grow(p);
         }
+        Ok(())
+    }
+
+    /// The teeth of the spur gear generator: the body is cut down to the tip circle where it
+    /// reaches past it, then one gap between two teeth is cut and repeated about the axis.
+    /// Docs: FORMAT.md "Spur gear", MAPPING.md "Spur gear".
+    fn spur_gear(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        // the generator's parameters by their own names, behind its prefix (`iFeature1:1:`)
+        let given = |own: &str| -> R<(String, f64)> {
+            properties
+                .iter()
+                .find_map(|&p| match &m.get_as(p, n::PARAMETER)?.body {
+                    Body::Parameter { name, value, .. }
+                        if name.rsplit(':').next() == Some(own) =>
+                    {
+                        Some((self.parameter(p)?.to_string(), *value))
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| format!("its parameter {own} could not be read"))
+        };
+        if given("da_straighttooth")?.1 < 0.5 {
+            return Err("its teeth are helical, which are not carried over yet".into());
+        }
+        let (count, teeth) = given("da_z")?;
+        if !(1.0..=10_000.0).contains(&teeth) || teeth.fract() != 0.0 {
+            return Err(format!("its number of teeth {teeth} is not a whole number"));
+        }
+        let (tip, root, width) = (given("da_da")?, given("da_df")?, given("da_b")?);
+        let teeth = Teeth {
+            count: (&count, teeth as u32),
+            tip: (&tip.0, tip.1 * 10.0),
+            root: (&root.0, root.1 * 10.0),
+        };
+        let (point, axis, blank) = properties
+            .iter()
+            .find_map(|&p| m.cylinder(p))
+            .ok_or("the cylinder it stands on could not be read")?;
+        let (origin, x, y) = properties
+            .iter()
+            .find_map(|&p| match m.get_as(p, n::PLANE)?.body {
+                Body::Plane {
+                    origin,
+                    dir_u,
+                    dir_v,
+                } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .ok_or("the plane its teeth start at could not be read")?;
+        let (axis, x, y) = (unit(axis)?, unit(x)?, unit(y)?);
+        let normal = cross(x, y);
+        if (dot(normal, axis).abs() - 1.0).abs() > 1e-9 {
+            return Err("the plane its teeth start at does not stand across its axis".into());
+        }
+        // the plane need not start on the axis
+        let along = dot(sub(origin, point), axis);
+        let frame = Frame {
+            origin: mul(add(point, mul(axis, along)), 10.0),
+            x,
+            y,
+            normal,
+        };
+        let (gap, inside) = teeth
+            .gap()
+            .ok_or("its numbers do not give the gap between two teeth")?;
+
+        // the teeth run from the plane against its normal
+        let mut cut = |own: &str, items: Vec<Item>, inside: V2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(width.0.clone()),
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        let mut b = Built::new(name, Kind::SpurGear);
+        // a shaft thicker than the gear is turned down first, a ring bored out
+        let reach = blank * 10.0;
+        if teeth.internal() || reach > tip.1 * 5.0 + 1e-6 {
+            let own = format!("{name}_tip");
+            let (items, inside) = teeth.to_tip(reach * 1.1);
+            cut(&own, items, inside);
+            b.more.push(own);
+        }
+        cut(name, gap, inside);
+        let all = format!("{name}_teeth");
+        self.out.steps.push(Step::Pattern(Pattern {
+            name: all.clone(),
+            features: vec![name.to_string()],
+            solids: None,
+            kind: PatternKind::Circular {
+                origin: vec3(frame.origin),
+                direction: vec3(normal),
+                count: count.clone(),
+                angle: None,
+                reversed: false,
+                centred: false,
+            },
+            skip: Vec::new(),
+        }));
+        b.more.push(all);
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
         Ok(())
     }
 

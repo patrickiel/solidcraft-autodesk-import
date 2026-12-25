@@ -674,7 +674,8 @@ part). Every statement holds on all 148:
 
 ### The kinds that are not carried over
 
-Features of a kind the importer has no rule for, in the 2963 parts of the corpus (of 17,716
+Features of a kind the importer had no rule for when this was counted (coil, emboss and spur
+gear have one now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -757,7 +758,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
-  of Inventor (spur gear, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
+  of Inventor (spur gear: "Features" below, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
   classes and the same form of properties: parameters, then planes, axes and points. A
   class that is not in the table is told by its number.
 - **All zeros** (older and converted files): only coils, face drafts and splits were found so
@@ -1155,6 +1156,49 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+
+**Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
+classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
+feature with no sketch and no reference to a face it made. 42 of them in 41 parts (2015 to
+2026), the properties in one of three fixed orders (tag = `d83ef271`):
+
+| Form | Properties | Order |
+|---|---|---|
+| on a blank of its own (35) | 58 | tag, `Output:d7`, `d6`, tag, `d5`, `d4`, tag, tag, `d3`, `d2`, tag, tag, `d1`, `d0`, cylinder `528a064a`, plane `ce52df42`, `da_aw`, the plane again, `da_b`, `da_beta`, `da_d`, `da_da`, `da_df`, `da_dw`, `da_lefttooth`, `da_righttooth`, `da_straighttooth`, `da_z`, `da_z2`, then booleans and the solid `d5daaa83` |
+| on a shaft (5) | 58 | tag, tag, `d7`, `d6`, tag, tag, `d5`, `d4`, tag, `d3`, `d2`, tag, `d1`, `d0`, then as above |
+| internal (2) | 65 | tag, `d9`, `d8`, tag, `d7`, …, `d0`, cylinder, `da_aw`, `da_b`, …, `da_z2`, plane, then booleans |
+
+- **Parameters** carry the generator's prefix (`iFeature1:1:`); their own name is what follows the
+  last `:`. Teeth `da_z`, tip diameter `da_da`, root diameter `da_df`, pitch diameter `da_d`,
+  working pitch diameter `da_dw`, width `da_b`, helix angle `da_beta`; `da_straighttooth`,
+  `da_lefttooth`, `da_righttooth` 1 or 0; teeth of the mate `da_z2`, centre distance `da_aw`.
+- The `Output:dN` are the generator's own numbers and say nothing more: three pairs of the tooth
+  count and 360°, an angle of 0° and the width. An internal gear has two more, 0° and 10 mm (in
+  both, while `da_b` is 10 and 5 mm: presumably the length its bore is cut over).
+- **Cylinder `528a064a`**: from the end of the node, 17 f64: a point of the axis, the radius
+  twice, the axis, the reference direction, four zeros, −π, π (cm). It is the blank's.
+- **Where the teeth stand** (40 of 40 straight gears). The centre is the plane's origin projected
+  on the cylinder's axis; the origin itself can lie off it. The teeth run from the plane against
+  its normal u × v over `da_b`. Its second direction v points at the middle of a tooth, in an
+  internal gear at the middle of a gap between two teeth.
+- **The flank of a straight tooth is one arc, not an involute.** With the pitch angle p = 2π/z
+  it goes through three points, by their angle from the middle of the tooth: p/8 on the tip
+  circle, 3p/8 on the root circle, and p/4 on the circle 5/9 of the way from the smaller to the
+  larger of the two radii. In a gear of full depth (tip 1, root 1.25 modules) that third circle
+  is the pitch circle; in one of another depth (`Spur Gear13.ipt`, tip 0.75 modules) and in an
+  internal gear it is not. `da_d`, `da_dw` and a pressure angle do not come in. The root is an
+  arc of the root circle, with no fillet. **Evidence:** radius and centre distance of every
+  flank in the stored solids of the 37 gears not on a shaft, both internal ones among them (z 10
+  to 80), within 1e-12 mm; of the three straight ones on shafts (`Back Drive Transfer
+  Shaft.ipt` z 16, `Winder Transfer Shaft.ipt` z 51 and z 18) to the 1e-4 mm compared.
+- **The blank.** A shaft can be thicker than the tip circle and is turned down to it over the
+  width of the teeth (`Winder Transfer Shaft.ipt` `Spur Gear1`: 30 to 29.15 mm; `Back Drive
+  Transfer Shaft.ipt`: 9.832 to 9.455 mm). An internal gear starts as a full disc of 1.1 times
+  `da_df`, and the feature bores it to the tip circle. Teeth shorter than `da_b` in the finished
+  part were cut by other features.
+- **Open: helical teeth** (`da_straighttooth` 0): `Front Drive Transfer Shaft.ipt` (z 15) and
+  `Shaft1.ipt` (z 51). Their flanks are B-spline surfaces; how these follow from the numbers is
+  not known.
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By

@@ -26,6 +26,7 @@ pub mod document;
 pub mod drill;
 pub mod finder;
 pub mod formula;
+pub mod gear;
 pub mod iprops;
 pub mod kinds;
 pub mod layouts;

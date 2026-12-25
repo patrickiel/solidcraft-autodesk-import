@@ -66,15 +66,16 @@ const CLASSES: &[(&str, &str)] = &[
     ("ef6fe12a", "lip"),
     ("aeaa5405", "grill"),
     ("ea377238", "snap fit"),
-    ("5925d773", "spur gear"),
-    ("67896236", "spur gear"),
-    ("066ba17b", "spur gear"),
+    ("5925d773", SPUR_GEAR),
+    ("67896236", SPUR_GEAR),
+    ("066ba17b", SPUR_GEAR),
     ("e4e0d41d", "shaft keyway"),
     ("c3939949", "shaft keyway"),
     ("716fd7b2", "hub keyway"),
     ("a3da1129", "hub keyway"),
     ("9fe9c133", "hub groove"),
 ];
+const SPUR_GEAR: &str = "spur gear";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
@@ -118,6 +119,11 @@ const PROPERTIES: &[(&[&str], &str)] = &[
 
 fn look(table: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
     table.iter().find(|(k, _)| *k == key).map(|(_, name)| *name)
+}
+
+/// Whether the class is the spur gear generator's.
+pub fn is_spur_gear(class: &str) -> bool {
+    look(CLASSES, class) == Some(SPUR_GEAR)
 }
 
 /// What the entry is. `class`: that of its label; `node`: its node type; `properties`: the

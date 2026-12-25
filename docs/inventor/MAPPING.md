@@ -1024,6 +1024,21 @@ along it (the document and the command as for an extrude).
   0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
   crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
 
+**Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
+axis. The steps carry the feature's name:
+
+- `NAME_tip_sketch`, `NAME_tip`: only where the blank is wider than the tip circle (a ring cut
+  away) and in an internal gear (the bore, `da_da`); a cut over `da_b`.
+- `NAME_sketch`: the gap, on the plane the teeth start at, about the axis. Two equal arcs as
+  flanks, an arc of the root circle, and two lines that close it outside the body. Construction
+  rays from the axis carry the angles (`135 deg / da_z`, `90 deg / da_z`, `45 deg / da_z`) and
+  radii of the arc's three points, so the sketch follows `da_z`, `da_da` and `da_df`.
+- `NAME`: the cut over `da_b`, against the plane's normal; `NAME_teeth`: its circular pattern,
+  `da_z` times over the full turn.
+
+These are the gear's own numbers, never the stored solid's faces, and the result is checked like
+every history. Not carried over (`feature-error`): helical teeth; fewer than five teeth.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is
