@@ -1616,7 +1616,9 @@ component stays its solids):
   primitive, a Mirror, a pattern and an import feature do: a base feature's or a Form's body
   is named as for a Move, `history::name_imported`; confirmed: `Y 1610 Ballscrew` of `PrintNC V4
   Woodcutter V4.0.38.f3d`), and one of the several
-  bodies of one extrude unless a join that keeps no tools takes them all
+  bodies of one extrude unless they are all among its tools (a join or a cut, kept or
+  not: which is which does not matter; confirmed: `Rotating Platform` of
+  `tangletron-3000.f3z`) or a join that keeps no tools takes them all
   (`combine-body`, with what). The bodies of one feature that a joining extrude made one
   count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
   ("Bodies of a join or cut", rule 2).

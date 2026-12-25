@@ -9105,6 +9105,15 @@ fn name_made(features: &mut [Feature], at: usize, made: &[u64], taken: &[Taken])
     }
 }
 
+/// Whether it does not matter to a Combine which record of `lumps`, a feature's several
+/// bodies, is which: they are all tools, or a join that keeps no tools (`melts`) takes them
+/// all. `used` are the records it names and their makers, the target first, `tools` those
+/// behind it.
+fn whichever(lumps: &[u64], used: &[(u64, u64)], tools: &[(u64, u64)], melts: bool) -> bool {
+    let all = |of: &[(u64, u64)]| lumps.len() > 1 && lumps.iter().all(|r| of.iter().any(|u| u.0 == *r));
+    all(tools) || melts && all(used)
+}
+
 /// Whether the join whose lists `acts` are found no body to join: it made its bodies itself,
 /// and no selection of a body names one (docs/fusion/FORMAT.md "A join that makes a body").
 fn joins_nothing(design: &Design, acts: &Acts) -> bool {
@@ -12836,10 +12845,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             for &(record, maker) in used.iter().filter(|u| !mirrored.contains(&u.0) && !patterned.contains(&u.0) && !is_imported(design.group(u.1))) {
                 let made = records.get(&maker).map(Vec::as_slice).unwrap_or_default();
-                // of several bodies not told apart: right only when a join takes them all
                 let lumps = apart(made, &taken);
-                let all = lumps.len() > 1 && lumps.iter().all(|r| used.iter().any(|u| u.0 == *r));
-                if !told.contains(&maker) && made.len() > 1 && lumps[..] != [record] && !(operation == "join" && !c.keep && all) {
+                let tools = &used[usize::from(target.is_none())..];
+                if !told.contains(&maker) && made.len() > 1 && lumps[..] != [record] && !whichever(&lumps, &used, tools, operation == "join" && !c.keep) {
                     let what = "one of an extrude's several bodies";
                     return Err(refusal("combine-body", what, me(&format!("names {what}, which are not told apart"))));
                 }
@@ -20612,6 +20620,19 @@ mod tests {
         assert!(!nothing(&[&[34], &[], &[17, 15]]));
         assert!(!nothing(&[&[34], &[], &[15]]));
         assert!(!nothing(&[&[34], &[], &[]]));
+    }
+
+    /// `tangletron-3000.f3z`, `Rotating Platform`: a join that keeps its tools and a cut both
+    /// name every body of one extrude as tools.
+    #[test]
+    fn a_combine_takes_all_the_bodies_of_one_extrude_as_its_tools() {
+        let used = [(50, 9), (32, 10), (33, 10)];
+        assert!(whichever(&[32, 33], &used, &used[1..], false));
+        // one of them only, or one as the target, unless a join melts them all
+        assert!(!whichever(&[32, 33], &used[..2], &used[1..2], true));
+        assert!(!whichever(&[32, 33], &used[1..], &used[2..], false));
+        assert!(whichever(&[32, 33], &used[1..], &used[2..], true));
+        assert!(!whichever(&[32], &used, &used[1..], false));
     }
 
     #[test]

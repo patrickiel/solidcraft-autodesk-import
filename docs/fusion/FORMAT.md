@@ -3462,7 +3462,7 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   place, so the body is probably one that was changed or moved later. Not looked into further.
   In `Plant Platform.f3d` (above) 1189 is entry 1, as the rule says.
   **Not covered**: pieces with more or fewer entries than bodies (`tangletron-3000.f3z` 24227:
-  3 entries, 2 bodies),
+  3 entries, 2 bodies; its Combines 2 and 3 name both as tools, so the order does not matter),
   the letters of a sketch text (`Prusawire Supplemental Badge (Combined)` 361: four letters,
   bodies 521, 526, 531, 536, of which Emboss 16615 and RemoveBody 18089 name 521; all 24 orders
   tried, and in each SolidCraft refuses its Extrude5, a boolean), a profile of several pieces
