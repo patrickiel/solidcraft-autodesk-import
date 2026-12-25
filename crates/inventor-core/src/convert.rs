@@ -7547,7 +7547,8 @@ impl<'a> Converter<'a> {
         // the step made a round face for each edge it names and no more (it rounded no
         // edge besides); the edge one of them
         // runs on into is gone all the same (the round took its place), and one further
-        // along is in the body after the step as it was
+        // along is in the body after the step as it was, or that edge itself is and the chain
+        // would take it
         let made = around
             .after
             .iter()
@@ -7570,7 +7571,10 @@ impl<'a> Converter<'a> {
                             .any(|a| a.inner.iter().any(|m| same(m[1], *p)))
                     };
                     if next.iter().any(kept) {
-                        return !first;
+                        return !first
+                            || next.iter().any(|p| {
+                                kept(p) && crate::blend::rounds_on(solid, &reached, *p)
+                            });
                     }
                     reached.extend(next);
                 }

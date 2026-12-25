@@ -968,17 +968,22 @@ writers) when all of this holds on the file's bodies before and after the featur
 - the step made no more round faces than the feature names edges (it rounded none besides);
 - one of the set's edges runs on smoothly at an end into an edge that is not of the set
   (`blend::runs_on`: the two leave their common end in opposite directions within 1e-4 rad;
-  lines, circles, ellipses, and splines that end there), and that edge is not in the body
-  after the step as it was;
-- an edge further along that smooth run is in the body after the step as it was.
+  lines, circles, ellipses, and splines that end there);
+- an edge further along that smooth run is in the body after the step as it was; or the edge
+  next to the named one is, and the two bend the same way (`blend::rounds_on`: both convex or
+  both concave, the faces beside each more than about 1 degree apart), so that SolidCraft's
+  chain takes it.
 
 `hotend mount.ipt` `Fillet2`: each of its two lines runs on into the arc an earlier round of
 the same radius left, and that into an edge the file did not round; SolidCraft's chain
-rounds all three. Such a set also gets a point for each piece of its edges that carries no
+rounds all three. `BA27.ipt` `Fillet1`: its four upright edges (z 0 to 25) run on straight down
+into the convex edges of the plate below (z -3 to 0), which the file rounds two features
+later. Such a set also gets a point for each piece of its edges that carries no
 edge id (`blend::pieces`, as a chamfer). Where the edge next to a named one is itself
-unchanged after the step the chain stays: SolidCraft's chain does not take it either, and
+unchanged after the step and bends the other way (a convex edge that runs on into a concave
+one) the chain stays: SolidCraft's chain does not take it either, and
 without the chain the round ends another way (`Gear Housing Case R.ipt` `Fillet13`,
-`suporte para arma.ipt`: exact with the chain, not without). Every other set keeps the
+`suporte para arma.ipt`: exact with the chain; the second not without). Every other set keeps the
 chain: it rounds nothing the file did not, and the script stays as it was. A command script writes `turn: "mitre"`: a new `solid.fillet` without
 `turn` is `auto` (it sweeps the corners the ball can pass), and the file's bodies are the
 mitred ones (`Arm - forearm r.ipt` `Fillet2`: 28 faces with auto for the file's 26, 0.64 mm³

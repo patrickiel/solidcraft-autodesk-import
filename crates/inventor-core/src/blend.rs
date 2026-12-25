@@ -746,6 +746,51 @@ pub fn runs_on(solid: &Solid, picked: &[V3]) -> Vec<V3> {
     next
 }
 
+/// Whether SolidCraft's tangent chain takes the edge with the middle `next` along with the
+/// `picked` ones that run on smoothly into it (MAPPING.md "Fillet"): it does when both are
+/// convex or both concave, and stops where a convex edge runs on into a concave one.
+pub fn rounds_on(solid: &Solid, picked: &[V3], next: V3) -> bool {
+    let own = bend(solid, next);
+    runs_on(solid, &[next])
+        .into_iter()
+        .filter(|p| picked.contains(p))
+        .any(|p| {
+            matches!((bend(solid, p), own), (Some(a), Some(b))
+                if a.abs() > SHARP && b.abs() > SHARP && (a > 0.0) == (b > 0.0))
+        })
+}
+
+/// The sine of the angle by which the two faces beside the edge with the middle `at` turn
+/// there: positive on a convex edge, negative on a concave one, 0 where they meet smoothly.
+fn bend(solid: &Solid, at: V3) -> Option<f64> {
+    let e = solid
+        .inner
+        .iter()
+        .position(|m| length(sub(m[1], at)) <= 1e-9)?;
+    let mut uses = solid.faces.iter().enumerate().flat_map(|(i, face)| {
+        face.loops.iter().flat_map(move |l| match l {
+            Loop::Edges(uses) => uses
+                .iter()
+                .filter(|u| u.0 == e)
+                .map(|u| (i, u.1))
+                .collect(),
+            Loop::Vertex(_) => Vec::new(),
+        })
+    });
+    let ((one, along), (other, _), None) = (uses.next()?, uses.next()?, uses.next()) else {
+        return None;
+    };
+    // the face lies on the left of its edge seen against its outward normal
+    let run = unit(sub(solid.inner[e][2], solid.inner[e][0]))?;
+    let run = if along { run } else { mul(run, -1.0) };
+    let into = cross(outward(solid, one, at)?, run);
+    Some(-dot(into, outward(solid, other, at)?))
+}
+
+/// The least sine of the angle between two faces for their edge to be one a round can take:
+/// about 1 degree.
+const SHARP: f64 = 0.02;
+
 /// Two edges run on smoothly into each other when the directions in which they leave their
 /// common end are opposite within about 1e-4 rad (1 - cos).
 const SMOOTH: f64 = 5e-9;
@@ -1038,6 +1083,62 @@ mod tests {
         assert_eq!(runs_on(&solid, &[y]), Vec::<V3>::new());
         assert_eq!(runs_on(&solid, &[arc]), vec![x]);
         assert_eq!(runs_on(&solid, &[[1.0, 1.0, 1.0]]), Vec::<V3>::new());
+    }
+
+    #[test]
+    fn the_chain_goes_on_where_the_edge_bends_the_same_way() {
+        // an edge up along z from the origin and one down, each between a face on x = 0 and
+        // one on y = 0; `along`: how the faces on x = 0 use their edge, which says on which
+        // side of it they lie
+        let solid = |along: [bool; 2]| {
+            let plane = |normal: V3| Surface::Plane {
+                origin: [0.0; 3],
+                normal,
+                u: [0.0, 0.0, 1.0],
+            };
+            let face = |surface: usize, edge: usize, along: bool| Face {
+                surface,
+                forward: true,
+                loops: vec![Loop::Edges(vec![(edge, along)])],
+                blends: Vec::new(),
+                made: Vec::new(),
+                matched: Vec::new(),
+            };
+            Solid {
+                points: vec![[0.0; 3], [0.0, 0.0, 10.0], [0.0, 0.0, -3.0]],
+                curves: vec![Curve::Line {
+                    origin: [0.0; 3],
+                    direction: [0.0, 0.0, 1.0],
+                }],
+                edges: vec![
+                    crate::brep::Edge { start: 0, end: 1, curve: 0, forward: true },
+                    crate::brep::Edge { start: 2, end: 0, curve: 0, forward: true },
+                ],
+                inner: vec![
+                    [[0.0, 0.0, 2.5], [0.0, 0.0, 5.0], [0.0, 0.0, 7.5]],
+                    [[0.0, 0.0, -2.25], [0.0, 0.0, -1.5], [0.0, 0.0, -0.75]],
+                ],
+                surfaces: vec![plane([1.0, 0.0, 0.0]), plane([0.0, 1.0, 0.0])],
+                faces: vec![
+                    face(0, 0, along[0]),
+                    face(1, 0, !along[0]),
+                    face(0, 1, along[1]),
+                    face(1, 1, !along[1]),
+                ],
+                ..Solid::default()
+            }
+        };
+        let (up, down) = ([0.0, 0.0, 5.0], [0.0, 0.0, -1.5]);
+        assert_eq!(bend(&solid([true, false]), up), Some(1.0));
+        assert_eq!(bend(&solid([true, false]), down), Some(-1.0));
+        // convex into convex (BA27.ipt Fillet1), concave into concave
+        assert!(rounds_on(&solid([true, true]), &[up], down));
+        assert!(rounds_on(&solid([false, false]), &[up], down));
+        // convex into concave and the other way
+        assert!(!rounds_on(&solid([true, false]), &[up], down));
+        assert!(!rounds_on(&solid([false, true]), &[up], down));
+        // not from an edge that is not picked
+        assert!(!rounds_on(&solid([true, true]), &[], down));
     }
 
     #[test]
