@@ -183,8 +183,13 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   before. A body cut and pasted elsewhere is no longer imported a second time where it was: 158
   bodies in 38 components of 28 files; 3 components with history held that one body only
   (`PrintNC_Logo.f3d`, two `Shifter_Cover`) and are empty now. MoveBody `74479086` is read
-  (`Reciprocating Motion.f3d`: 20 components with history, 3 stay solids). **Next** of these: one
-  of a revolve's several bodies.
+  (`Reciprocating Motion.f3d`: 20 components with history, 3 stay solids).
+- A join whose selections name no body is a new body, and a Combine takes all bodies of one extrude
+  as tools (`planet 4 v2` of `MGB_3.f3z`, `Rotating Platform` of `tangletron-3000.f3z`). A join with
+  a loose piece needs no form of its own while a later join connects it; only `Crankcase body` of
+  the Radial Engine would need its regions split. Left of "one of an extrude's several bodies": the
+  letters of a text (Prusawire Badge; SolidCraft refuses its Extrude5 in any order) and components
+  with other blockers besides.
 - Read since: extrudes from or to a face with an offset from it, to a face from a start offset, two
   sides with an end at a face, a construction plane as the object, and the face by its copy's
   number, not its tags (`docs/fusion/FORMAT.md` "Extrude"). 8 components gained (`BKHM15 Riser`, `Button`,
