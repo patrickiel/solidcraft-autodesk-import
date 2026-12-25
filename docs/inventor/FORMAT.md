@@ -1703,12 +1703,18 @@ unless a number is given):
 - **Shell, lump.** Faces of a shell are chained by `next`, the shells of a lump too. A lump is
   one connected piece of material; a body with more than one lump occurs. A lump with more
   than one shell (2 % of the parts, up to 5 shells; closed hollow sections of welded frames)
-  has one outer shell and voids inside it. In 98 of the 99 such lumps of the corpus the
-  **first** shell is the outer one: the box around its vertices contains the boxes of the
-  others with room on every side. The faces of a void follow the rule of all faces: their
-  outward normal points out of the material, here into the void. The one other lump
-  (`NSK 30BER20HV1V.ipt`, a bearing) has two shells of which neither contains the other; what
-  that means is not known.
+  has one outer shell and voids inside it. Nearly always the **first** shell is the outer one.
+  It is the one whose extent contains the extents of the others with room on every side. The
+  extent is that of the faces, not of the vertices: a ring's circles have one vertex each and a
+  ball has none, so the vertices of a bearing span a flat box or no box (`BEARING_5_16_5.ipt`: a void
+  that is one whole sphere; `Bearing-Turbine.ipt`, `newfocus_9356.ipt`). The faces of a void
+  follow the rule of all faces: their outward normal points out of the material, here into the
+  void. `NSK 30BER20HV1V.ipt` confirms it: its rebuilt history has the volume of the outer
+  shell less the void.
+  Not explained: three parts whose lump holds shells of equal size side by side, none inside
+  another: `2 Omni AS, No Insert.ipt` (four shells of 15 faces, a quarter turn apart),
+  `276-6498-015 Rev1.ipt` (two of 137 faces) and `Wheel_new1.ipt` (two of 1734 faces, one
+  twice as large as the other, and smaller ones).
 
 **Tolerant records.** `tvertex-vertex`, `tedge-edge` and `tcoedge-coedge` (168 of 4985 parts)
 stand where a `vertex`, `edge` or `coedge` would and start with the same fields. They mark

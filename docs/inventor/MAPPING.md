@@ -2330,8 +2330,10 @@ Reading rules:
 - From each such body follow lump → shell → face → loop → coedge → edge → vertex → point and
   the surfaces and curves they use. Records not reached this way are not looked at.
 - Each lump is one solid. A lump with several shells is a solid with voids: its outer shell is
-  the one whose vertex box contains the vertex boxes of all the others with room (more than
-  1e-6 mm) on every side; the others are the voids. When no shell is such: reason
+  the one whose box contains the boxes of all the others with room (more than 1e-6 mm) on
+  every side; the others are the voids. For the outer shell the box counts that it reaches for
+  certain (vertices, points on its edges, whole circles, spheres and tori), for the others the
+  one they cannot leave (`brep::shell_boxes`). When no shell is such: reason
   `lump with several shells`.
 - **Anything that cannot be carried over exactly makes the whole part "no reference"**, with a
   list of what was in the way; no partial STEP is written. The reasons are named after the

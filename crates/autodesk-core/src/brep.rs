@@ -3238,32 +3238,6 @@ impl<'a> Reader<'a> {
         Ok((next_shell, faces))
     }
 
-    /// `[min, max]` of the vertices of `faces`; `None` without vertices.
-    fn vertex_box(&self, faces: &[Face]) -> Option<[V3; 2]> {
-        let mut b: Option<[V3; 2]> = None;
-        let mut take = |p: V3| {
-            let b = b.get_or_insert([p, p]);
-            for i in 0..3 {
-                b[0][i] = b[0][i].min(p[i]);
-                b[1][i] = b[1][i].max(p[i]);
-            }
-        };
-        for face in faces {
-            for l in &face.loops {
-                match l {
-                    Loop::Vertex(v) => take(self.out.points[*v]),
-                    Loop::Edges(edges) => {
-                        for &(e, _) in edges {
-                            take(self.out.points[self.out.edges[e].start]);
-                            take(self.out.points[self.out.edges[e].end]);
-                        }
-                    }
-                }
-            }
-        }
-        b
-    }
-
     fn body_solids(
         &mut self,
         number: usize,
@@ -3307,9 +3281,9 @@ impl<'a> Reader<'a> {
             }
             // the outer shell first; the others are voids inside it
             if shells.len() > 1 {
-                let boxes: Vec<_> = shells.iter().map(|f| self.vertex_box(f)).collect();
+                let boxes: Vec<_> = shells.iter().map(|f| shell_boxes(&self.out, f)).collect();
                 let outer = (0..shells.len()).find(|&i| {
-                    (0..shells.len()).all(|j| i == j || strictly_inside(boxes[j], boxes[i]))
+                    (0..shells.len()).all(|j| i == j || strictly_inside(boxes[j][1], boxes[i][0]))
                 });
                 match outer {
                     Some(i) => shells.swap(0, i),
@@ -3420,6 +3394,103 @@ fn off_curve(curve: &Curve, t: f64, p: V3) -> f64 {
 /// How far a vertex may lie from the spline of its edge or of its face, beyond three times the
 /// spline's own tolerance (mm).
 const SPLINE_END: f64 = 1e-3;
+
+/// Widens the box `b` to hold `p`.
+fn take(b: &mut Option<[V3; 2]>, p: V3) {
+    let b = b.get_or_insert([p, p]);
+    for i in 0..3 {
+        b[0][i] = b[0][i].min(p[i]);
+        b[1][i] = b[1][i].max(p[i]);
+    }
+}
+
+/// Two boxes `[min, max]` around the shell `faces` of `s`: one it reaches on every side at least
+/// (points that lie on it, whole circles, whole spheres and tori) and one it stays inside.
+fn shell_boxes(s: &Solid, faces: &[Face]) -> [Option<[V3; 2]>; 2] {
+    let (mut least, mut most) = (None, None);
+    let around = |b: &mut Option<[V3; 2]>, centre: V3, reach: V3| {
+        take(b, sub(centre, reach));
+        take(b, crate::geom::add(centre, reach));
+    };
+    for face in faces {
+        let surface = &s.surfaces[face.surface];
+        // a flat or a ruled face lies between its edges, any other within its surface
+        let whole = match surface {
+            Surface::Plane { .. } | Surface::Cone { .. } => None,
+            Surface::Sphere { centre, radius, .. } => Some((*centre, [radius.abs(); 3])),
+            Surface::Torus {
+                centre,
+                axis,
+                major,
+                minor,
+                ..
+            } => Some((
+                *centre,
+                axis.map(|a| major.abs() * (1.0 - a * a).max(0.0).sqrt() + minor.abs()),
+            )),
+            Surface::Spline(net) => {
+                for &p in &net.points {
+                    around(&mut most, p, [net.tolerance; 3]);
+                }
+                None
+            }
+        };
+        if let Some((centre, reach)) = whole {
+            around(&mut most, centre, reach);
+            if face.loops.is_empty() {
+                around(&mut least, centre, reach);
+            }
+        }
+        for l in &face.loops {
+            let edges = match l {
+                Loop::Vertex(v) => {
+                    take(&mut least, s.points[*v]);
+                    take(&mut most, s.points[*v]);
+                    continue;
+                }
+                Loop::Edges(edges) => edges,
+            };
+            for &(e, _) in edges {
+                let edge = &s.edges[e];
+                for v in [edge.start, edge.end] {
+                    take(&mut least, s.points[v]);
+                    take(&mut most, s.points[v]);
+                }
+                for p in s.inner[e] {
+                    take(&mut least, p);
+                }
+                match &s.curves[edge.curve] {
+                    Curve::Line { .. } => {}
+                    Curve::Ellipse {
+                        centre,
+                        normal,
+                        major,
+                        radius,
+                        ratio,
+                    } => {
+                        let minor = crate::geom::cross(*normal, *major);
+                        let reach = [0, 1, 2].map(|i| {
+                            let (a, b) = (major[i], minor[i] * ratio);
+                            radius.abs() * (a * a + b * b).sqrt()
+                        });
+                        around(&mut most, *centre, reach);
+                        if edge.start == edge.end {
+                            around(&mut least, *centre, reach);
+                        }
+                    }
+                    Curve::Spline {
+                        points, tolerance, ..
+                    } => {
+                        for &p in points {
+                            around(&mut most, p, [*tolerance; 3]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    [least, most]
+}
 
 /// Whether box `a` lies inside box `b` with room on every side. A missing box is never inside.
 fn strictly_inside(a: Option<[V3; 2]>, b: Option<[V3; 2]>) -> bool {
@@ -5845,6 +5916,68 @@ mod tests {
         assert!(!strictly_inside(b(0.0, 10.0), b(3.0, 7.0)));
         assert!(!strictly_inside(None, b(0.0, 10.0)));
         assert!(!strictly_inside(b(3.0, 7.0), None));
+    }
+
+    #[test]
+    fn a_ring_is_as_wide_as_its_circles_and_balls() {
+        // a ring's circle has one vertex, a ball none: their vertices span no box
+        let face = |surface, loops| Face {
+            surface,
+            forward: true,
+            loops,
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        };
+        let circle = |z: f64| Curve::Ellipse {
+            centre: [0.0, 0.0, z],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 10.0,
+            ratio: 1.0,
+        };
+        let edge = |v, curve| Edge {
+            start: v,
+            end: v,
+            curve,
+            forward: true,
+        };
+        let s = Solid {
+            points: vec![[10.0, 0.0, -5.0], [10.0, 0.0, 5.0]],
+            curves: vec![circle(-5.0), circle(5.0)],
+            edges: vec![edge(0, 0), edge(1, 1)],
+            inner: vec![[[0.0, 10.0, -5.0]; 3], [[0.0, 10.0, 5.0]; 3]],
+            surfaces: vec![
+                Surface::Cone {
+                    centre: [0.0; 3],
+                    axis: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius: 10.0,
+                    ratio: 1.0,
+                    sine: 0.0,
+                    cosine: 1.0,
+                },
+                Surface::Sphere {
+                    centre: [1.0, 0.0, 0.0],
+                    pole: [0.0, 0.0, 1.0],
+                    u: [1.0, 0.0, 0.0],
+                    radius: 4.0,
+                    outward: true,
+                },
+            ],
+            ..Solid::default()
+        };
+        let edges = |e| Loop::Edges(vec![(e, true)]);
+        let ring = shell_boxes(&s, &[face(0, vec![edges(0), edges(1)])]);
+        assert_eq!(ring, [Some([[-10.0, -10.0, -5.0], [10.0, 10.0, 5.0]]); 2]);
+        let ball = shell_boxes(&s, &[face(1, vec![])]);
+        assert_eq!(ball, [Some([[-3.0, -4.0, -4.0], [5.0, 4.0, 4.0]]); 2]);
+        assert!(strictly_inside(ball[1], ring[0]));
+        assert!(!strictly_inside(ring[1], ball[0]));
+        // a part of a ball reaches its edges for certain, the whole ball at most
+        let cap = shell_boxes(&s, &[face(1, vec![Loop::Vertex(1)])]);
+        assert_eq!(cap[0], Some([[10.0, 0.0, 5.0]; 2]));
+        assert_eq!(cap[1], Some([[-3.0, -4.0, -4.0], [10.0, 4.0, 5.0]]));
     }
 
     fn fixture(name: &str) -> Solid {
