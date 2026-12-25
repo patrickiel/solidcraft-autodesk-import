@@ -11448,13 +11448,26 @@ fn runs_past(face: &StoredFace, from: [f64; 3], way: [f64; 3], radius: f64, dept
     if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || (own - radius).abs() > 1e-5 || dot(axis, way).abs() < 1.0 - 1e-9 {
         return false;
     }
-    let Some([a, b]) = face.around.as_deref() else { return false };
+    let Some(around) = face.around.as_deref() else { return false };
     let starts = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { centre, ratio, .. }) if (ratio - 1.0).abs() < 1e-12 && (0..3).all(|k| (centre[k] - from[k]).abs() < 1e-4));
-    let ends = |e: &NamedEdge| match &e.curve {
-        Some(curve @ EdgeCurve::Spline { knots, .. }) => knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| dot([0, 1, 2].map(|k| p[k] - from[k]), way) > depth + 1e-3),
-        _ => false,
-    };
-    starts(a) && ends(b) || starts(b) && ends(a)
+    let far = |p: &[f64; 3]| dot([0, 1, 2].map(|k| p[k] - from[k]), way);
+    let (start, end): (Vec<&NamedEdge>, Vec<&NamedEdge>) = around.iter().partition(|e| starts(e));
+    if let ([_], [NamedEdge { curve: Some(curve @ EdgeCurve::Spline { knots, .. }), .. }]) = (&start[..], &end[..]) {
+        return knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| far(&p) > depth + 1e-3);
+    }
+    // an end over several faces: where its edges meet, not all at one height
+    let Some(meet) = end.iter().map(|e| e.ends).collect::<Option<Vec<_>>>() else { return false };
+    let heights: Vec<f64> = meet.iter().flat_map(|(a, b)| [far(a), far(b)]).collect();
+    let (low, high) = heights.iter().fold((f64::MAX, f64::MIN), |(low, high), h| (low.min(*h), high.max(*h)));
+    start.len() == 1 && end.len() > 1 && high > depth + 1e-3 && high - low > 1e-3
+}
+
+/// Whether one of `faces` says that the hole of the radius `radius` from the point `from` along
+/// `way` (unit) runs past its `depth`; `bore` is the depth of its counterbore, at whose bottom
+/// its wall starts; all mm.
+fn ends_past(faces: &[StoredFace], from: [f64; 3], way: [f64; 3], radius: f64, depth: f64, bore: f64) -> bool {
+    let start = [0, 1, 2].map(|k| from[k] + bore * way[k]);
+    faces.iter().any(|face| runs_past(face, start, way, radius, depth - bore))
 }
 
 /// As [`bar`], wherever its material is.
@@ -14950,21 +14963,25 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(refusal("hole-size", "countersink", me("has a countersink whose sizes are not read"))),
                 },
             };
-            // the wall the file keeps of it runs past its depth: it goes through all
-            let past = depth.is_some_and(|depth| {
+            // where the wall the file keeps of it runs past its depth, it goes through all
+            let past: Vec<bool> = depth.and_then(|depth| {
                 let way = h.plane.and_then(|plane| hole_normal(design, plane)).map(|n| if h.along { n } else { n.map(|c| -c) });
                 let radius = tapped.unwrap_or(diameter.value) * MM / 2.0;
-                way.is_some_and(|way| {
-                    h.points.iter().all(|t| {
-                        let from = hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM));
-                        from.is_some_and(|from| shared.stored.get_or_init(|| (shared.faces)()).iter().any(|face| runs_past(face, from, way, radius, depth.value * MM)))
-                    })
+                // the wall of a counterbored one starts at the bottom of its counterbore
+                let bore = match &sizes[..] {
+                    [_, ("cb_depth", deep)] => deep.value * MM,
+                    _ => 0.0,
+                };
+                let faces = shared.stored.get_or_init(|| (shared.faces)());
+                way.map(|way| {
+                    let points = h.points.iter().map(|t| hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM)));
+                    points.map(|p| p.is_some_and(|p| ends_past(faces, p, way, radius, depth.value * MM, bore))).collect()
                 })
-            });
-            if past {
+            }).unwrap_or_else(|| vec![false; h.points.len()]);
+            if past.contains(&true) {
                 holes_past += 1;
             }
-            let depth = depth.filter(|_| !past);
+            let depth = depth.filter(|_| past.contains(&false));
             // a hole shallower than its countersink is the whole cone, with a flat end
             let cone = match (depth, &sizes[..]) {
                 (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, tapped.unwrap_or(diameter.value), angle.value)).filter(|cone| depth.value < cone - 1e-7),
@@ -14976,7 +14993,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if pointed {
                 sizes.push(("tip_angle", tip));
             }
-            let form = if pointed && form == "simple" { "drilled" } else { form };
+            let ending = if pointed && form == "simple" { "drilled" } else { form };
             let Some(normal) = h.plane.and_then(|plane| hole_normal(&design, plane)) else {
                 return Err(refusal("hole-position", "plane not read", me("has a plane that is not read")));
             };
@@ -15023,20 +15040,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.drilled(design, h.bodies, &mut out.features);
-            for point in points {
+            for (point, past) in points.into_iter().zip(past) {
                 let at = out.features.len();
                 if tapped.is_none() {
                     hole_sizes.push((at, "diameter", diameter));
                 }
-                hole_sizes.extend(depth.map(|p| (at, "depth", p)));
-                hole_sizes.extend(sizes.iter().map(|(key, p)| (at, *key, *p)));
+                hole_sizes.extend(depth.filter(|_| !past).map(|p| (at, "depth", p)));
+                hole_sizes.extend(sizes.iter().filter(|(key, _)| !past || *key != "tip_angle").map(|(key, p)| (at, *key, *p)));
                 out.features.push(Feature::Hole {
                     name: unique(named(d, "Hole", place)),
                     position: point.map(|c| num(c * MM)),
                     direction: normal.map(|c| num(if h.along { c } else { -c })),
                     diameter: tapped.map_or(String::new(), |minor| format!("{} mm", num(minor * MM))),
-                    depth: cone.map(|cone| format!("{} mm", num(cone * MM))),
-                    form,
+                    depth: cone.filter(|_| !past).map(|cone| format!("{} mm", num(cone * MM))),
+                    form: if past { form } else { ending },
                     sizes: Vec::new(),
                     bodies: bodies.clone(),
                 });
@@ -21735,7 +21752,23 @@ mod tests {
         assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, -1.0, 0.0], 5.0, 16.0));
         // a flat end says nothing: another hole on the axis may have made it
         let flat = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, 10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
-        assert!(!past(&wall(vec![circle, flat]), 16.0));
+        assert!(!past(&wall(vec![circle.clone(), flat]), 16.0));
+        // an end over several faces, one of them at the depth: past it where the others lie
+        let edge = |a: f64, b: f64| NamedEdge { curve: Some(EdgeCurve::Line { origin: [0.0; 3], direction: [1.0, 0.0, 0.0] }), ends: Some(([5.0, a, 0.0], [-5.0, b, 0.0])) };
+        let stepped = |ends: [f64; 3]| wall(vec![circle.clone(), edge(ends[0], ends[1]), edge(ends[1], ends[2]), edge(ends[2], ends[0])]);
+        assert!(past(&stepped([-2.0, -2.0, -1.0]), 8.0));
+        assert!(!past(&stepped([-2.0, -2.0, -1.0]), 9.0));
+        // the wall of a counterbored hole starts at the bottom of its counterbore, and each point
+        // of a hole is asked alone
+        let faces = [stepped([-2.0, -2.0, -1.0])];
+        let bored = |from: [f64; 3], bore| ends_past(&faces, from, [0.0, 1.0, 0.0], 5.0, 10.4, bore);
+        assert!(bored([0.0, -12.4, 0.0], 2.4));
+        assert!(!bored([0.0, -12.4, 0.0], 0.0) && !bored([25.0, -12.4, 0.0], 2.4));
+        // all at one height is a flat end in pieces
+        assert!(!past(&stepped([-1.0, -1.0, -1.0]), 8.0));
+        // an edge that is not read, and a start that is no whole circle
+        assert!(!past(&wall(vec![circle.clone(), edge(-2.0, -1.0), NamedEdge { curve: None, ends: None }]), 8.0));
+        assert!(!past(&wall(vec![edge(-2.0, -1.0), edge(-1.0, -2.0)]), 8.0));
     }
 
     /// A Split 10 by the objects `tools` select (each its class, its id and what it refers

@@ -4908,16 +4908,21 @@ where, is **not known** (the optional holder and b2 are the leads).
   other of the 30 countersunk ones looked at is so shallow.
 - **A hole can go through though its depth ends inside the body; the wall the file keeps
   says so.** Three holes of the corpus, all of version 5 and placement 2, flat, with an end on
-  a curved far side; the stored solid is cut right through at each:
+  a curved far side, and one point of a fourth; the stored solid is cut right through at each:
 
   | Hole | diameter, depth | the far side lies |
   | --- | --- | --- |
   | 2722 of `Advance Design 2 v1.f3d` (`Pin`) | 50, 237.37 mm | 237.367 to 240 mm from the point |
   | 2307 of the same (`Slider`) | 120, 181.9 mm | 178.119 to 185.740 mm |
   | 1302 of `Cardan Joint v1.f3d` (`Pin`) | 10, 16 mm | 18.660 to 20 mm |
+  | Hole2 of `z_motor_mount_a_x2.f3d`, the point at y −8.433 | 5.4, 8 mm (counterbore 11 by 2.4) | 8 to 8.88 mm, over several faces |
 
   For each the file keeps a cylinder of the hole's radius on its axis that starts with a flat
-  circle at the hole's point and ends on that curved far side, past the depth. No other hole
+  circle at the hole's point (a counterbored one's at the bottom of its counterbore) and ends
+  on that far side, past the depth. The fourth has two points: at the other (y 16.567) the wall
+  ends flat at the depth, x 11.8795, and at y −8.433 it goes on to x 12.7595 over a flat face, two
+  at 45° and the far one. So nothing in the hole's bytes says it, and each point is asked alone;
+  with it the bodies are the file's steps up to Chamfer2. No other hole
   has a wall longer than its depth with such an end (996 walls on the axis of a hole that has a
   depth looked at in 115 files; two more end curved, both before the depth: 154025 and 556981
   of `FlangeCutter.f3z`). Written without a depth, SolidCraft builds the three stored solids. What
