@@ -8280,9 +8280,9 @@ fn copies_in_order(at: &[[u32; 2]], skip: &[[u32; 2]], symmetric: [bool; 2]) -> 
     order
 }
 
-/// The transform a pattern's direction object names: its numbers are in the coordinates of
-/// the component of the edge or axis (docs/fusion/FORMAT.md "RectangularPattern"). None: one is
-/// named that is not read.
+/// The transform a pattern's direction object, or a hole's point or plane, names: its numbers
+/// are in the coordinates of the component of what was picked (docs/fusion/FORMAT.md
+/// "RectangularPattern", "Hole"). None: one is named that is not read.
 fn direction_transform(design: &Design, id: u64) -> Option<[f64; 16]> {
     if design.refs_of(id, HOLDER_TRANSFORM).is_empty() { Some(IDENTITY) } else { transform(design, id) }
 }
@@ -10894,6 +10894,12 @@ fn tapped_bore(tap: Option<u32>, thread: Option<(u32, Option<&ThreadRecord>)>) -
     }
 }
 
+/// Whether a thread sets its faces to its size: not those of its tapped hole `hole` when that
+/// is among the `bored`, written with the thread's minor diameter.
+fn sets_the_size(hole: Option<u64>, bored: &BTreeSet<u64>) -> bool {
+    !hole.is_some_and(|h| bored.contains(&h))
+}
+
 fn hole_record(design: &Design, id: u64) -> Option<HoleRecord> {
     let version = design.class_version(id);
     (3..=7).contains(&version).then(|| hole_fields(design, id, version))?
@@ -10977,7 +10983,8 @@ fn hole_bodies(design: &Design, c: &mut Cursor, version: u32) -> Option<u64> {
 }
 
 /// A hole's point (cm) and the number behind it: 17 and 6 a point on a face, 10 a sketch
-/// point.
+/// point. A point picked in another component is stored in that one's coordinates, and names
+/// the transform to the hole's own (docs/fusion/FORMAT.md "Hole").
 fn hole_point(design: &Design, id: u64) -> Option<([f64; 3], u32)> {
     hole_point_fields(design, id, design.class_version(id))
 }
@@ -10995,7 +11002,8 @@ fn hole_point_fields(design: &Design, id: u64, version: u32) -> Option<([f64; 3]
     let mut c = Cursor { d, p: p + before };
     let point: [f64; 3] = f64s(&mut c)?;
     let number = c.u32()?;
-    point.iter().all(|v| v.is_finite()).then_some((point, number))
+    let moved = direction_transform(design, id)?;
+    point.iter().all(|v| v.is_finite()).then_some((carried(&moved, point), number))
 }
 
 /// How deep the countersink of the diameter `wide` and the full angle `angle` goes until it
@@ -11010,10 +11018,11 @@ fn hole_place(design: &Design, id: u64) -> Option<[f64; 3]> {
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p: p + 6 };
     let at: [f64; 3] = f64s(&mut c)?;
-    at.iter().all(|v| v.is_finite()).then_some(at)
+    let moved = direction_transform(design, id)?;
+    at.iter().all(|v| v.is_finite()).then_some(carried(&moved, at))
 }
 
-/// The normal of a hole's plane, a unit vector.
+/// The normal of a hole's plane, a unit vector, in the coordinates of the hole's component.
 fn hole_normal(design: &Design, id: u64) -> Option<[f64; 3]> {
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
@@ -11022,7 +11031,7 @@ fn hole_normal(design: &Design, id: u64) -> Option<[f64; 3]> {
         return None;
     }
     let v: [f64; 6] = f64s(&mut c)?;
-    let normal = [v[3], v[4], v[5]];
+    let normal = turned(&direction_transform(design, id)?, [v[3], v[4], v[5]]);
     ((dot(normal, normal) - 1.0).abs() < 1e-9).then_some(normal)
 }
 
@@ -12800,6 +12809,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut threads, mut threads_left) = (0, 0);
     let mut thread_left: Option<String> = None;
     let mut tapped_holes = 0;
+    // the holes written with their thread's size, which the thread then need not set
+    let mut bored: BTreeSet<u64> = BTreeSet::new();
     let mut holes_past = 0;
     let mut grooves = 0;
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -14400,13 +14411,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(no("length not read")),
                 };
                 let name = named(d, "Thread", place);
+                let sizes = sets_the_size(t.hole, &bored);
                 let turned = thread_faces(&design, shared, component, only, &list[..place], &t).map_err(no)?;
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 for ThreadFace { bodies, before, turn, was, .. } in turned {
                     let body = known.named(&design, &bodies, &mut out.features).map_err(|(what, _)| no(&what))?;
                     let [body] = &body[..] else { return Err(no("body not found")) };
                     let Some(turn) = turn else { return Err(no("face stored in several ways")) };
-                    if let Some((face, distance)) = before {
+                    if let Some((face, distance)) = before.filter(|_| sizes) {
                         resized.extend(was.map(|w| (out.features.len(), w)));
                         out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), body: Some(body.clone()), faces: vec![face], distance: format!("{} mm", num(distance)) });
                     }
@@ -14445,6 +14457,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // a cosmetic thread sets its faces to its size and cuts nothing: a face offset,
             // and behind it SolidCraft's own thread where it reads; else that is left out
             let name = named(d, "Thread", place);
+            // a tapped hole is drilled to that size already
+            let sizes = sets_the_size(t.hole, &bored);
             let (faces, own) = match thread_faces(&design, shared, component, only, &list[..place], &t) {
                 Ok(faces) => (faces, thread_of(&t)),
                 Err(why) => (Vec::new(), Err(why)),
@@ -14453,7 +14467,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             for ThreadFace { before, at, bodies, was, maker, .. } in faces {
                 // SolidCraft looks for a point among the bodies of every component
                 let body = known.named(&design, &bodies, &mut out.features).ok().filter(|names| names.len() == 1).and_then(|mut names| names.pop());
-                if let Some((face, distance)) = before {
+                if let Some((face, distance)) = before.filter(|_| sizes) {
                     resized.extend(was.map(|w| (out.features.len(), w)));
                     sized.extend(maker.map(|m| (m, out.features.len())));
                     out.features.push(Feature::Offset { name: unique(format!("{name} (size)")), body: body.clone(), faces: vec![face], distance: format!("{} mm", num(distance)) });
@@ -14763,6 +14777,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its thread is a feature of the timeline too, and written there
             if tapped.is_some() {
+                bored.insert(f);
                 tapped_holes += 1;
                 if !h.thread.is_some_and(|t| list.contains(&t)) {
                     threads_left += 1;
@@ -17985,6 +18000,41 @@ mod tests {
         ] {
             assert_eq!(refused(Some(2), Some((5, Some(&other)))), what);
         }
+        // its thread need not set that width again; one of another hole or of none does
+        let bored = BTreeSet::from([616]);
+        assert_eq!([Some(616), Some(617), None].map(|hole| sets_the_size(hole, &bored)), [false, true, true]);
+    }
+
+    #[test]
+    fn a_holes_point_and_plane_are_carried_from_the_component_that_has_them() {
+        use crate::structure::tests::{plain, streams};
+        let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (point, plane, moved) = (id("69EE2FA7"), id("F2A7590D"), id(HOLDER_TRANSFORM));
+        let numbers = |mut d: Vec<u8>, v: &[f64]| {
+            v.iter().for_each(|v| d.extend(v.to_le_bytes()));
+            d
+        };
+        let at = |to: u64| [numbers(vec![0; 23], &[1.0, 2.0, 0.6]), 17u32.to_le_bytes().to_vec(), plain(to, 8)].concat();
+        let on = |to: u64| [numbers([vec![0, 0], 8u32.to_le_bytes().to_vec()].concat(), &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), plain(to, 8)].concat();
+        // a quarter turn about z and 5 cm along y; one that is not read
+        let turn = [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        let (meta, bulk) = streams(
+            8,
+            &[
+                (&point, 30, "", at(80)),
+                (&plane, 31, "", on(80)),
+                (&point, 32, "", at(81)),
+                (&plane, 33, "", on(81)),
+                (&moved, 80, "", numbers(vec![0; 22], &turn)),
+                (&moved, 81, "", numbers(vec![0; 22], &[f64::NAN; 16])),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        assert_eq!(hole_point(&design, 30), Some(([-2.0, 6.0, 0.6], 17)));
+        assert_eq!(hole_normal(&design, 31), Some([0.0, 1.0, 0.0]));
+        assert_eq!((hole_point(&design, 32), hole_normal(&design, 33)), (None, None));
     }
 
     #[test]
