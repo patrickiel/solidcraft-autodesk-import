@@ -961,6 +961,26 @@ operation, symmetric?}`)
   located by the face it left (*Edges*, rule 1). A sketch on a flat face of a revolve gets no
   face pick (loss `sketch-face`).
 
+**Coil** → one `solid.coil {sketch, profiles, name, operation, axis, pitch?, height?, turns?,
+clockwise?, reversed?}` for each region of the profile, the further ones named `name_2`, ...
+(SolidCraft's takes one region; document: `{"type": "coil", sketch, profiles, axis_ref, axis,
+base, pitch, turns, section: "circular", operation}`)
+
+- `profiles`, `operation`, `axis`: as for a revolve, with two differences. The axis need not lie in
+  the plane of the sketch, and it is never given as a **projected** line: which way that runs
+  is SolidCraft's choice, and the coil grows along the axis (`Passive Roller Spring.ipt` came out
+  on the wrong side of its sketch, 26 mm off).
+- Size: the two parameters the kind names, by name. Turns whose parameter is not written as a
+  plain number are given as the number, loss `coil-turns` (degraded).
+- `reversed` when the coil runs against the axis as it is given; `clockwise` for a left-handed
+  one. SolidCraft measures the height from centre to centre and cuts an end in the plane of the
+  profile, as Inventor's natural end is.
+- Not carried over (`feature-error`): an end that runs out flat, a taper, a flat spiral, a size
+  of zero or below, a profile with a hole, an intersect of several regions.
+- SolidCraft refuses a coil whose neighbouring turns only touch along a line (threads drawn with
+  a profile as wide as the pitch: `sleeve.ipt`, `light base.ipt`): `feature-refused`.
+- Remember per feature the box of the full turn of its profile at both ends.
+
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
 located as *Edges* says; one that cannot be is a loss (`edge-name`, `edge-kind`) and the set is

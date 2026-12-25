@@ -85,6 +85,7 @@ pub const DIRECTION: &str = "ce52df40";
 pub const AXIS: &str = "8ef06c89";
 pub const REVOLVE_SIDE: &str = "c7a06ac2";
 pub const REVOLVE_SETTING: &str = "cefd3973";
+pub const COIL_KIND: &str = "4fb10cb8";
 pub const PATCH: &str = "22947391";
 pub const BOUND: &str = "f9884c43";
 /// Sweep features (FORMAT.md "Sweep"): the path, the node that ties its loop and sketch to
@@ -984,7 +985,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -1503,7 +1504,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 70] = [
+        const KNOWN: [&str; 71] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1557,6 +1558,7 @@ impl<'a> Model<'a> {
             AXIS,
             REVOLVE_SIDE,
             REVOLVE_SETTING,
+            COIL_KIND,
             PATCH,
             BOUND,
             LOOP,

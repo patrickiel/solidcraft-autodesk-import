@@ -709,8 +709,8 @@ names are in `crates/inventor-core/src/kinds.rs`.
   `c098d3cf` and 18 on ordinary feature nodes, all under the default name
   `iFeature1`. The same holds for what a user or an add-in made from one: `IPS40SeriesCutout`
   (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
-  names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil;
-  what sets it apart is not known. The generators
+  names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
+  ("Features" below, **Coil**); what sets it apart is not known. The generators
   of Inventor (spur gear, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
   classes and the same form of properties: parameters, then planes, axes and points. A
   class that is not in the table is told by its number.
@@ -994,7 +994,7 @@ its stored solid (5 releases).
 (`8ef06c89`), 3 extent (`92637d29`), 4 angle parameter, 5 revolve side (`c7a06ac2`), 7 `d83ef271`,
 9 `cefd3973`, 10 boolean (true), 11 the boundary patch again or nothing, 12 boolean (false),
 16 boolean, 17 `0e6870ae`; the others are null. The types at positions 0, 1, 2, 3 and 5 identify
-it (a coil also has operation, patch and axis at 0 to 2, but `4fb10cb8` at 5). Operation 5 has
+it (a coil also has operation, patch and axis at 0 to 2, but `4fb10cb8` at 5: **Coil** below). Operation 5 has
 a `90874d47` at position 8 and no `0e6870ae`; it is labelled `RevolutionSrf…` (a surface).
 
 - **Axis.** The axis node holds the line in part coordinates, also when it was picked from a
@@ -1018,6 +1018,39 @@ a `90874d47` at position 8 and no `0e6870ae`; it is labelled `RevolutionSrf…` 
   rebuilds equal with it). `cefd3973` is 1 in two revolves (`FLC-LCD-1600x1200-17`, where
   boolean 10 is false too, and `Engine Case Rear` `Revolution3`); boolean 12 is false in all.
   Their meanings are not known. Extents "to a face" or "between" were not found in the corpus.
+
+**Coil** (labelled `Coil…`, `Spirale…`, `Hélicoïde…`, `Zwój…`; class `da1419b4`): a feature with
+20 properties, by position. Read on 259 coils in 163 parts.
+
+| At | Type | Meaning |
+|---|---|---|
+| 0 | `729abe28` | operation: 1 new body (68), 2 cut (113), 3 join (78) |
+| 1, 2 | `22947391`, `8ef06c89` | the profile and the axis, as for a revolve |
+| 3 | `90874d28` boolean | true (84): the coil runs against the stored direction of the axis |
+| 4 | `402a8f9f` boolean | the hand: true right-handed, false left-handed, whatever 3 says |
+| 5 | `4fb10cb8` u16 | what gives the size: 0 pitch and turns, 1 turns and height, 2 pitch and height, 3 a flat spiral (1 case) |
+| 6, 7, 8 | parameters | pitch, height (lengths) and turns (no unit); one the kind does not use keeps whatever value it had |
+| 9 | parameter | taper angle (0 in nearly all; not in `Spring.ipt` −0.5236, `ME-2.ipt` −0.124, `9910 CABLE.ipt` 0.049) |
+| 10, 11, 12 | boolean, 2 parameters | the start runs out flat; its transition angle and its flat angle |
+| 13, 14, 15 | boolean, 2 parameters | the same for the other end |
+| 16, 17 | null | |
+| 18, 19 | `d83ef271`, `0e6870ae` | as a revolve's 7 and 17 (the bodies) |
+
+- **Which kinds occur**, with both ends natural / both flat / one flat: kind 0 102 / 7, kind 2
+  95 / 6, kind 1 19 / 24; one flat end in 5 coils of these.
+- **Hand.** Evidence: the helical edges of the stored solids. Property 4 true: 142 right-handed,
+  none left-handed, 1 with both, 23 without a helix found; false: 23 left-handed, none
+  right-handed, 8 without.
+- **Height** is from the centre of the profile at the start to its centre at the end, not over
+  all; an end that is not flat is the profile itself, in its own plane. Evidence: the parts
+  that rebuild equal to their stored solid (MAPPING "Coil").
+- **The profile's plane need not hold the axis**: in `Dummyrotor_NR.ipt`, `Dummyrotor_HR.ipt`
+  and three `…WIRE_ROPE.ipt` (Autodesk's 2018 samples) it lies across it. The solid is the
+  profile as drawn, moved along the screw.
+- **The axis may be a projected line or a drawn one**: the direction is the one the axis node
+  stores, as for a revolve.
+- The turns' parameter has the factor `5f9d0022`. In the worms of Inventor's generator
+  (`Worm1.ipt`, `Worm Gear.ipt`) it refers to a parameter of the factor `5f9d0023`.
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By

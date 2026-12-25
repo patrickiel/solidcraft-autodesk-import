@@ -165,6 +165,7 @@ impl SketchState {
 enum Kind {
     Extrude,
     Revolve,
+    Coil,
     Fillet,
     Chamfer,
     Mirror,
@@ -554,6 +555,24 @@ fn source_left_out(name: &str, other: &str, no_geometry: Option<&str>, code: &'s
 
 const SUPPRESSED: &str =
     "it is switched off in the file (suppressed), so it is not part of the body";
+
+/// The line a revolve or a coil turns about.
+struct Turning {
+    axis: RevolveAxis,
+    /// The file's: a point (mm) and the unit direction.
+    origin: V3,
+    dir: V3,
+    /// `axis` runs the way of `dir`.
+    same_way: bool,
+    tol: f64,
+}
+
+/// How far a point is from the line through `origin` along the unit vector `dir`.
+fn away(p: V3, origin: V3, dir: V3) -> f64 {
+    let d = sub(p, origin);
+    let across = sub(d, mul(dir, dot(d, dir)));
+    dot(across, across).sqrt()
+}
 
 /// The eight corners of a box.
 fn corners(b: &[V3; 2]) -> Vec<V3> {
@@ -4737,6 +4756,12 @@ impl<'a> Converter<'a> {
             && at(5) == Some(n::REVOLVE_SIDE)
         {
             Some(Kind::Revolve)
+        } else if at(0) == Some(n::OPERATION)
+            && at(1) == Some(n::PATCH)
+            && at(2) == Some(n::AXIS)
+            && at(5) == Some(n::COIL_KIND)
+        {
+            Some(Kind::Coil)
         } else if at(0) == Some(n::FILLET_SETS) {
             Some(Kind::Fillet)
         } else if at(0) == Some(n::EDGE_COLLECTION) && at(4) == Some(n::CHAMFER_KIND) {
@@ -4904,6 +4929,7 @@ impl<'a> Converter<'a> {
             let kind_name = match kind {
                 Kind::Extrude => "extrude",
                 Kind::Revolve => "revolve",
+                Kind::Coil => "coil",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -4933,6 +4959,10 @@ impl<'a> Converter<'a> {
                 (Kind::Revolve, Body::Feature { properties }) => {
                     self.out.counts.revolve += 1;
                     self.profiled(f.number, properties, &name, Kind::Revolve)
+                }
+                (Kind::Coil, Body::Feature { properties }) => {
+                    self.out.counts.coil += 1;
+                    self.profiled(f.number, properties, &name, Kind::Coil)
                 }
                 (Kind::Fillet, Body::Feature { properties }) => {
                     self.out.counts.fillet += 1;
@@ -4991,6 +5021,7 @@ impl<'a> Converter<'a> {
                         Step::Sketch(_) => None,
                         Step::Extrude(x) => Some(x.name.clone()),
                         Step::Revolve(x) => Some(x.name.clone()),
+                        Step::Coil(x) => Some(x.name.clone()),
                         Step::Fillet(x) => Some(x.name.clone()),
                         Step::Chamfer(x) => Some(x.name.clone()),
                         Step::Mirror(x) => Some(x.name.clone()),
@@ -5125,6 +5156,7 @@ impl<'a> Converter<'a> {
                 .filter_map(|s| match s {
                     Step::Extrude(x) => Some((x.name.clone(), x.operation)),
                     Step::Revolve(x) => Some((x.name.clone(), x.operation)),
+                    Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
@@ -5146,6 +5178,7 @@ impl<'a> Converter<'a> {
             || self.out.steps[mark..].iter().all(|s| match s {
                 Step::Extrude(x) => x.profiles.len() == 1,
                 Step::Revolve(x) => x.profiles.len() == 1,
+                Step::Coil(_) => true,
                 Step::Sweep(x) => x.profiles.len() == 1,
                 _ => true,
             });
@@ -5159,6 +5192,7 @@ impl<'a> Converter<'a> {
                     match s {
                         Step::Extrude(x) => x.operation = Operation::New,
                         Step::Revolve(x) => x.operation = Operation::New,
+                        Step::Coil(x) => x.operation = Operation::New,
                         Step::Sweep(x) => x.operation = Operation::New,
                         Step::Loft(x) => x.operation = Operation::New,
                         _ => {}
@@ -5248,6 +5282,7 @@ impl<'a> Converter<'a> {
         let new = |s: &Step| match s {
             Step::Extrude(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Revolve(x) => sources.contains(&x.name) && x.operation == Operation::New,
+            Step::Coil(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Sweep(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Loft(x) => sources.contains(&x.name) && x.operation == Operation::New,
             _ => false,
@@ -5287,6 +5322,7 @@ impl<'a> Converter<'a> {
             match s {
                 Step::Extrude(x) => Some((&x.name, x.operation)),
                 Step::Revolve(x) => Some((&x.name, x.operation)),
+                Step::Coil(x) => Some((&x.name, x.operation)),
                 Step::Sweep(x) => Some((&x.name, x.operation)),
                 Step::Loft(x) => Some((&x.name, x.operation)),
                 _ => None,
@@ -5309,6 +5345,7 @@ impl<'a> Converter<'a> {
         match &mut self.out.steps[first] {
             Step::Extrude(x) => x.operation = Operation::Join,
             Step::Revolve(x) => x.operation = Operation::Join,
+            Step::Coil(x) => x.operation = Operation::Join,
             Step::Sweep(x) => x.operation = Operation::Join,
             Step::Loft(x) => x.operation = Operation::Join,
             _ => {}
@@ -5386,6 +5423,7 @@ impl<'a> Converter<'a> {
                     Some((x.name.clone(), x.profiles.len() == 1))
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 _ => None,
             })
             .collect();
@@ -6362,7 +6400,7 @@ impl<'a> Converter<'a> {
         self.m.get_as(number, type_id)
     }
 
-    /// An extrude or a revolve: finds the sketch of its profile and converts it on that.
+    /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
         let patch = properties
@@ -6386,10 +6424,10 @@ impl<'a> Converter<'a> {
         };
         let slot = self.need_sketch(sketch)?;
         let st = std::mem::take(&mut self.sketches[slot]);
-        let result = if kind == Kind::Revolve {
-            self.revolve_on(&st, number, properties, name, &bounds)
-        } else {
-            self.extrude_on(&st, number, properties, name, &bounds)
+        let result = match kind {
+            Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
+            Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
+            _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
@@ -6782,72 +6820,8 @@ impl<'a> Converter<'a> {
         let operation = self.operation(properties, 0)?;
         b.operation = Some(operation);
 
-        // the axis: a line in the part, which must lie in the sketch plane
-        let Some(Body::Axis { origin, direction }) =
-            self.prop(properties, 2, n::AXIS).map(|r| &r.body)
-        else {
-            return Err("its axis could not be read".into());
-        };
-        let origin = mul(*origin, 10.0);
-        let Some(dir) = geom::unit(*direction) else {
-            return Err("its axis has no direction".into());
-        };
-        let off = |p: V3| {
-            let d = sub(p, origin);
-            let across = sub(d, mul(dir, dot(d, dir)));
-            dot(across, across).sqrt()
-        };
-        let size = b
-            .outer
-            .iter()
-            .flatten()
-            .map(|p| off(frame.world(p[0], p[1], 0.0)))
-            .fold(1.0, f64::max);
-        let tol = 1e-9 * size;
-        if frame.local(origin)[2].abs() > tol || dot(dir, frame.normal).abs() > 1e-9 {
-            return Err(format!(
-                "its axis does not lie in the plane of sketch {}",
-                st.name
-            ));
-        }
-        // a line of the sketch on the axis; the drawn one the axis was taken from first
-        let mut on_axis: Vec<(u8, &String)> = Vec::new();
-        for &e in &st.entities {
-            let (Some(id), Some(ln)) = (st.ids.get(&e), self.line(e)) else {
-                continue;
-            };
-            let Some((p, q)) = self.ends_of(&ln) else {
-                continue;
-            };
-            let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
-            let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
-            if off(p) > tol || off(q) > tol || near(p, q, 1e3 * tol) {
-                continue;
-            }
-            let end = add(origin, mul(*direction, 10.0));
-            let source = (near(p, origin, tol) && near(q, end, tol))
-                || (near(q, origin, tol) && near(p, end, tol));
-            let projected = ln.reference || self.links.contains_key(&e);
-            on_axis.push((if projected { 2 } else { !source as u8 }, id));
-        }
-        on_axis.sort_by_key(|(rank, _)| *rank);
-        let world = [
-            ("X", [1.0, 0.0, 0.0]),
-            ("Y", [0.0, 1.0, 0.0]),
-            ("Z", [0.0, 0.0, 1.0]),
-        ]
-        .into_iter()
-        .find(|(_, a)| {
-            (dot(dir, *a).abs() - 1.0).abs() < 1e-12 && near(origin, mul(*a, dot(origin, *a)), tol)
-        });
-        let axis = match (on_axis.first(), world) {
-            (Some((_, id)), _) => RevolveAxis::SketchLine((*id).clone()),
-            (None, Some((name, _))) => RevolveAxis::World(name),
-            (None, None) => RevolveAxis::Free {
-                origin,
-                direction: dir,
-            },
-        };
+        let Turning { axis, origin, dir, tol, .. } = self.turning_axis(st, properties, &b)?;
+        let off = |p: V3| away(p, origin, dir);
 
         let enum_value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
             Some(Body::Enum { value }) => Some(*value),
@@ -6945,6 +6919,250 @@ impl<'a> Converter<'a> {
         self.built.push((number, b));
         if matches!(operation, Operation::New | Operation::Join) {
             for c in corners {
+                self.grow(c);
+            }
+        }
+        Ok(())
+    }
+
+    /// The axis of a revolve or a coil (property 2): a line in the part, which for a revolve
+    /// must lie in the plane of the profile's sketch. Docs: FORMAT.md "Revolve", MAPPING.md "Revolve".
+    fn turning_axis(&self, st: &SketchState, properties: &[u32], b: &Built) -> R<Turning> {
+        let frame = st.frame();
+        let Some(Body::Axis { origin, direction }) =
+            self.prop(properties, 2, n::AXIS).map(|r| &r.body)
+        else {
+            return Err("its axis could not be read".into());
+        };
+        let origin = mul(*origin, 10.0);
+        let Some(dir) = geom::unit(*direction) else {
+            return Err("its axis has no direction".into());
+        };
+        let off = |p: V3| away(p, origin, dir);
+        let size = b
+            .outer
+            .iter()
+            .flatten()
+            .map(|p| off(frame.world(p[0], p[1], 0.0)))
+            .fold(1.0, f64::max);
+        let tol = 1e-9 * size;
+        let in_plane =
+            frame.local(origin)[2].abs() <= tol && dot(dir, frame.normal).abs() <= 1e-9;
+        if !in_plane && b.kind != Kind::Coil {
+            return Err(format!(
+                "its axis does not lie in the plane of sketch {}",
+                st.name
+            ));
+        }
+        // a line of the sketch on the axis; the drawn one the axis was taken from first
+        let mut on_axis: Vec<(u8, &String, bool)> = Vec::new();
+        for &e in &st.entities {
+            let (Some(id), Some(ln)) = (st.ids.get(&e), self.line(e)) else {
+                continue;
+            };
+            let Some((p, q)) = self.ends_of(&ln) else {
+                continue;
+            };
+            let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+            let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+            if off(p) > tol || off(q) > tol || near(p, q, 1e3 * tol) {
+                continue;
+            }
+            let end = add(origin, mul(*direction, 10.0));
+            let source = (near(p, origin, tol) && near(q, end, tol))
+                || (near(q, origin, tol) && near(p, end, tol));
+            let projected = ln.reference || self.links.contains_key(&e);
+            // SolidCraft decides which way a projected line runs, and a coil climbs along it
+            if projected && b.kind == Kind::Coil {
+                continue;
+            }
+            on_axis.push((
+                if projected { 2 } else { !source as u8 },
+                id,
+                dot(sub(q, p), dir) > 0.0,
+            ));
+        }
+        on_axis.sort_by_key(|(rank, ..)| *rank);
+        let world = [
+            ("X", [1.0, 0.0, 0.0]),
+            ("Y", [0.0, 1.0, 0.0]),
+            ("Z", [0.0, 0.0, 1.0]),
+        ]
+        .into_iter()
+        .find(|(_, a)| {
+            (dot(dir, *a).abs() - 1.0).abs() < 1e-12 && near(origin, mul(*a, dot(origin, *a)), tol)
+        });
+        let (axis, same_way) = match (on_axis.first(), world) {
+            (Some((_, id, same)), _) => (RevolveAxis::SketchLine((*id).clone()), *same),
+            (None, Some((name, a))) => (RevolveAxis::World(name), dot(dir, a) > 0.0),
+            (None, None) => (
+                RevolveAxis::Free {
+                    origin,
+                    direction: dir,
+                },
+                true,
+            ),
+        };
+        Ok(Turning {
+            axis,
+            origin,
+            dir,
+            same_way,
+            tol,
+        })
+    }
+
+    /// Docs: FORMAT.md "Coil", MAPPING.md "Coil".
+    fn coil_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        let frame = st.frame();
+        let flag = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        let (Some(against), Some(right), Some(flat), Some(flat_end)) = (
+            flag(3, n::BOOLEAN),
+            flag(4, n::SPLIT_SIDE),
+            flag(10, n::BOOLEAN),
+            flag(13, n::BOOLEAN),
+        ) else {
+            return Err("one of its settings could not be read".into());
+        };
+        if flat || flat_end {
+            return Err("it runs out flat at an end, which SolidCraft's coil does not".into());
+        }
+        let kind = match self.prop(properties, 5, n::COIL_KIND).map(|r| &r.body) {
+            Some(Body::Enum { value }) => *value,
+            _ => return Err("how its size is given could not be read".into()),
+        };
+        let mut unlinked = None;
+        let mut size = |i: usize, what: &str, quantity: Quantity| {
+            let number = properties.get(i).copied().unwrap_or(0);
+            let (Some(p), Some(v)) = (self.parameter(number), self.parameter_value(number)) else {
+                return Err(format!("its {what} has no parameter"));
+            };
+            if v <= 0.0 {
+                return Err(format!("its {what} is zero or negative"));
+            }
+            let of_it = |q: &Parameter| q.name == p && q.quantity == quantity;
+            if self.out.parameters.iter().any(of_it) {
+                Ok((p.to_string(), v))
+            } else if quantity == Quantity::Number {
+                unlinked = Some(p.to_string());
+                Ok((format!("{v}"), v))
+            } else {
+                Err(format!("the parameter of its {what} has another unit"))
+            }
+        };
+        use Quantity::{Length, Number};
+        // lengths in cm
+        let (pitch, height, turns, climb) = match kind {
+            0 => {
+                let (pitch, turns) = (
+                    size(6, "pitch", Length)?,
+                    size(8, "number of turns", Number)?,
+                );
+                (Some(pitch.0), None, Some(turns.0), pitch.1 * turns.1)
+            }
+            1 => {
+                let (height, turns) = (
+                    size(7, "height", Length)?,
+                    size(8, "number of turns", Number)?,
+                );
+                (None, Some(height.0), Some(turns.0), height.1)
+            }
+            2 => {
+                let (pitch, height) = (size(6, "pitch", Length)?, size(7, "height", Length)?);
+                (Some(pitch.0), Some(height.0), None, height.1)
+            }
+            3 => return Err("it is a flat spiral, which SolidCraft's coil is not".into()),
+            _ => return Err(format!("how its size is given (kind {kind}) is not known")),
+        };
+        if self
+            .parameter_value(properties.get(9).copied().unwrap_or(0))
+            .is_none_or(|v| v.abs() > 1e-12)
+        {
+            return Err("it has a taper, which SolidCraft's coil has not".into());
+        }
+        let mut b = Built::new(name, Kind::Coil);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        if !b.holes.is_empty() {
+            return Err("its profile has a hole, which SolidCraft's coil does not take".into());
+        }
+        let operation = self.operation(properties, 0)?;
+        // one coil for each region: SolidCraft's takes one
+        if profiles.is_empty() || (profiles.len() > 1 && operation == Operation::Intersect) {
+            return Err(format!(
+                "its profile has {} regions, and SolidCraft's coil takes one",
+                profiles.len()
+            ));
+        }
+        b.operation = Some(operation);
+        let Turning {
+            axis,
+            origin,
+            dir,
+            same_way,
+            ..
+        } = self.turning_axis(st, properties, &b)?;
+        b.more = (2..=profiles.len())
+            .map(|i| format!("{name}_{i}"))
+            .collect();
+        let names = std::iter::once(name.to_string()).chain(b.more.iter().cloned());
+        self.out
+            .steps
+            .extend(names.zip(profiles).map(|(name, profile)| {
+                Step::Coil(Coil {
+                    name,
+                    sketch: st.name.clone(),
+                    profiles: vec![profile],
+                    operation,
+                    axis: axis.clone(),
+                    base: origin,
+                    along: if same_way { dir } else { mul(dir, -1.0) },
+                    pitch: pitch.clone(),
+                    height: height.clone(),
+                    turns: turns.clone(),
+                    reversed: against == same_way,
+                    left_hand: !right,
+                })
+            }));
+        if let Some(parameter) = unlinked {
+            self.lose(
+                "degraded",
+                name,
+                format!("the number of turns of {name} is written as a number; it no longer follows parameter {parameter}"),
+                "coil-turns",
+            );
+        }
+        // the box of a full turn, at both ends
+        b.order = self.built.len() + 1;
+        let climb = mul(dir, if against { -10.0 * climb } else { 10.0 * climb });
+        let mut bbox = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        for p in b.outer.iter().flatten() {
+            let w = frame.world(p[0], p[1], 0.0);
+            let centre = add(origin, mul(dir, dot(sub(w, origin), dir)));
+            let r = away(w, origin, dir);
+            let reach: V3 = [0, 1, 2].map(|i| r * (1.0 - dir[i] * dir[i]).max(0.0).sqrt());
+            for c in [centre, add(centre, climb)] {
+                for i in 0..3 {
+                    bbox[0][i] = bbox[0][i].min(c[i] - reach[i]);
+                    bbox[1][i] = bbox[1][i].max(c[i] + reach[i]);
+                }
+            }
+        }
+        b.bbox = Some(bbox);
+        self.built.push((number, b));
+        if matches!(operation, Operation::New | Operation::Join) {
+            for c in corners(&bbox) {
                 self.grow(c);
             }
         }

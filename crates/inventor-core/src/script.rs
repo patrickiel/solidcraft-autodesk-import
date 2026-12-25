@@ -547,6 +547,41 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("solid.fillet", params));
             }
+            Step::Coil(c) => {
+                let profiles: Vec<Value> =
+                    c.profiles.iter().map(|p| json!({ "point": p })).collect();
+                let operation = match c.operation {
+                    Operation::New => "new",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                let axis = match &c.axis {
+                    RevolveAxis::SketchLine(id) => json!({ "type": "sketch_line", "curve": id }),
+                    RevolveAxis::World(name) => json!(name),
+                    RevolveAxis::Free { origin, direction } => {
+                        json!({ "origin": vec3(*origin), "dir": vec3(*direction) })
+                    }
+                };
+                let mut params = object(
+                    json!({ "sketch": c.sketch, "profiles": profiles, "name": c.name, "operation": operation, "axis": axis }),
+                );
+                for (key, value) in [("pitch", &c.pitch), ("height", &c.height), ("turns", &c.turns)] {
+                    if let Some(value) = value {
+                        params.insert(key.into(), json!(value));
+                    }
+                }
+                for (key, value) in [("reversed", c.reversed), ("clockwise", c.left_hand)] {
+                    if value {
+                        params.insert(key.into(), json!(true));
+                    }
+                }
+                if c.operation == Operation::Join && on_face.contains(&c.sketch.as_str()) {
+                    params.insert("targets".into(), every_body());
+                }
+                bodies(part, &c.name, &mut params);
+                out.push(command("solid.coil", Value::Object(params)));
+            }
             Step::Sweep(s) => {
                 let profiles: Vec<Value> =
                     s.profiles.iter().map(|p| json!({ "point": p })).collect();
@@ -1141,6 +1176,26 @@ mod tests {
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
                     "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_coil() {
+        let write = |size, reversed, left| {
+            let part = crate::model::tests::coiled(size, reversed, left);
+            super::write(&part, "p").pop().unwrap()
+        };
+        let last = write([None, Some("h"), Some("t")], false, false);
+        assert_eq!(last["command"], "solid.coil");
+        assert_eq!(
+            last["params"],
+            json!({ "sketch": "Sketch1", "profiles": [{ "point": [5.0, 2.0] }], "name": "Coil1", "operation": "new",
+                    "axis": { "type": "sketch_line", "curve": "l1" }, "height": "h", "turns": "t" })
+        );
+        let last = write([Some("p"), None, Some("t")], true, true);
+        assert_eq!(last["params"]["pitch"], "p");
+        assert_eq!(last["params"]["height"], json!(null));
+        assert_eq!(last["params"]["reversed"], true);
+        assert_eq!(last["params"]["clockwise"], true);
     }
 
     #[test]

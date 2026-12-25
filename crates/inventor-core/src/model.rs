@@ -63,6 +63,7 @@ pub struct Counts {
     pub import: usize,
     pub shell: usize,
     pub sweep: usize,
+    pub coil: usize,
     pub loft: usize,
     pub split: usize,
     pub unsupported: usize,
@@ -71,7 +72,7 @@ pub struct Counts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureNote {
     pub name: String,
-    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `loft`, `other`, or `suppressed`
+    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `loft`, `other`, or `suppressed`
     /// for a feature the file has switched off (left out; the body is the same without it).
     pub kind: &'static str,
     /// Why it is not carried over; `None` when it is.
@@ -122,6 +123,7 @@ impl Loss {
             "body-import" => "Body brought in whole, without its source",
             "profile-sliver" => "Thin region left out of a profile",
             "pattern-count" => "Pattern count no longer follows its parameter",
+            "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",
             "features-unreadable" => "History that cannot be read",
@@ -266,6 +268,7 @@ pub enum Step {
     Sketch(Sketch),
     Extrude(Extrude),
     Revolve(Revolve),
+    Coil(Coil),
     Fillet(Fillet),
     Chamfer(Chamfer),
     Mirror(Mirror),
@@ -619,6 +622,42 @@ pub struct Revolve {
     pub direction: Direction,
 }
 
+/// A profile that turns about an axis and climbs along it, its ends in the plane it was
+/// drawn in turned with it. Two of `pitch`, `height` and `turns` are given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Coil {
+    pub name: String,
+    /// Name of the sketch.
+    pub sketch: String,
+    /// The profile: one point (in the sketch, mm) inside the one region it has.
+    pub profiles: Vec<V2>,
+    pub operation: Operation,
+    pub axis: RevolveAxis,
+    /// The line `axis` stands for: a point (mm) and its unit direction.
+    pub base: V3,
+    pub along: V3,
+    /// The parameters of the climb of one turn, of the climb from the first end's middle to the
+    /// last end's, and of the number of turns.
+    pub pitch: Option<String>,
+    pub height: Option<String>,
+    pub turns: Option<String>,
+    /// It climbs against `along`. The hand stays.
+    pub reversed: bool,
+    pub left_hand: bool,
+}
+
+impl Coil {
+    /// The pitch and the number of turns, as SolidCraft keeps a coil.
+    pub fn pitch_and_turns(&self) -> (String, String) {
+        let part = |a: &Option<String>, by: &Option<String>| match (a, &self.height, by) {
+            (Some(a), _, _) => a.clone(),
+            (None, Some(height), Some(by)) => format!("({height}) / ({by})"),
+            _ => String::new(),
+        };
+        (part(&self.pitch, &self.turns), part(&self.turns, &self.pitch))
+    }
+}
+
 /// A profile carried along a path.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sweep {
@@ -755,6 +794,7 @@ impl Step {
             Step::Sketch(s) => &s.name,
             Step::Extrude(s) => &s.name,
             Step::Revolve(s) => &s.name,
+            Step::Coil(s) => &s.name,
             Step::Fillet(s) => &s.name,
             Step::Chamfer(s) => &s.name,
             Step::Mirror(s) => &s.name,
@@ -775,6 +815,7 @@ impl Step {
         match self {
             Step::Extrude(s) => vec![&s.sketch],
             Step::Revolve(s) => vec![&s.sketch],
+            Step::Coil(s) => vec![&s.sketch],
             Step::Sweep(s) => vec![&s.sketch, &s.path_sketch],
             Step::Loft(s) => s
                 .sections
@@ -1116,6 +1157,28 @@ pub(crate) mod tests {
             appearance: None,
             work: Default::default(),
         }
+    }
+
+    /// The sample part with a coil of `Sketch1` in place of its solid features.
+    pub(crate) fn coiled(size: [Option<&str>; 3], reversed: bool, left_hand: bool) -> Part {
+        let mut part = sample();
+        part.steps.retain(|s| matches!(s, Step::Sketch(_)));
+        let [pitch, height, turns] = size.map(|s| s.map(str::to_string));
+        part.steps.push(Step::Coil(Coil {
+            name: "Coil1".into(),
+            sketch: "Sketch1".into(),
+            profiles: vec![[5.0, 2.0]],
+            operation: Operation::New,
+            axis: RevolveAxis::SketchLine("l1".into()),
+            base: [0.0, 0.0, 0.0],
+            along: [0.0, 1.0, 0.0],
+            pitch,
+            height,
+            turns,
+            reversed,
+            left_hand,
+        }));
+        part
     }
 
     /// The sample part with a revolve of `Sketch1` in place of its solid features.

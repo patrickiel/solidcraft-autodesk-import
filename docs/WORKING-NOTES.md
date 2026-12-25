@@ -2347,6 +2347,14 @@ loop".
   (2026-11-22): the box of `cb072b3b` was documented at −113 and is there only in 2015 to
   2021 (the tail is 0, 64, 65, 97 or 113 bytes by release). Read such a node from the
   front. The same for the class in a browser entry (7 or 11 bytes before the id).
+- **SolidCraft's box of a stored spline surface can be too wide**: `Passive Roller Spring.ipt`
+  (a coil of 200 turns, wire 0.1 mm) rebuilds with the volume, area and centre of mass of its
+  stored solid (3e-8), and `inspect.measure` puts the stored one's box 0.093 mm out on four
+  sides, where nothing of the wire is. The part reads DIFFERS for it.
+- **`solid.coil`** (0.68.0): takes one closed profile without holes, in a plane at any angle to the
+  axis; the profile is carried along the screw as drawn. A projected sketch line given as the
+  axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
+  refused ("the result would not be a solid"). No taper and no flat ends.
 - **A stored bounding box is not the box of the stored solid's edge points** (2026-11-22):
   an assembly's box of a part equals the points on the part's edges in 4 of 5 parts only; a
   sphere, a torus or a spline face reaches beyond its edges, and some boxes include bodies

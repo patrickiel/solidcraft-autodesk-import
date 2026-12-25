@@ -264,6 +264,11 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "operation": operation(r.operation), "direction": direction(r.direction), "axis": axis,
                     "angle": opt(&r.angle).unwrap_or_else(|| "full turn".into()), "sketch": r.sketch, "regions": r.profiles.len() })
         }
+        Step::Coil(c) => {
+            let (pitch, turns) = c.pitch_and_turns();
+            json!({ "operation": operation(c.operation), "pitch": v(&pitch), "turns": v(&turns),
+                    "reversed": c.reversed, "left_hand": c.left_hand, "sketch": c.sketch })
+        }
         Step::Loft(s) => {
             json!({ "operation": operation(s.operation), "sections": s.sections.iter().map(|x| x.sketch.clone()).collect::<Vec<_>>() })
         }
