@@ -576,11 +576,9 @@ component stays its solids):
     (`import::base_steps`). When no feature changed the body, the component's own base feature
     holds it already and its list stays as it is. A pasted body is a copy of its source at the
     paste, so what the source does later does not matter; `pasted-bodies` is counted.
-    SolidCraft builds 77 of the 81 components this reads (11 files) to exactly their stored solids:
+    SolidCraft builds the 81 components this reads (11 files) to exactly their stored solids:
     `nut-bolt assembly v4`, both `Precision Machining Caliper`, `05-0404 - Vise with Hard Jaws`
-    and others. The four it does not build have a base body it has to heal on import (solid
-    #15454, "seam edges added": one in the vise, one in the front caliper, two in the back one):
-    they stay exact solids.
+    and others (four have a base body it heals on import: "History", condition 3).
   - **What is left** (of run 12): 129 components of 44 files (81 parts) wait for a kind in the
     chain: Scale, with Boxes and Cylinders, 35 (10 files), OffsetFaces 13 (10),
     DeleteFace 7 (3), Shell 6 (4), the others several at once. Extrudes of several bodies 10
@@ -2267,12 +2265,22 @@ bodies the first that fails is its reason in the report):
    (`history-not-checked`: not asked or no answer), and builds every feature without an
    error or warning (`history-rebuild`; also when the command line's SolidCraft does not open
    the design and names a feature of it). The warning of a base feature's import feature
-   is its solid's, not the history's, while everything it says is what leaves a stored
-   solid the reference: "N seam edges added to faces that wind around their surface"
-   (every closed net) and "K edges lie off their faces' surfaces ..." (`selfcheck::said`;
-   SolidCraft builds the body, closed, and the comparison of 5 decides). Faces turned
-   over, "imported as surfaces", "pcurves failed", "needs repair" and any other words
-   stay `history-rebuild`.
+   is its solid's, not the history's, while everything it says leaves the solid as it was
+   written (`selfcheck::said`, `solid_stands`; the comparison of 5 decides):
+   - "N seam edges added to faces that wind around their surface" (every closed net), "N
+     edges split where they pass through a face's pole", "K edges lie off their faces'
+     surfaces ...", "the file states a tolerance of ... read at ..." (a finer one);
+   - "healed SMLib's check failures: ..." when it ends with 0 failing tests and each step is
+     one of: tolerances tightened, curve pieces of no length cut out (both only with "nothing
+     moved more than X mm; no tolerance raised", X at most the 0.001 mm of 5), faces split at
+     their seam.
+
+   A warning shows three remarks and "(+N more)". The rest is read from `defects` of
+   `document.inspect` (`selfcheck::all_words`, both routes); when the remarks of one body there
+   do not begin with the warning's words and count as many, the warning is not known whole and
+   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), a test still
+   failing, "needs repair", faces turned over, "imported as surfaces", "pcurves failed" and
+   words not known stay `history-rebuild`.
 4. Each parameter has the file's value in SolidCraft (`history-parameter`).
 5. The bodies are the stored ones: as many, and each stored body equal to one built body in
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)

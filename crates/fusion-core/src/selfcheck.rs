@@ -21,8 +21,8 @@ use crate::{status_colors, Error};
 /// `solidcraft-cli`).
 pub trait Host {
     /// Opens the design that `design` writes and gives `{"timeline": [...], "parameters": [...], "bodies":
-    /// [...]}`: the features of `document.inspect {"bodies": false}` and the bodies of
-    /// `inspect.measure`. `Err` when SolidCraft gives no answer.
+    /// [...]}`: the features of `document.inspect {"bodies": false}` with [`all_words`] and the
+    /// bodies of `inspect.measure`. `Err` when SolidCraft gives no answer.
     fn look(
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
@@ -733,6 +733,107 @@ fn failed_at(reply: &Value, features: usize) -> Vec<(usize, bool)> {
 /// nothing (docs/WORKING-NOTES.md "Reading our STEP").
 const SEAM_EDGES: &str = "seam edges added to faces that wind around their surface";
 
+/// What SolidCraft says when it splits an edge at the pole of a face: a vertex more.
+const POLE: &str = "edges split where they pass through a face's pole";
+
+/// The end of a warning that holds three remarks of more: "(+N more)".
+fn cut_short(warning: &str) -> Option<(&str, usize)> {
+    let (words, more) = warning.strip_suffix(" more)")?.rsplit_once(" (+")?;
+    Some((words, more.parse().ok()?))
+}
+
+/// Puts beside each import feature's warning that is cut short ("(+N more)") all its remarks, as
+/// `words`: `inspected`, the reply of `document.inspect`, lists each remark whole in `defects`,
+/// body after body (docs/WORKING-NOTES.md "Reading our STEP"). Where the remarks of one body,
+/// all of them, do not begin with the very words of the warning and are not as many as it
+/// counts, nothing is put there and the warning stays cut short.
+pub fn all_words(inspected: &mut Value) {
+    let defects = inspected["defects"].take();
+    let remarks: Vec<(&Value, &str)> = defects.as_array().into_iter().flatten().map(|d| (&d["body"], d["detail"].as_str().unwrap_or_default())).collect();
+    let bodies: Vec<Vec<&str>> = remarks.chunk_by(|a, b| a.0 == b.0).map(|of| of.iter().map(|r| r.1).collect()).collect();
+    for f in inspected["timeline"].as_array_mut().into_iter().flatten().filter(|f| f["type"] == "BaseFeature") {
+        let Some((shown, more)) = f["warning"].as_str().and_then(cut_short) else { continue };
+        let mut whole: Vec<String> = bodies.iter().filter(|b| b.len() > more && b[..b.len() - more].join("; ") == shown).map(|b| b.join("; ")).collect();
+        whole.dedup();
+        if let [words] = &whole[..] {
+            f["words"] = json!(words);
+        }
+    }
+}
+
+/// Whether what SolidCraft says of an imported solid leaves it the solid that was written, fit to
+/// be built on: seams and vertices added to its faces, edges off their faces, a finer
+/// tolerance, and a heal ([`healed`]). Every other word speaks against it, and so does a
+/// warning cut short.
+fn solid_stands(words: &str) -> bool {
+    let mut remarks: Vec<Vec<&str>> = Vec::new();
+    for part in outside_brackets(words) {
+        match remarks.last_mut() {
+            // the words of a heal go on behind a "; " of their own
+            Some(last) if !part.starts_with("solid ") && last[0].contains(HEALED) => last.push(part),
+            _ => remarks.push(vec![part]),
+        }
+    }
+    // (a name with a bracket of its own can hide where a remark ends)
+    cut_short(words).is_none()
+        && !remarks.iter().flatten().any(|w| w.contains("; solid "))
+        && remarks.iter().all(|r| match r[0].split_once(": ") {
+            Some((_, first)) if first.starts_with(HEALED) => healed(first, &r[1..]),
+            _ => r[0].contains(SEAM_EDGES) || r[0].contains(measure::EDGE_GAP) || r[0].ends_with(POLE) || (r[0].contains(": the file states a tolerance of ") && r[0].contains(": read at ")),
+        })
+}
+
+/// `words` parted at each "; " that stands in no brackets.
+fn outside_brackets(words: &str) -> Vec<&str> {
+    let (mut parts, mut depth, mut from) = (Vec::new(), 0usize, 0);
+    for (at, c) in words.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ';' if depth == 0 && words[at..].starts_with("; ") => {
+                parts.push(&words[from..at]);
+                from = at + 2;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&words[from..]);
+    parts
+}
+
+/// Whether SolidCraft's heal of an imported solid, in its words `first` and `rest`, leaves the
+/// solid as it was and SMLib's check without a failure: tolerances made tighter, curve pieces
+/// of no length cut out, each with nothing moved by more than the bodies are compared to and
+/// no tolerance raised, or faces split at their seam. A heal that takes faces away, trims
+/// edges or leaves a test failing does not.
+fn healed(first: &str, rest: &[&str]) -> bool {
+    let counted = |w: &str, what: &str| w.strip_suffix(what).is_some_and(|n| n.parse::<u32>().is_ok());
+    let tightened = |w: &str| {
+        let n = w.strip_prefix("tolerances tightened on ").and_then(|w| w.strip_suffix(" vertices"));
+        n.and_then(|w| w.split_once(" edges and ")).is_some_and(|(e, v)| [e, v].iter().all(|n| n.parse::<u32>().is_ok()))
+    };
+    let stays = |step: &str| -> Option<bool> {
+        let (what, how) = step.strip_suffix(')')?.split_once(" (")?;
+        let mut what = what.split(", ");
+        if how.starts_with("check fails 0 tests now, was ") {
+            return what.all(|w| counted(w, " faces split at seam")).then_some(true);
+        }
+        let moved: f64 = how.strip_prefix("nothing moved more than ")?.strip_suffix(" mm; no tolerance raised")?.parse().ok()?;
+        (moved <= ABS && what.all(|w| tightened(w) || counted(w, " curve pieces of no length cut out"))).then_some(false)
+    };
+    let Some(first) = first.strip_prefix(HEALED).and_then(|w| w.strip_prefix(": ")) else {
+        return false;
+    };
+    let mut steps: Vec<&str> = std::iter::once(first).chain(rest.iter().copied()).collect();
+    // the heal ends with what the check says now, in words of its own or with its last step
+    let clean = steps.last().is_some_and(|w| w.starts_with("SMLib's check fails 0 tests, was "));
+    if clean {
+        steps.pop();
+    }
+    let stay: Option<Vec<bool>> = steps.into_iter().map(stays).collect();
+    stay.is_some_and(|s| !s.is_empty() && (clean || s.last() == Some(&true)))
+}
+
 /// What SolidCraft warns of a feature, note by note.
 fn notes(warning: &str) -> Vec<String> {
     // the advice behind the words has a "; " of its own
@@ -801,9 +902,10 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
 /// its body, leaves a closed cavity, leaves an edge that is smooth already, or leaves sharp what
 /// the picked edges run on into, is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
-/// history's, while everything it says is what leaves a stored solid the reference
-/// ([`SEAM_EDGES`], `measure::EDGE_GAP`); faces turned over, left out or read as surfaces
-/// and words not known stay the feature's failure. The bodies are compared all the same.
+/// history's, while everything it says leaves the solid as it was written ([`solid_stands`],
+/// all of its remarks: [`all_words`]); faces turned over, left out or read as surfaces, a solid
+/// that needs repair and words not known stay the feature's failure. The bodies are compared
+/// all the same.
 fn said(f: &Value) -> Option<&str> {
     fn text(v: &Value) -> Option<&str> {
         v.as_str().filter(|s| !s.is_empty())
@@ -811,8 +913,8 @@ fn said(f: &Value) -> Option<&str> {
     if let Some(error) = text(&f["error"]) {
         return Some(error);
     }
-    let warning = text(&f["warning"])?;
-    let solid = f["type"] == "BaseFeature" && warning.split("; ").all(|n| n.contains(SEAM_EDGES) || n.contains(measure::EDGE_GAP));
+    let warning = text(&f["words"]).or_else(|| text(&f["warning"]))?;
+    let solid = f["type"] == "BaseFeature" && solid_stands(warning);
     let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || smooth_already(n) || chain_left_sharp(n));
     (!solid && !meant).then_some(warning)
 }
@@ -2673,6 +2775,72 @@ mod tests {
         assert_eq!(refused(&reply("BaseFeature", Some("no body"), seam)), (Some("history-rebuild"), Some(0)));
         // the same words on a feature that is no import feature: not built
         assert_eq!(refused(&reply("ExtrudeFeature", None, seam)), (Some("history-rebuild"), Some(0)));
+    }
+
+    #[test]
+    fn a_base_feature_solidcraft_healed_whole_stands_and_one_with_a_test_failing_does_not() {
+        let stands = |words: &str| said(&json!({ "name": "Base1", "type": "BaseFeature", "warning": words })).is_none();
+        let gap = "solid #1681: 10 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 1.177e-2 mm)";
+        let heal = |steps: &str| format!("{gap}; solid #1681: healed SMLib's check failures: {steps}");
+        let tightened = "tolerances tightened on 2 edges and 4 vertices (nothing moved more than 0.00e0 mm; no tolerance raised)";
+        for words in [
+            heal(&format!("{tightened}; SMLib's check fails 0 tests, was 6")),
+            heal("1 curve pieces of no length cut out (nothing moved more than 1.88e-9 mm; no tolerance raised); SMLib's check fails 0 tests, was 1"),
+            heal("tolerances tightened on 22 edges and 44 vertices, 2 curve pieces of no length cut out (nothing moved more than 1.88e-8 mm; no tolerance raised); SMLib's check fails 0 tests, was 9"),
+            heal("1 faces split at seam (check fails 0 tests now, was 1)"),
+            format!("{}; solid #7: 2 seam edges added to faces that wind around their surface", heal(&format!("{tightened}; SMLib's check fails 0 tests, was 6"))),
+            "solid #132: 4 edges split where they pass through a face's pole".into(),
+            "solid #10409: the file states a tolerance of 0.00001 mm, but the part has edges as short as 1.607e-5 mm: read at 4.018e-6 mm".into(),
+        ] {
+            assert!(stands(&words), "{words}");
+            // no other feature is a solid that was read
+            assert!(said(&json!({ "name": "Extrude1", "type": "ExtrudeFeature", "warning": words })).is_some());
+            // nor is anything known of what a warning leaves out, or let pass beside it
+            for more in [" (+1 more)", "; solid 'B': needs repair before it can be modelled: SMLib's check fails it: 1 failed test: SmFace::Test #36", "; solid #3: 2 faces turned over", "; something else"] {
+                assert!(!stands(&format!("{words}{more}")), "{words}{more}");
+            }
+        }
+        for steps in [
+            // a test fails still, or nothing is said of it
+            format!("{tightened}; SMLib's check fails 9 tests, was 27"),
+            tightened.into(),
+            "1 faces split at seam (check fails 1 tests now, was 2)".into(),
+            // moved by more than bodies are compared to, a tolerance raised
+            "1 curve pieces of no length cut out (nothing moved more than 1.44e-3 mm; no tolerance raised); SMLib's check fails 0 tests, was 1".into(),
+            "1 curve pieces of no length cut out (nothing moved more than 1.88e-9 mm; 2 tolerances raised); SMLib's check fails 0 tests, was 1".into(),
+            // faces taken away, trims made anew: not looked at on a base feature
+            "1 sliver faces between coincident edges removed (nothing moved more than 4.38e-4 mm; no tolerance raised); SMLib's check fails 0 tests, was 2".into(),
+            "1 UV trims rebuilt (max trim gap 2.66e-5 mm; no tolerance raised); SMLib's check fails 0 tests, was 1".into(),
+            "SMLib's check fails 0 tests, was 1".into(),
+        ] {
+            assert!(!stands(&heal(&steps)), "{steps}");
+        }
+        // a name with a bracket of its own hides no remark
+        assert!(!stands("solid 'a (b': 4 edges lie off their faces' surfaces; solid 'a (b': needs repair"));
+    }
+
+    #[test]
+    fn a_warning_cut_short_is_read_whole_from_the_designs_defects() {
+        let gap = "solid #9: 10 edges lie off their faces' surfaces by more than 0.000004 mm: their tolerances are the gaps they have (up to 7.539e-4 mm)";
+        let seam = "solid #9: 14 seam edges added to faces that wind around their surface";
+        let finer = "solid #9: the file states a tolerance of 0.00001 mm, but the part has edges as short as 1.607e-5 mm: read at 4.018e-6 mm";
+        let pole = "solid #9: 4 edges split where they pass through a face's pole";
+        let repair = "solid 'A': needs repair before it can be modelled: SMLib's check fails it: 6 failed tests: SmBrep::Test #2 Bad Gap";
+        let asked = |defects: &[(&str, &str)], more: usize| {
+            let mut r = json!({ "parameters": [], "timeline": [{ "name": "Base1", "type": "BaseFeature", "error": null, "warning": format!("{gap}; {seam}; {finer} (+{more} more)") }],
+                                "defects": defects.iter().map(|(body, detail)| json!({ "body": body, "detail": detail, "kind": "repaired" })).collect::<Vec<_>>() });
+            all_words(&mut r);
+            not_built(&r, &[], usize::MAX).map(|n| n.1)
+        };
+        let a = [("A", gap), ("A", seam), ("A", finer)];
+        let with = |last: (&'static str, &'static str)| [&[("0", seam)][..], &a, &[last]].concat();
+        // what is left out stands too, or it is the reason
+        assert_eq!(asked(&with(("A", pole)), 1), None);
+        assert!(asked(&with(("A", repair)), 1).is_some_and(|why| why.contains("needs repair")));
+        // not known: another number of remarks, another body's, no list, two bodies that differ
+        for (defects, more) in [(with(("A", pole)), 2), (with(("B", pole)), 1), (Vec::new(), 1), ([with(("A", pole)), a.map(|(_, d)| ("C", d)).to_vec(), vec![("C", repair)]].concat(), 1)] {
+            assert!(asked(&defects, more).is_some_and(|why| why.contains("more)")));
+        }
     }
 
     #[test]
