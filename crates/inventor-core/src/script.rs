@@ -130,8 +130,8 @@ fn constraint(c: &Constraint) -> Value {
 }
 
 /// The sketch's own frame as a plane for `sketch.create`: where a sketch not placed on a face
-/// or an origin plane lies. It is also the plane a design document keeps beside a face pick,
-/// and SolidCraft opens the sketch there when the pick finds no face.
+/// or an origin plane lies. It is also the plane a design document keeps beside a face pick;
+/// SolidCraft does not go by it when the pick finds no face (`selfcheck::check` does).
 pub fn free_plane(s: &Sketch) -> Value {
     let f = &s.frame;
     json!({ "origin": crate::geom::vec3(f.origin), "x_dir": crate::geom::vec3(f.x), "y_dir": crate::geom::vec3(f.y) })

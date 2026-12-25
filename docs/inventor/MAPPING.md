@@ -776,7 +776,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   and takes it for the others). Checked on three boxes: with `["*"]`, with every body named
   and as a document feature without `targets` the join gives the same bodies, and a body
   it does not reach is left alone. A cut reaches every body in both; a `single` hole too.
-- extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true`.
+- extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
+  document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
+  cut can end inside the body, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
 - extent 1 with a second extent (property 29, FORMAT.md "A second side") → also
   `distance2` = the second distance parameter's name (document: `"distance2"` in `extent`,
   as SolidCraft saves its Two Sides extrude). `distance` runs along the direction and
@@ -1779,8 +1781,8 @@ A script stops at the first command SolidCraft refuses. The `autodesk2sc` progra
   is given the sketch's own frame as its plane instead (`script::free_plane`, without
   `project_edges`) and the sketch is kept, loss `sketch-face` (degraded: "sketch NAME was
   placed on a face; it is now a free plane at the same position: SolidCraft does not take
-  the point given for the face (...)"). That is where a design document's sketch lies in
-  the same case (*Sketches*), so the two routes build the same body. It is done again in a
+  the point given for the face (...)"). A design document's sketch does not lie there by
+  itself: the plugin's loop puts it there (step 2 below). It is done again in a
   script written anew (after a projection or a fillet asked another way). Only the `autodesk2sc`
   program does this; `autodesk2sc.rebuild` leaves the sketch out
 - any other command inside a sketch: the whole sketch from `sketch.create` to `sketch.finish`
@@ -1877,7 +1879,12 @@ STEP), so the check's plugin column runs the plugin's own code.
    `inspect.measure` (the bodies; a body that cannot be measured has an `error` and no
    volume) and `document.inspect {"bodies": false}` (the `timeline`: `id`, `name`, `error`,
    `warning`, `ms` of each feature). `inspect.measure` alone names no failed feature.
-2. While the timeline holds a feature with an `error`, or a body cannot be measured:
+2. First the sketches SolidCraft moved: one whose `warning` holds "no face is at the point the
+   sketch was placed on" lies on the nearest flat face that looks the same way, not on the
+   frame the document holds beside the pick. It is written on that frame (`plane` of type
+   `custom`; loss `sketch-face`, the script route's words) and the design is looked at again,
+   before any failed feature is judged: what follows the sketch may fail for that alone.
+   Then, while the timeline holds a feature with an `error`, or a body cannot be measured:
    - **An unmeasurable body** is looked for first: once per part before the first failed
      feature, and over all features when none failed. The staged design is rolled
      (`timeline.roll_to {"feature": id}`) to one feature and to another, halving the range;
@@ -1900,7 +1907,12 @@ STEP), so the check's plugin column runs the plugin's own code.
      with it), and the feature's entry is marked lost. The design is written again, staged
      and looked at, and the loop goes on with what it shows.
 3. A history that is whole and differs has its fillets of several edges asked edge by edge
-   ("A fillet that builds another body", above; `selfcheck::by_edges`).
+   ("A fillet that builds another body", above; `selfcheck::by_edges`). When it still differs,
+   every sketch on a face is written on its own frame, in one design (`selfcheck::off_faces`):
+   SolidCraft can take a pick where no face is without a warning and build another solid from
+   the sketch (`Turbine.ipt` Sketch4, `CollagenSampleHolder.ipt` Sketch21, `Rodo.ipt` Sketch7:
+   the command refuses each point, "no face of a body is at ..."). Kept only when the bodies
+   equal the stored solid; each such sketch is a loss `sketch-face`.
 4. The last look is compared with the stored solid and `oracle::given` decides. A
    feature SolidCraft refused counts as lost (`lost_that_count`), so a design with a refused
    feature is not handed out as "equals the stored solid" (a design can measure equal with a
@@ -1927,7 +1939,7 @@ to fail are left out of the design and named as lost although the design without
 not looked at again (`looked_at: false`), and the report has the item `check-stopped`
 (info: "The check of the rebuilt history was not finished: ...").
 `details.helps` of the report (and the same keys in `NAME.plugin.json`) says what was done:
-`left_out` (`name`, `why`: refused / unmeasured body / needs, `error`), `fillet_ways`,
+`left_out` (`name`, `why`: refused / unmeasured body / needs, `error`), `fillet_ways`, `freed_sketches` (put on their own frames: `name`, `error`),
 `failed_features` (still failing in the design handed out; empty unless a look failed),
 `unmeasured_bodies`, `looked_at`, `stopped`, `designs_opened`, `estimated_ms` (SolidCraft's
 time for the designs opened, from the features' times).

@@ -669,6 +669,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     }
                     (None, None) => {
                         extent.insert("through_all".into(), json!(true));
+                        // as SolidCraft's own command writes it: without it a cut can end
+                        // inside the body
+                        extent.insert("through_all_to_corner".into(), json!(true));
                     }
                 }
                 if let Some(d) = &e.distance2 {

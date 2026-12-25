@@ -15,10 +15,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A face pick where an earlier fillet or a shell removed the face is refused ("the selected
   planar face no longer exists"); the importer gives such a sketch a free plane.
 - A sketch on a face pick that finds no flat face: `sketch.create` refuses it, a document
-  (`{"type": "face", "plane", "at"}`) opens the sketch on the plane written beside the pick with
-  **no error and no warning**. The script puts the sketch on that plane too and reports
-  `sketch-face` (MAPPING "What SolidCraft refuses"): count those losses to see how often the pick
-  rule misses.
+  (`{"type": "face", "plane", "at"}`) opens without an error, but the sketch is **not** on the
+  plane written beside the pick: SolidCraft moves it to the nearest flat face that looks the same
+  way, with a `warning` in the timeline ("no face is at the point the sketch was placed on, ..."),
+  and sometimes builds another solid with no warning at all. Only a plane of type `custom` stays.
+  Both routes write that and report `sketch-face` (MAPPING "What SolidCraft refuses", "The
+  plugin's loop"): count those losses to see how often the pick rule misses.
 - `sketch.project {axis}` gives a stub from −100 to 100 mm; it does not close a profile region.
 - A second projection of the same edge in one sketch is refused; make it once and reuse the id.
 - `sketch.project` with an edge point takes the nearest edge the body has at that moment; a point
@@ -264,7 +266,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the stored solid's two bodies (MAPPING "One body in several pieces").
 - A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
-  side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
+  side's); `through_all: true` with `distance: "0"` and `through_all_to_corner: true` (without it
+  a cut can end inside the body, and nothing says so); `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
   A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
   length the document's second side through all is left out and nothing says so.

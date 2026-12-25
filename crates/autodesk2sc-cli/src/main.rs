@@ -3141,14 +3141,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     if !free(&mut output[at], &part) {
                         return false;
                     }
-                    let lost = inventor_core::model::Loss {
-                        severity: "degraded",
-                        message: format!(
-                            "sketch {sketch} was placed on a face; it is now a free plane at the same position: SolidCraft does not take the point given for the face ({reason})"
-                        ),
-                        subject: sketch.clone(),
-                        code: "sketch-face",
-                    };
+                    let lost = inventor_core::selfcheck::freed_sketch_loss(&sketch, &reason);
                     let item = inventor_core::loss_items(&[lost]).remove(0);
                     loss.push(item.clone());
                     freed.push(Freed { sketch, loss: item });

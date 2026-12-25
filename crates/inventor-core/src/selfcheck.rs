@@ -13,7 +13,7 @@
 use serde_json::{json, Value};
 
 use crate::document;
-use crate::model::{Fillet, FilletWay, Loss, Part, Step};
+use crate::model::{Fillet, FilletWay, Loss, Part, SketchPlane, Step};
 use crate::oracle::{self, Measure, Tolerance, Verdict};
 use crate::Reference;
 
@@ -122,6 +122,20 @@ pub fn refused_sketch_loss(name: &str, reason: &str) -> Loss {
     }
 }
 
+/// The loss item for a sketch whose face SolidCraft does not find (code `sketch-face`,
+/// degraded): it lies on its own frame instead.
+pub fn freed_sketch_loss(name: &str, reason: &str) -> Loss {
+    Loss {
+        severity: "degraded",
+        subject: name.to_string(),
+        message: format!(
+            "sketch {name} was placed on a face; it is now a free plane at the same position: SolidCraft does not take the point given for the face ({})",
+            short(reason)
+        ),
+        code: "sketch-face",
+    }
+}
+
 fn short(reason: &str) -> String {
     reason.chars().take(300).collect()
 }
@@ -193,6 +207,9 @@ pub struct Checked {
     pub left_out: Vec<LeftOut>,
     /// The fillets asked another way, each proven.
     pub ways: Vec<(String, FilletWay)>,
+    /// The sketches written on their own frame and not on a face (name, why): SolidCraft finds
+    /// no face at the point they were placed on, or builds another solid with them there.
+    pub freed: Vec<(String, String)>,
     /// Features with an error in the design as it was last looked at that are still in
     /// `document` (name, error). Empty unless the design could not be looked at again.
     pub failed: Vec<(String, String)>,
@@ -284,6 +301,42 @@ pub fn unmeasured_bodies(reply: &Value) -> Vec<(String, String)> {
             ))
         })
         .collect()
+}
+
+/// How SolidCraft's warning begins when no face is at the point a document's sketch is placed
+/// on: it then puts the sketch on the nearest flat face that looks the same way, not on the
+/// frame the document holds.
+const NO_FACE: &str = "no face is at the point the sketch was placed on";
+
+/// The sketches of a reply's timeline that SolidCraft moved to another face: id, warning.
+fn moved_sketches(reply: &Value) -> Vec<(u64, String)> {
+    let timeline = reply.get("timeline").and_then(Value::as_array);
+    timeline
+        .into_iter()
+        .flatten()
+        .filter_map(|f| {
+            let warning = f.get("warning")?.as_str()?;
+            let said = warning.contains(NO_FACE);
+            said.then_some((f.get("id")?.as_u64()?, warning.to_string()))
+        })
+        .collect()
+}
+
+/// `part` with the sketches of `moved` that stand on a face written on their own frame, and
+/// their names with SolidCraft's words; `None` when there is none.
+fn on_own_frames(part: &Part, moved: &[(u64, String)]) -> Option<(Part, Vec<(String, String)>)> {
+    let mut part = part.clone();
+    let mut freed = Vec::new();
+    for (id, said) in moved {
+        let at = usize::try_from(*id).ok().and_then(|id| id.checked_sub(1));
+        if let Some(Step::Sketch(s)) = at.and_then(|at| part.steps.get_mut(at)) {
+            if matches!(s.plane, SketchPlane::Face(_)) {
+                s.plane = SketchPlane::Free;
+                freed.push((s.name.clone(), said.clone()));
+            }
+        }
+    }
+    (!freed.is_empty()).then_some((part, freed))
 }
 
 /// The time the features of a reply's timeline took, ms.
@@ -576,6 +629,58 @@ pub fn splits<'a>(part: &Part, step: &'a Step) -> Option<&'a Fillet> {
     (fillet.edges.len() > 1 && !repeated()).then_some(fillet)
 }
 
+/// Whether `written` is a history SolidCraft builds whole whose bodies (`reply`) are not the
+/// stored solid (`want`), although no lost feature counts.
+fn whole_but_other(
+    written: &Written,
+    reply: &Value,
+    want: &Measure,
+    tolerance: &Tolerance,
+    checked: &Checked,
+) -> bool {
+    let losses = written.part.losses.iter().chain(&written.losses);
+    !equal(want, reply, tolerance)
+        && checked.left_out.is_empty()
+        && failed_features(reply).is_empty()
+        && unmeasured_bodies(reply).is_empty()
+        && oracle::lost_that_count(&written.part.features, losses).is_empty()
+}
+
+/// Such a history with every sketch that stands on a face put on its own frame: a point where
+/// no face is can leave SolidCraft building another solid without a word on the sketch. Kept
+/// only when the bodies equal the stored solid.
+fn off_faces(
+    run: &mut Run<'_>,
+    written: Written,
+    reply: Value,
+    want: &Measure,
+    tolerance: &Tolerance,
+    checked: &mut Checked,
+) -> (Written, Value) {
+    if !whole_but_other(&written, &reply, want, tolerance, checked) {
+        return (written, reply);
+    }
+    let said = "with its sketches on the faces the history builds another solid";
+    let all: Vec<(u64, String)> = (0..written.part.steps.len())
+        .map(|at| (Written::id(at), said.to_string()))
+        .collect();
+    let undone = "the sketches on faces were not tried on their own planes";
+    let Some((part, freed)) = on_own_frames(&written.part, &all) else {
+        return (written, reply);
+    };
+    if !run.goes_on(undone) {
+        return (written, reply);
+    }
+    let other = Written::new(part, run.name);
+    match run.open(&other, None) {
+        Ok(end) if equal(want, &end, tolerance) => {
+            checked.freed.extend(freed);
+            (other, end)
+        }
+        _ => (written, reply),
+    }
+}
+
 /// A history SolidCraft builds whole whose bodies are not the stored solid (`want`), although
 /// no lost feature counts: its fillets of several edges are asked edge by edge where the
 /// bodies depart from the file's, and that is kept only when the bodies at the end equal
@@ -589,13 +694,7 @@ fn by_edges(
     tolerance: &Tolerance,
     checked: &mut Checked,
 ) -> (Written, Value) {
-    let losses = written.part.losses.iter().chain(&written.losses);
-    if equal(want, &reply, tolerance)
-        || !checked.left_out.is_empty()
-        || !failed_features(&reply).is_empty()
-        || !unmeasured_bodies(&reply).is_empty()
-        || !oracle::lost_that_count(&written.part.features, losses).is_empty()
-    {
+    if !whole_but_other(&written, &reply, want, tolerance, checked) {
         return (written, reply);
     }
     let mut ways = Vec::new();
@@ -680,6 +779,30 @@ fn helped(
     let mut asked: Vec<String> = Vec::new();
     let mut probed = false;
     loop {
+        // a sketch SolidCraft moved to another face goes back first: what follows it may
+        // fail for that alone
+        let moved = on_own_frames(&written.part, &moved_sketches(&reply));
+        if let Some((part, freed)) = moved {
+            let other = Written::new(part, run.name);
+            checked.freed.extend(freed);
+            written = other;
+            let undone = "the design with its sketches on their own planes was not opened again";
+            if !run.goes_on(undone) {
+                checked.looked_at = false;
+                break;
+            }
+            match run.open(&written, None) {
+                Ok(again) => {
+                    reply = again;
+                    continue;
+                }
+                Err(e) => {
+                    run.stopped.get_or_insert(format!("the design with its sketches on their own planes could not be measured ({})", short(&e)));
+                    checked.looked_at = false;
+                    break;
+                }
+            }
+        }
         let failed = failed_features(&reply);
         let unmeasured = unmeasured_bodies(&reply);
         // The first feature that fails may only be the first to meet a body that an earlier
@@ -773,6 +896,7 @@ pub fn check(
         edge_gap_mm: 0.0,
         left_out: Vec::new(),
         ways: Vec::new(),
+        freed: Vec::new(),
         failed: Vec::new(),
         unmeasured: Vec::new(),
         looked_at: true,
@@ -784,6 +908,10 @@ pub fn check(
         checked
             .losses
             .extend(checked.left_out.iter().map(LeftOut::loss));
+        let freed = checked.freed.iter();
+        checked
+            .losses
+            .extend(freed.map(|(name, said)| freed_sketch_loss(name, said)));
         checked.part = written.part;
         checked.document = written.document;
         checked.compared = compared;
@@ -847,6 +975,8 @@ pub fn check(
             let want = want.clone().with_pieces(r.pieces);
             (written, reply) =
                 by_edges(&mut run, written, reply, &want, &r.tolerance, &mut checked);
+            (written, reply) =
+                off_faces(&mut run, written, reply, &want, &r.tolerance, &mut checked);
         }
     }
     checked.spent = run.spent;
@@ -915,6 +1045,7 @@ pub fn unchecked(
         edge_gap_mm: 0.0,
         left_out: Vec::new(),
         ways: Vec::new(),
+        freed: Vec::new(),
         failed: Vec::new(),
         unmeasured: Vec::new(),
         looked_at: false,
@@ -970,6 +1101,7 @@ pub fn facts(checked: &Checked) -> Value {
     json!({
         "left_out": left,
         "fillet_ways": ways,
+        "freed_sketches": named(&checked.freed),
         "failed_features": named(&checked.failed),
         "unmeasured_bodies": named(&checked.unmeasured),
         "looked_at": checked.looked_at,
@@ -1179,6 +1311,73 @@ mod tests {
             facts(&checked)["left_out"][0],
             json!({ "name": "Fillet1", "why": "refused", "error": "no edge at the point" })
         );
+    }
+
+    /// SolidCraft finds no face at the sketch's point and moves the sketch, with a warning
+    /// alone; on its own frame it stays where the file has it.
+    #[test]
+    fn a_sketch_moved_to_another_face_is_put_on_its_own_frame() {
+        let mut part = sample(None, 1);
+        let on_face = |s: &mut Step| match s {
+            Step::Sketch(s) => {
+                s.plane = SketchPlane::Face([1.0, 2.0, 3.0]);
+                Some(s.name.clone())
+            }
+            _ => None,
+        };
+        let name = part.steps.iter_mut().find_map(on_face).unwrap();
+        let says = |d: &Value, after: Option<u64>| {
+            let mut timeline = timeline(d, after, |_| None);
+            let features = d["features"].as_array().unwrap();
+            let mut moved = false;
+            for (f, t) in features.iter().zip(&mut timeline) {
+                if f["plane"]["type"] == "face" {
+                    t["warning"] = json!("no face is at the point the sketch was placed on, [1, 2, 3]; the sketch is on the plane of the nearest flat face facing the same way: check it");
+                    moved = true;
+                }
+            }
+            let volume = if moved { 90.0 } else { 100.0 };
+            Ok(json!({ "bodies": [body(volume)], "timeline": timeline }))
+        };
+        let (checked, opened) = run(part, says, Ok(100));
+        assert_eq!(checked.given(), oracle::Given::HistoryExact);
+        assert_eq!(opened, 2);
+        assert!(checked.lost().is_empty() && checked.left_out.is_empty());
+        let plane = checked.document["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name.as_str())
+            .map(|f| f["plane"]["type"].clone());
+        assert_eq!(plane, Some(json!("custom")));
+        let losses: Vec<_> = checked.losses.iter().filter(|l| l.code == "sketch-face").collect();
+        assert_eq!(losses.len(), 1);
+        assert_eq!(losses[0].subject, name);
+    }
+
+    /// The same without the warning: the history is another solid, and on their own frames
+    /// the sketches build the file's.
+    #[test]
+    fn sketches_go_off_their_faces_only_for_the_files_solid() {
+        let mut part = sample(None, 1);
+        for step in &mut part.steps {
+            if let Step::Sketch(s) = step {
+                s.plane = SketchPlane::Face([1.0, 2.0, 3.0]);
+            }
+        }
+        for (off, kept) in [(100.0, true), (95.0, false)] {
+            let says = |d: &Value, after: Option<u64>| {
+                let mut features = d["features"].as_array().unwrap().iter();
+                let on = features.any(|f| f["plane"]["type"] == "face");
+                let volume = if on { 90.0 } else { off };
+                let timeline = timeline(d, after, |_| None);
+                Ok(json!({ "bodies": [body(volume)], "timeline": timeline }))
+            };
+            let (checked, _) = run(part.clone(), says, Ok(100));
+            assert_eq!(checked.given() == oracle::Given::HistoryExact, kept);
+            assert_eq!(!checked.freed.is_empty(), kept);
+            assert_eq!(checked.losses.iter().any(|l| l.code == "sketch-face"), kept);
+        }
     }
 
     #[test]
