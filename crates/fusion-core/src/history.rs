@@ -396,6 +396,12 @@ fn refusal(code: &'static str, what: &str, message: String) -> Refusal {
     }
 }
 
+/// Whether `f` is a cut through all on one side of its sketch, starting there.
+fn one_way_cut(f: &Feature) -> bool {
+    matches!(f, Feature::Extrude { operation: "cut", symmetric: None, all: true, offset: None, from: None, more, .. }
+        if more.second.is_none() && !more.second_all && more.onto.is_none())
+}
+
 /// What an extrude has besides its first side's length, as expressions. `distance` of an
 /// extrude with a second side is signed: a negative one ends on the other side of the start.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1122,6 +1128,37 @@ pub enum AnotherWay {
 /// costs SolidCraft a feature, and a sample has a fillet of 132.
 const EACH_EDGES: usize = 8;
 
+/// The most orders of the pieces of its Splits a history is asked in: each is an opening of it.
+const PIECE_ORDERS: usize = 8;
+
+/// The new pieces of the Split `f` when nothing in the file says which of them is which: two
+/// or more, and more than its planes tell apart. Up to four, whose orders are too many.
+fn untold_pieces(f: &Feature) -> Option<&[String]> {
+    let Feature::Split { pieces, cut, .. } = f else { return None };
+    let told = matches!(cut, Cut::Planes(planes) if pieces.len() <= planes.len());
+    ((2..=4).contains(&pieces.len()) && !told).then_some(pieces)
+}
+
+/// Every order of `names`: as they stand, turned round, then the others.
+fn orders(names: &[String]) -> Vec<Vec<String>> {
+    fn all(names: &[String]) -> Vec<Vec<String>> {
+        if names.is_empty() {
+            return vec![Vec::new()];
+        }
+        let mut out = Vec::new();
+        for k in 0..names.len() {
+            let mut rest = names.to_vec();
+            let first = rest.remove(k);
+            out.extend(all(&rest).into_iter().map(|r| std::iter::once(first.clone()).chain(r).collect::<Vec<_>>()));
+        }
+        out
+    }
+    let mut out = all(names);
+    let last = out.len() - 1;
+    out.swap(1, last);
+    out
+}
+
 /// The loss of `count` extrudes and sweeps of a face whose outline is drawn, `why` it is.
 fn drawn_outlines(count: usize, why: &str) -> Loss {
     let message = format!("an extrude or a sweep of a face takes the face's outline as plain curves, as the file keeps it from when it was picked: {why}, and the outline follows no change of it");
@@ -1234,6 +1271,51 @@ impl History {
             out.turns.entry(name.clone()).or_insert(AnotherWay::Picked);
         }
         (out.turns != self.turns).then_some(out)
+    }
+
+    /// Whether it holds a cut that [`History::cuts_turned`] can turn.
+    pub fn has_one_way_cut(&self) -> bool {
+        self.features.iter().any(one_way_cut)
+    }
+
+    /// The history with those of its cuts through all on one side that `idle` names (as
+    /// "NAME: remark") cut to the other side of their sketch (docs/fusion/MAPPING.md
+    /// "History", "Cuts that remove nothing"). `None`: it names none.
+    pub fn cuts_turned(&self, idle: &[String]) -> Option<History> {
+        let mut out = self.clone();
+        let mut turned = Vec::new();
+        for f in out.features.iter_mut().filter(|f| one_way_cut(f)) {
+            let Feature::Extrude { name, positive, .. } = f else { continue };
+            if idle.iter().any(|i| i.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(": "))) {
+                *positive = !*positive;
+                turned.push(name.clone());
+            }
+        }
+        if turned.is_empty() {
+            return None;
+        }
+        let message = format!("a cut through all that meets no material on the side the file names goes to the other side, as the file's solids show ({})", turned.join(", "));
+        out.losses.push(Loss { code: "cut-other-side", count: turned.len(), message });
+        Some(out)
+    }
+
+    /// The history with the new pieces of its Splits named in every other order, one after the
+    /// other, the file's list turned round first (docs/fusion/MAPPING.md "History", "Split"):
+    /// of the Splits whose planes or curves do not say which new piece is which. None when
+    /// there are more than [`PIECE_ORDERS`].
+    pub fn pieces_renamed(&self) -> impl Iterator<Item = History> + '_ {
+        let splits: Vec<(usize, Vec<Vec<String>>)> = self.features.iter().enumerate().filter_map(|(k, f)| Some((k, orders(untold_pieces(f)?)))).collect();
+        let count = splits.iter().try_fold(1usize, |n, s| n.checked_mul(s.1.len())).filter(|n| *n <= PIECE_ORDERS).unwrap_or(1);
+        (1..count).map(move |mut turn| {
+            let mut out = self.clone();
+            for (k, orders) in &splits {
+                if let Feature::Split { pieces, .. } = &mut out.features[*k] {
+                    *pieces = orders[turn % orders.len()].clone();
+                }
+                turn /= orders.len();
+            }
+            out
+        })
     }
 
     /// The history with the edge sets of its fillets in the file's order, named in that order.
@@ -21597,6 +21679,29 @@ mod tests {
         assert_eq!((&curves["sketch"], &curves["line"], &curves["curves"]), (&json!(7), &json!("l2"), &json!(["l1", "a1"])));
         let one = written(Cut::Curves { sketch: 3, curves: vec!["c1".into()] });
         assert_eq!((&one["line"], one.get("curves"), one.get("plane_trim")), (&json!("c1"), None, None));
+    }
+
+    #[test]
+    fn the_pieces_of_a_split_are_named_in_every_other_order() {
+        let plane = [[10.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        let names = |of: &[&str]| of.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+        let split = |pieces: &[&str], cut| Feature::Split { name: "Split1".into(), body: "Body 1".into(), pieces: names(pieces), cut };
+        let curves = || Cut::Curves { sketch: 0, curves: vec!["l1".into()] };
+        let renamed = |features: Vec<Feature>| {
+            let h = History { features, ..History::default() };
+            let of = |h: History| h.features.into_iter().map(|f| if let Feature::Split { pieces, .. } = f { pieces.concat() } else { String::new() }).collect::<Vec<_>>().join(" ");
+            h.pieces_renamed().map(of).collect::<Vec<_>>()
+        };
+        assert_eq!(renamed(vec![split(&["a", "b"], curves())]), ["ba"]);
+        assert_eq!(renamed(vec![split(&["a", "b"], curves()), split(&["c", "d"], curves())]), ["ba cd", "ab dc", "ba dc"]);
+        // turned round first, each other order once
+        let three = renamed(vec![split(&["a", "b", "c"], Cut::Planes(vec![plane]))]);
+        assert_eq!(three[0], "cba");
+        assert_eq!(three.into_iter().collect::<BTreeSet<_>>().len(), 5);
+        // one new piece, or as many as the planes tell apart
+        assert!(renamed(vec![split(&["a"], curves()), split(&["b", "c"], Cut::Planes(vec![plane, plane]))]).is_empty());
+        // too many orders
+        assert!(renamed(vec![split(&["a", "b", "c", "d"], curves())]).is_empty());
     }
 
     #[test]
