@@ -1055,22 +1055,46 @@ component stays its solids):
   whole cylinder (two whole circles) half way along it, on the near side when all of it lies
   ahead, else on the far side; on any other face a point inside it, as DeleteFace's. The face
   is the copy the selection's number leads to, else the bodies' faces with exactly the recipe's
-  tags, which must lie on one surface (`face stored in several places`). An offset is
+  tags, which must lie on one surface (`face stored in several places`). Of a face kept only in a
+  body the edges are read when they are asked for (`face_courses`); which side of them the face
+  lies on is not told there, so a point counts only when from it to the surface's open end an
+  odd number of edges is crossed: on a cylinder, a cone or a spline surface with an open end
+  (`course_point`; else `no point found on the face`). Where the extrude runs along the face at
+  the point so taken, the point is where a line from inside the profile first meets the face (a round cylinder's
+  only: `Outline::first_met`). An offset is
   `to_offset`, the item's value turned from the face's outward normal to the way the extrude
   runs; where the normal is not told it is refused (`with an offset, side of the face not
-  told`). A face that runs along the extrude at that point is
-  refused (`face along the extrude`: a plane it never meets, or an arc whose middle lies
-  beside it), as is one no point is found on (`no point found on the face`; `face with an edge
-  not read`, also of a curved face kept only in a body, whose borders are not collected: 10
-  components of 7 files, none held by it alone; `face without edges`). Of two sides, the first to a
-  curved face and the second by a distance (no taper, no start of its own), the extrude is written as one
-  side that starts where the second ends (`from`, that distance against the sketch's normal) and ends on
-  the face: `Piston` of `3d-printable-radial-engine-final-f3d.f3d`, second distance
-  -31.902 mm. A start on such a face, an end of a face's extrude, and a second side to one, which
-  SolidCraft does not build, keep `face not planar` and `face not parallel to the sketch`: held by
-  the second side alone are `leadscrew-knob` of `the-circuit-graver-ii v42.f3z` and `PulleyLarge2Sup`
-  of `MOD_JOINT.f3z`; `Prong` of `Yesoul S3.f3d` is a face extruded to a spline face, which
-  SolidCraft does not extend.
+  told`). A face that still runs along the extrude at that point is
+  refused (`face along the extrude`), as is one no point is found on (`no point found on the
+  face`; `face with an edge not read`; `face without edges`). An extrude of a face ends on such a
+  face by the same rule. A spline face, which SolidCraft does not extend past its edges, is
+  written without `extend_to_face`: `to` alone is built where the face lies over the whole
+  profile (`Prong` of `Yesoul S3.f3d` Extrude10 gives the body the file keeps of that step; its
+  Fillet3 is refused by SolidCraft).
+- **An end at a face that runs along the extrude** (`sides_reach`): a plane square to the
+  sketch, or a cylinder the extrude's sides only touch (`touched`: they end on it where it runs along
+  the extrude). The extrude, of one side, has the length its side faces show: every straight
+  edge of a face with a side tag of its own operations that begins in the start plane and runs
+  along the extrude ends at one height (FORMAT.md "To a face that runs along the extrude"). The
+  offset is in it already. Edges of several lengths, or none: refused as before.
+- **Two sides, one to a curved or slanted face**: SolidCraft's second side takes no such face.
+  With the second side by a distance (no taper, no start of its own) and the first to a curved
+  face, the extrude is written as one side that starts where the second ends (`from`, that distance
+  against the sketch's normal) and ends on the face: `Piston` of
+  `3d-printable-radial-engine-final-f3d.f3d`, second distance −31.902 mm. With the second side
+  to an object, or the first to a slanted face, a join or cut is written as two extrudes from the
+  one start, each with its own end and offset; the place of its face says which way each runs. Their bodies
+  are told as those of an extrude written as several. A new body, a taper, a wall, the second side
+  through all, faces beside the sketch, two ends on one side of the start (`extrude-sides`)
+  and a face as the profile (`face not planar`) are refused.
+- **Not written**: a start on a curved or slanted face (`Tire.f3d` Extrude2, `Mount` of
+  `EnderWire-Open-Initial.f3z`: the end is the start's surface moved along the extrude; SolidCraft's
+  `from` was seen to start in a slanted face's plane, not measured as a way to write this) and an
+  end at a body whose faces there are several surfaces (`Top_Assembly_112926.f3z` Extrude12:
+  planes at two heights and a cylinder): SolidCraft ends an extrude on one face. An end on a
+  picked face and the faces beside it (`Strap` of `Shifter_Cover_single.f3d` Extrude10) is not
+  told from one on the picked face alone: it is written so, SolidCraft refuses it or the
+  solids differ, and the component stays exact solids.
 - **An offset from that face** (ProfileOffset with a start, Side1Offset and Side2Offset with
   an end) counts along the face's outward normal, which only the copy found by its number
   tells; from a point it counts along the sketch's normal, the second side's end against it.
@@ -1460,8 +1484,7 @@ component stays its solids):
   the header's direction is not asked (FORMAT.md "The direction and the side"); through all
   the header's direction has to be the outward normal or its opposite; a face it starts
   from or goes to has to be a plane parallel to the profile (`extrude-start`, `extrude-extent`:
-  `face not parallel to the profile`, `face not planar`: an end on a curved or slanted face
-  is a sketch profile's only), and the point of `from` lies 10 m along the face
+  `face not parallel to the profile`, `face not planar`), but for the end of an extrude of one side ("An end on a curved or slanted face"), and the point of `from` lies 10 m along the face
   sketch's x. A join that takes whole bodies in names them as a sketch's does. The point is one
   inside the face's outline by even-odd, as far from every edge as can be found on a grid
   and beside the edges' middles (two thousandths of the face's size away from them, or in a long narrow
@@ -2540,7 +2563,7 @@ Code of rules 2 and 3: `extrude_header` and `revolve_header` (read the lists), t
 reader's `gone` and the writer of extrudes and revolves.
 
 **Not written yet** (FORMAT.md "The history" holds the bytes or the open question): an
-extrude from an object, or one of two sides to one, whose face is not had as one plane
+extrude from an object whose face is not had as one plane
 parallel to the sketch ("The face an extrude starts from or goes to"), the tapers SolidCraft does
 not build ("What is written", "Taper angles"), a revolve
 to an object or with a setting not proved, a profile of faces with a sketch text or single sketch curves, of faces in several planes or of a

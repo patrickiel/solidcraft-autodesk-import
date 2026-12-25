@@ -2274,6 +2274,27 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     (−20), `Main.f3z` 58974 (−15.205). An end at a body with several, curved or slanted faces
     has them all: `Annelise.f3z` 61300, `Monitor_5-Zoll` 64622, 13178 of a 3D label (2.54,
     5.08 and a slant).
+  - **To a face that runs along the extrude**: the object can be a face the extrude never
+    crosses. Its side faces then show the end: their straight edges along the extrude that begin
+    in the start plane. `Voron2_Bed.f3d` Extrude2 (1096), a cut from y = −152.4 along +y to the
+    counterbore's floor z = −3: all four end at y = −149.4, the hole's axis. Its twin Extrude3
+    from y = 152.4 goes to the counterbore's wall, a cylinder of radius 3.25 about the axis in y =
+    149.4, with a profile 6.5 wide that only touches it: they end at 149.4. With 3 mm for both the
+    history gives the stored solid exactly.
+  - **To a body** (`body_recipe_data`): the end lies on every face of the body that the profile
+    meets. `Top_Assembly_112926.f3z` Extrude12 (74577): end faces in z = 87 and z = 17 and on a
+    cylinder of radius 172.
+  - **Two sides, both to a curved face**: each side ends on its own face, its offset along that
+    face's outward normal. `Shifter_Cover_single.f3d` Extrude9 (18860): to two cylinders of radius
+    5, −0.9 each; its end faces are cylinders of radius 5.9 on the axes y = ±12.3, z = 6.846.
+    The cut takes 100.862 mm³, as the step the file keeps of it does.
+  - **To a face and the faces beside it** (open): `Shifter_Cover_single.f3d` Extrude10 (18935), a
+    cut from z = 6.5 to a cylinder of radius 4 with 0.9, has end faces on three cylinders of
+    radius 4.9 (axes y = ±7.943, z = 14.448 and x = 8.376, z = 14.477) and in the plane z = 9.6: the
+    picked face and those beside it, each 0.9 off. Its object names the one face. Nothing found says so: P
+    is 0, the 8 bytes behind the Side1Offset item and m0 are zeros, as in extrudes that end on
+    their one face (14436, 17945). The profile here is wider than the picked face. Looked at
+    in this one sample.
   - **A start on a curved face** (10 looked at, all with ProfileOffset 0): the extrude has no taper
     angle item, and its end is the start's surface moved along the extrude, not one at a
     distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =

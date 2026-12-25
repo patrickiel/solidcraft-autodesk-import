@@ -122,7 +122,11 @@ them, and whether our reading is right was not looked at; they are not ready for
 - Fillet, "larger than the faces beside its edges allow": "the blend runs off a face into the
   material" 4 / 4, "no corner where
   its rounds meet could be built at this size" 2 / 2, "one blend runs inside the band another
-  takes off a face they share" 2 / 2.
+  takes off a face they share" 2 / 2. "A contact line leaves the face it rolls on", each on
+  the very body the file keeps of the step before: Fillet2, 5 and 6 of `Strap` in
+  `Shifter_Cover_single.f3d` and `Shifter_Cover v10 v2.f3d` (4.499, 2.399 and 1.625 mm build)
+  and Fillet3 of `Prong` in `Yesoul S3.f3d`: they hold those three files (`Strap` also by Extrude10,
+  FORMAT.md "To a face and the faces beside it"; the first two also by the next line).
 - Chamfer, the same family: "the chamfer's offset does not fit a face it runs along" 5 / 4,
   "the blend runs off a face into the material" 1.
 - Corners: "a fillet corner where a convex and a concave round leave the vertex along one
@@ -139,7 +143,7 @@ them, and whether our reading is right was not looked at; they are not ready for
   the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three
-  components of `tangletron-3000.f3z`), "a blend on a moved face could not be taken off" 1,
+  components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1,
   "the surface of a face moved by 2 collapses onto its spine" 1 (`WheelRight` of `Robotito
   v3.f3z`, where Fusion lets the face vanish); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
