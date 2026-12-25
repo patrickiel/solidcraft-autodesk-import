@@ -643,7 +643,8 @@ component stays its solids):
   plane of the MirrorComponent; SolidCraft's document would have to hold the copy as a
   body that follows another component, which it has no feature for.
 - **A base feature beside features that are read is an import feature at its place in
-  the history, one for each body it holds** (`Feature::Base`; FORMAT.md "Base features").
+  the history, one for each body it holds** (`Feature::Base`; FORMAT.md "Base features"), the
+  former bodies of one edited again left aside (`history::still_made`).
   The solid is the base feature's own body as it made it: the record of the component's
   `.smb` its key names among the last records at the top (`open_base_blob`), written as
   STEP beside the design; the features after it change it as in Fusion. The self-check
@@ -1709,16 +1710,20 @@ component stays its solids):
     component that stood elsewhere`, the reasons of a sketch that is missing, and a body as a
     Move refuses it (with the same words).
   - A plane that cuts a body into more than two lumps: which lump has which record is taken in
-    SolidCraft's order, which is not always Fusion's (FORMAT.md). A piece SolidCraft makes
-    beyond the named ones is another number of bodies. Either fails the self-check.
+    SolidCraft's order, which is not always Fusion's (FORMAT.md). A history that is refused or
+    gives other solids is therefore asked last with the new pieces in every other order, the
+    list turned round first (`History::pieces_renamed`): of Splits with two to four new pieces,
+    more than their planes, and of no more than 8 orders in all (`PIECE_ORDERS`), since each is
+    one more opening. A piece SolidCraft makes
+    beyond the named ones is another number of bodies and fails the self-check.
   - The byte that is probably "extend the tool" is not used: a plane has no end.
   - What SolidCraft's `split` takes and how it names the pieces: `docs/WORKING-NOTES.md`
     "Splitting and removing bodies".
   - Measured on 30 files that name one of the refusals above: `2307 MicroServo MG923B.f3d` (two
     planes), `Wheel` of `Top_Assembly_081426a.f3z` (two faces) and `MainBody` of
     `Carrot_Patch_V1.1 2.5kg version.f3d` (a line) keep their history; most others stop at the
-    next reason. Read and not kept: `endstop` of `uniDelta.f3z` and `Purge Bucket--Large
-    Vertical` (the order of the lumps); `CrossArm v101` of the Carrot Patch and `Main body` of
+    next reason. `endstop` of `uniDelta.f3z` and `Purge Bucket--Large Vertical` keep theirs with
+    the pieces in another order. Read and not kept: `CrossArm v101` of the Carrot Patch and `Main body` of
     the Top Assembly (their base solid already fails SolidCraft's check, which then refuses
     the split); `torch extender` and `Design 19 v1` (a fillet behind a Split that is right).
 - **SplitFace** → `split_face` (FORMAT.md "SplitFace"), in its place, one for each body: `faces`
@@ -1806,7 +1811,8 @@ component stays its solids):
   that way: counts and distances as parameters' names, and a pattern in a component
   below the root. **A pattern or a Mirror of faces** is written as one of the features that
   made the faces, for each face the last one before the pattern that an operation in its
-  tags belongs to (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
+  tags belongs to, and every fillet and chamfer whose operation is in them (`history::blends_in`),
+  in the timeline's order (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
   as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
   the maker. When the faces picked are only some of the holes of one cut, only these are
@@ -1843,7 +1849,9 @@ component stays its solids):
   words (loss `cuts-without-effect`; `selfcheck::removes_nothing`). Nor does the remark on a
   pattern of a pattern or Mirror alone ("copies only the copies `P` made, not `F` itself ...",
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
-  refuses.
+  refuses. When the solids are not the stored ones, the cuts through all on one side that
+  removed nothing are asked for to the other side of their sketch (`History::cuts_turned`; loss
+  `cut-other-side`, degraded; `Anchor` of `door_hinge_x4.f3d`, FORMAT.md "Through all").
 - **Pieces a later feature joins, closed cavities**: SolidCraft warns too of a join with a
   piece that does not touch its body ("the joined piece doesn't touch `B`, so `B` is now in 2
   separate pieces") and of a cut wholly inside one ("the cut leaves a closed cavity inside
@@ -1897,7 +1905,9 @@ component stays its solids):
   fit, size and fastener are texts nothing follows and are not written. A tapped hole's
   `diameter` is the minor diameter of its thread as a length (loss `hole-tapped-fixed`): the
   stored bore has it, not the hole's own parameter. Its thread is a feature of its own behind
-  it ("Thread" below). The bodies it
+  it ("Thread" below), which then sets no size: the bore has it. The point and the normal are
+  carried by the transform their objects name (FORMAT.md "Hole"); one named and not read
+  refuses the hole. The bodies it
   drills (FORMAT.md "Hole", the last holder) are its `participants`, named where the component has
   another body at that step, as a cut's are ("Bodies of a join or cut"); where they can have no name,
   and for class versions 3 and 4, every body under it, and the check decides.
