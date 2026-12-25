@@ -57,8 +57,8 @@ first the exact solids, then the history checked against them.
   release (`verify` refuses a run the code changed after). A feature a reporter or an outside
   pull request offers is built here from our own reading of the bytes, never from their code.
   A comment on an issue needs the owner's word.
-- Only the newest SolidCraft release is supported (0.68.0 since 2026-12-19: design document
-  `solidcraft/96`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
+- Only the newest SolidCraft release is supported (0.72.1 since 2026-12-25: design document
+  `solidcraft/101`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and
   `evaluate@0.2`). `tools/release.py` reads the version and that list from this sentence. When
   SolidCraft updates, move to the new version; keep no compatibility code for older ones.
 - **One release per SolidCraft version.** The project runs a SolidCraft of its own: `python3

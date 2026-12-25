@@ -86,7 +86,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/96", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/101", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -1009,6 +1009,16 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   run is still there and reads as this run's. Delete it first.
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
+
+## SolidCraft 0.72.1 against 0.68.0
+
+Found by testing on 2026-12-25; SolidCraft's release notes (0.69.1 to 0.72.1) are on its
+GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
+
+- Design document `solidcraft/101`. No field the importer writes is gone or renamed
+  (`verbinder`, `seitenteil` and `bar` written, opened and saved: every key written is in the
+  saved document); a document that says `solidcraft/96` still opens. `plugin check` says of the
+  zip what it said (no problems, the two importer entries with their fields).
 
 ## SolidCraft 0.68.0 against 0.62.0
 
