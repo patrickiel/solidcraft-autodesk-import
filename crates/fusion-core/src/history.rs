@@ -9981,13 +9981,19 @@ fn edge_set(design: &Design, id: u64, roles: &[&str]) -> Result<(Option<u64>, Op
     Ok((edges, faces, no_chain))
 }
 
-/// The one copy of the edge or face the selection `id` names; `marked`: its third lead byte
+/// The one copy of the edge or face the selection `id` names; `marked`: its last lead byte
 /// may be 1, as in the selections a hole measures from.
 fn selection_copy(design: &Design, id: u64, marked: bool) -> Option<u64> {
     match selection_copies(design, id, marked)?[..] {
         [copy] => Some(copy),
         _ => None,
     }
+}
+
+/// Whether the bytes a selection starts with, two to four by its class and version, are the
+/// known ones: zeros; with `marked` the last of three or of four may be 1.
+fn lead_known(lead: &[u8], marked: bool) -> bool {
+    lead.iter().enumerate().all(|(k, b)| *b == 0 || marked && k >= 2 && k + 1 == lead.len() && *b == 1)
 }
 
 /// The copies the selection `id` keeps of what it names: one for each piece an edge lies
@@ -10005,7 +10011,7 @@ fn selection_copies(design: &Design, id: u64, marked: bool) -> Option<Vec<u64>> 
         _ => return None,
     };
     let lead = c.take(lead)?;
-    if lead.iter().enumerate().any(|(k, b)| *b != 0 && !(marked && k == 2 && *b == 1)) {
+    if !lead_known(lead, marked) {
         return None;
     }
     design.reference(&mut c)?.id().filter(|r| design.group(*r) == names)?;
@@ -11841,11 +11847,17 @@ fn is_off(near: [f64; 3], normal: [f64; 3], from: [f64; 3], across: [f64; 3], di
     (dot(across, across) - 1.0).abs() < 1e-9 && dot(across, normal).abs() < 1e-7 && (off.abs() - distance.abs()).abs() < 1e-6
 }
 
-/// Whether `second` lies on the line through `first` along the unit vector `normal`.
-fn on_axis(first: [f64; 3], second: [f64; 3], normal: [f64; 3]) -> bool {
+/// The place of a hole put on a round edge: `second`, the edge's centre, moved along the unit
+/// vector `normal` into the plane through `first`, the stored point; `first` itself where the
+/// second lies on its axis (docs/fusion/FORMAT.md "Hole").
+fn centred(first: [f64; 3], second: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
     let away = [0, 1, 2].map(|k| second[k] - first[k]);
     let along = dot(away, normal);
-    (0..3).all(|k| (away[k] - along * normal[k]).abs() < 1e-7)
+    let aside = [0, 1, 2].map(|k| away[k] - along * normal[k]);
+    match aside.iter().all(|c| c.abs() < 1e-7) {
+        true => first,
+        false => [0, 1, 2].map(|k| first[k] + aside[k]),
+    }
 }
 
 /// The point in the plane through `near` across `normal` that stands `distances[k]` from
@@ -15000,7 +15012,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut points: Vec<[f64; 3]> = Vec::new();
             for &t in &h.points {
                 match hole_point(&design, t) {
-                    Some((point, 6 | 10 | 17)) => points.push(point),
+                    Some((point, 6 | 10 | 12 | 17)) => points.push(point),
                     Some((_, number)) => return Err(refusal("hole-position", "point of another kind", me(&format!("stands at a point of a kind that is not understood ({number})")))),
                     None => return Err(refusal("hole-position", "point not read", me("has a point that is not read"))),
                 }
@@ -15008,10 +15020,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             match h.placement {
                 0 => {}
                 1 => {
-                    // the second reference says no other place, but where along the axis at most
-                    let same = h.second.is_none_or(|t| hole_point(&design, t).is_some_and(|(second, _)| on_axis(points[0], second, normal)));
-                    if points.len() != 1 || !same {
-                        return Err(refusal("hole-position", "second reference", me("is placed by a second reference that is not its point")));
+                    // on the axis through the second point, the centre of the round edge it was put
+                    // on, from the plane of the first
+                    let second = match h.second.map(|t| hole_point(&design, t)) {
+                        None => None,
+                        Some(Some((second, _))) => Some(second),
+                        Some(None) => return Err(refusal("hole-position", "second reference", me("is placed by a second point that is not read"))),
+                    };
+                    if points.len() != 1 {
+                        return Err(refusal("hole-position", "second reference", me("is placed by a second reference beside several points")));
+                    }
+                    if let Some(second) = second {
+                        points[0] = centred(points[0], second, normal);
                     }
                 }
                 _ => {
@@ -18501,10 +18521,18 @@ mod tests {
     }
 
     #[test]
-    fn a_holes_second_point_may_lie_along_its_axis_only() {
+    fn the_mark_of_a_selection_is_the_last_byte_of_its_lead() {
+        assert!(lead_known(&[0, 0, 1], true) && lead_known(&[0, 0, 0, 1], true) && lead_known(&[0; 4], true));
+        assert!(!lead_known(&[0, 0, 1], false) && !lead_known(&[0, 0, 0, 1], false));
+        assert!(!lead_known(&[0, 0, 1, 0], true) && !lead_known(&[0, 0, 0, 2], true) && !lead_known(&[0, 1], true));
+    }
+
+    #[test]
+    fn a_hole_on_a_round_edge_stands_at_the_edges_centre() {
         let (first, normal) = ([5.0, 2.0, 1.0], [0.0, 0.0, 1.0]);
-        assert!(on_axis(first, first, normal) && on_axis(first, [5.0, 2.0, -20.5], normal));
-        assert!(!on_axis(first, [5.0, 2.02, 1.0], normal));
+        assert_eq!((centred(first, first, normal), centred(first, [5.0, 2.0, -20.5], normal)), (first, first));
+        // off it the hole stands on the second point's axis, in the first one's plane
+        assert_eq!(centred(first, [5.0, 2.02, 1.0], normal), [5.0, 2.02, first[2]]);
     }
 
     /// Hole 377774 of `OneRing_v2.f3d`: 6 mm, 60 degrees, on a hole of 1 mm.
