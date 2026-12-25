@@ -1140,14 +1140,16 @@ component stays its solids):
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
-  **The regions its faces show** come before all these rules for an extrude: where a loop is
-  not as its records say (a curve gone, a cut count that is not the sketch's, ends that do
-  not meet), the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
+  **The regions its faces show** come before the records and all these rules for an extrude,
+  also where every loop is as its records say: the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
   are its regions, when the file keeps them whole and every edge around them runs along the
   sketch's curves, to a millionth of the sketch's size; the sketch's regions inside them are
   the profile (`history::shown_regions`). The edges are laid over the sketch, not drawn
   (`text::traced`): one may be a rational spline of any degree, as an offset curve's is, or
-  kept only nearly. Without such faces the rules above decide; start faces of which some are
+  kept only nearly. Whole they are when they have an edge for each side face the extrude made,
+  or for each number of one (an edge cut in two has two of one number); where a blob's start
+  faces do not agree, those alone count whose straight edges all lie in its flat side faces.
+  Without such faces the rules above decide; start faces of which some are
   gone are not used, as they do not say what is missing (FORMAT.md "Extrude", "A start face kept beside others").
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,

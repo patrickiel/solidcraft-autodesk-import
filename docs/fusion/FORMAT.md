@@ -1850,6 +1850,21 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
       (7 before such a part was cut out of its spline, `Nurbs::part`; 1 since). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
+    - **They tell more than a profile whose records all hold.** Extrude1 of `bearing-cap` in
+      `the-circuit-graver-ii v42.f3z` (feature 19937): every record closes with the sketch's
+      curves as it says, one of them the arc of radius 13.5 mm; the side face the extrude made
+      there has radius 13, the sketch's other arc. By the records 4887.224 mm³, the file's step
+      5095.354, the half ring between the arcs (10 mm high) and what it closes more. With the
+      faces' regions the step is met, as in Extrude1 of `stepper-bracket` (4932.04 by the records,
+      7817.14 stored) and a third Extrude1 of that design. Over 587 files below 10 MB: 12174
+      extrudes with the same regions either way, 1780 without whole start faces, about 60 with
+      others; of those opened none is better by its records.
+    - **A side face's number can stand twice, and a start face can have lost a part.** One edge
+      of the profile whose side face a later feature cut in two is two edges of the start face and
+      two side faces of one number (`btt-hdmi-5-prusawire-mount.f3d` Extrude5). A join takes from
+      its start face what lies on the body it joins, and the blob can keep the whole face and the
+      cut one (`C01_2_base_snapshot.f3d` Extrude8): the whole one is that whose straight edges all
+      lie in the extrude's own side faces.
     - **An offset curve stands on the start face as a rational spline of degree 5**, in the
       sketch as its own spline: `IC Bike SE v8.f3d`, Extrude23 (object 47904), a whole start
       face whose spline edges run along the sketch's curves. Its regions are the right ones: the

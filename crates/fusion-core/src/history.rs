@@ -3500,19 +3500,6 @@ fn curves_of(records: &[Record], sketch: &Sketch) -> Result<Vec<Option<usize>>, 
     Ok(found)
 }
 
-/// Whether the sketch was changed under the profile the pieces object `pieces` holds: a loop
-/// of it is not as its records say.
-fn outdated(design: &Design, pieces: u64, sketch: &Sketch) -> bool {
-    outlines(design, pieces).is_none_or(|entries| !entries.iter().flatten().all(|l| as_written(&l.1, sketch)))
-}
-
-/// Whether the curves the records name, whole or cut as they say, close the loop.
-fn as_written(records: &[Record], sketch: &Sketch) -> bool {
-    let curves = curves_of(records, sketch).ok().and_then(|found| found.into_iter().collect::<Option<Vec<_>>>());
-    let tol = 1e-6 * sketch.size();
-    !records.is_empty() && curves.is_some_and(|curves| chain_of(&records.iter().collect::<Vec<_>>(), &curves, sketch, tol).is_ok())
-}
-
 /// The loop of the records, its pieces end to end.
 fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
     let found = curves_of(records, sketch)?;
@@ -3886,7 +3873,7 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
 /// the start faces of the extrude with the operations `made` cover: every edge around them
 /// must run along the sketch's curves. `None` where the file keeps no such faces.
 fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 3], sketch: &Sketch) -> Option<Vec<V2>> {
-    let outline = text::traced(stored, made, plane).ok()?;
+    let outline = text::traced(stored, made, plane)?;
     let tol = 1e-6 * sketch.size();
     let drawn = |p: V2| sketch.curves.iter().any(|c| c.piece.distance(p) <= tol);
     let all = outline.curves.iter().all(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|t| drawn(e.at(*t))));
@@ -16280,14 +16267,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             let mut points: Vec<V2> = lettered.take().map_or(Vec::new(), |l| l.1);
             let mine: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
-            // where the sketch was changed under the profile, the regions the faces the extrude
-            // made show (docs/fusion/MAPPING.md "History")
-            let shown = mine.iter().any(|q| outdated(&design, *q, sketch)).then(|| {
+            // the regions the faces the extrude made show, whatever its profile says
+            // (docs/fusion/MAPPING.md "History")
+            let shown = || {
                 let Feature::Sketch { plane, .. } = &out.features[sketch.place] else { return None };
                 let plane = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
                 shown_regions(shared.stored.get_or_init(|| (shared.faces)()), &operations(design, f)?, plane, sketch)
-            });
-            let picks = match shown.flatten() {
+            };
+            let picks = match shown() {
                 Some(points) => vec![points],
                 None => match mine.iter().map(|q| profile(&design, *q, sketch)).collect::<Result<_, _>>() {
                     Ok(picks) => picks,
@@ -24024,9 +24011,6 @@ mod tests {
 
     #[test]
     fn a_sketch_changed_under_its_profile_has_the_regions_the_start_faces_show() {
-        let four = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)];
-        assert!(as_written(&four, &lines(&SQUARE)));
-        assert!(!as_written(&four, &lines(&SQUARE[..3])) && !as_written(&[], &lines(&SQUARE)));
         // a line across the square, drawn later: two regions
         let mut sketch = lines(&SQUARE);
         sketch.curves.extend(lines(&[(5, [4.0, 0.0], [4.0, 10.0])]).curves);
