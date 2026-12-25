@@ -1850,6 +1850,21 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       kept (13), an edge off the sketch's curves (10), an edge that is a part of a spline
       (7 before such a part was cut out of its spline, `Nurbs::part`; 1 since). In a body, two faces share each edge; the way round an arc is read from the edge
       itself (`brep::Edges`).
+    - **They tell more than a profile whose records all hold.** Extrude1 of `bearing-cap` in
+      `the-circuit-graver-ii v42.f3z` (feature 19937): every record closes with the sketch's
+      curves as it says, one of them the arc of radius 13.5 mm; the side face the extrude made
+      there has radius 13, the sketch's other arc. By the records 4887.224 mm³, the file's step
+      5095.354, the half ring between the arcs (10 mm high) and what it closes more. With the
+      faces' regions the step is met, as in Extrude1 of `stepper-bracket` (4932.04 by the records,
+      7817.14 stored) and a third Extrude1 of that design. Over 587 files below 10 MB: 12174
+      extrudes with the same regions either way, 1780 without whole start faces, about 60 with
+      others; of those opened none is better by its records.
+    - **A side face's number can stand twice, and a start face can have lost a part.** One edge
+      of the profile whose side face a later feature cut in two is two edges of the start face and
+      two side faces of one number (`btt-hdmi-5-prusawire-mount.f3d` Extrude5). A join takes from
+      its start face what lies on the body it joins, and the blob can keep the whole face and the
+      cut one (`C01_2_base_snapshot.f3d` Extrude8): the whole one is that whose straight edges all
+      lie in the extrude's own side faces.
     - **An offset curve stands on the start face as a rational spline of degree 5**, in the
       sketch as its own spline: `IC Bike SE v8.f3d`, Extrude23 (object 47904), a whole start
       face whose spline edges run along the sketch's curves. Its regions are the right ones: the
@@ -2237,7 +2252,8 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   stored planes 104 of 104 so, 3 of them with a direction that is not the normal ("An
   extrude runs along its sketch's normal").
 - **Through all (t1 = 4)**: no distance item; cuts in all but 1 of the 331. One side: **P
-  = 1 → against the direction of field 7, P = 0 → along it**. Checked by where the
+  = 1 → against the direction of field 7, P = 0 → along it, unless the faces it made say
+  otherwise** (from its start faces, tag `(1, op)`, to its end faces, `(2, op)`). Checked by where the
   design's stored solids lie from the sketch's plane along that direction, on 95 such
   extrudes of the smallest designs: where all material lies on one side of the plane, P =
   1 has it against the direction in 14 of 14 (`Design 2 v1.f3d` object 694: −146 to 0 mm;
@@ -2245,9 +2261,13 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
   along it in 7 of 8 (`Soft Jaw.f3d` object 438: 0 to 25.4 mm; designs 45 and 76 of
   `d1d000b9f9f6258756fb`; `SINGLE Encoder.f3d` 10228); the one other
   (`rear_vertext_upper_brace.f3d` object 5715, P = 0, material −44 to 0) is not
-  explained (features after it may have taken the material away). Not explained either:
-  Extrude4 of `Anchor` in `door_hinge_x4.f3d` (object 6388, P = 0, direction (0, 1, 0)), whose
-  cut runs against the direction by the stored solid; along it there is no material. Checked by the solids
+  explained (features after it may have taken the material away). Of the 89 through all on
+  one side whose blobs keep both kinds of face, 85 run as P says and 4 against it, each as its
+  faces show: Extrude4 of `Anchor` in `door_hinge_x4.f3d` (object 6388, P = 0, direction (0, 1,
+  0); along it there is no material), Extrude8 of `z_motor_mount_a_x2.f3d`, Extrude3 of
+  `VacuumCleanerNozzle.f3d`, Extrude18 of `C01_2_base_snapshot.f3d`. What else in the header
+  says it is not found. An extrude by a distance never disagrees with its sign (about 2500
+  with both faces). Checked by the solids
   of a whole history: `Design 2 v1.f3d` (P = 1; written along the direction SolidCraft's
   cut removes nothing). Symmetric through all (29, P = 0 in all): no history checked.
 - **To an object (t1 = 2)** and **from an object (start = 2)**: the holder `2CA5A1CD`
@@ -4888,16 +4908,21 @@ where, is **not known** (the optional holder and b2 are the leads).
   other of the 30 countersunk ones looked at is so shallow.
 - **A hole can go through though its depth ends inside the body; the wall the file keeps
   says so.** Three holes of the corpus, all of version 5 and placement 2, flat, with an end on
-  a curved far side; the stored solid is cut right through at each:
+  a curved far side, and one point of a fourth; the stored solid is cut right through at each:
 
   | Hole | diameter, depth | the far side lies |
   | --- | --- | --- |
   | 2722 of `Advance Design 2 v1.f3d` (`Pin`) | 50, 237.37 mm | 237.367 to 240 mm from the point |
   | 2307 of the same (`Slider`) | 120, 181.9 mm | 178.119 to 185.740 mm |
   | 1302 of `Cardan Joint v1.f3d` (`Pin`) | 10, 16 mm | 18.660 to 20 mm |
+  | Hole2 of `z_motor_mount_a_x2.f3d`, the point at y −8.433 | 5.4, 8 mm (counterbore 11 by 2.4) | 8 to 8.88 mm, over several faces |
 
   For each the file keeps a cylinder of the hole's radius on its axis that starts with a flat
-  circle at the hole's point and ends on that curved far side, past the depth. No other hole
+  circle at the hole's point (a counterbored one's at the bottom of its counterbore) and ends
+  on that far side, past the depth. The fourth has two points: at the other (y 16.567) the wall
+  ends flat at the depth, x 11.8795, and at y −8.433 it goes on to x 12.7595 over a flat face, two
+  at 45° and the far one. So nothing in the hole's bytes says it, and each point is asked alone;
+  with it the bodies are the file's steps up to Chamfer2. No other hole
   has a wall longer than its depth with such an end (996 walls on the axis of a hole that has a
   depth looked at in 115 files; two more end curved, both before the depth: 154025 and 556981
   of `FlangeCutter.f3z`). Written without a depth, SolidCraft builds the three stored solids. What

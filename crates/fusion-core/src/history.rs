@@ -2922,6 +2922,36 @@ fn within_line(curves: &[Curve], k: usize) -> bool {
     })
 }
 
+/// How far an arc drawn on another reaches past its end at most, mm.
+const SLIP: f64 = 1e-3;
+
+/// Whether the arc `curves[k]` lies on another arc of the same circle, turned along it by a hair
+/// (at most [`SLIP`] at an end), or is such a hair at its end, with no other curve on the ends
+/// that differ: SolidCraft loses the regions along the two (docs/fusion/MAPPING.md "History",
+/// the sketch).
+fn within_arc(curves: &[Curve], k: usize) -> bool {
+    // of two that lie on each other alike the first one stays
+    (0..curves.len()).any(|n| n != k && on_arc(curves, k, n) && (k > n || !on_arc(curves, n, k)))
+}
+
+/// Whether `curves[k]` lies so on `curves[n]` ([`within_arc`]).
+fn on_arc(curves: &[Curve], k: usize, n: usize) -> bool {
+    let arc = |k: usize| match curves[k].piece {
+        Piece::Arc { c, r, sweep, .. } if !full(&curves[k].piece) => Some((c, r, r * sweep.abs(), [0.0, 0.5, 1.0].map(|t| curves[k].piece.at(t)))),
+        _ => None,
+    };
+    let (Some((c, r, length, [a, middle, b])), Some((d, s, whole, [from, half, to]))) = (arc(k), arc(n)) else { return false };
+    if !near(c, d, 1e-6) || (r - s).abs() > 1e-6 || whole < 10.0 * SLIP {
+        return false;
+    }
+    // an end is the other's, or a hair from it and met by no curve but these two
+    let met = |p: V2| curves.iter().enumerate().any(|(m, x)| m != k && m != n && !full(&x.piece) && [0.0, 1.0].iter().any(|&t| near(x.piece.at(t), p, 1e-6)));
+    let on = |p: V2, end: V2| near(p, end, 1e-6) || near(p, end, SLIP) && !met(p);
+    let either = |on: &dyn Fn(V2, V2) -> bool| on(a, from) && on(b, to) || on(a, to) && on(b, from);
+    let hair = length < SLIP && [from, to].iter().any(|&end| on(a, end) && on(b, end));
+    hair || near(middle, half, SLIP) && either(&on) && !either(&|p, q| near(p, q, 1e-6))
+}
+
 /// The sketch's tables for the curves: every point fixed where the file has it, but for
 /// [`on_circle`].
 fn tables(curves: &[Curve]) -> Value {
@@ -2952,10 +2982,11 @@ fn tables(curves: &[Curve]) -> Value {
             Piece::Arc { c, sweep, .. } => {
                 arcs += 1;
                 let (start, end) = (point(piece.at(0.0)), point(piece.at(1.0)));
+                let construction = within_arc(curves, k);
                 // stored counter-clockwise; `reversed` keeps start and end as drawn
                 match sweep > 0.0 {
-                    true => json!({ "type": "arc", "c": point(c), "a": start, "b": end, "id": format!("a{arcs}"), "construction": false }),
-                    false => json!({ "type": "arc", "c": point(c), "a": end, "b": start, "reversed": true, "id": format!("a{arcs}"), "construction": false }),
+                    true => json!({ "type": "arc", "c": point(c), "a": start, "b": end, "id": format!("a{arcs}"), "construction": construction }),
+                    false => json!({ "type": "arc", "c": point(c), "a": end, "b": start, "reversed": true, "id": format!("a{arcs}"), "construction": construction }),
                 }
             }
             Piece::Free { ref c, .. } => match curve.ellipse {
@@ -3469,19 +3500,6 @@ fn curves_of(records: &[Record], sketch: &Sketch) -> Result<Vec<Option<usize>>, 
     Ok(found)
 }
 
-/// Whether the sketch was changed under the profile the pieces object `pieces` holds: a loop
-/// of it is not as its records say.
-fn outdated(design: &Design, pieces: u64, sketch: &Sketch) -> bool {
-    outlines(design, pieces).is_none_or(|entries| !entries.iter().flatten().all(|l| as_written(&l.1, sketch)))
-}
-
-/// Whether the curves the records name, whole or cut as they say, close the loop.
-fn as_written(records: &[Record], sketch: &Sketch) -> bool {
-    let curves = curves_of(records, sketch).ok().and_then(|found| found.into_iter().collect::<Option<Vec<_>>>());
-    let tol = 1e-6 * sketch.size();
-    !records.is_empty() && curves.is_some_and(|curves| chain_of(&records.iter().collect::<Vec<_>>(), &curves, sketch, tol).is_ok())
-}
-
 /// The loop of the records, its pieces end to end.
 fn chained(records: &[Record], outer: bool, newest: u64, sketch: &Sketch, tol: f64) -> Result<Vec<Piece>, Refusal> {
     let found = curves_of(records, sketch)?;
@@ -3855,7 +3873,7 @@ fn profile(design: &Design, pieces: u64, sketch: &Sketch) -> Result<Vec<V2>, Ref
 /// the start faces of the extrude with the operations `made` cover: every edge around them
 /// must run along the sketch's curves. `None` where the file keeps no such faces.
 fn shown_regions(stored: &[StoredFace], made: &BTreeSet<u64>, plane: [[f64; 3]; 3], sketch: &Sketch) -> Option<Vec<V2>> {
-    let outline = text::traced(stored, made, plane).ok()?;
+    let outline = text::traced(stored, made, plane)?;
     let tol = 1e-6 * sketch.size();
     let drawn = |p: V2| sketch.curves.iter().any(|c| c.piece.distance(p) <= tol);
     let all = outline.curves.iter().all(|e| [0.0, 0.25, 0.5, 0.75, 1.0].iter().all(|t| drawn(e.at(*t))));
@@ -11430,13 +11448,26 @@ fn runs_past(face: &StoredFace, from: [f64; 3], way: [f64; 3], radius: f64, dept
     if sine.abs() > 1e-12 || (ratio - 1.0).abs() > 1e-12 || (own - radius).abs() > 1e-5 || dot(axis, way).abs() < 1.0 - 1e-9 {
         return false;
     }
-    let Some([a, b]) = face.around.as_deref() else { return false };
+    let Some(around) = face.around.as_deref() else { return false };
     let starts = |e: &NamedEdge| matches!(e.curve, Some(EdgeCurve::Ellipse { centre, ratio, .. }) if (ratio - 1.0).abs() < 1e-12 && (0..3).all(|k| (centre[k] - from[k]).abs() < 1e-4));
-    let ends = |e: &NamedEdge| match &e.curve {
-        Some(curve @ EdgeCurve::Spline { knots, .. }) => knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| dot([0, 1, 2].map(|k| p[k] - from[k]), way) > depth + 1e-3),
-        _ => false,
-    };
-    starts(a) && ends(b) || starts(b) && ends(a)
+    let far = |p: &[f64; 3]| dot([0, 1, 2].map(|k| p[k] - from[k]), way);
+    let (start, end): (Vec<&NamedEdge>, Vec<&NamedEdge>) = around.iter().partition(|e| starts(e));
+    if let ([_], [NamedEdge { curve: Some(curve @ EdgeCurve::Spline { knots, .. }), .. }]) = (&start[..], &end[..]) {
+        return knots.iter().filter_map(|t| curve.spline_point(*t)).any(|p| far(&p) > depth + 1e-3);
+    }
+    // an end over several faces: where its edges meet, not all at one height
+    let Some(meet) = end.iter().map(|e| e.ends).collect::<Option<Vec<_>>>() else { return false };
+    let heights: Vec<f64> = meet.iter().flat_map(|(a, b)| [far(a), far(b)]).collect();
+    let (low, high) = heights.iter().fold((f64::MAX, f64::MIN), |(low, high), h| (low.min(*h), high.max(*h)));
+    start.len() == 1 && end.len() > 1 && high > depth + 1e-3 && high - low > 1e-3
+}
+
+/// Whether one of `faces` says that the hole of the radius `radius` from the point `from` along
+/// `way` (unit) runs past its `depth`; `bore` is the depth of its counterbore, at whose bottom
+/// its wall starts; all mm.
+fn ends_past(faces: &[StoredFace], from: [f64; 3], way: [f64; 3], radius: f64, depth: f64, bore: f64) -> bool {
+    let start = [0, 1, 2].map(|k| from[k] + bore * way[k]);
+    faces.iter().any(|face| runs_past(face, start, way, radius, depth - bore))
 }
 
 /// As [`bar`], wherever its material is.
@@ -14932,21 +14963,25 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     _ => return Err(refusal("hole-size", "countersink", me("has a countersink whose sizes are not read"))),
                 },
             };
-            // the wall the file keeps of it runs past its depth: it goes through all
-            let past = depth.is_some_and(|depth| {
+            // where the wall the file keeps of it runs past its depth, it goes through all
+            let past: Vec<bool> = depth.and_then(|depth| {
                 let way = h.plane.and_then(|plane| hole_normal(design, plane)).map(|n| if h.along { n } else { n.map(|c| -c) });
                 let radius = tapped.unwrap_or(diameter.value) * MM / 2.0;
-                way.is_some_and(|way| {
-                    h.points.iter().all(|t| {
-                        let from = hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM));
-                        from.is_some_and(|from| shared.stored.get_or_init(|| (shared.faces)()).iter().any(|face| runs_past(face, from, way, radius, depth.value * MM)))
-                    })
+                // the wall of a counterbored one starts at the bottom of its counterbore
+                let bore = match &sizes[..] {
+                    [_, ("cb_depth", deep)] => deep.value * MM,
+                    _ => 0.0,
+                };
+                let faces = shared.stored.get_or_init(|| (shared.faces)());
+                way.map(|way| {
+                    let points = h.points.iter().map(|t| hole_point(design, *t).map(|(p, _)| p.map(|c| c * MM)));
+                    points.map(|p| p.is_some_and(|p| ends_past(faces, p, way, radius, depth.value * MM, bore))).collect()
                 })
-            });
-            if past {
+            }).unwrap_or_else(|| vec![false; h.points.len()]);
+            if past.contains(&true) {
                 holes_past += 1;
             }
-            let depth = depth.filter(|_| !past);
+            let depth = depth.filter(|_| past.contains(&false));
             // a hole shallower than its countersink is the whole cone, with a flat end
             let cone = match (depth, &sizes[..]) {
                 (Some(depth), [("cs_diameter", wide), (_, angle)]) => Some(cone_depth(wide.value, tapped.unwrap_or(diameter.value), angle.value)).filter(|cone| depth.value < cone - 1e-7),
@@ -14958,7 +14993,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if pointed {
                 sizes.push(("tip_angle", tip));
             }
-            let form = if pointed && form == "simple" { "drilled" } else { form };
+            let ending = if pointed && form == "simple" { "drilled" } else { form };
             let Some(normal) = h.plane.and_then(|plane| hole_normal(&design, plane)) else {
                 return Err(refusal("hole-position", "plane not read", me("has a plane that is not read")));
             };
@@ -15005,20 +15040,20 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.drilled(design, h.bodies, &mut out.features);
-            for point in points {
+            for (point, past) in points.into_iter().zip(past) {
                 let at = out.features.len();
                 if tapped.is_none() {
                     hole_sizes.push((at, "diameter", diameter));
                 }
-                hole_sizes.extend(depth.map(|p| (at, "depth", p)));
-                hole_sizes.extend(sizes.iter().map(|(key, p)| (at, *key, *p)));
+                hole_sizes.extend(depth.filter(|_| !past).map(|p| (at, "depth", p)));
+                hole_sizes.extend(sizes.iter().filter(|(key, _)| !past || *key != "tip_angle").map(|(key, p)| (at, *key, *p)));
                 out.features.push(Feature::Hole {
                     name: unique(named(d, "Hole", place)),
                     position: point.map(|c| num(c * MM)),
                     direction: normal.map(|c| num(if h.along { c } else { -c })),
                     diameter: tapped.map_or(String::new(), |minor| format!("{} mm", num(minor * MM))),
-                    depth: cone.map(|cone| format!("{} mm", num(cone * MM))),
-                    form,
+                    depth: cone.filter(|_| !past).map(|cone| format!("{} mm", num(cone * MM))),
+                    form: if past { form } else { ending },
                     sizes: Vec::new(),
                     bodies: bodies.clone(),
                 });
@@ -16249,14 +16284,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             let mut points: Vec<V2> = lettered.take().map_or(Vec::new(), |l| l.1);
             let mine: Vec<u64> = found.iter().filter(|x| x.0 == object).map(|x| x.1).collect();
-            // where the sketch was changed under the profile, the regions the faces the extrude
-            // made show (docs/fusion/MAPPING.md "History")
-            let shown = mine.iter().any(|q| outdated(&design, *q, sketch)).then(|| {
+            // the regions the faces the extrude made show, whatever its profile says
+            // (docs/fusion/MAPPING.md "History")
+            let shown = || {
                 let Feature::Sketch { plane, .. } = &out.features[sketch.place] else { return None };
                 let plane = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
                 shown_regions(shared.stored.get_or_init(|| (shared.faces)()), &operations(design, f)?, plane, sketch)
-            });
-            let picks = match shown.flatten() {
+            };
+            let picks = match shown() {
                 Some(points) => vec![points],
                 None => match mine.iter().map(|q| profile(&design, *q, sketch)).collect::<Result<_, _>>() {
                     Ok(picks) => picks,
@@ -16427,6 +16462,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if let Some((into, used)) = took_in(design, f).filter(|_| operation == "join" && !several) {
                 taken.push(Taken { into, used, at: out.features.len() });
             }
+            // the side the faces it made lie on, where they tell; else the sign or the header's P
+            // (FORMAT.md "Extrude", "Through all")
+            let mut run = side(&header, two, distance.map(|d| d.value));
+            if all && header.sides == 1 && !two && symmetric.is_none() {
+                run = operations(design, f).and_then(|made| text::way(shared.stored.get_or_init(|| (shared.faces)()), &made, sketch.normal)).unwrap_or(run);
+            }
             // a face starts the extrude in the plane through a point; where any body's face lies
             // SolidCraft takes that face's plane, so the point stands where no body is
             let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
@@ -16441,7 +16482,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
                 from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
                 // along the sketch's normal; the face's place says the side of an extent to one
-                positive: length.filter(|_| !two).unwrap_or(side(&header, two, distance.map(|d| d.value))) > 0.0,
+                positive: length.filter(|_| !two).unwrap_or(run) > 0.0,
                 operation,
                 symmetric,
                 all,
@@ -19994,6 +20035,24 @@ mod tests {
     }
 
     #[test]
+    fn an_arc_turned_by_a_hair_on_another_is_a_construction_curve() {
+        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
+        let arc = |from: f64, sweep: f64| curve(Piece::Arc { c: [0.0, 0.0], r: 0.4, from, sweep });
+        let built = |curves: &[Curve]| {
+            let written = tables(curves);
+            (0..curves.len()).map(|k| written["curves"][k]["construction"] == true).collect::<Vec<_>>()
+        };
+        let (half, hair) = (std::f64::consts::PI, 0.0015);
+        let sides = || [curve(Piece::Line([0.4, 0.0], [0.4, -4.0])), curve(Piece::Line([-0.4, 0.0], [-0.4, -4.0]))];
+        let with = |more: Vec<Curve>| built(&sides().into_iter().chain([arc(0.0, half)]).chain(more).collect::<Vec<_>>());
+        // `pcb_din_clip_x3.f3d` Sketch6: the turned one and the hair between
+        assert_eq!(with(vec![arc(hair, half), arc(-hair, hair)]), [false, false, false, true, true]);
+        // much further on, or met by another curve at its end: both stay
+        assert_eq!(with(vec![arc(0.1, half)]), [false; 4]);
+        assert_eq!(with(vec![arc(-hair, hair), curve(Piece::Line([0.4 * hair.cos(), -0.4 * hair.sin()], [1.0, -1.0]))]), [false; 5]);
+    }
+
+    #[test]
     fn a_sketch_with_an_axis_short_of_a_unit_is_in_one_plane_with_itself() {
         let (x, y) = ([1.0, 0.0, 0.0], [0.0, 0.0, 0.999999978]);
         let plane = |normal| ([5.0, 0.0, 0.0], normal);
@@ -21693,7 +21752,23 @@ mod tests {
         assert!(!runs_past(&face, [0.0, -10.0, 0.0], [0.0, -1.0, 0.0], 5.0, 16.0));
         // a flat end says nothing: another hole on the axis may have made it
         let flat = NamedEdge { curve: Some(EdgeCurve::Ellipse { centre: [0.0, 10.0, 0.0], normal: [0.0, 1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0 }), ends: None };
-        assert!(!past(&wall(vec![circle, flat]), 16.0));
+        assert!(!past(&wall(vec![circle.clone(), flat]), 16.0));
+        // an end over several faces, one of them at the depth: past it where the others lie
+        let edge = |a: f64, b: f64| NamedEdge { curve: Some(EdgeCurve::Line { origin: [0.0; 3], direction: [1.0, 0.0, 0.0] }), ends: Some(([5.0, a, 0.0], [-5.0, b, 0.0])) };
+        let stepped = |ends: [f64; 3]| wall(vec![circle.clone(), edge(ends[0], ends[1]), edge(ends[1], ends[2]), edge(ends[2], ends[0])]);
+        assert!(past(&stepped([-2.0, -2.0, -1.0]), 8.0));
+        assert!(!past(&stepped([-2.0, -2.0, -1.0]), 9.0));
+        // the wall of a counterbored hole starts at the bottom of its counterbore, and each point
+        // of a hole is asked alone
+        let faces = [stepped([-2.0, -2.0, -1.0])];
+        let bored = |from: [f64; 3], bore| ends_past(&faces, from, [0.0, 1.0, 0.0], 5.0, 10.4, bore);
+        assert!(bored([0.0, -12.4, 0.0], 2.4));
+        assert!(!bored([0.0, -12.4, 0.0], 0.0) && !bored([25.0, -12.4, 0.0], 2.4));
+        // all at one height is a flat end in pieces
+        assert!(!past(&stepped([-1.0, -1.0, -1.0]), 8.0));
+        // an edge that is not read, and a start that is no whole circle
+        assert!(!past(&wall(vec![circle.clone(), edge(-2.0, -1.0), NamedEdge { curve: None, ends: None }]), 8.0));
+        assert!(!past(&wall(vec![edge(-2.0, -1.0), edge(-1.0, -2.0)]), 8.0));
     }
 
     /// A Split 10 by the objects `tools` select (each its class, its id and what it refers
@@ -23975,9 +24050,6 @@ mod tests {
 
     #[test]
     fn a_sketch_changed_under_its_profile_has_the_regions_the_start_faces_show() {
-        let four = [record(1, true, 1, 1), record(2, true, 1, 1), record(3, true, 1, 1), record(4, true, 1, 1)];
-        assert!(as_written(&four, &lines(&SQUARE)));
-        assert!(!as_written(&four, &lines(&SQUARE[..3])) && !as_written(&[], &lines(&SQUARE)));
         // a line across the square, drawn later: two regions
         let mut sketch = lines(&SQUARE);
         sketch.curves.extend(lines(&[(5, [4.0, 0.0], [4.0, 10.0])]).curves);

@@ -192,6 +192,14 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   the whole rounded square, SolidCraft eight: another surface between the same sections.
 - `Drone_5pol` of `mira_assembly.f3z`, Extrusão1: 107127.212 against 104977.311 mm³. The sketch has
   curves twice, almost on each other, and SolidCraft fills the hole between them.
+- `C01_2_base_snapshot.f3d`, Extrude18 (a cut): 43319.96 mm³ in 8 bodies against 552745.04. Sketch16
+  too has curves twice, almost on each other, and SolidCraft's regions run into one another.
+- `nozzle_probe.f3d`, C-Pattern1: 9084.98345 mm³ and 3338.549 mm² against 9085.03513 and 3337.227.
+  The pattern repeats ribs that a later chamfer meets; the file's copies run on to the chamfer's
+  cone, SolidCraft repeats the ribs' own tools, and each copy keeps a flat end of 0.052 mm².
+- `Closed_Exhaust_Plate_MM.f3d`, Extrude2 of `NewExhaustMod_M10 v8`: it takes six faces of another
+  component's body, whose outline has splines of degree 5 with weights, which SolidCraft's
+  sketch is not given; linked, they find other faces (1910.29 mm³ against 1283.46).
 
 ## Looked at and ours
 
@@ -203,7 +211,4 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   finds it round. A full round on a slanted or a square end of a bar builds in a design of
   our own.
 - An earlier feature gives another body than the file's step, so the refused fillet proves
-  nothing: `pcb_din_clip_x3` Extrude6 (4966.16 against 4412.20 mm³), `z_motor_mount_a_x2` Hole2
-  (15913.49 against 15912.51) and Extrude8 (takes nothing off), `C01_2_base_snapshot` Extrude8,
-  `btt-hdmi-5` Extrude5, `ButtonPocket` of
-  `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed once).
+  nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed once).

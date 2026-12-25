@@ -1140,14 +1140,16 @@ component stays its solids):
   reason: `profile-pieces`, `profile-open`, and `profile-curve` with `no curve of a loop
   left` (an outline), `loop not closed by whole curves`, `loop closed in several ways`,
   `loop closed the other way round`, `too many ways`, and `several curves of one id`.
-  **The regions its faces show** come before all these rules for an extrude: where a loop is
-  not as its records say (a curve gone, a cut count that is not the sketch's, ends that do
-  not meet), the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
+  **The regions its faces show** come before the records and all these rules for an extrude,
+  also where every loop is as its records say: the start faces the extrude made (tag `(1, op)`, found as for a sketch text)
   are its regions, when the file keeps them whole and every edge around them runs along the
   sketch's curves, to a millionth of the sketch's size; the sketch's regions inside them are
   the profile (`history::shown_regions`). The edges are laid over the sketch, not drawn
   (`text::traced`): one may be a rational spline of any degree, as an offset curve's is, or
-  kept only nearly. Without such faces the rules above decide; start faces of which some are
+  kept only nearly. Whole they are when they have an edge for each side face the extrude made,
+  or for each number of one (an edge cut in two has two of one number); where a blob's start
+  faces do not agree, those alone count whose straight edges all lie in its flat side faces.
+  Without such faces the rules above decide; start faces of which some are
   gone are not used, as they do not say what is missing (FORMAT.md "Extrude", "A start face kept beside others").
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,
@@ -1248,6 +1250,9 @@ component stays its solids):
   A line within another that is longer by at most 1e-4 mm at each end is a construction
   curve too (`within_line`), for the same reason. Sample: `Splad v25.f3z` "Case Bottom"
   Sketch9 (80 nm at each end).
+  So is an arc within another of the same circle whose ends lie at most 1e-3 mm from it
+  (`within_arc`): the regions along the two leak. Sample: `pcb_din_clip_x3.f3d` Sketch6 (6e-4 mm;
+  Extrude6 4966.16 mm³ with both for the file's 4412.20).
   A spline is written as stored: `spline` with `control`, its degree, knots and control
   points; a conic as the same with its weights (loss `sketch-conics`, degraded). Curves at
   another height than the sketch's plane stand in a sketch of their own, on the plane moved
@@ -1377,8 +1382,9 @@ component stays its solids):
     `negative`: both programs run along the sketch's normal;
   - symmetric: the direction `symmetric`; measure 1 (the whole length) `total_distance`,
     measure 2 (each side's) `legacy_per_side`;
-  - through all: `through_all` with the distance `0`; one side: `positive`,
-    or `negative` when the header's byte P is 1;
+  - through all: `through_all` with the distance `0`; one side: the way from
+    the start faces it made to its end faces, where a blob keeps both; else `positive`, or
+    `negative` when the header's byte P is 1;
     symmetric: `symmetric`;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
@@ -1882,7 +1888,7 @@ component stays its solids):
   `selfcheck::copies_alone`), which is what Fusion's does. Any other warning beside them still
   refuses. When the solids are not the stored ones, the cuts through all on one side that
   removed nothing are asked for to the other side of their sketch (`History::cuts_turned`; loss
-  `cut-other-side`, degraded; `Anchor` of `door_hinge_x4.f3d`, FORMAT.md "Through all").
+  `cut-other-side`, degraded): for those whose own faces do not tell the way (FORMAT.md "Through all").
 - **Pieces a later feature joins, closed cavities**: SolidCraft warns too of a join with a
   piece that does not touch its body ("the joined piece doesn't touch `B`, so `B` is now in 2
   separate pieces") and of a cut wholly inside one ("the cut leaves a closed cavity inside
@@ -1921,8 +1927,9 @@ component stays its solids):
   `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
   the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
   otherwise from where the axis enters the body. A hole whose wall the file keeps longer than
-  its depth, with an end that is not flat (FORMAT.md "Hole", the table), is written without
-  one: through all (loss `hole-through`, degraded; it no longer follows its depth). The check
+  its depth (a counterbored hole's from the bottom of its counterbore), with an end that is not
+  flat, a curve or several faces (FORMAT.md "Hole", the table), is written without one, each of its
+  points alone: through all (loss `hole-through`, degraded; it no longer follows its depth). The check
   decides. The form: shape 0 → `simple`, or `drilled`
   with `tip_angle` when the hole has a depth and its tip angle is below 180°; 1 →
   `counterbore` with `cb_diameter`, `cb_depth`; 2 → `countersink` with `cs_diameter`,
