@@ -910,7 +910,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     .iter()
                     .filter_map(|f| ids.get(f.as_str()).copied())
                     .collect();
-                let pattern = match &p.kind {
+                let mut pattern = match &p.kind {
                     PatternKind::Rectangular { first, second } => {
                         let mut o = object(
                             json!({ "type": "rectangular", "dir1": first.direction, "count1": first.count, "spacing1": first.spacing }),
@@ -949,6 +949,10 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         o
                     }
                 };
+                if !p.skip.is_empty() {
+                    let skip: Vec<_> = p.skip.iter().map(|c| [[0, c.steps[0], c.steps[1]]]).collect();
+                    pattern.insert("skip".into(), json!(skip));
+                }
                 (
                     &p.name,
                     object(json!({ "type": "pattern", "features": sources, "pattern": pattern })),

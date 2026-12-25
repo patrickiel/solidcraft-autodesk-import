@@ -9144,43 +9144,14 @@ impl<'a> Converter<'a> {
                 "pattern-source",
             ));
         }
-        // copies the pattern leaves out: SolidCraft's patterns make every copy
+        // copies the pattern leaves out: (place along direction 2, along direction 1) from 1
         let left_out = head
             .iter()
             .find_map(|&r| match &m.get_as(r, n::LEFT_OUT_COPIES)?.body {
                 Body::LeftOutCopies { copies } if !copies.is_empty() => Some(copies.clone()),
                 _ => None,
-            });
-        if let Some(copies) = left_out {
-            let places: Vec<String> = copies
-                .iter()
-                .take(6)
-                .map(|&(second, first)| {
-                    if circular {
-                        format!("{second}")
-                    } else {
-                        format!("{first} along the first direction and {second} along the second")
-                    }
-                })
-                .collect();
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "{name} leaves out {} of its copies in the part (the original counted as \
-                     1: {}{}); SolidCraft's pattern cannot leave copies out and makes them \
-                     all, so the body has more of them than the part",
-                    copies.len(),
-                    places.join("; "),
-                    if copies.len() > places.len() {
-                        "; ..."
-                    } else {
-                        ""
-                    }
-                ),
-                "pattern-skipped",
-            );
-        }
+            })
+            .unwrap_or_default();
         // a flag: `None` when the reference is empty
         let flag = |r: u32| match m.get_as(r, n::BOOLEAN).map(|x| &x.body) {
             Some(Body::Boolean { value }) => Ok(Some(*value)),
@@ -9236,6 +9207,10 @@ impl<'a> Converter<'a> {
             .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
             .collect();
         let mut reach: Vec<V3> = Vec::new();
+        // how many places the pattern has along each direction, and whether its left-out
+        // copies can be counted off along them
+        let mut places = [1, 1];
+        let mut counted = true;
         let kind = if circular {
             let Some(k) = (0..tail.len()).find(|&i| {
                 type_at(i) == Some(n::INT_PARAMETER)
@@ -9289,7 +9264,9 @@ impl<'a> Converter<'a> {
             };
             let part = !(whole && !incremental) && angle.is_some();
             // on both sides of a full turn the copies stand where they do on one
+            counted = !centred;
             let (reversed, centred) = (reversed && part, centred && part);
+            places[0] = copies;
             let sign = if reversed != (signed < 0.0) {
                 -1.0
             } else {
@@ -9330,6 +9307,7 @@ impl<'a> Converter<'a> {
             let mut offsets = vec![[0.0; 3]];
             for d in 0..2 {
                 if tail[k + d] == 0 {
+                    counted &= d == 1;
                     continue;
                 }
                 let (copies, count, loose) = count(tail[k + d])?;
@@ -9378,6 +9356,8 @@ impl<'a> Converter<'a> {
                 } else {
                     (value, spacing)
                 };
+                places[d] = copies;
+                counted &= !centred;
                 // the outermost copies: the last, and with copies on both sides the one before it
                 let far = |i: u32| mul(direction, 10.0 * step * place(i, centred));
                 let ends = [far(copies - 1), far(copies.saturating_sub(2))];
@@ -9406,12 +9386,37 @@ impl<'a> Converter<'a> {
                 second: rows.next(),
             }
         };
+        let skip: Option<Vec<LeftOut>> = left_out
+            .iter()
+            .map(|&(second, first)| {
+                let (first, second) = if circular { (second, first) } else { (first, second) };
+                let inside = (1..=places[0]).contains(&first) && (1..=places[1]).contains(&second);
+                (counted && inside && (first, second) != (1, 1)).then(|| LeftOut {
+                    number: (first - 1) * places[1] + second,
+                    steps: [first - 1, second - 1],
+                })
+            })
+            .collect();
+        if skip.is_none() {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} leaves out {} of its copies in the part, and which ones is not \
+                     known; it is written with all of them, so the body has more of them than \
+                     the part",
+                    left_out.len()
+                ),
+                "pattern-skipped",
+            );
+        }
         self.copies_join(&sources);
         self.copies_named(name, &sources);
         self.out.steps.push(Step::Pattern(Pattern {
             name: name.to_string(),
             features: sources,
             kind,
+            skip: skip.unwrap_or_default(),
         }));
         self.built.push((number, Built::new(name, Kind::Pattern)));
         for parameter in unlinked {
@@ -10499,6 +10504,10 @@ mod tests {
             "{}",
             pattern.message
         );
+        // the copies of a pattern on both sides go by turns, the first along the direction
+        let places = |centred| (0..5).map(|i| place(i, centred)).collect::<Vec<_>>();
+        assert_eq!(places(false), [0.0, 1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(places(true), [0.0, 1.0, -1.0, 2.0, -2.0]);
         // the plugin's rule: only the lost source makes the mirror a lost feature
         let none: [FeatureNote; 0] = [];
         assert_eq!(

@@ -1542,22 +1542,25 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
   is a plain number of the same value (the balls of `STN 024630 - SKF 618_8.ipt`: a parameter of
   7.9 for 8 copies); else the number itself, and when a parameter was tied to it the loss
   `pattern-count` (degraded).
-- **Copies the pattern leaves out** (the list `8d6ef0be`, FORMAT.md "Patterns"; 28 patterns
-  of the corpus, 7 file names). SolidCraft's patterns make every copy and have no way to
-  leave one out (`solid.pattern.rectangular`, `.circular` 0.45.0), so the pattern is written
-  whole and the body has the copies the part leaves out: loss item `pattern-skipped`
-  (degraded), with how many and where. It explains a rebuild that differs (no
-  `feature-departs` beside it). Not done: writing the copies that are kept as several
-  patterns (along one direction every kept place k is the second copy of a pattern of two
-  with the spacing (k − 1) × step; that gives up the count as a parameter).
+- **Copies on both sides** of the original (the fourth boolean of a rectangular direction, the
+  second of a circular pattern): `alignment: "center"`, for the second direction
+  `alignment2`, the same names in the document. Both programs place them by turns, the first
+  along the direction, with the same step. Not written for a full turn, where it changes
+  nothing.
+- **Copies the pattern leaves out** (the list `8d6ef0be`, FORMAT.md "Patterns"): `skip` with
+  the copies' numbers in the command, 1 the original, the second direction counted before the
+  first: (place along 1 − 1) × count 2 + place along 2; in the document the steps along each
+  direction, `[[[0, i, j]], ...]`, for a circular pattern `[[0, k, 0]]`. `M178-1001.ipt`, `PCI
+  Slot.ipt`, `Motherboard PCB.ipt` and the circular `SICK_AFM60A_S1LA000256__1_.ipt` rebuild
+  exactly. Loss `pattern-skipped` (degraded), the pattern written whole, where a pair cannot
+  be placed: in a pattern with copies on both sides (no sample says how they are numbered) or
+  outside the counts.
 - The repeated features are named by what they became. Not carried over, each with loss
   `feature-error` naming the reason, and counting as a lost feature for everything after it:
   a pattern with an empty list (a pattern of the whole solid), one that repeats a lost
   feature or a hole, or only entries that make no geometry (see *Mirror*), a direction of another
   kind, any of the flags that are not understood set, a spacing or count that is not
   positive, a spacing or angle whose parameter is missing or of another unit.
-- Suppressed copies have not been found in the bytes; a pattern with some would differ from
-  the stored solid, which the check shows.
 - The body's extent used for later features grows by the boxes of the repeated extrudes and
   revolves at the far copies.
 
@@ -2381,7 +2384,6 @@ DIFFERS, and no dropped loss item of a feature, sketch, mirror source or edge (`
 | An extrude or revolve builds another body | 22 / 18 | volume and area of the feature itself differ (`bearingHousing.ipt` +379 for +929 mm³, `storage.ipt`, `frame_uni_vert.ipt`, `nitR2.ipt`): profile regions, extent or place; several causes, not separated | open (ours first) | located |
 | Extent that is a stand-in | 21 / 9 | the feature has `extrude-extent` or `hole-extent` (to the next face, to a face, through all as a stand-in) and departs there (`Generator.ipt`, `DDR Connector.ipt`, `Structural Support.ipt`) | ours, known | named before (`extrude-extent`, `hole-extent`) |
 | Area only, 1e-5 to 1e-4 | 17 / 13 | volume equal, area off, and edges of the file's body lie up to 0.008 mm off their faces (SolidCraft's note on the STEP). `Piston Pin.ipt` by hand (a pin of radius 1.7399 cut by a cylinder of radius 6.9215 across it): area 168.08818 mm²; rebuilt 168.08815; the file's body as SolidCraft measures it 168.08265. The rebuild is right | the reference: `tolerance_mm` is 0 though the stored intersection curves are approximations | settled: the gap SolidCraft reports widens the area limit ("The gap SolidCraft finds"), these parts are WITHIN TOLERANCE |
-| A pattern leaves copies out | 16 / 4 | the pattern's change is a whole number of copies less in the file (`M178-1001.ipt`: 9 for 11 times 923.42 mm³); the list `8d6ef0be` names the copies | SolidCraft has no way to leave a copy out; the importer could write several patterns | named (`pattern-skipped`) |
 | A fillet of several edges whose radius is as wide as a face beside an edge, or wider | 11 / 6 | Inventor ends the round at the far edge of the narrow face; SolidCraft builds a round tangent to the wide face only, which takes the narrow face away and more: `overflow: "keep_edges"` ("Fillet") ends it as Inventor does for a fillet of one edge only (`tampa 2.ipt`, `platform.ipt`: exact since). `Hinge-Kikplate.ipt` (15 mm beside a face of 0.1 mm, two edges: exact with a fillet for each edge, "A fillet that builds another body"), `00_Aluminiumrail_nutslider_block.ipt` (1 mm beside 0.5 mm), `Pool Noodle Part2 (26x28 robot).ipt`, `Bed Slider.ipt`, `LS Pillow Bearing Block.ipt`; `Frame_Z_Endstop_Mount_LM3048.ipt` presumed | SolidCraft's (WORKING-NOTES, fillets) | `Hinge-Kikplate.ipt` settled, the others located: a fillet for each edge does not give the file's body |
 | The second set of a fillet rounds further | 5 / 1 | `M178-4001-XX.ipt` `Fillet1`: sets of 1.905 and 3.81 mm, 8 edges each, 16 round faces. The file's one step takes 1222.90 mm³; the sets built one after the other with the chain 1214.81; with `tangent_chain: false` on the second set exactly the file's. The same switch on every second set whose edges end where the first set's do breaks `Engine Piston.ipt`, `10_Cube_1x1_IM.ipt` and `20_Cube_Insert_Laser_Decentered_Galvo_lid.ipt`, which are exact with the chain; what tells the two apart is not found (not the count of round faces) | ours | located |
 | A round whose centre lies on its edge | 2 / 2 | the step takes π/4 · r² along the edge, not (1 - π/4) · r²: `Base.ipt` `Fillet2` (10 mm: 15707.96 mm³ for 4292.04), `GT2 60T Pulley Powge.ipt` (0.6 mm on a rim of radius 12.5: 21.75 for 6.00). What in the feature says so is not read (FORMAT.md "Fillet", open) | ours | located |

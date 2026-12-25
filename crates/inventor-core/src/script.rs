@@ -769,6 +769,10 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "solid.pattern.circular"
                     }
                 };
+                if !p.skip.is_empty() {
+                    let skip: Vec<u32> = p.skip.iter().map(|c| c.number).collect();
+                    params.insert("skip".into(), json!(skip));
+                }
                 params.insert("name".into(), json!(p.name));
                 out.push(command(id, Value::Object(params)));
             }
@@ -817,6 +821,36 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// Copies on both sides of the original, and copies left out: in the command by their
+    /// number, in the document by their steps along the directions.
+    #[test]
+    fn a_pattern_on_both_sides_that_leaves_copies_out() {
+        use crate::model::{LeftOut, Pattern, PatternKind, PatternRow, Step};
+        let row = |x: f64, count: &str, centred| PatternRow {
+            direction: [x, 1.0 - x, 0.0],
+            count: count.into(),
+            spacing: "d1".into(),
+            centred,
+        };
+        let mut part = crate::document::tests::with_texts_and_3d_sketch();
+        let kind = PatternKind::Rectangular {
+            first: row(1.0, "4", false),
+            second: Some(row(0.0, "3", true)),
+        };
+        let skip = vec![LeftOut { number: 5, steps: [1, 1] }];
+        let name = "Pattern1".to_string();
+        part.steps.push(Step::Pattern(Pattern { name, features: vec![], kind, skip }));
+        let script = super::write(&part, "plate");
+        let made = script.iter().find(|c| c["command"] == "solid.pattern.rectangular");
+        let params = &made.unwrap()["params"];
+        assert_eq!(params["skip"], json!([5]));
+        assert_eq!(params["alignment2"], json!("center"));
+        assert!(params.get("alignment").is_none());
+        let text = crate::document::write(&part, "plate").json.to_string();
+        assert!(text.contains(r#""skip":[[[0,1,1]]]"#), "{text}");
+        assert!(text.contains(r#""alignment2":"center""#));
+    }
 
     /// A text goes between quotes of a kind it does not hold; a formula that comes to a
     /// plain number says so; a 3D sketch is drawn curve by curve.

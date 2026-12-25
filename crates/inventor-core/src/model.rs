@@ -988,6 +988,17 @@ pub struct Pattern {
     /// Names of the repeated features.
     pub features: Vec<String>,
     pub kind: PatternKind,
+    /// The copies it does not make.
+    pub skip: Vec<LeftOut>,
+}
+
+/// A copy a pattern leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Its number, 1 the original, the second direction counted before the first.
+    pub number: u32,
+    /// How many steps it stands from the original along each direction.
+    pub steps: [u32; 2],
 }
 
 #[cfg(test)]
