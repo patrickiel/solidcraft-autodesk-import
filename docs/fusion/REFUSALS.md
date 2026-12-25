@@ -91,13 +91,36 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    Ruled out on our side: each of the 20 points finds its edge, and without the chamfer
    the history builds one body of 10946.49 mm³ against the stored 10843.23.
 
+## Fillets and chamfers of the samples, reading checked
+
+In each of these the body before the feature equals the solid the file keeps of that step, the
+picks lie on the edges, and SolidCraft 0.68.0 refuses the feature with the tangent chain and
+without, edge by edge, and with `overflow` either way. No design of our own yet.
+
+- `Minimalist Wallet` (the metric files) Fillet4: 1 mm on the edge of a round of 1 mm ("the ball
+  is as wide as a face it rolls on").
+- "larger than the faces beside its edges allow": `SUN GEAR 2.6` Fillet2 (4.6 mm), `prop plate`
+  Fillet3 (3 mm), `Precision Machining Caliper INCH` Fillet2, `Connecting Rods` Fillet3,
+  `Design 20 v1` Fillet2, `Design 16 v1` Fillet1, `ESP32_TouchDown_Case` and `_with_Grid` Fillet3,
+  `Digital Level Holder v7` Fillet3, `spool_holder_base` Fillet2, `Shifter_Cover` Fillet1,
+  `8-2` and `8-3 Sample File` Fillet1, `6-12 END File` Fillet1 (2), `corner_ptfe_plate` Fillet4,
+  `chain_anchor_igus` and `_generic` Fillet4, `z_mount_rear`, `z_carriage_front`.
+- A corner or a blend that fails: `Device Clip` Fillet4, `Tweezers` Fillet1, `LcdCabinet`
+  (`DisplayCase`) Fillet1; chamfers: `Connector_piece` Chamfer6, `ba_pulley_align_Tool` Chamfer5.
+- `z_joint_upper_x4` and `z_joint_upper_hall_effect`, Fillet4, 3 mm on an upright edge that ends at a
+  ledge 1.65 mm wide below a wall: SolidCraft builds it and stops at the ledge, Fusion's round
+  runs on up the wall (7797.977 against 7795.899 mm³); Fillet6, 2 mm at the wall's foot, is then
+  refused.
+- `rear_vertext_upper_brace` Fillet9: "not a closed solid" with the chain; without it one edge
+  stays sharp (6983.829 against 6983.268 mm³).
+
 ## Not reproduced, reading not checked beyond the words
 
 By components / files, the words without names and places. No design of our own exists for
 them, and whether our reading is right was not looked at; they are not ready for a report.
 
 - Fillet, "larger than the faces beside its edges allow": "the blend runs off a face into the
-  material" 4 / 4 (`github/jyjblrd__single-propeller-drone/prop plate.f3d`), "no corner where
+  material" 4 / 4, "no corner where
   its rounds meet could be built at this size" 2 / 2, "one blend runs inside the band another
   takes off a face they share" 2 / 2.
 - Chamfer, the same family: "the chamfer's offset does not fit a face it runs along" 5 / 4,
@@ -162,4 +185,9 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   The points of `Fillet2`'s edges lie on no edge of the body (the sketch was changed under
   it); SolidCraft rounds the bar's end with it all the same, and `Fillet4`, whose end it is,
   finds it round. A full round on a slanted or a square end of a bar builds in a design of
-  our own. The other three files were not looked at.
+  our own.
+- An earlier feature gives another body than the file's step, so the refused fillet proves
+  nothing: `pcb_din_clip_x3` Extrude6 (4966.16 against 4412.20 mm³), `z_motor_mount_a_x2` Hole2
+  (15913.49 against 15912.51) and Extrude8 (takes nothing off), `C01_2_base_snapshot` Extrude8,
+  `Anchor` of `door_hinge_x4` Loft1, `btt-hdmi-5` Extrude5, `Nozzle_Brush` Combine1, `ButtonPocket` of
+  `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed once).
