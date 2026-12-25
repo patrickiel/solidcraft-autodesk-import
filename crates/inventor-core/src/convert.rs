@@ -9785,17 +9785,17 @@ impl<'a> Converter<'a> {
         if value(1) <= 0.0 {
             return Err("its diameter is not positive".into());
         }
-        let form = match enum_value(0, n::HOLE_KIND) {
+        let kind = enum_value(0, n::HOLE_KIND);
+        let form = match kind {
             Some(0) => HoleForm::Plain,
             Some(1) => HoleForm::Countersink {
                 diameter: parameter(3, "countersink diameter")?,
                 angle: parameter(5, "countersink angle")?,
             },
-            Some(2) => HoleForm::Counterbore {
+            Some(2 | 3) => HoleForm::Counterbore {
                 diameter: parameter(3, "counterbore diameter")?,
                 depth: parameter(4, "counterbore depth")?,
             },
-            Some(3) => return Err("it is a spotface hole, which SolidCraft's hole has not".into()),
             other => {
                 return Err(format!(
                     "its kind ({}) is not understood",
@@ -9809,8 +9809,10 @@ impl<'a> Converter<'a> {
         let direction = if along { normal } else { mul(normal, -1.0) };
         // the radius of the hole and of its counterbore, mm
         let (bore, wide) = (value(1) * 5.0, value(3) * 5.0);
+        // a spotface is a counterbore whose hole is as deep as stated below its floor
+        let spotface = kind == Some(3);
         // how deep a blind hole is, mm
-        let deep = value(2) * 10.0;
+        let deep = (value(2) + if spotface { value(4) } else { 0.0 }) * 10.0;
         let start = centres[0];
 
         let blind = |i: usize| {
@@ -9835,10 +9837,11 @@ impl<'a> Converter<'a> {
                 if value(2) <= 0.0 {
                     return Err("its depth is not positive".into());
                 }
-                (
-                    HoleEnd::Depth(parameter(2, "depth")?),
-                    blind(6).transpose()?,
-                )
+                let mut depth = parameter(2, "depth")?;
+                if spotface {
+                    depth = format!("{depth} + {}", parameter(4, "spotface depth")?);
+                }
+                (HoleEnd::Depth(depth), blind(6).transpose()?)
             }
             Some(7) => {
                 let to = match self.prop(properties, 13, n::PLANE).map(|r| &r.body) {

@@ -1186,7 +1186,7 @@ distances are close to the parameter but not equal (`screw.ipt`: 0.12695 and 0.1
 
 | Position | Content |
 |---|---|
-| 0 | hole kind `43cd7c11` (header B; s16 3; u16 value): 0 plain (drilled), 1 countersink, 2 counterbore, 3 spotface (one hole seen) |
+| 0 | hole kind `43cd7c11` (header B; s16 3; u16 value): 0 plain (drilled), 1 countersink, 2 counterbore, 3 spotface |
 | 1 | parameter *diameter* of the drilled hole |
 | 2 | parameter *depth* (counts for extent 1) |
 | 3 | parameter: diameter of the counterbore, the countersink or the spotface |
@@ -1285,8 +1285,12 @@ The other positions are null. All parameters are always there; the kind says whi
   history rebuilds have one (`STM_Rear.ipt` `구멍1` the other).
 - **Counterbore** (kind 2): a cylinder of diameter (3) from the plane down to depth (4).
   **Countersink** (kind 1): a cone that has diameter (3) in the plane and the full angle (5).
-  **Spotface** (kind 3, `Combustion C-Ring.ipt` `Hole4`): a cylinder of diameter (3) and depth
-  (4) like a counterbore; whether the hole's depth counts from the plane is not known.
+  **Spotface** (kind 3, 38 files): a cylinder of diameter (3) from the plane down to depth (4)
+  like a counterbore, but the hole's own depth (2) counts from the floor of the spotface, not
+  from the plane. `Flexible Coupling 10-5.ipt` `Hole1` states the depth `d1 - d6`, less than
+  the 18 mm of its spotface `d6`: with the two added the part is exact. `472-4211.ipt` `Hole32`
+  goes 0.01 mm below a floor at 4 mm; `Piston.ipt` is 17.8 % too large with the depth from the
+  plane and 0.01 % off (a fillet) with it from the floor.
 - **Extent 7.** In all 396 holes with a plane at 13 the plane is parallel to the sketch plane
   and lies on the side the hole runs to (1.5 to 70 mm away; in sheet metal parts by the
   thickness of the sheet). 394 of them have a `3d8924fd` at 15 too, 36 other holes a

@@ -1152,7 +1152,9 @@ starts*, below, says; a revolved cut never.
 - kind 0 → `type: "simple"`, or `"drilled"` with `tip_angle` = the drill point parameter when
   the hole is blind and that angle is above 0 and below 180°; kind 2 → `"counterbore"` with
   `cb_diameter`, `cb_depth`; kind 1 → `"countersink"` with `cs_diameter`, `cs_angle` (both also
-  get `tip_angle` under the same condition). Kind 3 (spotface): `feature-error`.
+  get `tip_angle` under the same condition). Kind 3 (spotface) →
+  `"counterbore"` too; a blind one has as `depth` the sum of its depth and the spotface's
+  (`d2 + d6`), because Inventor counts it from the floor and SolidCraft from the start.
 - extent 5 → no `depth`; extent 1 → `depth` = the depth parameter's name; extent 7 with a plane
   across the axis in front of the start → `to: [x, y, z]`, the point where the axis of the
   first centre meets that plane (SolidCraft ends every hole of the feature in the plane
