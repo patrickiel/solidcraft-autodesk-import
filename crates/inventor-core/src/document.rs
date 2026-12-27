@@ -860,6 +860,17 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     json!({ "type": "combine", "operation": s.does(), "target": s.target, "tools": s.tools, "keep_tools": s.keep_tools }),
                 ),
             ),
+            // the pull is written: the plane's normal is not along a face that leans
+            Step::Draft(s) => {
+                let neutral = plane_from_normal(s.origin, s.normal)
+                    .map(|p| json!({ "type": "custom", "plane": p }));
+                (
+                    &s.name,
+                    object(
+                        json!({ "type": "draft", "body": s.body, "faces": s.faces, "angle": s.angle, "neutral": neutral, "pull": s.pull }),
+                    ),
+                )
+            }
             Step::OffsetFaces(s) => (
                 &s.name,
                 object(
@@ -2387,6 +2398,27 @@ pub(crate) mod tests {
             write(&part, "plate").json["features"][3],
             json!({ "type": "combine", "operation": "cut", "target": "Solid1", "tools": ["Solid2"],
                     "keep_tools": true, "id": 4, "name": "Combine1" })
+        );
+    }
+
+    /// As SolidCraft saves solid.draft.
+    #[test]
+    fn writes_a_draft() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Draft(crate::model::Draft {
+            name: "FaceDraft1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            angle: "d5 - 3 deg".into(),
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            pull: [0.0, 0.6, 0.8],
+        }));
+        assert_eq!(
+            write(&part, "plate").json["features"][3],
+            json!({ "type": "draft", "body": "Solid1", "faces": [[1.0, 2.0, 3.0]], "angle": "d5 - 3 deg",
+                    "neutral": { "type": "custom", "plane": { "origin": [0.0, 0.0, 5.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } },
+                    "pull": [0.0, 0.6, 0.8], "id": 4, "name": "FaceDraft1" })
         );
     }
 

@@ -1127,6 +1127,24 @@ face's outward normal. Faces, their points and the body's name as for moved face
 behind an earlier feature that is lost (22) or have no step (1). SolidCraft has not yet
 confirmed them.
 
+**Face Draft** (FORMAT.md "Face Draft") → `solid.draft {faces, angle, neutral: {origin, normal},
+pull, body, name}` (document: `{"type": "draft", faces, angle, neutral: {"type": "custom", plane},
+pull, body}`). Faces, their points and the body's name as for moved faces.
+
+- `neutral` is the plane across the pull direction D in which the faces keep their lines and
+  circles, worked out from each face as the file has it before and after the feature
+  (`lean.rs`): the point D · height, the normal D.
+- SolidCraft turns a face's outward normal by `angle` towards `pull`, which must lie along the
+  face. For a face that stands along D the pull is D and the angle the typed parameter. For one
+  that leans already the pull is D laid into the face, and the angle what is left: `d5 - 3 deg`.
+- One step for each height and each pull: `FaceDraft3 (1)`, `FaceDraft3 (2)`.
+- Loss `draft-plane-numbers` (degraded): the plane stands where the kept edges are in the file and
+  does not follow an earlier feature that moves them.
+- The plane a draft starts from, picked with its faces, is no face to turn.
+- Not carried over (`feature-error`): as moved faces; a face that is not a plane that stays one or
+  a cylinder that becomes a cone about the same axis, along D; a line that is not across D; a
+  face that does not lean by the typed angle afterwards.
+
 **Combine** (FORMAT.md "Combine") → `solid.combine {target, tools, operation, keep_tools, name}`
 (document: `{"type": "combine", operation, target, tools, keep_tools}`), the bodies by their
 names (*Several bodies*, whose rule of when a body can be named holds here too).

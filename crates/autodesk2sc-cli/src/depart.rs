@@ -340,6 +340,9 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::Combine(s) => {
             json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
         }
+        Step::Draft(s) => {
+            json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
+        }
         Step::OffsetFaces(s) => {
             json!({ "body": s.body, "faces": s.faces, "distance": s.distance })
         }

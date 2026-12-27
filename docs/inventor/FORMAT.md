@@ -1352,6 +1352,42 @@ place and the faces of property 0's body and not of property 1's (`5P.00.17.01-I
 `Combine2`: a horn cut by the wing's body, which is gone after it). A feature after it names
 the base by the same body node.
 
+**Face Draft** (`0009faf4`, all zeros in older and converted files; 2026-12-25, the 59 features
+of the 28 differently named parts that have one, 2012 to 2026): faces of one body turned until
+they lean by an angle against a pull direction. 21 properties, 19 in the files up to 2015:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `ce52df40` | the pull direction D |
+| 1 | `24bcb2f1` | the faces: one item with one id each |
+| 2 | `90874d51` | edges: as many as faces in 55 features, one more in 2 (`Crankshaft Cover.ipt`, `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft7`), two more in 1 (`T1HDM-110` `FaceDraft4`); 0 in the form with a plane |
+| 3 | `90874d26` | the angle, also negative (23 faces) |
+| 4 | `d5daaa83` | the body |
+| 5, 6 | `d83ef271`, `3170e5b0` | not read |
+| 9 | `0b85010c` | not read |
+| 10 | `509fb5cc` | 0, or the plane the draft starts from (only `A-03.ipt` `FaceDraft1`, whose property 2 is 0 and whose faces hold that plane's own face too, which stays) |
+| 7, 14, 17, 18, 20 | `90874d28` | 0; 0 or 1; 0 (1 in both features of `474-4548.ipt`); 1; 0 or 1. None makes a difference to the rule below |
+| 15, 16 | `b8e19017`, `1a1c8265` | not read |
+
+The rule, from the picked faces in the solids before and after the feature in the history kept
+with the stored solid (115 planes and 33 cylinders, all that stay planes or become cones):
+
+- Afterwards a face's outward normal makes the typed angle with the plane across D, towards D
+  (normal · D = sin(angle)), for outer and inner faces and negative angles alike. It is the
+  angle the face has in the end, not the one it turns by: the two faces of
+  `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft5` and `FaceDraft7` lean by 3° before, 5° is typed,
+  and they lean by 5° after.
+- A plane turns about a line across D, at one height along D for all faces of a feature but
+  those of `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft3` (330 and 360 mm). A cylinder, its axis
+  along D in every case, becomes a cone about the same axis that keeps its radius at that height.
+- The other faces stay as they are but for their edges.
+
+Open: that the line and the circle that stay are the edges of property 2 (their heights are
+those of the faces' ends; the edges themselves are not compared). Not explained: a plane that
+is a spline surface or several faces afterwards (`474-1113` `FaceDraft3` and `FaceDraft5`,
+`T1HDM-110` `FaceDraft4`), a face that is gone (`T1HDM-110` `FaceDraft3`), and `472-1410.ipt`,
+whose picked faces are not on the bodies before the feature.
+
 **Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
 parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow
 for the viewer). The two have the same four properties:

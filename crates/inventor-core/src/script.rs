@@ -662,6 +662,12 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 json!({ "target": s.target, "tools": s.tools, "operation": s.does(),
                         "keep_tools": s.keep_tools, "name": s.name }),
             )),
+            Step::Draft(s) => out.push(command(
+                "solid.draft",
+                json!({ "faces": s.faces, "body": s.body, "angle": s.angle,
+                        "neutral": { "origin": s.origin, "normal": s.normal },
+                        "pull": s.pull, "name": s.name }),
+            )),
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -1505,6 +1511,28 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_a_draft() {
+        use crate::model::{Draft, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Draft(Draft {
+            name: "FaceDraft1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            angle: "d5".into(),
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            pull: [0.0, 0.0, 1.0],
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.draft", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "angle": "d5",
+                "neutral": { "origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0] },
+                "pull": [0.0, 0.0, 1.0], "name": "FaceDraft1" } }))
         );
     }
 

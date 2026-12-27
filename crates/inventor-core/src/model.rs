@@ -73,6 +73,7 @@ pub struct Counts {
     pub moved_faces: usize,
     pub offset_faces: usize,
     pub combine: usize,
+    pub draft: usize,
     pub unsupported: usize,
 }
 
@@ -293,6 +294,7 @@ pub enum Step {
     MoveFace(MoveFace),
     OffsetFaces(OffsetFaces),
     Combine(Combine),
+    Draft(Draft),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -825,6 +827,7 @@ impl Step {
             Step::MoveFace(s) => &s.name,
             Step::OffsetFaces(s) => &s.name,
             Step::Combine(s) => &s.name,
+            Step::Draft(s) => &s.name,
         }
     }
 
@@ -856,7 +859,8 @@ impl Step {
             | Step::DeleteFaces(_)
             | Step::MoveFace(_)
             | Step::OffsetFaces(_)
-            | Step::Combine(_) => Vec::new(),
+            | Step::Combine(_)
+            | Step::Draft(_) => Vec::new(),
         }
     }
 }
@@ -917,6 +921,23 @@ impl Combine {
             Operation::Intersect => "intersect",
         }
     }
+}
+
+/// Faces of a body turned about the lines they meet a plane in (MAPPING.md "Face Draft").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each face.
+    pub faces: Vec<V3>,
+    /// How far each face's outward normal turns toward `pull`, an expression.
+    pub angle: String,
+    /// The plane whose lines on the faces stay: a point and its normal.
+    pub origin: V3,
+    pub normal: V3,
+    /// Along every one of the faces.
+    pub pull: V3,
 }
 
 /// Faces of a body moved along their own normals (MAPPING.md "Size").

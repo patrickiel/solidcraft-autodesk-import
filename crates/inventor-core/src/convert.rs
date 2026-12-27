@@ -15,6 +15,7 @@ use crate::geom::{
 use crate::gear::Teeth;
 use crate::keyway;
 use crate::kinds;
+use crate::lean;
 use crate::model::*;
 use crate::moved::{face_motions, FaceStep, FaceToMove};
 use crate::nodes::{self as n, Body, Model, Placed, Record};
@@ -203,6 +204,8 @@ enum Kind {
     OffsetFaces,
     /// bodies joined, cut or intersected
     Combine,
+    /// faces of a body turned to lean
+    Draft,
 }
 
 /// A feature that made it into the model.
@@ -5008,6 +5011,14 @@ impl<'a> Converter<'a> {
             Some(Kind::OffsetFaces)
         } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
             Some(Kind::Combine)
+        } else if at(0) == Some(n::DIRECTION)
+            && at(1) == Some(n::FACE_COLLECTION)
+            && at(3) == Some(n::PARAMETER)
+            && at(4) == Some(n::SPLIT_BODY)
+            && at(5) == Some(n::NOTES)
+        {
+            // by its properties: older and converted files store it without a class
+            Some(Kind::Draft)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5069,7 +5080,7 @@ impl<'a> Converter<'a> {
             })
             .collect();
         // a pattern of a whole solid names it too, and so does a feature that moves or scales it
-        // or moves or offsets faces of it, or combines it with others
+        // or moves, offsets or drafts faces of it, or combines it with others
         for r in m.records() {
             let named = match &r.body {
                 Body::Pattern { features, tail, .. } if features.is_empty() => tail,
@@ -5083,6 +5094,10 @@ impl<'a> Converter<'a> {
                 }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
                     self.split_bodies.extend(self.one_body(properties, 8));
+                    continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Draft) => {
+                    self.split_bodies.extend(self.one_body(properties, 4));
                     continue;
                 }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
@@ -5207,6 +5222,7 @@ impl<'a> Converter<'a> {
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
                 Kind::Combine => "combine",
+                Kind::Draft => "face draft",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5295,6 +5311,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.offset_faces += 1;
                     self.offset_faces(f.number, properties, &name)
                 }
+                (Kind::Draft, Body::Feature { properties }) => {
+                    self.out.counts.draft += 1;
+                    self.draft_faces(f.number, properties, &name)
+                }
                 (Kind::Combine, Body::Feature { properties }) => {
                     self.out.counts.combine += 1;
                     self.combine(f.number, properties, &name)
@@ -5342,6 +5362,7 @@ impl<'a> Converter<'a> {
                         Step::MoveFace(x) => Some(x.name.clone()),
                         Step::OffsetFaces(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
+                        Step::Draft(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -6278,6 +6299,156 @@ impl<'a> Converter<'a> {
             keep_tools,
         }));
         self.built.push((number, Built::new(name, Kind::Combine)));
+        Ok(())
+    }
+
+    /// `Face Draft`: faces turned until they lean by the typed angle against the pull direction,
+    /// each about the line it keeps (FORMAT.md "Face Draft", MAPPING.md "Face Draft").
+    fn draft_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let along = match self.prop(properties, 0, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => unit(*along)?,
+            _ => return Err("its pull direction could not be read".into()),
+        };
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 1, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it drafts could not be read".into());
+        };
+        let parameter = properties[3];
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its angle could not be read")?;
+        if self.body.is_none() {
+            return Err("there is no body to draft faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it drafts cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "drafts")?;
+        let index = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it drafts faces of cannot be read from the file ({why})")
+        })?;
+        let on = self
+            .one_body(properties, 4)
+            .ok_or("the body it drafts faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it drafts faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        // the faces that turn alike, each with a point as it was before
+        let mut groups: Vec<(lean::Turned, Vec<V3>)> = Vec::new();
+        for id in ids {
+            let before = named_faces(&[id], &around.before, "drafts")?;
+            let after: Vec<(&Surface, bool)> = around
+                .after
+                .iter()
+                .flat_map(|solid| {
+                    let named = move |f: &&Face| f.matched.iter().any(|&(face_id, _)| face_id == id);
+                    solid
+                        .faces
+                        .iter()
+                        .filter(named)
+                        .map(move |f| (&solid.surfaces[f.surface], f.forward))
+                })
+                .collect();
+            let (Some(&(solid, face, point)), [leaned]) = (before.first(), &after[..]) else {
+                return Err(format!(
+                    "a face it drafts is {} faces of the bodies the file has after it",
+                    after.len()
+                ));
+            };
+            let was = (&solid.surfaces[face.surface], face.forward);
+            let Some(one) = lean::turned(was, *leaned, along)? else {
+                continue;
+            };
+            if (one.after - value).abs() > 1e-6 {
+                return Err(format!(
+                    "one of its faces leans by {} deg after it in the file and not by the \
+                     {} deg typed",
+                    text(one.after.to_degrees()),
+                    text(value.to_degrees())
+                ));
+            }
+            let alike = |other: &lean::Turned| {
+                (other.height - one.height).abs() < 1e-6
+                    && (other.before - one.before).abs() < 1e-6
+                    && near(other.pull, one.pull, 1e-6)
+            };
+            match groups.iter_mut().find(|(other, _)| alike(other)) {
+                Some((_, points)) if points.contains(&point) => {}
+                Some((_, points)) => points.push(point),
+                None => groups.push((one, vec![point])),
+            }
+        }
+        if groups.is_empty() {
+            return Err("it names no face that turns".into());
+        }
+        let typed = match self.parameter(parameter) {
+            Some(p) => p.to_string(),
+            None => format!("{} deg", text(value.to_degrees())),
+        };
+        let several = groups.len() > 1;
+        let mut names = Vec::new();
+        for (k, (one, faces)) in groups.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            // where they were there is no face any more
+            self.opened.extend(faces.iter().copied());
+            let leant = num(one.before.to_degrees());
+            self.out.steps.push(Step::Draft(Draft {
+                name,
+                body: body.clone(),
+                faces,
+                // the angle is the one the faces have in the end
+                angle: match leant {
+                    0.0 => typed.clone(),
+                    l if l > 0.0 => format!("{typed} - {} deg", text(l)),
+                    l => format!("{typed} + {} deg", text(-l)),
+                },
+                origin: vec3(mul(along, one.height)),
+                normal: vec3(along),
+                pull: vec3(one.pull),
+            }));
+        }
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::Draft);
+        built.more.extend(names);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} turns its faces about the edges they keep: here about a plane that \
+                 stands where those edges are in the file, so an earlier feature that moves the \
+                 edges does not move it"
+            ),
+            "draft-plane-numbers",
+        );
         Ok(())
     }
 
