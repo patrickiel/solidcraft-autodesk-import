@@ -1060,9 +1060,11 @@ GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
 - **An import SolidCraft has read before opens fast**: it keeps the result of each STEP text
   under `$XDG_DATA_HOME/solidcraft/imports`. A design with 14.8 MB of STEP took 31 s, then
   6 s; the timeline's `ms` of a kept import are near 0, so they do not tell the opening's time.
-- **A large solid 0.68.0 measured can have no volume.** `2.75 Omni.ipt` (43 solids, `--emit
-  step`): the body of 1909 faces gives `volume_mm3` null on 0.72.1, 22435.03 mm³ on 0.68.0; the
-  other 42 are measured on both. Its assemblies are NO REFERENCE or INCOMPLETE for that.
+- **A solid 0.68.0 measured can have no volume.** SolidCraft leaves a face out ("face #N not
+  imported: excluded while recovering the remaining faces") and `volume_mm3` is null, from the
+  same STEP text (`--emit step`): `2.75 Omni.ipt` (43 solids, the body of 1909 faces, 22435.03 mm³
+  on 0.68.0) and `472-1111.ipt` (397 faces, 384499.97 mm³). Their assemblies are NO REFERENCE or
+  INCOMPLETE for that.
 - **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
   `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
   next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's

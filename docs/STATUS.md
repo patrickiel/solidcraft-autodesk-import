@@ -22,9 +22,10 @@ undo. An item leaves when it is answered.
   otherwise than Fusion? Example: eight cuts in place of the corners of Chamfer1 would free the three `Soft Jaw.f3d`,
   and may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails. Recommendation: no, the history would no longer
   be the designer's. Until then these files open as their exact solids.
-- May a stored solid that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? Example: `2.75 Omni.ipt` (VEX),
-  its body of 1909 faces: 22435.03 mm³ on 0.68.0, no volume on 0.72.1 from the same STEP text, in 163 s instead of 73 s.
-  Recommendation: yes, with the STEP file attached. Until then three of its wheel assemblies count as no longer exact.
+- May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
+  ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
+  text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
+  Recommendation: yes, with the STEP files attached. Until then five assemblies count as no longer exact.
 
 Taken, and can be undone:
 
@@ -36,9 +37,9 @@ Taken, and can be undone:
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 7363 exact, 86 within tolerance, 5152 import only, 3817 differ, 449 no reference, 768 no solid, 24 rebuild failed, 19 timeout, 38 error |
-| The plugin would give | | 7435 history, 5149 import only, 3867 exact body, 1204 history unchecked, 61 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5918 exact, 1246 incomplete, 7 differ, 1033 no reference, 57 timeout, 43 error |
+| Inventor parts (`.ipt`) | 17716 | 7415 exact, 73 within tolerance, 5158 import only, 3791 differ, 435 no reference, 768 no solid, 25 rebuild failed, 13 timeout, 38 error |
+| The plugin would give | | 7470 history, 5156 import only, 3833 exact body, 1200 history unchecked, 57 not known |
+| Inventor assemblies (`.iam`) | 8304 | 5926 exact, 1270 incomplete, 5 differ, 1034 no reference, 26 timeout, 43 error |
 
 | Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2208 solids, 24 incomplete, 87 no reference, 98 no solid, 15 timeout, 1 error |
 | Fusion files opened as designs | 694 | 555 exact, 102 incomplete, 0 differ, 8 no reference, 7 no solid, 21 timeout, 1 error |
@@ -294,22 +295,22 @@ sketches on faces".
 
 ## What blocks the most
 
-Read the current lists at the top of `out/check-report.md`; Inventor's counts are run 77's:
+Read the current lists at the top of `out/check-report.md`; Inventor's counts are run 78's:
 
-- **Parts that are not exact** (loss codes by parts): `sketch-face` 3030, `projection` 3017,
-  `constraint-kind` 2911, `feature-kind` 2632 (sheet metal, surface features, loft kinds,
-  emboss, coil, rib, face draft: stage 6), `feature-error` 2596, `feature-refused` 1023
-  (SolidCraft's limits on fillets and chamfers), `constraint-mismatch` 937, `sketch-entity`
-  889, `extrude-extent` 870, `feature-aside` 765.
+- **Parts that are not exact** (loss codes by parts): `sketch-face` 2991, `projection` 2986,
+  `constraint-kind` 2881, `feature-kind` 2631 (sheet metal, surface features, loft kinds,
+  emboss, coil, rib, face draft: stage 6), `feature-error` 2594, `feature-refused` 956
+  (SolidCraft's limits on fillets and chamfers), `constraint-mismatch` 931, `sketch-entity`
+  888, `extrude-extent` 859, `feature-aside` 758.
 - **No reference** (why the stored solid is not carried over): transform not identity 104;
-  solid body not in the stream 97; SolidCraft leaves faces out 66, reads it as an open body 38
-  or turns faces over 33 (looked at so far: "pcurves failed", sphere faces whose loops are all
+  solid body not in the stream 97; SolidCraft leaves faces out 64, reads it as an open body 35
+  or turns faces over 30 (looked at so far: "pcurves failed", sphere faces whose loops are all
   holes, bands with no free ruling on a sphere or torus); spline surface kinds (`cyl_spl_sur`
   31, `VBL_SURF` 21, edge off the surface 18); malformed tvertex 25; lump with several shells
   16.
-- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1018, `part-not-found`
-  527, part not measured by SolidCraft 120 (not compared), `occurrence-no-document` 89,
-  `part-solid-refused` 32.
+- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1022, `part-not-found`
+  524, part not measured by SolidCraft 110 (not compared), `occurrence-no-document` 89,
+  `part-solid-refused` 13.
 - **Fusion files that do not open exact** (run 15, by files; the list is in
   `out/fusion/check-fusion.md`): a body SolidCraft reads with faces left out 34 or as open 27
   (not confirmed, left out); occurrences not read 25; the reader's refusals: lump with several
@@ -321,17 +322,15 @@ Read the current lists at the top of `out/check-report.md`; Inventor's counts ar
   checked 104, DeleteFace 74, PasteBodies 69, a feature SolidCraft does not build 54,
   ComponentFromBodies 46, MoveFace 40, Sweep 34, Loft 33, a Combine with bodies of another
   component 27, a solid that differs in volume, area and centre 25, Draft 21, a sketch text 21.
-- **Time and memory**: no result in 300 s for 57 assemblies and 19 parts (run 77), 15 Fusion
+- **Time and memory**: no result in 300 s for 26 assemblies and 13 parts (run 78), 15 Fusion
   designs, 21 files opened as designs and 27 through the plugin (run 15). The 13 new ones are
   all the plugin's: files whose histories are read now and take longer to check (the three
   Voron assemblies, `V0.2R1_Master_Assembly.f3d`, two PrintNC Metalcutters and their cabinet,
   `Full Field.f3d`, `Kitbot 2026 with Bumpers.f3d`, `Ender SW Release_2.f3d`,
   `RCM_f360_archive.f3z`, `EnderWire-Open-Initial.f3z`), and one small file,
   `wheel_mesh.f3d`: exact in 3 s before, 225 s on the command line now. Assemblies and plugin stages run with `--jobs
-  4`, Fusion's plugin stage with 2. Of the 7 assemblies that differ, 5 are designs larger than
-  SolidCraft's 256 MB limit for a design file; 2 (`Bot 2.iam`, `flip down main_MIR.iam`) have
-  one body whose box is 0.002 to 0.004 mm off on the weak check while volume, area and centre
-  agree: not looked into.
+  4`, Fusion's plugin stage with 2. The 5 assemblies that differ are
+  designs larger than SolidCraft's 256 MB limit for a design file.
 
 ## Waiting for SolidCraft
 
