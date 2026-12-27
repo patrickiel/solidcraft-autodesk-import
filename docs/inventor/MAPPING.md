@@ -1145,6 +1145,12 @@ pull, body}`). Faces, their points and the body's name as for moved faces.
   a cylinder that becomes a cone about the same axis, along D; a line that is not across D; a
   face that does not lean by the typed angle afterwards.
 
+26 features in 17 parts are written, one step each; 9 of these parts lose no feature then. The
+other 33 stand behind an earlier feature that is lost (29) or have no body yet (1), no name for
+the body (`Chip stand.ipt`), or a face that is not of these forms afterwards (`474-1113`
+`FaceDraft3`, `T1HDM-110` `FaceDraft3`). No case written yet has a face that leaned before or
+needs two steps. SolidCraft has not yet confirmed them.
+
 **Combine** (FORMAT.md "Combine") → `solid.combine {target, tools, operation, keep_tools, name}`
 (document: `{"type": "combine", operation, target, tools, keep_tools}`), the bodies by their
 names (*Several bodies*, whose rule of when a body can be named holds here too).
