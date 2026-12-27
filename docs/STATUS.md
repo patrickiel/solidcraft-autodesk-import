@@ -22,6 +22,9 @@ undo. An item leaves when it is answered.
   otherwise than Fusion? Example: eight cuts in place of the corners of Chamfer1 would free the three `Soft Jaw.f3d`,
   and may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails. Recommendation: no, the history would no longer
   be the designer's. Until then these files open as their exact solids.
+- May a stored solid that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? Example: `2.75 Omni.ipt` (VEX),
+  its body of 1909 faces: 22435.03 mm³ on 0.68.0, no volume on 0.72.1 from the same STEP text, in 163 s instead of 73 s.
+  Recommendation: yes, with the STEP file attached. Until then three of its wheel assemblies count as no longer exact.
 
 Taken, and can be undone:
 
