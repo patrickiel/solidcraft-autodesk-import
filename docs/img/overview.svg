@@ -238,7 +238,7 @@ text.s{fill:var(--ink2)}.ln{stroke:var(--line)}.track{fill:var(--track)}.other{f
 <text x="402" y="256" font-size="13" font-weight="400" class="s">Fully imported, by reader</text>
 <text x="402" y="283" font-size="14" font-weight="700">Autodesk Import</text>
 <rect x="542" y="270" width="146" height="16" rx="3" class="track"/>
-<rect x="542" y="270" width="108.4" height="16" rx="3" class="full"/>
+<rect x="542" y="270" width="108.8" height="16" rx="3" class="full"/>
 <text x="736" y="283" font-size="14" font-weight="700" text-anchor="end">74 %</text>
 <text x="402" y="312" font-size="14" font-weight="400">Dutchman Convert</text>
 <rect x="542" y="299" width="146" height="16" rx="3" class="track"/>
