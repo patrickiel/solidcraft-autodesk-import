@@ -1346,6 +1346,33 @@ impl History {
         out
     }
 
+    /// The body and the picked faces of the DeleteFace `name`.
+    pub fn deletion(&self, name: &str) -> Option<(Option<&str>, &[[f64; 3]])> {
+        self.features.iter().find_map(|f| match f {
+            Feature::Delete { name: n, body, faces } if n == name => Some((body.as_deref(), &faces[..])),
+            _ => None,
+        })
+    }
+
+    /// The history with the DeleteFace `name` naming the faces at `more` too, told as a loss.
+    pub fn deleting_more(&self, name: &str, more: &[[f64; 3]]) -> History {
+        let mut out = self.clone();
+        for f in &mut out.features {
+            match f {
+                Feature::Delete { name: n, faces, .. } if n == name => faces.extend(more),
+                _ => {}
+            }
+        }
+        match out.losses.iter_mut().find(|l| l.code == "delete-face-more") {
+            Some(l) => l.count += more.len(),
+            None => {
+                let message = "a face that a DeleteFace takes away with the picked one is picked too: SolidCraft does not close the gap without it";
+                out.losses.push(Loss { code: "delete-face-more", count: more.len(), message: message.to_string() });
+            }
+        }
+        out
+    }
+
     /// The history with every fillet and chamfer the file marks as without its tangent chain
     /// asked for so; `None`: there is none that is not yet.
     pub fn without_chains(&self) -> Option<History> {
@@ -6885,9 +6912,10 @@ fn pulls(faces: &[&StoredFace], points: &[[f64; 3]], m: [f64; 3]) -> Result<Vec<
 }
 
 /// The faces the holder `holder` of an OffsetFaces lists, a point on each as it was when it
-/// was picked ([`deleted_point`]); else (what, the sentence's end).
-fn offset_faces(design: &Design, shared: &Shared, component: u64, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
-    let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
+/// was picked ([`deleted_point`]), those of the bodies `only` where it is given; else (what,
+/// the sentence's end).
+fn offset_faces(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let list = held(design, holder).map(|l| of_bodies(design, only, l)).filter(|l| !l.is_empty()).ok_or(("face not read", "has a list of faces that is not read"))?;
     selected_faces_by(design, shared, component, &list, deleted_point)
 }
 
@@ -12389,6 +12417,12 @@ fn brought_by(design: &Design, changes: &Changes, homes: &HashMap<u64, (u64, u64
     Ok(Brought { list, theirs, records: records.into_keys().collect(), beside: beside.into_iter().collect() })
 }
 
+/// The selections `list` that count where only the bodies `only` do ([`counts`]).
+fn of_bodies(design: &Design, only: Option<&BTreeSet<u64>>, mut list: Vec<u64>) -> Vec<u64> {
+    list.retain(|s| counts(design, only, *s));
+    list
+}
+
 /// Whether the selection `s` counts where only the bodies `only` do: one that names no body
 /// record does.
 fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
@@ -14213,7 +14247,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 faces_not_moved += 1;
                 continue;
             };
-            let Some(faces) = held_through(design, m.1).filter(|l| !l.is_empty()) else {
+            let Some(faces) = held_through(design, m.1).map(|l| of_bodies(design, only, l)).filter(|l| !l.is_empty()) else {
                 return Err(refusal("move-faces", "face not read", me("has a list of faces that is not read")));
             };
             let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
@@ -14264,7 +14298,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(distance) = by_item.get(&item).copied().filter(|p| p.role == "distance" && p.value.is_finite() && LENGTHS.contains(&p.unit.as_str())) else {
                 return Err(refusal("offset-faces", "record not read", me("has a distance whose parameter is not read")));
             };
-            let faces = offset_faces(&design, shared, home, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
+            let faces = offset_faces(&design, shared, home, only, holder).map_err(|(what, why)| refusal("offset-faces", what, me(why)))?;
             if !wanted.iter().any(|p| std::ptr::eq(*p, distance)) {
                 wanted.push(distance);
             }
@@ -14294,16 +14328,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("shell", "record not read", me("has a thickness whose parameter is not read")));
             };
             let before = list;
-            let Some(list) = held(&design, shell.holder).filter(|l| !l.is_empty()) else {
+            let Some(list) = held(&design, shell.holder).map(|l| of_bodies(design, only, l)).filter(|l| !l.is_empty()) else {
                 return Err(refusal("shell", "face not read", me("has a list of faces that is not read")));
             };
             let known = Known { before: &before[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             // a shell of one body for each body it names
             let mut parts: Vec<(Option<String>, Vec<[f64; 3]>)> = Vec::new();
             if list.iter().all(|s| design.group(*s) == BODY_SELECTION) {
-                let Some(bodies) = held_bodies(&design, shell.holder) else {
+                let Some(mut bodies) = held_bodies(&design, shell.holder) else {
                     return Err(refusal("shell", "body not found", me("names a body that is not found")));
                 };
+                bodies.retain(|b| only.is_none_or(|only| only.contains(b)));
                 let names = known.named(&design, &bodies, &mut out.features).map_err(|(what, why)| refusal("shell", &what, me(&why)))?;
                 parts.extend(names.into_iter().map(|body| (Some(body), Vec::new())));
             } else {
@@ -14406,7 +14441,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let Some(holder) = holder else {
                 return Err(refusal("delete-face", "no holder", me("names no faces")));
             };
-            let Some(faces) = held(&design, holder).filter(|l| !l.is_empty()) else {
+            let Some(faces) = held(&design, holder).map(|l| of_bodies(design, only, l)).filter(|l| !l.is_empty()) else {
                 return Err(refusal("delete-face", "face not read", me("has a list of faces that is not read")));
             };
             // one deletion for each body it takes faces off
@@ -14443,7 +14478,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let stored = || shared.stored.get_or_init(|| (shared.faces)()).as_slice();
             let mut picks: Vec<u64> = Vec::new();
             for holder in &record.faces {
-                picks.extend(held(&design, *holder).filter(|l| !l.is_empty()).ok_or_else(|| no("face not read", "has a list of faces that is not read"))?);
+                picks.extend(of_bodies(design, only, held(&design, *holder).filter(|l| !l.is_empty()).ok_or_else(|| no("face not read", "has a list of faces that is not read"))?));
             }
             // one division for each body
             let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
@@ -14686,7 +14721,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("draft", "record not read", me("has an angle whose parameter is not read")));
             };
             let (at, m) = draft_plane(&design, shared, home, draft.plane).map_err(|(what, why)| refusal("draft", &what, me(&why)))?;
-            let Some(faces) = held(&design, draft.faces).filter(|l| !l.is_empty()) else {
+            let Some(faces) = held(&design, draft.faces).map(|l| of_bodies(design, only, l)).filter(|l| !l.is_empty()) else {
                 return Err(refusal("draft", "face not read", me("has a list of faces that is not read")));
             };
             let mut by_body: Vec<(Vec<u64>, Vec<u64>)> = Vec::new();
@@ -20540,6 +20575,31 @@ mod tests {
     }
 
     #[test]
+    fn numbers_keep_twelve_decimals() {
+        assert_eq!(num(-3.51906075412349), -3.519060754123);
+        assert!(num(-1e-14).is_sign_positive());
+    }
+
+    #[test]
+    fn only_the_selections_of_the_bodies_that_count_are_taken() {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let guid = |group: &str| format!("{group}-0000-0000-0000-000000000000");
+        let (root, face, record) = (guid("23FD63FB"), guid(SELECTION), guid(BODY_RECORD));
+        let of = |record| [vec![0, 0], plain(record, v)].concat();
+        let mut objects = vec![(root.as_str(), 0, "", vec![0, 0])];
+        objects.extend([(11, of(31)), (12, of(32)), (13, vec![0, 0])].map(|(id, bytes)| (face.as_str(), id, "", bytes)));
+        objects.extend([31, 32].map(|id| (record.as_str(), id, "", vec![0, 0])));
+        let (meta, bulk) = streams(v, &objects, &[]);
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        let taken = |only: &[u64]| of_bodies(&design, Some(&only.iter().copied().collect()), vec![11, 12, 13]);
+        assert_eq!(taken(&[31]), [11, 13]);
+        assert_eq!(taken(&[31, 32]), [11, 12, 13]);
+        assert_eq!(of_bodies(&design, None, vec![11, 12]), [11, 12]);
+    }
+
+    #[test]
     fn a_body_moved_into_a_new_component_is_not_one_of_the_component_it_left() {
         let gone = |gone| {
             let (meta, bulk) = mover_streams(gone, 61);
@@ -25288,12 +25348,6 @@ mod tests {
 
     /// The path of `8-2 Sample File.f3d` (FORMAT.md "Sweep", "Edges of a body"): an arc of
     /// 50 mm about the Y axis, the profile's plane x = 0 through its middle, 0.75 each way.
-    #[test]
-    fn numbers_keep_twelve_decimals() {
-        assert_eq!(num(-3.51906075412349), -3.519060754123);
-        assert!(num(-1e-14).is_sign_positive());
-    }
-
     #[test]
     fn a_sweep_along_an_edge_runs_the_same_share_of_each_half_of_its_arc() {
         let circle = |ratio: f64| EdgeCurve::Ellipse { centre: [0.0, -12.5, 0.0], normal: [0.0, -1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 50.0, ratio };

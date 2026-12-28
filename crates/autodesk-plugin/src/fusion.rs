@@ -27,6 +27,19 @@ fn stage(design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Resul
     pieces.end().map(|_| ())
 }
 
+/// What `command` lists under `key` for each body of the staged design, by the body's name.
+fn of_each_body(command: &str, key: &str) -> Result<Vec<(String, Vec<Value>)>, String> {
+    let mut out = Vec::new();
+    for body in measure_bodies()? {
+        let name = body["name"].as_str().unwrap_or_default();
+        let mut reply = run(command, &json!({ "body": name }).to_string())?;
+        if let Value::Array(all) = reply[key].take() {
+            out.push((name.to_string(), all));
+        }
+    }
+    Ok(out)
+}
+
 impl selfcheck::Host for Evaluate {
     fn look(
         &mut self,
@@ -44,15 +57,15 @@ impl selfcheck::Host for Evaluate {
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
         stage(design)?;
-        let mut out = Vec::new();
-        for body in measure_bodies()? {
-            let name = body["name"].as_str().unwrap_or_default();
-            let mut reply = run("model.edges", &json!({ "body": name }).to_string())?;
-            if let Value::Array(edges) = reply["edges"].take() {
-                out.push((name.to_string(), edges));
-            }
-        }
-        Ok(out)
+        of_each_body("model.edges", "edges")
+    }
+
+    fn faces(
+        &mut self,
+        design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
+    ) -> Result<Vec<(String, Vec<Value>)>, String> {
+        stage(design)?;
+        of_each_body("model.faces", "faces")
     }
 
     fn cancelled(&mut self) -> bool {

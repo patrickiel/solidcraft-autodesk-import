@@ -521,8 +521,9 @@ component stays its solids):
     reason (`feature-kind: OffsetFaces`, `thread-modelled`, ...). A pattern or Mirror of
     features comes along when a feature it repeats changes the body.
   - **A feature on several bodies** counts for this body only: the edges and faces of a
-    fillet, chamfer or thread and the bodies of a Move that name another record are left
-    out, a set of a fillet left without edges with them. The edges and faces are looked up in
+    fillet, chamfer or thread, the faces of an OffsetFaces, MoveFace, DeleteFace, Shell, SplitFace
+    or Draft and the bodies of a Move or Shell that name another record are left
+    out (`of_bodies`: `F-L3` and `F-L4` of `Sesame-Micro.f3z`, OffsetFaces3, 2 of its 10 faces), a set of a fillet left without edges with them. The edges and faces are looked up in
     the component the feature is of.
   - **Sketches**: the sketch feature of each profile goes in front of the first feature that
     needs it, once, its numbers unchanged (no matrix). A sketch two components use stands in
@@ -2095,6 +2096,15 @@ component stays its solids):
   found. SolidCraft closes the gap with the neighbours as Fusion does (no `heal: false`,
   which leaves an open surface body), and `grow` takes with a picked wall the rest of a hole
   or a boss that loses its place, as Fusion does. The record holds no option.
+  - **A flat face that goes with a picked one.** Fusion takes a picked wall of a notch away with
+    the wall opposite; SolidCraft's `grow` does not when a cylinder stands beside the picked
+    plane, and refuses ("healing this selection requires planar neighbours to close the gap"). Then
+    `selfcheck::deleting_beside` lists the faces and edges of the body before the feature and
+    asks with one more flat face that shares an edge with the refused one, each in turn, then with
+    all of them (at most 4, `FACES_BESIDE`; more, and nothing is asked). The first that builds is
+    kept, the solids are compared all the same; loss `delete-face-more` (degraded), counted by
+    faces. `new pipette holder v18`, DeleteFace1: a V notch in a bore of 2.375 mm, exactly the
+    file's 7275.9186 mm³.
   - Faces of several bodies: one `delete_face` for each body. SolidCraft wants the faces of
     one feature on one body and without `body` takes the body its first point lies on.
   - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
@@ -2632,7 +2642,7 @@ doc when its first rule is written.
 
 SolidCraft can refuse a fillet or chamfer as it is usually written (every edge in one feature, with
 their tangent chains) and build the same one asked for otherwise. When the first refusal of a
-history is a blend's, `selfcheck::blends_another_way` asks, up to that feature, first for a fillet of
+history is a blend's, `selfcheck::asked_another_way` asks, up to that feature, first for a fillet of
 several edge sets as one feature (below), then for each edge as a feature
 of its own (`Fillet3`, `Fillet3 edge 2`, ... in the file's order), then for the picked edges without
 their chains; where the file marks the chain as off, without the chain first. Each edge as a

@@ -35,6 +35,12 @@ pub trait Host {
         Err("the host lists no edges".into())
     }
 
+    /// The faces of each body of the design that `design` writes, by the body's name, as
+    /// `model.faces` gives them.
+    fn faces(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+        Err("the host lists no faces".into())
+    }
+
     fn cancelled(&mut self) -> bool {
         false
     }
@@ -1132,6 +1138,72 @@ fn asked(host: &mut dyn Host, document: &Value) -> Result<Value, String> {
     host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other))
 }
 
+/// The DeleteFace of `h` that `why` ([`refusals`]) is first against, and the number of the flat
+/// face it names, when SolidCraft does not close the gap beside a curved face.
+fn deletion_refused<'a>(h: &'a History, why: &str) -> Option<(&'a str, u64)> {
+    let words = why.split("; ").next()?;
+    h.features.iter().find_map(|f| {
+        let Feature::Delete { name, .. } = f else { return None };
+        let rest = words.strip_prefix(name.as_str())?.strip_prefix(": invalid input: Delete Face: face ")?;
+        let (number, rest) = rest.split_once(' ')?;
+        let flat = rest.starts_with("(a plane), borders face ") && rest.contains("requires planar neighbours");
+        Some((name.as_str(), number.parse().ok().filter(|_| flat)?))
+    })
+}
+
+/// More flat faces than this beside a picked one, and none is asked for with it: each way
+/// opens the design up to the DeleteFace once.
+const FACES_BESIDE: usize = 4;
+
+/// The flat faces that share an edge with the face `number` of a body and hold none of the
+/// points `picks`, a point on each: `faces` and `edges` as SolidCraft lists them, an edge named by the two
+/// faces it lies between.
+fn flat_beside(number: u64, faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let named = |name: &str| {
+        let mut of = faces.iter().filter(|f| f["name"] == name);
+        of.next().filter(|_| of.next().is_none())
+    };
+    let Some(face) = faces.iter().find(|f| f["index"] == number).and_then(|f| f["name"].as_str()) else { return Vec::new() };
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for (a, b) in edges.iter().filter_map(|e| e["name"].as_str()?.split_once('|')) {
+        let other = if a == face { b } else if b == face { a } else { continue };
+        let Some(f) = named(other).filter(|_| other != face) else { continue };
+        let (Some(n), Some(at)) = (vector(&f["plane_normal"]), vector(&f["point"])) else { continue };
+        let picked = picks.iter().any(|p| (0..3).map(|k| n[k] * (p[k] - at[k])).sum::<f64>().abs() < 1e-3);
+        if !picked && !out.contains(&at) {
+            out.push(at);
+        }
+    }
+    out
+}
+
+/// The history `h` with its DeleteFace `deletion` taking a flat face beside the picked flat face
+/// `number` too, or all of them, whichever SolidCraft builds first: Fusion takes with a picked
+/// face the rest of a notch that loses its place (docs/fusion/MAPPING.md "DeleteFace").
+fn deleting_beside(name: &str, h: &History, deletion: &str, number: u64, host: &mut dyn Host) -> Option<History> {
+    let (body, picks) = h.deletion(deletion)?;
+    let mut before = up_to_a_blend(name, h, deletion, false);
+    before["features"].as_array_mut()?.pop();
+    let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+    // the face's number counts in its body
+    let of = |mut all: Vec<(String, Vec<Value>)>| match body {
+        Some(body) => all.into_iter().find(|b| b.0 == body).map(|b| b.1),
+        None => all.pop().filter(|_| all.is_empty()).map(|b| b.1),
+    };
+    let faces = of(host.faces(&mut write).ok()?)?;
+    let edges = of(host.edges(&mut write).ok()?)?;
+    let beside = flat_beside(number, &faces, &edges, picks);
+    if beside.len() > FACES_BESIDE {
+        return None;
+    }
+    let mut ways: Vec<&[[f64; 3]]> = beside.chunks(1).collect();
+    if beside.len() > 1 {
+        ways.push(&beside);
+    }
+    ways.into_iter().map(|more| h.deleting_more(deletion, more)).find(|h| asked(host, &up_to_a_blend(name, h, deletion, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
+}
+
 /// The history `h` with the edge sets at `sets` of its fillet `first` as one feature, when SolidCraft
 /// builds it so: with the edges their tangent chains run on into named too, else with the
 /// picked ones alone. Three openings up to that feature at most.
@@ -1146,15 +1218,25 @@ fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize
     chained.into_iter().chain([picked]).find(|h| asked(host, &up_to_a_blend(name, h, first, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
 }
 
-/// The history `h` with each fillet and chamfer SolidCraft refuses (`why`) asked for another way,
-/// and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
-/// feature. A fillet of several edge sets is asked for as one feature first. None: one is
+/// The history `h` with each fillet, chamfer and DeleteFace SolidCraft refuses (`why`) asked for
+/// another way, and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
+/// feature. A DeleteFace is asked for with the flat faces beside it ([`deleting_beside`]), a fillet of several edge sets is asked for as one feature first. None: one is
 /// refused in every way, or something else is refused. The ways round the same edges by the
-/// same size, and the bodies are compared all the same.
-fn blends_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
+/// same size or take faces off, and the bodies are compared all the same.
+fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
     let mut h = h.clone();
     let mut why = why.to_string();
     loop {
+        if let Some((deletion, number)) = deletion_refused(&h, &why) {
+            h = deleting_beside(name, &h, deletion, number, host)?;
+            let reply = asked(host, &alone_document(name, &h));
+            why = refusals(&reply);
+            if let (true, Ok(reply)) = (why.is_empty(), reply) {
+                h.tell_turns();
+                return Some((h, reply));
+            }
+            continue;
+        }
         let blend = blend_refused(&h, &why)?.to_string();
         let sets = h.fillet_sets(&blend);
         if sets.as_ref().is_some_and(|(first, _)| h.as_one.contains_key(first)) {
@@ -1547,7 +1629,7 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
             (reply, out.history) = (again, Some(other));
         }
     }
-    if let Some((other, again)) = out.history.as_ref().and_then(|h| blends_another_way(&name, h, &refusals(&reply), &mut **host)) {
+    if let Some((other, again)) = out.history.as_ref().and_then(|h| asked_another_way(&name, h, &refusals(&reply), &mut **host)) {
         out.about["loss"] = losses(&other);
         (reply, out.history) = (Ok(again), Some(other));
     }
@@ -2124,6 +2206,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
         "faces-cut-again" => ("Pattern or mirror of faces repeats a cut of the same hole", "pattern", "degraded"),
         "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
+        "delete-face-more" => ("Face taken away with a picked one, picked too", "face", "degraded"),
         "blend-by-edge" => ("Fillet or chamfer as one feature for each edge", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
@@ -3449,6 +3532,68 @@ mod tests {
         assert_eq!(blend_refused(&h, "Fillet10: too large; Fillet1: too large"), Some("Fillet10"));
         assert_eq!(blend_refused(&h, "Fillet1 edge 2: too large"), Some("Fillet1"));
         assert_eq!(blend_refused(&h, "Extrude1: too large; Fillet1: too large"), None);
+    }
+
+    #[test]
+    fn a_refused_face_deletion_is_asked_for_with_the_flat_faces_beside_it() {
+        /// Deletes only when the faces at these `z` are picked; `far`: the flat face beside the
+        /// picked one.
+        struct Notch {
+            takes: Vec<f64>,
+            far: &'static str,
+            volume: f64,
+            asked: usize,
+        }
+        const WHY: &str = "invalid input: Delete Face: face 3 (a plane), borders face 7, a cylinder: healing this selection requires planar neighbours to close the gap";
+        impl Host for Notch {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let deletion = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "delete_face").unwrap();
+                let picked: Vec<f64> = deletion["faces"].as_array().unwrap().iter().map(|p| p[2].as_f64().unwrap()).collect();
+                if picked != self.takes {
+                    return Err(format!("DeleteFace1: {WHY}"));
+                }
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(self.volume, [1.0; 3])] }))
+            }
+            fn edges(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let names = ["bore|picked", "picked|far", "top|picked", "top|bore"];
+                Ok(vec![("Body1".into(), names.map(|n| json!({ "name": n })).to_vec())])
+            }
+            fn faces(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                assert!(design["features"].as_array().unwrap().iter().all(|f| f["type"] != "delete_face"));
+                let flat = |index: u64, name: &str, z: f64| json!({ "index": index, "name": name, "plane_normal": [0.0, 0.0, 1.0], "point": [0.0, 0.0, z] });
+                let faces = vec![json!({ "index": 7, "name": "bore", "point": [0.0, 0.0, 9.0] }), flat(3, "picked", 1.0), flat(4, self.far, 2.0), flat(5, "top", 3.0)];
+                Ok(vec![("Body1".into(), faces)])
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Delete { name: "DeleteFace1".into(), body: None, faces: vec![[0.5, 0.5, 1.0]] });
+        let decided = |takes: &[f64], far, volume| {
+            let mut host = Notch { takes: takes.to_vec(), far, volume, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            let told = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "delete-face-more").map(|l| l["count"].clone());
+            (got.about["reason"].clone(), told, host.asked)
+        };
+        // as the file picks it: nothing more is asked
+        assert_eq!(decided(&[1.0], "far", 8.0), (Value::Null, None, 1));
+        // with one flat face beside it, or both
+        assert_eq!(decided(&[1.0, 2.0], "far", 8.0), (Value::Null, Some(json!(1)), 3));
+        assert_eq!(decided(&[1.0, 2.0, 3.0], "far", 8.0), (Value::Null, Some(json!(2)), 5));
+        // the other solid is no history
+        assert_eq!(decided(&[1.0, 2.0], "far", 7.0).0, json!("history-differs"));
+        // no way builds, and a face with no edge to it is not tried
+        assert_eq!(decided(&[4.0], "far", 8.0).0, json!("history-rebuild"));
+        assert_eq!(decided(&[1.0, 2.0], "apart", 8.0).0, json!("history-rebuild"));
+        // refused by something else first, or for another reason
+        assert_eq!(deletion_refused(&h, &format!("DeleteFace1: {WHY}; Fillet1: too large")), Some(("DeleteFace1", 3)));
+        assert_eq!(deletion_refused(&h, &format!("Extrude1: too large; DeleteFace1: {WHY}")), None);
+        assert_eq!(deletion_refused(&h, "DeleteFace1: invalid input: no face at [0, 0, 1]"), None);
     }
 
     #[test]
