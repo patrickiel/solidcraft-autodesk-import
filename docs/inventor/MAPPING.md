@@ -1057,6 +1057,9 @@ feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters
 - Hub: the groove seen along the axis, on the start plane, from the axis to `da_d / 2 + da_t`,
   `da_b` wide, with `da_RR` as arcs in the two corners; cut to the end plane (the distance is a
   number: the generator has no parameter for it).
+- Hub with a smaller bore or none: a circle of diameter `da_d` is cut first over the same
+  length (`NAME_bore`). It is written when the stored solid has that wall about the axis and the
+  stored bodies after the last earlier feature that has a step do not.
 - Several: `NAME_all`, a circular pattern of `da_N` over the full turn.
 - The angle of the first (`da_a`) is in the sketch's frame, and so is the shaft's `da_d`: a change
   of these parameters does not move the keyway.
@@ -1088,8 +1091,10 @@ the moved body.
 "delete_face", faces, "grow": true, body}`). Each face is given by a point on it, taken from the
 stored bodies before the feature; `body` is written when the body has a name of its own here.
 The points are kept as a shell's are: a later sketch gets no face pick on a face that is gone.
-49 features in 9 parts are written; SolidCraft has not yet confirmed them, nor that
-`face.delete` takes `name`. Not carried over (`feature-error`):
+49 features in 9 parts are written; three of the parts are exact and one is within tolerance
+(SolidCraft 0.72.1). In four SolidCraft refuses faces beside a cylinder ("requires planar
+neighbours", "select all the round faces"): the feature is left out and named
+(`feature-refused`). Not carried over (`feature-error`):
 
 - the gap stays open (163 in 41 parts): the result is a surface body, or was one before;
 - whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
