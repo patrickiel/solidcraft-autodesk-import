@@ -1101,17 +1101,22 @@ writers) when all of this holds on the file's bodies before and after the featur
 - the step made no more round faces than the feature names edges (it rounded none besides);
 - one of the set's edges runs on smoothly at an end into an edge that is not of the set
   (`blend::runs_on`: the two leave their common end in opposite directions within 1e-4 rad;
-  lines, circles, ellipses, and splines that end there), and that edge is not in the body
-  after the step as it was;
-- an edge further along that smooth run is in the body after the step as it was.
+  lines, circles, ellipses, and splines that end there);
+- an edge further along that smooth run is in the body after the step as it was; or the edge
+  next to the named one is, and the two bend the same way (`blend::rounds_on`: both convex or
+  both concave, the faces beside each more than about 1 degree apart), so that SolidCraft's
+  chain takes it.
 
 `hotend mount.ipt` `Fillet2`: each of its two lines runs on into the arc an earlier round of
 the same radius left, and that into an edge the file did not round; SolidCraft's chain
-rounds all three. Such a set also gets a point for each piece of its edges that carries no
+rounds all three. `BA27.ipt` `Fillet1`: its four upright edges (z 0 to 25) run on straight down
+into the convex edges of the plate below (z -3 to 0), which the file rounds two features
+later. Such a set also gets a point for each piece of its edges that carries no
 edge id (`blend::pieces`, as a chamfer). Where the edge next to a named one is itself
-unchanged after the step the chain stays: SolidCraft's chain does not take it either, and
+unchanged after the step and bends the other way (a convex edge that runs on into a concave
+one) the chain stays: SolidCraft's chain does not take it either, and
 without the chain the round ends another way (`Gear Housing Case R.ipt` `Fillet13`,
-`suporte para arma.ipt`: exact with the chain, not without). Every other set keeps the
+`suporte para arma.ipt`: exact with the chain; the second not without). Every other set keeps the
 chain: it rounds nothing the file did not, and the script stays as it was. A command script writes `turn: "mitre"`: a new `solid.fillet` without
 `turn` is `auto` (it sweeps the corners the ball can pass), and the file's bodies are the
 mitred ones (`Arm - forearm r.ipt` `Fillet2`: 28 faces with auto for the file's 26, 0.64 mm³
@@ -4039,14 +4044,18 @@ hold, else it is a loss item with the first reason that applies:
    `constraints::pick_in_solid` gives it with its kind, `constraints::Pick`):
    for a plane (`face`) a point inside the named planar face of the part's stored solid
    (`constraints::inside_plane_face`: the copy's origin where it lies inside, else beside the
-   middle of a straight edge; inside is told by a ray's crossings with the face's edges), the
-   copy's origin where none is found (the origin alone, often on an edge or off the face, made
-   SolidCraft take the face beside it: 194 of 750 conflicted at 90° on 60 assemblies, 26 with
-   the point inside); for the axis of a
+   middle of an edge; inside is told by a ray's crossings with the face's edges, each followed
+   as it runs, and the point is 1 mm off every edge where the face has such a point, else as
+   far as is found, down to 0.01 mm: SolidCraft takes a spline wall half a millimetre away).
+   The copy's origin is given only where the stored solid has no planar face of that name on
+   the copy's plane or the name does not read; the proof decides, and most of these hold. For
+   the axis of a
    round face or a circle edge (`circle`) a point found in the part's stored solid
    (`constraints::pick_in_solid`: on the cylindrical wall a quarter of the way from its lower
    rim to the upper, not half way, which is a tie between the rims when the design is opened
-   (WORKING-NOTES "a pick half way between two rims"); on the
+   (WORKING-NOTES "a pick half way between two rims"); where an oblique cut, a slot or a
+   crossing hole took the wall away at that spot, a quarter up the longest piece of wall along
+   the axis that its edges leave (`constraints::on_wall_left`); on the
    circle, which must be a rim of a cylindrical face, as SolidCraft takes round edges only
    there; each such part file is read once more for it); for a tangent's round face a point on
    its cylindrical wall as for an axis; for an angle's direction copy (the copy has no place)
@@ -4692,11 +4701,16 @@ order are those of the walk above.
 from the top through the copies (`Written::variant_ids`, `variant_at`; `assembly_constraints::
 follow`). A joint's frames are in the component's coordinates, which are the part's: the
 changed solid is in the part's coordinates (proved, above), so the same frames hold. A
-constraint's pick is a point on the part's face: where the face is cut away there, SolidCraft
-takes the face around it (tested: a pick inside a pocket gives the same face as one beside
-it); where the face is gone whole, it takes another, finds that the constraint does not hold
-("off by"), and the constraint is left out by the existing rule (`assembly-constraint-refused`),
-never written to conflict (`tests/test_assembly_changed.py`).
+constraint's planar side is picked on the changed solid: its STEP text is read for the planar
+faces (`step_planes`: straight edges, circles and arcs; the names of the part's faces are not in
+it), and where the point found in the part's own solid is not inside a face on the same plane
+with the same outward normal, the nearest point found inside one takes its place. The part's
+point alone does not do: where the face is cut away there, SolidCraft takes the nearest face, a
+pocket's floor among them. Where the text gives no such face (the face is gone whole, or it has
+an edge of another kind) the part's point is asked; SolidCraft then takes another face, finds
+that the constraint does not hold, and the constraint is left out by the existing rule
+(`assembly-constraint-refused`), never written to conflict (`tests/test_assembly_changed.py`).
+A round side, and a direction (an angle's), keep the part's point.
 
 **The check before handing over** (`assembly_check`): a changed solid whose import feature
 SolidCraft refuses is set to `Err` ("SolidCraft does not import it (…)",

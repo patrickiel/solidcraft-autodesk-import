@@ -721,5 +721,69 @@
    }
   },
   "seconds": 6967
+ },
+ {
+  "run": 16,
+  "date": "2026-12-28",
+  "time": "10:35",
+  "commit": "f4c4880",
+  "change": "SolidCraft 0.72.1: histories on healed bodies, extrudes ending at faces, regions from start faces, holes by a second point or on a plane",
+  "designs": 2433,
+  "files": 694,
+  "solids": 2228,
+  "incomplete": 33,
+  "no_reference": 68,
+  "no_solid": 98,
+  "timeout": 5,
+  "error": 1,
+  "bodies": 45702,
+  "not_solids": 2832,
+  "solidcraft": "0.72.1-349696-1798206944",
+  "opened": {
+   "files": 694,
+   "exact": 572,
+   "incomplete": 96,
+   "differs": 0,
+   "no_reference": 7,
+   "no_solid": 7,
+   "timeout": 11,
+   "error": 1,
+   "bodies": {
+    "distinct": 33603,
+    "places": 55697
+   },
+   "occurrences": {
+    "read": 35661,
+    "placed": 31622
+   }
+  },
+  "history": {
+   "whole": 236,
+   "partly": 152,
+   "components": 3604,
+   "kept": 2574,
+   "base_only": 4198,
+   "no_history": 4870,
+   "within_tolerance": 8
+  },
+  "plugin": {
+   "files": 694,
+   "exact": 572,
+   "incomplete": 98,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 9,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 7,
+   "error": 0,
+   "exact_by_history": {
+    "whole": 230,
+    "no_history": 95,
+    "partly": 106,
+    "solids": 141
+   }
+  },
+  "seconds": 44246
  }
 ]
