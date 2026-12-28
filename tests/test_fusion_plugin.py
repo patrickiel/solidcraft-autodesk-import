@@ -11,8 +11,8 @@ import check_fusion
 ZIP = os.environ.get('PLUGIN_ZIP') or os.path.join(ROOT, 'out', 'autodesk-import.zip')
 # one body in a component placed once, a pattern of features in its history
 DESIGN = (glob.glob(os.path.join(check_fusion.FILES, '**', 'Lego.f3d'), recursive=True) + [None])[0]
-# two bodies whose history SolidCraft does not build (a chamfer: issue 18), so its exact solids
-SOLIDS = os.path.join(ROOT, 'tests', 'fixtures', 'fusion', 'Plant Platform.f3d')
+# one final body with a chamfer, and a stored body used up in a join (issue 18)
+PLANT_PLATFORM = os.path.join(ROOT, 'tests', 'fixtures', 'fusion', 'Plant Platform.f3d')
 
 
 @unittest.skipUnless(shutil.which('solidcraft-cli') and os.path.exists(ZIP),
@@ -29,11 +29,14 @@ class ThroughThePlugin(unittest.TestCase):
         self.assertFalse(plugin['unchecked'])
         return plugin
 
-    def test_a_design_opens_as_its_exact_solids_confirmed_in_the_plugin(self):
+    def test_plant_platform_keeps_its_chamfer_history(self):
         with tempfile.TemporaryDirectory() as out:
-            plugin = self.through(SOLIDS, out)
-            self.assertEqual(plugin['bodies'], {'reported': 2, 'in_design': 2, 'expected': 2, 'equal': 2, 'not_compared': 0})
-            self.assertEqual(plugin['history']['outcome'], 'solids')
+            plugin = self.through(PLANT_PLATFORM, out)
+            self.assertEqual(plugin['bodies']['in_design'], 1)
+            self.assertEqual(plugin['bodies']['by_history'], 1)
+            self.assertEqual(plugin['history']['outcome'], 'history')
+            self.assertEqual(plugin['history']['chamfers'], 1)
+            self.assertEqual(plugin['history']['used_up'], 1)
             # SolidCraft confirmed the bodies inside the plugin, in one staged design
             self.assertEqual((plugin['check']['outcome'], plugin['check']['designs_staged']), ('bodies confirmed', 1))
             self.assertGreater(plugin['memory_mib'], 0)
