@@ -100,7 +100,7 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
         Some(Value::Array(mut r)) if r.len() == 2 && r[0].get("timeline").is_some() => {
             selfcheck::all_words(&mut r[0]);
             (
-                json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take() } }),
+                json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take(), "repair": r[0]["repair"].take() } }),
                 ran,
             )
         }
@@ -108,12 +108,12 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
     }
 }
 
-/// Whether an answer about a history lacks the remarks its import's warning leaves out
-/// ("(+N more)"): one kept before they were asked for does.
+/// Whether an answer lacks what `defects` says of its imports, the remarks a warning leaves out
+/// ("(+N more)") and the bodies that need repair: one kept before that was asked for does.
 fn words_missing(answer: &Value) -> bool {
-    let timeline = || answer["reply"]["timeline"].as_array().into_iter().flatten();
-    timeline().any(|f| f["type"] != "BaseFeature")
-        && timeline().any(|f| f["type"] == "BaseFeature" && f["words"].is_null() && f["warning"].as_str().is_some_and(|w| w.ends_with(" more)")))
+    let warns = |w: &str| w.ends_with(" more)") || w.contains("needs repair");
+    let mut timeline = answer["reply"]["timeline"].as_array().into_iter().flatten();
+    answer["reply"]["repair"].is_null() && timeline.any(|f| f["type"] == "BaseFeature" && f["warning"].as_str().is_some_and(warns))
 }
 
 impl selfcheck::Host for CliHost<'_> {
@@ -130,7 +130,7 @@ impl selfcheck::Host for CliHost<'_> {
             look_once(folder, STAGED)
         });
         if words_missing(&answer) {
-            answer = asked(self.cache, folder, "fusion bodies look, all words", &bytes, || {
+            answer = asked(self.cache, folder, "fusion bodies look, all defects", &bytes, || {
                 look_once(folder, STAGED)
             });
         }
