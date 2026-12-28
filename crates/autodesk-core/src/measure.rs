@@ -276,8 +276,9 @@ impl Tolerance {
 /// What SolidCraft says when it reads a STEP body whose edges lie off their faces (the
 /// approximate intersection curves of a stored solid), as a warning of the import feature:
 /// "solid #139: 4 edges lie off their faces' surfaces by more than 0.00001 mm: their
-/// tolerances are the gaps they have (up to 1.417e-3 mm)" (0.45.0; docs/inventor/MAPPING.md "The gap
-/// SolidCraft finds").
+/// tolerances are the gaps they have (up to 1.417e-3 mm)" (0.45.0), "... surfaces (up to 2.234e-3
+/// mm, the edge from (8.339, -10.396, 1.405) to (...)): their tolerances cover the gaps" (0.72.1;
+/// docs/inventor/MAPPING.md "The gap SolidCraft finds").
 pub const EDGE_GAP: &str = "edges lie off their faces' surfaces";
 
 /// The largest gap (mm) between edges and faces SolidCraft reports in the notes of the stored
@@ -289,7 +290,7 @@ pub fn reported_gap(want: &Measure) -> f64 {
         .filter(|n| n.contains(EDGE_GAP))
         .filter_map(|n| {
             let (_, rest) = n.split_once("(up to ")?;
-            let (number, _) = rest.split_once(" mm)")?;
+            let (number, _) = rest.split_once(" mm")?;
             number.trim().parse::<f64>().ok()
         })
         .filter(|g| g.is_finite() && *g > 0.0)

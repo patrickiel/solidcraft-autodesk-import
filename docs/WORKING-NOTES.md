@@ -1724,7 +1724,9 @@ have at most 4 files, 90 % at most 18, a few more than 500 (largest 1485); none 
   boolean (a cut on such an imported body doubled the volume on 17 corpus parts). The gap is
   three times the distance of the edge from the face at a few even points of the edges as
   SolidCraft has split them (16 pieces gave its number to 10 digits on 6 of 7 parts), and the
-  threshold is sharp. Its own export writes its largest gap as u. A u above the shortest edge is
+  threshold is sharp. Since 0.72.1 the warning gives the distance itself, a third of that
+  gap (5 imported solids on 0.68.0 and 0.72.1: 1.177e-2 against 3.925e-3 mm, the same solids),
+  and counts beside it the edges from 3.33e-3 mm on. Its own export writes its largest gap as u. A u above the shortest edge is
   not taken ("read at ...": a quarter of that edge), and a u near the smallest edge can give
   another body. An exact body measures the same with any u; the area of a body with gaps moves in
   its 6th to 7th digit with u. MAPPING.md "The uncertainty written".
