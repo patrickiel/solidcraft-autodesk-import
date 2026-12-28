@@ -77,6 +77,8 @@ so and `fetch` refuses it, until the item leaves the list.
    pushes main and the tag, and the workflow's job `release` builds the zip, the batch scripts, the
    mapping page and `autodesk2sc` for Linux, Windows and macOS, checks that the tag matches the
    manifest, and makes the GitHub release with the notes. Watch it with `gh run watch`.
+   A macOS job "cancelled" after 15 minutes without a step found no free machine ("not acquired by
+   Runner") and holds the release back: `gh run rerun ID --failed` starts it alone.
 6. **SolidCraft Workshop**: the plugin is listed on https://workshop.solidcraft.io from
    `solidcraft-workshop.json` at the repository's root (rules:
    https://workshop.solidcraft.io/docs/publishing.md). `verify` sets its `version` to the
