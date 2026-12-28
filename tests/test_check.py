@@ -77,12 +77,12 @@ class LostKinds(unittest.TestCase):
         self.assertNotIn('Lost features by kind', '\n'.join(check.markdown(rows[3:4], *check.blockers(rows[3:4]))))
 
     def test_the_importer_names_the_kind(self):
-        part = os.path.join(ROOT, 'tests', 'fixtures', 'nist', 'INV_nist_ftc_08_asme1_2021.ipt')
+        part = os.path.join(ROOT, 'tests', 'fixtures', 'nist', 'INV_nist_ftc_06_asme1_2021.ipt')
         with tempfile.TemporaryDirectory() as out:
             subprocess.run([check.autodesk2sc.tool(), part, '--no-run', '-o', out], capture_output=True, check=True)
             told = json.load(open(glob.glob(os.path.join(out, '*.report.json'))[0], encoding='utf-8'))
         rows = [dict(row('n.ipt', 'DIFFERS'), loss_items=told['loss'])]
-        self.assertEqual([k for k, *_ in check.lost_kinds(rows)], ['face draft'])
+        self.assertEqual([k for k, *_ in check.lost_kinds(rows)], ['rib'])
 
 
 class Lock(unittest.TestCase):
