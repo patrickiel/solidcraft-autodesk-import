@@ -95,15 +95,14 @@ keep every history read**: the check comes first now, the reading second.
 What the check holds, by the first message of a file (224 files `history-rebuild`, 38
 `history-differs`):
 
-1. **Next: a base solid that "needs repair before it can be modelled"** (17 of the 26 files with a Base
-   or Derived refusal in run 16). The same solid is taken as the exact solid, where SolidCraft says the
-   same of it, but not as the start of a history whose end is compared with the stored solids. Find
-   out when the history may stand on it (`docs/fusion/MAPPING.md` "History", condition 3). 81 more
-   files may hold such a refusal behind another component's message. Its other words of 0.72.1 (edges
-   far off, patches carried on) are read since run 16: 2 files more fully imported.
-2. "The fillet is larger than the faces beside its edges allow": 58 files, 31 of the largest
-   group of 44 with one component open; the chamfer's like it 8. Mostly SolidCraft's
-   (`docs/fusion/REFUSALS.md`); to be sampled again on 0.72.1.
+1. **Next: "the fillet is larger than the faces beside its edges allow"** (58 files, 31 of the largest
+   group of 44 with one component open; the chamfer's like it 8). Mostly SolidCraft's
+   (`docs/fusion/REFUSALS.md`, sampled on 0.62.0 and 0.68.0): find out on 0.72.1 which of them build
+   when the history is written another way, and which are SolidCraft's alone.
+2. A base solid that "needs repair": read since run 16 (10 of the 25 files looked at are whole
+   histories now, 9 fully imported). Up to 81 more files may hold such a refusal behind another
+   component's message; the next full run shows them. Left: a later feature SolidCraft refuses because
+   the base solid fails its check (Revolve1 of `Filter_Challenge`, Split1 of `Main body`).
 3. "The blend failed ... a step of" 7, DeleteFace beside a cylinder 5, OffsetFaces that cannot move
    a face 4, a fillet at a corner 4, a mirrored hole that ends above its face 3.
 4. `history-differs` in volume, area and centre 24, in area alone 10.

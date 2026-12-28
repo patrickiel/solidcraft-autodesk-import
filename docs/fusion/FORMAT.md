@@ -7008,8 +7008,9 @@ were not read. Nothing of Inventor's `container`, `nodes` or `convert` applies.
    volume); the gallery's `Boolean*` files for join and cut (new bodies only); one fixed
    meaning of a symmetric distance; `c` as the kind of the first side's extent (it is
    t1); a length stored in an extrude to an object.
-5. **Base features whose body SolidCraft calls "needs repair"** (the component stays exact
-   solids). Mostly the blob's own `tvertex-vertex` and `tedge-edge`: the vertex lies off its
+5. **Base features whose body SolidCraft calls "needs repair"** (a history stands with one
+   where the exact solid is no sounder: MAPPING.md "History", condition 3; a later feature can
+   still fail for it). Mostly the blob's own `tvertex-vertex` and `tedge-edge`: the vertex lies off its
    curve by what its record allows, and STEP cannot say so (docs/WORKING-NOTES.md "Reading our
    STEP"). Largest distance of a vertex from its curve in our STEP, beside the tolerance of the
    blob's record (mm):
