@@ -91,7 +91,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/96", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/101", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -1016,6 +1016,76 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
 
+## SolidCraft 0.72.1 against 0.68.0
+
+Found by testing on 2026-12-25; SolidCraft's release notes (0.69.1 to 0.72.1) are on its
+GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
+
+- Design document `solidcraft/101`. No field the importer writes is gone or renamed
+  (`verbinder`, `seitenteil` and `bar` written, opened and saved: every key written is in the
+  saved document); a document that says `solidcraft/96` still opens. `plugin check` says of the
+  zip what it said (no problems, the two importer entries with their fields).
+- **A fillet's tangent chain is built past a vertex of four edges.** 0.68.0 refused it ("two
+  rounds side by side round a vertex of four edges would meet in a step there"), and the
+  refusal led to `tangent_chain: false`; 0.72.1 builds the chain, so a set that names only
+  the first of two edges in line rounds both. `BA27.ipt` `Fillet1`: 100601.48 mm³ with the
+  chain, 100634.39 without (both versions, and the file); the sketch after it then lost its
+  profiles. The importer now writes the switch itself (`docs/inventor/MAPPING.md`
+  "Fillet"). The chain still stops where a convex edge runs on into a concave one.
+- Nothing in the release notes on the plugin interface, the manifest, `evaluate` or
+  `solidcraft-cli`'s flags; File > Open takes several files at once since 0.70.0 (the notes do
+  not say what an importer sees of it). New refusals the notes name: a fillet that would
+  swallow a hole or a boss (0.69 removed it without a word), opposite rounds that meet, a
+  join that would lose part of a body, a cut that would leave the body whole. A flat-face Mate
+  closes the gap without sliding sideways (0.70.0).
+- The designs of `docs/fusion/refusals/` and the two of
+  `docs/solidcraft-reports/revolve-cut-axis-origin/` are refused and built as on 0.68.0. A
+  refusal's words no longer begin "not supported yet: " ("Fillet6: the fillet is larger than
+  ..."); "invalid input: not supported yet: ..." stays where it was. No code matches on the
+  prefix (`tools/fusion_blockers.py` strips it when it is there).
+- A pick of a fillet or chamfer that lies on no edge of the body is carried to the nearest
+  edge, and the feature's words say so when it fails ("1 pick(s) lie on no edge of the body
+  now ... and were carried to the nearest one": `round-at-a-foot-onto-a-rounded-edge.both-pieces`).
+- **A `face` pick of `assembly.constraint.create` takes the face nearest to the point as the
+  face is trimmed**; 0.68.0 took the face whose plane the point lies on, even where that face is
+  cut away. Shown on `bar.ipt` with a pocket (radius 6 mm, 5 mm deep) at [200, 97] in its top
+  face at z = 15: the pick [200, 97, 15] now gives the pocket's floor, and the mate conflicts.
+  A point off the solid (z = 16 and up) gives the top face, but the saved joint then has no
+  `face` name. A pick nearest to a face that is neither planar nor round is refused ("joint
+  origin: face ... is not planar or round"), which ends the run and costs the constraint: no
+  pick is tried blindly. Joints saved with a face name still hold.
+- **Which picks 0.72.1 refused that 0.68.0 took** (`FullAssembly (1)`, `474-2000`), and what
+  the importer gives now (`docs/inventor/MAPPING.md` "Assemblies: writing constraints", 5):
+  - the plane's origin, off the trimmed face, where no point inside was found: a ring's sector
+    and half a disc lie whole within the circle of their own arc (`P02.01.ipt`), and faces
+    bounded by ellipses or splines were not followed (`474-2339`, `474-2338`);
+  - **a point inside the planar face but 0.45 to 0.56 mm beside a spline wall** (`P06.01.ipt`):
+    0.72.1 takes the wall ("face ... is not planar or round"). Of 13 points tried there, the
+    ones 1 mm and more off the edge gave the planar face, one 0.5 mm off as well, two did not;
+  - a point between a wall's rims where an oblique cut took the wall away (`474-2340`).
+- **An import SolidCraft has read before opens fast**: it keeps the result of each STEP text
+  under `$XDG_DATA_HOME/solidcraft/imports`. A design with 14.8 MB of STEP took 31 s, then
+  6 s; the timeline's `ms` of a kept import are near 0, so they do not tell the opening's time.
+- **A solid 0.68.0 measured can have no volume.** SolidCraft leaves a face out ("face #N not
+  imported: excluded while recovering the remaining faces") and `volume_mm3` is null, from the
+  same STEP text (`--emit step`): `2.75 Omni.ipt` (43 solids, the body of 1909 faces, 22435.03 mm³
+  on 0.68.0) and `472-1111.ipt` (397 faces, 384499.97 mm³). Their assemblies are NO REFERENCE or
+  INCOMPLETE for that.
+- **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
+  `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
+  next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
+  host runs one script for each opening. It is the way to the constraints still "not asked"
+  after a refusal: `472-IRTRACC Fixture Assy-Setup 1` (165, one refused "no cylindrical face
+  there"), `474-6500-1 FOR DERIVE` (17), `THOR M NTF Complete Assembly` (209),
+  `Combined_imaging` (444).
+- **Counting an opening again as cheap does not do** (a quarter of the estimate, as its solids
+  are kept): it wrote the 165 and 16 more of the 17, but took `THOR M NTF Complete Assembly`
+  from 4 openings and 46 s to 7 and 219 s with nothing gained. There making the constraints
+  takes the time, not the solids.
+- Still lost of what 0.68.0 wrote: `PC Chassis` Mate:37. The stored solid of `Motherboard
+  Support.ipt` has no planar face of the side's name on its plane, so the plane's origin is
+  given, and the mate conflicts.
+
 ## SolidCraft 0.68.0 against 0.62.0
 
 Found by testing on 2026-12-19: the installed package carries no release notes for 0.63 to
@@ -1816,8 +1886,8 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   take as a cylinder: no `cylinder` in `model.faces`); the importer does not ask again a
   constraint with a round side on the same spot of a part it was refused on.
 - **A refused command ends the whole run** (`error: step N (assembly.constraint.create): …`,
-  nothing written, no partial `--json-out`). A refusal costs one more opening without that
-  constraint.
+  nothing written; `--json-out` holds the replies before it). A refusal costs one more opening
+  without that constraint.
 - **Ids**: SolidCraft gave a new joint the id of the existing rigid group; the importer
   renumbers the joints it copies above every id of its document.
 - **Time**: making N constraints grows with N² (each re-solves the rest): 100 mates in a chain
@@ -1992,9 +2062,10 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   check, which finds a body by its definition's name and the path of occurrence names.
 - **A body is named after its import's product name**: a changed solid written with its
   occurrence's name as the product's comes in as `bar:3`, beside `bar` of the part's component.
-- **A constraint picked where its face is cut away**: SolidCraft takes the face around the
-  point; where the face is gone whole it takes the nearest other face, the proof says "off by",
-  and the importer leaves it out (`assembly-constraint-refused`).
+- **A constraint picked where its face is cut away**: SolidCraft takes the nearest face (see
+  "SolidCraft 0.72.1 against 0.68.0"), so the importer picks a planar side on the changed solid
+  itself; where the face is gone whole the constraint does not hold there, and the importer
+  leaves it out (`assembly-constraint-refused`).
 - **Making test solids from the fixtures**: `solidcraft-cli run SCRIPT --in PART.step --out
   CUT.step` with one `solid.cylinder {operation: "cut", targets: [body]}`; `bar.ipt` has little
   material at most spots of its top face: check the volume taken against πr²h
