@@ -1026,6 +1026,15 @@ along it (the document and the command as for an extrude).
   0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
   crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
 
+**Sheet metal plate** (FORMAT.md "Sheet metal plate") → an extrude of its profile by the parameter
+of the thickness, to the side the file names or half to each side, new or join.
+
+- Not carried over (`feature-error`): a flange (its curves are no sketch's profile); a plate a
+  bend joins to the one before it; a side other than the three; a direction that is not the
+  sketch's normal.
+- SolidCraft's own sheet metal is not used: the extrude gives the file's solid without a rule of
+  the sheet.
+
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:
 

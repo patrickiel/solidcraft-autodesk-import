@@ -7,9 +7,11 @@ pub fn is_surface(class: &str) -> bool {
     class == "798f4de3"
 }
 
+const PLATE: &str = "sheet metal plate";
+
 /// By the class of the entry's label (its first four bytes). A kind may have several.
 const CLASSES: &[(&str, &str)] = &[
-    ("c65f5855", "sheet metal plate"),
+    ("c65f5855", PLATE),
     ("f258f74c", "sheet metal bend"),
     ("7f588068", "sheet metal corner"),
     ("82df989f", "sheet metal corner"),
@@ -137,6 +139,11 @@ pub fn is_spur_gear(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in shafts.
 pub fn is_shaft_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of a sheet metal plate.
+pub fn is_plate(class: &str) -> bool {
+    look(CLASSES, class) == Some(PLATE)
 }
 
 /// Whether the class is that of the direct edit that scales bodies.

@@ -675,7 +675,8 @@ part). Every statement holds on all 148:
 ### The kinds that are not carried over
 
 Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
-gear, keyways and the moves and scales of whole bodies have one now), in the 2963 parts of the corpus (of 17,716
+gear, keyways, the moves and scales of whole bodies and the plates drawn in a sketch have one
+now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -1156,6 +1157,33 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+
+**Sheet metal plate** (class `c65f5855`, `Plate`; Inventor's Face and Flange): a feature with 17
+properties, or 15 in older files, which end before the operation. Read on the 632 plates of 297
+parts.
+
+| At | Type | Meaning |
+|---|---|---|
+| 0 | `fc203f47` | the curves it is made from, as of a loft's section (27 bytes; names a `cc0f7521`) |
+| 1 | `ce52df40` | a direction: the normal of the sketch |
+| 2 | `90874d28` or, in newer files, `5e50b969` | the side of the sketch: false or 0 along the direction, true or 1 against it, 2 half on each side |
+| 3 | `90874d26` | the thickness: the parameter of the sheet (`Thickness`) |
+| 4 | `a96b5992` or `0455…` | set when it meets a body, empty for the first plate |
+| 5, 6, 7, 8 | | bodies, not needed |
+| 9 to 14 | `8677ce83 96058864 265034e9 299b2dce e5721705 …` | the bend that joins it, set only then; not read |
+| 15 | `0e6870ae` | the bodies it works on |
+| 16 | `729abe28` | the operation, as an extrude's (1 new, 3 join) |
+
+- **Two kinds share the class.** A node `4fd0dc2a` ("Loft": it ties a section to a patch) names
+  property 0 and the patch `22947391` of a sketch for 339 plates: these are drawn. All 339 have
+  properties 9 to 14 empty. The other 293 have no such node: flanges on an edge, 290 of them with
+  the bend's properties, 3 without (4 is `0455…` there).
+- **A drawn plate is its profile, one thickness high.** The side is 0 or false in 272, 1 or true
+  in 66 and 2 in one (`ClaseZzzzzipt.ipt`: its box fits only so; an iFeature is lost there too).
+  Both forms of side 0 and 1 are seen in parts that rebuild exact (`CurvedSlot.ipt`,
+  `obround.ipt` for side 1).
+- **Without property 16** the plate joins when 4 is set and starts a body otherwise (16 and 61
+  of the drawn ones; exact with it: `steel weight.ipt`, `baseplate.ipt`).
 
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a

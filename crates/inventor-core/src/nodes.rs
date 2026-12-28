@@ -166,6 +166,8 @@ const DIRECT_MOVE: &str = "7da7f733";
 pub const SPLIT_KIND: &str = "b8e19019";
 pub const SPLIT_TOOL: &str = "b8e19017";
 pub const SPLIT_SIDE: &str = "402a8f9f";
+/// The side of its sketch a sheet metal plate lies on.
+pub const PLATE_SIDE: &str = "5e50b969";
 pub const SPLIT_BODY: &str = "d5daaa83";
 /// A Sculpt (FORMAT.md "Sculpt"): the list of its surfaces, one of them with its side, and
 /// the side.
@@ -1130,7 +1132,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE | PLATE_SIDE => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -1880,7 +1882,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 79] = [
+        const KNOWN: [&str; 80] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1892,6 +1894,7 @@ impl<'a> Model<'a> {
             SPLIT_KIND,
             SPLIT_TOOL,
             SPLIT_SIDE,
+            PLATE_SIDE,
             SPLIT_BODY,
             SCULPT_TOOLS,
             SCULPT_TOOL,
@@ -2503,6 +2506,19 @@ mod tests {
                 Body::SculptTool { surface: 0x10e, side: first }
             );
         }
+    }
+
+    /// `ClaseZzzzzipt.ipt`: a plate half on each side of its sketch.
+    #[test]
+    fn the_side_of_a_sheet_metal_plate() {
+        let data = "00000000d50300000000000202000000000003000080a5000000ffffffffbd0b000002000200";
+        let raw = [node(PLATE_SIDE, data)];
+        let layout = Layout::for_year(2026);
+        let m = Model::new(&raw, &layout);
+        assert!(m.failed.is_empty(), "{:?}", m.failed);
+        assert_eq!(m.get(1).map(|r| &r.body), Some(&Body::Enum { value: 2 }));
+        assert!(crate::kinds::is_plate("c65f5855"));
+        assert!(!crate::kinds::is_plate("f258f74c"));
     }
 
     #[test]

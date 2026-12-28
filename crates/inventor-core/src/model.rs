@@ -81,7 +81,7 @@ pub struct Counts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureNote {
     pub name: String,
-    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `emboss`, `spur gear`, `loft`, `other`, or `suppressed`
+    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `emboss`, `plate`, `spur gear`, `loft`, `other`, or `suppressed`
     /// for a feature the file has switched off (left out; the body is the same without it).
     pub kind: &'static str,
     /// Why it is not carried over; `None` when it is.

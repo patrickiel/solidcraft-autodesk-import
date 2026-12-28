@@ -178,6 +178,8 @@ enum Kind {
     Coil,
     /// a profile sunk into a face or raised from it
     Emboss,
+    /// a profile of sheet metal, as thick as the sheet
+    Plate,
     Fillet,
     Chamfer,
     Mirror,
@@ -4989,6 +4991,9 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
         }
+        if class.is_some_and(kinds::is_plate) {
+            return Some(Kind::Plate);
+        }
         if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
             return Some(if class.is_some_and(kinds::is_scale) {
                 Kind::Scale
@@ -5273,6 +5278,7 @@ impl<'a> Converter<'a> {
                 Kind::Revolve => "revolve",
                 Kind::Coil => "coil",
                 Kind::Emboss => "emboss",
+                Kind::Plate => "plate",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -5317,6 +5323,10 @@ impl<'a> Converter<'a> {
                 (Kind::Emboss, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.profiled(f.number, properties, &name, Kind::Emboss)
+                }
+                (Kind::Plate, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profiled(f.number, properties, &name, Kind::Plate)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -7705,10 +7715,22 @@ impl<'a> Converter<'a> {
     /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
+        // a plate names curves of the model; a node of its own ties them to the patch
+        let tied = |section: u32| {
+            m.of_type(&[n::LOFT_SECTION_PATCH])
+                .find_map(|r| match r.body {
+                    Body::LoftSectionPatch { section: s, patch } if s == section => Some(patch),
+                    _ => None,
+                })
+        };
+        if kind == Kind::Plate && properties.first().and_then(|&p| tied(p)).is_none() {
+            return Err("it is a flange, which is not carried over yet".into());
+        }
         let patch = properties
             .iter()
             .copied()
             .find(|&p| p != 0 && m.type_of(p) == Some(n::PATCH))
+            .or_else(|| (kind == Kind::Plate).then(|| tied(properties[0]))?)
             .unwrap_or(0);
         let bounds: Vec<(u32, &[u32])> = m
             .of_type(&[n::BOUND])
@@ -7731,10 +7753,87 @@ impl<'a> Converter<'a> {
             Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
             Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
             Kind::Emboss => self.emboss_on(&st, number, properties, name, &bounds),
+            Kind::Plate => self.plate_on(&st, number, properties, name, &bounds),
             _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
+    }
+
+    /// A sheet metal plate: its profile, as thick as the sheet (FORMAT.md "Sheet metal
+    /// plate", MAPPING.md "Sheet metal plate").
+    fn plate_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        if (9..15).any(|i| properties.get(i).is_some_and(|&p| p != 0)) {
+            return Err("a bend joins it to the plate before it, which is not carried over".into());
+        }
+        // 2: half of the sheet on each side
+        let side = match properties.get(2).and_then(|&p| self.m.get(p)).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => *value as u32,
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its sketch it lies on is not understood".into()),
+        };
+        // up to 2010 or so the node ends before the operation: a plate that names what it
+        // meets joins it
+        let operation = match properties.len() > 16 {
+            true => self.operation(properties, 16)?,
+            false if properties.get(4).is_some_and(|&p| p != 0) => Operation::Join,
+            false => Operation::New,
+        };
+        let sheet = properties.get(3).copied().unwrap_or(0);
+        let distance = self.parameter(sheet).map(str::to_string);
+        let distance = distance.ok_or("its thickness has no parameter")?;
+        let d = self.parameter_value(sheet).unwrap_or(0.0) * 10.0;
+        if d <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let frame = st.frame();
+        let along = match self.prop(properties, 1, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => dot(*along, frame.normal),
+            _ => 0.0,
+        };
+        if along.abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        b.operation = Some(operation);
+        b.sign = if side == 1 { -1 } else { 1 } * along.signum() as i32;
+        let direction = if side == 2 {
+            Direction::Symmetric
+        } else if (b.sign < 0) != st.flip {
+            Direction::Negative
+        } else {
+            Direction::Positive
+        };
+        b.exact_range = true;
+        (b.low, b.high) = match side {
+            2 => (-d / 2.0, d / 2.0),
+            _ if b.sign < 0 => (-d, 0.0),
+            _ => (0.0, d),
+        };
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch: st.name.clone(),
+            profiles,
+            operation,
+            direction,
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
     }
 
     /// An Emboss on a flat face: a cut or a join of the profile by its depth
