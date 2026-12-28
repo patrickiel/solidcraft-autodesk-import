@@ -19,19 +19,40 @@ use crate::{beyond_memory, measure_bodies, read_file, refuse, run};
 /// pieces and opened once, its features and its bodies are asked.
 struct Evaluate;
 
+/// Stages the design that `design` writes in place of the one before.
+fn stage(design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<(), String> {
+    evaluate::reset();
+    let mut pieces = Pieces::new(|piece| evaluate::stage(piece).map_err(|e| format!("{e:?}")));
+    design(&mut pieces).map_err(|e| e.to_string())?;
+    pieces.end().map(|_| ())
+}
+
 impl selfcheck::Host for Evaluate {
     fn look(
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String> {
-        evaluate::reset();
-        let mut pieces = Pieces::new(|piece| evaluate::stage(piece).map_err(|e| format!("{e:?}")));
-        design(&mut pieces).map_err(|e| e.to_string())?;
-        pieces.end()?;
+        stage(design)?;
         let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#)?;
         selfcheck::all_words(&mut features);
         let bodies = measure_bodies()?;
         Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies, "repair": features["repair"].take() }))
+    }
+
+    fn edges(
+        &mut self,
+        design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
+    ) -> Result<Vec<(String, Vec<Value>)>, String> {
+        stage(design)?;
+        let mut out = Vec::new();
+        for body in measure_bodies()? {
+            let name = body["name"].as_str().unwrap_or_default();
+            let mut reply = run("model.edges", &json!({ "body": name }).to_string())?;
+            if let Value::Array(edges) = reply["edges"].take() {
+                out.push((name.to_string(), edges));
+            }
+        }
+        Ok(out)
     }
 
     fn cancelled(&mut self) -> bool {

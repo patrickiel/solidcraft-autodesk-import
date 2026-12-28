@@ -275,8 +275,15 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   bodies where Fusion has one (design 37 of the Fusion corpus's `be3fb4177f31d1bea2e2`: a
   flange 7.5 mm above its sketch, on the hub's top); the self-check refuses it by the body count.
 - **Fillets.**
-  - `solid.fillet` takes one radius: a fillet with several radius sets becomes one command per
-    set, built one after the other, where Inventor solves them together.
+  - The Inventor script writes a fillet with several radius sets as one command per set, built
+    one after the other, where Inventor solves them together.
+  - **A radius for each edge** (0.72.1): `edge_radii`, a list of expressions in the order of
+    `edges` and as long, one feature. `radius` is needed all the same, `tangent_chain` has to be false,
+    `type` constant, `fit` exact, `corner` rolling, `turn` mitre or auto, no `setbacks`. A chamfer
+    has no such key.
+  - The points a warning lists ("N edges that the picked edges run on into smoothly are still
+    sharp because tangent_chain: false: (x, y, z); (x, y, z)") are parted by "; ", as the warnings
+    of an answer are when joined.
   - A fillet larger than the neighbouring faces allow can be refused ("the fillet is larger
     than the faces beside its edges allow ...: the ball is as wide as a face it rolls on, so
     its centre stays put and the round cannot end at the edge's end", an edge of

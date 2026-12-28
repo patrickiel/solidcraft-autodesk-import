@@ -29,6 +29,12 @@ pub trait Host {
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String>;
 
+    /// The edges of each body of the design that `design` writes, by the body's name, as
+    /// `model.edges` gives them.
+    fn edges(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+        Err("the host lists no edges".into())
+    }
+
     fn cancelled(&mut self) -> bool {
         false
     }
@@ -928,7 +934,15 @@ fn repair_refused(words: &str) -> String {
 fn notes(warning: &str) -> Vec<String> {
     // the advice behind the words has a "; " of its own
     let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
-    warning.split("; ").map(String::from).collect()
+    let mut out: Vec<String> = Vec::new();
+    for note in warning.split("; ") {
+        // the points of the edges a note counts, a "; " between them, are the note's own
+        match out.last_mut().filter(|_| note.starts_with("a point on ") || note.starts_with('(')) {
+            Some(last) => *last = format!("{last}; {note}"),
+            None => out.push(note.to_string()),
+        }
+    }
+    out
 }
 
 /// What SolidCraft warns of a cut, a hole or cut copies that meet no material: the feature
@@ -1113,25 +1127,55 @@ fn up_to_a_blend(name: &str, h: &History, blend: &str, whole: bool) -> Value {
     document
 }
 
+/// SolidCraft's answer to `document`.
+fn asked(host: &mut dyn Host, document: &Value) -> Result<Value, String> {
+    host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other))
+}
+
+/// The history `h` with the edge sets at `sets` of its fillet `first` as one feature, when SolidCraft
+/// builds it so: with the edges their tangent chains run on into named too, else with the
+/// picked ones alone. Three openings up to that feature at most.
+fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize>, host: &mut dyn Host) -> Option<History> {
+    let mut before = up_to_a_blend(name, h, first, false);
+    if let Some(features) = before["features"].as_array_mut() {
+        features.pop();
+    }
+    let edges = host.edges(&mut |out| serde_json::to_writer(out, &before).map_err(std::io::Error::other)).unwrap_or_default();
+    let picked = h.sets_as_one(sets.clone(), &[]);
+    let chained = Some(h.sets_as_one(sets, &edges)).filter(|c| *c != picked);
+    chained.into_iter().chain([picked]).find(|h| asked(host, &up_to_a_blend(name, h, first, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
+}
+
 /// The history `h` with each fillet and chamfer SolidCraft refuses (`why`) asked for another way,
 /// and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
-/// feature. None: one is refused in every way, or something else is refused. The ways round
-/// the same edges by the same size, and the bodies are compared all the same.
-fn blends_another_way(name: &str, h: &History, why: &str, ask: &mut dyn FnMut(&Value) -> Result<Value, String>) -> Option<(History, Value)> {
+/// feature. A fillet of several edge sets is asked for as one feature first. None: one is
+/// refused in every way, or something else is refused. The ways round the same edges by the
+/// same size, and the bodies are compared all the same.
+fn blends_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
     let mut h = h.clone();
     let mut why = why.to_string();
     loop {
         let blend = blend_refused(&h, &why)?.to_string();
-        if h.turns.contains_key(&blend) {
+        let sets = h.fillet_sets(&blend);
+        if sets.as_ref().is_some_and(|(first, _)| h.as_one.contains_key(first)) {
             return None;
         }
+        let one = sets.and_then(|(first, sets)| sets_as_one(name, &h, &first, sets, host));
+        if one.is_none() && h.turns.contains_key(&blend) {
+            return None;
+        }
+        let mut ask = |document: &Value| asked(host, document);
+        let ask: &mut dyn FnMut(&Value) -> Result<Value, String> = &mut ask;
         // of many edges the first alone is asked for first: each one refused costs as much as all
         let builds = |h: &History, ask: &mut dyn FnMut(&Value) -> Result<Value, String>| {
             let single = h.count() > h.features.len();
             [false, true].iter().filter(|whole| **whole || single).all(|whole| ask(&up_to_a_blend(name, h, &blend, *whole)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
         };
         let sets = h.sets_asked_again(&blend);
-        h = h.turns_of(&blend).into_iter().map(|t| h.asked_again(&blend, t)).chain(sets).find(|h| builds(h, ask))?;
+        h = match one {
+            Some(one) => one,
+            None => h.turns_of(&blend).into_iter().map(|t| h.asked_again(&blend, t)).chain(sets).find(|h| builds(h, ask))?,
+        };
         let reply = ask(&alone_document(name, &h));
         why = refusals(&reply);
         if let (true, Ok(reply)) = (why.is_empty(), reply) {
@@ -1489,7 +1533,7 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         out.refuse(false, "history-not-checked", "", "SolidCraft could not be asked whether the history gives the stored solids".into(), keep);
         return out;
     };
-    let mut ask = |document: &Value| host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other));
+    let mut ask = |document: &Value| asked(&mut **host, document);
     let first = up_to_a_moved_face(&document).map(|first| ask(&first)).filter(|reply| {
         // refused there, and not for a face to be looked for on the other piece
         let why = refusals(reply);
@@ -1503,10 +1547,11 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
             (reply, out.history) = (again, Some(other));
         }
     }
-    if let Some((other, again)) = out.history.as_ref().and_then(|h| blends_another_way(&name, h, &refusals(&reply), &mut ask)) {
+    if let Some((other, again)) = out.history.as_ref().and_then(|h| blends_another_way(&name, h, &refusals(&reply), &mut **host)) {
         out.about["loss"] = losses(&other);
         (reply, out.history) = (Ok(again), Some(other));
     }
+    let mut ask = |document: &Value| asked(&mut **host, document);
     let reply = match reply {
         Ok(reply) => reply,
         Err(why) => {
@@ -3166,6 +3211,7 @@ mod tests {
             "3 edges that the picked edge runs on into smoothly are still sharp because tangent_chain: false rounds only the picked edges (to blend them too, pick them in another fillet, which may fail where the edges meet)",
             "1 edge that the picked edges run on into smoothly is still sharp because tangent_chain: false rounds only the picked edges (to blend it too, pick it in another fillet, which may fail where the edges meet)",
             "2 edges that the picked edges run on into smoothly are still sharp because tangent_chain: false chamfers only the picked edges (to blend them too, pick them in another chamfer, which may fail where the edges meet)",
+            "4 edges that the picked edges run on into smoothly are still sharp because tangent_chain: false chamfers only the picked edges (to blend them too, pick them in another chamfer, which may fail where the edges meet); a point on each: (-94.734, -4.769, -5.351); (-94.734, 4.769, -5.351); (-51.647, -8.224, -8.224); (-51.647, 8.224, -8.224)",
         ];
         for sharp in sharp {
             assert_eq!((said(&feature(sharp)), noted(&json!({ "timeline": [feature(sharp)] }), chain_left_sharp)), (None, vec![format!("Fillet5: {sharp}")]));
@@ -3403,6 +3449,57 @@ mod tests {
         assert_eq!(blend_refused(&h, "Fillet10: too large; Fillet1: too large"), Some("Fillet10"));
         assert_eq!(blend_refused(&h, "Fillet1 edge 2: too large"), Some("Fillet1"));
         assert_eq!(blend_refused(&h, "Extrude1: too large; Fillet1: too large"), None);
+    }
+
+    #[test]
+    fn the_sets_of_a_refused_fillet_are_asked_for_as_one_feature() {
+        /// Builds a fillet only as one feature with these radii; lists `edges` for its body.
+        struct AsOne {
+            radii: Value,
+            edges: Option<Vec<Value>>,
+            asked: usize,
+        }
+        impl Host for AsOne {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let fillets = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "fillet");
+                match fillets.clone().find(|f| f["edge_radii"] != self.radii) {
+                    Some(f) => Err(format!("{}: the fillet is larger than the faces beside its edges allow", f["name"].as_str().unwrap())),
+                    None => Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] })),
+                }
+            }
+            fn edges(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                // of the body before the fillet
+                assert!(!String::from_utf8(bytes).unwrap().contains("Fillet1"));
+                self.edges.clone().map(|e| vec![("Body 1".to_string(), e)]).ok_or("no reply".into())
+            }
+        }
+        let mut h = a_history();
+        for (name, x, radius) in [("Fillet1", 5.0, "1 mm"), ("Fillet1 (2)", 45.0, "2 mm")] {
+            h.features.push(Feature::Fillet { name: name.into(), edges: vec![[x, 0.0, 0.0]], radius: radius.into(), body: None });
+        }
+        let line = |k: f64| json!({ "start": [k, 0.0, 0.0], "mid": [k + 5.0, 0.0, 0.0], "end": [k + 10.0, 0.0, 0.0], "length": 10.0 });
+        let decided = |radii: Value, edges| {
+            let mut host = AsOne { radii, edges, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            let told = got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "tangent-chain-spelt-out");
+            (got.about["reason"].clone(), told, got.history.is_some_and(|h| h.as_one.len() == 1), host.asked)
+        };
+        // with the edge the first pick runs on into: refused, built, then whole
+        let edges = Some(vec![line(0.0), line(10.0), line(40.0)]);
+        assert_eq!(decided(json!(["1 mm", "2 mm", "1 mm"]), edges.clone()), (Value::Null, true, true, 3));
+        // built with the picks alone only
+        assert_eq!(decided(json!(["1 mm", "2 mm"]), edges.clone()), (Value::Null, false, true, 4));
+        // no edges listed: the picks alone
+        assert_eq!(decided(json!(["1 mm", "2 mm"]), None), (Value::Null, false, true, 3));
+        // not as one either: it stays as the file has it
+        let not = decided(json!("none"), edges);
+        assert_eq!((not.0, not.1, not.2), (json!("history-rebuild"), false, false));
     }
 
     #[test]
