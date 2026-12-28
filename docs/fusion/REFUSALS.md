@@ -11,12 +11,38 @@ Every design below was run on 0.72.1 on 2026-12-25: SolidCraft refuses and build
 `round-at-a-foot-onto-a-rounded-edge.both-pieces` adds that one pick lies on no edge of the
 body now and was carried to the nearest one), and the two `face-with-a-hole` designs give the
 volumes they gave. The fifth case was reported with its four designs as
-tangency-labs/solidcraft#35976 (2026-12-21). The counts and the words of the
-corpus are run 13's, on 0.62.0, with the check run again on 2026-12-18 for the files concerned
-(`python3 tools/fusion_blockers.py --whole`, list 2): 83 components of 51 files have a blend
-or an offset SolidCraft refuses; 22 files are held back by nothing else. Both are upper
-bounds: our reading was checked on the smallest file of a row only, and one such file was
-ours (below).
+tangency-labs/solidcraft#35976 (2026-12-21).
+
+## "Larger than the faces beside its edges allow", by the words after it
+
+The components of the corpus whose first refused blend says so (0.72.1, command line, the
+importer before a fillet's sets were asked for as one feature): 104 components of 79 files a
+fillet, 22 of 17 a chamfer. "Alone": files where that component is the only one without its
+history. "Checked": components where the body before the feature equals the solid the file
+keeps of that step, with edges and size the file's, and of these the ones that no way of
+asking builds (as read, without the chain, each edge alone, the sets in the other order,
+`overflow` either way, `turn` mitre, swept and auto, on the file's own step as the body).
+
+| Words | Components / files / alone | Checked: refused in every way | Smallest |
+|---|---|---|---|
+| fillet: a contact line leaves the face it rolls on | 34 / 33 / 25 | 23: 19; the other 4 build on the file's own step (case 6) | `z_drive_main_a_x2.f3d` Fillet1, `handle_a_x2.f3d` Fillet2 (case 4) |
+| none, or only a size that builds | 20 / 19 / 10 | 8: 6; `Clamp` and one of `Robot Assembly.f3z` (below) | `finger shim v4.f3d` Fillet3 (case 2) |
+| the ball is as wide as a face it rolls on | 16 / 10 / 3 | 2: 2 | `chain_anchor_igus.f3d` Fillet4; `ElbowBracket.f3d` is ours (below) |
+| the blend runs off a face into the material | 10 / 9 / 3 | 5: 4; `z_mount_rear.f3d` Fillet5 builds edge by edge, as another solid | `prop plate.f3d` Fillet3 |
+| one blend runs inside the band another takes off | 7 / 6 / 4 | 3: 2 | `6-12 END File.f3d` Fillet1 |
+| the rolling ball does not fit | 6 / 6 / 5 | 4: 2; 2 build without the chain | `pin.f3d` Fillet1 (case 1) |
+| the blend would break through a wall | 4 / 4 / 1 | none | |
+| its corners take the whole edge, no corner at this size | 3 / 3 / 2 | 1: 1 | `Digital Level Holder v7.f3d` Fillet3 |
+| other words | 4 / 4 / 0 | none | |
+| chamfer: its contact line leaves the face it runs along | 7 / 7 / 3 | 4: 4 | `single chanel end bit (spring).f3d` Chamfer1 (case 3) |
+| chamfer: none, or only a size | 12 / 9 / 3 | 3: 1; 2 build without the chain | `umbilical_mount_front.f3d` Chamfer1 |
+| chamfer: other words | 3 / 3 / 0 | 1: 1 | `ptfe_plate.f3d` Chamfer2 |
+
+The components not checked have an earlier feature SolidCraft refuses or builds otherwise,
+keep no step to compare with, or were not looked at. `pololu-wheel-32x7mm` of `Robot
+Assembly.f3z`, Fillet1: rounds that touch each other exactly; it builds the file's solid with
+the radius times 0.999999 and in no other way (the only one of 60 that does; not done, the
+radius would not be the file's).
 
 ## To see a case again
 
@@ -27,13 +53,13 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
 
 ## Reproduced in a design of our own
 
-| | Design (`NAME.json`) | SolidCraft 0.72.1 | In the corpus (0.62.0): components / files | Smallest file |
+| | Design (`NAME.json`) | SolidCraft 0.72.1 | In the corpus: components / files | Smallest file |
 |---|---|---|---|---|
-| 1 | `round-wider-than-cylinder` | "the fillet is larger than the faces beside its edges allow, at the edge at (-5.000, -0.000, 10.000): the rolling ball does not fit a face it rolls on; it builds at a radius of 5 mm" | 3 / 3, the same words | `github/Magum23__DTS-diy-wheel-truing-stand/pin.f3d` |
-| 2 | `round-wider-than-the-face-above` | "the fillet is larger than the faces beside its edges allow" | 12 / 12, the same words | `github/sahko123__Analog-Watch/analclock v1/finger shim v4.f3d` |
-| 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000): the round runs past the edge where it should end, into an opening beside its end; the largest distance that fits is 0.097 mm" (0.62.0: the same without the words between the colon and the semicolon) | 4 / 4 with these words; 9 / 8 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
-| 4 | `round-at-a-foot-onto-a-rounded-edge` | "the fillet is larger than the faces beside its edges allow" (at 0.2 mm too) | 8 / 7 with "a contact line leaves the face it rolls on", the sample's words | `github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/Handles/handle_a_x2.f3d` |
-| 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (not looked at) | |
+| 1 | `round-wider-than-cylinder` | "the fillet is larger than the faces beside its edges allow, at the edge at (-5.000, -0.000, 10.000): the rolling ball does not fit a face it rolls on; it builds at a radius of 5 mm" | 6 / 6, the same words | `github/Magum23__DTS-diy-wheel-truing-stand/pin.f3d` |
+| 2 | `round-wider-than-the-face-above` | "the fillet is larger than the faces beside its edges allow" | 20 / 19, no words after it | `github/sahko123__Analog-Watch/analclock v1/finger shim v4.f3d` |
+| 3 | `chamfer-on-an-edge-a-hole-cuts-short` | "the chamfer is larger than the faces beside its edges allow, at the edge at (7.998, 20.208, 10.000): the round runs past the edge where it should end, into an opening beside its end; the largest distance that fits is 0.097 mm" (0.62.0: the same without the words between the colon and the semicolon) | 7 / 7 with "the chamfer's contact line leaves the face it runs along", the sample's words | `github/liangy10__APP2/single chanel end bit (spring).f3d` |
+| 4 | `round-at-a-foot-onto-a-rounded-edge` | "the fillet is larger than the faces beside its edges allow" (at 0.2 mm too) | 34 / 33 with "a contact line leaves the face it rolls on", the sample's words | `github/matthewlloyd__Voron-Parametric/Voron-2/VORON2.4/Panel_Mounting/Handles/handle_a_x2.f3d` |
+| 4b | `round-at-a-foot-onto-a-rounded-edge.both-pieces` | "the fillet meets a corner of this kind, which SMLib's blends do not handle yet (where its edges run on tangentially into each other, or meet in a way no blend corner builds)" | 3 / 3 with these words (0.62.0; not looked at) | |
 | 5 | `chamfers-at-a-step-on-a-cylinder` | "SMLib chamfer: operation: the blend failed (status 1001): not_found: the fillet edge matches none of the 8 edges of the fillet B-rep" | 1 / 1 (0.68.0), these words for two of its edges, "no distance tried builds" for the feature | `issue-18-plant-platform/Plant Platform.f3d` |
 | 5b | `chamfers-at-a-step-on-a-cylinder.foot` | "SMLib chamfer: operation: the blend failed (status 1001): failed: a step of the fillet executive failed (the error info says which): Fillet Corner Error: Vertex Computation Failure" | the same file | |
 
@@ -93,20 +119,38 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    Ruled out on our side: each of the 20 points finds its edge, and without the chamfer
    the history builds one body of 10946.49 mm³ against the stored 10843.23.
 
+6. **A fillet beside faces a join left apart.** No design of our own; the cause is that of
+   case 5. On the body of the rebuilt history SolidCraft refuses the fillet, on the file's own
+   solid of the step before, imported, it builds exactly the file's next step. The two solids
+   have the same volume, area and box; ours has a face split where the file has one (`8-2
+   Sample File.f3d` 75 against 69 edges, the arc of a join on the wall of the extrude before
+   it) and its cylinders' seams elsewhere. SolidCraft has no option of an extrude, a join or a
+   feature that makes them one face. `8-2` and `8-3 Sample File.f3d` Fillet1, `Splad v25.f3z`
+   Fillet1, `Pinda2_adapter` of `Pinion.f3d` Fillet19.
+
 ## Fillets and chamfers of the samples, reading checked
 
 In each of these the body before the feature equals the solid the file keeps of that step, the
-picks lie on the edges, and SolidCraft 0.68.0 refuses the feature with the tangent chain and
-without, edge by edge, and with `overflow` either way. No design of our own yet.
+picks lie on the edges, and SolidCraft 0.72.1 refuses the feature in every way named above. No
+design of our own yet.
 
 - `Minimalist Wallet` (the metric files) Fillet4: 1 mm on the edge of a round of 1 mm ("the ball
   is as wide as a face it rolls on").
-- "larger than the faces beside its edges allow": `SUN GEAR 2.6` Fillet2 (4.6 mm), `prop plate`
-  Fillet3 (3 mm), `Precision Machining Caliper INCH` Fillet2, `Connecting Rods` Fillet3,
-  `Design 20 v1` Fillet2, `Design 16 v1` Fillet1, `ESP32_TouchDown_Case` and `_with_Grid` Fillet3,
-  `Digital Level Holder v7` Fillet3, `spool_holder_base` Fillet2, `Shifter_Cover` Fillet1,
-  `8-2` and `8-3 Sample File` Fillet1, `6-12 END File` Fillet1 (2), `corner_ptfe_plate` Fillet4,
-  `chain_anchor_igus` and `_generic` Fillet4, `z_mount_rear`, `z_carriage_front`.
+- A contact line leaves the face: `SUN GEAR 2.6` Fillet2 (4.6 mm), `spool_holder_base` Fillet2,
+  `corner_ptfe_plate` Fillet4, `[a]_z_tensioner_x4_6mm` Fillet3, `z_drive_main_a_x2` and
+  `corner_a_x2` Fillet1, `side_skirt_a_300_x2` Fillet2, `exhaust_filter_grill` Fillet5, `Connecting Rods` Fillet3, `Life Fitness
+  IC7` Fillet1, `Prong` of `Yesoul S3` Fillet3, `Strap` of `Shifter_Cover_single` Fillet2 (also 5 and 6),
+  `ESP32_TouchDown_Case` Fillet3, `mira_main_body` and `mira_propellers_guard`, `screw on part` of the
+  four APP2 files Fillet1.
+- Runs off into the material: `prop plate` Fillet3 (3 mm), `[a]_filter_access_cover` Fillet2,
+  `Link 3` of `Robot
+  Assemble` Fillet3, `HIPLEG_real` Fillet7.
+- The rest: `chain_anchor_igus` and `_generic` Fillet4, `Digital Level Holder v7` Fillet3, `[a]_belt_clamp_x2`
+  Fillet2, `6-12 END File` Fillet1, `hydrogel_seeding_mould_5mm` Fillet1, `ESP32_TouchDown_Case_with_Grid`
+  Fillet3, `[a]_tensioner_left` Fillet2, `ptfe_plate` Fillet10; chamfers `umbilical_mount_front` Chamfer1,
+  `end bit` of the four APP2 files Chamfer1.
+- On 0.68.0, not asked again: `Precision Machining Caliper INCH` Fillet2, `Design 20 v1` Fillet2,
+  `Design 16 v1` Fillet1, `Shifter_Cover` Fillet1, `z_carriage_front`.
 - A corner or a blend that fails: `Device Clip` Fillet4, `Tweezers` Fillet1, `LcdCabinet`
   (`DisplayCase`) Fillet1; chamfers: `Connector_piece` Chamfer6, `ba_pulley_align_Tool` Chamfer5.
 - `z_joint_upper_x4` and `z_joint_upper_hall_effect`, Fillet4, 3 mm on an upright edge that ends at a
@@ -121,16 +165,6 @@ without, edge by edge, and with `overflow` either way. No design of our own yet.
 By components / files, the words without names and places. No design of our own exists for
 them, and whether our reading is right was not looked at; they are not ready for a report.
 
-- Fillet, "larger than the faces beside its edges allow": "the blend runs off a face into the
-  material" 4 / 4, "no corner where
-  its rounds meet could be built at this size" 2 / 2, "one blend runs inside the band another
-  takes off a face they share" 2 / 2. "A contact line leaves the face it rolls on", each on
-  the very body the file keeps of the step before: Fillet2, 5 and 6 of `Strap` in
-  `Shifter_Cover_single.f3d` and `Shifter_Cover v10 v2.f3d` (4.499, 2.399 and 1.625 mm build)
-  and Fillet3 of `Prong` in `Yesoul S3.f3d`: they hold those three files (`Strap` also by Extrude10,
-  FORMAT.md "To a face and the faces beside it"; the first two also by the next line).
-- Chamfer, the same family: "the chamfer's offset does not fit a face it runs along" 5 / 4,
-  "the blend runs off a face into the material" 1.
 - Corners: "a fillet corner where a convex and a concave round leave the vertex along one
   tangent, so that their contact lines cross before the corner" 4 / 4, "SmBlendSetback: a
   round must be one Bezier span across its rails" 3 / 3, a chamfer's corner 1
@@ -219,4 +253,6 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   finds it round. A full round on a slanted or a square end of a bar builds in a design of
   our own.
 - An earlier feature gives another body than the file's step, so the refused fillet proves
-  nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed once).
+  nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed
+  once). With Fillet2 and Fillet5 each as one feature every step up to Fillet5 is the file's; from
+  Extrude6 (a cut) on 0.051 mm² are missing, then Fillet3 is built otherwise.

@@ -7,6 +7,7 @@
 //! solids; [`selfcheck`] is the plugin's route: the same, each
 //! body confirmed by SolidCraft before it is handed over.
 
+mod chain;
 pub mod check;
 mod closed;
 pub mod history;

@@ -65,15 +65,12 @@ struct CliHost<'a> {
 /// The file the bodies' design is staged in.
 const STAGED: &str = "bodies.check.json";
 
-/// The features and the bodies of the design `input` in `folder`, as the plugin asks them.
-fn look_once(folder: &Path, input: &str) -> (Value, bool) {
+/// The answers to `commands`, one for each, on the design `input` in `folder`, or the failure as
+/// `{"error": ...}`; and whether SolidCraft ran to its end.
+fn answers(folder: &Path, input: &str, commands: &Value) -> (Result<Vec<Value>, Value>, bool) {
     let (script, out) = (format!("{input}.look.json"), format!("{input}.look.out.json"));
-    let commands = json!([
-        { "command": "document.inspect", "params": { "bodies": false, "sketches": false } },
-        { "command": "inspect.measure", "params": {} },
-    ]);
     if let Err(e) = std::fs::write(folder.join(&script), commands.to_string()) {
-        return (json!({ "error": format!("{script}: {e}") }), false);
+        return (Err(json!({ "error": format!("{script}: {e}") })), false);
     }
     let _ = std::fs::remove_file(folder.join(&out));
     let run = crate::output(Command::new(crate::CLI).current_dir(folder).args([
@@ -93,18 +90,50 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
     let _ = std::fs::remove_file(folder.join(&out));
     let run = match run {
         Ok(run) => run,
-        Err(e) => return (json!({ "error": format!("{}: {e}", crate::CLI) }), false),
+        Err(e) => return (Err(json!({ "error": format!("{}: {e}", crate::CLI) })), false),
     };
     let ran = run.status.code().is_some();
     match replies {
-        Some(Value::Array(mut r)) if r.len() == 2 && r[0].get("timeline").is_some() => {
-            selfcheck::all_words(&mut r[0]);
-            (
-                json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take(), "repair": r[0]["repair"].take() } }),
-                ran,
-            )
-        }
-        _ => (json!({ "error": crate::failure(&run.stderr, &run.stdout) }), ran),
+        Some(Value::Array(r)) if Some(r.len()) == commands.as_array().map(Vec::len) => (Ok(r), ran),
+        _ => (Err(json!({ "error": crate::failure(&run.stderr, &run.stdout) })), ran),
+    }
+}
+
+/// The features and the bodies of the design `input` in `folder`, as the plugin asks them.
+fn look_once(folder: &Path, input: &str) -> (Value, bool) {
+    let commands = json!([
+        { "command": "document.inspect", "params": { "bodies": false, "sketches": false } },
+        { "command": "inspect.measure", "params": {} },
+    ]);
+    let (replies, ran) = answers(folder, input, &commands);
+    let mut r = match replies {
+        Ok(r) if r[0].get("timeline").is_some() => r,
+        Ok(_) => return (json!({ "error": "SolidCraft gives no timeline" }), ran),
+        Err(e) => return (e, ran),
+    };
+    selfcheck::all_words(&mut r[0]);
+    (
+        json!({ "reply": { "timeline": r[0]["timeline"].take(), "parameters": r[0]["parameters"].take(), "bodies": r[1]["bodies"].take(), "repair": r[0]["repair"].take() } }),
+        ran,
+    )
+}
+
+/// The edges of each body of the design `input` in `folder`: `[[name, edges], ...]`.
+fn edges_once(folder: &Path, input: &str) -> (Value, bool) {
+    let names = json!([{ "command": "inspect.measure", "params": { "names_only": true } }]);
+    let (named, ran) = answers(folder, input, &names);
+    let bodies = match named {
+        Ok(mut r) => r[0]["bodies"].take(),
+        Err(e) => return (e, ran),
+    };
+    let names: Vec<Value> = bodies.as_array().into_iter().flatten().map(|b| b["name"].clone()).collect();
+    if names.is_empty() {
+        return (json!({ "reply": [] }), ran);
+    }
+    let commands = names.iter().map(|n| json!({ "command": "model.edges", "params": { "body": n } })).collect();
+    match answers(folder, input, &commands) {
+        (Ok(mut r), ran) => (json!({ "reply": names.iter().zip(&mut r).map(|(n, r)| json!([n, r["edges"].take()])).collect::<Vec<_>>() }), ran),
+        (Err(e), ran) => (e, ran),
     }
 }
 
@@ -139,6 +168,24 @@ impl selfcheck::Host for CliHost<'_> {
         match answer["error"].as_str() {
             Some(e) => Err(e.to_string()),
             None => Ok(answer["reply"].take()),
+        }
+    }
+
+    fn edges(
+        &mut self,
+        design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
+    ) -> Result<Vec<(String, Vec<Value>)>, String> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).map_err(|e| e.to_string())?;
+        let folder = self.folder;
+        std::fs::write(folder.join(STAGED), &bytes).map_err(|e| format!("{STAGED}: {e}"))?;
+        let started = Instant::now();
+        let mut answer = asked(self.cache, folder, "fusion body edges", &bytes, || edges_once(folder, STAGED));
+        self.seconds += started.elapsed().as_secs_f64();
+        let _ = std::fs::remove_file(folder.join(STAGED));
+        match answer["error"].as_str() {
+            Some(e) => Err(e.to_string()),
+            None => serde_json::from_value(answer["reply"].take()).map_err(|e| e.to_string()),
         }
     }
 }

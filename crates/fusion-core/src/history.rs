@@ -1112,6 +1112,9 @@ pub struct History {
     /// How SolidCraft is asked for a fillet or chamfer it refuses as it is usually asked, by the
     /// feature's name ([`History::asked_again`]).
     pub turns: BTreeMap<String, AnotherWay>,
+    /// The fillets of several edge sets asked for as one feature ([`History::sets_as_one`]), by
+    /// the name of their first set.
+    pub as_one: BTreeMap<String, AsOne>,
     /// The edge sets of each fillet that do not stand in the file's order ([`largest_first`]):
     /// their names as they stand, each with its place in the file.
     pub reordered: Vec<Vec<(String, usize)>>,
@@ -1125,6 +1128,42 @@ pub enum AnotherWay {
     Picked,
     /// One feature for each edge, in the file's order.
     Each,
+}
+
+/// A fillet of several edge sets asked for as one feature with a radius for each edge.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AsOne {
+    /// How many sets it is.
+    sets: usize,
+    /// The edges the picked ones run on into, each with its set's radius: a radius for each edge
+    /// goes with the tangent chain off.
+    beyond: Vec<([f64; 3], String)>,
+}
+
+impl AsOne {
+    /// Its edges, each once, with their radii: the picked ones of `sets` before the others.
+    fn edges(&self, sets: &[Feature]) -> (Vec<[f64; 3]>, Vec<String>) {
+        let picked = sets.iter().flat_map(|f| match f {
+            Feature::Fillet { edges, radius, .. } => edges.iter().map(|e| (*e, radius.clone())).collect(),
+            _ => Vec::new(),
+        });
+        let (mut edges, mut radii) = (Vec::<[f64; 3]>::new(), Vec::new());
+        for (edge, radius) in picked.chain(self.beyond.iter().cloned()) {
+            if !edges.iter().any(|e| (0..3).all(|i| (e[i] - edge[i]).abs() < 1e-3)) {
+                edges.push(edge);
+                radii.push(radius);
+            }
+        }
+        (edges, radii)
+    }
+}
+
+/// The name of a fillet; empty for other features.
+fn name_of_fillet(f: &Feature) -> &str {
+    match f {
+        Feature::Fillet { name, .. } => name,
+        _ => "",
+    }
 }
 
 /// The most edges of a fillet or chamfer that is asked for as one feature for each: every one
@@ -1266,6 +1305,47 @@ impl History {
         Some(sets?.iter().fold(self.clone(), |h, n| h.asked_again(n, AnotherWay::Picked)))
     }
 
+    /// The places of the edge sets of the fillet that `name` is one of (`Fillet5`, `Fillet5 (2)`)
+    /// and the first one's name, when it has several that stand one after the other for the same
+    /// body.
+    pub fn fillet_sets(&self, name: &str) -> Option<(String, std::ops::Range<usize>)> {
+        let counted = |n: &str| n.strip_suffix(')').and_then(|n| n.rsplit_once(" (")).filter(|(_, k)| k.parse::<usize>().is_ok()).map(|(base, _)| base.to_string());
+        let set = |f: &Feature| match f {
+            Feature::Fillet { name, body, .. } => Some((name.clone(), body.clone())),
+            _ => None,
+        };
+        let base = counted(name).unwrap_or_else(|| name.to_string());
+        let first = self.features.iter().position(|f| set(f).is_some_and(|s| s.0 == base))?;
+        let body = set(&self.features[first])?.1;
+        let more = self.features[first + 1..].iter().map_while(set).take_while(|(n, b)| counted(n).as_ref() == Some(&base) && *b == body).count();
+        let sets = first..first + 1 + more;
+        (more > 0 && self.features[sets.clone()].iter().filter_map(set).any(|s| s.0 == name)).then_some((base, sets))
+    }
+
+    /// The history with the edge sets at `sets` ([`History::fillet_sets`]) as one feature with a
+    /// radius for each edge, as Fusion blends them. `edges`: the edges of each body before it, to
+    /// name those the picked ones run on into; none: the picked ones alone. An edge a set picks
+    /// keeps that set's radius where the chain of another runs over it.
+    pub fn sets_as_one(&self, sets: std::ops::Range<usize>, edges: &[(String, Vec<Value>)]) -> History {
+        let mut out = self.clone();
+        let (mut beyond, mut first) = (Vec::new(), None);
+        for f in &self.features[sets.clone()] {
+            let Feature::Fillet { name, edges: picks, radius, body } = f else { continue };
+            first.get_or_insert_with(|| name.clone());
+            // asked for without its chain, as the file marks it
+            if out.turns.remove(name) == Some(AnotherWay::Picked) {
+                continue;
+            }
+            for (_, edges) in edges.iter().filter(|(b, _)| body.as_ref().is_none_or(|body| body == b)) {
+                beyond.extend(crate::chain::beyond(edges, picks).into_iter().map(|p| (p, radius.clone())));
+            }
+        }
+        if let Some(name) = first {
+            out.as_one.insert(name, AsOne { sets: sets.len(), beyond });
+        }
+        out
+    }
+
     /// The history with every fillet and chamfer the file marks as without its tangent chain
     /// asked for so; `None`: there is none that is not yet.
     pub fn without_chains(&self) -> Option<History> {
@@ -1361,9 +1441,14 @@ impl History {
             let message = "a fillet or a chamfer of several edges that SolidCraft does not build at once stands here as one feature for each edge";
             self.losses.push(Loss { code: "blend-by-edge", count: single, message: message.to_string() });
         }
+        let spelt = self.as_one.values().filter(|o| !o.beyond.is_empty()).count();
+        if spelt > 0 {
+            let message = "a fillet of several radii names the edges its tangent chains run on into one by one: a later change of the body does not add to them";
+            self.losses.push(Loss { code: "tangent-chain-spelt-out", count: spelt, message: message.to_string() });
+        }
     }
 
-    /// How many features [`History::written`] writes.
+    /// How many ids [`History::written`] takes: one for each feature, a set of an [`AsOne`] too.
     pub fn count(&self) -> usize {
         self.features.len() + self.features.iter().map(|f| self.pieces(f).saturating_sub(1)).sum::<usize>()
     }
@@ -1381,8 +1466,17 @@ impl History {
     fn turned(&self, out: Vec<Value>, mut next: u64) -> Vec<Value> {
         let mut added: HashMap<u64, Vec<u64>> = HashMap::new();
         let mut all = Vec::with_capacity(self.count());
-        for (feature, mut written) in self.features.iter().zip(out) {
+        // the sets that stand in the feature of their first one
+        let mut gone: Vec<Value> = Vec::new();
+        let mut sets = 0;
+        for (at, (feature, mut written)) in self.features.iter().zip(out).enumerate() {
+            if sets > 0 {
+                sets -= 1;
+                gone.push(written["id"].take());
+                continue;
+            }
             if let Some(list) = written.get_mut("features").and_then(Value::as_array_mut) {
+                list.retain(|id| !gone.contains(id));
                 *list = list.iter().flat_map(|id| std::iter::once(id.clone()).chain(id.as_u64().and_then(|i| added.get(&i)).into_iter().flatten().map(|i| json!(i)))).collect();
             }
             let turn = match feature {
@@ -1391,6 +1485,13 @@ impl History {
             };
             if turn == Some(&AnotherWay::Picked) {
                 written["tangent_chain"] = json!(false);
+            }
+            if let Some(one) = self.as_one.get(name_of_fillet(feature)) {
+                sets = one.sets - 1;
+                let (edges, radii) = one.edges(&self.features[at..at + one.sets]);
+                (written["edges"], written["edge_radii"], written["tangent_chain"]) = (json!(edges), json!(radii), json!(false));
+                all.push(written);
+                continue;
             }
             let pieces = self.pieces(feature);
             if pieces < 2 {
@@ -2265,7 +2366,7 @@ impl History {
                 }),
             });
         }
-        if self.turns.is_empty() {
+        if self.turns.is_empty() && self.as_one.is_empty() {
             return out;
         }
         self.turned(out, first + self.features.len() as u64)
@@ -18697,6 +18798,34 @@ mod tests {
         assert_eq!(written[4]["features"], json!([5, 8, 9, 6]));
         each.tell_turns();
         assert_eq!(each.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("tangent-chain-default", 1), ("blend-by-edge", 1)]);
+    }
+
+    #[test]
+    fn the_sets_of_a_fillet_stand_as_one_feature_with_a_radius_for_each_edge() {
+        let fillet = |name: &str, edges: &[f64], radius: &str| Feature::Fillet { name: name.into(), edges: edges.iter().map(|x| [*x, 0.0, 0.0]).collect(), radius: radius.into(), body: None };
+        let mirror = Feature::Mirror { name: "Mirror1".into(), features: vec![1, 2, 3], bodies: vec![], made: vec![], plane: [[0.0; 3]; 3], origin: Some("YZ") };
+        let h = History { features: vec![fillet("Fillet1", &[1.0], "d1"), fillet("Fillet2", &[5.0], "d2"), fillet("Fillet2 (2)", &[15.0, 40.0], "d3"), fillet("Fillet3", &[9.0], "d4"), mirror], ..Default::default() };
+        assert_eq!((h.fillet_sets("Fillet2"), h.fillet_sets("Fillet2 (2)")), (Some(("Fillet2".to_string(), 1..3)), Some(("Fillet2".to_string(), 1..3))));
+        assert_eq!((h.fillet_sets("Fillet1"), h.fillet_sets("Fillet2 (3)"), h.fillet_sets("Mirror1")), (None, None, None));
+
+        // three edges in a line: the chain of the first set runs over the second's pick
+        let line = |k: f64| json!({ "start": [k, 0.0, 0.0], "mid": [k + 5.0, 0.0, 0.0], "end": [k + 10.0, 0.0, 0.0], "length": 10.0 });
+        let edges = [("Body 1".to_string(), vec![line(0.0), line(10.0), line(20.0)])];
+        let mut one = h.sets_as_one(1..3, &edges);
+        let written = one.written(5, 2);
+        let of = |key: &str| written.iter().map(|f| f[key].clone()).collect::<Vec<_>>();
+        assert_eq!((of("name"), of("id")), (vec![json!("Fillet1"), json!("Fillet2"), json!("Fillet3"), json!("Mirror1")], vec![json!(5), json!(6), json!(8), json!(9)]));
+        assert_eq!(written[1]["edges"], json!([[5.0, 0.0, 0.0], [15.0, 0.0, 0.0], [40.0, 0.0, 0.0], [25.0, 0.0, 0.0]]));
+        assert_eq!((&written[1]["edge_radii"], &written[1]["tangent_chain"]), (&json!(["d2", "d3", "d3", "d2"]), &json!(false)));
+        // the ids it takes, and a mirror repeats it once
+        assert_eq!((one.count(), &written[3]["features"]), (5, &json!([6, 8])));
+        one.tell_turns();
+        assert_eq!(one.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("tangent-chain-spelt-out", 1)]);
+        // the first set without its chain, as the file marks it: the second's alone runs on
+        assert_eq!(h.asked_again("Fillet2", AnotherWay::Picked).sets_as_one(1..3, &edges).written(5, 2)[1]["edge_radii"], json!(["d2", "d3", "d3", "d3"]));
+        let mut picked = h.sets_as_one(1..3, &[]);
+        picked.tell_turns();
+        assert!(picked.losses.is_empty());
     }
 
     #[test]
