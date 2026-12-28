@@ -130,8 +130,8 @@ fn constraint(c: &Constraint) -> Value {
 }
 
 /// The sketch's own frame as a plane for `sketch.create`: where a sketch not placed on a face
-/// or an origin plane lies. It is also the plane a design document keeps beside a face pick,
-/// and SolidCraft opens the sketch there when the pick finds no face.
+/// or an origin plane lies. It is also the plane a design document keeps beside a face pick;
+/// SolidCraft does not go by it when the pick finds no face (`selfcheck::check` does).
 pub fn free_plane(s: &Sketch) -> Value {
     let f = &s.frame;
     json!({ "origin": crate::geom::vec3(f.origin), "x_dir": crate::geom::vec3(f.x), "y_dir": crate::geom::vec3(f.y) })
@@ -396,8 +396,8 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
     for p in &part.parameters {
         let mut params = object(json!({ "name": p.name, "expression": p.expression }));
         // a number without a unit, or a formula that comes to one: said, or SolidCraft would
-        // take a bare number for a length (the name of another parameter has that one's unit)
-        if p.plain(&part.parameters) {
+        // take a bare number for a length
+        if p.plain() {
             params.insert("unit".into(), json!(""));
         }
         out.push(command("parameters.add", Value::Object(params)));
@@ -547,6 +547,41 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 }
                 out.push(command("solid.fillet", params));
             }
+            Step::Coil(c) => {
+                let profiles: Vec<Value> =
+                    c.profiles.iter().map(|p| json!({ "point": p })).collect();
+                let operation = match c.operation {
+                    Operation::New => "new",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                let axis = match &c.axis {
+                    RevolveAxis::SketchLine(id) => json!({ "type": "sketch_line", "curve": id }),
+                    RevolveAxis::World(name) => json!(name),
+                    RevolveAxis::Free { origin, direction } => {
+                        json!({ "origin": vec3(*origin), "dir": vec3(*direction) })
+                    }
+                };
+                let mut params = object(
+                    json!({ "sketch": c.sketch, "profiles": profiles, "name": c.name, "operation": operation, "axis": axis }),
+                );
+                for (key, value) in [("pitch", &c.pitch), ("height", &c.height), ("turns", &c.turns)] {
+                    if let Some(value) = value {
+                        params.insert(key.into(), json!(value));
+                    }
+                }
+                for (key, value) in [("reversed", c.reversed), ("clockwise", c.left_hand)] {
+                    if value {
+                        params.insert(key.into(), json!(true));
+                    }
+                }
+                if c.operation == Operation::Join && on_face.contains(&c.sketch.as_str()) {
+                    params.insert("targets".into(), every_body());
+                }
+                bodies(part, &c.name, &mut params);
+                out.push(command("solid.coil", Value::Object(params)));
+            }
             Step::Sweep(s) => {
                 let profiles: Vec<Value> =
                     s.profiles.iter().map(|p| json!({ "point": p })).collect();
@@ -604,6 +639,57 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     "solid.remove",
                     json!({ "bodies": r.bodies, "name": r.name }),
                 ));
+            }
+            Step::Move(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "translate": s.translate, "name": s.name });
+                if let Some((origin, axis, angle)) = &s.turn {
+                    params["origin"] = json!(origin);
+                    params["axis"] = json!(axis);
+                    params["angle"] = json!(angle);
+                }
+                out.push(command("solid.move", params));
+            }
+            Step::DeleteFaces(s) => {
+                let mut params = json!({ "faces": s.faces, "name": s.name });
+                if let Some(body) = &s.body {
+                    params["body"] = json!(body);
+                }
+                out.push(command("face.delete", params));
+            }
+            Step::Combine(s) => out.push(command(
+                "solid.combine",
+                json!({ "target": s.target, "tools": s.tools, "operation": s.does(),
+                        "keep_tools": s.keep_tools, "name": s.name }),
+            )),
+            Step::Draft(s) => out.push(command(
+                "solid.draft",
+                json!({ "faces": s.faces, "body": s.body, "angle": s.angle,
+                        "neutral": { "origin": s.origin, "normal": s.normal },
+                        "pull": s.pull, "name": s.name }),
+            )),
+            Step::OffsetFaces(s) => out.push(command(
+                "solid.offset_face",
+                json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
+            )),
+            Step::MoveFace(s) => {
+                let mut params = json!({ "face": s.moved.face, "body": s.body,
+                                         "translate": s.moved.translate, "name": s.name });
+                if s.moved.angle != 0.0 {
+                    params["origin"] = json!(s.moved.face);
+                    params["axis"] = json!(s.moved.axis);
+                    params["angle"] = json!(format!("{} rad", s.moved.angle));
+                }
+                out.push(command("solid.transform_face", params));
+            }
+            Step::Scale(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "origin": s.origin, "name": s.name });
+                match &s.factors[..] {
+                    [one] => params["factor"] = json!(one),
+                    each => params["factors"] = json!(each),
+                }
+                out.push(command("solid.scale", params));
             }
             Step::Shell(s) => {
                 let mut params = Map::new();
@@ -693,7 +779,17 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
             }
             Step::Pattern(p) => {
                 let mut params = Map::new();
-                params.insert("features".into(), json!(p.features));
+                match &p.solids {
+                    None => {
+                        params.insert("features".into(), json!(p.features));
+                    }
+                    Some(solids) => {
+                        params.insert("bodies".into(), json!(solids.bodies));
+                        if solids.join {
+                            params.insert("join".into(), json!(true));
+                        }
+                    }
+                }
                 let id = match &p.kind {
                     PatternKind::Rectangular { first, second } => {
                         params.insert("dir1".into(), json!(first.direction));
@@ -703,6 +799,12 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                             params.insert("dir2".into(), json!(row.direction));
                             params.insert("count2".into(), json!(row.count));
                             params.insert("spacing2".into(), json!(row.spacing));
+                            if row.centred {
+                                params.insert("alignment2".into(), json!("center"));
+                            }
+                        }
+                        if first.centred {
+                            params.insert("alignment".into(), json!("center"));
                         }
                         "solid.pattern.rectangular"
                     }
@@ -712,6 +814,7 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         count,
                         angle,
                         reversed,
+                        centred,
                     } => {
                         params.insert("axis".into(), json!({ "origin": origin, "dir": direction }));
                         params.insert("count".into(), json!(count));
@@ -721,9 +824,16 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         if *reversed {
                             params.insert("reversed".into(), json!(true));
                         }
+                        if *centred {
+                            params.insert("alignment".into(), json!("center"));
+                        }
                         "solid.pattern.circular"
                     }
                 };
+                if !p.skip.is_empty() {
+                    let skip: Vec<u32> = p.skip.iter().map(|c| c.number).collect();
+                    params.insert("skip".into(), json!(skip));
+                }
                 params.insert("name".into(), json!(p.name));
                 out.push(command(id, Value::Object(params)));
             }
@@ -772,6 +882,70 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// Copies on both sides of the original, and copies left out: in the command by their
+    /// number, in the document by their steps along the directions.
+    #[test]
+    fn a_pattern_on_both_sides_that_leaves_copies_out() {
+        use crate::model::{LeftOut, Pattern, PatternKind, PatternRow, Step};
+        let row = |x: f64, count: &str, centred| PatternRow {
+            direction: [x, 1.0 - x, 0.0],
+            count: count.into(),
+            spacing: "d1".into(),
+            centred,
+        };
+        let mut part = crate::document::tests::with_texts_and_3d_sketch();
+        let kind = PatternKind::Rectangular {
+            first: row(1.0, "4", false),
+            second: Some(row(0.0, "3", true)),
+        };
+        let skip = vec![LeftOut { number: 5, steps: [1, 1] }];
+        let name = "Pattern1".to_string();
+        part.steps.push(Step::Pattern(Pattern { name, features: vec![], solids: None, kind, skip }));
+        let script = super::write(&part, "plate");
+        let made = script.iter().find(|c| c["command"] == "solid.pattern.rectangular");
+        let params = &made.unwrap()["params"];
+        assert_eq!(params["skip"], json!([5]));
+        assert_eq!(params["alignment2"], json!("center"));
+        assert!(params.get("alignment").is_none());
+        let text = crate::document::write(&part, "plate").json.to_string();
+        assert!(text.contains(r#""skip":[[[0,1,1]]]"#), "{text}");
+        assert!(text.contains(r#""alignment2":"center""#));
+    }
+
+    /// A pattern of a whole solid names the body in place of features; its copies join it, or
+    /// are bodies of their own.
+    #[test]
+    fn a_pattern_of_a_whole_solid_names_the_body() {
+        use crate::model::{Pattern, PatternKind, PatternSolids, Step};
+        for join in [true, false] {
+            let mut part = crate::document::tests::with_texts_and_3d_sketch();
+            part.steps.push(Step::Pattern(Pattern {
+                name: "Pattern1".into(),
+                features: vec![],
+                solids: Some(PatternSolids { bodies: vec!["Solid1".into()], join }),
+                kind: PatternKind::Circular {
+                    origin: [0.0; 3],
+                    direction: [0.0, 0.0, 1.0],
+                    count: "3".into(),
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: vec![],
+            }));
+            let script = super::write(&part, "plate");
+            let made = script.iter().find(|c| c["command"] == "solid.pattern.circular");
+            let params = &made.unwrap()["params"];
+            assert_eq!(params["bodies"], json!(["Solid1"]));
+            assert!(params.get("features").is_none());
+            assert_eq!(params.get("join"), join.then_some(&json!(true)));
+            let text = crate::document::write(&part, "plate").json.to_string();
+            assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
+            assert!(text.contains(r#""features":[]"#), "{text}");
+            assert_eq!(text.contains(r#""join":true"#), join, "{text}");
+        }
+    }
 
     /// A text goes between quotes of a kind it does not hold; a formula that comes to a
     /// plain number says so; a 3D sketch is drawn curve by curve.
@@ -1144,6 +1318,26 @@ mod tests {
     }
 
     #[test]
+    fn writes_a_coil() {
+        let write = |size, reversed, left| {
+            let part = crate::model::tests::coiled(size, reversed, left);
+            super::write(&part, "p").pop().unwrap()
+        };
+        let last = write([None, Some("h"), Some("t")], false, false);
+        assert_eq!(last["command"], "solid.coil");
+        assert_eq!(
+            last["params"],
+            json!({ "sketch": "Sketch1", "profiles": [{ "point": [5.0, 2.0] }], "name": "Coil1", "operation": "new",
+                    "axis": { "type": "sketch_line", "curve": "l1" }, "height": "h", "turns": "t" })
+        );
+        let last = write([Some("p"), None, Some("t")], true, true);
+        assert_eq!(last["params"]["pitch"], "p");
+        assert_eq!(last["params"]["height"], json!(null));
+        assert_eq!(last["params"]["reversed"], true);
+        assert_eq!(last["params"]["clockwise"], true);
+    }
+
+    #[test]
     fn writes_a_sweep() {
         use crate::model::{Operation, Step, Sweep};
         let mut part = crate::model::tests::sample();
@@ -1317,6 +1511,157 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_a_draft() {
+        use crate::model::{Draft, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Draft(Draft {
+            name: "FaceDraft1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            angle: "d5".into(),
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            pull: [0.0, 0.0, 1.0],
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.draft", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "angle": "d5",
+                "neutral": { "origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0] },
+                "pull": [0.0, 0.0, 1.0], "name": "FaceDraft1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_a_combine() {
+        use crate::model::{Combine, Operation, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Combine(Combine {
+            name: "Combine1".into(),
+            target: "Solid1".into(),
+            tools: vec!["Solid2".into(), "Solid3".into()],
+            operation: Operation::Join,
+            keep_tools: false,
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.combine", "params": {
+                "target": "Solid1", "tools": ["Solid2", "Solid3"], "operation": "join",
+                "keep_tools": false, "name": "Combine1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_offset_faces() {
+        use crate::model::{OffsetFaces, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: "Size1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            distance: "d17".into(),
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.offset_face", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "distance": "d17",
+                "name": "Size1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_moved_faces() {
+        use crate::model::{MoveFace, Step};
+        use crate::moved::FaceMotion;
+        let mut part = crate::model::tests::sample();
+        let moved = |angle: f64, translate: [f64; 3]| FaceMotion {
+            face: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            angle,
+            translate,
+        };
+        for (name, moved, translate) in [
+            ("Move1", moved(0.0, [0.0, 0.0, -2.0]), ["0 mm", "0 mm", "-d3"]),
+            ("Rotate1", moved(0.5, [0.0, 0.0, 0.0]), ["0 mm", "0 mm", "0 mm"]),
+        ] {
+            part.steps.push(Step::MoveFace(MoveFace {
+                name: name.into(),
+                body: "Solid1".into(),
+                moved,
+                translate: translate.map(String::from),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        assert_eq!(
+            commands[commands.len() - 2..],
+            [
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, -2.0], "name": "Move1" } }),
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, 0.0], "name": "Rotate1",
+                        "origin": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0],
+                        "angle": "0.5 rad" } }),
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_moves_and_scales_of_bodies() {
+        use crate::model::{DeleteFaces, Move, Scale, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Move(Move {
+            name: "Move Body1".into(),
+            bodies: vec!["Solid1".into()],
+            turn: None,
+            translate: ["d1".into(), "-d2".into(), "0 mm".into()],
+        }));
+        part.steps.push(Step::Move(Move {
+            name: "Move Body2".into(),
+            bodies: vec!["Solid1".into()],
+            turn: Some(([-10.0, 0.0, 0.5], [0.0, 1.0, 0.0], "d4".into())),
+            translate: ["0 mm".into(), "0 mm".into(), "0 mm".into()],
+        }));
+        for (name, factors) in [("Scale1", vec!["d5"]), ("Scale2", vec!["1", "d6", "d7"])] {
+            part.steps.push(Step::Scale(Scale {
+                name: name.into(),
+                bodies: vec!["Solid1".into()],
+                origin: [0.0, 0.0, -2.0],
+                factors: factors.into_iter().map(String::from).collect(),
+            }));
+        }
+        for (name, body) in [("Delete Face1", None), ("Delete Face2", Some("Solid1"))] {
+            part.steps.push(Step::DeleteFaces(DeleteFaces {
+                name: name.into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+                body: body.map(String::from),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        let last: Vec<_> = commands[commands.len() - 6..].iter().collect();
+        assert_eq!(
+            last,
+            [
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["d1", "-d2", "0 mm"], "name": "Move Body1" } }),
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["0 mm", "0 mm", "0 mm"], "origin": [-10.0, 0.0, 0.5],
+                         "axis": [0.0, 1.0, 0.0], "angle": "d4", "name": "Move Body2" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factor": "d5", "name": "Scale1" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factors": ["1", "d6", "d7"],
+                         "name": "Scale2" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face1" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face2", "body": "Solid1" } }),
+            ]
         );
     }
 

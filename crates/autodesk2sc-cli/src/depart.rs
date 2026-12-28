@@ -39,13 +39,13 @@ pub enum Mode {
     All,
 }
 
-/// The names of the script's features (`solid.*` commands), in its order. `Err` when two
+/// The names of the script's features (`solid.*` commands and `face.delete`), in its order. `Err` when two
 /// timeline entries share a name: `timeline.roll_to` could not tell them apart.
 fn feature_names(script: &[Value]) -> Result<Vec<String>, String> {
     let named = |c: &Value, feature: bool| {
         let command = c["command"].as_str()?;
         let wanted = match feature {
-            true => command.starts_with("solid."),
+            true => crate::feature_command(command),
             false => command == "sketch.create" || command == "file.insert_step",
         };
         c["params"]["name"]
@@ -264,6 +264,11 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "operation": operation(r.operation), "direction": direction(r.direction), "axis": axis,
                     "angle": opt(&r.angle).unwrap_or_else(|| "full turn".into()), "sketch": r.sketch, "regions": r.profiles.len() })
         }
+        Step::Coil(c) => {
+            let (pitch, turns) = c.pitch_and_turns();
+            json!({ "operation": operation(c.operation), "pitch": v(&pitch), "turns": v(&turns),
+                    "reversed": c.reversed, "left_hand": c.left_hand, "sketch": c.sketch })
+        }
         Step::Loft(s) => {
             json!({ "operation": operation(s.operation), "sections": s.sections.iter().map(|x| x.sketch.clone()).collect::<Vec<_>>() })
         }
@@ -326,6 +331,27 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece })
         }
         Step::Remove(r) => json!({ "bodies": r.bodies }),
+        Step::Move(s) => {
+            json!({ "bodies": s.bodies, "turn": s.turn, "translate": s.translate })
+        }
+        Step::DeleteFaces(s) => {
+            json!({ "faces": s.faces, "body": s.body })
+        }
+        Step::Combine(s) => {
+            json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
+        }
+        Step::Draft(s) => {
+            json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
+        }
+        Step::OffsetFaces(s) => {
+            json!({ "body": s.body, "faces": s.faces, "distance": s.distance })
+        }
+        Step::MoveFace(s) => {
+            json!({ "body": s.body, "moved": format!("{:?}", s.moved), "translate": s.translate })
+        }
+        Step::Scale(s) => {
+            json!({ "bodies": s.bodies, "origin": s.origin, "factors": s.factors })
+        }
     }
 }
 

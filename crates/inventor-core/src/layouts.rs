@@ -12,6 +12,30 @@ const HEADER_PAD: [(u32, usize); 3] = [(FIRST_YEAR, 0), (2019, 4), (2021, 8)]; /
 const NODE_TAIL: [(u32, bool); 2] = [(FIRST_YEAR, false), (2015, true)]; // property tail after each node
                                                                          // what follows the points of an ellipse or spline of a sketch: one list, or a count with two lists when it is 1
 const CURVE_COUNTED: [(u32, bool); 2] = [(FIRST_YEAR, false), (2020, true)];
+/// See `Layout::constraint_lists` (FORMAT.md "Release-dependent sizes").
+const CONSTRAINT_LISTS: [(u32, bool); 2] = [(0, false), (2013, true)];
+/// See `Layout::curve_tail` (FORMAT.md "Release-dependent sizes").
+const CURVE_TAIL: [(u32, bool); 2] = [(0, false), (2013, true)];
+/// See `Layout::bound_sketch` (FORMAT.md "Release-dependent sizes").
+const BOUND_SKETCH: [(u32, bool); 2] = [(0, false), (2012, true)];
+/// See `Layout::offset_words` (FORMAT.md "Release-dependent sizes").
+const OFFSET_WORDS: [(u32, bool); 2] = [(0, true), (2011, false)];
+/// See `Layout::edge_key` (FORMAT.md "How edges are named"): a byte follows it in 2008.
+const EDGE_KEY: [(u32, usize); 2] = [(0, 5), (2009, 4)];
+/// See `Layout::pattern_body` (FORMAT.md "Patterns"); no pattern of 2009 or 2010 is known.
+const PATTERN_BODY: [(u32, bool); 2] = [(0, true), (2009, false)];
+/// The numbers of a node of 2008 to 2010 that may be their own offset by chance: node type,
+/// where they stand (FORMAT.md "Release-dependent sizes").
+const NO_OFFSET_WORD: [(&str, &[usize]); 4] = [
+    ("90874d11", &[50]),     // the number before the entities of a sketch
+    ("2b48a42b", &[38]),     // position of a label
+    ("90874d15", &[42]),     // number of an entity
+    ("90874d13", &[38, 50]), // the points of an entity reference
+];
+/// The node types whose last offset word is the sixth one: parameters and edge ids.
+const SIX_OFFSET_WORDS: [&str; 3] = ["90874d26", "bb1dd5df", "90874d53"];
+/// See `Layout::text_words` (FORMAT.md "Text in a sketch").
+const TEXT_WORDS: [(u32, usize); 3] = [(0, 61), (2016, 73), (2025, 90)];
 // in a point, line or arc of a 3D sketch: bytes between the reference to the sketch and what follows
 const SKETCH3D_EXTRA: [(u32, usize); 2] = [(FIRST_YEAR, 0), (2018, 4)];
 /// In a point, line or arc of a 3D sketch, from the end of header B: the entity flags and a
@@ -24,7 +48,8 @@ pub const SKETCH3D_TAIL: usize = 56;
 /// A formula's number, a reference to a parameter and its operators with two operands and
 /// one: 6 bytes, then the reference to the unit; the lengths of the whole nodes.
 pub const FORMULA_HEAD: usize = 6;
-pub const FORMULA_NUMBER_LEN: usize = 24;
+/// See `Layout::formula_number` (FORMAT.md "Formulas").
+const FORMULA_NUMBER_LEN: [(u32, usize); 2] = [(0, 20), (2011, 24)];
 pub const FORMULA_PARAMETER_LEN: usize = 14;
 pub const FORMULA_BINARY_LEN: usize = 18;
 pub const FORMULA_UNARY_LEN: usize = 14;
@@ -68,6 +93,38 @@ fn pick<T: Copy>(table: &[(u32, T)], year: u32) -> T {
         .map_or(table[0].1, |(_, v)| *v)
 }
 
+/// A node of 2008 to 2010 without the words that state their own offset: what is left has the
+/// layout of 2011 (FORMAT.md "Release-dependent sizes").
+pub fn without_offset_words(type_id: &str, node: &[u8]) -> Vec<u8> {
+    let number = |at: usize| {
+        NO_OFFSET_WORD
+            .iter()
+            .any(|(t, places)| *t == type_id && places.contains(&at))
+    };
+    let most = if SIX_OFFSET_WORDS.contains(&type_id) {
+        6
+    } else {
+        usize::MAX
+    };
+    let mut out = Vec::with_capacity(node.len());
+    let (mut at, mut found) = (0, Vec::new());
+    while at < node.len() {
+        let states_itself = at > 0
+            && node.get(at..at + 4) == Some(&(at as u32).to_le_bytes()[..])
+            // the count of a list, the index of a header A
+            && !(at >= 4 && node[at - 3..at] == [0, 0, 0x30])
+            && !(at == 26 && found == [6, 18]);
+        if states_itself && found.len() < most && !number(at) {
+            found.push(at);
+            at += 4;
+        } else {
+            out.push(node[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     /// The year the file says (or the caller asked for).
@@ -78,6 +135,23 @@ pub struct Layout {
     pub header_pad: usize,
     pub node_tail: bool,
     pub curve_counted: bool,
+    /// Whether the header of a sketch constraint has its two lists.
+    pub constraint_lists: bool,
+    /// Whether anything stands between the points of an ellipse or spline and its shape.
+    pub curve_tail: bool,
+    /// Whether the bound of a profile or path refers to its sketch.
+    pub bound_sketch: bool,
+    /// Whether fields of a node come after a u32 that states its own offset in the node
+    /// ([`without_offset_words`]).
+    pub offset_words: bool,
+    /// Whether a pattern names a body between the second and third reference of its head.
+    pub pattern_body: bool,
+    /// Where the key of an edge id stands, from the end of the node.
+    pub edge_key: usize,
+    /// The length of a number in a formula (without offset words).
+    pub formula_number: usize,
+    /// The bytes of a sketch text between header B and its words.
+    pub text_words: usize,
     pub status: String,
 }
 
@@ -100,6 +174,14 @@ impl Layout {
             header_pad: pick(&HEADER_PAD, year),
             node_tail: pick(&NODE_TAIL, year),
             curve_counted: pick(&CURVE_COUNTED, year),
+            constraint_lists: pick(&CONSTRAINT_LISTS, file_year),
+            curve_tail: pick(&CURVE_TAIL, file_year),
+            bound_sketch: pick(&BOUND_SKETCH, file_year),
+            offset_words: pick(&OFFSET_WORDS, file_year),
+            edge_key: pick(&EDGE_KEY, file_year),
+            pattern_body: pick(&PATTERN_BODY, file_year),
+            formula_number: pick(&FORMULA_NUMBER_LEN, file_year),
+            text_words: pick(&TEXT_WORDS, file_year),
             status,
         }
     }

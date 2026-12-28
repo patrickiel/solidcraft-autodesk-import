@@ -65,6 +65,10 @@ pub const CLASS_THREAD: &str = "0619aa28";
 pub const CLASS_TAGGING: &str = "e899dbdf";
 /// Features that bring in a finished body: from an imported file, from another part.
 pub const CLASS_BASE: &str = "2d11a90c";
+/// `Combine`.
+pub const CLASS_COMBINE: &str = "336723c0";
+/// The direct edit `Size`.
+pub const CLASS_SIZE: &str = "99316e46";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";
@@ -75,6 +79,7 @@ pub const INT_LINK: &str = "17b3e814";
 /// A pattern direction taken from an edge.
 pub const EDGE_DIRECTION: &str = "a244457b";
 pub const PLANE: &str = "ce52df42";
+pub const CYLINDER: &str = "528a064a";
 pub const FACE_SURFACE: &str = "151280f0";
 pub const FACE_ITEM: &str = "509fb5cc";
 pub const FACE_ID: &str = "03aa812c";
@@ -85,8 +90,19 @@ pub const DIRECTION: &str = "ce52df40";
 pub const AXIS: &str = "8ef06c89";
 pub const REVOLVE_SIDE: &str = "c7a06ac2";
 pub const REVOLVE_SETTING: &str = "cefd3973";
+pub const COIL_KIND: &str = "4fb10cb8";
 pub const PATCH: &str = "22947391";
 pub const BOUND: &str = "f9884c43";
+/// A text in a sketch and one closed outline of it (FORMAT.md "Text in a sketch").
+pub const TEXT: &str = "1fbb3c01";
+pub const TEXT_OUTLINE: &str = "19f763cb";
+/// The point a text stands at, with the text.
+pub const TEXT_POINT: &str = "2510347f";
+/// The four lines and four points of a text's frame.
+pub const TEXT_FRAME: &str = "7a98ad0e";
+/// The kinds of curve in an outline.
+const OUTLINE_LINE: u32 = 0x17;
+const OUTLINE_SPLINE: u32 = 0x2a;
 /// Sweep features (FORMAT.md "Sweep"): the path, the node that ties its loop and sketch to
 /// it (laid out as a profile's bound), and three settings.
 pub const PATH: &str = "a477243b";
@@ -111,23 +127,40 @@ pub const FILLET_SETS: &str = "1b48e9da";
 pub const FILLET_SET: &str = "aad64116";
 pub const CHAMFER_KIND: &str = "7daa0032";
 /// Hole features (FORMAT.md "Hole"): the kind, the list of centre points, the placement of a
-/// hole without centre points, the face a hole ends at, and the note of a tapped hole.
+/// hole without centre points, the note of a tapped hole, and that of a tapered pipe thread.
 pub const HOLE_KIND: &str = "43cd7c11";
 pub const HOLE_CENTRES: &str = "936522b1";
 pub const HOLE_PLACEMENT: &str = "7256922c";
-pub const HOLE_END_FACE: &str = "509fb5cc";
 pub const THREAD_NOTE: &str = "a4087e1f";
+pub const PIPE_THREAD_NOTE: &str = "b269acef";
 /// Shell features (FORMAT.md "Shell"): the side the wall is put on, the faces that are
 /// removed, and the faces with a thickness of their own.
 pub const SHELL_SIDE: &str = "b3a169e4";
 pub const FACE_COLLECTION: &str = "24bcb2f1";
+/// How a feature that moves faces was told where to: freely, along a direction, ...
+pub const MOVED_FACES: &str = "ef8279fb";
 pub const THICKNESS_SETS: &str = "eff2257a";
+/// One of those sets: its faces and their thickness, or the distance a direct edit `Size` moves
+/// them by.
+pub const FACE_SET: &str = "bf8b8868";
+/// What the distance of a direct edit `Size` means (FORMAT.md "Direct edit Size").
+pub const SIZE_NOTE: &str = "797737b1";
+/// The drawn dimensions of a feature.
+pub const NOTES: &str = "d83ef271";
 pub const EDGE_COLLECTION: &str = "90874d51";
 /// The copies a pattern leaves out (FORMAT.md "Patterns").
 pub const LEFT_OUT_COPIES: &str = "8d6ef0be";
 /// The bodies a feature works on: the body it makes (operation new body), or the bodies it
 /// cuts, joins to or intersects (FORMAT.md "The bodies a feature works on").
 pub const BODIES: &str = "0e6870ae";
+/// The transforms a feature places whole bodies with, and the nodes that hold what the user
+/// typed for one (FORMAT.md "Move body, direct edit").
+pub const PLACEMENTS: &str = "0800fe29";
+const FREE_DRAG: &str = "90874d21";
+const TURN_ABOUT_LINE: &str = "45825754";
+const SCALING: &str = "36c24a82";
+const DIRECT_TURN: &str = "6480700a";
+const DIRECT_MOVE: &str = "7da7f733";
 /// A Split (FORMAT.md "Split"): what it does, the kind of its tool, the side a trim removes
 /// and the body it works on.
 pub const SPLIT_KIND: &str = "b8e19019";
@@ -175,7 +208,7 @@ pub fn unit_kind(factor_type: &str) -> Option<&'static str> {
     match factor_type {
         "624120bc" | "f8a779f5" | "f8a779f6" => Some("length"),
         "5c30cdf0" | "5c30cdf6" => Some("angle"),
-        "5f9d0022" => Some("number"),
+        "5f9d0022" | "5f9d0023" => Some("number"),
         _ => None,
     }
 }
@@ -339,17 +372,31 @@ pub enum Body {
     Boolean {
         value: bool,
     },
-    Direction,
+    Direction {
+        along: [f64; 3],
+    },
     /// A line in the part: a point on it (cm) and its direction (any length).
     Axis {
         origin: [f64; 3],
         direction: [f64; 3],
     },
     Patch,
+    /// `loops`: the loops of a profile (`LOOP`), and the outlines of texts in it
+    /// (`TEXT_OUTLINE`); `texts`: those texts.
     Bound {
         loops: Vec<u32>,
+        texts: Vec<u32>,
         sketch: u32,
         patch: u32,
+    },
+    /// The words of a text in a sketch, with the marks of their font.
+    Text {
+        words: String,
+    },
+    /// One closed outline of a text: its curves end to end, in the part (cm).
+    TextOutline {
+        curves: Vec<OutlineCurve>,
+        sketch: u32,
     },
     Loop {
         items: Vec<u32>,
@@ -382,6 +429,21 @@ pub enum Body {
     ThicknessSets {
         sets: Vec<u32>,
     },
+    /// Faces and the parameter that is theirs.
+    FaceSet {
+        faces: u32,
+        parameter: u32,
+    },
+    /// The drawn dimensions of a feature.
+    Notes {
+        items: Vec<u32>,
+    },
+    /// What the number typed for a direct edit `Size` is.
+    SizeNote {
+        /// 0 a distance outward, 3 the new diameter; no other seen.
+        measure: u8,
+        parameter: u32,
+    },
     /// The bodies a feature works on: body nodes.
     Bodies {
         bodies: Vec<u32>,
@@ -411,10 +473,12 @@ pub enum Body {
     HoleCentres {
         points: Vec<u32>,
     },
-    /// The thread of a tapped hole: the hole feature and the designation (`M4x0.7`).
+    /// The thread of a tapped hole: the hole feature, the designation (`M4x0.7`) and
+    /// whether it is a tapered pipe thread (`1/4 - 18 NPT`), whose cone is in the solid.
     ThreadNote {
         owner: u32,
         designation: String,
+        tapered: bool,
     },
     EdgeItem {
         ids: Vec<u32>,
@@ -463,6 +527,18 @@ pub enum Body {
     },
 }
 
+/// A curve of a text's outline, in the part (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub enum OutlineCurve {
+    Line([f64; 3], [f64; 3]),
+    /// A B-spline without weights, all of it.
+    Spline {
+        degree: usize,
+        knots: Vec<f64>,
+        points: Vec<[f64; 3]>,
+    },
+}
+
 /// A decoded node.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Record {
@@ -483,6 +559,7 @@ impl Record {
             | Body::Ellipse { sketch, .. }
             | Body::Spline { sketch, .. }
             | Body::Bound { sketch, .. }
+            | Body::TextOutline { sketch, .. }
             | Body::EntityReference { sketch, .. } => Some(sketch),
             _ => None,
         }
@@ -566,6 +643,9 @@ impl<'a> Reader<'a> {
 
     /// What follows the points of an ellipse or spline (FORMAT.md "Sketch").
     fn after_curve_points(&mut self) -> Result<(), Error> {
+        if !self.layout.curve_tail {
+            return Ok(());
+        }
         if !self.layout.curve_counted {
             return self.refs(2).map(|_| ());
         }
@@ -590,6 +670,43 @@ impl<'a> Reader<'a> {
             ));
         }
         (0..count * per_item).map(|_| self.f64()).collect()
+    }
+
+    fn three(&mut self) -> Result<[f64; 3], Error> {
+        Ok([self.f64()?, self.f64()?, self.f64()?])
+    }
+
+    /// One curve of a text's outline (FORMAT.md "Text in a sketch").
+    fn outline_curve(&mut self) -> Result<OutlineCurve, Error> {
+        match self.u32()? {
+            OUTLINE_LINE => {
+                let (a, along) = (self.three()?, self.three()?);
+                Ok(OutlineCurve::Line(a, [0, 1, 2].map(|i| a[i] + along[i])))
+            }
+            OUTLINE_SPLINE => {
+                self.skip(8)?;
+                let degree = self.u32()? as usize;
+                self.f64()?;
+                let (knots, weights) = (self.numbers(1)?, self.numbers(1)?);
+                let points: Vec<[f64; 3]> = self
+                    .numbers(3)?
+                    .chunks(3)
+                    .map(|p| [p[0], p[1], p[2]])
+                    .collect();
+                self.f64()?;
+                self.skip(8)?;
+                let range = [Some(self.f64()?), Some(self.f64()?)];
+                if !weights.is_empty() || range != [knots.first().copied(), knots.last().copied()] {
+                    return err("a spline in the outline of a text that is not understood".into());
+                }
+                Ok(OutlineCurve::Spline {
+                    degree,
+                    knots,
+                    points,
+                })
+            }
+            kind => err(format!("a curve of kind {kind} in the outline of a text")),
+        }
     }
 
     /// A spline as a curve node stores it: the curve and the range of its parameters in use.
@@ -637,6 +754,11 @@ impl<'a> Reader<'a> {
         self.skip(self.layout.header_pad)
     }
 
+    /// The u32 after the name of a parameter; before 2011 its offset word stands there.
+    fn after_name(&mut self) -> Result<(), Error> {
+        self.skip(if self.layout.offset_words { 0 } else { 4 })
+    }
+
     /// Header B and the entity flags: (construction, reference).
     fn head_bf(&mut self) -> Result<(bool, bool), Error> {
         self.head_b()?;
@@ -654,13 +776,15 @@ impl<'a> Reader<'a> {
         self.head_a()?;
         self.u32()?;
         self.reference()?;
-        for _ in 0..self.list_count(6)? {
-            self.reference()?;
-            self.f64()?;
-        }
-        for _ in 0..self.list_count(6)? {
-            self.reference()?;
-            self.reference()?;
+        if self.layout.constraint_lists {
+            for _ in 0..self.list_count(6)? {
+                self.reference()?;
+                self.f64()?;
+            }
+            for _ in 0..self.list_count(6)? {
+                self.reference()?;
+                self.reference()?;
+            }
         }
         let raw = self.u32()?;
         Ok((raw & 0x7FFF_FFFF, raw & 0x8000_0000 != 0))
@@ -689,7 +813,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         PARAMETER => {
             r.head_b()?;
             let name = r.c.text16()?;
-            r.skip(4)?;
+            r.after_name()?;
             let unit = r.reference()?;
             let formula = r.reference()?;
             r.f64()?;
@@ -841,7 +965,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             let points = r.refs(2)?;
             r.after_curve_points()?;
             let kind = r.u32()?;
-            r.u32()?;
+            r.skip(if r.layout.curve_tail { 4 } else { 1 })?;
             let stored = r.u32()?;
             let (curve, range) = if kind & 1 == 0 {
                 let (curve, range) = r.nurbs()?;
@@ -922,7 +1046,15 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.refs(2)?;
             r.u32()?;
             let features = r.refs(2)?;
-            let head = (0..6).map(|_| r.reference()).collect::<Result<_, _>>()?;
+            let mut head = (0..2)
+                .map(|_| r.reference())
+                .collect::<Result<Vec<_>, _>>()?;
+            if r.layout.pattern_body {
+                r.reference()?;
+            }
+            for _ in 2..6 {
+                head.push(r.reference()?);
+            }
             r.skip(1)?;
             let mut tail = Vec::new();
             while let Ok(x) = r.reference() {
@@ -937,7 +1069,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         INT_PARAMETER => {
             r.head_b()?;
             r.c.text16()?;
-            r.u32()?;
+            r.after_name()?;
             Body::IntParameter { value: r.u32()? }
         }
         INT_LINK => {
@@ -984,7 +1116,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -995,8 +1127,9 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             value: r.at_end(1)?.c.u8()? != 0,
         },
         DIRECTION => {
-            r.at_end(24)?;
-            Body::Direction
+            let mut e = r.at_end(24)?;
+            let v = (0..3).map(|_| e.f64()).collect::<Result<Vec<_>, _>>()?;
+            Body::Direction { along: three(&v) }
         }
         AXIS => {
             let mut e = r.at_end(49)?;
@@ -1009,12 +1142,41 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         PATCH => Body::Patch,
         BOUND | PATH_BOUND => {
             r.head_as()?;
-            let loops = r.refs(2)?;
-            let mut e = r.at_end(8)?;
+            let mut loops = r.refs(2)?;
+            let mut texts = Vec::new();
+            if type_id == BOUND {
+                loops.extend(r.refs(2)?);
+                texts = r.refs(2)?;
+            }
+            let named = r.layout.bound_sketch;
+            let mut e = r.at_end(if named { 8 } else { 4 })?;
             Body::Bound {
                 loops,
-                sketch: e.reference()?,
+                texts,
+                // where the bound does not name it, `Model::new` takes it from the loops
+                sketch: if named { e.reference()? } else { 0 },
                 patch: e.reference()?,
+            }
+        }
+        TEXT => {
+            r.head_b()?;
+            r.skip(r.layout.text_words)?;
+            Body::Text {
+                words: r.c.text16()?,
+            }
+        }
+        TEXT_OUTLINE => {
+            // the outline's place in the text comes before the number of its curves
+            r.skip(18 + lp)?;
+            let n = r.u32()? as usize;
+            if n > r.c.data.len() {
+                return err(format!("an outline of {n} curves"));
+            }
+            Body::TextOutline {
+                curves: (0..n)
+                    .map(|_| r.outline_curve())
+                    .collect::<Result<_, _>>()?,
+                sketch: r.reference()?,
             }
         }
         LOOP => {
@@ -1074,6 +1236,29 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         THICKNESS_SETS => {
             r.head_b()?;
             Body::ThicknessSets { sets: r.refs(2)? }
+        }
+        FACE_SET => {
+            r.head_b()?;
+            let (faces, parameter) = (r.reference()?, r.reference()?);
+            match r.done() {
+                Ok(()) => Body::FaceSet { faces, parameter },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        NOTES => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(items) => Body::Notes { items },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        // points of the drawn dimension, and at the end what it measures
+        SIZE_NOTE => {
+            let mut e = r.at_end(5)?;
+            Body::SizeNote {
+                measure: e.c.u8()?,
+                parameter: e.reference()?,
+            }
         }
         LEFT_OUT_COPIES => {
             r.head_a()?;
@@ -1150,6 +1335,22 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             Body::ThreadNote {
                 owner,
                 designation: r.c.text16()?,
+                tapered: false,
+            }
+        }
+        PIPE_THREAD_NOTE => {
+            r.skip(14 + lp)?;
+            let owner = r.reference()?;
+            r.skip(8)?;
+            // the size, the pitch, the standard
+            for _ in 0..3 {
+                r.c.text16()?;
+            }
+            r.skip(20)?;
+            Body::ThreadNote {
+                owner,
+                designation: r.c.text16()?,
+                tapered: true,
             }
         }
         EDGE_ITEM => {
@@ -1162,7 +1363,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         EDGE_ID => {
             r.head_a()?;
             Body::EdgeId {
-                key: r.at_end(4)?.reference()?,
+                key: r.at_end(r.layout.edge_key)?.reference()?,
             }
         }
         FACE_ITEM => {
@@ -1359,6 +1560,28 @@ pub struct Health {
     pub unnamed_types: usize,
 }
 
+/// What was typed for the placement of whole bodies, by node number (FORMAT.md "Move body,
+/// direct edit"): parameters, an axis, a work point, a boolean.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Placed {
+    /// The ways along x, y and z.
+    Drag { by: [u32; 3] },
+    /// The angle about an axis, which goes through `point` where one is named.
+    Turn {
+        angle: u32,
+        axis: u32,
+        point: Option<u32>,
+    },
+    /// The ways along three axes of their own.
+    Move { by: [u32; 3] },
+    /// The factors about a point; `uniform`: the first holds for all directions.
+    Scale {
+        point: u32,
+        factors: [u32; 3],
+        uniform: u32,
+    },
+}
+
 /// All nodes of the design segment, decoded where a layout is known.
 pub struct Model<'a> {
     pub layout: &'a Layout,
@@ -1406,12 +1629,41 @@ impl<'a> Model<'a> {
                 }
             });
         }
-        Model {
+        let mut model = Model {
             layout,
             raw,
             records,
             failed,
             unnamed,
+        };
+        if !layout.bound_sketch {
+            model.sketches_of_bounds();
+        }
+        model
+    }
+
+    /// The sketch of each bound that does not name it: the one its loops' pieces are in, when
+    /// they all name the same.
+    fn sketches_of_bounds(&mut self) {
+        for i in 0..self.records.len() {
+            let Some(Body::Bound { loops, .. }) = self.records[i].as_ref().map(|r| &r.body) else {
+                continue;
+            };
+            let mut named = loops
+                .iter()
+                .filter_map(|&l| match self.get(l).map(|r| &r.body) {
+                    Some(Body::Loop { items, .. }) => Some(items),
+                    _ => None,
+                })
+                .flatten()
+                .filter_map(|&item| self.get(item)?.sketch());
+            let first = named.next();
+            let one = named.all(|s| Some(s) == first);
+            if let (Some(found), true, Some(Body::Bound { sketch, .. })) =
+                (first, one, self.records[i].as_mut().map(|r| &mut r.body))
+            {
+                *sketch = found;
+            }
         }
     }
 
@@ -1490,6 +1742,103 @@ impl<'a> Model<'a> {
         Some(three(&v))
     }
 
+    /// The work point (`ce52df3e`) a feature is placed by, one that no sketch curve names: its
+    /// position (cm).
+    pub fn work_point(&self, number: u32) -> Option<[f64; 3]> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != WORK_POINT {
+            return None;
+        }
+        // before the two empty lists it ends with
+        let mut r = Reader::new(&n.data, self.layout).at_end(24 + 16).ok()?;
+        let v = (0..3)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        for _ in 0..2 {
+            if r.list_count(2).ok()? != 0 {
+                return None;
+            }
+        }
+        Some(three(&v))
+    }
+
+    /// The transforms in a feature's list of placements.
+    pub fn placements(&self, number: u32) -> Option<Vec<u32>> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != PLACEMENTS {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout);
+        r.head_b().ok()?;
+        r.refs(2).ok()
+    }
+
+    /// What was typed for `transform`: the node of a placement that names it. Its fields
+    /// stand at the same distance from its end in every release.
+    pub fn placed_by(&self, transform: u32) -> Option<Placed> {
+        self.raw.iter().find_map(|n| {
+            // the transform and the other references, by their distance from the end
+            let (at, others): (usize, &[usize]) = match n.type_id.as_str() {
+                FREE_DRAG => (16, &[12, 8, 4]),
+                TURN_ABOUT_LINE => (13, &[9, 5]),
+                SCALING => (4, &[32, 20, 16, 12, 8]),
+                DIRECT_TURN => (8, &[29, 25, 17]),
+                DIRECT_MOVE => (4, &[34, 30, 26]),
+                _ => return None,
+            };
+            let from_end = |distance: usize| {
+                let mut r = Reader::new(&n.data, self.layout).at_end(distance).ok()?;
+                r.reference().ok()
+            };
+            if from_end(at)? != transform {
+                return None;
+            }
+            let v = others
+                .iter()
+                .map(|&d| from_end(d))
+                .collect::<Option<Vec<u32>>>()?;
+            Some(match n.type_id.as_str() {
+                FREE_DRAG => Placed::Drag {
+                    by: [v[0], v[1], v[2]],
+                },
+                TURN_ABOUT_LINE => Placed::Turn {
+                    angle: v[0],
+                    axis: v[1],
+                    point: None,
+                },
+                SCALING => Placed::Scale {
+                    point: v[0],
+                    factors: [v[1], v[2], v[3]],
+                    uniform: v[4],
+                },
+                DIRECT_TURN => Placed::Turn {
+                    angle: v[2],
+                    axis: v[1],
+                    point: Some(v[0]),
+                },
+                _ => Placed::Move {
+                    by: [v[0], v[1], v[2]],
+                },
+            })
+        })
+    }
+
+    /// The cylinder (`528a064a`) a generated gear stands on: a point of its axis, its axis
+    /// and its radius (cm).
+    pub fn cylinder(&self, number: u32) -> Option<([f64; 3], [f64; 3], f64)> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != CYLINDER {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout).at_end(136).ok()?;
+        let v = (0..8)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        Some((three(&v[..3]), three(&v[5..]), v[3]))
+    }
+
     /// Every record, decoded or not, in node order.
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.records.iter().flatten()
@@ -1503,7 +1852,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 70] = [
+        const KNOWN: [&str; 76] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1525,6 +1874,9 @@ impl<'a> Model<'a> {
             SHELL_SIDE,
             FACE_COLLECTION,
             THICKNESS_SETS,
+            FACE_SET,
+            SIZE_NOTE,
+            NOTES,
             RECTANGULAR_PATTERN,
             CIRCULAR_PATTERN,
             INT_PARAMETER,
@@ -1557,8 +1909,11 @@ impl<'a> Model<'a> {
             AXIS,
             REVOLVE_SIDE,
             REVOLVE_SETTING,
+            COIL_KIND,
             PATCH,
             BOUND,
+            TEXT,
+            TEXT_OUTLINE,
             LOOP,
             ENTITY_REFERENCE,
             FILLET_SETS,
@@ -1639,6 +1994,83 @@ mod tests {
         }
     }
 
+    /// Nodes of `conrod-brg.ipt` (2008), without the words that state their own offset.
+    #[test]
+    fn reads_nodes_with_offset_words() {
+        let raw: Vec<RawNode> = [
+            (
+                PARAMETER,
+                "000000002f000600000000000000000203001200000004000080160000001e00000022000000\
+                 26000000020000006400300032000000b4000000b50000003333333333b310403333333333b3\
+                 10400000ffff",
+            ),
+            (
+                FORMULA_NUMBER,
+                "000000003a0006000000fc0000000e0000003333333333b310400200",
+            ),
+            (
+                POINT,
+                "00000000210006000000b10000800002030012000000040000800f0000001e00000022000000\
+                 26000000400000002e0000002800008036000000000000000000000000000000000000000200\
+                 0030000000000200003000000000",
+            ),
+            // of `wrist_pin.ipt` and `ring-oill.ipt`
+            (
+                EDGE_ID,
+                "000000007400060000008a0000800002000012000000040000802c0000001e000000ffffffff\
+                 260000002a00000001050700008006000000020000000e000000020000001600000008000030\
+                 0100000000000000190000000800003000000000600000003a000080000000002dac26ae33cd\
+                 d311b58900902707c6f20300000001",
+            ),
+            (
+                CIRCULAR_PATTERN,
+                "00000000cd02060000000c0100800062000012000000040000803b0100001e00000001000000\
+                 260000002a0000000300000002000030000000003a0000000000000042000000020000300100\
+                 000001000000000000000c000080e9000080040100800700008002010080f6000080ea000080\
+                 f70000800100000000000000000000000083000000f2000080f4000080ed000080ec000080f5\
+                 00008000000000",
+            ),
+        ]
+        .iter()
+        .zip(1..)
+        .map(|((type_id, hex), number)| {
+            let hex: String = hex.split_whitespace().collect();
+            let mut n = node(type_id, &hex);
+            n.number = number;
+            n.data = crate::layouts::without_offset_words(type_id, &n.data);
+            n
+        })
+        .collect();
+        let sizes: Vec<_> = raw.iter().map(|n| n.data.len()).collect();
+        assert_eq!(sizes[..3], [58, 20, 62]);
+        let layout = Layout::for_year(2008);
+        assert!(layout.offset_words && !Layout::for_year(2011).offset_words);
+        let model = Model::new(&raw, &layout);
+        assert!(model.failed.is_empty(), "{:?}", model.failed);
+        let body = |number| &model.get(number).unwrap().body;
+        assert!(matches!(body(1), Body::Parameter { name, formula: 181, value, .. }
+            if name == "d0" && *value == 4.175));
+        assert!(matches!(body(2), Body::FormulaNumber));
+        assert!(matches!(body(3), Body::Point { sketch: 40, x: 0.0, y: 0.0, reference: true }));
+        assert!(matches!(body(4), Body::EdgeId { key: 3 }));
+        assert!(matches!(body(5), Body::Pattern { features, head, tail }
+            if features[..] == [12]
+                && head[..] == [233, 260, 258, 246, 234, 247]
+                && tail[..] == [0, 0, 0, 242, 244, 237, 236, 245, 0]));
+    }
+
+    /// A number that is its own offset by chance stays: the 50 before the entities of the
+    /// sketch of `Extrusion20` in `Pneumatics_Festo_13026684.ipt` (2009).
+    #[test]
+    fn keeps_a_number_that_is_its_own_offset() {
+        let mut node = vec![0u8; 56];
+        for at in [6usize, 18, 30, 38, 42, 46, 50] {
+            node[at..at + 4].copy_from_slice(&(at as u32).to_le_bytes());
+        }
+        let left = |type_id| crate::layouts::without_offset_words(type_id, &node).len();
+        assert_eq!((left(SKETCH), left(BOOLEAN)), (56 - 24, 56 - 28));
+    }
+
     /// The nodes of sketch curves, put together here field by field (FORMAT.md "Ellipses and
     /// splines"): header BF, sketch, points, the curve tail of the release, then the curve.
     fn curve_node(type_id: &str, year: u32, tail: &[u8]) -> RawNode {
@@ -1658,7 +2090,9 @@ mod tests {
         d.extend([0u8; 8]);
         word(&mut d, 0x8000_0021);
         word(&mut d, 0x8000_0022);
-        if l.curve_counted {
+        if !l.curve_tail {
+            // up to 2012 the shape follows the points
+        } else if l.curve_counted {
             word(&mut d, 1);
             word(&mut d, 0);
             d.extend([2, 0, 0, 0x30, 0, 0, 0, 0]);
@@ -1834,6 +2268,39 @@ mod tests {
             );
         }
     }
+    /// The direct edits `Size2` (an offset) and `Size3` (a diameter) of `gt2-20t-6-5.ipt`.
+    #[test]
+    fn reads_what_a_size_measures() {
+        let body = |type_id: &str, hex: &str| {
+            let (raw, layout) = ([node(type_id, hex)], Layout::for_year(2015));
+            Model::new(&raw, &layout).get(1).map(|r| r.body.clone())
+        };
+        let set = "000000009115000000000000000003000080c4000000ad000080ac000080";
+        assert_eq!(
+            body(FACE_SET, set),
+            Some(Body::FaceSet {
+                faces: 173,
+                parameter: 172
+            })
+        );
+        let notes =
+            "00000000a015000000000000000003000080d000000002000030010000000100000000000000\
+             6f020080";
+        assert_eq!(
+            body(NOTES, notes),
+            Some(Body::Notes { items: vec![623] })
+        );
+        for (hex, measure, parameter) in [
+            ("333333333333eb3f008f000080", 0, 143),
+            ("303333333333fb3f03ac000080", 3, 172),
+        ] {
+            assert_eq!(
+                body(SIZE_NOTE, hex),
+                Some(Body::SizeNote { measure, parameter })
+            );
+        }
+    }
+
     /// The list of sections, one section and the node that ties it to its patch, from
     /// `Talon for encoder.ipt` (2019) and `Wednsday02-09-2026.ipt` (2026): FORMAT.md "Loft".
     #[test]
@@ -1880,5 +2347,256 @@ mod tests {
                 "{year}"
             );
         }
+    }
+
+    /// The texts of `472-2001.ipt` (2012), `472-7111 Back Plate, Molded Bumper.ipt` (2016),
+    /// `472-7317 Lower Flange.ipt` (2019), `LOCK GUIDE.ipt` (2023) and
+    /// `Adaptator-Monday-21-09-2026.ipt` (2026), cut off after their words: FORMAT.md "Text in
+    /// a sketch".
+    #[test]
+    fn reads_the_words_of_a_text() {
+        let cases = [
+            (2012, "000000000d130000000000020200030000805b01000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0007000000440065006600610075006c007400"),
+            (2016, "000000003d03000000000002020003000080b300000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2019, "0000000084180000000000020200030000809e010000ffffffff00000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2023, "000000003e130000000000020204030000805e010000ffffffff920a000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf0000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+            (2026, "000000008414000000000002020c000000000300008087030000ffffffffbd0b000000000000000000000000000000000000000000000000000000000000000000000000000005000000010000000000803f000080bf000080bf000080bf00000000000000000000000000000000000000000000a4703d0ad7a3b03f07000000440065006600610075006c007400"),
+        ];
+        for (year, hex) in cases {
+            let (raw, layout) = ([node(TEXT, hex)], Layout::for_year(year));
+            let words = "Default".to_string();
+            assert_eq!(
+                Model::new(&raw, &layout).get(1).map(|r| &r.body),
+                Some(&Body::Text { words }),
+                "{year}"
+            );
+        }
+    }
+
+    /// The note of the tapered pipe thread of `AVT-32-32_End Cap.ipt` (2014), up to its
+    /// designation.
+    #[test]
+    fn reads_the_note_of_a_tapered_thread() {
+        let raw = [node(PIPE_THREAD_NOTE, "000000008902000000000000000010000080b40000804e0100800300000031002f0034001400000035002e003500350035003500350035003500350035003500350035003500360045002d0030003200030000004e005000540000000000f60000000000000000000000000000000c00000031002f00340020002d0020003100380020004e0050005400")];
+        let layout = Layout::for_year(2014);
+        let m = Model::new(&raw, &layout);
+        let Some(Body::ThreadNote { designation, tapered, .. }) = m.get(1).map(|r| &r.body) else {
+            panic!("no note: {:?}", m.failed);
+        };
+        assert_eq!((designation.as_str(), *tapered), ("1/4 - 18 NPT", true));
+    }
+
+    /// A triangle of `472-7111 Back Plate, Molded Bumper.ipt` (2016) and of
+    /// `conecter plate.ipt` (2021), and the first with its first line replaced by a spline.
+    #[test]
+    fn reads_the_outlines_of_a_text() {
+        let cases = [
+            (2016, 142, "0000000046030000000000000000010000000300000017000000b2078691a3a7e6bfa146e1cfb0c1e83f7c14ae47e17ac43f000000000000000068d400ce5f7abe3f000000000000000017000000b2078691a3a7e6bf2e61a1c9fc90ec3f7c14ae47e17ac43fb0f7f3d4cf3dbabf68d400ce5f7abebf000000000000000017000000a886248c5defe9bfa146e1cfb0c1e83f7c14ae47e17ac43fb0f7f3d4cf3dba3f000000000000000000000000000000008e000080747b078a2f39ebbf621e1ad7a25ae43f7c14ae47e17ac43f"),
+            (2021, 350, "000000000f2a000000000000000002000000030000001700000050c79c560d49dd3f7b14ae47e17a1e40e5619d7ec5f3e73f20fadde1775ec23f0000000000000000404260d89f27a8bf1700000030e2c5a3243ce33f7b14ae47e17a1e40c15d17814b71e63f20fadde1775ec2bf0000000000000000505e95d83f07a8bf1700000050c79c560d49dd3f7b14ae47e17a1e40dc078e83d7f0e43f0000000000000000000000000000000048d07ad86f17b83f5e010080e8e361a40adde23f7b14ae47e17a1e4030ebb32927cbd43f"),
+        ];
+        for (year, of, hex) in cases {
+            let (raw, layout) = ([node(TEXT_OUTLINE, hex)], Layout::for_year(year));
+            let m = Model::new(&raw, &layout);
+            let Some(Body::TextOutline { curves, sketch }) = m.get(1).map(|r| &r.body) else {
+                panic!("{year}");
+            };
+            assert_eq!((curves.len(), *sketch), (3, of), "{year}");
+            // each line starts where the one before it ends
+            for (i, curve) in curves.iter().enumerate() {
+                let OutlineCurve::Line(_, end) = curve else {
+                    panic!("{year}");
+                };
+                let OutlineCurve::Line(next, _) = &curves[(i + 1) % 3] else {
+                    panic!("{year}");
+                };
+                assert!((0..3).all(|k| (end[k] - next[k]).abs() < 1e-9), "{year}");
+            }
+        }
+        let mut raw = node(TEXT_OUTLINE, cases[0].2);
+        let mut spline = [0x2au32, 0, 0, 2].map(u32::to_le_bytes).concat();
+        spline.extend(1e-9f64.to_le_bytes());
+        spline.extend(numbers(6, &[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]));
+        spline.extend(numbers(0, &[]));
+        spline.extend(numbers(3, &[1.0, 2.0, 3.0, 4.0, 5.0, 3.0, 7.0, 8.0, 3.0]));
+        spline.extend(1e-12f64.to_le_bytes());
+        spline.extend([1u32, 1].map(u32::to_le_bytes).concat());
+        spline.extend([0.0f64, 1.0].map(f64::to_le_bytes).concat());
+        raw.data.splice(22..74, spline);
+        let (raw, layout) = ([raw], Layout::for_year(2016));
+        let m = Model::new(&raw, &layout);
+        let Some(Body::TextOutline { curves, .. }) = m.get(1).map(|r| &r.body) else {
+            panic!("a spline");
+        };
+        assert_eq!(
+            curves[0],
+            OutlineCurve::Spline {
+                degree: 2,
+                knots: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                points: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 3.0], [7.0, 8.0, 3.0]],
+            }
+        );
+    }
+
+    /// Sketches of releases 2011 and 2012 (FORMAT.md "Release-dependent sizes"): a constraint
+    /// without its two lists, a curve without its tail, and in 2011 a bound without its sketch.
+    #[test]
+    fn the_sketches_of_releases_before_2013() {
+        const HEAD: &str = "000000002e0000000000084200000300008014000000";
+        let constraint = format!("{HEAD}ffffffff1f00008000000000180000801b000080");
+        let list = |item: u32| format!("020000300100000001000000000000000{item}000080");
+        let bound = |end: &str| {
+            let empty = "0200003000000000";
+            format!("{HEAD}3b000000{}{empty}{empty}{end}", list(3))
+        };
+        let looped = format!("00000000c80000000000180000000{}0000000000", &list(4)[1..]);
+        let piece = |sketch: u32| {
+            format!("00000000c900{}05000000{}010{sketch}000080", "00".repeat(12), "00".repeat(28))
+        };
+        let mut arc = [0x25u32, 0].map(u32::to_le_bytes).concat();
+        arc.truncate(5);
+        arc.extend(0x325u32.to_le_bytes());
+        let read = |year: u32, end: &str, pieces: [u32; 2]| {
+            let mut raw = vec![
+                node(COINCIDENT, &constraint),
+                node(BOUND, &bound(end)),
+                node(LOOP, &looped.replace("01000000010000000000000004000080",
+                    "0200000002000000000000000400008005000080")),
+                node(ENTITY_REFERENCE, &piece(pieces[0])),
+                node(ENTITY_REFERENCE, &piece(pieces[1])),
+                curve_node(CURVE, year, &arc),
+            ];
+            for (i, n) in raw.iter_mut().enumerate() {
+                n.number = i as u32 + 1;
+            }
+            let layout = Layout::for_year(year);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{year}: {:?}", m.failed);
+            assert_eq!(
+                m.get(1).map(|r| r.body.clone()),
+                Some(Body::Constraint {
+                    parameter: 0,
+                    parameter_is_ref: false,
+                    items: vec![0x18, 0x1b],
+                })
+            );
+            let Some(Body::Spline { stored, points, .. }) = m.get(6).map(|r| &r.body) else {
+                panic!("{year}: no curve");
+            };
+            assert_eq!((*stored, points.len()), (0x325, 2), "{year}");
+            match m.get(2).map(|r| &r.body) {
+                Some(Body::Bound { sketch, patch, .. }) => (*sketch, *patch),
+                other => panic!("{year}: {other:?}"),
+            }
+        };
+        let numbers = "0200000002000000";
+        assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 7]), (7, 0x28));
+        // pieces of two sketches: no sketch is told
+        assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 8]), (0, 0x28));
+        // from 2012 the bound names it
+        assert_eq!(read(2012, &format!("{numbers}1600008028000080"), [7, 7]), (0x16, 0x28));
+    }
+
+    /// The list of placements and what was typed for one: a turn of Move Body
+    /// (`PiTFT 2.8in capacitive.ipt`), a free drag (`05-Safety-Pin.ipt`), a scale of either
+    /// length (`wheel.ipt`, `Arduino Uno.ipt`), a direct move (`NEMA_17_39mm.ipt`) and a
+    /// direct turn (`Owis - 46.095.51KN - 2 Inch Flip.ipt`).
+    #[test]
+    fn reads_what_was_typed_for_a_placement() {
+        let with = |year: u32, type_id: &str, hex: &str, read: &dyn Fn(&Model)| {
+            let raw = [node(type_id, hex)];
+            read(&Model::new(&raw, &Layout::for_year(year)));
+        };
+        with(
+            2026,
+            PLACEMENTS,
+            "000000003b000000000000000000000000000300008017000000ffffffffbd0b0000020000300100\
+             0000010000001000000022000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![34])),
+        );
+        with(
+            2019,
+            PLACEMENTS,
+            "00000000480500000000000000000300008053000000ffffffff0200003001000000010000000000\
+             00002b000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![43])),
+        );
+        with(
+            2026,
+            TURN_ABOUT_LINE,
+            "000000006500000000000002000000000000030000801d000000ffffffff00000000220000802300\
+             00802400008001",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 35,
+                    axis: 36,
+                    point: None,
+                };
+                assert_eq!(m.placed_by(34), Some(turn));
+                // what was typed for another placement
+                assert_eq!(m.placed_by(35), None);
+            },
+        );
+        with(
+            2023,
+            FREE_DRAG,
+            "000000009a0000000000000200000300008033000000ffffffff0000000037000080380000803900\
+             00803a000080",
+            &|m| {
+                let drag = Placed::Drag { by: [56, 57, 58] };
+                assert_eq!(m.placed_by(55), Some(drag));
+            },
+        );
+        with(
+            2026,
+            SCALING,
+            "00000000bb03000000000002300000000000030000805300000000000000580000805a0000800000\
+             00005c0000805d0000805e0000805f00008067000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 88,
+                    factors: [92, 93, 94],
+                    uniform: 95,
+                };
+                assert_eq!(m.placed_by(103), Some(scale));
+            },
+        );
+        with(
+            2019,
+            SCALING,
+            "000000005b0000000000000230000300008012000000ffffffff2500008027000080000000001b00\
+             00801c0000801d0000801e0000802b000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 37,
+                    factors: [27, 28, 29],
+                    uniform: 30,
+                };
+                assert_eq!(m.placed_by(43), Some(scale));
+            },
+        );
+        with(
+            2015,
+            DIRECT_MOVE,
+            "000000003a0100000000000230000300008014000000ffffffff1e00008020000080000000002200\
+             008023000080240000800000000000000000000000000000000000012c000080",
+            &|m| {
+                let by = [34, 35, 36];
+                assert_eq!(m.placed_by(44), Some(Placed::Move { by }));
+            },
+        );
+        with(
+            2020,
+            DIRECT_TURN,
+            "00000000d3040000000000023000030000808b000000ffffffff7d0000807f000080000000008100\
+             00800000000002b100008000000000",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 129,
+                    axis: 127,
+                    point: Some(125),
+                };
+                assert_eq!(m.placed_by(177), Some(turn));
+            },
+        );
     }
 }

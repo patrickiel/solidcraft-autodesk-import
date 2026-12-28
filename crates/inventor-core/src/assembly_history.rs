@@ -1040,6 +1040,7 @@ mod tests {
                 edge_gap_mm: 0.0,
                 left_out: Vec::new(),
                 ways: Vec::new(),
+                freed: Vec::new(),
                 failed: Vec::new(),
                 unmeasured: Vec::new(),
                 looked_at: true,

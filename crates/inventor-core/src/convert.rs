@@ -6,14 +6,20 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::brep::{Around, Curve, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
-use crate::drill::{Bodies, Start};
+use crate::drill::{self, Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
+use crate::gear::Teeth;
+use crate::keyway;
+use crate::kinds;
+use crate::lean;
 use crate::model::*;
-use crate::nodes::{self as n, Body, Model, Record};
+use crate::moved::{face_motions, FaceStep, FaceToMove};
+use crate::nodes::{self as n, Body, Model, Placed, Record};
+use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use std::f64::consts::TAU;
 
@@ -101,13 +107,15 @@ fn valid_name(name: &str) -> bool {
 }
 
 /// Names SolidCraft's expressions keep for themselves and refuse as a parameter name
-/// (`parameters.complete` of 0.45.0 and `parameters.add` tried one by one; case-sensitive).
+/// (0.68.0; case-sensitive). `tests/test_names.py` asks SolidCraft whether the list is whole.
 const RESERVED_NAMES: &[&str] = &[
     "pi", "PI", // constants
     "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "ceil", "cos", "cosh",
-    "exp", "floor", "hypot", "ln", "log", "log10", "max", "min", "mod", "pow", "round", "sign",
-    "sin", "sinh", "sqrt", "tan", "tanh", "trunc", // functions
-    "cm", "deg", "ft", "in", "inch", "km", "m", "mil", "mm", "nm", "rad", "um", "yd", // units
+    "eq", "exp", "floor", "ge", "gt", "hypot", "if", "le", "ln", "log", "log10", "lt", "max",
+    "min", "mod", "ne", "pow", "round", "sign", "sin", "sinh", "sqrt", "tan", "tanh",
+    "trunc", // functions
+    "cm", "deg", "ft", "g", "in", "inch", "kg", "km", "lb", "m", "mil", "ml", "mm", "nm", "rad",
+    "um", "yd", // units
 ];
 
 /// What is known about one sketch while and after it is converted.
@@ -134,6 +142,8 @@ struct SketchState {
     free: HashMap<u32, Rc<Flat>>,
     /// ids of the origin axes projected into the sketch
     axis_ids: HashSet<String>,
+    /// outline of a text (its node number) -> its curves end to end, in stored mm
+    outlines: HashMap<u32, Vec<Piece>>,
 }
 
 impl SketchState {
@@ -164,6 +174,9 @@ impl SketchState {
 enum Kind {
     Extrude,
     Revolve,
+    Coil,
+    /// a profile sunk into a face or raised from it
+    Emboss,
     Fillet,
     Chamfer,
     Mirror,
@@ -176,6 +189,23 @@ enum Kind {
     Loft,
     /// trims a solid at a plane or divides it in two there
     Split,
+    /// the teeth the spur gear generator cuts
+    SpurGear,
+    /// what the generators of keyways in shafts and in hubs cut
+    ShaftKeyway,
+    HubKeyway,
+    /// whole bodies turned and moved
+    Move,
+    /// whole bodies scaled
+    Scale,
+    /// faces taken off a body
+    DeleteFaces,
+    MoveFaces,
+    OffsetFaces,
+    /// bodies joined, cut or intersected
+    Combine,
+    /// faces of a body turned to lean
+    Draft,
 }
 
 /// A feature that made it into the model.
@@ -292,6 +322,8 @@ pub(crate) struct Output {
     /// The places in `features` of those whose place in the history is not known (a node
     /// that could not be read, a feature the browser does not list).
     pub unlisted: Vec<usize>,
+    /// A feature that makes a surface is not carried over.
+    pub surface_lost: bool,
     pub parameters: Vec<Parameter>,
     pub text_parameters: Vec<TextParameter>,
     pub steps: Vec<Step>,
@@ -319,8 +351,9 @@ pub(crate) struct Converter<'a> {
     /// Body node -> the last feature that worked on it under its name, not yet asked whether
     /// its step left the body in more pieces (asked only when a later feature names the body).
     worked_on: HashMap<u32, u32>,
-    /// The body nodes that a split which is carried over works on: these get a name also
-    /// in a part whose features name one body (MAPPING.md "Split").
+    /// The body nodes that a split which is carried over works on, or that a pattern repeats
+    /// whole: these get a name also in a part whose features name one body (MAPPING.md
+    /// "Split", "Patterns").
     split_bodies: HashSet<u32>,
     /// The `index` of each split that left the solid as it was in the file (the history
     /// kept with the stored solid proves it): it is not carried over.
@@ -361,6 +394,10 @@ pub(crate) struct Converter<'a> {
     param_prefix: &'a str,
     /// curve nodes that some profile loop uses
     profile_curves: HashSet<u32>,
+    /// sketch -> the outlines of its texts that a profile names
+    outlines: HashMap<u32, Vec<u32>>,
+    /// the texts those outlines belong to
+    outlined: HashSet<u32>,
     /// The store of sketch curves, split into its records when a curve is first asked of it.
     curve_store: std::cell::OnceCell<Result<crate::brep::Parsed, String>>,
     /// sketches being converted right now
@@ -371,6 +408,7 @@ pub(crate) struct Converter<'a> {
     as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+    before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
     /// the edges that carried an edge id just before the feature with this `index` changed
@@ -407,8 +445,69 @@ pub(crate) struct Converter<'a> {
     hole_points: HashSet<u32>,
     /// sketch name -> the circles drawn into it for holes made as cuts (centre, radius; mm)
     hole_cuts: HashMap<String, Vec<(V2, f64)>>,
-    /// hole feature node number -> designation of its thread
-    threads: HashMap<u32, String>,
+    /// hole feature node number -> designation of its thread, whether that is tapered
+    threads: HashMap<u32, (String, bool)>,
+}
+
+/// A loop of a profile as a polygon, when its pieces join.
+fn polygon(pieces: &[Piece]) -> R<Vec<V2>> {
+    let mut poly: Vec<V2> = Vec::new();
+    let size = pieces
+        .iter()
+        .flat_map(|p| [p.at(0.0), p.at(0.5)])
+        .fold(0.0f64, |s, p| s.max(p[0].abs()).max(p[1].abs()));
+    for (i, piece) in pieces.iter().enumerate() {
+        let (from, to) = (piece.at(0.0), pieces[(i + 1) % pieces.len()].at(0.0));
+        let end = piece.at(1.0);
+        if hypot(end[0] - to[0], end[1] - to[1]) > 1e-6 * size.max(1.0) {
+            return Err("a loop of its profile is not closed".into());
+        }
+        let steps = match piece {
+            Piece::Line(..) => 1,
+            Piece::Arc { sweep, .. } => (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize,
+            Piece::Free { c, from, to } => {
+                let (lo, hi) = c.range();
+                ((c.samples() as f64 * (to - from).abs() / (hi - lo)).ceil() as usize).max(8)
+            }
+        };
+        for k in 0..steps {
+            let xy = if k == 0 {
+                from
+            } else {
+                piece.at(k as f64 / steps as f64)
+            };
+            if poly
+                .last()
+                .is_none_or(|l| hypot(l[0] - xy[0], l[1] - xy[1]) > 1e-9)
+            {
+                poly.push(xy);
+            }
+        }
+    }
+    if poly.len() < 3 {
+        return Err("a loop of its profile is not closed".into());
+    }
+    Ok(poly)
+}
+
+/// The words of a text without the marks of its font (`\\F1;`).
+fn plain_words(words: &str) -> String {
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(at) = rest.find("\\F") {
+        out.push_str(&rest[..at]);
+        let mark = &rest[at + 2..];
+        let digits = mark.chars().take_while(char::is_ascii_digit).count();
+        rest = match mark[digits..].strip_prefix(';') {
+            Some(after) if digits > 0 => after,
+            _ => {
+                out.push_str("\\F");
+                mark
+            }
+        };
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Where the walls an extrude made in its own step of the stored solid's history end.
@@ -554,6 +653,24 @@ fn source_left_out(name: &str, other: &str, no_geometry: Option<&str>, code: &'s
 const SUPPRESSED: &str =
     "it is switched off in the file (suppressed), so it is not part of the body";
 
+/// The line a revolve or a coil turns about.
+struct Turning {
+    axis: RevolveAxis,
+    /// The file's: a point (mm) and the unit direction.
+    origin: V3,
+    dir: V3,
+    /// `axis` runs the way of `dir`.
+    same_way: bool,
+    tol: f64,
+}
+
+/// How far a point is from the line through `origin` along the unit vector `dir`.
+fn away(p: V3, origin: V3, dir: V3) -> f64 {
+    let d = sub(p, origin);
+    let across = sub(d, mul(dir, dot(d, dir)));
+    dot(across, across).sqrt()
+}
+
 /// The eight corners of a box.
 fn corners(b: &[V3; 2]) -> Vec<V3> {
     (0..8)
@@ -597,6 +714,7 @@ impl<'a> Converter<'a> {
         solid: Option<&'a Solid>,
         as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+        before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
         given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
         edges_then: &'a dyn Fn(Option<u32>) -> Result<Vec<IdEdge>, String>,
         around: &'a dyn Fn(u32) -> Result<Around, String>,
@@ -609,6 +727,7 @@ impl<'a> Converter<'a> {
             out: Output {
                 features: Vec::new(),
                 unlisted: Vec::new(),
+                surface_lost: false,
                 parameters: Vec::new(),
                 text_parameters: Vec::new(),
                 steps: Vec::new(),
@@ -645,11 +764,14 @@ impl<'a> Converter<'a> {
             param_names: HashMap::new(),
             param_prefix: "",
             profile_curves: HashSet::new(),
+            outlines: HashMap::new(),
+            outlined: HashSet::new(),
             curve_store: std::cell::OnceCell::new(),
             emitting: HashSet::new(),
             solid,
             as_made,
             before_shell,
+            before_deleted,
             given_edges,
             edges_then,
             around,
@@ -674,6 +796,24 @@ impl<'a> Converter<'a> {
                     c.profile_curves.insert(node);
                 }
             }
+        }
+        for r in m.of_type(&[n::BOUND]) {
+            let Body::Bound {
+                loops,
+                texts,
+                sketch,
+                ..
+            } = &r.body
+            else {
+                continue;
+            };
+            for &l in loops {
+                let of_sketch = c.outlines.entry(*sketch).or_default();
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) && !of_sketch.contains(&l) {
+                    of_sketch.push(l);
+                }
+            }
+            c.outlined.extend(texts);
         }
         c
     }
@@ -745,10 +885,14 @@ impl<'a> Converter<'a> {
                     self.on_face.insert(*transform);
                 }
                 Body::HoleCentres { points } => self.hole_points.extend(points),
-                Body::ThreadNote { owner, designation } => {
+                Body::ThreadNote {
+                    owner,
+                    designation,
+                    tapered,
+                } => {
                     self.threads
                         .entry(*owner)
-                        .or_insert_with(|| designation.clone());
+                        .or_insert_with(|| (designation.clone(), *tapered));
                 }
                 _ => {}
             }
@@ -1272,6 +1416,12 @@ impl<'a> Converter<'a> {
                         _ => None,
                     };
                     match target.and_then(|t| w.first.get_key_value(t)) {
+                        Some((_, &at)) if quantity_of(c, w, &w.params[at]) != quantity => c.lose(
+                            "degraded",
+                            p.name,
+                            format!("parameter {} refers to a parameter of another unit; its value {value} is kept", p.name),
+                            "param-formula",
+                        ),
                         Some((&name, &at)) => {
                             put(c, w, at);
                             expression = w.safe[name].clone();
@@ -2000,6 +2150,7 @@ impl<'a> Converter<'a> {
         }
 
         // 3. circles
+        let mut lines = count;
         let mut count = 0;
         for c in all_circles.iter().filter(|c| c.closed) {
             let mut stand_in = None;
@@ -2273,6 +2424,22 @@ impl<'a> Converter<'a> {
             }
         }
 
+        // the outlines of texts that a profile names (MAPPING.md "Texts in sketches")
+        for outline in self.outlines.get(&st.number).cloned().unwrap_or_default() {
+            let counters = [&mut lines, &mut splines, &mut linked];
+            if let Err(why) = self.text_outline(st, outline, counters) {
+                self.lose(
+                    "dropped",
+                    &st.name,
+                    format!(
+                        "an outline of a text in sketch {} is not carried over: {why}",
+                        st.name
+                    ),
+                    "sketch-text",
+                );
+            }
+        }
+
         // 5. anything else that is geometry
         for e in others {
             let t = m.type_of(e).unwrap_or("?");
@@ -2290,8 +2457,17 @@ impl<'a> Converter<'a> {
         // 6. constraints and dimensions
         let mut offsets = Vec::new();
         let mut distances: HashMap<(u32, u32), (String, f64)> = HashMap::new();
+        let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
+            if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
+                self.text_said(st, e, words);
+                continue;
+            }
+            // what places a text goes with its words, which are named above
+            if texts && [n::TEXT_POINT, n::TEXT_FRAME].contains(&t) {
+                continue;
+            }
             if n::constraint_arity(t).is_none() && !n::is_dimension(t) {
                 self.lose(
                     "dropped",
@@ -2543,6 +2719,10 @@ impl<'a> Converter<'a> {
             then => then,
         };
         let name = match name {
+            Ok(at) if self.edge_changed(st, stored, at) => {
+                "the edge its name gives is cut or gone in the file's body at the sketch's place"
+                    .to_string()
+            }
             Ok(at) => return Ok(at),
             Err(why) => why,
         };
@@ -2555,6 +2735,38 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the straight edge that a name gives at `at` is no longer what the sketch
+    /// stores as `stored`: the file's body at the sketch's place is known, and of its edges
+    /// through `at` none is round and none projects onto the line with its two ends. SolidCraft
+    /// would draw what is left of the edge, or the edge next to it.
+    fn edge_changed(&self, st: &SketchState, stored: &Stored, at: V3) -> bool {
+        let index = self.current.and_then(|c| self.m.get(c)?.index);
+        let (Stored::Line(..), Some(index)) = (stored, index) else {
+            return false;
+        };
+        let around = self.around_of(index);
+        let Ok(around) = &*around else { return false };
+        if !around.left_out.is_empty() || around.before.is_empty() {
+            return false;
+        }
+        let f = st.frame();
+        let tol = 1e-5 * Self::size_of(stored).max(1.0);
+        !around.before.iter().any(|solid| {
+            solid.edges.iter().any(|e| {
+                let (Some(&s), Some(&t), Some(curve)) = (
+                    solid.points.get(e.start),
+                    solid.points.get(e.end),
+                    solid.curves.get(e.curve),
+                ) else {
+                    return true;
+                };
+                crate::brep::distance_from_curve(curve, at) <= tol
+                    && (!matches!(curve, Curve::Line { .. })
+                        || Self::projects(&f, stored, s, t, curve, true, tol).is_some())
+            })
+        })
+    }
+
     /// The name of the body whose edge the projected curve (node `number`) comes from, in a
     /// part whose features name several bodies: the features that made the edge or the two
     /// faces it is named after (FORMAT.md "Edges that a sketch projects") must all name one
@@ -2565,6 +2777,27 @@ impl<'a> Converter<'a> {
             return None;
         }
         let item = self.links.get(&number).copied().filter(|&i| i != 0)?;
+        let makers = self.edge_makers(item)?;
+        let mut found: Option<String> = None;
+        for maker in makers {
+            let feature = *self.by_index.get(&(false, maker))?;
+            let Some(Body::Feature { properties }) = self.m.get(feature).map(|r| &r.body) else {
+                return None;
+            };
+            let bodies = self.bodies_named(properties)?;
+            let [body] = bodies[..] else { return None };
+            let name = self.body_names.get(&body)?;
+            match &found {
+                Some(other) if other != name => return None,
+                _ => found = Some(name.clone()),
+            }
+        }
+        found
+    }
+
+    /// The features that made the edge `item` names, or the two faces it is named after
+    /// (their numbers among the features).
+    fn edge_makers(&self, item: u32) -> Option<Vec<u32>> {
         let mut makers: Vec<u32> = Vec::new();
         let makers_of = |entry: u32| match self.m.get(entry).map(|r| &r.body) {
             Some(Body::NameEntry { makers, .. })
@@ -2591,21 +2824,7 @@ impl<'a> Converter<'a> {
                 _ => makers.extend(makers_of(entry)?),
             }
         }
-        let mut found: Option<String> = None;
-        for maker in makers {
-            let feature = *self.by_index.get(&(false, maker))?;
-            let Some(Body::Feature { properties }) = self.m.get(feature).map(|r| &r.body) else {
-                return None;
-            };
-            let bodies = self.bodies_named(properties)?;
-            let [body] = bodies[..] else { return None };
-            let name = self.body_names.get(&body)?;
-            match &found {
-                Some(other) if other != name => return None,
-                _ => found = Some(name.clone()),
-            }
-        }
-        found
+        Some(makers)
     }
 
     /// The bodies just before and just after the step of the feature with this `index`.
@@ -2634,6 +2853,48 @@ impl<'a> Converter<'a> {
             Ok(a) if a.left_out.is_empty() && !a.before.is_empty() => Some(around),
             _ => None,
         }
+    }
+
+    /// Whether the feature being converted made the round wall of `radius` about the axis
+    /// through `at` along the unit vector `dir`, for a feature that has no step in the history
+    /// kept with the stored solid: the final body has the wall, and the bodies after the last
+    /// feature before it that has a step do not. A body that could not be read there does not
+    /// matter: the wall is one of the final body in any case.
+    fn made_wall(&self, at: V3, dir: V3, radius: f64) -> bool {
+        let wall = |solid: &Solid| {
+            solid
+                .faces
+                .iter()
+                .any(|f| match solid.surfaces.get(f.surface) {
+                    Some(Surface::Cone {
+                        centre,
+                        axis,
+                        radius: r,
+                        ratio,
+                        sine,
+                        ..
+                    }) => {
+                        let off = cross(sub(*centre, at), dir);
+                        *sine == 0.0
+                            && (ratio - 1.0).abs() < 1e-9
+                            && (r - radius).abs() < 1e-3
+                            && dot(off, off).sqrt() < 1e-3
+                            && unit(*axis).is_ok_and(|a| dot(a, dir).abs() > 1.0 - 1e-9)
+                    }
+                    _ => false,
+                })
+        };
+        if !self.solid.is_some_and(wall) {
+            return false;
+        }
+        let before = self.built.iter().rev().find_map(|(number, _)| {
+            let around = self.around_of(self.m.get(*number)?.index?);
+            around.is_ok().then_some(around)
+        });
+        before.is_some_and(|around| match &*around {
+            Ok(a) => !a.after.is_empty() && !a.after.iter().any(wall),
+            Err(_) => false,
+        })
     }
 
     /// Whether one of `solids` has an edge through `p`: on its curve, and no farther from
@@ -4675,6 +4936,19 @@ impl<'a> Converter<'a> {
         self.lose("degraded", &name, message, "feature-aside");
     }
 
+    /// The kind of an entry that is not carried over, in words.
+    fn kind_in_words(&self, number: u32) -> String {
+        let class = self.tree.get(&number).map_or("", |(c, _)| c.as_str());
+        let properties: Vec<&str> = match self.m.get(number).map(|r| &r.body) {
+            Some(Body::Feature { properties }) => properties
+                .iter()
+                .map(|&p| self.m.type_of(p).unwrap_or(""))
+                .collect(),
+            _ => Vec::new(),
+        };
+        kinds::name(class, self.m.type_of(number).unwrap_or(""), &properties)
+    }
+
     /// What a feature is, or `None` for a kind that is not carried over.
     fn kind_of(&self, f: &Record) -> Option<Kind> {
         let properties = match &f.body {
@@ -4696,6 +4970,22 @@ impl<'a> Converter<'a> {
         {
             return Some(Kind::Body);
         }
+        if class.is_some_and(kinds::is_spur_gear) {
+            return Some(Kind::SpurGear);
+        }
+        if class.is_some_and(kinds::is_shaft_keyway) {
+            return Some(Kind::ShaftKeyway);
+        }
+        if class.is_some_and(kinds::is_hub_keyway) {
+            return Some(Kind::HubKeyway);
+        }
+        if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
+            return Some(if class.is_some_and(kinds::is_scale) {
+                Kind::Scale
+            } else {
+                Kind::Move
+            });
+        }
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
@@ -4712,11 +5002,25 @@ impl<'a> Converter<'a> {
             Some(Kind::Extrude)
         } else if at(0) == Some(n::OPERATION)
             && at(1) == Some(n::PATCH)
+            && at(2) == Some(n::DIRECTION)
+            && at(5) == Some(n::PARAMETER)
+            && at(6) == Some(n::PARAMETER)
+            && at(13) == Some(n::TEXT)
+        {
+            Some(Kind::Emboss)
+        } else if at(0) == Some(n::OPERATION)
+            && at(1) == Some(n::PATCH)
             && at(2) == Some(n::AXIS)
             && at(3) == Some(n::EXTENT)
             && at(5) == Some(n::REVOLVE_SIDE)
         {
             Some(Kind::Revolve)
+        } else if at(0) == Some(n::OPERATION)
+            && at(1) == Some(n::PATCH)
+            && at(2) == Some(n::AXIS)
+            && at(5) == Some(n::COIL_KIND)
+        {
+            Some(Kind::Coil)
         } else if at(0) == Some(n::FILLET_SETS) {
             Some(Kind::Fillet)
         } else if at(0) == Some(n::EDGE_COLLECTION) && at(4) == Some(n::CHAMFER_KIND) {
@@ -4732,6 +5036,31 @@ impl<'a> Converter<'a> {
             && at(3) == Some(n::PARAMETER)
         {
             Some(Kind::Shell)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::BOOLEAN)
+            && at(2) == Some(n::BOOLEAN)
+            && at(3) == Some(n::SPLIT_BODY)
+            && properties.len() == 4
+        {
+            Some(Kind::DeleteFaces)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::MOVED_FACES)
+            && at(8) == Some(n::SPLIT_BODY)
+            && at(12) == Some(n::TRANSFORM)
+        {
+            Some(Kind::MoveFaces)
+        } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
+            Some(Kind::OffsetFaces)
+        } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
+            Some(Kind::Combine)
+        } else if at(0) == Some(n::DIRECTION)
+            && at(1) == Some(n::FACE_COLLECTION)
+            && at(3) == Some(n::PARAMETER)
+            && at(4) == Some(n::SPLIT_BODY)
+            && at(5) == Some(n::NOTES)
+        {
+            // by its properties: older and converted files store it without a class
+            Some(Kind::Draft)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -4792,6 +5121,36 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
+        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // or moves, offsets or drafts faces of it, or combines it with others
+        for r in m.records() {
+            let named = match &r.body {
+                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Feature { properties }
+                    if matches!(
+                        self.kind_of(r),
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces)
+                    ) =>
+                {
+                    properties
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
+                    self.split_bodies.extend(self.one_body(properties, 8));
+                    continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Draft) => {
+                    self.split_bodies.extend(self.one_body(properties, 4));
+                    continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                    self.split_bodies.extend(self.one_body(properties, 0));
+                    properties
+                }
+                _ => continue,
+            };
+            let named = self.bodies_named(named).unwrap_or_default();
+            self.split_bodies.extend(named);
+        }
         let (history, listed) = self.history();
         for (place, entry) in history.into_iter().enumerate() {
             if place >= listed {
@@ -4821,17 +5180,18 @@ impl<'a> Converter<'a> {
                 }
                 Entry::Unknown(number) => {
                     let name = self.name_of(number, "Entry");
+                    let kind = self.kind_in_words(number);
                     self.out.counts.unsupported += 1;
                     self.lose(
                         "dropped",
                         &name,
-                        format!("{name} is of a kind that is not carried over"),
+                        format!("{name} is of a kind that is not carried over ({kind})"),
                         "feature-kind",
                     );
                     self.out.features.push(FeatureNote {
                         name,
                         kind: "other",
-                        lost: Some("its kind is not carried over".into()),
+                        lost: Some(format!("its kind ({kind}) is not carried over")),
                         index: m.index_of(number),
                         solid: None,
                     });
@@ -4845,17 +5205,18 @@ impl<'a> Converter<'a> {
             };
             let name = self.name_of(f.number, "Feature");
             let Some(kind) = self.kind_of(f) else {
+                let kind = self.kind_in_words(f.number);
                 self.out.counts.unsupported += 1;
                 self.lose(
                     "dropped",
                     &name,
-                    format!("feature {name} is of a kind that is not carried over"),
+                    format!("feature {name} is of a kind that is not carried over ({kind})"),
                     "feature-kind",
                 );
                 self.out.features.push(FeatureNote {
                     name,
                     kind: "other",
-                    lost: Some("its kind is not carried over".into()),
+                    lost: Some(format!("its kind ({kind}) is not carried over")),
                     index: m.index_of(f.number),
                     solid: None,
                 });
@@ -4882,6 +5243,8 @@ impl<'a> Converter<'a> {
             let kind_name = match kind {
                 Kind::Extrude => "extrude",
                 Kind::Revolve => "revolve",
+                Kind::Coil => "coil",
+                Kind::Emboss => "emboss",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -4892,6 +5255,16 @@ impl<'a> Converter<'a> {
                 Kind::Sweep => "sweep",
                 Kind::Loft => "loft",
                 Kind::Split => "split",
+                Kind::SpurGear => "spur gear",
+                Kind::ShaftKeyway => "shaft keyway",
+                Kind::HubKeyway => "hub keyway",
+                Kind::Move => "move",
+                Kind::Scale => "scale",
+                Kind::DeleteFaces => "delete face",
+                Kind::MoveFaces => "move face",
+                Kind::OffsetFaces => "direct edit, size",
+                Kind::Combine => "combine",
+                Kind::Draft => "face draft",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -4911,6 +5284,14 @@ impl<'a> Converter<'a> {
                 (Kind::Revolve, Body::Feature { properties }) => {
                     self.out.counts.revolve += 1;
                     self.profiled(f.number, properties, &name, Kind::Revolve)
+                }
+                (Kind::Emboss, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profiled(f.number, properties, &name, Kind::Emboss)
+                }
+                (Kind::Coil, Body::Feature { properties }) => {
+                    self.out.counts.coil += 1;
+                    self.profiled(f.number, properties, &name, Kind::Coil)
                 }
                 (Kind::Fillet, Body::Feature { properties }) => {
                     self.out.counts.fillet += 1;
@@ -4944,6 +5325,42 @@ impl<'a> Converter<'a> {
                     self.out.counts.split += 1;
                     self.split(f.number, properties, &name)
                 }
+                (Kind::SpurGear, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.spur_gear(f.number, properties, &name)
+                }
+                (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.keyway(f.number, properties, &name, kind)
+                }
+                (Kind::Move, Body::Feature { properties }) => {
+                    self.out.counts.moved += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Move)
+                }
+                (Kind::Scale, Body::Feature { properties }) => {
+                    self.out.counts.scaled += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Scale)
+                }
+                (Kind::DeleteFaces, Body::Feature { properties }) => {
+                    self.out.counts.deleted += 1;
+                    self.delete_faces(f.number, properties, &name)
+                }
+                (Kind::MoveFaces, Body::Feature { properties }) => {
+                    self.out.counts.moved_faces += 1;
+                    self.move_faces(f.number, properties, &name)
+                }
+                (Kind::OffsetFaces, Body::Feature { properties }) => {
+                    self.out.counts.offset_faces += 1;
+                    self.offset_faces(f.number, properties, &name)
+                }
+                (Kind::Draft, Body::Feature { properties }) => {
+                    self.out.counts.draft += 1;
+                    self.draft_faces(f.number, properties, &name)
+                }
+                (Kind::Combine, Body::Feature { properties }) => {
+                    self.out.counts.combine += 1;
+                    self.combine(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -4969,6 +5386,7 @@ impl<'a> Converter<'a> {
                         Step::Sketch(_) => None,
                         Step::Extrude(x) => Some(x.name.clone()),
                         Step::Revolve(x) => Some(x.name.clone()),
+                        Step::Coil(x) => Some(x.name.clone()),
                         Step::Fillet(x) => Some(x.name.clone()),
                         Step::Chamfer(x) => Some(x.name.clone()),
                         Step::Mirror(x) => Some(x.name.clone()),
@@ -4980,6 +5398,13 @@ impl<'a> Converter<'a> {
                         Step::Loft(x) => Some(x.name.clone()),
                         Step::Split(x) => Some(x.name.clone()),
                         Step::Remove(x) => Some(x.name.clone()),
+                        Step::Move(x) => Some(x.name.clone()),
+                        Step::Scale(x) => Some(x.name.clone()),
+                        Step::DeleteFaces(x) => Some(x.name.clone()),
+                        Step::MoveFace(x) => Some(x.name.clone()),
+                        Step::OffsetFaces(x) => Some(x.name.clone()),
+                        Step::Combine(x) => Some(x.name.clone()),
+                        Step::Draft(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5015,7 +5440,14 @@ impl<'a> Converter<'a> {
                 self.out.losses.truncate(lost);
                 self.out.losses.extend(kept);
                 self.built.retain(|(number, _)| *number != f.number);
-                self.unfaithful = true;
+                // a surface leaves the body as it was, and so does what the file's own history
+                // proves to have changed no solid
+                let inert = f.index.is_some_and(|i| self.inert.contains(&i));
+                if self.makes_a_surface(f) {
+                    self.out.surface_lost = true;
+                } else if !inert {
+                    self.unfaithful = true;
+                }
                 if let Some(note) = self.out.features.last_mut() {
                     note.lost = Some(reason.clone());
                 }
@@ -5102,6 +5534,7 @@ impl<'a> Converter<'a> {
                 .filter_map(|s| match s {
                     Step::Extrude(x) => Some((x.name.clone(), x.operation)),
                     Step::Revolve(x) => Some((x.name.clone(), x.operation)),
+                    Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
@@ -5123,6 +5556,7 @@ impl<'a> Converter<'a> {
             || self.out.steps[mark..].iter().all(|s| match s {
                 Step::Extrude(x) => x.profiles.len() == 1,
                 Step::Revolve(x) => x.profiles.len() == 1,
+                Step::Coil(_) => true,
                 Step::Sweep(x) => x.profiles.len() == 1,
                 _ => true,
             });
@@ -5136,6 +5570,7 @@ impl<'a> Converter<'a> {
                     match s {
                         Step::Extrude(x) => x.operation = Operation::New,
                         Step::Revolve(x) => x.operation = Operation::New,
+                        Step::Coil(x) => x.operation = Operation::New,
                         Step::Sweep(x) => x.operation = Operation::New,
                         Step::Loft(x) => x.operation = Operation::New,
                         _ => {}
@@ -5170,20 +5605,7 @@ impl<'a> Converter<'a> {
             }
             return;
         }
-        // a cut that divided a body, or a join whose piece did not touch it, left it in pieces
-        // that SolidCraft makes bodies of their own: the name then stands for one piece only
-        for b in &named {
-            if let Some(step) = self.worked_on.remove(b) {
-                if self.pieces_added(step).is_some_and(|n| n > 0) {
-                    self.body_names.remove(b);
-                }
-            }
-        }
-        let known: Option<Vec<String>> = named
-            .iter()
-            .map(|b| self.body_names.get(b).cloned())
-            .collect();
-        match known {
+        match self.names_known(&named) {
             Some(names) => {
                 for (step, _) in &steps {
                     self.out.bodies.entry(step.clone()).or_default().works_on = names.clone();
@@ -5216,6 +5638,23 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// The names of `bodies` here; none when one of them has none that stands for all of it.
+    fn names_known(&mut self, bodies: &[u32]) -> Option<Vec<String>> {
+        // a cut that divided a body, or a join or copy whose piece did not touch it, left it in
+        // pieces that SolidCraft makes bodies of their own: the name then stands for one only
+        for b in bodies {
+            if let Some(step) = self.worked_on.remove(b) {
+                if self.pieces_added(step).is_some_and(|n| n > 0) {
+                    self.body_names.remove(b);
+                }
+            }
+        }
+        bodies
+            .iter()
+            .map(|b| self.body_names.get(b).cloned())
+            .collect()
+    }
+
     /// A mirror or pattern (`name`) that copies a step making a new body together with steps
     /// limited to named bodies: SolidCraft makes the copy of the new piece a body of its own,
     /// and the copies of the limited steps leave it alone (`Lifting frame.ipt` `Mirror1`: two
@@ -5225,6 +5664,7 @@ impl<'a> Converter<'a> {
         let new = |s: &Step| match s {
             Step::Extrude(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Revolve(x) => sources.contains(&x.name) && x.operation == Operation::New,
+            Step::Coil(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Sweep(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Loft(x) => sources.contains(&x.name) && x.operation == Operation::New,
             _ => false,
@@ -5264,6 +5704,7 @@ impl<'a> Converter<'a> {
             match s {
                 Step::Extrude(x) => Some((&x.name, x.operation)),
                 Step::Revolve(x) => Some((&x.name, x.operation)),
+                Step::Coil(x) => Some((&x.name, x.operation)),
                 Step::Sweep(x) => Some((&x.name, x.operation)),
                 Step::Loft(x) => Some((&x.name, x.operation)),
                 _ => None,
@@ -5286,6 +5727,7 @@ impl<'a> Converter<'a> {
         match &mut self.out.steps[first] {
             Step::Extrude(x) => x.operation = Operation::Join,
             Step::Revolve(x) => x.operation = Operation::Join,
+            Step::Coil(x) => x.operation = Operation::Join,
             Step::Sweep(x) => x.operation = Operation::Join,
             Step::Loft(x) => x.operation = Operation::Join,
             _ => {}
@@ -5300,9 +5742,26 @@ impl<'a> Converter<'a> {
         let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
         match (self.around)(index) {
             Ok(a) if a.left_out.is_empty() => {
-                Some(pieces(&a.after).saturating_sub(pieces(&a.before)))
+                Some((pieces(&a.after) + self.used_up(number)).saturating_sub(pieces(&a.before)))
             }
             _ => None,
+        }
+    }
+
+    /// How many bodies the feature at `number` takes away: the tools of a Combine that does
+    /// not keep them.
+    fn used_up(&self, number: u32) -> usize {
+        let Some(r) = self.m.get(number) else {
+            return 0;
+        };
+        match &r.body {
+            Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+                    Some(Body::Boolean { value: true }) => 0,
+                    _ => self.bodies_named(properties).map_or(0, |b| b.len()),
+                }
+            }
+            _ => 0,
         }
     }
 
@@ -5317,7 +5776,12 @@ impl<'a> Converter<'a> {
 
     /// The body a split works on (FORMAT.md "Split", property 7).
     fn split_body(&self, properties: &[u32]) -> Option<u32> {
-        match &self.prop(properties, 7, n::SPLIT_BODY)?.body {
+        self.one_body(properties, 7)
+    }
+
+    /// The one body that the list of bodies at the place `i` names.
+    fn one_body(&self, properties: &[u32], i: usize) -> Option<u32> {
+        match &self.prop(properties, i, n::SPLIT_BODY)?.body {
             Body::Bodies { bodies } => match bodies[..] {
                 [one] if self.m.type_of(one) == Some(n::BODY) => Some(one),
                 _ => None,
@@ -5363,6 +5827,7 @@ impl<'a> Converter<'a> {
                     Some((x.name.clone(), x.profiles.len() == 1))
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 _ => None,
             })
             .collect();
@@ -5596,47 +6061,7 @@ impl<'a> Converter<'a> {
             let bodies = (self.before_shell)(index).map_err(|why| {
                 format!("the body it hollows out cannot be read from the file ({why})")
             })?;
-            for &item in items {
-                let ids = match m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
-                    Some(Body::FaceItem { ids }) if !ids.is_empty() => ids,
-                    Some(Body::FaceItem { .. }) => {
-                        return Err("a face it removes has lost its name in the file".into())
-                    }
-                    _ => return Err("a face it removes could not be read".into()),
-                };
-                for &id in ids {
-                    let found: Vec<(&Solid, &crate::brep::Face)> = bodies
-                        .iter()
-                        .flat_map(|solid| {
-                            solid
-                                .faces
-                                .iter()
-                                .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
-                                .map(move |f| (solid, f))
-                        })
-                        .collect();
-                    let (solid, face) = match found[..] {
-                        [one] => one,
-                        [] => {
-                            return Err("a face it removes is not on the bodies the file had \
-                                        before it"
-                                .into())
-                        }
-                        _ => {
-                            return Err(format!(
-                                "a face it removes stands for {} faces of the body the file \
-                                 had before it",
-                                found.len()
-                            ))
-                        }
-                    };
-                    let p = crate::pick::face_point(solid, face)
-                        .ok_or("no point is worked out that picks one of the faces it removes")?;
-                    if !faces.contains(&vec3(p)) {
-                        faces.push(vec3(p));
-                    }
-                }
-            }
+            faces = self.removed_faces(&self.face_ids(items, "removes")?, &bodies)?;
         }
         if outside {
             // the wall stands on the outside: the body grows by it on every side at most
@@ -5654,6 +6079,602 @@ impl<'a> Converter<'a> {
             outside,
         }));
         self.built.push((number, Built::new(name, Kind::Shell)));
+        Ok(())
+    }
+
+    /// The face ids of the items of a face collection; `does` is what the feature does to them.
+    fn face_ids(&self, items: &[u32], does: &str) -> R<Vec<u32>> {
+        let mut all = Vec::new();
+        for &item in items {
+            match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
+                Some(Body::FaceItem { ids }) if !ids.is_empty() => all.extend(ids),
+                Some(Body::FaceItem { .. }) => {
+                    return Err(format!("a face it {does} has lost its name in the file"))
+                }
+                _ => return Err(format!("a face it {does} could not be read")),
+            }
+        }
+        Ok(all)
+    }
+
+    /// A point on each of the faces with these ids, on the bodies the file had just before the
+    /// feature that removes them.
+    fn removed_faces(&self, ids: &[u32], bodies: &[Solid]) -> R<Vec<V3>> {
+        let found = named_faces(ids, bodies, "removes")?;
+        Ok(found.into_iter().map(|(_, _, p)| p).collect())
+    }
+
+    /// Faces of a body moved or turned in their place, the faces beside them drawn along: Move
+    /// Face, and the direct edits Move and Rotate of faces (MAPPING.md "Moved faces"). The
+    /// stored motion says where each goes; SolidCraft moves one face at a time.
+    fn move_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it moves could not be read".into());
+        };
+        let Some(Body::Transform { matrix }) =
+            self.prop(properties, 12, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it moves the faces by could not be read".into());
+        };
+        let mut matrix = *matrix;
+        // the parameters typed for the shift
+        let (mut by, mut straight) = ([0; 3], false);
+        if properties.get(2).is_some_and(|&p| p != 0) {
+            // along a direction by a distance: the matrix is that of no motion
+            let along = self.prop(properties, 2, n::DIRECTION).map(|r| &r.body);
+            let against = self.prop(properties, 4, n::BOOLEAN).map(|r| &r.body);
+            let distance = properties.get(3).and_then(|&p| self.parameter_value(p));
+            let (
+                Some(Body::Direction { along }),
+                Some(Body::Boolean { value: against }),
+                Some(distance),
+            ) = (along, against, distance)
+            else {
+                return Err(
+                    "the direction and the distance it moves the faces by could not be read"
+                        .into(),
+                );
+            };
+            let (turned, shift) = placing::parts(&matrix);
+            if placing::axis_and_angle(&turned).is_some() || shift.iter().any(|v| num(*v) != 0.0) {
+                return Err("it moves the faces by a distance and by a matrix as well".into());
+            }
+            let way = if *against { -distance } else { distance };
+            for (row, along) in matrix.iter_mut().zip(along) {
+                row[3] = way * along;
+            }
+            by[0] = properties[3];
+        } else {
+            match m.placed_by(properties[12]) {
+                Some(Placed::Move { by: typed }) => by = typed,
+                Some(Placed::Drag { by: typed }) => (by, straight) = (typed, true),
+                _ => {}
+            }
+        }
+        if self.body.is_none() {
+            return Err("there is no body to move faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it moves cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "moves")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it moves faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "moves")?;
+        let on = self
+            .one_body(properties, 8)
+            .ok_or("the body it moves faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it moves faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let borders: Vec<_> = found
+            .iter()
+            .map(|(solid, face, _)| crate::pick::borders(solid, face))
+            .collect();
+        let faces: Vec<FaceToMove> = found
+            .iter()
+            .zip(&borders)
+            .map(|((solid, face, p), b)| (*p, &solid.surfaces[face.surface], &b[..]))
+            .collect();
+        let flat = std::array::from_fn(|i| matrix[i / 4][i % 4]);
+        let steps = face_motions(&faces, &flat)
+            .ok_or("its matrix mirrors or distorts the faces")?;
+        if steps.is_empty() {
+            return Err("it leaves each of its faces where it is".into());
+        }
+        let given = by.map(|p: u32| self.parameter_value(p).unwrap_or(f64::NAN) * 10.0);
+        let several = steps.len() > 1;
+        let (mut linked, mut chamfered) = (true, false);
+        let mut names = Vec::new();
+        for (k, step) in steps.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            self.out.steps.push(match step {
+                FaceStep::Move(moved) => {
+                    let amounts = placing::moved_by(moved.translate, given, straight);
+                    linked &= moved.angle == 0.0;
+                    let translate = amounts.map(|a| {
+                        let (text, typed) = self.typed(a, &by, " mm");
+                        linked &= typed || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                        text
+                    });
+                    Step::MoveFace(MoveFace {
+                        name,
+                        body: body.clone(),
+                        moved,
+                        translate,
+                    })
+                }
+                FaceStep::Chamfer {
+                    edges,
+                    distance,
+                    second,
+                } => {
+                    chamfered = true;
+                    Step::Chamfer(Chamfer {
+                        name,
+                        edges,
+                        distance: format!("{} mm", text(distance)),
+                        distance2: second.map(|v| format!("{} mm", text(v))),
+                        angle: None,
+                        flip: false,
+                    })
+                }
+            });
+        }
+        // where they were there is no face any more
+        self.opened.extend(found.iter().map(|(_, _, p)| *p));
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::MoveFaces);
+        built.more.extend(names);
+        self.built.push((number, built));
+        if chamfered {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} takes a chamfer along with its face: here the face is moved past \
+                     the chamfer, which removes it, and to its place, and the chamfer is made \
+                     there again"
+                ),
+                "chamfers-made-again",
+            );
+        } else if several {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} moves several faces at once: here it is one feature for each face \
+                     it changes"
+                ),
+                "faces-one-by-one",
+            );
+        }
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the faces where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
+    }
+
+    /// `Combine`: bodies joined to the first, cut from it or intersected with it (FORMAT.md
+    /// "Combine", MAPPING.md "Combine").
+    fn combine(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let operation = match self.prop(properties, 2, n::OPERATION).map(|r| &r.body) {
+            Some(Body::Enum { value: 2 }) => Operation::Cut,
+            Some(Body::Enum { value: 3 }) => Operation::Join,
+            Some(Body::Enum { value: 4 }) => Operation::Intersect,
+            _ => return Err("what it does with the bodies could not be read".into()),
+        };
+        let keep_tools = match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => value,
+            _ => return Err("whether it keeps the bodies it uses could not be read".into()),
+        };
+        let unread = "the bodies it combines could not be read";
+        let target = self.one_body(properties, 0).ok_or(unread)?;
+        let tools = self
+            .bodies_named(properties)
+            .filter(|t| !t.is_empty() && !t.contains(&target))
+            .ok_or(unread)?;
+        let all: Vec<u32> = std::iter::once(target).chain(tools.iter().copied()).collect();
+        let Some(names) = self.names_known(&all) else {
+            return Err(
+                "a body it combines has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        if !keep_tools {
+            for tool in &tools {
+                self.body_names.remove(tool);
+            }
+        }
+        // what a join leaves is one body, also in pieces apart
+        if operation != Operation::Join {
+            self.worked_on.insert(target, number);
+        }
+        self.out.steps.push(Step::Combine(Combine {
+            name: name.to_string(),
+            target: names[0].clone(),
+            tools: names[1..].to_vec(),
+            operation,
+            keep_tools,
+        }));
+        self.built.push((number, Built::new(name, Kind::Combine)));
+        Ok(())
+    }
+
+    /// `Face Draft`: faces turned until they lean by the typed angle against the pull direction,
+    /// each about the line it keeps (FORMAT.md "Face Draft", MAPPING.md "Face Draft").
+    fn draft_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let along = match self.prop(properties, 0, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => unit(*along)?,
+            _ => return Err("its pull direction could not be read".into()),
+        };
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 1, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it drafts could not be read".into());
+        };
+        let parameter = properties[3];
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its angle could not be read")?;
+        if self.body.is_none() {
+            return Err("there is no body to draft faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it drafts cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "drafts")?;
+        let index = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it drafts faces of cannot be read from the file ({why})")
+        })?;
+        let on = self
+            .one_body(properties, 4)
+            .ok_or("the body it drafts faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it drafts faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        // the faces that turn alike, each with a point as it was before
+        let mut groups: Vec<(lean::Turned, Vec<V3>)> = Vec::new();
+        for id in ids {
+            let before = named_faces(&[id], &around.before, "drafts")?;
+            let after: Vec<(&Surface, bool)> = around
+                .after
+                .iter()
+                .flat_map(|solid| {
+                    let named = move |f: &&Face| f.matched.iter().any(|&(face_id, _)| face_id == id);
+                    solid
+                        .faces
+                        .iter()
+                        .filter(named)
+                        .map(move |f| (&solid.surfaces[f.surface], f.forward))
+                })
+                .collect();
+            let (Some(&(solid, face, point)), [leaned]) = (before.first(), &after[..]) else {
+                return Err(format!(
+                    "a face it drafts is {} faces of the bodies the file has after it",
+                    after.len()
+                ));
+            };
+            let was = (&solid.surfaces[face.surface], face.forward);
+            let Some(one) = lean::turned(was, *leaned, along)? else {
+                continue;
+            };
+            if (one.after - value).abs() > 1e-6 {
+                return Err(format!(
+                    "one of its faces leans by {} deg after it in the file and not by the \
+                     {} deg typed",
+                    text(one.after.to_degrees()),
+                    text(value.to_degrees())
+                ));
+            }
+            let alike = |other: &lean::Turned| {
+                (other.height - one.height).abs() < 1e-6
+                    && (other.before - one.before).abs() < 1e-6
+                    && near(other.pull, one.pull, 1e-6)
+            };
+            match groups.iter_mut().find(|(other, _)| alike(other)) {
+                Some((_, points)) if points.contains(&point) => {}
+                Some((_, points)) => points.push(point),
+                None => groups.push((one, vec![point])),
+            }
+        }
+        if groups.is_empty() {
+            return Err("it names no face that turns".into());
+        }
+        let typed = match self.parameter(parameter) {
+            Some(p) => p.to_string(),
+            None => format!("{} deg", text(value.to_degrees())),
+        };
+        let several = groups.len() > 1;
+        let mut names = Vec::new();
+        for (k, (one, faces)) in groups.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            // where they were there is no face any more
+            self.opened.extend(faces.iter().copied());
+            let leant = num(one.before.to_degrees());
+            self.out.steps.push(Step::Draft(Draft {
+                name,
+                body: body.clone(),
+                faces,
+                // the angle is the one the faces have in the end
+                angle: match leant {
+                    0.0 => typed.clone(),
+                    l if l > 0.0 => format!("{typed} - {} deg", text(l)),
+                    l => format!("{typed} + {} deg", text(-l)),
+                },
+                origin: vec3(mul(along, one.height)),
+                normal: vec3(along),
+                pull: vec3(one.pull),
+            }));
+        }
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::Draft);
+        built.more.extend(names);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} turns its faces about the edges they keep: here about a plane that \
+                 stands where those edges are in the file, so an earlier feature that moves the \
+                 edges does not move it"
+            ),
+            "draft-plane-numbers",
+        );
+        Ok(())
+    }
+
+    /// The direct edit `Size`: faces moved along their normals by a distance, or a cylinder
+    /// given a new diameter (FORMAT.md "Direct edit Size", MAPPING.md "Size").
+    fn offset_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let unread = "the faces it sizes could not be read";
+        let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
+            Some(Body::ThicknessSets { sets }) => sets,
+            _ => return Err(unread.into()),
+        };
+        let [set] = sets[..] else {
+            return Err(format!(
+                "it has {} sets of faces with a size of their own, and no file seen shows how \
+                 they are told apart",
+                sets.len()
+            ));
+        };
+        let Some(&Body::FaceSet { faces, parameter }) =
+            m.get_as(set, n::FACE_SET).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let Some(Body::FaceCollection { items }) =
+            m.get_as(faces, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let notes = match self.prop(properties, 9, n::NOTES).map(|r| &r.body) {
+            Some(Body::Notes { items }) => &items[..],
+            _ => &[],
+        };
+        let measure = notes.iter().find_map(|&p| match m.get(p).map(|r| &r.body) {
+            Some(&Body::SizeNote {
+                measure,
+                parameter: of,
+            }) if of == parameter => Some(measure),
+            _ => None,
+        });
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its size could not be read")?
+            * 10.0;
+        if self.body.is_none() {
+            return Err("there is no body to size faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it sizes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "sizes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it sizes faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "sizes")?;
+        let named = self.bodies_named(properties).unwrap_or_default();
+        let body = match self.names_known(&named).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it sizes faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let distance = match measure {
+            Some(0) => self.typed(Amount::Given(0), &[parameter], " mm").0,
+            Some(3) => {
+                let mut radii = found.iter().map(|(solid, face, _)| outward_radius(solid, face));
+                let first = radii.next().flatten();
+                let radius = first
+                    .filter(|_| radii.all(|r| r == first))
+                    .ok_or("it sets the diameter of faces that are not cylinders of one radius")?;
+                to_diameter(
+                    radius,
+                    &self.typed(Amount::Given(0), &[parameter], " mm").0,
+                )
+            }
+            Some(other) => {
+                return Err(format!(
+                    "its number {} mm is of a kind ({other}) no file seen explains",
+                    text(value)
+                ))
+            }
+            None => return Err("what its number measures could not be read".into()),
+        };
+        let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
+        // where they were there is no face any more
+        self.opened.extend(faces.iter().copied());
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        self.out.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: name.to_string(),
+            body,
+            faces,
+            distance,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::OffsetFaces)));
+        if measure == Some(3) {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} sets a diameter: here the face is moved from the radius it has in the \
+                     file to the one typed, so an earlier feature that changes the first changes \
+                     the result too"
+                ),
+                "diameter-by-offset",
+            );
+        }
+        Ok(())
+    }
+
+    /// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete
+    /// face"). They are picked on the body the file had just before.
+    fn delete_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it removes could not be read".into());
+        };
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("what it does with the gap could not be read".to_string()),
+        };
+        let (heal, pieces) = (says(1)?, says(2)?);
+        if pieces {
+            return Err(
+                "it takes separate pieces off a body whole; that is not carried over yet".into(),
+            );
+        }
+        if !heal {
+            return Err(
+                "it leaves the gap open, which makes a surface of the solid, and surfaces are \
+                 not carried over"
+                    .into(),
+            );
+        }
+        if self.body.is_none() {
+            return Err("there is no body to take faces off yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it removes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "removes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let bodies = (self.before_deleted)(&ids).map_err(|why| {
+            format!("the body it takes faces off cannot be read from the file ({why})")
+        })?;
+        let faces = self.removed_faces(&ids, &bodies)?;
+        let body = self
+            .one_body(properties, 3)
+            .and_then(|on| self.body_names.get(&on).cloned());
+        self.opened.extend(faces.iter().copied());
+        self.out.steps.push(Step::DeleteFaces(DeleteFaces {
+            name: name.to_string(),
+            faces,
+            body,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::DeleteFaces)));
         Ok(())
     }
 
@@ -5713,6 +6734,7 @@ impl<'a> Converter<'a> {
                         loops,
                         sketch,
                         patch,
+                        ..
                     } if r.type_id == t && *patch == owner && owner != 0 => {
                         Some((*sketch, loops.as_slice()))
                     }
@@ -6184,6 +7206,7 @@ impl<'a> Converter<'a> {
                         loops,
                         sketch,
                         patch: p,
+                        ..
                     } if *p == patch => Some((*sketch, loops.as_slice())),
                     _ => None,
                 })
@@ -6339,7 +7362,170 @@ impl<'a> Converter<'a> {
         self.m.get_as(number, type_id)
     }
 
-    /// An extrude or a revolve: finds the sketch of its profile and converts it on that.
+    /// Writes one closed outline of a text as the lines and splines it is stored as, end to
+    /// end. `counters`: the lines, splines and points made so far.
+    fn text_outline(
+        &mut self,
+        st: &mut SketchState,
+        outline: u32,
+        counters: [&mut usize; 3],
+    ) -> R<()> {
+        let Some(Body::TextOutline { curves, .. }) =
+            self.m.get_as(outline, n::TEXT_OUTLINE).map(|r| &r.body)
+        else {
+            return Err("it could not be read".into());
+        };
+        let [lines, splines, linked] = counters;
+        let frame = st.frame();
+        // a point of the part (cm) in the stored sketch (cm)
+        let flat = |p: &V3| -> R<V2> {
+            let [x, y, z] = frame.local(p.map(|v| v * 10.0));
+            if z.abs() > 1e-5 {
+                return Err(format!("it lies {} mm off the sketch plane", num(z.abs())));
+            }
+            Ok([x / 10.0, y / 10.0])
+        };
+        let mut made: Vec<(Vec<V2>, Option<(usize, &[f64])>)> = Vec::new();
+        for curve in curves {
+            made.push(match curve {
+                n::OutlineCurve::Line(a, b) => (vec![flat(a)?, flat(b)?], None),
+                n::OutlineCurve::Spline {
+                    degree,
+                    knots,
+                    points,
+                } => (
+                    points.iter().map(flat).collect::<R<_>>()?,
+                    Some((*degree, knots)),
+                ),
+            });
+        }
+        // a curve without length joins nothing
+        let long = |p: &[V2]| {
+            p.iter()
+                .any(|q| hypot(q[0] - p[0][0], q[1] - p[0][1]) > 1e-9)
+        };
+        made.retain(|(p, _)| p.len() > 1 && long(p));
+        let count = made.len();
+        for (i, (points, _)) in made.iter().enumerate() {
+            let (end, next) = (points[points.len() - 1], made[(i + 1) % count].0[0]);
+            if hypot(end[0] - next[0], end[1] - next[1]) > 1e-7 {
+                return Err("it is not closed".into());
+            }
+        }
+        if made.is_empty() {
+            return Err("it has no curves".into());
+        }
+        let mm = |p: V2| [p[0] * 10.0, p[1] * 10.0];
+        let mut pieces = Vec::new();
+        let mut ends: [Option<String>; 2] = [None, None];
+        for (i, (points, spline)) in made.iter().enumerate() {
+            let (first, last) = (points[0], points[points.len() - 1]);
+            let place = |known: Option<&String>, p: V2| match known {
+                Some(id) => Place::Id(id.clone()),
+                None => Place::At(st.at(p[0], p[1])),
+            };
+            let from = place(ends[1].as_ref(), first);
+            let closing = if i + 1 == count && i > 0 {
+                ends[0].as_ref()
+            } else {
+                None
+            };
+            let to = place(closing, last);
+            let (id, start, end) = match spline {
+                None => {
+                    *lines += 1;
+                    let id = format!("l{lines}");
+                    let item = Item::Line {
+                        id: id.clone(),
+                        a: from,
+                        b: to,
+                        ends: [st.at(first[0], first[1]), st.at(last[0], last[1])],
+                        construction: false,
+                    };
+                    self.items().push(item);
+                    let shape = Shape::Segment(mm(first), mm(last));
+                    st.set_shape(&id, shape);
+                    pieces.push(Piece::Line(mm(first), mm(last)));
+                    let ends = [format!("{id}.start"), format!("{id}.end")];
+                    let [start, end] = ends;
+                    (id, start, end)
+                }
+                Some((degree, knots)) => {
+                    *splines += 1;
+                    let id = format!("s{splines}");
+                    let mut named = Vec::new();
+                    let placed = points
+                        .iter()
+                        .enumerate()
+                        .map(|(k, p)| {
+                            let at = st.at(p[0], p[1]);
+                            let place = match k {
+                                0 => from.clone(),
+                                _ if k + 1 == points.len() => to.clone(),
+                                _ => Place::At(at),
+                            };
+                            named.push(match &place {
+                                Place::Id(known) => known.clone(),
+                                Place::At(_) => {
+                                    *linked += 1;
+                                    format!("p{linked}")
+                                }
+                            });
+                            (place, at)
+                        })
+                        .collect();
+                    let item = Item::Spline {
+                        id: id.clone(),
+                        degree: *degree,
+                        knots: knots.to_vec(),
+                        weights: Vec::new(),
+                        points: placed,
+                        construction: false,
+                    };
+                    self.items().push(item);
+                    let curve = Nurbs {
+                        degree: *degree,
+                        knots: knots.to_vec(),
+                        weights: Vec::new(),
+                        points: points.iter().map(|&p| mm(p)).collect(),
+                    };
+                    let curve = Rc::new(Flat::new(curve));
+                    st.set_shape(&id, Shape::Free(curve.clone()));
+                    pieces.push(Piece::whole(&curve));
+                    let last = named.pop().unwrap_or_default();
+                    (id, named.swap_remove(0), last)
+                }
+            };
+            st.ids.entry(outline).or_insert(id);
+            if i == 0 {
+                ends[0] = Some(start);
+            }
+            ends[1] = Some(end);
+        }
+        st.outlines.insert(outline, pieces);
+        Ok(())
+    }
+
+    /// Says what became of a text in a sketch: its outlines, when a profile names them.
+    fn text_said(&mut self, st: &SketchState, text: u32, words: &str) {
+        let words = plain_words(words);
+        let (severity, became) = if self.outlined.contains(&text) {
+            (
+                "degraded",
+                "is kept as its outlines (lines and splines); its words, font and frame can no longer be edited",
+            )
+        } else {
+            ("dropped", "is not carried over; no feature uses it")
+        };
+        self.lose(
+            severity,
+            &st.name,
+            format!("the text \"{words}\" in sketch {} {became}", st.name),
+            "sketch-text",
+        );
+    }
+
+    /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
         let patch = properties
@@ -6354,6 +7540,7 @@ impl<'a> Converter<'a> {
                     loops,
                     sketch,
                     patch: p,
+                    ..
                 } if *p == patch => Some((*sketch, loops.as_slice())),
                 _ => None,
             })
@@ -6363,13 +7550,92 @@ impl<'a> Converter<'a> {
         };
         let slot = self.need_sketch(sketch)?;
         let st = std::mem::take(&mut self.sketches[slot]);
-        let result = if kind == Kind::Revolve {
-            self.revolve_on(&st, number, properties, name, &bounds)
-        } else {
-            self.extrude_on(&st, number, properties, name, &bounds)
+        let result = match kind {
+            Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
+            Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
+            Kind::Emboss => self.emboss_on(&st, number, properties, name, &bounds),
+            _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
+    }
+
+    /// An Emboss on a flat face: a cut or a join of the profile by its depth
+    /// (FORMAT.md "Emboss", MAPPING.md "Emboss").
+    fn emboss_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        let flag = |i: usize| {
+            matches!(
+                self.prop(properties, i, n::BOOLEAN).map(|r| &r.body),
+                Some(Body::Boolean { value: true })
+            )
+        };
+        if flag(8) {
+            return Err("it is wrapped around a face, which is not carried over yet".into());
+        }
+        if flag(4) || flag(7) {
+            return Err("it has a form that is not understood".into());
+        }
+        let taper = properties.get(6).copied().unwrap_or(0);
+        if self.parameter_value(taper).unwrap_or(0.0).abs() > 1e-12 {
+            return Err("it has a taper, which is not understood".into());
+        }
+        let frame = st.frame();
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        let operation = self.operation(properties, 0)?;
+        b.operation = Some(operation);
+        let depth = properties.get(5).copied().unwrap_or(0);
+        let Some(distance) = self.parameter(depth).map(str::to_string) else {
+            return Err("its depth has no parameter".into());
+        };
+        let d = self.parameter_value(depth).unwrap_or(0.0) * 10.0;
+        if d <= 0.0 {
+            return Err("its depth is not above 0".into());
+        }
+        // a cut goes against the direction, a join along it, whichever way round the
+        // direction was picked
+        let along = match self.prop(properties, 2, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => dot(*along, frame.normal),
+            _ => 0.0,
+        };
+        if along.abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        b.sign = match operation {
+            Operation::Cut => -1,
+            Operation::Join => 1,
+            _ => return Err("it neither cuts nor joins".into()),
+        } * along.signum() as i32;
+        let direction = if (b.sign < 0) != st.flip {
+            Direction::Negative
+        } else {
+            Direction::Positive
+        };
+        b.exact_range = true;
+        (b.low, b.high) = if b.sign < 0 { (-d, 0.0) } else { (0.0, d) };
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch: st.name.clone(),
+            profiles,
+            operation,
+            direction,
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
     }
 
     fn extrude_on(
@@ -6702,6 +7968,12 @@ impl<'a> Converter<'a> {
             from,
             taper,
         }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
+    }
+
+    /// Notes what an extrude built, and what the solid may reach with it.
+    fn keep_extrude(&mut self, number: u32, mut b: Built, frame: &Frame, operation: Operation) {
         b.order = self.built.len() + 1;
         let corners: Vec<V3> = b
             .outer
@@ -6728,7 +8000,6 @@ impl<'a> Converter<'a> {
                 self.grow(c);
             }
         }
-        Ok(())
     }
 
     /// Docs: FORMAT.md "Revolve", MAPPING.md "Revolve".
@@ -6759,72 +8030,8 @@ impl<'a> Converter<'a> {
         let operation = self.operation(properties, 0)?;
         b.operation = Some(operation);
 
-        // the axis: a line in the part, which must lie in the sketch plane
-        let Some(Body::Axis { origin, direction }) =
-            self.prop(properties, 2, n::AXIS).map(|r| &r.body)
-        else {
-            return Err("its axis could not be read".into());
-        };
-        let origin = mul(*origin, 10.0);
-        let Some(dir) = geom::unit(*direction) else {
-            return Err("its axis has no direction".into());
-        };
-        let off = |p: V3| {
-            let d = sub(p, origin);
-            let across = sub(d, mul(dir, dot(d, dir)));
-            dot(across, across).sqrt()
-        };
-        let size = b
-            .outer
-            .iter()
-            .flatten()
-            .map(|p| off(frame.world(p[0], p[1], 0.0)))
-            .fold(1.0, f64::max);
-        let tol = 1e-9 * size;
-        if frame.local(origin)[2].abs() > tol || dot(dir, frame.normal).abs() > 1e-9 {
-            return Err(format!(
-                "its axis does not lie in the plane of sketch {}",
-                st.name
-            ));
-        }
-        // a line of the sketch on the axis; the drawn one the axis was taken from first
-        let mut on_axis: Vec<(u8, &String)> = Vec::new();
-        for &e in &st.entities {
-            let (Some(id), Some(ln)) = (st.ids.get(&e), self.line(e)) else {
-                continue;
-            };
-            let Some((p, q)) = self.ends_of(&ln) else {
-                continue;
-            };
-            let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
-            let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
-            if off(p) > tol || off(q) > tol || near(p, q, 1e3 * tol) {
-                continue;
-            }
-            let end = add(origin, mul(*direction, 10.0));
-            let source = (near(p, origin, tol) && near(q, end, tol))
-                || (near(q, origin, tol) && near(p, end, tol));
-            let projected = ln.reference || self.links.contains_key(&e);
-            on_axis.push((if projected { 2 } else { !source as u8 }, id));
-        }
-        on_axis.sort_by_key(|(rank, _)| *rank);
-        let world = [
-            ("X", [1.0, 0.0, 0.0]),
-            ("Y", [0.0, 1.0, 0.0]),
-            ("Z", [0.0, 0.0, 1.0]),
-        ]
-        .into_iter()
-        .find(|(_, a)| {
-            (dot(dir, *a).abs() - 1.0).abs() < 1e-12 && near(origin, mul(*a, dot(origin, *a)), tol)
-        });
-        let axis = match (on_axis.first(), world) {
-            (Some((_, id)), _) => RevolveAxis::SketchLine((*id).clone()),
-            (None, Some((name, _))) => RevolveAxis::World(name),
-            (None, None) => RevolveAxis::Free {
-                origin,
-                direction: dir,
-            },
-        };
+        let Turning { axis, origin, dir, tol, .. } = self.turning_axis(st, properties, &b)?;
+        let off = |p: V3| away(p, origin, dir);
 
         let enum_value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
             Some(Body::Enum { value }) => Some(*value),
@@ -6928,6 +8135,250 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// The axis of a revolve or a coil (property 2): a line in the part, which for a revolve
+    /// must lie in the plane of the profile's sketch. Docs: FORMAT.md "Revolve", MAPPING.md "Revolve".
+    fn turning_axis(&self, st: &SketchState, properties: &[u32], b: &Built) -> R<Turning> {
+        let frame = st.frame();
+        let Some(Body::Axis { origin, direction }) =
+            self.prop(properties, 2, n::AXIS).map(|r| &r.body)
+        else {
+            return Err("its axis could not be read".into());
+        };
+        let origin = mul(*origin, 10.0);
+        let Some(dir) = geom::unit(*direction) else {
+            return Err("its axis has no direction".into());
+        };
+        let off = |p: V3| away(p, origin, dir);
+        let size = b
+            .outer
+            .iter()
+            .flatten()
+            .map(|p| off(frame.world(p[0], p[1], 0.0)))
+            .fold(1.0, f64::max);
+        let tol = 1e-9 * size;
+        let in_plane =
+            frame.local(origin)[2].abs() <= tol && dot(dir, frame.normal).abs() <= 1e-9;
+        if !in_plane && b.kind != Kind::Coil {
+            return Err(format!(
+                "its axis does not lie in the plane of sketch {}",
+                st.name
+            ));
+        }
+        // a line of the sketch on the axis; the drawn one the axis was taken from first
+        let mut on_axis: Vec<(u8, &String, bool)> = Vec::new();
+        for &e in &st.entities {
+            let (Some(id), Some(ln)) = (st.ids.get(&e), self.line(e)) else {
+                continue;
+            };
+            let Some((p, q)) = self.ends_of(&ln) else {
+                continue;
+            };
+            let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+            let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+            if off(p) > tol || off(q) > tol || near(p, q, 1e3 * tol) {
+                continue;
+            }
+            let end = add(origin, mul(*direction, 10.0));
+            let source = (near(p, origin, tol) && near(q, end, tol))
+                || (near(q, origin, tol) && near(p, end, tol));
+            let projected = ln.reference || self.links.contains_key(&e);
+            // SolidCraft decides which way a projected line runs, and a coil climbs along it
+            if projected && b.kind == Kind::Coil {
+                continue;
+            }
+            on_axis.push((
+                if projected { 2 } else { !source as u8 },
+                id,
+                dot(sub(q, p), dir) > 0.0,
+            ));
+        }
+        on_axis.sort_by_key(|(rank, ..)| *rank);
+        let world = [
+            ("X", [1.0, 0.0, 0.0]),
+            ("Y", [0.0, 1.0, 0.0]),
+            ("Z", [0.0, 0.0, 1.0]),
+        ]
+        .into_iter()
+        .find(|(_, a)| {
+            (dot(dir, *a).abs() - 1.0).abs() < 1e-12 && near(origin, mul(*a, dot(origin, *a)), tol)
+        });
+        let (axis, same_way) = match (on_axis.first(), world) {
+            (Some((_, id, same)), _) => (RevolveAxis::SketchLine((*id).clone()), *same),
+            (None, Some((name, a))) => (RevolveAxis::World(name), dot(dir, a) > 0.0),
+            (None, None) => (
+                RevolveAxis::Free {
+                    origin,
+                    direction: dir,
+                },
+                true,
+            ),
+        };
+        Ok(Turning {
+            axis,
+            origin,
+            dir,
+            same_way,
+            tol,
+        })
+    }
+
+    /// Docs: FORMAT.md "Coil", MAPPING.md "Coil".
+    fn coil_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        let frame = st.frame();
+        let flag = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        let (Some(against), Some(right), Some(flat), Some(flat_end)) = (
+            flag(3, n::BOOLEAN),
+            flag(4, n::SPLIT_SIDE),
+            flag(10, n::BOOLEAN),
+            flag(13, n::BOOLEAN),
+        ) else {
+            return Err("one of its settings could not be read".into());
+        };
+        if flat || flat_end {
+            return Err("it runs out flat at an end, which SolidCraft's coil does not".into());
+        }
+        let kind = match self.prop(properties, 5, n::COIL_KIND).map(|r| &r.body) {
+            Some(Body::Enum { value }) => *value,
+            _ => return Err("how its size is given could not be read".into()),
+        };
+        let mut unlinked = None;
+        let mut size = |i: usize, what: &str, quantity: Quantity| {
+            let number = properties.get(i).copied().unwrap_or(0);
+            let (Some(p), Some(v)) = (self.parameter(number), self.parameter_value(number)) else {
+                return Err(format!("its {what} has no parameter"));
+            };
+            if v <= 0.0 {
+                return Err(format!("its {what} is zero or negative"));
+            }
+            let of_it = |q: &Parameter| q.name == p && q.quantity == quantity;
+            if self.out.parameters.iter().any(of_it) {
+                Ok((p.to_string(), v))
+            } else if quantity == Quantity::Number {
+                unlinked = Some(p.to_string());
+                Ok((format!("{v}"), v))
+            } else {
+                Err(format!("the parameter of its {what} has another unit"))
+            }
+        };
+        use Quantity::{Length, Number};
+        // lengths in cm
+        let (pitch, height, turns, climb) = match kind {
+            0 => {
+                let (pitch, turns) = (
+                    size(6, "pitch", Length)?,
+                    size(8, "number of turns", Number)?,
+                );
+                (Some(pitch.0), None, Some(turns.0), pitch.1 * turns.1)
+            }
+            1 => {
+                let (height, turns) = (
+                    size(7, "height", Length)?,
+                    size(8, "number of turns", Number)?,
+                );
+                (None, Some(height.0), Some(turns.0), height.1)
+            }
+            2 => {
+                let (pitch, height) = (size(6, "pitch", Length)?, size(7, "height", Length)?);
+                (Some(pitch.0), Some(height.0), None, height.1)
+            }
+            3 => return Err("it is a flat spiral, which SolidCraft's coil is not".into()),
+            _ => return Err(format!("how its size is given (kind {kind}) is not known")),
+        };
+        if self
+            .parameter_value(properties.get(9).copied().unwrap_or(0))
+            .is_none_or(|v| v.abs() > 1e-12)
+        {
+            return Err("it has a taper, which SolidCraft's coil has not".into());
+        }
+        let mut b = Built::new(name, Kind::Coil);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        if !b.holes.is_empty() {
+            return Err("its profile has a hole, which SolidCraft's coil does not take".into());
+        }
+        let operation = self.operation(properties, 0)?;
+        // one coil for each region: SolidCraft's takes one
+        if profiles.is_empty() || (profiles.len() > 1 && operation == Operation::Intersect) {
+            return Err(format!(
+                "its profile has {} regions, and SolidCraft's coil takes one",
+                profiles.len()
+            ));
+        }
+        b.operation = Some(operation);
+        let Turning {
+            axis,
+            origin,
+            dir,
+            same_way,
+            ..
+        } = self.turning_axis(st, properties, &b)?;
+        b.more = (2..=profiles.len())
+            .map(|i| format!("{name}_{i}"))
+            .collect();
+        let names = std::iter::once(name.to_string()).chain(b.more.iter().cloned());
+        self.out
+            .steps
+            .extend(names.zip(profiles).map(|(name, profile)| {
+                Step::Coil(Coil {
+                    name,
+                    sketch: st.name.clone(),
+                    profiles: vec![profile],
+                    operation,
+                    axis: axis.clone(),
+                    base: origin,
+                    along: if same_way { dir } else { mul(dir, -1.0) },
+                    pitch: pitch.clone(),
+                    height: height.clone(),
+                    turns: turns.clone(),
+                    reversed: against == same_way,
+                    left_hand: !right,
+                })
+            }));
+        if let Some(parameter) = unlinked {
+            self.lose(
+                "degraded",
+                name,
+                format!("the number of turns of {name} is written as a number; it no longer follows parameter {parameter}"),
+                "coil-turns",
+            );
+        }
+        // the box of a full turn, at both ends
+        b.order = self.built.len() + 1;
+        let climb = mul(dir, if against { -10.0 * climb } else { 10.0 * climb });
+        let mut bbox = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        for p in b.outer.iter().flatten() {
+            let w = frame.world(p[0], p[1], 0.0);
+            let centre = add(origin, mul(dir, dot(sub(w, origin), dir)));
+            let r = away(w, origin, dir);
+            let reach: V3 = [0, 1, 2].map(|i| r * (1.0 - dir[i] * dir[i]).max(0.0).sqrt());
+            for c in [centre, add(centre, climb)] {
+                for i in 0..3 {
+                    bbox[0][i] = bbox[0][i].min(c[i] - reach[i]);
+                    bbox[1][i] = bbox[1][i].max(c[i] + reach[i]);
+                }
+            }
+        }
+        b.bbox = Some(bbox);
+        self.built.push((number, b));
+        if matches!(operation, Operation::New | Operation::Join) {
+            for c in corners(&bbox) {
+                self.grow(c);
+            }
+        }
+        Ok(())
+    }
+
     /// The profile as one point inside each region of the sketch that belongs to it (in the
     /// SolidCraft sketch); fills `b.outer` and `b.holes`. Docs: MAPPING.md "Profiles".
     fn profiles(&self, st: &SketchState, bounds: &[(u32, &[u32])], b: &mut Built) -> R<Vec<V2>> {
@@ -6940,6 +8391,9 @@ impl<'a> Converter<'a> {
                 return Err("its profile spans several sketches".into());
             }
             for &l in items {
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) {
+                    continue;
+                }
                 let Some(Body::Loop { items, outer }) = m.get_as(l, n::LOOP).map(|r| &r.body)
                 else {
                     return Err("a loop of its profile could not be read".into());
@@ -6955,9 +8409,33 @@ impl<'a> Converter<'a> {
                 seen.push((key, *outer));
             }
         }
+        // the outlines of a text turn one way round, those of the holes in them the other
+        let outlines: HashMap<u32, f64> = bounds
+            .iter()
+            .flat_map(|(_, items)| items.iter())
+            .filter_map(|l| Some((*l, regions::loop_area(st.outlines.get(l)?))))
+            .collect();
+        let way: f64 = outlines.values().sum();
         let mut at = 0;
         for &(_, items) in bounds {
             for &l in items {
+                if m.type_of(l) == Some(n::TEXT_OUTLINE) {
+                    let Some(area) = outlines.get(&l) else {
+                        return Err(format!(
+                            "its profile is a text in sketch {} that is not carried over",
+                            st.name
+                        ));
+                    };
+                    let pieces = st.outlines[&l].clone();
+                    let (outer, poly) = (area * way > 0.0, polygon(&pieces)?);
+                    if outer {
+                        b.outer.push(poly);
+                    } else {
+                        b.holes.push(poly);
+                    }
+                    loops.push(regions::Loop { pieces, outer });
+                    continue;
+                }
                 let Some(Body::Loop { items, outer }) = m.get_as(l, n::LOOP).map(|r| &r.body)
                 else {
                     return Err("a loop of its profile could not be read".into());
@@ -6996,6 +8474,43 @@ impl<'a> Converter<'a> {
             .into_iter()
             .map(|p| st.at(p[0] / 10.0, p[1] / 10.0))
             .collect())
+    }
+
+    /// Refuses a fillet or chamfer of a surface's edges (`edges`: what names them): one of
+    /// them was made by a feature that makes a surface, and the history kept with the
+    /// stored solid proves that the fillet left the solid as it was.
+    fn works_on_the_solid(&self, number: u32, edges: &[u32]) -> R<()> {
+        let index = self.m.index_of(number);
+        if !index.is_some_and(|i| self.inert.contains(&i)) {
+            return Ok(());
+        }
+        let of_a_surface = |maker: &u32| {
+            let feature = self.by_index.get(&(false, *maker));
+            feature
+                .and_then(|&f| self.m.get(f))
+                .is_some_and(|f| self.makes_a_surface(f))
+        };
+        let on_a_surface = edges
+            .iter()
+            .filter_map(|&item| self.edge_makers(item))
+            .any(|makers| makers.iter().any(of_a_surface));
+        if on_a_surface {
+            return Err("in the file it works on a surface and on no edge of the solid".into());
+        }
+        Ok(())
+    }
+
+    /// Whether a feature made of a profile makes a surface and no solid (operation 5).
+    fn makes_a_surface(&self, f: &Record) -> bool {
+        let Body::Feature { properties } = &f.body else {
+            return false;
+        };
+        properties.iter().any(|&p| {
+            matches!(
+                self.m.get_as(p, n::OPERATION).map(|r| &r.body),
+                Some(Body::Enum { value: 5 })
+            )
+        })
     }
 
     /// The operation of an extrude or revolve (property 0) or of a sweep (2); a cut or
@@ -7228,43 +8743,7 @@ impl<'a> Converter<'a> {
         if what == "path" {
             return Ok((pieces, Vec::new()));
         }
-        // the loop as a polygon, and whether its pieces join
-        let mut poly: Vec<V2> = Vec::new();
-        let size = pieces
-            .iter()
-            .flat_map(|p| [p.at(0.0), p.at(0.5)])
-            .fold(0.0f64, |s, p| s.max(p[0].abs()).max(p[1].abs()));
-        for (i, piece) in pieces.iter().enumerate() {
-            let (from, to) = (piece.at(0.0), pieces[(i + 1) % pieces.len()].at(0.0));
-            let end = piece.at(1.0);
-            if hypot(end[0] - to[0], end[1] - to[1]) > 1e-6 * size.max(1.0) {
-                return Err("a loop of its profile is not closed".into());
-            }
-            let steps = match piece {
-                Piece::Line(..) => 1,
-                Piece::Arc { sweep, .. } => (sweep.abs() / TAU * 64.0).ceil().max(1.0) as usize,
-                Piece::Free { c, from, to } => {
-                    let (lo, hi) = c.range();
-                    ((c.samples() as f64 * (to - from).abs() / (hi - lo)).ceil() as usize).max(8)
-                }
-            };
-            for k in 0..steps {
-                let xy = if k == 0 {
-                    from
-                } else {
-                    piece.at(k as f64 / steps as f64)
-                };
-                if poly
-                    .last()
-                    .is_none_or(|l| hypot(l[0] - xy[0], l[1] - xy[1]) > 1e-9)
-                {
-                    poly.push(xy);
-                }
-            }
-        }
-        if poly.len() < 3 {
-            return Err("a loop of its profile is not closed".into());
-        }
+        let poly = polygon(&pieces)?;
         Ok((pieces, poly))
     }
 
@@ -7321,7 +8800,8 @@ impl<'a> Converter<'a> {
         let mut made = 0;
         let mut first_reason: Option<String> = None;
         let before = self.edges_before(number);
-        // the keys of every edge the feature names, and those located without a name
+        // what names its edges, their keys, and those located without a name
+        let mut named: Vec<u32> = Vec::new();
         let mut listed: HashSet<u32> = HashSet::new();
         // the edges of all its sets on the file's body before it
         let mut listed_at: Vec<V3> = Vec::new();
@@ -7332,6 +8812,7 @@ impl<'a> Converter<'a> {
                 if let Some(Body::EdgeCollection { items }) =
                     m.get_as(*edges, n::EDGE_COLLECTION).map(|r| &r.body)
                 {
+                    named.extend(items);
                     listed.extend(items.iter().flat_map(|&item| self.edge_keys(item)));
                     for &item in items {
                         listed_at.extend(self.given(&before, item).points);
@@ -7339,6 +8820,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
+        self.works_on_the_solid(number, &named)?;
         for &sn in sets {
             let set = match m.get_as(sn, n::FILLET_SET).map(|r| &r.body) {
                 Some(Body::FilletSet { edges, radius }) => Some((*edges, *radius)),
@@ -7547,7 +9029,8 @@ impl<'a> Converter<'a> {
         // the step made a round face for each edge it names and no more (it rounded no
         // edge besides); the edge one of them
         // runs on into is gone all the same (the round took its place), and one further
-        // along is in the body after the step as it was
+        // along is in the body after the step as it was, or that edge itself is and the chain
+        // would take it
         let made = around
             .after
             .iter()
@@ -7570,7 +9053,10 @@ impl<'a> Converter<'a> {
                             .any(|a| a.inner.iter().any(|m| same(m[1], *p)))
                     };
                     if next.iter().any(kept) {
-                        return !first;
+                        return !first
+                            || next.iter().any(|p| {
+                                kept(p) && crate::blend::rounds_on(solid, &reached, *p)
+                            });
                     }
                     reached.extend(next);
                 }
@@ -8143,6 +9629,7 @@ impl<'a> Converter<'a> {
         else {
             return Err("its edges could not be read".into());
         };
+        self.works_on_the_solid(number, items)?;
         let kind = match self.prop(properties, 4, n::CHAMFER_KIND).map(|r| &r.body) {
             Some(Body::Enum { value }) if *value <= 2 => *value,
             Some(Body::Enum { value }) => {
@@ -8165,7 +9652,7 @@ impl<'a> Converter<'a> {
         };
         let d = d * 10.0;
         // (name, value) of the second distance or the angle
-        let (distance2, angle) = match kind {
+        let (mut distance2, angle) = match kind {
             0 => (None, None),
             1 => (
                 None,
@@ -8207,6 +9694,26 @@ impl<'a> Converter<'a> {
             }
         }
         let fits = |a: f64, b: f64| (a - b).abs() <= 1e-6 * (1.0 + a.abs().max(b.abs()));
+        // the file can say one distance of a cut that stands at the two (FORMAT.md "Chamfer")
+        let mut kind = kind;
+        if let (0, Some((second, v))) = (kind, parameter(3)) {
+            let at_both = |c: &crate::blend::Cut| {
+                let [a, b] = [c.faces[0].distance, c.faces[1].distance];
+                let v = v * 10.0;
+                !fits(d, v) && (fits(a, d) && fits(b, v) || fits(a, v) && fits(b, d))
+            };
+            let two = items.iter().any(|&item| {
+                self.edge_keys(item).iter().any(|&key| {
+                    after
+                        .iter()
+                        .filter_map(|s| crate::blend::cut_edge(s, index, key).ok())
+                        .any(|cuts| cuts.iter().any(at_both))
+                })
+            });
+            if two {
+                (kind, distance2) = (2, Some((second, v)));
+            }
+        }
         // two distances that are one: no face needs to be the first
         let alike = kind == 2 && distance2.as_ref().is_some_and(|(_, v)| fits(d, v * 10.0));
         // edges by whether the first face is the one that looks upwards less
@@ -8399,6 +9906,35 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// What a pattern without a list of features repeats: the bodies it names whole, when its
+    /// flag says so (FORMAT.md "Patterns", *A pattern of whole solids*).
+    fn pattern_solids(&mut self, tail: &[u32]) -> R<PatternSolids> {
+        let flag = |i: usize| match self.m.get_as(tail[i], n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Some(*value),
+            _ => None,
+        };
+        let list = tail
+            .iter()
+            .position(|&r| self.m.type_of(r) == Some(n::BODIES));
+        let whole = list.is_some_and(|k| (0..k).any(|i| flag(i) == Some(true)));
+        let named = self.bodies_named(tail).unwrap_or_default();
+        let (Some(k), true, false) = (list, whole, named.is_empty()) else {
+            return Err("it repeats no feature, and no solid it names".into());
+        };
+        let own = (k + 1 < tail.len()).then(|| flag(k + 1)).flatten();
+        let Some(own) = own else {
+            return Err("whether its copies join the solid it repeats is not stored".into());
+        };
+        let Some(bodies) = self.names_known(&named) else {
+            return Err(
+                "it repeats a whole solid that is in several pieces here, or that no feature \
+                 carried over makes"
+                    .into(),
+            );
+        };
+        Ok(PatternSolids { bodies, join: !own })
+    }
+
     /// A rectangular or circular pattern (FORMAT.md "Patterns", MAPPING.md "Patterns").
     fn pattern(
         &mut self,
@@ -8410,9 +9946,11 @@ impl<'a> Converter<'a> {
         name: &str,
     ) -> R<()> {
         let m = self.m;
-        if features.is_empty() {
-            return Err("it repeats no feature (a pattern of a whole solid)".into());
-        }
+        let solids = if features.is_empty() {
+            Some(self.pattern_solids(tail)?)
+        } else {
+            None
+        };
         let mut sources = Vec::new();
         let mut aside = Vec::new();
         for &f in features {
@@ -8426,7 +9964,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        if sources.is_empty() {
+        if sources.is_empty() && solids.is_none() {
             let other = self.name_of(features[0], "feature ");
             return Err(format!("it repeats {other}, which is not carried over"));
         }
@@ -8439,43 +9977,14 @@ impl<'a> Converter<'a> {
                 "pattern-source",
             ));
         }
-        // copies the pattern leaves out: SolidCraft's patterns make every copy
+        // copies the pattern leaves out: (place along direction 2, along direction 1) from 1
         let left_out = head
             .iter()
             .find_map(|&r| match &m.get_as(r, n::LEFT_OUT_COPIES)?.body {
                 Body::LeftOutCopies { copies } if !copies.is_empty() => Some(copies.clone()),
                 _ => None,
-            });
-        if let Some(copies) = left_out {
-            let places: Vec<String> = copies
-                .iter()
-                .take(6)
-                .map(|&(second, first)| {
-                    if circular {
-                        format!("{second}")
-                    } else {
-                        format!("{first} along the first direction and {second} along the second")
-                    }
-                })
-                .collect();
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "{name} leaves out {} of its copies in the part (the original counted as \
-                     1: {}{}); SolidCraft's pattern cannot leave copies out and makes them \
-                     all, so the body has more of them than the part",
-                    copies.len(),
-                    places.join("; "),
-                    if copies.len() > places.len() {
-                        "; ..."
-                    } else {
-                        ""
-                    }
-                ),
-                "pattern-skipped",
-            );
-        }
+            })
+            .unwrap_or_default();
         // a flag: `None` when the reference is empty
         let flag = |r: u32| match m.get_as(r, n::BOOLEAN).map(|x| &x.body) {
             Some(Body::Boolean { value }) => Ok(Some(*value)),
@@ -8494,13 +10003,16 @@ impl<'a> Converter<'a> {
                 .find_map(|l| match l.body {
                     Body::IntLink { parameter, int } if int == r => Some(parameter),
                     _ => None,
-                })
-                .and_then(|p| self.parameter(p));
+                });
+            let whole = is_the_count(linked.and_then(|p| self.parameter_value(p)), *value);
+            let linked = linked.and_then(|p| self.parameter(p));
             let plain = linked.filter(|name| {
-                self.out
-                    .parameters
-                    .iter()
-                    .any(|p| p.name == *name && p.plain(&self.out.parameters))
+                whole
+                    && self
+                        .out
+                        .parameters
+                        .iter()
+                        .any(|p| p.name == *name && p.plain())
             });
             Ok(match (plain, linked) {
                 (Some(name), _) => (*value, name.to_string(), None),
@@ -8523,11 +10035,21 @@ impl<'a> Converter<'a> {
             Ok((value, name.to_string()))
         };
         let type_at = |i: usize| tail.get(i).and_then(|&r| m.type_of(r));
-        let boxes: Vec<[V3; 2]> = features
-            .iter()
-            .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
-            .collect();
+        // the corners of what it repeats
+        let repeated: Vec<V3> = if solids.is_some() {
+            self.body_corners()
+        } else {
+            features
+                .iter()
+                .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
+                .flat_map(|b| corners(&b))
+                .collect()
+        };
         let mut reach: Vec<V3> = Vec::new();
+        // how many places the pattern has along each direction, and whether its left-out
+        // copies can be counted off along them
+        let mut places = [1, 1];
+        let mut counted = true;
         let kind = if circular {
             let Some(k) = (0..tail.len()).find(|&i| {
                 type_at(i) == Some(n::INT_PARAMETER)
@@ -8548,6 +10070,7 @@ impl<'a> Converter<'a> {
             };
             let mut flags = tail[k + 4..].iter().map(|&r| flag(r));
             let reversed = flags.next().transpose()?.flatten().unwrap_or(false);
+            let centred = flags.next().transpose()?.flatten().unwrap_or(false);
             for other in flags {
                 if other? == Some(true) {
                     return Err("it has a setting that is not understood".into());
@@ -8578,24 +10101,26 @@ impl<'a> Converter<'a> {
             } else {
                 return Err(format!("its angle {value} is more than a full turn"));
             };
-            let reversed = reversed && !(whole && !incremental) && angle.is_some();
+            let part = !(whole && !incremental) && angle.is_some();
+            // on both sides of a full turn the copies stand where they do on one
+            counted = !centred;
+            let (reversed, centred) = (reversed && part, centred && part);
+            places[0] = copies;
             let sign = if reversed != (signed < 0.0) {
                 -1.0
             } else {
                 1.0
             };
-            for b in &boxes {
-                for corner in corners(b) {
-                    let r = sub(corner, origin);
-                    let along = mul(direction, dot(r, direction));
-                    let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
-                    for i in 1..copies.min(720) {
-                        let t = sign * step * f64::from(i);
-                        reach.push(add(
-                            origin,
-                            add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
-                        ));
-                    }
+            for &corner in &repeated {
+                let r = sub(corner, origin);
+                let along = mul(direction, dot(r, direction));
+                let (u, v) = (sub(r, along), cross(direction, sub(r, along)));
+                for i in 1..copies.min(720) {
+                    let t = sign * step * place(i, centred);
+                    reach.push(add(
+                        origin,
+                        add(along, add(mul(u, t.cos()), mul(v, t.sin()))),
+                    ));
                 }
             }
             PatternKind::Circular {
@@ -8604,6 +10129,7 @@ impl<'a> Converter<'a> {
                 count,
                 angle,
                 reversed,
+                centred,
             }
         } else {
             let Some(k) = (0..tail.len()).find(|&i| {
@@ -8618,6 +10144,7 @@ impl<'a> Converter<'a> {
             let mut offsets = vec![[0.0; 3]];
             for d in 0..2 {
                 if tail[k + d] == 0 {
+                    counted &= d == 1;
                     continue;
                 }
                 let (copies, count, loose) = count(tail[k + d])?;
@@ -8644,9 +10171,12 @@ impl<'a> Converter<'a> {
                     .map_while(|j| tail.get(k + 6 + 2 * j + d))
                     .map(|&r| flag(r));
                 let extent = flags.next().transpose()?.flatten().unwrap_or(false);
-                for other in flags {
-                    if other? == Some(true) {
-                        return Err("it has a setting that is not understood".into());
+                let mut centred = false;
+                for (j, other) in flags.enumerate() {
+                    match (j, other? == Some(true)) {
+                        (2, set) => centred = set,
+                        (_, true) => return Err("it has a setting that is not understood".into()),
+                        _ => {}
                     }
                 }
                 if copies < 1 || value <= 0.0 {
@@ -8663,18 +10193,24 @@ impl<'a> Converter<'a> {
                 } else {
                     (value, spacing)
                 };
-                let far = mul(direction, 10.0 * step * (f64::from(copies) - 1.0));
-                offsets = offsets.iter().flat_map(|&o| [o, add(o, far)]).collect();
+                places[d] = copies;
+                counted &= !centred;
+                // the outermost copies: the last, and with copies on both sides the one before it
+                let far = |i: u32| mul(direction, 10.0 * step * place(i, centred));
+                let ends = [far(copies - 1), far(copies.saturating_sub(2))];
+                offsets = offsets
+                    .iter()
+                    .flat_map(|&o| [o, add(o, ends[0]), add(o, ends[1])])
+                    .collect();
                 rows.push(PatternRow {
                     direction: vec3(direction),
                     count,
                     spacing,
+                    centred,
                 });
             }
-            for b in &boxes {
-                for corner in corners(b) {
-                    reach.extend(offsets.iter().map(|&o| add(corner, o)));
-                }
+            for &corner in &repeated {
+                reach.extend(offsets.iter().map(|&o| add(corner, o)));
             }
             let mut rows = rows.into_iter();
             let Some(first) = rows.next() else {
@@ -8685,12 +10221,42 @@ impl<'a> Converter<'a> {
                 second: rows.next(),
             }
         };
+        let skip: Option<Vec<LeftOut>> = left_out
+            .iter()
+            .map(|&(second, first)| {
+                let (first, second) = if circular { (second, first) } else { (first, second) };
+                let inside = (1..=places[0]).contains(&first) && (1..=places[1]).contains(&second);
+                (counted && inside && (first, second) != (1, 1)).then(|| LeftOut {
+                    number: (first - 1) * places[1] + second,
+                    steps: [first - 1, second - 1],
+                })
+            })
+            .collect();
+        if skip.is_none() {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} leaves out {} of its copies in the part, and which ones is not \
+                     known; it is written with all of them, so the body has more of them than \
+                     the part",
+                    left_out.len()
+                ),
+                "pattern-skipped",
+            );
+        }
         self.copies_join(&sources);
         self.copies_named(name, &sources);
+        if solids.as_ref().is_some_and(|s| s.join) {
+            let joined = self.bodies_named(tail).unwrap_or_default();
+            self.worked_on.extend(joined.iter().map(|&b| (b, number)));
+        }
         self.out.steps.push(Step::Pattern(Pattern {
             name: name.to_string(),
             features: sources,
+            solids,
             kind,
+            skip: skip.unwrap_or_default(),
         }));
         self.built.push((number, Built::new(name, Kind::Pattern)));
         for parameter in unlinked {
@@ -8704,6 +10270,487 @@ impl<'a> Converter<'a> {
         for p in reach {
             self.grow(p);
         }
+        Ok(())
+    }
+
+    /// A generator's parameter by its own name, which stands behind a prefix (`iFeature1:1:`):
+    /// the name it has here, and its value.
+    fn generated(&self, properties: &[u32], own: &str) -> R<(String, f64)> {
+        properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::PARAMETER)?.body {
+                Body::Parameter { name, value, .. } if name.rsplit(':').next() == Some(own) => {
+                    Some((self.parameter(p)?.to_string(), *value))
+                }
+                _ => None,
+            })
+            .ok_or_else(|| format!("its parameter {own} could not be read"))
+    }
+
+    /// The planes among a feature's properties: origin (cm) and the two directions.
+    fn planes_of(&self, properties: &[u32]) -> Vec<(V3, V3, V3)> {
+        properties
+            .iter()
+            .filter_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane {
+                    origin,
+                    dir_u,
+                    dir_v,
+                } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A typed number of a step as an expression: the parameter by its name, or the number
+    /// with its unit. Says also whether a parameter stands there.
+    fn typed(&self, amount: Amount, nodes: &[u32], unit: &str) -> (String, bool) {
+        let name = |i: usize| nodes.get(i).and_then(|&p| self.parameter(p));
+        let number = |v: f64| (format!("{}{unit}", text(v)), false);
+        let value = |i: usize| {
+            let value = nodes.get(i).and_then(|&p| self.parameter_value(p));
+            value.unwrap_or(0.0) * if unit == " mm" { 10.0 } else { 1.0 }
+        };
+        match amount {
+            Amount::Number(v) => number(v),
+            Amount::Given(i) => match name(i) {
+                Some(p) => (p.to_string(), true),
+                None => number(value(i)),
+            },
+            Amount::Negated(i) => match name(i) {
+                Some(p) => (format!("-{p}"), true),
+                None => number(-value(i)),
+            },
+        }
+    }
+
+    /// A feature that moves, turns or scales whole bodies: Move Body, and the direct edits
+    /// Move, Rotate and Scale of bodies. The stored matrix says what it does; the numbers the
+    /// user typed stand for it where they say the same (FORMAT.md, MAPPING.md "Move body,
+    /// direct edit").
+    fn place_bodies(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let list = properties.get(1).and_then(|&p| m.placements(p));
+        let transform = match list.as_deref() {
+            Some([one]) => *one,
+            Some([]) | None => return Err("how it places the bodies could not be read".into()),
+            Some(_) => {
+                return Err("it places the bodies several times over, which is not carried over yet"
+                    .into())
+            }
+        };
+        let Some(Body::Transform { matrix }) =
+            m.get_as(transform, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it places the bodies by could not be read".into());
+        };
+        let named = self.bodies_named(properties).unwrap_or_default();
+        if named.is_empty() {
+            return Err("the bodies it works on could not be read".into());
+        }
+        let Some(bodies) = self.names_known(&named) else {
+            return Err(
+                "a body it works on has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        let placed = m.placed_by(transform);
+        let values = |nodes: &[u32; 3]| {
+            let value = |p: u32| self.parameter_value(p).unwrap_or(f64::NAN);
+            nodes.map(value)
+        };
+        let point = |p: u32| m.work_point(p).map(|p| mul(p, 10.0));
+        let corners = self.body_corners();
+        // whether every number of the step that the user typed is a parameter there
+        let mut linked = true;
+
+        let (step, moved): (Step, Vec<V3>) = if kind == Kind::Scale {
+            let Some(Placed::Scale {
+                point: centre,
+                factors,
+                uniform,
+            }) = placed
+            else {
+                return Err("the numbers it scales by could not be read".into());
+            };
+            let centre = point(centre).ok_or("the point it scales about could not be read")?;
+            let uniform = match m.get_as(uniform, n::BOOLEAN).map(|r| &r.body) {
+                Some(Body::Boolean { value }) => *value,
+                _ => return Err("the numbers it scales by could not be read".into()),
+            };
+            let by = placing::scaled_by(matrix, centre).ok_or(
+                "it does not scale along the part's own directions about its point, which is \
+                 not carried over",
+            )?;
+            let amounts = placing::factors_by(by, values(&factors), uniform);
+            let mut texts = Vec::new();
+            for a in amounts {
+                let (text, given) = self.typed(a, &factors, "");
+                linked &= given;
+                texts.push(text);
+            }
+            let moved = corners.iter().map(|&p| placing::scale(by, centre, p));
+            (
+                Step::Scale(Scale {
+                    name: name.to_string(),
+                    bodies,
+                    origin: vec3(centre),
+                    factors: texts,
+                }),
+                moved.collect(),
+            )
+        } else {
+            let (turned, shift) = placing::parts(matrix);
+            if !placing::is_turn(&turned) {
+                return Err("its matrix mirrors or distorts the bodies".into());
+            }
+            let mut turn = None;
+            let mut rest = shift;
+            if let Some((axis, angle)) = placing::axis_and_angle(&turned) {
+                // about the axis it names, by the angle typed
+                let given = match placed {
+                    Some(Placed::Turn {
+                        angle,
+                        axis,
+                        point: through,
+                    }) => (|| {
+                        let Body::Axis { origin, direction } = &m.get_as(axis, n::AXIS)?.body
+                        else {
+                            return None;
+                        };
+                        let through = match through {
+                            Some(p) => point(p)?,
+                            None => mul(*origin, 10.0),
+                        };
+                        let by = self.parameter_value(angle)?;
+                        let axis = geom::unit(*direction)?;
+                        let axis = placing::turned_by(&turned, shift, through, axis, by)?;
+                        Some((vec3(through), axis, self.parameter(angle)?.to_string()))
+                    })(),
+                    _ => None,
+                };
+                if given.is_some() {
+                    rest = [0.0; 3];
+                } else {
+                    linked = false;
+                }
+                let plain = format!("{} deg", text(angle.to_degrees()));
+                turn = Some(given.unwrap_or(([0.0; 3], axis, plain)));
+            }
+            let (by, amounts) = match (&turn, placed) {
+                (None, Some(Placed::Drag { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, true))
+                }
+                (None, Some(Placed::Move { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, false))
+                }
+                _ => ([0; 3], rest.map(Amount::Number)),
+            };
+            let translate = amounts.map(|a| {
+                let (text, given) = self.typed(a, &by, " mm");
+                linked &= given || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                text
+            });
+            let moved = corners.iter().map(|&p| placing::place(&turned, shift, p));
+            (
+                Step::Move(Move {
+                    name: name.to_string(),
+                    bodies,
+                    turn,
+                    translate,
+                }),
+                moved.collect(),
+            )
+        };
+        for p in moved {
+            self.grow(p);
+        }
+        self.out.steps.push(step);
+        self.built.push((number, Built::new(name, kind)));
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the bodies where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
+    }
+
+    /// The teeth of the spur gear generator: the body is cut down to the tip circle where it
+    /// reaches past it, then one gap between two teeth is cut and repeated about the axis.
+    /// Docs: FORMAT.md "Spur gear", MAPPING.md "Spur gear".
+    fn spur_gear(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let given = |own: &str| self.generated(properties, own);
+        if given("da_straighttooth")?.1 < 0.5 {
+            return Err("its teeth are helical, which are not carried over yet".into());
+        }
+        let (count, teeth) = given("da_z")?;
+        if !(1.0..=10_000.0).contains(&teeth) || teeth.fract() != 0.0 {
+            return Err(format!("its number of teeth {teeth} is not a whole number"));
+        }
+        let (tip, root, width) = (given("da_da")?, given("da_df")?, given("da_b")?);
+        let teeth = Teeth {
+            count: (&count, teeth as u32),
+            tip: (&tip.0, tip.1 * 10.0),
+            root: (&root.0, root.1 * 10.0),
+        };
+        let (point, axis, blank) = properties
+            .iter()
+            .find_map(|&p| m.cylinder(p))
+            .ok_or("the cylinder it stands on could not be read")?;
+        let (origin, x, y) = *self
+            .planes_of(properties)
+            .first()
+            .ok_or("the plane its teeth start at could not be read")?;
+        let (axis, x, y) = (unit(axis)?, unit(x)?, unit(y)?);
+        let normal = cross(x, y);
+        if (dot(normal, axis).abs() - 1.0).abs() > 1e-9 {
+            return Err("the plane its teeth start at does not stand across its axis".into());
+        }
+        // the plane need not start on the axis
+        let along = dot(sub(origin, point), axis);
+        let frame = Frame {
+            origin: mul(add(point, mul(axis, along)), 10.0),
+            x,
+            y,
+            normal,
+        };
+        let (gap, inside) = teeth
+            .gap()
+            .ok_or("its numbers do not give the gap between two teeth")?;
+
+        // the teeth run from the plane against its normal
+        let mut cut = |own: &str, items: Vec<Item>, inside: V2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(width.0.clone()),
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        let mut b = Built::new(name, Kind::SpurGear);
+        // a shaft thicker than the gear is turned down first, a ring bored out
+        let reach = blank * 10.0;
+        if teeth.internal() || reach > tip.1 * 5.0 + 1e-6 {
+            let own = format!("{name}_tip");
+            let (items, inside) = teeth.to_tip(reach * 1.1);
+            cut(&own, items, inside);
+            b.more.push(own);
+        }
+        cut(name, gap, inside);
+        let all = format!("{name}_teeth");
+        self.out.steps.push(Step::Pattern(Pattern {
+            name: all.clone(),
+            features: vec![name.to_string()],
+            solids: None,
+            kind: PatternKind::Circular {
+                origin: vec3(frame.origin),
+                direction: vec3(normal),
+                count: count.clone(),
+                angle: None,
+                reversed: false,
+                centred: false,
+            },
+            skip: Vec::new(),
+        }));
+        b.more.push(all);
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// The keyways a generator cuts in a shaft or in a hub's bore
+    /// (docs/inventor/MAPPING.md "Shaft keyway, hub keyway").
+    fn keyway(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let given = |own: &str| -> R<(String, f64)> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let shaft = kind == Kind::ShaftKeyway;
+        let (diameter, width, depth) = (given("da_d")?, given("da_b")?, given("da_t")?);
+        let (count, copies) = self.generated(properties, "da_N")?;
+        if !(1.0..=1000.0).contains(&copies) || copies.fract() != 0.0 {
+            return Err(format!("its number of keyways {copies} is not a whole number"));
+        }
+        // the angle is the whole one, or the step from one keyway to the next
+        let apart = self.generated(properties, "da_angle")?.1;
+        let round = |angle: f64| (angle - TAU).abs() < 1e-6;
+        if copies > 1.0 && !round(apart) && !round(apart * copies) {
+            return Err(format!(
+                "its {copies} keyways do not stand evenly around the axis, which is not carried over yet"
+            ));
+        }
+        let turned = self.generated(properties, "da_a")?.1;
+        let corner = given("da_RR").ok().filter(|r| r.1 > 1e-6);
+
+        let on_axis = if shaft {
+            properties.iter().find_map(|&p| m.cylinder(p)).map(|c| c.0)
+        } else {
+            properties.iter().find_map(|&p| m.work_point(p))
+        }
+        .ok_or("the axis it stands about could not be read")?;
+        let planes = self.planes_of(properties);
+        let (Some(&start), Some(&reference)) = (planes.first(), planes.get(1)) else {
+            return Err("the planes it is placed by could not be read".into());
+        };
+        let normal = unit(cross(start.1, start.2))?;
+        let first = cross(normal, unit(cross(reference.1, reference.2))?);
+        if (dot(first, first) - 1.0).abs() > 1e-9 {
+            return Err("the plane its angle counts from does not stand along the axis".into());
+        }
+        // the angle counts down about the start plane's normal
+        let (sin, cos) = turned.sin_cos();
+        let out = sub(mul(first, cos), mul(cross(normal, first), sin));
+        // the start plane need not begin on the axis
+        let along = dot(sub(start.0, on_axis), normal);
+        let centre = mul(add(on_axis, mul(normal, along)), 10.0);
+
+        let mut bore = None;
+        let (frame, items, inside, extent) = if shaft {
+            for own in ["da_X1", "da_X2"] {
+                if (given(own)?.1 - width.1 / 2.0).abs() > 1e-6 {
+                    return Err("its ends are not round, which is not carried over yet".into());
+                }
+            }
+            let (length, offset) = (given("da_gl")?, given("da_X")?);
+            let (items, inside) = keyway::Slot {
+                width: (&width.0, width.1),
+                length: (&length.0, length.1),
+                offset: (&offset.0, offset.1),
+            }
+            .outline()
+            .ok_or("its numbers do not give a slot")?;
+            // on the shaft's wall, along the shaft away from the start plane
+            let x = mul(normal, -1.0);
+            let frame = Frame {
+                origin: add(centre, mul(out, diameter.1 / 2.0)),
+                x,
+                y: cross(out, x),
+                normal: out,
+            };
+            let floor = (corner.as_ref()).map(|_| {
+                let along = add(mul(x, inside[0]), mul(frame.y, width.1 / 2.0));
+                add(add(frame.origin, along), mul(out, -depth.1))
+            });
+            (frame, items, inside, (depth.0.clone(), Some(depth.0.clone()), floor))
+        } else {
+            let &end = planes.get(2).ok_or("the plane it ends at could not be read")?;
+            let across = unit(cross(end.1, end.2))?;
+            let length = dot(sub(start.0, end.0), normal) * 10.0;
+            if (dot(across, normal).abs() - 1.0).abs() > 1e-9 || length < 1e-6 {
+                return Err("the plane it ends at does not lie behind the one it starts at".into());
+            }
+            let groove = keyway::Groove {
+                bore: (&diameter.0, diameter.1),
+                width: (&width.0, width.1),
+                depth: (&depth.0, depth.1),
+                corner: corner.as_ref().map(|c| (c.0.as_str(), c.1)),
+            };
+            let (items, inside) = groove
+                .outline()
+                .ok_or("its numbers do not give a keyway")?;
+            if self.made_wall(centre, normal, diameter.1 / 2.0) {
+                bore = Some(groove.circle());
+            }
+            let frame = Frame {
+                origin: centre,
+                x: cross(out, normal),
+                y: out,
+                normal,
+            };
+            (frame, items, inside, (format!("{} mm", num(length)), None, None))
+        };
+        let (distance, distance2, floor) = extent;
+        if floor.is_some() && copies > 1.0 {
+            return Err("its several keyways have round corners at the floor, which are not carried over yet".into());
+        }
+        let mut b = Built::new(name, kind);
+        let mut cut = |own: &str, frame, items, inside, distance, distance2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(distance),
+                distance2,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        if let Some((items, inside)) = bore {
+            let own = format!("{name}_bore");
+            cut(&own, frame.clone(), items, inside, distance.clone(), None);
+            b.more.push(own);
+        }
+        cut(name, frame, items, inside, distance, distance2);
+        if let (Some(at), Some((radius, _))) = (floor, corner) {
+            let own = format!("{name}_floor");
+            self.out.steps.push(Step::Fillet(Fillet {
+                name: own.clone(),
+                edges: vec![vec3(at)],
+                radius,
+                tangent_chain: true,
+                feature: None,
+            }));
+            b.more.push(own);
+        }
+        if copies > 1.0 {
+            let own = format!("{name}_all");
+            self.out.steps.push(Step::Pattern(Pattern {
+                name: own.clone(),
+                features: vec![name.to_string()],
+                solids: None,
+                kind: PatternKind::Circular {
+                    origin: vec3(centre),
+                    direction: vec3(normal),
+                    count,
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: Vec::new(),
+            }));
+            b.more.push(own);
+        }
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
         Ok(())
     }
 
@@ -8874,6 +10921,72 @@ impl<'a> Converter<'a> {
         )
     }
 
+    /// The flat face that the hole `number` ends at, named by the face item `item`, on the
+    /// body the file had before it: a point of its plane (mm) and its normal. `None` when the
+    /// face is not flat, not found there, or stands for faces in several planes. Docs:
+    /// FORMAT.md "Hole" (extent 7) and "Faces that a feature refers to".
+    fn hole_end_plane(&self, number: u32, item: u32) -> Option<(V3, V3)> {
+        let ids = match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
+            Some(Body::FaceItem { ids }) => ids,
+            _ => return None,
+        };
+        let around = self.around_of(self.m.get(number)?.index?);
+        let around = around.as_ref().as_ref().ok()?;
+        let mut plane: Option<(V3, V3)> = None;
+        for solid in &around.before {
+            for face in &solid.faces {
+                if !face.matched.iter().any(|(id, _)| ids.contains(id)) {
+                    continue;
+                }
+                let Some(Surface::Plane { origin, normal, .. }) = solid.surfaces.get(face.surface)
+                else {
+                    return None;
+                };
+                let normal = geom::unit(*normal)?;
+                let (o, n) = *plane.get_or_insert((*origin, normal));
+                if dot(n, normal).abs() < 1.0 - 1e-9 || dot(sub(*origin, o), n).abs() > 1e-5 {
+                    return None;
+                }
+            }
+        }
+        plane
+    }
+
+    /// How far from its plane (mm) the hole `number` ends that goes up to a face which does
+    /// not lie across it: the walls it left in its own step of the stored solid's history
+    /// end on that face, and the hole ends a little behind the last of them, in the air
+    /// before the body goes on. Docs: MAPPING.md "Hole".
+    fn hole_past(&self, number: u32, centres: &[V3], direction: V3, radius: f64) -> R<f64> {
+        let index = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = around
+            .as_ref()
+            .as_ref()
+            .map_err(|why| format!("the body after it cannot be read from the file ({why})"))?;
+        let after = Bodies::of(&around.after);
+        let mut end = f64::NEG_INFINITY;
+        let mut room = f64::INFINITY;
+        for &centre in centres {
+            let wall = drill::wall_end(&around.after, centre, direction, radius)
+                .ok_or("its step in the file made no wall up to the face it ends at")?;
+            let free = after
+                .room(add(centre, mul(direction, wall)), direction, radius)
+                .map_err(|why| format!("it ends at a face that does not lie across it, and {why}"))?;
+            end = end.max(wall);
+            room = room.min(wall + free / 2.0);
+        }
+        if room <= end {
+            return Err("it ends at faces that do not lie across it, at different depths".into());
+        }
+        // the walls are asked at a few points of their edges: up to a tenth of the radius
+        // short of where they end
+        Ok((end + radius / 5.0).min(room))
+    }
+
     /// The circles of a hole made as cuts, about its centres: drawn into its sketch when
     /// that holds no curve that bounds a region (a circle would divide the regions an
     /// earlier feature picked), otherwise into a sketch of the hole's own in the same
@@ -8963,6 +11076,32 @@ impl<'a> Converter<'a> {
         Some(name)
     }
 
+    /// Names the thread of a tapped hole, which stays a plain bore.
+    fn lose_thread(&mut self, number: u32, name: &str) {
+        match self.threads.get(&number).cloned() {
+            Some((thread, false)) => self.lose(
+                "degraded",
+                name,
+                format!(
+                    "the thread {thread} of {name} is not carried over; the hole keeps its \
+                     drilled diameter"
+                ),
+                "hole-thread",
+            ),
+            Some((thread, true)) => self.lose(
+                "degraded",
+                name,
+                format!(
+                    "the tapered thread {thread} of {name} is not carried over: the hole keeps \
+                     its drilled diameter, and the cone the file cuts for the thread stays in \
+                     the body"
+                ),
+                "hole-taper",
+            ),
+            None => {}
+        }
+    }
+
     /// Docs: FORMAT.md "Hole", MAPPING.md "Hole".
     fn hole(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
         let m = self.m;
@@ -8985,31 +11124,24 @@ impl<'a> Converter<'a> {
         };
         let value = |i: usize| self.parameter_value(at(i)).unwrap_or(0.0);
 
-        if flag(27) {
-            return Err(
-                "its start is extended back through the material in front of it, which \
-                 SolidCraft's hole does not do"
-                    .into(),
-            );
-        }
-        if flag(26) || at(22) != 0 || at(23) != 0 {
-            return Err("it has a setting (property 22, 23 or 26) that is not understood".into());
-        }
+        // drilled both ways from its plane
+        let both = flag(26);
+        let extended = flag(27) || both;
         let diameter = parameter(1, "diameter")?;
         if value(1) <= 0.0 {
             return Err("its diameter is not positive".into());
         }
-        let form = match enum_value(0, n::HOLE_KIND) {
+        let kind = enum_value(0, n::HOLE_KIND);
+        let form = match kind {
             Some(0) => HoleForm::Plain,
             Some(1) => HoleForm::Countersink {
                 diameter: parameter(3, "countersink diameter")?,
                 angle: parameter(5, "countersink angle")?,
             },
-            Some(2) => HoleForm::Counterbore {
+            Some(2 | 3) => HoleForm::Counterbore {
                 diameter: parameter(3, "counterbore diameter")?,
                 depth: parameter(4, "counterbore depth")?,
             },
-            Some(3) => return Err("it is a spotface hole, which SolidCraft's hole has not".into()),
             other => {
                 return Err(format!(
                     "its kind ({}) is not understood",
@@ -9021,15 +11153,41 @@ impl<'a> Converter<'a> {
         let (normal, centres, points, flats) = placed;
         let along = flag(17);
         let direction = if along { normal } else { mul(normal, -1.0) };
+        if both && (kind != Some(0) || enum_value(9, n::EXTENT) != Some(5)) {
+            return Err(
+                "it runs both ways from its plane, which is understood only for a plain hole \
+                 through all"
+                    .into(),
+            );
+        }
+        let extends = if both {
+            "runs both ways"
+        } else {
+            "extends its start back"
+        };
         // the radius of the hole and of its counterbore, mm
         let (bore, wide) = (value(1) * 5.0, value(3) * 5.0);
+        // a spotface is a counterbore whose hole is as deep as stated below its floor
+        let spotface = kind == Some(3);
         // how deep a blind hole is, mm
-        let deep = value(2) * 10.0;
+        let deep = (value(2) + if spotface { value(4) } else { 0.0 }) * 10.0;
         let start = centres[0];
 
         let blind = |i: usize| {
             let tip = value(i);
             (tip > 1e-9 && tip < std::f64::consts::PI - 1e-9).then(|| parameter(i, "drill point"))
+        };
+        // it ends at a face that does not lie across it: behind that face, in the air
+        let mut past = false;
+        // the point of the first axis in a plane across it
+        let level = |point: V3, across: V3, what: &str| {
+            let depth = dot(sub(point, start), direction);
+            if dot(across, direction).abs() < 1.0 - 1e-9 || depth < 1e-6 {
+                return Err(format!(
+                    "{what} it ends at does not lie across its axis in front of it"
+                ));
+            }
+            Ok(add(start, mul(direction, depth)))
         };
         let (end, tip_angle) = match enum_value(9, n::EXTENT) {
             Some(5) => (HoleEnd::Through, None),
@@ -9037,35 +11195,40 @@ impl<'a> Converter<'a> {
                 if value(2) <= 0.0 {
                     return Err("its depth is not positive".into());
                 }
-                (
-                    HoleEnd::Depth(parameter(2, "depth")?),
-                    blind(6).transpose()?,
-                )
+                let mut depth = parameter(2, "depth")?;
+                if spotface {
+                    depth = format!("{depth} + {}", parameter(4, "spotface depth")?);
+                }
+                (HoleEnd::Depth(depth), blind(6).transpose()?)
             }
             Some(7) => {
-                let Some(Body::Plane {
-                    origin,
-                    dir_u,
-                    dir_v,
-                }) = self.prop(properties, 13, n::PLANE).map(|r| &r.body)
-                else {
-                    return Err(if m.type_of(at(14)) == Some(n::HOLE_END_FACE) {
-                        "it ends at a face, which is not read yet".into()
-                    } else {
-                        "the plane it ends at could not be read".into()
-                    });
+                let to = match self.prop(properties, 13, n::PLANE).map(|r| &r.body) {
+                    Some(Body::Plane {
+                        origin,
+                        dir_u,
+                        dir_v,
+                    }) => {
+                        let across = unit(cross(*dir_u, *dir_v))?;
+                        level(mul(*origin, 10.0), across, "the plane")?
+                    }
+                    _ if m.type_of(at(14)) == Some(n::FACE_ITEM) => {
+                        match self.hole_end_plane(number, at(14)) {
+                            Some((point, normal))
+                                if dot(normal, direction).abs() > 1.0 - 1e-9 =>
+                            {
+                                level(point, normal, "the face")?
+                            }
+                            _ => {
+                                past = true;
+                                let deep = self.hole_past(number, &centres, direction, bore)?;
+                                add(start, mul(direction, deep))
+                            }
+                        }
+                    }
+                    _ => return Err("the plane it ends at could not be read".into()),
                 };
-                let across = unit(cross(*dir_u, *dir_v))?;
-                let depth = dot(sub(mul(*origin, 10.0), start), direction);
-                if dot(across, direction).abs() < 1.0 - 1e-9 || depth < 1e-6 {
-                    return Err(
-                        "the plane it ends at does not lie across its axis in front of it".into(),
-                    );
-                }
-                (
-                    HoleEnd::To(vec3(add(start, mul(direction, depth)))),
-                    blind(6).transpose()?,
-                )
+                let tip = if past { None } else { blind(6).transpose()? };
+                (HoleEnd::To(vec3(to)), tip)
             }
             other => {
                 return Err(format!(
@@ -9086,13 +11249,32 @@ impl<'a> Converter<'a> {
         }
         let near_end = reach.iter().copied().fold(f64::INFINITY, f64::min);
         let far_end = reach.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        if far_end < 1e-6 {
+        // all of the body lies before the plane: only what an extended start takes is cut
+        let behind = far_end < 1e-6;
+        if behind && !extended {
             return Err("it runs away from the body".into());
         }
         // Inventor drills from the plane of the centres, SolidCraft from where the axis
         // enters the body: another hole when a centre is in the air (MAPPING.md "Hole")
         let plain = form == HoleForm::Plain && tip_angle.is_none();
-        let starts = match &points {
+        let widest = if form == HoleForm::Plain { bore } else { bore.max(wide) };
+        // what lies before the plane and goes with the hole when its start is extended
+        let back = extended
+            && near_end < -1e-6
+            && self
+                .hole_starts(number, &centres, mul(direction, -1.0), widest)
+                .is_none_or(|starts| {
+                    starts.iter().any(|s| {
+                        !matches!(
+                            s,
+                            Start::Air {
+                                enters: None,
+                                beside: false
+                            }
+                        )
+                    })
+                });
+        let mut starts = match &points {
             // within its widest cylinder: what stands beside a counterbore counts too
             Some(_) if form != HoleForm::Plain => {
                 self.hole_starts(number, &centres, direction, bore.max(wide))
@@ -9100,6 +11282,14 @@ impl<'a> Converter<'a> {
             Some(_) => self.hole_starts(number, &centres, direction, bore),
             None => None,
         };
+        if back {
+            // the material before the plane is gone when the hole is drilled
+            for s in starts.iter_mut().flatten() {
+                if *s == Start::Inside {
+                    *s = Start::Face;
+                }
+            }
+        }
         let off = near_end > 1e-6 && end != HoleEnd::Through;
         // a centre in the material: SolidCraft's hole drills what lies behind the plane too
         let inside = starts
@@ -9127,6 +11317,31 @@ impl<'a> Converter<'a> {
                     _ => false,
                 })
             });
+        // the cut that takes out what lies before the plane: the widest circle of the hole,
+        // the other way, through all
+        let backwards = |name: String, sketch: &str, at: &[V2], flip: bool, ring: bool| {
+            Step::Extrude(Extrude {
+                name,
+                sketch: sketch.to_string(),
+                profiles: at
+                    .iter()
+                    .flat_map(|&c| {
+                        std::iter::once(c).chain(ring.then(|| [c[0] + (bore + wide) / 2.0, c[1]]))
+                    })
+                    .collect(),
+                operation: Operation::Cut,
+                direction: if along != flip {
+                    Direction::Negative
+                } else {
+                    Direction::Positive
+                },
+                distance: None,
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            })
+        };
         let mut from_plane = false;
         if off || inside || other.is_some() {
             let above = match other {
@@ -9217,6 +11432,16 @@ impl<'a> Converter<'a> {
                         Some(format!("-{tip} / 2")),
                     ));
                 }
+                if back {
+                    b.more.push(format!("{name}_{}", steps.len() + 1));
+                    steps.push(backwards(
+                        b.more[b.more.len() - 1].clone(),
+                        &sketch,
+                        &at,
+                        flip,
+                        rings.len() > 1,
+                    ));
+                }
                 self.out.steps.extend(steps);
                 let what = match (b.more.len(), &tip_angle) {
                     (0, _) => "a cut of circles of its diameter".to_string(),
@@ -9242,17 +11467,7 @@ impl<'a> Converter<'a> {
                     ),
                     "hole-as-cut",
                 );
-                if let Some(thread) = self.threads.get(&number).cloned() {
-                    self.lose(
-                        "degraded",
-                        name,
-                        format!(
-                            "the thread {thread} of {name} is not carried over; the hole keeps \
-                             its drilled diameter"
-                        ),
-                        "hole-thread",
-                    );
-                }
+                self.lose_thread(number, name);
                 self.built.push((number, b));
                 return Ok(());
             }
@@ -9326,6 +11541,73 @@ impl<'a> Converter<'a> {
                 .any(|s| matches!(s, Start::Air { enters: None, .. }))
         });
         let mut b = Built::new(name, Kind::Hole);
+        if behind && !back {
+            return Err("it runs away from the body".into());
+        }
+        // a hole placed by other geometry has no sketch to cut from, and SolidCraft wants its
+        // position on a face: a plain one through all starts where its axis enters the body
+        let mut outside = start;
+        if back && points.is_none() && plain && end == HoleEnd::Through && !behind {
+            let far = add(start, mul(direction, near_end - 10.0));
+            match self.hole_starts(number, &[far], direction, bore).as_deref() {
+                Some(
+                    [Start::Air {
+                        enters: Some(gap),
+                        beside: false,
+                    }],
+                ) => outside = add(far, mul(direction, *gap)),
+                _ => {
+                    return Err(format!(
+                        "it {extends} through the material in front of its plane, it was placed \
+                         by other geometry of the part, and where its axis enters the body is \
+                         not told"
+                    ))
+                }
+            }
+        } else if back {
+            let (Some((_, ids)), Some((slot, at))) = (&points, &flats) else {
+                return Err(format!(
+                    "it {extends} through the material in front of its plane, and it was placed \
+                     by other geometry of the part"
+                ));
+            };
+            let ring = match &form {
+                HoleForm::Plain => (diameter.as_str(), bore),
+                HoleForm::Countersink { diameter, .. }
+                | HoleForm::Counterbore { diameter, .. } => (diameter.as_str(), widest),
+            };
+            let flip = self.sketches[*slot].flip;
+            let Some(sketch) =
+                self.hole_circles(*slot, ids, at, &[ring], &format!("{name}_sketch"))
+            else {
+                return Err(format!(
+                    "it {extends} through the material in front of its plane, and the circles \
+                     about its centres touch"
+                ));
+            };
+            if behind {
+                self.out
+                    .steps
+                    .push(backwards(name.to_string(), &sketch, at, flip, false));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "all of the body lies before the plane of {name}, which {extends}: \
+                         {name} is a cut of circles of its widest diameter from that plane, the \
+                         same body, not a hole feature"
+                    ),
+                    "hole-as-cut",
+                );
+                self.built.push((number, b));
+                return Ok(());
+            }
+            let own = format!("{name}_start");
+            self.out
+                .steps
+                .push(backwards(own.clone(), &sketch, at, flip, false));
+            b.more.push(own);
+        }
         match points {
             None => {
                 self.lose(
@@ -9339,7 +11621,7 @@ impl<'a> Converter<'a> {
                 );
                 self.out
                     .steps
-                    .push(make(name.to_string(), None, false, start));
+                    .push(make(name.to_string(), None, false, outside));
             }
             Some((sketch, ids)) if ids.len() == 1 => {
                 self.out
@@ -9373,23 +11655,21 @@ impl<'a> Converter<'a> {
             self.lose(
                 "degraded",
                 name,
-                format!(
-                    "{name} ends at a plane of the part; it now ends at a fixed point of that plane"
-                ),
+                if past {
+                    format!(
+                        "{name} ends at a face of the part that does not lie across it; it now \
+                         ends flat at a fixed place just behind that face, the same body"
+                    )
+                } else {
+                    format!(
+                        "{name} ends at a plane of the part; it now ends at a fixed point of \
+                         that plane"
+                    )
+                },
                 "hole-extent",
             );
         }
-        if let Some(thread) = self.threads.get(&number).cloned() {
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "the thread {thread} of {name} is not carried over; the hole keeps its \
-                     drilled diameter"
-                ),
-                "hole-thread",
-            );
-        }
+        self.lose_thread(number, name);
         self.built.push((number, b));
         Ok(())
     }
@@ -9406,6 +11686,92 @@ impl<'a> Converter<'a> {
         self.out.steps.extend(late.into_iter().map(Step::Sketch));
         self.out
     }
+}
+
+/// How many steps from the original the copy `i` of a pattern stands (0 the original): one
+/// after the other, or by turns on both sides of it, the first on the side of the direction.
+fn place(i: u32, centred: bool) -> f64 {
+    match (centred, i % 2) {
+        (false, _) => f64::from(i),
+        (true, 1) => f64::from(i.div_ceil(2)),
+        _ => -f64::from(i / 2),
+    }
+}
+
+/// Whether a parameter's value is the count tied to it: Inventor rounds, a parameter of 7.9
+/// makes 8 copies, and SolidCraft takes a whole number only.
+fn is_the_count(parameter: Option<f64>, count: u32) -> bool {
+    parameter.is_some_and(|v| (v - f64::from(count)).abs() <= 1e-9)
+}
+
+/// The radius of a round cylinder's face, below 0 when the face looks at the axis (a bore).
+fn outward_radius(solid: &Solid, face: &Face) -> Option<f64> {
+    match solid.surfaces[face.surface] {
+        crate::brep::Surface::Cone {
+            radius,
+            ratio,
+            sine,
+            cosine,
+            ..
+        } if sine == 0.0 && ratio == 1.0 => {
+            let outward = face.forward == (cosine > 0.0);
+            Some(if outward { radius } else { -radius })
+        }
+        _ => None,
+    }
+}
+
+/// How far outward a cylinder's face of that `outward_radius` goes to have this diameter.
+fn to_diameter(radius: f64, diameter: &str) -> String {
+    // a bore's face looks at its axis: outward is the smaller radius
+    if radius < 0.0 {
+        format!("{} mm - {diameter} / 2", text(-radius))
+    } else {
+        format!("{diameter} / 2 - {} mm", text(radius))
+    }
+}
+
+/// The faces with these ids on `bodies`, those the file had just before the feature that
+/// `does` something to them, each once and with a point that picks it.
+fn named_faces<'b>(
+    ids: &[u32],
+    bodies: &'b [Solid],
+    does: &str,
+) -> R<Vec<(&'b Solid, &'b Face, V3)>> {
+    let mut faces: Vec<(&Solid, &Face, V3)> = Vec::new();
+    for &id in ids {
+        let found: Vec<(&Solid, &Face)> = bodies
+            .iter()
+            .flat_map(|solid| {
+                solid
+                    .faces
+                    .iter()
+                    .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
+                    .map(move |f| (solid, f))
+            })
+            .collect();
+        let (solid, face) = match found[..] {
+            [one] => one,
+            [] => {
+                return Err(format!(
+                    "a face it {does} is not on the bodies the file had before it"
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "a face it {does} stands for {} faces of the body the file had before it",
+                    found.len()
+                ))
+            }
+        };
+        let p = crate::pick::face_point(solid, face).ok_or_else(|| {
+            format!("no point is worked out that picks one of the faces it {does}")
+        })?;
+        if !faces.iter().any(|f| f.2 == vec3(p)) {
+            faces.push((solid, face, vec3(p)));
+        }
+    }
+    Ok(faces)
 }
 
 #[cfg(test)]
@@ -9426,13 +11792,101 @@ mod tests {
     }
 
     #[test]
+    fn the_words_of_a_text_lose_only_the_marks_of_their_font() {
+        for (words, plain) in [
+            ("\\F1;472-7111", "472-7111"),
+            ("\\F29;JOB# \\F1;F-6802", "JOB# F-6802"),
+            ("C:\\Files \\F", "C:\\Files \\F"),
+            ("", ""),
+        ] {
+            assert_eq!(plain_words(words), plain);
+        }
+    }
+
+    #[test]
+    fn a_loop_whose_pieces_do_not_join_is_no_polygon() {
+        let corners = [[0.0, 0.0], [4.0, 0.0], [0.0, 3.0]];
+        let mut pieces: Vec<Piece> =
+            (0..3).map(|i| Piece::Line(corners[i], corners[(i + 1) % 3])).collect();
+        assert_eq!(polygon(&pieces), Ok(corners.to_vec()));
+        pieces.pop();
+        assert_eq!(polygon(&pieces), Err("a loop of its profile is not closed".into()));
+    }
+
+    #[test]
     fn names_solidcraft_keeps_for_itself_are_not_parameter_names() {
-        for name in ["pi", "PI", "sin", "mm", "in", "log10"] {
+        for name in ["pi", "PI", "sin", "mm", "in", "log10", "le", "g"] {
             assert!(!valid_name(name), "{name}");
         }
         for name in ["Pi", "e", "Width", "d0", "MM", "p_pi"] {
             assert!(valid_name(name), "{name}");
         }
+    }
+
+    /// A count that is only a reference to a parameter written as a length keeps its number: the
+    /// reference would hand the length on. One to another count stays a reference.
+    #[test]
+    fn a_reference_to_a_parameter_of_another_unit_keeps_the_value() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let unit = |factor: u32| B::default().zeros(6).list(3, &[factor]).list(3, &[]);
+        let parameter = |name: &str, unit: u32, formula: u32, value: f64| {
+            let b = B::head(&l).text(name).zeros(4).r(unit).r(formula);
+            b.f64(value).f64(value)
+        };
+        let refers = |to: u32| B::default().zeros(6).u32(99).r(to);
+        let raw = nodes(vec![
+            (n::UNIT, unit(3)),
+            (n::UNIT, unit(4)),
+            ("624120bc", B::default()),
+            ("5f9d0022", B::default()),
+            (n::PARAMETER, parameter("fd_n", 1, 0, 10.0)),
+            (n::PARAMETER, parameter("turns", 2, 9, 10.0)),
+            (n::PARAMETER, parameter("teeth", 2, 0, 3.0)),
+            (n::PARAMETER, parameter("copies", 2, 10, 3.0)),
+            (n::FORMULA_PARAMETER, refers(5)),
+            (n::FORMULA_PARAMETER, refers(7)),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let out = Converter::new(
+            &m,
+            None,
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        )
+        .run();
+        let said = |name: &str| {
+            let p = out.parameters.iter().find(|p| p.name == name).unwrap();
+            p.expression.as_str()
+        };
+        assert_eq!(
+            [said("fd_n"), said("turns"), said("teeth"), said("copies")],
+            ["100 mm", "10", "3", "teeth"]
+        );
+        let lost: Vec<_> = out.losses.iter().map(|l| (l.code, &l.subject)).collect();
+        assert_eq!(lost, [("param-formula", &"turns".to_string())]);
+    }
+
+    #[test]
+    fn a_count_follows_only_a_parameter_of_its_value() {
+        assert!(super::is_the_count(Some(8.0), 8));
+        assert!(!super::is_the_count(Some(7.9), 8));
+        assert!(!super::is_the_count(None, 8));
+    }
+
+    #[test]
+    fn a_diameter_is_reached_by_an_offset() {
+        // gt2-20t-6-5.ipt Size3: a bore of radius 4 becomes one of diameter 5
+        assert_eq!(super::to_diameter(-4.0, "d17"), "4 mm - d17 / 2");
+        assert_eq!(super::to_diameter(4.0, "12 mm"), "12 mm / 2 - 4 mm");
     }
 
     #[test]
@@ -9487,6 +11941,10 @@ mod tests {
             "{}",
             pattern.message
         );
+        // the copies of a pattern on both sides go by turns, the first along the direction
+        let places = |centred| (0..5).map(|i| place(i, centred)).collect::<Vec<_>>();
+        assert_eq!(places(false), [0.0, 1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(places(true), [0.0, 1.0, -1.0, 2.0, -2.0]);
         // the plugin's rule: only the lost source makes the mirror a lost feature
         let none: [FeatureNote; 0] = [];
         assert_eq!(

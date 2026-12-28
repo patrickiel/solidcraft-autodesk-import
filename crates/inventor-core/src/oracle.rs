@@ -740,6 +740,9 @@ mod tests {
         // the largest of several solids, and a list cut short
         let two = with_warning(1000.0, 600.0, "solid #2: 3 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 2e-4 mm); solid #9: 8 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 5.829e-3 mm) (+1 more)");
         assert_eq!(reported_gap(&two), 5.829e-3);
+        // the words of 0.72.1, with where the edge furthest off is
+        let where_ = with_warning(1000.0, 600.0, "solid #2: 3 edges lie off their faces' surfaces (up to 2e-4 mm, the edge from (1.000, 2.000, 3.000) to (4.000, 5.000, 6.000)): their tolerances cover the gaps; solid #9: 97 edges lie off their faces' surfaces (up to 5.955e-2 mm, the edge from (0.000, -38.868, 4.265) to (-0.000, 38.868, 1.265)): their tolerances cover the gaps; 70 of them by 3.33e-3 mm or more, too far for a part accurate to 0.00001 mm: in the program that made the file, rebuild the faces there so that they meet, then export it again");
+        assert_eq!(reported_gap(&where_), 5.955e-2);
         assert_eq!(reported_gap(&cube(1000.0, 600.0, 0.0, 5.0)), 0.0);
         assert_eq!(
             reported_gap(&with_warning(1000.0, 600.0, "2 faces turned over")),

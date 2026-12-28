@@ -1536,6 +1536,14 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// The number a name on a face or edge starts with, in the streams that have it.
+    fn name_head(&mut self, version: u32) -> Field<()> {
+        if layouts::solid_name_numbered(version) {
+            self.int()?;
+        }
+        Ok(())
+    }
+
     fn int(&mut self) -> Field<i32> {
         match self.next()? {
             Value::Int(n) => Ok(n),
@@ -3120,6 +3128,7 @@ impl<'a> Reader<'a> {
                 end: r.fields.end,
             })
         };
+        let version = self.stream.version;
         let mut out = Vec::new();
         let mut at = fields(number).and_then(|mut f| f.reference().ok().flatten());
         let mut seen = 0;
@@ -3172,7 +3181,7 @@ impl<'a> Reader<'a> {
                 if matched {
                     // one maker, the face id; then the key of the face's name
                     let read_matched = |f: &mut Fields<'a>| -> Field<Option<Tag>> {
-                        f.int()?;
+                        f.name_head(version)?;
                         let (makers, id, instance, key) = (f.int()?, f.int()?, f.int()?, f.int()?);
                         Ok((makers == 1 && instance == -1 && id >= 0 && key >= 0)
                             .then_some(Tag::Matched(id as u32, key as u32)))
@@ -3181,7 +3190,7 @@ impl<'a> Reader<'a> {
                 }
                 if generated {
                     let read_made = |f: &mut Fields<'a>| -> Field<Option<Tag>> {
-                        f.int()?;
+                        f.name_head(version)?;
                         let n = f.int()?;
                         if !(1..=16).contains(&n) {
                             return Ok(None);
@@ -3207,7 +3216,7 @@ impl<'a> Reader<'a> {
                     return Ok((next, read_made(&mut f).unwrap_or(None)));
                 }
                 let read_name = |f: &mut Fields<'a>| -> Field<Option<(u32, u32)>> {
-                    f.int()?;
+                    f.name_head(version)?;
                     let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
                     if makers != 1 || instance != -1 {
                         return Ok(None);
@@ -4013,7 +4022,7 @@ fn shelled_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let n = f.int()?;
         if !(1..=16).contains(&n) {
             return Ok(None);
@@ -4038,7 +4047,7 @@ pub fn read_before_shell(
     node: &[u8],
     feature: u32,
 ) -> Result<Vec<Solid>, Blocked> {
-    let (mut stream, history) = parsed.with_history(node)?;
+    let (stream, history) = parsed.with_history(node)?;
     let at = history.iter().rposition(|state| {
         state.changes.iter().any(|&change| match change {
             (None, Some(n)) => stream
@@ -4048,6 +4057,38 @@ pub fn read_before_shell(
             _ => false,
         })
     });
+    bodies_before(stream, history, at)
+}
+
+/// The bodies as they were just before faces of a body were deleted: before the newest step of
+/// the history that took a link to one of the face ids `ids` away. The step names no feature;
+/// the links of the deleted faces go in it all together (docs/inventor/FORMAT.md "Delete
+/// face"). Bodies that cannot be carried over are left out, as in [`read_before_shell`].
+pub fn read_before_deleted(
+    parsed: &Parsed,
+    node: &[u8],
+    ids: &[u32],
+) -> Result<Vec<Solid>, Blocked> {
+    let (stream, history) = parsed.with_history(node)?;
+    let at = history.iter().position(|state| {
+        state.changes.iter().any(|&change| match change {
+            (Some(n), None) => stream
+                .records
+                .get(n)
+                .and_then(|r| matched_by(&stream, r))
+                .is_some_and(|(id, _, _)| ids.contains(&id)),
+            _ => false,
+        })
+    });
+    bodies_before(stream, history, at)
+}
+
+/// The bodies that can be carried over as they were before the step `at` of the history.
+fn bodies_before(
+    mut stream: Stream<'_>,
+    history: &[State],
+    at: Option<usize>,
+) -> Result<Vec<Solid>, Blocked> {
     let Some(at) = at else {
         return Err(Blocked::one(
             "the history kept with the stored solid has no step of this feature",
@@ -4322,7 +4363,7 @@ fn blended_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
         Ok((makers == 1 && feature >= 0 && instance == -1).then_some(feature as u32))
     };
@@ -4353,7 +4394,7 @@ fn matched_by(stream: &Stream<'_>, record: &Record) -> Option<(u32, u32, usize)>
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, id, instance, key) = (f.int()?, f.int()?, f.int()?, f.int()?);
         Ok(match owner {
             Some(owner) if makers == 1 && instance == -1 && id >= 0 && key >= 0 => {
@@ -4395,7 +4436,7 @@ fn named_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
         Ok((makers == 1 && feature >= 0 && instance == -1).then_some(feature as u32))
     };
@@ -4629,7 +4670,7 @@ fn makers_of(stream: &Stream<'_>, record: &Record) -> Vec<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let n = f.int()?;
         if !(1..=16).contains(&n) {
             return Ok(Vec::new());
@@ -5467,6 +5508,9 @@ impl Reader<'_> {
                 .unwrap_or_default()
                 .to_string();
             let mut numbers = Vec::new();
+            if kind.starts_with("NMx_") && !layouts::solid_name_numbered(self.stream.version) {
+                numbers.push(0);
+            }
             let mut first = true;
             while let Ok(v) = f.next() {
                 match v {
@@ -6213,6 +6257,46 @@ mod tests {
             .find(|n| n.type_id == inventor_core::brep::SOLID_NODE)
             .unwrap();
         read_given_edges(&node.data, feature)
+    }
+
+    /// No fixture has a feature that deletes faces, so faces with an id that went in another
+    /// feature's step stand in: each is on the bodies read before it went.
+    #[test]
+    fn faces_that_went_are_on_the_bodies_before() {
+        let path = format!(
+            "{}/../../tests/fixtures/nist/INV_nist_ftc_08_asme1_2021.ipt",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let file = inventor_core::container::PartFile::open(&data, None).unwrap();
+        let nodes = file.segment(inventor_core::SOLID_SEGMENT).unwrap().unwrap();
+        let node = nodes
+            .iter()
+            .find(|n| n.type_id == inventor_core::brep::SOLID_NODE)
+            .unwrap();
+        let parsed = Parsed::of(&node.data).unwrap();
+        let on = |solids: &[Solid]| -> BTreeSet<u32> {
+            let faces = solids.iter().flat_map(|s| &s.faces);
+            faces.flat_map(|f| &f.matched).map(|&(id, _)| id).collect()
+        };
+        let mut steps: Vec<BTreeSet<u32>> = Vec::new();
+        read_steps(&parsed, &node.data, |_, bodies| {
+            steps.push(on(&bodies.into_iter().flatten().collect::<Vec<_>>()));
+        })
+        .unwrap();
+        let mut gone = 0;
+        for k in 1..steps.len() {
+            for &id in steps[k].difference(&steps[k - 1]) {
+                // an id can go without a step that takes its link away
+                let Ok(before) = read_before_deleted(&parsed, &node.data, &[id]) else {
+                    continue;
+                };
+                assert!(on(&before).contains(&id), "{id} of step {k}");
+                gone += 1;
+            }
+        }
+        assert_eq!(gone, 15);
+        assert!(read_before_deleted(&parsed, &node.data, &[u32::MAX]).is_err());
     }
 
     #[test]

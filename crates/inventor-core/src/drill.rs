@@ -804,6 +804,53 @@ impl Bodies {
         }
     }
 
+    /// How much air lies behind `at` along `direction` (unit) for a hole of `radius` whose
+    /// walls end there, on a face that does not lie across it: asked just behind that point,
+    /// on the axis and near the wall on four sides (the axis may run along an edge or a face
+    /// there), infinite when nothing follows. An error says why it is not told, or that the
+    /// body goes on right there.
+    pub fn room(&self, at: V3, direction: V3, radius: f64) -> Result<f64, String> {
+        // how far behind the walls the air is asked for, and the least room that counts
+        const BEHIND: f64 = 1e-3;
+        const LEAST: f64 = 1e-2;
+        let least = (0..3).min_by(|&a, &b| direction[a].abs().total_cmp(&direction[b].abs()));
+        let mut wish = [0.0; 3];
+        wish[least.unwrap_or(0)] = 1.0;
+        let u = unit(cross(direction, wish)).ok_or("its direction is not known")?;
+        let v = cross(direction, u);
+        let behind = add(at, mul(direction, BEHIND));
+        let side = 0.9 * radius;
+        let mut room: Option<f64> = None;
+        let mut why = "its axis runs along a face of the body there";
+        for by in [
+            [0.0; 3],
+            mul(u, side),
+            mul(u, -side),
+            mul(v, side),
+            mul(v, -side),
+        ] {
+            let free = match self.start(add(behind, by), direction, radius - side) {
+                Start::Air { enters: None, .. } => f64::INFINITY,
+                Start::Air {
+                    enters: Some(gap), ..
+                }
+                | Start::Hidden(gap) => gap,
+                Start::Face | Start::Inside => {
+                    return Err("the body goes on right behind that face".into())
+                }
+                Start::Unknown(reason) => {
+                    why = reason;
+                    continue;
+                }
+            };
+            // a face it runs in or touches there tells nothing
+            if free > LEAST {
+                room = Some(room.map_or(free, |r| r.min(free)));
+            }
+        }
+        room.ok_or_else(|| format!("what lies behind that face is not told: {why}"))
+    }
+
     /// Whether the point `p` lies in the material of a body: by the faces a ray from it
     /// passes through, along `first`, against it or along another direction, the first of
     /// them that meets nothing that hides the answer. `None` when `p` lies on a face or an
@@ -839,8 +886,72 @@ impl Bodies {
                 return Some(hits.first().is_some_and(|h| !h.1));
             }
         }
-        None
+        // every ray passes a face somewhere that is not followed: what each meets first tells
+        // as much when that is a face it goes through, if no two rays contradict each other
+        let mut said = None;
+        for d in rays {
+            let mut ahead = self.trace(p, d);
+            ahead.retain(|e| e.to >= -ON);
+            ahead.sort_by(|a, b| a.from.total_cmp(&b.from));
+            let Some(Event {
+                meets: Meets::Through { into, .. },
+                from,
+                ..
+            }) = ahead.first()
+            else {
+                continue;
+            };
+            if *from <= ON || ahead.get(1).is_some_and(|e| e.from <= from + ON) {
+                continue;
+            }
+            if said == Some(*into) {
+                return None;
+            }
+            said = Some(!into);
+        }
+        said
     }
+}
+
+/// How far behind `centre` along `direction` (unit) the walls of a hole of `radius` about
+/// that axis end in the `solids`: the farthest of their edges, each asked at its ends and
+/// three points between. `None` when there is no such wall, or none behind the centre.
+pub fn wall_end(solids: &[Solid], centre: V3, direction: V3, radius: f64) -> Option<f64> {
+    const SAME: f64 = 1e-5;
+    let mut end = 0.0f64;
+    for s in solids {
+        for f in &s.faces {
+            let Some(Surface::Cone {
+                centre: at,
+                axis,
+                radius: wall,
+                sine,
+                ..
+            }) = s.surfaces.get(f.surface)
+            else {
+                continue;
+            };
+            let off = sub(*at, centre);
+            let off = sub(off, mul(direction, dot(off, direction)));
+            if *sine != 0.0
+                || !unit(*axis).is_some_and(|a| dot(a, direction).abs() > 1.0 - ALONG)
+                || dot(off, off).sqrt() > SAME
+                || (wall.abs() - radius).abs() > SAME
+            {
+                continue;
+            }
+            for l in &f.loops {
+                let Loop::Edges(edges) = l else { continue };
+                for &(e, _) in edges {
+                    let ends = [s.points[s.edges[e].start], s.points[s.edges[e].end]];
+                    for p in ends.iter().chain(&s.inner[e]) {
+                        end = end.max(dot(sub(*p, centre), direction));
+                    }
+                }
+            }
+        }
+    }
+    (end > SAME).then_some(end)
 }
 
 /// Whether a point of the chord from `p0` to `p1` lies nearer than `radius` to the line
@@ -959,6 +1070,57 @@ mod tests {
                 &[5, 11, 6, 0],
             ],
         )
+    }
+
+    #[test]
+    fn the_air_behind_the_face_a_hole_ends_at() {
+        let body = Bodies::of(&[stepped()]);
+        let (down, right) = ([0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        // over the low half: 4 of air, or none when the hole reaches over the step
+        let free = body.room([15.0, 10.0, 7.0], down, 2.0).unwrap();
+        assert!((free - 4.0).abs() < 2e-3, "{free}");
+        assert_eq!(
+            body.room([11.0, 10.0, 7.0], down, 2.0),
+            Err("the body goes on right behind that face".into())
+        );
+        // through the upright face from inside: nothing follows
+        assert_eq!(
+            body.room([10.0, 10.0, 5.0], right, 1.0),
+            Ok(f64::INFINITY)
+        );
+        // it leaves by the upright face with its lower half in the material
+        assert!(body.room([10.0, 10.0, 3.0], right, 1.0).is_err());
+    }
+
+    #[test]
+    fn the_walls_of_a_hole_end_at_their_farthest_edge() {
+        let mut s = stepped();
+        s.surfaces.push(Surface::Cone {
+            centre: [5.0, 10.0, 2.0],
+            axis: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 2.0,
+            ratio: 1.0,
+            sine: 0.0,
+            cosine: 1.0,
+        });
+        // its edges: those of the block's left side, 0 to 7 high
+        let loops = s.faces[7].loops.clone();
+        s.faces.push(Face {
+            surface: s.surfaces.len() - 1,
+            forward: false,
+            loops,
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        });
+        let (top, down) = ([5.0, 10.0, 7.0], [0.0, 0.0, -1.0]);
+        let solids = [s];
+        assert_eq!(wall_end(&solids, top, down, 2.0), Some(7.0));
+        // another radius, another axis, or walls before the plane only
+        assert_eq!(wall_end(&solids, top, down, 2.1), None);
+        assert_eq!(wall_end(&solids, [5.0, 11.0, 7.0], down, 2.0), None);
+        assert_eq!(wall_end(&solids, top, [0.0, 0.0, 1.0], 2.0), None);
     }
 
     #[test]

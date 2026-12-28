@@ -141,7 +141,7 @@ part's history, so it is for a sample (--assembly-sample N or --percent P with
 --only-assemblies), not for the full run; the report then also counts the parts with their
 history and those without by reason."""
 import scdata  # noqa: F401  SolidCraft's data folder is out/sc-data, not the user's
-import base64, collections, datetime, fcntl, glob, hashlib, html, urllib.parse, json, os, random, shutil, signal, subprocess, sys, threading, time
+import base64, collections, datetime, fcntl, glob, hashlib, html, urllib.parse, json, os, random, re, shutil, signal, subprocess, sys, threading, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import autodesk2sc
@@ -657,6 +657,31 @@ def blockers(rows):
     return codes, reasons
 
 
+KIND_LOST = re.compile(r'is of a kind that is not carried over \(([^)]*)\)')
+NO_CHANGE = 'it did not change the solid'
+KINDS_HEAD = ('Parts', 'No other kind lost', 'No other feature lost')
+KINDS_NOTE = ('Features of a kind that is not carried over, by number of parts that are neither EXACT nor IMPORT ONLY. '
+              'A feature that did not change the solid is not counted.')
+FEATURE_LOST = ('feature-kind', 'feature-error', 'feature-refused', 'feature-departs')
+
+
+def lost_kinds(rows):
+    """[(kind, parts, only, alone)] over the parts that are neither EXACT nor IMPORT ONLY: the parts that lose a
+    feature of a kind that is not carried over, those of them that lose no other such kind, and those that
+    lose no other feature at all. A feature that did not change the solid is not counted."""
+    parts, only, alone = collections.Counter(), collections.Counter(), collections.Counter()
+    for r in rows:
+        if r['result'] in DONE: continue
+        lost = [l for l in r.get('loss_items') or [] if l['code'] in FEATURE_LOST and NO_CHANGE not in l['message']]
+        found = [KIND_LOST.search(l['message']) if l['code'] == 'feature-kind' else None for l in lost]
+        kinds = {m.group(1) for m in found if m}
+        parts.update(kinds)
+        if len(kinds) == 1:
+            only.update(kinds)
+            if all(found): alone.update(kinds)
+    return sorted(((k, n, only[k], alone[k]) for k, n in parts.items()), key=lambda t: (-t[2], -t[1], t[0]))
+
+
 # The look shared by check-report.html and out/progress.html (tools/progress.py): dark, colour only
 # where it means something. Each verdict has one colour on both pages (class v-...): greens and blue
 # correct, amber the exact solid without its history (an assembly with parts left out), violet not
@@ -811,6 +836,11 @@ def page(rows, codes, reasons, others=()):
             out.append('<div class="block"><h3>%s</h3><table><tr><th>%s</th><th class="n">Parts</th></tr>' % (title, head))
             out += ['<tr><td>%s</td><td class="n">%d</td></tr>' % (e(c), n) for c, n in counter.most_common(20)]
             out.append('</table></div>')
+    kinds = lost_kinds(rows)
+    if kinds:
+        out.append('<div class="block"><h3>Lost features by kind</h3><p>%s</p><table><tr><th>Kind</th>%s</tr>' % (e(KINDS_NOTE), ''.join('<th class="n">%s</th>' % h for h in KINDS_HEAD)))
+        out += ['<tr><td>%s</td>%s</tr>' % (e(k), ''.join('<td class="n">%d</td>' % n for n in counts)) for k, *counts in kinds[:30]]
+        out.append('</table></div>')
     table, body, history, other = routes(rows)
     if table:
         cols = [g for g in PLUGIN if any(table[(v, g)] for v in VERDICTS)]
@@ -858,6 +888,10 @@ def markdown(rows, codes, reasons, others=(), timeout=TIMEOUT, new=None):
                   % (len(body) + len(history) + len(other), len(body), len(history), len(other))]
     lines += ['', '### What blocks the most parts', '', 'Loss codes by number of parts that are neither EXACT nor IMPORT ONLY they appear in:', '']
     lines += ['- `%s`: %d' % kv for kv in codes.most_common(20)]
+    kinds = lost_kinds(rows)
+    if kinds:
+        lines += ['', '### Lost features by kind', '', KINDS_NOTE, '', '| Kind | ' + ' | '.join(KINDS_HEAD) + ' |', '|---' * (len(KINDS_HEAD) + 1) + '|']
+        lines += ['| %s | %d | %d | %d |' % k for k in kinds[:30]]
     lines += ['', '### What blocks the reference', '', 'Why the stored solid cannot be carried over, by number of parts:', '']
     lines += ['- `%s`: %d' % kv for kv in reasons.most_common(20)]
     fails = collections.Counter(r['differences'][0][:120] for r in rows if r['result'] in ('REBUILD FAILED', 'TIMEOUT', 'ERROR') and r['differences'])

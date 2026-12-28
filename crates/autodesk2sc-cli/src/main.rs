@@ -1178,8 +1178,13 @@ fn import_only(output: &Value, emit: Emit) -> bool {
         && !kinds.iter().any(|k| {
             !import(k)
                 && (emit == Emit::Document && *k != "sketch" && !k.starts_with("construction_")
-                    || k.starts_with("solid."))
+                    || feature_command(k))
         })
+}
+
+/// Whether a command makes a feature that shapes the body.
+fn feature_command(command: &str) -> bool {
+    command.starts_with("solid.") || command == "face.delete"
 }
 
 /// The most commands left out of one script because SolidCraft refused them.
@@ -1258,7 +1263,7 @@ fn refused(script: &Value, r: &Rebuilt) -> Option<(std::ops::Range<usize>, Value
                 "feature {name} is left out: SolidCraft could not read the body it brings in ({reason})"
             );
         (at..at + 1 + more, name, message, "feature-refused")
-    } else if command.starts_with("solid.") {
+    } else if feature_command(command) {
         let name = commands[at]["params"]["name"]
             .as_str()
             .unwrap_or("")
@@ -1348,7 +1353,7 @@ fn unmeasured(
         .filter(|&i| {
             commands[i]["command"]
                 .as_str()
-                .is_some_and(|c| c.starts_with("solid."))
+                .is_some_and(feature_command)
         })
         .collect();
     // whether the script up to command `end` (not included) leaves such a body
@@ -3060,7 +3065,7 @@ fn run(args: &Args) -> Result<u8, String> {
                 (Some((range, _)), Some(commands)) if !probed && args.emit == Emit::Script => {
                     commands[range.start]["command"]
                         .as_str()
-                        .is_some_and(|c| c.starts_with("solid."))
+                        .is_some_and(feature_command)
                         .then(|| commands[..range.start].to_vec())
                 }
                 _ => None,
@@ -3141,14 +3146,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     if !free(&mut output[at], &part) {
                         return false;
                     }
-                    let lost = inventor_core::model::Loss {
-                        severity: "degraded",
-                        message: format!(
-                            "sketch {sketch} was placed on a face; it is now a free plane at the same position: SolidCraft does not take the point given for the face ({reason})"
-                        ),
-                        subject: sketch.clone(),
-                        code: "sketch-face",
-                    };
+                    let lost = inventor_core::selfcheck::freed_sketch_loss(&sketch, &reason);
                     let item = inventor_core::loss_items(&[lost]).remove(0);
                     loss.push(item.clone());
                     freed.push(Freed { sketch, loss: item });
@@ -3932,6 +3930,20 @@ mod tests {
         assert_eq!(
             (range, item["subject"].as_str(), item["code"].as_str()),
             (1..5, Some("1"), Some("feature-refused"))
+        );
+    }
+
+    /// Faces SolidCraft does not take away are a feature left out like any other.
+    #[test]
+    fn a_refused_face_delete_is_left_out() {
+        let script = json!([
+            { "command": "solid.extrude", "params": { "name": "Base" } },
+            { "command": "face.delete", "params": { "faces": [[0.0, 0.0, 1.0]], "name": "Delete Face1" } },
+        ]);
+        let (range, item) = refused(&script, &stopped(1, "face.delete", "no")).unwrap();
+        assert_eq!(
+            (range, item["subject"].as_str(), item["code"].as_str()),
+            (1..2, Some("Delete Face1"), Some("feature-refused"))
         );
     }
 

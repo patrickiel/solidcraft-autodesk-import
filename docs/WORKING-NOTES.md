@@ -15,10 +15,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A face pick where an earlier fillet or a shell removed the face is refused ("the selected
   planar face no longer exists"); the importer gives such a sketch a free plane.
 - A sketch on a face pick that finds no flat face: `sketch.create` refuses it, a document
-  (`{"type": "face", "plane", "at"}`) opens the sketch on the plane written beside the pick with
-  **no error and no warning**. The script puts the sketch on that plane too and reports
-  `sketch-face` (MAPPING "What SolidCraft refuses"): count those losses to see how often the pick
-  rule misses.
+  (`{"type": "face", "plane", "at"}`) opens without an error, but the sketch is **not** on the
+  plane written beside the pick: SolidCraft moves it to the nearest flat face that looks the same
+  way, with a `warning` in the timeline ("no face is at the point the sketch was placed on, ..."),
+  and sometimes builds another solid with no warning at all. Only a plane of type `custom` stays.
+  Both routes write that and report `sketch-face` (MAPPING "What SolidCraft refuses", "The
+  plugin's loop"): count those losses to see how often the pick rule misses.
 - `sketch.project {axis}` gives a stub from −100 to 100 mm; it does not close a profile region.
 - A second projection of the same edge in one sketch is refused; make it once and reuse the id.
 - `sketch.project` with an edge point takes the nearest edge the body has at that moment; a point
@@ -35,6 +37,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   re-found on the nearest geometry") and keeps the curves as drawn; in a script an edge that
   projects to a point makes no line, and every later line id is one lower than the writer
   counted. `timeline[].warning` of the document's `eval` is the cheapest sign of a wrong pick.
+- A profile whose corner is where a line touches an arc (tangent, neither ends there) moves along
+  the line by √(2·r·d) when the solver moves either by d: 1e-7 mm on an arc of 28 mm gave 0.003 mm,
+  and an exact part became one that differs as soon as its constraints were read (`W50-55003.ipt`).
 - **A line tangent to a circle that ends a hair inside it costs the circle its region**: the
   extrude says "unknown profile at ..." for every point in it (0.68.0; circle of radius 3.5 mm,
   line from the tangent point on: refused with the end 1e-6 and 3e-6 mm inside, built at 1e-7
@@ -86,7 +91,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 
 - **A text parameter** is `parameters.add {name, expression: TEXT, unit: "text"}`; in a
   document it is not in `params` but in a list of its own:
-  `{"format": "solidcraft/96", "name": "d", "units": "mm", "params": [], "features": [],
+  `{"format": "solidcraft/101", "name": "d", "units": "mm", "params": [], "features": [],
   "text_params": [{"name": "JOBNUM", "text": "F-6802"}]}`. An empty text is taken. Names are
   one set with the number parameters' (a second `A` is refused; so are unit and function
   names).
@@ -189,7 +194,14 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   built; **a negative one makes no body and no error**. The same solid as one side that starts there
   (`from`, or `start_offset`) is built exactly, of a sketch's region and of a linked face alike.
 - `extend_to_face` takes a plane, cylinder, cone, sphere or torus; a spline face is "not supported
-  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus".
+  yet: extending a To face that is not a plane, cylinder, cone, sphere or torus". `to` alone on
+  one is built where the face lies over the whole profile (`Yesoul S3.f3d` `Prong`).
+- `extend_to_face` to a cylinder exactly as wide as the profile, or a plane along the extrude, is
+  refused ("the To face, extended, does not meet the whole profile"); with a `to_offset` the
+  same is "the profile reaches past the offset surface of the To face".
+- `extend_to_face` to the body's own outer cylinder where flutes cut into it takes out more than there
+  is, with no error (`the-circuit-graver-ii v42.f3z` `leadscrew-knob` Extrude5: 106.46 of at most
+  102.60 mm³). A `to` point in the air beside the face gives the right cut there by chance.
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and
@@ -254,7 +266,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the stored solid's two bodies (MAPPING "One body in several pieces").
 - A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
-  side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
+  side's); `through_all: true` with `distance: "0"` and `through_all_to_corner: true` (without it
+  a cut can end inside the body, and nothing says so); `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
   A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
   length the document's second side through all is left out and nothing says so.
@@ -356,7 +369,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches; the command
   refuses mirrors and patterns, a document may hold them (below). `solid.pattern.rectangular {skip}` numbers the second direction first and saves
-  `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
+  `[[[0, i, j]], ...]`. Both systems' patterns use both.
   A pattern in a document repeats `offset_face` and `thread` too, with their cut or alone
   behind the cut's own pattern; a copy with no hole there ends it ("no face at [x, y, z]").
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
@@ -417,10 +430,20 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
   sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
   the profile in its middle).
-- `solid.loft`: sections are sketch profiles (`{sketch, profiles}`) or an apex (`{sketch,
-  point}`), 2 to 50; no end conditions, no closed loop, no centre line, no point mapping
-  (`surface.loft` has `continuity`, a surface only); `rails` 1 to 16 (`rail_fit` only with one
-  or two), not tried.
+- `solid.loft` (0.68.0): 2 to 50 sections: sketch profiles (`{sketch, profiles}`), a face (`{face:
+  [x, y, z], body}`) or, at an end, a point (`{sketch, point, tip}`). No closed loop. Beside them:
+  - `rails`, 1 to 16, each `{sketch, curves}` from the first section to the last; not with
+    holes. `rail_fit` `scale` or `stretch` acts with one or two; with three or more every
+    section is warped through them all.
+  - `centerline`: lines and tangent arcs only, not with rails, a tip or holes.
+  - `connectors`, up to 64: mapped points; not with holes, a tip or a centre line.
+  - `continuity: [first, last]`, `g0` to `g3`, `g1` square to the section's plane; only `g0` beside
+    rails, a tip, a centre line or connectors.
+  - `leave: [null | {angle, strength}, ...]`, angle to ±85, strength 0 to 3, measured from the loft
+    without it; a document needs both fields; not with rails, a tip, a centre line or a
+    `continuity` other than `g0`.
+  - In a document a point section needs `profiles` too: `{"sketch": id, "profiles": {"type":
+    "all"}, "point": "p1"}`.
   - `profiles: [{point}]` takes exactly the region the point is in; two points in regions that
     share an edge give one outline, a ring and its disc the filled outline; `"all"` and indices
     work. `[{curves: [ids]}]` is refused when another curve cuts the region. A wrong count is
@@ -433,7 +456,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     volume on `2-14 Sample File v1.f3d` and `butane torch v2.f3z`).
   - A region with a hole is lofted with its hole, and sections of different numbers of holes
     are refused ("every loft section must have the same number of holes"). Fusion lofts the
-    outline and fills the hole (`Casing.f3z`).
+    outline and fills the hole (`Casing.f3z`): a point in the ring and one in the disc give that.
   - `operation` `new` (with `body_name`), `join`, `cut`, `intersect` as for an extrude.
   - Document feature: `{"type": "loft", "sections": [{"sketch": id, "profiles": {"type":
     "points", "points": [[x, y]]}}], "operation": "new_body", "body_names"}`; a script's picks
@@ -717,7 +740,20 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   more faces than written is normal (a face split at its seam).
 - What the import says ("faces turned over", "imported as surfaces", "left out: face #N: ...")
   is in `timeline[0].warning` of the `eval` reply, not in the bodies' `notes`. It holds three
-  remarks; the rest is "(+N more)". `#N` is the entity number in the file.
+  remarks; the rest is "(+N more)". `#N` is the entity number in the file. `document.inspect`
+  gives every remark whole in `defects` (absent when there is none): `{body, detail, kind}`,
+  `kind` `repaired` or `needs_repair`, body after body, in the warning's order.
+- **"needs repair before it can be modelled" on a body with tolerant vertices.** STEP has one
+  tolerance for the file, none for a vertex or an edge. SolidCraft gives an edge the gap it has to
+  its faces, but not a vertex the gap it has to its curves, and then its own check fails
+  ("Vertex tolerance ...", "Edge/Vertex gap ... larger than tol"). Numbers:
+  `docs/fusion/FORMAT.md` "Open questions" 5. `evaluate` in a plugin does not say it of every body
+  the command line says it of (`4UCONN_18510`, `HDMI_MOLEX_47151-0001`, `HDMI` of `Halo
+  Controller v137`), so no rule may rest on one route having said it.
+  It is a word on the check, not on the measures: of 18 such histories the end bodies equal the
+  stored solids to 1e-9. `defects` names the bodies the design has at the end: a solid used
+  up as a tool is not among them, and a body changed later can keep the remark of its import (the
+  edge numbers are the import's). The remark can hide in "(+N more)": read `defects`.
 - To find the face behind a remark, write the file again with only some faces in its
   `CLOSED_SHELL` (imported as surfaces, the remark repeated, their area given), or one face as an
   open shell (`SHELL_BASED_SURFACE_MODEL`). A face that fails in its shell can be read right
@@ -991,6 +1027,76 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - No PowerShell on this machine: `batch-import.cmd` is first run by the `windows-latest` job of
   `.github/workflows/plugin.yml`.
 
+## SolidCraft 0.72.1 against 0.68.0
+
+Found by testing on 2026-12-25; SolidCraft's release notes (0.69.1 to 0.72.1) are on its
+GitHub releases (`gh release view vX --repo` the one `tools/release.py` names).
+
+- Design document `solidcraft/101`. No field the importer writes is gone or renamed
+  (`verbinder`, `seitenteil` and `bar` written, opened and saved: every key written is in the
+  saved document); a document that says `solidcraft/96` still opens. `plugin check` says of the
+  zip what it said (no problems, the two importer entries with their fields).
+- **A fillet's tangent chain is built past a vertex of four edges.** 0.68.0 refused it ("two
+  rounds side by side round a vertex of four edges would meet in a step there"), and the
+  refusal led to `tangent_chain: false`; 0.72.1 builds the chain, so a set that names only
+  the first of two edges in line rounds both. `BA27.ipt` `Fillet1`: 100601.48 mm³ with the
+  chain, 100634.39 without (both versions, and the file); the sketch after it then lost its
+  profiles. The importer now writes the switch itself (`docs/inventor/MAPPING.md`
+  "Fillet"). The chain still stops where a convex edge runs on into a concave one.
+- Nothing in the release notes on the plugin interface, the manifest, `evaluate` or
+  `solidcraft-cli`'s flags; File > Open takes several files at once since 0.70.0 (the notes do
+  not say what an importer sees of it). New refusals the notes name: a fillet that would
+  swallow a hole or a boss (0.69 removed it without a word), opposite rounds that meet, a
+  join that would lose part of a body, a cut that would leave the body whole. A flat-face Mate
+  closes the gap without sliding sideways (0.70.0).
+- The designs of `docs/fusion/refusals/` and the two of
+  `docs/solidcraft-reports/revolve-cut-axis-origin/` are refused and built as on 0.68.0. A
+  refusal's words no longer begin "not supported yet: " ("Fillet6: the fillet is larger than
+  ..."); "invalid input: not supported yet: ..." stays where it was. No code matches on the
+  prefix (`tools/fusion_blockers.py` strips it when it is there).
+- A pick of a fillet or chamfer that lies on no edge of the body is carried to the nearest
+  edge, and the feature's words say so when it fails ("1 pick(s) lie on no edge of the body
+  now ... and were carried to the nearest one": `round-at-a-foot-onto-a-rounded-edge.both-pieces`).
+- **A `face` pick of `assembly.constraint.create` takes the face nearest to the point as the
+  face is trimmed**; 0.68.0 took the face whose plane the point lies on, even where that face is
+  cut away. Shown on `bar.ipt` with a pocket (radius 6 mm, 5 mm deep) at [200, 97] in its top
+  face at z = 15: the pick [200, 97, 15] now gives the pocket's floor, and the mate conflicts.
+  A point off the solid (z = 16 and up) gives the top face, but the saved joint then has no
+  `face` name. A pick nearest to a face that is neither planar nor round is refused ("joint
+  origin: face ... is not planar or round"), which ends the run and costs the constraint: no
+  pick is tried blindly. Joints saved with a face name still hold.
+- **Which picks 0.72.1 refused that 0.68.0 took** (`FullAssembly (1)`, `474-2000`), and what
+  the importer gives now (`docs/inventor/MAPPING.md` "Assemblies: writing constraints", 5):
+  - the plane's origin, off the trimmed face, where no point inside was found: a ring's sector
+    and half a disc lie whole within the circle of their own arc (`P02.01.ipt`), and faces
+    bounded by ellipses or splines were not followed (`474-2339`, `474-2338`);
+  - **a point inside the planar face but 0.45 to 0.56 mm beside a spline wall** (`P06.01.ipt`):
+    0.72.1 takes the wall ("face ... is not planar or round"). Of 13 points tried there, the
+    ones 1 mm and more off the edge gave the planar face, one 0.5 mm off as well, two did not;
+  - a point between a wall's rims where an oblique cut took the wall away (`474-2340`).
+- **An import SolidCraft has read before opens fast**: it keeps the result of each STEP text
+  under `$XDG_DATA_HOME/solidcraft/imports`. A design with 14.8 MB of STEP took 31 s, then
+  6 s; the timeline's `ms` of a kept import are near 0, so they do not tell the opening's time.
+- **A solid 0.68.0 measured can have no volume.** SolidCraft leaves a face out ("face #N not
+  imported: excluded while recovering the remaining faces") and `volume_mm3` is null, from the
+  same STEP text (`--emit step`): `2.75 Omni.ipt` (43 solids, the body of 1909 faces, 22435.03 mm³
+  on 0.68.0) and `472-1111.ipt` (397 faces, 384499.97 mm³). Their assemblies are NO REFERENCE or
+  INCOMPLETE for that.
+- **A refusal costs an opening because `solidcraft-cli run` stops at it.** In one session of
+  `solidcraft-cli mcp --headless --in FILE` a refused command leaves the design open and the
+  next ones are answered (391 constraints asked, 11 refused, one opening). Not used: the check's
+  host runs one script for each opening. It is the way to the constraints still "not asked"
+  after a refusal: `472-IRTRACC Fixture Assy-Setup 1` (165, one refused "no cylindrical face
+  there"), `474-6500-1 FOR DERIVE` (17), `THOR M NTF Complete Assembly` (209),
+  `Combined_imaging` (444).
+- **Counting an opening again as cheap does not do** (a quarter of the estimate, as its solids
+  are kept): it wrote the 165 and 16 more of the 17, but took `THOR M NTF Complete Assembly`
+  from 4 openings and 46 s to 7 and 219 s with nothing gained. There making the constraints
+  takes the time, not the solids.
+- Still lost of what 0.68.0 wrote: `PC Chassis` Mate:37. The stored solid of `Motherboard
+  Support.ipt` has no planar face of the side's name on its plane, so the plane's origin is
+  given, and the mate conflicts.
+
 ## SolidCraft 0.68.0 against 0.62.0
 
 Found by testing on 2026-12-19: the installed package carries no release notes for 0.63 to
@@ -1119,9 +1225,8 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   staged one). A rule that reads the face count or the warning must hold for both: Fusion's
   does (`fusion_core::selfcheck::unusable`); Inventor's `measure::unusable` does not count
   the healed faces (the check of the plugin measures a body that matches none of the
-  command line's again in the saved design, opened: MAPPING "Checking the plugin"), and
-  Fusion's `selfcheck::said` takes the heal's warning on a base
-  feature as a failure of the history; neither was measured for it. The same sliver in a STEP of
+  command line's again in the saved design, opened: MAPPING "Checking the plugin"), not
+  measured for it. The same sliver in a STEP of
   several solids is "1 faces narrower than 0.015 mm left out, their two sides made one
   edge" on every route, and no heal.
   **Which of the two a plugin's import gives is decided by the data folder, not by chance**
@@ -1635,7 +1740,9 @@ have at most 4 files, 90 % at most 18, a few more than 500 (largest 1485); none 
   boolean (a cut on such an imported body doubled the volume on 17 corpus parts). The gap is
   three times the distance of the edge from the face at a few even points of the edges as
   SolidCraft has split them (16 pieces gave its number to 10 digits on 6 of 7 parts), and the
-  threshold is sharp. Its own export writes its largest gap as u. A u above the shortest edge is
+  threshold is sharp. Since 0.72.1 the warning gives the distance itself, a third of that
+  gap (5 imported solids on 0.68.0 and 0.72.1: 1.177e-2 against 3.925e-3 mm, the same solids),
+  and counts beside it the edges from 3.33e-3 mm on. Its own export writes its largest gap as u. A u above the shortest edge is
   not taken ("read at ...": a quarter of that edge), and a u near the smallest edge can give
   another body. An exact body measures the same with any u; the area of a body with gaps moves in
   its 6th to 7th digit with u. MAPPING.md "The uncertainty written".
@@ -1797,8 +1904,8 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   take as a cylinder: no `cylinder` in `model.faces`); the importer does not ask again a
   constraint with a round side on the same spot of a part it was refused on.
 - **A refused command ends the whole run** (`error: step N (assembly.constraint.create): …`,
-  nothing written, no partial `--json-out`). A refusal costs one more opening without that
-  constraint.
+  nothing written; `--json-out` holds the replies before it). A refusal costs one more opening
+  without that constraint.
 - **Ids**: SolidCraft gave a new joint the id of the existing rigid group; the importer
   renumbers the joints it copies above every id of its document.
 - **Time**: making N constraints grows with N² (each re-solves the rest): 100 mates in a chain
@@ -1973,9 +2080,10 @@ Measured with the real plugin headless (memory by a probe build's `memory_size(0
   check, which finds a body by its definition's name and the path of occurrence names.
 - **A body is named after its import's product name**: a changed solid written with its
   occurrence's name as the product's comes in as `bar:3`, beside `bar` of the part's component.
-- **A constraint picked where its face is cut away**: SolidCraft takes the face around the
-  point; where the face is gone whole it takes the nearest other face, the proof says "off by",
-  and the importer leaves it out (`assembly-constraint-refused`).
+- **A constraint picked where its face is cut away**: SolidCraft takes the nearest face (see
+  "SolidCraft 0.72.1 against 0.68.0"), so the importer picks a planar side on the changed solid
+  itself; where the face is gone whole the constraint does not hold there, and the importer
+  leaves it out (`assembly-constraint-refused`).
 - **Making test solids from the fixtures**: `solidcraft-cli run SCRIPT --in PART.step --out
   CUT.step` with one `solid.cylinder {operation: "cut", targets: [body]}`; `bar.ipt` has little
   material at most spots of its top face: check the volume taken against πr²h
@@ -2334,6 +2442,14 @@ loop".
   (2026-11-22): the box of `cb072b3b` was documented at −113 and is there only in 2015 to
   2021 (the tail is 0, 64, 65, 97 or 113 bytes by release). Read such a node from the
   front. The same for the class in a browser entry (7 or 11 bytes before the id).
+- **SolidCraft's box of a stored spline surface can be too wide**: `Passive Roller Spring.ipt`
+  (a coil of 200 turns, wire 0.1 mm) rebuilds with the volume, area and centre of mass of its
+  stored solid (3e-8), and `inspect.measure` puts the stored one's box 0.093 mm out on four
+  sides, where nothing of the wire is. The part reads DIFFERS for it.
+- **`solid.coil`** (0.68.0): takes one closed profile without holes, in a plane at any angle to the
+  axis; the profile is carried along the screw as drawn. A projected sketch line given as the
+  axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
+  refused ("the result would not be a solid"). No taper and no flat ends.
 - **A stored bounding box is not the box of the stored solid's edge points** (2026-11-22):
   an assembly's box of a part equals the points on the part's edges in 4 of 5 parts only; a
   sphere, a torus or a spline face reaches beyond its edges, and some boxes include bodies
