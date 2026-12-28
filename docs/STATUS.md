@@ -95,12 +95,12 @@ keep every history read**: the check comes first now, the reading second.
 What the check holds, by the first message of a file (224 files `history-rebuild`, 38
 `history-differs`):
 
-1. **Next: a base solid with edges off its faces** (about 20 files, most with one component open):
-   SolidCraft 0.72.1 words the warning of a Base or Derived feature anew ("their tolerances cover the
-   gaps", "N of them by 3.33e-3 mm or more, too far for a part accurate to 0.00001 mm", "N spline
-   patches continued past their knot range"), and `fusion_core::selfcheck` then takes the feature as
-   not built. Find out which of these leave the stored solid the reference. Two files lost their
-   whole history by it: `2133 Adafruit EZ-SFX with Headphone.f3d`, `6055 HSTX to DVI Adapter.f3d`.
+1. **Next: a base solid that "needs repair before it can be modelled"** (17 of the 26 files with a Base
+   or Derived refusal in run 16). The same solid is taken as the exact solid, where SolidCraft says the
+   same of it, but not as the start of a history whose end is compared with the stored solids. Find
+   out when the history may stand on it (`docs/fusion/MAPPING.md` "History", condition 3). 81 more
+   files may hold such a refusal behind another component's message. Its other words of 0.72.1 (edges
+   far off, patches carried on) are read since run 16: 2 files more fully imported.
 2. "The fillet is larger than the faces beside its edges allow": 58 files, 31 of the largest
    group of 44 with one component open; the chamfer's like it 8. Mostly SolidCraft's
    (`docs/fusion/REFUSALS.md`); to be sampled again on 0.72.1.
