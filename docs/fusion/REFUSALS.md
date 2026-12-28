@@ -125,7 +125,8 @@ exits 0. Run it with a data folder of the test's own (`XDG_DATA_HOME=out/sc-data
    have the same volume, area and box; ours has a face split where the file has one (`8-2
    Sample File.f3d` 75 against 69 edges, the arc of a join on the wall of the extrude before
    it) and its cylinders' seams elsewhere. SolidCraft has no option of an extrude, a join or a
-   feature that makes them one face. `8-2` and `8-3 Sample File.f3d` Fillet1, `Splad v25.f3z`
+   feature that makes them one face. The digits our numbers are written with are not the
+  cause here (`8-2`, `8-3` and `Pinion` are refused at twelve decimals too). `8-2` and `8-3 Sample File.f3d` Fillet1, `Splad v25.f3z`
    Fillet1, `Pinda2_adapter` of `Pinion.f3d` Fillet19.
 
 ## Fillets and chamfers of the samples, reading checked
@@ -149,10 +150,25 @@ design of our own yet.
   Fillet2, `6-12 END File` Fillet1, `hydrogel_seeding_mould_5mm` Fillet1, `ESP32_TouchDown_Case_with_Grid`
   Fillet3, `[a]_tensioner_left` Fillet2, `ptfe_plate` Fillet10; chamfers `umbilical_mount_front` Chamfer1,
   `end bit` of the four APP2 files Chamfer1.
-- On 0.68.0, not asked again: `Precision Machining Caliper INCH` Fillet2, `Design 20 v1` Fillet2,
-  `Design 16 v1` Fillet1, `Shifter_Cover` Fillet1, `z_carriage_front`.
-- A corner or a blend that fails: `Device Clip` Fillet4, `Tweezers` Fillet1, `LcdCabinet`
-  (`DisplayCase`) Fillet1; chamfers: `Connector_piece` Chamfer6, `ba_pulley_align_Tool` Chamfer5.
+- On 0.68.0, not asked again: `Precision Machining Caliper INCH` Fillet2, `Design 16 v1` Fillet1, `Shifter_Cover` Fillet1, `z_carriage_front`.
+- A corner or a blend that fails: `Device Clip` Fillet4 (0.05 in), `Tweezers` Fillet1, `LcdCabinet`
+  (`DisplayCase`) Fillet1 (3.5 mm), both also at half the size; `Design 20 v1` Fillet2 (3 mm, "Corner
+  Geometry Computation Failure"; builds at 0.8 of it), `Gripper v2` of `Robot Assemble` Fillet2 (2.5 mm;
+  builds at 1.58), `Jaw 1` of `Six Axial Cobot.f3d` Fillet1 (4 mm, one of its 14 edges, also at half the
+  size), Fillet3 of `3D model Exercise.f3d` (42 edges: a convex and a concave round meet
+  where the face between them narrows to nothing, at (-56.294, 128.289, 19); 10 of the edges refused
+  alone); chamfers: `Connector_piece` Chamfer6, `ba_pulley_align_Tool` Chamfer5,
+  `btt-hdmi-5-prusawire-mount` Chamfer1 (0.5 mm, 68 edges, also at half the size).
+- **DeleteFace beside a cylinder**, every face of the feature picked: `Flip Chip Tabs.f3d` and
+  `Engraved Flip Chip.f3d` (counterbores; the bore of radius 2.54 mm would have to run on;
+  1077.98733 before, 1102.13779 mm³ after), `ARM` of `VehicleSuspension.f3d` DeleteFace1 and 2 (four
+  faces of a slot; 121910.891, then 125035.125), `поперечина передняя` and `задняя` of `TechCNC_AP4060`
+  DeleteFace2, 5, 8 and 11 (825863.618, then 824619.548; the floor alone and with the bore refused).
+- **OffsetFaces**: `ptfe_holder.f3d` OffsetFaces1 and 2 (the top by -0.4 mm: Fusion moves the chamfers
+  at its edge along; refused at any amount, the chamfers' faces alone move), `Ball` of the Device Stand
+  files OffsetFaces1 (-0.254 mm: the three cylinders move, no torus does), `LHS input` of
+  `tangletron-3000.f3z` OffsetFaces2 (-0.05 mm: 19 of its 27 faces move alone, 8 do not); also there
+  `RHS input` OffsetFaces1 and `input link` OffsetFaces2.
 - `z_joint_upper_x4` and `z_joint_upper_hall_effect`, Fillet4, 3 mm on an upright edge that ends at a
   ledge 1.65 mm wide below a wall: SolidCraft builds it and stops at the ledge, Fusion's round
   runs on up the wall (7797.977 against 7795.899 mm³); Fillet6, 2 mm at the wall's foot, is then
@@ -173,9 +189,8 @@ them, and whether our reading is right was not looked at; they are not ready for
 - "a face beside its edge narrows to a point, where the edge touches another edge of that
   face tangentially": fillet 1, chamfer 1.
 - SMLib's own failures, 1 file each: "SMLib's result is not a closed solid"
-  (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Fillet Corner Error: Corner Geometry Computation
-  Failure", "Unable to Make Topology", "Fillet Surface Computation Failure" (fillet 1,
-  chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
+  (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Unable to Make Topology", "Fillet Surface Computation
+  Failure" (chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
   the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three

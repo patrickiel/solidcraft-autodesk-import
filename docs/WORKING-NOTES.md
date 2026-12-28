@@ -334,10 +334,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Controlador-sonido.ipt` `Empalme2`, "SmBSplineCurve::Test #11 Bad SpeedPt"; own repro: a
     0.4 mm wall between two quadratic splines, r 0.5 where a boss meets it; report draft not
     sent).
-- A mirror of holes loses a copy, without a remark, when a body of another component was built
-  before it (`Storage Bin.f3d`: `Mirror1` of `Back` with `Front` imported before it, 5 of 6;
-  with `Front` after it all 6, but then the mirror of `Front` loses 2). `participants` or
-  `targets` on the holes or on the mirror change nothing. Not reported to SolidCraft.
+- A mirror of holes loses copies, without a remark, when another component has a body where the
+  copies land: each copy looks for its entry face among the bodies of all components, so of two
+  components that face each other the one built second loses them (`Storage Bin.f3d`, three files:
+  `Mirror1` of `Front` and `Back`; each component alone is exact, 32139.9088 and 74221.8891 mm³).
+  `measure_from`, `participants`, `targets` or the order change only which ones are lost. Not
+  reported to SolidCraft. The copies written as holes of their own would be exact, but
+  the design has a mirror there.
 - **A pattern of many joined copies can be refused after minutes** ("SMLib export: shell arrays",
   `resolution_test_plate_increasing_feature_size v6.f3d`: three patterns of ten extrudes, 19, 37
   and 74 instances). The refusal is not to be known from the file: the last pattern alone builds
