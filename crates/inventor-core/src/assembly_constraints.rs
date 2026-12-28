@@ -16,12 +16,13 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{json, Map, Value};
 
 use crate::assembly_design::{rigid, Plan, Target, Written};
-use crate::brep;
+use crate::brep::{self, Edges, Named};
 use crate::constraints::{self, Constraint, Entity, Geometry, Kind, Of, Pick, OPPOSED};
 use crate::finder::{self, Folder};
 use crate::geom::{dot, sub, V3};
 use crate::model::Loss;
 use crate::occurrences::Placement;
+use crate::step_planes;
 
 /// What the opened assembly's file holds of constraints, and the points found for some of
 /// their sides in the parts' stored solids.
@@ -448,7 +449,9 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
         let named = paths
             .get(part)
             .ok_or_else(|| "the part's file is not known".to_string())
-            .and_then(|p| named_solid(folder, p));
+            .and_then(|p| solid_node(folder, p))
+            .map(|(data, parsed)| (brep::named(&parsed, &data), data, parsed));
+        let named = named.as_ref().map(|(n, data, parsed)| (n, Edges::of(parsed, data)));
         for (which, ci, s) in sides {
             let list = match which {
                 None => plan
@@ -461,8 +464,10 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
                 continue;
             };
             let pick = match &named {
-                Ok(n) => constraints::pick_in_solid(n, side),
-                Err(why) => Err(why.clone()),
+                Ok((n, edges)) => {
+                    constraints::pick_in_solid(n, side, &|k| edges.courses([k]).remove(&k))
+                }
+                Err(why) => Err((*why).clone()),
             };
             picks.push((which, (ci, s), pick));
         }
@@ -478,8 +483,11 @@ pub fn find_picks(plan: &mut Plan, paths: &[finder::Path], folder: &dyn Folder) 
     }
 }
 
-/// The named faces and edges of the stored solid of the part file at `path`.
-pub fn named_solid(folder: &dyn Folder, path: &finder::Path) -> Result<brep::Named, String> {
+/// The node of the stored solid of the part file at `path`, and as it is split.
+fn solid_node(
+    folder: &dyn Folder,
+    path: &finder::Path,
+) -> Result<(Vec<u8>, brep::Parsed), String> {
     let data = folder.read(path).ok_or("the part cannot be read")?;
     let file = crate::container::PartFile::open_segments(&data, None, &[crate::SOLID_SEGMENT])
         .map_err(|e| e.to_string())?;
@@ -489,11 +497,11 @@ pub fn named_solid(folder: &dyn Folder, path: &finder::Path) -> Result<brep::Nam
         .map_err(|e| e.to_string())?
         .ok_or("no stored solid in the part")?;
     let node = nodes
-        .iter()
+        .into_iter()
         .find(|n| n.type_id == brep::SOLID_NODE)
         .ok_or("no solid node in the part")?;
     let parsed = brep::Parsed::of(&node.data).map_err(|b| b.to_string())?;
-    Ok(brep::named(&parsed, &node.data))
+    Ok((node.data, parsed))
 }
 
 /// The SolidCraft rule of a constraint of the kinds written now, from its kind and the kinds
@@ -571,6 +579,7 @@ pub fn prepare(
                 .collect(),
         }
     };
+    let mut changed_faces = ChangedFaces::new();
     // the round sides of constraints SolidCraft refused for their round face: another
     // constraint on the same spot of the same part would be refused as well (a part placed
     // many times), and each refusal costs an opening of the whole design
@@ -579,10 +588,17 @@ pub fn prepare(
         if !why.contains("cylindrical face") {
             continue;
         }
-        if let Some(Ok((_, _, spots))) = all
-            .get(*ci)
-            .map(|it| one(plan, it, written, of(it.asm).first().copied(), *ci, 0))
-        {
+        if let Some(Ok((_, _, spots))) = all.get(*ci).map(|it| {
+            one(
+                plan,
+                it,
+                written,
+                &mut changed_faces,
+                of(it.asm).first().copied(),
+                *ci,
+                0,
+            )
+        }) {
             let name = all[*ci].c.name.clone().unwrap_or_default();
             doubted.extend(spots.into_iter().map(|(part, at)| (part, at, name.clone())));
         }
@@ -594,7 +610,15 @@ pub fn prepare(
     for (ci, it) in all.iter().enumerate() {
         let c = it.c;
         let components = of(it.asm);
-        match one(plan, it, written, components.first().copied(), ci, 0) {
+        match one(
+            plan,
+            it,
+            written,
+            &mut changed_faces,
+            components.first().copied(),
+            ci,
+            0,
+        ) {
             Err(l) => out.left.push((ci, l)),
             Ok(_) if refused.iter().any(|(r, _)| *r == ci) => {
                 let why = refused
@@ -640,7 +664,7 @@ pub fn prepare(
                         out.copies_left.push((ci, copy, over()));
                         continue;
                     }
-                    match one(plan, it, written, Some(root), ci, copy) {
+                    match one(plan, it, written, &mut changed_faces, Some(root), ci, copy) {
                         Ok((_, commands, _)) => {
                             made += 1;
                             out.asks.extend(commands.into_iter().map(|command| Ask {
@@ -701,6 +725,10 @@ pub fn inner_off(written: &Written, open_ms: f64, refusals: bool) -> Option<Left
     (!refusals).then(not_asked)
 }
 
+/// The planar faces of the changed solids a constraint is picked on, each read once from its
+/// STEP text (by the entry of [`Plan::changed`]).
+type ChangedFaces = HashMap<usize, Named>;
+
 /// A round side's spot: the part and the picked point in its coordinates, to 1e-3 mm.
 type Spot = (usize, [i64; 3]);
 
@@ -712,6 +740,7 @@ fn one(
     plan: &Plan,
     it: &Item,
     written: &Written,
+    changed_faces: &mut ChangedFaces,
     root: Option<&Root>,
     ci: usize,
     copy: usize,
@@ -850,6 +879,18 @@ fn one(
             return Err(left(NOT_IMPORTED, "a side is found in its part's stored solid as another kind of entity than the constraint needs"));
         }
         let occurrence = *leaf.path.last().expect("a leaf has a path");
+        let changed = written.shows_changed.get(&occurrence);
+        let pick = match (pick, &s.geometry, changed) {
+            // the occurrence shows a changed solid: the face may be cut away at the point found in
+            // the part's own, and SolidCraft takes the nearest face, a pocket's floor among them
+            (Pick::Face(at), Geometry::Plane { normal, .. }, Some(&w)) => {
+                let faces = changed_faces.entry(w).or_insert_with(|| {
+                    step_planes::planar_faces(written.changed_step(w).unwrap_or(""))
+                });
+                Pick::Face(step_planes::point_on(faces, at, *normal).unwrap_or(at))
+            }
+            (pick, ..) => pick,
+        };
         let mut side = json!({ "occurrence": occurrence, "path": leaf.path });
         let world = leaf.placement.apply(pick.at());
         match pick {
