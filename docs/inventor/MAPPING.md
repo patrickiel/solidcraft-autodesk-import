@@ -1057,6 +1057,9 @@ feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters
 - Hub: the groove seen along the axis, on the start plane, from the axis to `da_d / 2 + da_t`,
   `da_b` wide, with `da_RR` as arcs in the two corners; cut to the end plane (the distance is a
   number: the generator has no parameter for it).
+- Hub with a smaller bore or none: a circle of diameter `da_d` is cut first over the same
+  length (`NAME_bore`). It is written when the stored solid has that wall about the axis and the
+  stored bodies after the last earlier feature that has a step do not.
 - Several: `NAME_all`, a circular pattern of `da_N` over the full turn.
 - The angle of the first (`da_a`) is in the sketch's frame, and so is the shaft's `da_d`: a change
   of these parameters does not move the keyway.
