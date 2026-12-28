@@ -19,8 +19,9 @@ Kept current at all times: what is open to the owner, and the choices taken that
 undo. An item leaves when it is answered.
 
 - May the importer write features the designer never made, where SolidCraft builds a chamfer's corner otherwise than
-  Fusion? Example: small extra chamfers across the corners of Chamfer1 (eight in `Soft Jaw.f3d`, three such files; cuts
-  would do the same) give exactly the stored solid; may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails.
+  Fusion? Example: small extra chamfers across the corners of Chamfer1 (three in each of the three `Soft Jaw` files; cuts
+  would do the same) give exactly the stored solid. Measured: three more files with their whole history, five
+  more components (two PrintNC rails among them), no file more as exact solids, for they are that already.
   Recommendation: no, the history would no longer be the designer's. Until then these files open as their exact
   solids; the code waits on the branch `chamfer-corner-pieces`.
 - May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
@@ -107,8 +108,13 @@ What the check holds, by the first message of a file (224 files `history-rebuild
    the base solid fails its check (Revolve1 of `Filter_Challenge`, Split1 of `Main body`).
 3. "The blend failed ... a step of" 7, DeleteFace beside a cylinder 5, OffsetFaces that cannot move
    a face 4, a fillet at a corner 4, a mirrored hole that ends above its face 3.
-4. **Next: `history-differs`**, a history that builds and gives another solid: volume, area and centre
-   24 files, area alone 10; the only thing open in 13.
+4. A history that builds and gives another solid (`history-differs`): volume, area and centre 24
+   files, area alone 10; the only thing open in 13. All 13 looked at on 0.72.1: ours in two, read since
+   run 16 (`resolution_test_plate`, `110mm_Y_alignment_spacer_x2`); the three `Soft Jaw` files wait for the owner's
+   answer above; the other eight are SolidCraft's or cannot be had (`docs/fusion/REFUSALS.md`). Leads not
+   solved, in files other things hold too: `Gusset (1)` (symmetric sheet), four `TimingPulley` (C-Pattern2),
+   `Hat` (grouping rule), `Arm Steering left v26` and `right v15` (Extrude4 leaves an extra body).
+5. **Next**: the table of the next full run, by whole files; until then item 3.
 
 What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). What is
 left of each step (upper bounds are in the tool's output):
