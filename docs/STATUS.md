@@ -18,10 +18,11 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- May the importer write small sketches and cuts the designer never made, where SolidCraft builds a chamfer's corner
-  otherwise than Fusion? Example: eight cuts in place of the corners of Chamfer1 would free the three `Soft Jaw.f3d`,
-  and may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails. Recommendation: no, the history would no longer
-  be the designer's. Until then these files open as their exact solids.
+- May the importer write features the designer never made, where SolidCraft builds a chamfer's corner otherwise than
+  Fusion? Example: small extra chamfers across the corners of Chamfer1 (eight in `Soft Jaw.f3d`, three such files; cuts
+  would do the same) give exactly the stored solid; may help `110mm_Y_alignment_spacer_x2.f3d` and the PrintNC rails.
+  Recommendation: no, the history would no longer be the designer's. Until then these files open as their exact
+  solids; the code waits on the branch `chamfer-corner-pieces`.
 - May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
   ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
   text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
@@ -297,6 +298,9 @@ Read the current lists at the top of `out/check-report.md`; Inventor's counts ar
   holes, bands with no free ruling on a sphere or torus); spline surface kinds (`cyl_spl_sur`
   31, `VBL_SURF` 21, edge off the surface 18); malformed tvertex 25; lump with several shells
   16.
+  Since run 78 the shared reader carries most of these: 394 more parts have a stored solid; left by
+  the reader's own counts: transform 1, `cyl_spl_sur` 0, malformed tvertex 1, not in the stream 12, several
+  shells 3, off the surface 1. The next full run gives the new list, for Fusion too.
 - **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1022, `part-not-found`
   524, part not measured by SolidCraft 110 (not compared), `occurrence-no-document` 89,
   `part-solid-refused` 13.
