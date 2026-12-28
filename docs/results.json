@@ -4231,5 +4231,135 @@
    },
    "seconds": 608
   }
+ },
+ {
+  "run": 78,
+  "date": "2026-12-27",
+  "time": "22:18",
+  "commit": "788cc0f",
+  "change": "SolidCraft 0.72.1: fillet chains and constraint picks written as it reads them",
+  "parts": 17716,
+  "exact": 7415,
+  "within_tolerance": 73,
+  "import_only": 5158,
+  "differs": 3791,
+  "no_reference": 435,
+  "no_solid": 768,
+  "other": 76,
+  "distinct_parts": 11978,
+  "distinct_exact": 4646,
+  "percent": {
+   "exact": 41.85,
+   "within_tolerance": 0.41,
+   "import_only": 29.11,
+   "differs": 21.4,
+   "no_reference": 2.46,
+   "no_solid": 4.34,
+   "other": 0.43,
+   "distinct_exact": 38.79,
+   "plugin_history": 42.17
+  },
+  "plugin": {
+   "history": 7470,
+   "import_only": 5156,
+   "exact_body": 3833,
+   "history_unchecked": 1200,
+   "not_known": 57,
+   "exact_but_exact_body": 36
+  },
+  "seconds": 5636,
+  "new_timeouts": [
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "472-4100.ipt",
+    "before": "IMPORT ONLY"
+   },
+   {
+    "file": "Lower Leg Skin, Right.ipt",
+    "before": "IMPORT ONLY"
+   }
+  ],
+  "solidcraft": "0.72.1",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 5926,
+   "incomplete": 1270,
+   "differs": 5,
+   "no_reference": 1034,
+   "timeout": 26,
+   "error": 43,
+   "percent": {
+    "exact": 71.36,
+    "incomplete": 15.29,
+    "differs": 0.06,
+    "no_reference": 12.45,
+    "timeout": 0.31,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 253752,
+    "placed": 226785,
+    "suppressed": 146,
+    "left_out": 26393,
+    "left_out_by_reason": {
+     "part-no-solid": 14267,
+     "part-not-found": 9682,
+     "occurrence-no-document": 2346,
+     "part-solid-refused": 40,
+     "document-inside": 25,
+     "occurrence-no-placement": 18,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 336535,
+    "measured": 281878,
+    "placement_only": 54090,
+    "not_compared": 569
+   },
+   "constraints": {
+    "read": 234623,
+    "written": 67775,
+    "refused": 8601,
+    "not_imported": 158247
+   },
+   "imported": {
+    "full": 4262,
+    "shape": 1662,
+    "not_yet": 1513,
+    "unknown": 2,
+    "nothing_to_place": 867
+   },
+   "seconds": 8252,
+   "new_timeouts": [
+    {
+     "file": "V5_Controller.iam",
+     "before": "ASSEMBLY EXACT"
+    },
+    {
+     "file": "22.10.2025 - calosc.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    },
+    {
+     "file": "driveBase.iam",
+     "before": "ASSEMBLY EXACT"
+    },
+    {
+     "file": "driveBase.0086.iam",
+     "before": "ASSEMBLY EXACT"
+    },
+    {
+     "file": "fullRobot.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    }
+   ]
+  }
  }
 ]

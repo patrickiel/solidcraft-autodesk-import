@@ -10,8 +10,8 @@ are made here from the parts' own stored solids by SolidCraft: `bar.ipt` with a 
   only: `sub:1` gets a copy of `sub`'s component, `sub:2` keeps the shared one;
 - a rigid joint on `bar:1` (frames in the part's coordinates, which are the changed solid's);
   a mate on `bar:1`'s top face picked beside the pocket, and one picked inside it, where the face
-  is cut away: SolidCraft takes the top face around the pocket for both (the face the
-  constraint is made on), and both hold;
+  is cut away: the importer picks the top face around the pocket on the changed solid itself
+  (SolidCraft would take the pocket's floor, the nearest face), and both hold;
 - `bar:3` changed by having its whole top face cut 1 mm lower (made the same way), with a mate
   on that face as the file has it: the face is gone, SolidCraft takes the lower one, finds that
   the mate does not hold, and it is left out by the rule for constraints SolidCraft finds not to
