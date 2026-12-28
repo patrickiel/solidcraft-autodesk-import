@@ -4894,8 +4894,8 @@ copy equals it in 30 of the 32: Hole6 to Hole10 and the two of 16 and 1 points o
 The other two: 171387 of that file saved 13 where the face lies 12 away, and the stored wall
 ends at 12, so the face is right and not the number; and 2944 of `TerminalBlock v3`
 (`FlangeCutter.f3z`, tapped, 2 points), whose face leans 5° against the square of the axis: saved
-4.1662 mm where the axis meets it at 4.111, by the look the depth at which the whole
-circle (radius 0.635) is past the face. `Y-MainBeam` is a box beam: through all, its holes would
+4.1662 mm where the axis meets it at 4.111, the depth at which the whole
+circle (radius 0.635) is past the face: 4.1106 + 0.635 · tan 5° = 4.1661. `Y-MainBeam` is a box beam: through all, its holes would
 pierce the far wall too (18 441 mm³ less than the stored solid); to the face the
 history is the stored solid.
 
