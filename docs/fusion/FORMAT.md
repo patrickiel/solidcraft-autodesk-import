@@ -6532,7 +6532,11 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   and `Design 4 v1.f3d` rebuild exactly with those features repeated. A round that lies on a
   later feature's face is one face with it and has a tag of each: face 1308 of Mirror1 (1293)
   in Design 4 has (`1`, 308) of Fillet2 (1063) and (`3`, 310) of the cylinder behind it, and the
-  Mirror repeats both. A face of an imported
+  Mirror repeats both. A copy an earlier pattern made keeps the tags of the seed and has the
+  pattern's operation beside them, and a later join's when that carried the face on:
+  R-Pattern14 of `resolution_test_plate_increasing_feature_size v6.f3d` picks towers whose
+  faces have the tags of Extrude21, R-Pattern13, an instance number no feature has, and the
+  join on top (Extrude31 to 39); the seed tower's have Extrude21's alone. A face of an imported
   body has only numbers no feature has, or a base feature's.
 - **The faces of a pattern** that no feature made: their selections keep no copy (the count of
   copies is 0), yet the component's model blob holds each picked face alone, a root before its
