@@ -12,7 +12,7 @@ def body(volume, low, high, area=600.0):
 
 class Depart(unittest.TestCase):
     def test_a_component_stands_alone_in_its_own_frame(self):
-        document = {'format': 'solidcraft/96', 'params': [], 'occurrences': [1],
+        document = {'format': 'solidcraft/101', 'params': [], 'occurrences': [1],
                     'components': [{'id': 1, 'parent': 0}, {'id': 2, 'parent': 1, 'placement': 5}],
                     'features': [{'id': 1, 'component': 1}, {'id': 2, 'component': 2}, {'id': 3}]}
         one = fusion_depart.alone(document, 2)

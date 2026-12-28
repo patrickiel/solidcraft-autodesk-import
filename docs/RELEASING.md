@@ -36,8 +36,11 @@ so and `fetch` refuses it, until the item leaves the list.
    `python3 tools/corpus.py run --percent 5 --jobs 6 --out DIR` (without `--out` the sample's
    report takes the place of the last full one, which the full run compares with to name its
    new timeouts). One topic per commit, as in any round.
-3. **Full run**, recorded: `python3 tools/corpus.py run --jobs 6` (in the background; one
-   run, no timeout pass). On a new SolidCraft version every answer is asked again and files
+3. **Full run**, recorded: `python3 tools/corpus.py run --no-assemblies --jobs 6`, then
+   `--only-assemblies --jobs 4` (in the background, detached from the session with `setsid
+   nohup`, or it ends with the session; one run, no timeout pass). With a cold cache six
+   assemblies at once reach the 14 GB cap; `-p OOMPolicy=continue` on the scope makes a kill
+   cost one file and not the run. On a new SolidCraft version every answer is asked again and files
    run out of time that had a result before: when the run lists new timeouts, `python3
    tools/corpus.py run --only-new-timeouts --jobs 2` starts those once more (in a capped scope
    as every run; the files kept from the runs before stay kept). Fusion's full run is its own:
