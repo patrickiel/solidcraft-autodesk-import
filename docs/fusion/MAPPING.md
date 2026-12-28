@@ -2311,8 +2311,11 @@ bodies the first that fails is its reason in the report):
    is its solid's, not the history's, while everything it says leaves the solid as it was
    written (`selfcheck::said`, `solid_stands`; the comparison of 5 decides):
    - "N seam edges added to faces that wind around their surface" (every closed net), "N
-     edges split where they pass through a face's pole", "K edges lie off their faces'
-     surfaces ...", "the file states a tolerance of ... read at ..." (a finer one);
+     edges split where they pass through a face's pole", "N spline patches continued past their
+     knot range to their faces' trims" (the same surface, a longer piece), "K edges lie off their
+     faces' surfaces ...", with or without its "; N of them by X mm or more, too far for a part
+     accurate to ..." (in SolidCraft 0.72.1, `selfcheck::too_far`: advice, nothing done to the
+     solid), "the file states a tolerance of ... read at ..." (a finer one);
    - "healed SMLib's check failures: ..." when it ends with 0 failing tests and each step is
      one of: tolerances tightened, curve pieces of no length cut out (both only with "nothing
      moved more than X mm; no tolerance raised", X at most the 0.001 mm of 5), faces split at
