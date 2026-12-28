@@ -151,10 +151,13 @@ them, and whether our reading is right was not looked at; they are not ready for
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
 - Base-feature solids (the solid is the file's, not a history; 26 files looked at again on
-  0.72.1): what holds a component there is "needs repair before it can be modelled" (17 files
-  on either route; not always the same ones, `evaluate` does not say it of every body the
-  command line says it of), in 4 of them with "N faces between two edges that lie within
-  0.00001 mm of each other left out" and "not imported". Seam edges, edges off their faces and
+  0.72.1): "needs repair before it can be modelled" alone holds one component
+  (MAPPING.md "History", condition 3), on the plugin only: `90065A113` of `Case_Revision 1 v39.f3d`,
+  where `evaluate` says it in the history and not of the exact solid; the command line keeps
+  that history. What else holds one: "N faces between two edges that lie within
+  0.00001 mm of each other left out" with "not imported" (4 VEX files, `1x1 Angle` and `3x C-Chan`),
+  and a later feature refused because "SMLib's check fails it as it was before this feature"
+  (Revolve1 of both `Filter_Challenge` components, Split1 of `Main body` of both `Assembly_2` files). Seam edges, edges off their faces and
   patches continued past their knot range leave the solid as written: volume, box and centre
   are those 0.68.0 measured (MAPPING.md "History", condition 3).
 

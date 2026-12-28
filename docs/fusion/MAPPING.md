@@ -2324,9 +2324,22 @@ bodies the first that fails is its reason in the report):
    A warning shows three remarks and "(+N more)". The rest is read from `defects` of
    `document.inspect` (`selfcheck::all_words`, both routes); when the remarks of one body there
    do not begin with the warning's words and count as many, the warning is not known whole and
-   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), a test still
-   failing, "needs repair", faces turned over, "imported as surfaces", "pcurves failed" and
+   refuses. Any other heal (sliver faces removed, edges trimmed, folds taken out), faces left
+   out or turned over, "not imported", "imported as surfaces", "pcurves failed" and
    words not known stay `history-rebuild`.
+
+   "needs repair before it can be modelled: SMLib's check fails it: N failed tests: ..."
+   (`selfcheck::needs_repair`: the last remark, every test named, before it only the words
+   above; the heal may leave tests failing or trim edges with no gap over 0.001 mm) speaks of
+   SolidCraft's check of the solid, not of its measures. Such a base feature stands when 5 holds and
+   the exact solid would be no sounder (`no_sounder`): each body of the opened history that
+   needs repair (`kind` `needs_repair` in `defects`) equals a stored solid of the component of which
+   SolidCraft says it too, opened without the history (`stored_document`). A solid a later
+   feature used up leaves no such body. Otherwise `history-rebuild`. The loss `base-needs-repair`
+   names the feature and the first failing test. Kept so on both routes: `CR1220-2`, `cover-preheat
+   v2`, `Voron2_Frame_2020_core` (the exact solid needs it too), `Simplified Holder v4` of
+   `Proxxon Holder v1.f3z` (a Combine used the solid up). A later feature SolidCraft refuses for
+   it ("fails it as it was before this feature") is an error as any other.
 4. Each parameter has the file's value in SolidCraft (`history-parameter`).
 5. The bodies are the stored ones: as many, and each stored body equal to one built body in
    volume and area (1e-5 relative), bounding box and centre of mass (0.001 mm)
@@ -2353,9 +2366,9 @@ measured it alone, at each placement of its component (volume and area 1e-5 rela
 centre of mass moved by the placement within 0.001 mm), with no body more (unless a solid
 was not measured alone). A feature that does not build there although it built alone
 costs its own component the history (`history-rebuild`), and the design is opened again
-without it (the import feature of a base feature's body: SolidCraft's `evaluate` said
-"needs repair" of one in the design and nothing of it alone, `4089 ADT7410 Sensor.f3d`
-component `CHIPLED_0603_NOOUTLINE`). SolidCraft says such a thing of an import whatever stands
+without it. SolidCraft's `evaluate` can say "needs repair" of a base feature in the design and
+nothing of it alone (`4089 ADT7410 Sensor.f3d` component `CHIPLED_0603_NOOUTLINE`): the rule of 3
+decides then too (`repairs_in_design`). SolidCraft says such a thing of an import whatever stands
 beside it, so every component with one gives way in the same opening; of the other features
 only the first counts, since one behind it may fail for it. When SolidCraft only warned of
 imports, the bodies of the other components are compared in that opening too, and those not

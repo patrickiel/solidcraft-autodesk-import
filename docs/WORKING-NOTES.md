@@ -742,7 +742,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   ("Vertex tolerance ...", "Edge/Vertex gap ... larger than tol"). Numbers:
   `docs/fusion/FORMAT.md` "Open questions" 5. `evaluate` in a plugin does not say it of every body
   the command line says it of (`4UCONN_18510`, `HDMI_MOLEX_47151-0001`, `HDMI` of `Halo
-  Controller v137`), so there the plugin keeps a history that the command line refuses.
+  Controller v137`), so no rule may rest on one route having said it.
+  It is a word on the check, not on the measures: of 18 such histories the end bodies equal the
+  stored solids to 1e-9. `defects` names the bodies the design has at the end: a solid used
+  up as a tool is not among them, and a body changed later can keep the remark of its import (the
+  edge numbers are the import's). The remark can hide in "(+N more)": read `defects`.
 - To find the face behind a remark, write the file again with only some faces in its
   `CLOSED_SHELL` (imported as surfaces, the remark repeated, their area given), or one face as an
   open shell (`SHELL_BASED_SURFACE_MODEL`). A face that fails in its shell can be read right

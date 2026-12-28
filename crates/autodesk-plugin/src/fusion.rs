@@ -31,7 +31,7 @@ impl selfcheck::Host for Evaluate {
         let mut features = run("document.inspect", r#"{"bodies":false,"sketches":false}"#)?;
         selfcheck::all_words(&mut features);
         let bodies = measure_bodies()?;
-        Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies }))
+        Ok(json!({ "timeline": features["timeline"].take(), "parameters": features["parameters"].take(), "bodies": bodies, "repair": features["repair"].take() }))
     }
 
     fn cancelled(&mut self) -> bool {
