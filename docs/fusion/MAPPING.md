@@ -1220,6 +1220,10 @@ component stays its solids):
 
 **What is written**
 
+- **Numbers**: rounded to twelve decimals (`history::num`), not the nine of the Inventor side. With nine,
+  the arcs that meet smoothly in the file meet at a small angle, and SolidCraft's blends stop there:
+  Fillet1 of `[a]_Thumb_Nut_x3.f3d` (24 arcs in the sketch) is refused with "Fillet Surface Computation
+  Failure" at nine and builds exactly the stored solid (643.253738 mm³) at twelve.
 - **Parameter** → a SolidCraft parameter: the user parameters, then the distances of each
   extrude and its taper angles other than 0, the radius of each fillet, the distance of each chamfer and the sizes of each
   hole. The expression as typed when it is made only of numbers with a unit SolidCraft

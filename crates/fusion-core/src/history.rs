@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use autodesk_core::brep::{Border, Curve as EdgeCurve, LoneEdge, NamedEdge, SplineSurface, Surface, SurfaceGrid, TaggedFace};
 use autodesk_core::curve::{Flat, Nurbs};
-use autodesk_core::geom::{num, Shape, V2};
+use autodesk_core::geom::{Shape, V2};
 use autodesk_core::moved::{face_motions, motion, FaceMotion, FaceStep};
 use autodesk_core::regions::{self, Loop, Piece};
 use serde_json::{json, Value};
@@ -2709,6 +2709,18 @@ fn is_construction(design: &Design, id: u64, mut c: Cursor) -> bool {
         8.. => d[7] == 1 && d[8..12] == [0, 0, 0, 1],
         ..=4 if d[7] == 1 => d[..4] == [1, 0, 0, 0],
         _ => d[6] == 1 && d[7..11] == [0, 0, 0, 1],
+    }
+}
+
+/// A number of the design rounded to twelve decimals, without a negative zero. With nine,
+/// arcs that meet smoothly in the file meet at an angle SolidCraft's blends stop at
+/// (docs/fusion/MAPPING.md "Numbers").
+fn num(v: f64) -> f64 {
+    let r: f64 = format!("{v:.12}").parse().unwrap_or(v);
+    if r == 0.0 {
+        0.0
+    } else {
+        r
     }
 }
 
@@ -25276,6 +25288,12 @@ mod tests {
 
     /// The path of `8-2 Sample File.f3d` (FORMAT.md "Sweep", "Edges of a body"): an arc of
     /// 50 mm about the Y axis, the profile's plane x = 0 through its middle, 0.75 each way.
+    #[test]
+    fn numbers_keep_twelve_decimals() {
+        assert_eq!(num(-3.51906075412349), -3.519060754123);
+        assert!(num(-1e-14).is_sign_positive());
+    }
+
     #[test]
     fn a_sweep_along_an_edge_runs_the_same_share_of_each_half_of_its_arc() {
         let circle = |ratio: f64| EdgeCurve::Ellipse { centre: [0.0, -12.5, 0.0], normal: [0.0, -1.0, 0.0], major: [1.0, 0.0, 0.0], radius: 50.0, ratio };
