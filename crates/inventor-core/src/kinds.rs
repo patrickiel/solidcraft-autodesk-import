@@ -8,13 +8,15 @@ pub fn is_surface(class: &str) -> bool {
 }
 
 const PLATE: &str = "sheet metal plate";
+const BEND: &str = "sheet metal bend";
+const CORNER: &str = "sheet metal corner";
 
 /// By the class of the entry's label (its first four bytes). A kind may have several.
 const CLASSES: &[(&str, &str)] = &[
     ("c65f5855", PLATE),
-    ("f258f74c", "sheet metal bend"),
-    ("7f588068", "sheet metal corner"),
-    ("82df989f", "sheet metal corner"),
+    ("f258f74c", BEND),
+    ("7f588068", CORNER),
+    ("82df989f", CORNER),
     ("aaf21093", "flat pattern"),
     ("1a406611", "unfold"),
     ("e9a3cc35", "refold"),
@@ -144,6 +146,11 @@ pub fn is_shaft_keyway(class: &str) -> bool {
 /// Whether the class is that of a sheet metal plate.
 pub fn is_plate(class: &str) -> bool {
     look(CLASSES, class) == Some(PLATE)
+}
+
+/// Whether the class is that of the bend or the corner that Inventor lists beside a flange.
+pub fn is_bend_or_corner(class: &str) -> bool {
+    matches!(look(CLASSES, class), Some(BEND | CORNER))
 }
 
 /// Whether the class is that of the direct edit that scales bodies.

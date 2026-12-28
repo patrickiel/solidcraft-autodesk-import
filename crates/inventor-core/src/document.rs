@@ -641,6 +641,8 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     }
 
     let mut features = Vec::new();
+    // the sheet metal rules the flanges follow
+    let mut rules: Vec<Value> = Vec::new();
     let mut ids: HashMap<&str, u64> = HashMap::new();
     for (i, step) in part.steps.iter().enumerate() {
         let id = base + i as u64 + 1;
@@ -861,6 +863,24 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 ),
             ),
             // the pull is written: the plane's normal is not along a face that leans
+            Step::Sheet(s) => {
+                rules.push(s.written());
+                (
+                    &s.name,
+                    object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule })),
+                )
+            }
+            Step::Flange(s) => {
+                let mut feature = object(json!({ "type": "sheet_flange", "body": s.body, "edges": s.edges.iter().map(|&p| vec3(p)).collect::<Vec<_>>(),
+                    "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                (&s.name, feature)
+            }
             Step::Draft(s) => {
                 let neutral = plane_from_normal(s.origin, s.normal)
                     .map(|p| json!({ "type": "custom", "plane": p }));
@@ -1069,6 +1089,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     let hidden_work = work_features(part, name, base, &mut features, &mut losses);
     name_formulas(&mut params, &mut features);
     let mut json = json!({ "format": FORMAT, "name": name, "units": "mm", "params": params, "features": features });
+    set_sheet_rules(&mut json, rules);
     set_sketch_visibility(&mut json, &hidden, &shown);
     if !hidden_work.is_empty() {
         if !json["visibility"].is_object() {
@@ -1281,6 +1302,13 @@ pub fn visibility_item(hidden: usize, shown: usize) -> Option<Loss> {
         message,
         code: "sketches-hidden",
     })
+}
+
+/// Writes the design's table of sheet metal rules, when it has any.
+pub fn set_sheet_rules(json: &mut Value, rules: Vec<Value>) {
+    if let Some(first) = rules.first() {
+        json["sheet"] = json!({ "active": first["name"], "rules": rules });
+    }
 }
 
 /// Writes the sketches a design hides and shows against SolidCraft's default into its
@@ -2305,6 +2333,22 @@ pub(crate) mod tests {
             json!({ "type": "chamfer", "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "distance2": "d6",
                     "flip": true, "id": 4, "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let d = write(&part, "plate").json;
+        let features = d["features"].as_array().unwrap();
+        let [.., sheet, flange] = &features[..] else {
+            panic!("two features")
+        };
+        assert_eq!((&sheet["type"], &sheet["rule"]), (&json!("sheet_recognize"), &json!("Solid1")));
+        assert_eq!((&flange["type"], &flange["height"]), (&json!("sheet_flange"), &json!("d7")));
+        assert_eq!(flange["end_setback"], "2.5 mm");
+        assert_eq!(flange["start_setback"], json!(null));
+        assert_eq!(d["sheet"]["active"], "Solid1");
+        assert_eq!(d["sheet"]["rules"][0]["bend_radius"], "d9");
     }
 
     #[test]

@@ -668,6 +668,28 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "neutral": { "origin": s.origin, "normal": s.normal },
                         "pull": s.pull, "name": s.name }),
             )),
+            Step::Sheet(s) => {
+                out.push(command(
+                    "sheet.manage_rules",
+                    json!({ "name": s.rule, "thickness": s.thickness, "bend_radius": s.radius,
+                            "corner_relief_shape": "tear", "active": true }),
+                ));
+                out.push(command(
+                    "sheet.recognize",
+                    json!({ "body": s.body, "rule": s.rule, "name": s.name }),
+                ));
+            }
+            Step::Flange(s) => {
+                let mut params = object(json!({ "type": "edge", "edges": s.edges.iter().map(|&p| json!({ "point": vec3(p) })).collect::<Vec<_>>(),
+                    "body": s.body, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "name": s.name }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        params.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -1314,6 +1336,30 @@ mod tests {
             last["params"],
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
                     "name": "Chamfer1" })
+        );
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let steps = super::write(&part, "p");
+        let [.., rule, sheet, flange] = &steps[..] else {
+            panic!("three commands")
+        };
+        assert_eq!(rule["command"], "sheet.manage_rules");
+        assert_eq!(
+            rule["params"],
+            json!({ "name": "Solid1", "thickness": "Thickness", "bend_radius": "d9",
+                    "corner_relief_shape": "tear", "active": true })
+        );
+        assert_eq!(sheet["command"], "sheet.recognize");
+        assert_eq!(sheet["params"]["body"], "Solid1");
+        assert_eq!(flange["command"], "sheet.flange");
+        assert_eq!(
+            flange["params"],
+            json!({ "type": "edge", "edges": [{ "point": [1.0, 2.0, 3.0] }], "body": "Solid1",
+                    "height": "d7", "angle": "d8", "radius": "d9", "position": "inside",
+                    "height_from": "outer", "end_setback": "2.5 mm", "name": "Plate2" })
         );
     }
 

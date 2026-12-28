@@ -340,6 +340,13 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::Combine(s) => {
             json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
         }
+        Step::Sheet(s) => {
+            json!({ "body": s.body, "thickness": s.thickness, "bend_radius": s.radius })
+        }
+        Step::Flange(s) => {
+            json!({ "body": s.body, "edges": s.edges, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "setback": s.setback })
+        }
         Step::Draft(s) => {
             json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
         }

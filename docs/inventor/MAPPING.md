@@ -1029,11 +1029,35 @@ along it (the document and the command as for an extrude).
 **Sheet metal plate** (FORMAT.md "Sheet metal plate") → an extrude of its profile by the parameter
 of the thickness, to the side the file names or half to each side, new or join.
 
-- Not carried over (`feature-error`): a flange (its curves are no sketch's profile); a plate a
-  bend joins to the one before it; a side other than the three; a direction that is not the
-  sketch's normal.
-- SolidCraft's own sheet metal is not used: the extrude gives the file's solid without a rule of
-  the sheet.
+- Not carried over (`feature-error`): a plate a bend joins to the one before it that is no flange;
+  a side other than the three; a direction that is not the sketch's normal.
+- The plate itself needs no sheet metal of SolidCraft: the extrude gives the file's solid. Its body
+  becomes a sheet only when a flange follows.
+
+**Sheet metal flange** (FORMAT.md "Sheet metal flange") → `sheet.flange` on the edges, with the
+parameters of its height, angle and bend radius. Its Bend and Corner are part of it: loss
+`feature-aside` (degraded) each.
+
+- Before a body's first flange: a rule of its own with the parameter of the thickness and the first
+  bend radius, and `sheet.recognize`. The K factor is not read: SolidCraft's own, 0.44, stands
+  for it (loss `sheet-k-factor`, degraded); it counts for the flat pattern only.
+- An edge is given by its middle, on the side of the sheet the flange rises to: the side is told
+  by the outline of the first edge's flange, the other edges are on the same side as the file's.
+- A flange over a part of its edge: `start_setback` and `end_setback`. The start is the end met
+  first walking round the sheet's face with the sheet on the left. SolidCraft measures from where
+  the edge ended before a bend took its end, the file from the bend: the difference is added
+  ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
+- Not carried over (`feature-error`): a contour flange; an angle of 0; a bend radius of 0; a flange
+  over a part of several edges; one that runs on past its edge; one after a feature that was not
+  carried over.
+- SolidCraft (0.72.1) builds the body again from its sheet and has no way back to a plain solid, so
+  some histories fail on a later feature and the part keeps its exact solid: a join followed by
+  another change ("is rebuilt from its sheet metal features"), a fillet or cut that reaches a bend
+  ("can't be kept in the sheet yet"). A flange on an edge whose neighbours are not square to it
+  comes out wider than the file's (`Pipe to Gas Spring Connector (9417K91).ipt`), and a second
+  flange on the rest of an edge is refused ("that edge is the bend line of a flange",
+  `Hew_Frame_2017.ipt`).
+- In an assembly such a part is its exact solid: its features name their body.
 
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:

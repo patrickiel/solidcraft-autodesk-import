@@ -167,6 +167,16 @@ pub const SPLIT_KIND: &str = "b8e19019";
 pub const SPLIT_TOOL: &str = "b8e19017";
 pub const SPLIT_SIDE: &str = "402a8f9f";
 /// The side of its sketch a sheet metal plate lies on.
+/// A sheet metal flange (FORMAT.md "Sheet metal flange"): what it is made from, and the nodes
+/// that tie a flange to its plate, its bend and its corner.
+pub const FLANGE: &str = "6bf0a0aa";
+pub const PLATE_SECTION: &str = "fc203f47";
+/// The chain of lines and arcs a contour flange follows, among the plate's nodes.
+pub const CONTOUR: &str = "0455b440";
+pub const BEND_TIE: &str = "265034e9";
+pub const CORNER_TIE: &str = "299b2dce";
+/// One set of edges a flange stands on; the node at `CORNER_TIE` lists them.
+pub const FLANGE_EDGES: &str = "fa7c9c79";
 pub const PLATE_SIDE: &str = "5e50b969";
 pub const SPLIT_BODY: &str = "d5daaa83";
 /// A Sculpt (FORMAT.md "Sculpt"): the list of its surfaces, one of them with its side, and
@@ -479,6 +489,33 @@ pub enum Body {
     LoftSectionPatch {
         section: u32,
         patch: u32,
+    },
+    /// The sets of edges of a sheet metal flange.
+    FlangeSets {
+        sets: Vec<u32>,
+    },
+    /// One set: its edges are the items of `edges`.
+    FlangeSet {
+        edges: u32,
+    },
+    /// What a sheet metal flange is made from (FORMAT.md "Sheet metal flange").
+    Flange {
+        height: u32,
+        angle: u32,
+        thickness: u32,
+        edge: u32,
+        /// The nodes between the edge and the corners: the plane is the last that is one.
+        planes: Vec<u32>,
+        /// The corners of the flat part's outline, sketch points on the plane.
+        corners: Vec<u32>,
+        radius: u32,
+        /// Where the bend starts: 1 the inner corner on the edge, 2 the outer one, 3 the bend
+        /// itself, 4 the bend's outside touching it.
+        position: u32,
+        /// Where the height is measured from: 1 the inner corner, 2 the outer one.
+        datum: u32,
+        /// The node the plate of the flange starts with.
+        section: u32,
     },
     /// The copies a pattern does not make: (place along direction 2, place along direction
     /// 1), from 1; a circular pattern has (place, 1).
@@ -1321,6 +1358,61 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 angle,
             }
         }
+        CORNER_TIE => {
+            r.head_b()?;
+            Body::FlangeSets { sets: r.refs(2)? }
+        }
+        FLANGE_EDGES => {
+            r.head_b()?;
+            Body::FlangeSet {
+                edges: r.reference()?,
+            }
+        }
+        FLANGE => {
+            r.head_as()?;
+            let [height, angle, thickness] = [r.reference()?, r.reference()?, r.reference()?];
+            r.reference()?;
+            // the width of a bend relief
+            r.reference()?;
+            let edge = r.reference()?;
+            // the body stands here in older files; the list of the corners ends the nodes
+            let mut planes = Vec::new();
+            let corners = loop {
+                let word = r.u32()?;
+                if word == 0x3000_0002 {
+                    let n = r.u32()? as usize;
+                    r.skip(8)?;
+                    if n > 64 {
+                        return err(format!("{n} corners"));
+                    }
+                    break (0..n).map(|_| r.reference()).collect::<Result<_, _>>()?;
+                }
+                if planes.len() == 8 {
+                    return err("the corners of the flange were not found".to_string());
+                }
+                planes.push(word & 0x7FFF_FFFF);
+            };
+            r.reference()?;
+            let radius = r.reference()?;
+            r.reference()?;
+            let (position, datum) = (r.u32()?, r.u32()?);
+            r.skip(1)?;
+            r.reference()?;
+            r.reference()?;
+            let section = r.reference()?;
+            Body::Flange {
+                height,
+                angle,
+                thickness,
+                edge,
+                planes,
+                corners,
+                radius,
+                position,
+                datum,
+                section,
+            }
+        }
         LOFT_SECTION_PATCH => {
             r.head_a()?;
             r.skip(4)?;
@@ -1882,7 +1974,10 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 80] = [
+        const KNOWN: [&str; 83] = [
+            CORNER_TIE,
+            FLANGE_EDGES,
+            FLANGE,
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -2519,6 +2614,44 @@ mod tests {
         assert_eq!(m.get(1).map(|r| &r.body), Some(&Body::Enum { value: 2 }));
         assert!(crate::kinds::is_plate("c65f5855"));
         assert!(!crate::kinds::is_plate("f258f74c"));
+    }
+
+    /// `CE-8.2.2-01-001.ipt`: a flange on three edges, 90 degrees, bent inside the edges.
+    #[test]
+    fn a_sheet_metal_flange() {
+        let read = |kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(2026);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let flange = "00000000a50c00000000000200000000000003000080d0000000bd0b00009a0000809b0000805e000080\
+                      990000807a00008092000080a40000800000000002000030040000000400000010000000a9000080\
+                      aa000080ab000080ac000080940000809c0000809f000080020000000200000001bf000080bb0000\
+                      80ba000080000000000000000098000080a200008000000000";
+        assert_eq!(
+            read(FLANGE, flange),
+            Body::Flange {
+                height: 154,
+                angle: 155,
+                thickness: 94,
+                edge: 146,
+                planes: vec![164, 0],
+                corners: vec![169, 170, 171, 172],
+                radius: 156,
+                position: 2,
+                datum: 2,
+                section: 186,
+            }
+        );
+        let sets = "00000000cf0c00000000000000000000000003000080ef000000ffffffffbd0b0000020000300100\
+                    00000100000010000000c7000080";
+        assert_eq!(read(CORNER_TIE, sets), Body::FlangeSets { sets: vec![199] });
+        let set = "00000000e30c00000000000000000000000003000080f7000000ffffffffbd0b0000c1000080";
+        assert_eq!(read(FLANGE_EDGES, set), Body::FlangeSet { edges: 193 });
+        assert!(crate::kinds::is_bend_or_corner("f258f74c"));
+        assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
     }
 
     #[test]

@@ -133,6 +133,7 @@ impl Loss {
             "profile-sliver" => "Thin region left out of a profile",
             "pattern-count" => "Pattern count no longer follows its parameter",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
+            "sheet-k-factor" => "Sheet metal rule without a K factor",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",
             "features-unreadable" => "History that cannot be read",
@@ -296,6 +297,8 @@ pub enum Step {
     OffsetFaces(OffsetFaces),
     Combine(Combine),
     Draft(Draft),
+    Sheet(Sheet),
+    Flange(Flange),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -829,6 +832,8 @@ impl Step {
             Step::OffsetFaces(s) => &s.name,
             Step::Combine(s) => &s.name,
             Step::Draft(s) => &s.name,
+            Step::Sheet(s) => &s.name,
+            Step::Flange(s) => &s.name,
         }
     }
 
@@ -861,7 +866,9 @@ impl Step {
             | Step::MoveFace(_)
             | Step::OffsetFaces(_)
             | Step::Combine(_)
-            | Step::Draft(_) => Vec::new(),
+            | Step::Draft(_)
+            | Step::Sheet(_)
+            | Step::Flange(_) => Vec::new(),
         }
     }
 }
@@ -939,6 +946,53 @@ pub struct Draft {
     pub normal: V3,
     /// Along every one of the faces.
     pub pull: V3,
+}
+
+/// A body that becomes sheet metal, so that flanges can stand on it (MAPPING.md "Sheet metal
+/// flange"). The body stays as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sheet {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// The name of the sheet metal rule, one of its own for each body.
+    pub rule: String,
+    /// Expressions.
+    pub thickness: String,
+    pub radius: String,
+}
+
+impl Sheet {
+    /// The rule as the design document's table holds it. A bend and a corner get no relief
+    /// but the gap; the K factor, SolidCraft's own, counts for flat patterns alone.
+    pub fn written(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.rule, "thickness": self.thickness, "k_factor": "0.44", "bend_radius": self.radius,
+            "relief_width": self.thickness, "relief_depth": format!("({}) * 0.5", self.thickness),
+            "corner_relief": format!("({}) * 4", self.thickness), "corner_relief_shape": "tear",
+            "hem_gap": "0.01 mm", "gap": self.thickness,
+        })
+    }
+}
+
+/// A sheet metal flange on edges of the sheet, with its bends (MAPPING.md "Sheet metal flange").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flange {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each edge, on the side of the sheet the flange rises to.
+    pub edges: Vec<V3>,
+    /// Expressions.
+    pub height: String,
+    pub angle: String,
+    pub radius: String,
+    /// `inside`, `outside`, `material_outside` or `tangent`.
+    pub position: &'static str,
+    /// `outer` or `inner`.
+    pub height_from: &'static str,
+    /// How far the flange stops short of the edge's start and end (mm); 0: not at all.
+    pub setback: [f64; 2],
 }
 
 /// Faces of a body moved along their own normals (MAPPING.md "Size").
@@ -1311,6 +1365,30 @@ pub(crate) mod tests {
             appearance: None,
             work: Default::default(),
         }
+    }
+
+    /// The sample part with a flange on its body.
+    pub(crate) fn flanged() -> Part {
+        let mut part = sample();
+        part.steps.push(Step::Sheet(Sheet {
+            name: "Solid1 (sheet metal)".into(),
+            body: "Solid1".into(),
+            rule: "Solid1".into(),
+            thickness: "Thickness".into(),
+            radius: "d9".into(),
+        }));
+        part.steps.push(Step::Flange(Flange {
+            name: "Plate2".into(),
+            body: "Solid1".into(),
+            edges: vec![[1.0, 2.0, 3.0]],
+            height: "d7".into(),
+            angle: "d8".into(),
+            radius: "d9".into(),
+            position: "inside",
+            height_from: "outer",
+            setback: [0.0, 2.5],
+        }));
+        part
     }
 
     /// The sample part with a coil of `Sketch1` in place of its solid features.

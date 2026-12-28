@@ -1170,7 +1170,7 @@ parts.
 | 3 | `90874d26` | the thickness: the parameter of the sheet (`Thickness`) |
 | 4 | `a96b5992` or `0455…` | set when it meets a body, empty for the first plate |
 | 5, 6, 7, 8 | | bodies, not needed |
-| 9 to 14 | `8677ce83 96058864 265034e9 299b2dce e5721705 …` | the bend that joins it, set only then; not read |
+| 9 to 14 | `8677ce83 96058864 265034e9 299b2dce e5721705 …` | the bend that joins it, set only then ("Sheet metal flange" below) |
 | 15 | `0e6870ae` | the bodies it works on |
 | 16 | `729abe28` | the operation, as an extrude's (1 new, 3 join) |
 
@@ -1184,6 +1184,55 @@ parts.
   `obround.ipt` for side 1).
 - **Without property 16** the plate joins when 4 is set and starts a body otherwise (16 and 61
   of the drawn ones; exact with it: `steel weight.ipt`, `baseplate.ipt`).
+
+**Sheet metal flange** (Inventor's Flange): three entries of the history, a Plate (the class of the
+section above, without a node `4fd0dc2a`), a Bend (class `f258f74c`) and, not always, a Corner
+(classes `7f588068`, `82df989f`). Read on 255 definitions; checked on the 49 parts that lose
+nothing but these three kinds.
+
+- **They belong together by shared nodes.** The Bend names the Plate's `90874d51` and `265034e9`,
+  the Corner its `8677ce83`, `299b2dce` and `fc203f47`. The stored history has the bend's two
+  cylinders in the Plate's step already; the Bend's step changes nothing and the Corner has none.
+- **Older releases** name the body itself (`90874d47`) at 6; newer ones a body list `0e6870ae`
+  at 15.
+- **Property 4 is `0455b440`** in a contour flange (`Exhaust Offset`, `CDROM Bracket 02.ipt`,
+  `Case Top.ipt`): not read further.
+- **The definition `6bf0a0aa`**, one layout in every release; a node names it with the Plate's
+  `fc203f47`. After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` ×3 | height, angle (radians, also negative), thickness |
+| `90874d28` | a boolean, not understood |
+| `90874d26` | the width of the bend relief (an angle stood there in `Gusset 5.ipt`) |
+| `375c6982` | the edge the outline below is drawn on |
+| references | the plane of the outline `ce52df42`, last; older files have the body before it |
+| list `30000002` | the outline's four points `ce52df35` |
+| `97dbcf9c`, `843a19fe` or `30892938` | how wide: the whole edge, an offset from each end, a width with an offset |
+| `90874d26` | the bend radius |
+| `90874d28` | a boolean, presumably the side it is turned to |
+| u32 | where the bend starts: 1 the inner sharp on the edge, 2 the outer sharp on it (inside), 3 the bend starts at the edge, 4 tangent |
+| u32 | what the height is measured from: 1 the inner sharp, 2 the outer sharp, 3 the tangent (seen only in `uchannel`, whose radius is 0) |
+| u8, `299b2dce`, `ce52df40`, `fc203f47` | then the Plate's corner node, direction and section; newer files add the side and the body list |
+
+- 2 and 3 of the start are seen in parts that rebuild exact; 1 and 4 are few and by reading only.
+- **The width node** (from the front): the edge, the width, a direction, the thickness, `8f2822f9`,
+  then in `843a19fe` two planes `ce52df3e` and the two offsets, in `30892938` a plane, the offset and
+  the width. The outline has the result: its extent along the edge is what the flange takes. An
+  offset counts from the end the edge has then, so from the bend where one took the edge's end
+  (`Hew_Frame_2017.ipt`: 25.4 mm from y 118.742, not from the sheet's 120.470).
+- **A flange on several edges** has only the first in its definition. All of them: the Plate's
+  `299b2dce` (header B, a list of `fa7c9c79`), each `fa7c9c79` (header B, a reference to a
+  `90874d51`), its list of `375c6982` (`CE-8.2.2-01-001.ipt`, three edges: exact to 0.002 %
+  with them, 25 % short without). The Plate's own property `90874d51` is empty there. Each edge
+  is found by its id in the body before the step, and all lie on the same side of the sheet,
+  also on walls that stand opposite each other (`slidingShelf.ipt`).
+- **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
+  back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
+  `8677ce83`, not read.
+- Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
+  of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
+  (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
 
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
