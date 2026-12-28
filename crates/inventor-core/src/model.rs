@@ -73,6 +73,7 @@ pub struct Counts {
     pub moved_faces: usize,
     pub offset_faces: usize,
     pub combine: usize,
+    pub sculpt: usize,
     pub draft: usize,
     pub unsupported: usize,
 }

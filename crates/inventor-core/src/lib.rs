@@ -40,6 +40,7 @@ pub mod part_work;
 pub mod pick;
 pub mod placing;
 pub mod script;
+pub mod sculpt;
 pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
@@ -327,6 +328,36 @@ impl Source {
                     )
                 })
         };
+        // a surface body, closed (as it came into the part) or open (as it is now)
+        let surface_made = |index: u32| -> Result<(brep::Solid, bool), String> {
+            let id = stored
+                .iter()
+                .filter(|n| n.type_id == brep::BODY_NODE)
+                .filter_map(|n| layouts::body_descriptor(&n.data))
+                .find(|&(i, _, id)| i == index && id != -1)
+                .map(|(_, _, id)| id)
+                .ok_or("the surface it uses is not stored in the file")?;
+            let (node, parsed) = history()?;
+            let parsed = parsed.map_err(reasons)?;
+            let closed = match brep::read_as_made_in(parsed, node, id) {
+                Ok(solid) => return Ok((solid, true)),
+                Err(blocked) => blocked,
+            };
+            let open = brep::body_identifiers(parsed, node)
+                .into_iter()
+                .find(|&(_, own)| own == Some(id))
+                .filter(|_| closed.reasons.iter().any(|r| r == brep::NOT_CLOSED))
+                .and_then(|(record, _)| {
+                    let mut bodies = brep::Parsed::of(node).ok()?.into_bodies();
+                    bodies.read_open(node, record).ok()
+                });
+            open.map(|solid| (solid, false)).ok_or_else(|| {
+                format!(
+                    "the surface it uses cannot be carried over ({})",
+                    reasons(&closed)
+                )
+            })
+        };
         // the bodies as they were just before a shell feature hollowed one
         let before_shell = |index: u32| -> Result<Vec<brep::Solid>, String> {
             let (node, parsed) = history()?;
@@ -364,6 +395,7 @@ impl Source {
                 solid,
                 &made,
                 &before_shell,
+                &surface_made,
                 &before_deleted,
                 &given_edges,
                 &edges_then,
@@ -507,7 +539,7 @@ impl Source {
         let mut inert = std::collections::HashSet::new();
         let asked = |f: &model::FeatureNote| {
             f.lost.is_some()
-                || f.kind == "split"
+                || matches!(f.kind, "split" | "sculpt")
                 || surfaces && matches!(f.kind, "fillet" | "chamfer")
         };
         if !features.iter().any(asked) {
@@ -719,7 +751,7 @@ pub fn summary(part: &model::Part) -> Value {
         "release": { "major": r.major, "year": r.year, "schema": r.schema },
         "layout": part.layout,
         "health": { "nodes": h.nodes, "decoded": h.decoded, "failed": h.failed, "failed_types": h.failed_types, "unnamed_types": h.unnamed_types },
-        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "combine": c.combine, "draft": c.draft, "unsupported": c.unsupported },
+        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "combine": c.combine, "sculpt": c.sculpt, "draft": c.draft, "unsupported": c.unsupported },
         "not_carried_over": not_carried_over(part),
         "bbox_only": part.file_bbox,
         // what the file gives; a design document holds it as its component's appearance
