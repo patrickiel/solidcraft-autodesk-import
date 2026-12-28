@@ -2069,6 +2069,26 @@ feature by feature.
 The script file written is the one that ran. A design document is not stopped: SolidCraft
 opens it and marks the features it cannot build.
 
+### A profile SolidCraft does not find
+
+SolidCraft can project another curve than the one the file stores, although the point given
+lies on the right edge: an arc where the file has the whole circle (`3690-02.ipt` Sketch7).
+The region is then not closed, or a drawn curve is moved by its constraints to the wrong one,
+and the extrude is refused with "unknown profile at ...". The curve is known exactly, so for an
+extrude or revolution refused with those words, and only then, **every body edge its sketch
+projects is drawn** as the file stores it and fixed (`inventor_core::drawn`): the same curve
+ids, the points renamed (`p1`, `p2`, ... count only projections, ellipses and splines).
+Projected axes and arcs of other sketches stay. Loss `projection` (degraded): the edges no
+longer follow the model. A sketch without a projected edge is left as it is.
+
+- Script route: once for each refused feature; the script is written again and runs from the
+  start. A sketch once drawn stays drawn when the part is converted again.
+- Plugin: kept only when the feature is then built (*The plugin's loop*, below). It also tries
+  all sketches drawn, in one design, when a whole history differs (`selfcheck::edges_drawn`),
+  kept only when the bodies equal the stored solid.
+- Not helped: a region lost to a tiny ellipse (`rurka.ipt`), and refusals in sketches without
+  projected edges.
+
 ### The plugin's loop (decided 2026-11-21)
 
 The plugin gets the same helps for its design document, through the host's `evaluate`
@@ -2099,6 +2119,9 @@ STEP), so the check's plugin column runs the plugin's own code.
      rolled to the fillet's last step and measured; the way is kept only when that body
      equals the body the file had after the fillet's own step (`inventor_core::body_after`,
      staged alone as an import and measured), as in the script route.
+   - **An extrude or revolution whose profile is not found** has the projected edges of its
+     sketch drawn ("A profile SolidCraft does not find", above), each feature once; kept when
+     that feature no longer fails.
    - **Otherwise the failed features are left out**: all that fail at once (the one to blame
      alone when a body was unmeasurable), and with them every step built from one of them
      (`Step::needs`: the sketch of an extrusion, revolution, sweep or hole, the features a
@@ -2114,7 +2137,8 @@ STEP), so the check's plugin column runs the plugin's own code.
    SolidCraft can take a pick where no face is without a warning and build another solid from
    the sketch (`Turbine.ipt` Sketch4, `CollagenSampleHolder.ipt` Sketch21, `Rodo.ipt` Sketch7:
    the command refuses each point, "no face of a body is at ..."). Kept only when the bodies
-   equal the stored solid; each such sketch is a loss `sketch-face`.
+   equal the stored solid; each such sketch is a loss `sketch-face`. Last, the same with the
+   projected edges of every sketch drawn (`selfcheck::edges_drawn`; loss `projection`).
 4. The last look is compared with the stored solid and `oracle::given` decides. A
    feature SolidCraft refused counts as lost (`lost_that_count`), so a design with a refused
    feature is not handed out as "equals the stored solid" (a design can measure equal with a

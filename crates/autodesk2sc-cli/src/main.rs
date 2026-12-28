@@ -3057,6 +3057,13 @@ fn run(args: &Args) -> Result<u8, String> {
         let mut asked: Vec<String> = Vec::new();
         let mut probed = false;
         let mut untried = false;
+        // the sketches whose projected edges are drawn, asked for by the extrudes in `asked`
+        let mut drawn: Vec<String> = Vec::new();
+        let redrawn = |part: Part, drawn: &[String]| {
+            drawn.iter().fold(part, |part, sketch| {
+                inventor_core::drawn::in_sketch(&part, sketch).unwrap_or(part)
+            })
+        };
         for _ in 0..MAX_REFUSED + MAX_AVOIDED + MAX_WAYS {
             let mut left = refused(&output, &r);
             // The first feature it refuses may only be the first to meet a body that an
@@ -3125,7 +3132,7 @@ fn run(args: &Args) -> Result<u8, String> {
             let other = match other {
                 Some((fillet, way, converted)) => {
                     ways.push((fillet, way));
-                    part = converted;
+                    part = redrawn(converted, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
                     let mut commands = inventor_core::script::write(&part, &name);
                     free_again(&mut commands, &part, &freed, &mut loss);
@@ -3138,6 +3145,39 @@ fn run(args: &Args) -> Result<u8, String> {
                 }
                 None => false,
             };
+            // An extrude in whose sketch SolidCraft finds no profile: the edges the sketch
+            // projects are drawn as the file has them, once
+            let profile = output[range.start]["params"]["name"]
+                .as_str()
+                .filter(|&n| {
+                    !other
+                        && args.emit == Emit::Script
+                        && item["message"].as_str().is_some_and(inventor_core::drawn::no_profile)
+                        && !asked.iter().any(|a| a == n)
+                })
+                .map(str::to_string);
+            let other = other
+                || profile.is_some_and(|feature| {
+                    asked.push(feature.clone());
+                    let Some((converted, sketch)) =
+                        inventor_core::drawn::for_feature(&part, &feature)
+                    else {
+                        return false;
+                    };
+                    part = converted;
+                    loss = inventor_core::loss_items(&part.losses);
+                    let mut commands = inventor_core::script::write(&part, &name);
+                    // what was refused of the sketch is another thing now
+                    left_out.retain(|l| l.sketch.as_ref() != Some(&sketch));
+                    drawn.push(sketch);
+                    free_again(&mut commands, &part, &freed, &mut loss);
+                    left_out = leave_out_again(&mut commands, left_out.split_off(0), &mut loss);
+                    output = Value::Array(commands);
+                    let reference = report["reference"].take();
+                    report = inventor_core::summary(&part);
+                    report["reference"] = reference;
+                    true
+                });
             // A sketch whose face SolidCraft does not find at the point given (a later hole
             // or cut took the place, two faces meet there, the face is round) goes on its own
             // plane, where a design document's sketch on a face lies in that case
@@ -3159,6 +3199,7 @@ fn run(args: &Args) -> Result<u8, String> {
                     part = source
                         .import_with(&avoid, &ways)
                         .map_err(|e| unreadable(e.to_string()))?;
+                    part = redrawn(part, &drawn);
                     loss = inventor_core::loss_items(&part.losses);
                     let mut commands = inventor_core::script::write(&part, &name);
                     // what was refused before this sketch is refused again: leave it out now

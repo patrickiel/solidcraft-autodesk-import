@@ -23,6 +23,7 @@ pub mod constraints;
 pub mod container;
 mod convert;
 pub mod document;
+pub mod drawn;
 pub mod drill;
 pub mod finder;
 pub mod formula;
