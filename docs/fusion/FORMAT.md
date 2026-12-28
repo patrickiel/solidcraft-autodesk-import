@@ -3896,9 +3896,9 @@ the copies:
   Not so in `110mm_Y_alignment_spacer_x2.f3d`: a joined Mirror1 (object 1052) stands before
   Chamfer1 (772, two whole faces), and the copies of both faces are the left half's, 32 edges
   with the one on the mirror plane, which the joined solid has not. The chain reaches only a
-  part of the right half: 8888.835 mm³ and 84 faces, stored 8875.288 and 89. A lead: an edge
-  of the copy in the plane of an earlier joined mirror tells such a copy; its other edges
-  mirrored are the missing ones. One file known.
+  part of the right half: 8888.835 mm³ and 84 faces, stored 8875.288 and 89. An edge
+  of the copy in the plane of the joined Mirror before it tells such a copy: without that edge and
+  with the others mirrored the solid is the stored one. One file known.
 - `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
