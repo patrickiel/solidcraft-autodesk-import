@@ -138,7 +138,7 @@ design of our own yet.
   is as wide as a face it rolls on").
 - A contact line leaves the face: `SUN GEAR 2.6` Fillet2 (4.6 mm), `spool_holder_base` Fillet2,
   `corner_ptfe_plate` Fillet4, `[a]_z_tensioner_x4_6mm` Fillet3, `z_drive_main_a_x2` and
-  `corner_a_x2` Fillet1, `exhaust_filter_grill` Fillet5, `Connecting Rods` Fillet3, `Life Fitness
+  `corner_a_x2` Fillet1, `side_skirt_a_300_x2` Fillet2, `exhaust_filter_grill` Fillet5, `Connecting Rods` Fillet3, `Life Fitness
   IC7` Fillet1, `Prong` of `Yesoul S3` Fillet3, `Strap` of `Shifter_Cover_single` Fillet2 (also 5 and 6),
   `ESP32_TouchDown_Case` Fillet3, `mira_main_body` and `mira_propellers_guard`, `screw on part` of the
   four APP2 files Fillet1.
