@@ -197,22 +197,31 @@ them, and whether our reading is right was not looked at; they are not ready for
 
 ## Builds, and is not the stored solid
 
-Features SolidCraft 0.68.0 builds without a word whose solid is another than the file's: the
+Features SolidCraft 0.72.1 builds without a word whose solid is another than the file's: the
 component keeps its exact solid (`history-differs`), but for the case below the table, which
 the importer writes another way. Every feature before it equals the solid
-the file keeps of that step, and size and edges are the file's. No design of our own yet but
-for the first (Inventor's repro in `docs/WORKING-NOTES.md`, "Chamfers at a corner").
+the file keeps of that step, and size and edges are the file's. Other options and orders of
+the edges gave no feature here the file's solid.
 
 | File, feature | SolidCraft / stored | What differs |
 |---|---|---|
 | `Soft Jaw.f3d` of the Rod, the Crank and the Cylinder Flange course (`autodesk-learn-project-2`, `-4`, `-9`), Chamfer1, 0.508 mm | 182647.487 / 182647.399 mm³ | the 8 corner faces where three chamfers meet: 8 · d³ / 12 = 0.0874 mm³ |
 | `XRail` and `YRail Centering Guide` of the six `PrintNC V4 ...f3d`, Chamfer3, 1 mm (measured on `XRail` of B1) | 43159.3756 / 43159.2923 mm³ | one such corner: 1/12 mm³ |
-| `Mount` of design `a49ab831-...` in `EnderWire-Open-Initial.f3z`, Chamfer1, 0.4 mm | 11991.5608 / 11991.5967 mm³, 5175.917 / 5175.696 mm² | the corner faces where three chamfers meet: each chamfer's face is √2 · d² / 4 larger at such an end; the volumes agree within the file's approximated faces (0.039 mm³) |
-| `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it |
+| `Mount` of design `a49ab831-...` in `EnderWire-Open-Initial.f3z`, Chamfer1, 0.4 mm (measured on 0.68.0; the file ends at the time limit) | 11991.5608 / 11991.5967 mm³, 5175.917 / 5175.696 mm² | the corner faces where three chamfers meet: each chamfer's face is √2 · d² / 4 larger at such an end; the volumes agree within the file's approximated faces (0.039 mm³) |
+| `HM10 Toolhead PCB Mount` of `Z_Axis_Stepper_Mounts.f3d` (`github/PrintNC-V4__Design/V4-Behind_the_Curtain/CAD`), Chamfer1, sets of 0.5 and 1 mm | 2622.192 / 2622.123 mm³ | the 4 corner faces (0.24 mm²) where chamfers of both sets meet, faces at 85° and 135° |
+| `spool_holder.f3d`, Chamfer1, 0.4 mm | 18058.055 / 18046.157 mm³, 10384.177 / 10370.249 mm² | 8 of its 125 edges, between a flat face and a cylinder at 108.4°: SolidCraft cuts 0.4 / tan(54.2°) = 0.288 mm off either face, the file 0.4 mm; with two distances, or a distance and 45°, too. These edges run on smoothly into square ones: chamfers of their own with a larger distance give other solids |
+| `square_triple_2mm_ v2.f3d` (`github/SerioLab__SOL3D`), Shell2, 1 mm | 757 / 941.8 mm³ | a ring wall exactly 1 mm thick is gone, 84 mm² by 2.2 mm; the file keeps it. The same with the faces in any order |
 | `IntroCube.f3d` (`github/tertiarycourses__TGS-2021005540-...`), Fillet2 | 416971.843 / 416982.024 mm³ | the same faces; the corner between the rounds of 21 and 24 mm has another surface, 800.768 against 801.665 mm² |
 | `Design 21 v1.f3d` (`github/Ahmedshaikh77__Fusion-360/Basic Designs`), Fillet11, 2.5 mm on both edges of a web 5 mm thick | 181907.421 / 181905.118 mm³ | at the web's end the file has a torus piece of 10.556 mm² at (95.49, -2.42, -35.10) and SolidCraft none; its end plane is 527.002 against 517.474 mm² |
-| `Filter_Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-water-filter-...`), `Clamping Insert`, Fillet1 | 17064.911 / 17064.555 mm³, 7129.498 / 7129.653 mm² | the round itself; what of it was not looked at |
-| `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.5 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the round is wider than the ring beside it. SolidCraft rolls past the ring also with `overflow: "keep_edges"` (own shaft, r 12 and r 10: 15235.070 mm³ with either word), which most likely is what the file does |
+| `Design 19 v1.f3d` (there), Fillet1, 60 mm | 666484.682 / 677658.934 mm³, 61393.102 / 61394.318 mm² | the file's round has its full width to the end, SolidCraft's has not |
+| `sr42-keyboard` (`.f3d`), Fillet13, 2 mm on 6 edges | 74803.158 / 74803.813 mm³, 34141.317 / 34143.151 mm² | at the edge through (56.65, -38.6, 5.1) the file's round runs on below z 3.1 across a step: a cylinder of 16.128 against 12.566 mm² |
+| `Filter_Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-water-filter-...`), `Clamping Insert`, Fillet1, 1 mm on the 12 edges of a window through a ring | 17064.911 / 17064.555 mm³, 7129.498 / 7129.653 mm² | the four corners on the ring's hollow side: the file has a torus piece of 3.458 mm², SolidCraft a spline face of 3.639 |
+| `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.54 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the ring beside the edge is 2.242 mm high and ends in a hollow edge: the file ends the round on that edge, its torus moved by 0.0175 mm so that it passes through it; SolidCraft rolls past it also with `overflow: "keep_edges"` |
+| `led strip` of `macro keyboard v2.f3z`, Chamfer3 | 2828.454 / 2828.787 mm³ | flat corner faces where the three edges are not at right angles |
+| `MotorPulleySup` of `MOD_JOINT`, Chamfer11, 2.5 mm | 2181.549 / 2179.299 mm³, 2349.755 / 2343.983 mm² | at (-7, ±17) the file's chamfer runs on up the step beside it, to z 10; SolidCraft's stops at the edge's end, z 1 |
+| `AC_Power EMI Filter v1` of `FlangeCutter.f3z`, Fillet2, 3.175 mm on 8 edges | 97807.527 / 97809.455 mm³, 14930.755 / 14938.042 mm² | every feature before it is the file's; not looked at face by face |
+| `LM2596` of `FlangeCutter.f3z`, Fillet1, 0.4826 mm | 405.1992 / 405.2024 mm³, 360.1619 / 360.1866 mm² | the round at the pin's end: the file's body still reaches x -9.0678, SolidCraft's -9.0570 |
+| `wristBearingSupport` of `MOD_JOINT`, Hole1, countersunk, its place 3 mm below the body | each hole cuts 12.617 / 6.283 mm³ | the file's cone ends before it reaches the body, SolidCraft's begins where the axis enters the body. Plain holes would be the file's |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
 of the face** (0.72.1, 2026-12-25). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
@@ -231,17 +240,41 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
 - `z_chain_guide.f3d`, Loft1 (a cut): 6642.057 against 6637.786 mm³. The file has one spline face over
-  the whole rounded square, SolidCraft eight: another surface between the same sections.
+  the whole rounded square, SolidCraft eight: another surface between the same sections (0.72.1 too).
 - `Drone_5pol` of `mira_assembly.f3z`, Extrusão1: 107127.212 against 104977.311 mm³. The sketch has
-  curves twice, almost on each other, and SolidCraft fills the hole between them.
+  curves twice, almost on each other (two arcs of radius 76 whose centres are 4·10⁻⁶ mm apart, their ends
+  0.07 mm), and SolidCraft fills the hole between them. With the shared part drawn once it still does;
+  with the two short arcs drawn as lines besides, the volume is the file's.
 - `C01_2_base_snapshot.f3d`, Extrude18 (a cut): 43319.96 mm³ in 8 bodies against 552745.04. Sketch16
-  too has curves twice, almost on each other, and SolidCraft's regions run into one another.
+  too has curves twice (8 circles with arcs over each other), and of its 20 regions SolidCraft
+  finds 6. Each arc drawn once finds no more. Lead for both: draw the outline of the
+  regions taken, as for an extrude of a face.
 - `nozzle_probe.f3d`, C-Pattern1: 9084.98345 mm³ and 3338.549 mm² against 9085.03513 and 3337.227.
   The pattern repeats ribs that a later chamfer meets; the file's copies run on to the chamfer's
   cone, SolidCraft repeats the ribs' own tools, and each copy keeps a flat end of 0.052 mm².
 - `Closed_Exhaust_Plate_MM.f3d`, Extrude2 of `NewExhaustMod_M10 v8`: it takes six faces of another
   component's body, whose outline has splines of degree 5 with weights, which SolidCraft's
   sketch is not given; linked, they find other faces (1910.29 mm³ against 1283.46).
+- `GT2 Idle pulley` of `T1-toolchanger New assembly.f3z`, Extrude6 (a join): the same volume and area; the
+  file has one body of two pieces, SolidCraft two bodies.
+- `SeatLeft` of `TinyEngineer`, Extrude2: the stored body is cut by a sliver region (0.455 mm³) that
+  the profile's loops leave out.
+
+## Looked at and ours, not done
+
+- `Hat` of `TinyEngineer`, Fillet1 of four sets: exact when sets 1 and 3 are one fillet without
+  tangent chain, then set 2's hollow edge, then its outer edges, then set 4. No rule for the
+  grouping yet.
+- The four `TimingPulley...` of `MOD_JOINT`, C-Pattern2: a pattern of the faces of the gap that the first
+  extrude (a new body) and a fillet made. Repeating the extrude copies bodies; a cut of the gap's shape
+  would have to be written.
+- `Gusset (1)` of `FlangeCutter.f3z`, Face1 (a flat sheet of 3.556 mm): the stored sheet lies half on each
+  side of its sketch, ours on one side. Its flags are those of flat sheets that lie on one
+  side (`Base Swivel`, exact); nothing found in the record says so.
+- `Arm Steering left v26` and `Arm steering right v15` of `Full Kit Rev2 Assembly.f3z`, Extrude4
+  (a join): the file's step holds one more body, a copy in place of the disc before it (62.895
+  mm³), which stays to the end; ours joins the disc and has one body. What names the copy is not
+  found.
 
 ## Looked at and ours
 

@@ -1596,6 +1596,10 @@ component stays its solids):
   the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
+  The copy can be the half a face was before a Mirror that joins its copies to its body (FORMAT.md,
+  the copies of picked faces): of a flat face square to such a Mirror's plane, on one side of it, with an
+  edge that runs in it, that edge is left out and the others are taken mirrored too
+  (`history::whole_borders`). For fillets and chamfers of one distance.
   **A full round** (FORMAT.md "Fillet") is a fillet of the two edges between its middle face and
   the sides, with the radius that touches all three as a number: w / (cot(a/2) + cot(b/2)).
   SolidCraft makes both rounds one cylinder and the middle face goes. Loss `full-round-fixed` (degraded).
@@ -2509,8 +2513,8 @@ tried in SolidCraft.
    Without the last two conditions solids go that do not lie in a remaining body any more
    (FORMAT.md has the counts). Lists that are not read use nothing up.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
-   only where the component has other bodies at that step; their makers get `body_names`
-   as for a Combine. A join of named bodies keeps the first one's name (a command's
+   only where the component has other bodies at that step, a body of a base feature or of another
+   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine. A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
    **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,

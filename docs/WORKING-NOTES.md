@@ -369,7 +369,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   histories compares such a body by `check_assembly.history_limits`, not as the stored solid.
 - **Chamfers at a corner.** Where three chamfered edges meet SolidCraft lets the three planes
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
-  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. No option of `solid.chamfer` changes it. Repro:
+  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. No option of `solid.chamfer` changes it (0.72.1). Repro:
   `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`.
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
@@ -396,7 +396,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not
-  what its parameters give".
+  what its parameters give". At an edge between a flat face and a cylinder that are not square
+  (108.4°, Fusion's `spool_holder.f3d`) one distance d cuts d / tan(θ / 2) off either face, θ the angle
+  inside the body, also with `distance2` equal to it; Fusion cuts d. Between two flat
+  faces at 85° both cut d.
 - **SolidCraft's chamfer** with two distances or a distance and an angle (`solid.chamfer` takes
   `edges`, `distance`, `distance2` | `angle`, `flip`, `tangent_chain`, `body`; the saved design
   keeps nothing more): no parameter names the first face. Measured on boxes, cylinders and holes:
