@@ -39,13 +39,13 @@ pub enum Mode {
     All,
 }
 
-/// The names of the script's features (`solid.*` commands), in its order. `Err` when two
+/// The names of the script's features (`solid.*` commands and `face.delete`), in its order. `Err` when two
 /// timeline entries share a name: `timeline.roll_to` could not tell them apart.
 fn feature_names(script: &[Value]) -> Result<Vec<String>, String> {
     let named = |c: &Value, feature: bool| {
         let command = c["command"].as_str()?;
         let wanted = match feature {
-            true => command.starts_with("solid."),
+            true => crate::feature_command(command),
             false => command == "sketch.create" || command == "file.insert_step",
         };
         c["params"]["name"]
