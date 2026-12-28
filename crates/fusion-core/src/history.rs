@@ -11233,10 +11233,13 @@ fn hole_end(design: &Design, shared: &Shared, component: u64, end: u64) -> Optio
 }
 
 /// How deep a hole from `from` along `way` (unit) runs to the plane through `point` across
-/// `normal`, mm: none where the plane is not square to it or lies behind it.
-fn depth_to(point: [f64; 3], normal: [f64; 3], from: [f64; 3], way: [f64; 3]) -> Option<f64> {
-    let deep = dot([0, 1, 2].map(|k| point[k] - from[k]), way);
-    (dot(normal, way).abs() > 1.0 - 1e-9 && deep > 1e-4).then_some(deep)
+/// `normal`, mm: none where the plane lies behind it. Where the plane leans, up to 45 degrees,
+/// as deep as the whole circle of `radius` is past it: what the file saves as the hole's length.
+fn depth_to(point: [f64; 3], normal: [f64; 3], from: [f64; 3], way: [f64; 3], radius: f64) -> Option<f64> {
+    let along = dot(normal, way);
+    let lean = (1.0 - along * along).max(0.0).sqrt() / along.abs();
+    let deep = dot([0, 1, 2].map(|k| point[k] - from[k]), normal) / along;
+    (lean < 1.0 && deep > 1e-4).then(|| if lean < 5e-5 { deep } else { deep + radius * lean })
 }
 
 /// A hole's point (cm) and the number behind it: 17 and 6 a point on a face, 10 a sketch
@@ -15085,7 +15088,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let end = h.end.filter(|_| h.depth.is_none()).and_then(|end| hole_end(design, shared, component, end));
             for (point, past) in points.into_iter().zip(past) {
                 let at = out.features.len();
-                let to_face = end.as_ref().and_then(|end| depth_to(end.point, end.normal, point.map(|c| c * MM), if h.along { normal } else { normal.map(|c| -c) }));
+                let to_face = end.as_ref().and_then(|end| depth_to(end.point, end.normal, point.map(|c| c * MM), if h.along { normal } else { normal.map(|c| -c) }, tapped.unwrap_or(diameter.value) * MM / 2.0));
                 holes_to_faces += to_face.is_some() as usize;
                 if tapped.is_none() {
                     hole_sizes.push((at, "diameter", diameter));
@@ -18534,12 +18537,15 @@ mod tests {
     #[test]
     fn a_hole_to_a_face_is_as_deep_as_the_face_is_far() {
         let (from, way) = ([101.6, -3637.534, 170.2816], [-1.0, 0.0, 0.0]);
-        let deep = depth_to([92.075, 0.0, 9.525], [-1.0, 0.0, 0.0], from, way).unwrap();
+        let deep = depth_to([92.075, 0.0, 9.525], [-1.0, 0.0, 0.0], from, way, 2.0).unwrap();
         assert!((deep - 9.525).abs() < 1e-9);
         // behind the point, and at it
-        assert_eq!(depth_to([110.0, 0.0, 0.0], [-1.0, 0.0, 0.0], from, way), None);
-        assert_eq!(depth_to(from, [1.0, 0.0, 0.0], from, way), None);
-        assert_eq!(depth_to([4.7, 6.25, -0.27], [-0.9961946980917455, 0.08715574274765815, 0.0], [8.5, 2.7, 1.27], way), None);
+        assert_eq!(depth_to([110.0, 0.0, 0.0], [-1.0, 0.0, 0.0], from, way, 2.0), None);
+        assert_eq!(depth_to(from, [1.0, 0.0, 0.0], from, way, 2.0), None);
+        // 2944 of `TerminalBlock v3`: a face that leans 5 degrees; the file saved 4.1662
+        let leaning = depth_to([4.7, 6.25, -0.27], [-0.9961946980917455, 0.08715574274765815, 0.0], [8.5, 2.7, 1.27], way, 0.635).unwrap();
+        assert!((leaning - 4.1662).abs() < 1e-3, "{leaning}");
+        assert_eq!(depth_to([4.7, 0.0, 0.0], [-0.6, 0.8, 0.0], [8.5, 2.7, 1.27], way, 0.635), None);
     }
 
     #[test]
