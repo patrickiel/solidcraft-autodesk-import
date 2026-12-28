@@ -6,15 +6,20 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::brep::{Around, Curve, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
 use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
+use crate::gear::Teeth;
+use crate::keyway;
 use crate::kinds;
+use crate::lean;
 use crate::model::*;
-use crate::nodes::{self as n, Body, Model, Record};
+use crate::moved::{face_motions, FaceStep, FaceToMove};
+use crate::nodes::{self as n, Body, Model, Placed, Record};
+use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use std::f64::consts::TAU;
 
@@ -184,6 +189,23 @@ enum Kind {
     Loft,
     /// trims a solid at a plane or divides it in two there
     Split,
+    /// the teeth the spur gear generator cuts
+    SpurGear,
+    /// what the generators of keyways in shafts and in hubs cut
+    ShaftKeyway,
+    HubKeyway,
+    /// whole bodies turned and moved
+    Move,
+    /// whole bodies scaled
+    Scale,
+    /// faces taken off a body
+    DeleteFaces,
+    MoveFaces,
+    OffsetFaces,
+    /// bodies joined, cut or intersected
+    Combine,
+    /// faces of a body turned to lean
+    Draft,
 }
 
 /// A feature that made it into the model.
@@ -386,6 +408,7 @@ pub(crate) struct Converter<'a> {
     as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+    before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
     /// the edges that carried an edge id just before the feature with this `index` changed
@@ -691,6 +714,7 @@ impl<'a> Converter<'a> {
         solid: Option<&'a Solid>,
         as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+        before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
         given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
         edges_then: &'a dyn Fn(Option<u32>) -> Result<Vec<IdEdge>, String>,
         around: &'a dyn Fn(u32) -> Result<Around, String>,
@@ -747,6 +771,7 @@ impl<'a> Converter<'a> {
             solid,
             as_made,
             before_shell,
+            before_deleted,
             given_edges,
             edges_then,
             around,
@@ -2830,6 +2855,48 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the feature being converted made the round wall of `radius` about the axis
+    /// through `at` along the unit vector `dir`, for a feature that has no step in the history
+    /// kept with the stored solid: the final body has the wall, and the bodies after the last
+    /// feature before it that has a step do not. A body that could not be read there does not
+    /// matter: the wall is one of the final body in any case.
+    fn made_wall(&self, at: V3, dir: V3, radius: f64) -> bool {
+        let wall = |solid: &Solid| {
+            solid
+                .faces
+                .iter()
+                .any(|f| match solid.surfaces.get(f.surface) {
+                    Some(Surface::Cone {
+                        centre,
+                        axis,
+                        radius: r,
+                        ratio,
+                        sine,
+                        ..
+                    }) => {
+                        let off = cross(sub(*centre, at), dir);
+                        *sine == 0.0
+                            && (ratio - 1.0).abs() < 1e-9
+                            && (r - radius).abs() < 1e-3
+                            && dot(off, off).sqrt() < 1e-3
+                            && unit(*axis).is_ok_and(|a| dot(a, dir).abs() > 1.0 - 1e-9)
+                    }
+                    _ => false,
+                })
+        };
+        if !self.solid.is_some_and(wall) {
+            return false;
+        }
+        let before = self.built.iter().rev().find_map(|(number, _)| {
+            let around = self.around_of(self.m.get(*number)?.index?);
+            around.is_ok().then_some(around)
+        });
+        before.is_some_and(|around| match &*around {
+            Ok(a) => !a.after.is_empty() && !a.after.iter().any(wall),
+            Err(_) => false,
+        })
+    }
+
     /// Whether one of `solids` has an edge through `p`: on its curve, and no farther from
     /// its middle than its ends are unless it is closed.
     fn has_edge_at(solids: &[Solid], p: V3, tol: f64) -> bool {
@@ -4903,6 +4970,22 @@ impl<'a> Converter<'a> {
         {
             return Some(Kind::Body);
         }
+        if class.is_some_and(kinds::is_spur_gear) {
+            return Some(Kind::SpurGear);
+        }
+        if class.is_some_and(kinds::is_shaft_keyway) {
+            return Some(Kind::ShaftKeyway);
+        }
+        if class.is_some_and(kinds::is_hub_keyway) {
+            return Some(Kind::HubKeyway);
+        }
+        if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
+            return Some(if class.is_some_and(kinds::is_scale) {
+                Kind::Scale
+            } else {
+                Kind::Move
+            });
+        }
         if at(0) == Some(n::LOFT_SECTIONS) && at(1) == Some(n::OPERATION) {
             Some(Kind::Loft)
         } else if at(0) == Some(n::PATCH)
@@ -4953,6 +5036,31 @@ impl<'a> Converter<'a> {
             && at(3) == Some(n::PARAMETER)
         {
             Some(Kind::Shell)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::BOOLEAN)
+            && at(2) == Some(n::BOOLEAN)
+            && at(3) == Some(n::SPLIT_BODY)
+            && properties.len() == 4
+        {
+            Some(Kind::DeleteFaces)
+        } else if at(0) == Some(n::FACE_COLLECTION)
+            && at(1) == Some(n::MOVED_FACES)
+            && at(8) == Some(n::SPLIT_BODY)
+            && at(12) == Some(n::TRANSFORM)
+        {
+            Some(Kind::MoveFaces)
+        } else if class == Some(n::CLASS_SIZE) && at(0) == Some(n::THICKNESS_SETS) {
+            Some(Kind::OffsetFaces)
+        } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
+            Some(Kind::Combine)
+        } else if at(0) == Some(n::DIRECTION)
+            && at(1) == Some(n::FACE_COLLECTION)
+            && at(3) == Some(n::PARAMETER)
+            && at(4) == Some(n::SPLIT_BODY)
+            && at(5) == Some(n::NOTES)
+        {
+            // by its properties: older and converted files store it without a class
+            Some(Kind::Draft)
         } else if at(0) == Some(n::SPLIT_KIND)
             && at(3) == Some(n::SPLIT_TOOL)
             && at(6) == Some(n::SPLIT_SIDE)
@@ -5013,14 +5121,35 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
-        // a pattern of a whole solid names it too
+        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // or moves, offsets or drafts faces of it, or combines it with others
         for r in m.records() {
-            if let Body::Pattern { features, tail, .. } = &r.body {
-                if features.is_empty() {
-                    let named = self.bodies_named(tail).unwrap_or_default();
-                    self.split_bodies.extend(named);
+            let named = match &r.body {
+                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Feature { properties }
+                    if matches!(
+                        self.kind_of(r),
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces)
+                    ) =>
+                {
+                    properties
                 }
-            }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
+                    self.split_bodies.extend(self.one_body(properties, 8));
+                    continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Draft) => {
+                    self.split_bodies.extend(self.one_body(properties, 4));
+                    continue;
+                }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                    self.split_bodies.extend(self.one_body(properties, 0));
+                    properties
+                }
+                _ => continue,
+            };
+            let named = self.bodies_named(named).unwrap_or_default();
+            self.split_bodies.extend(named);
         }
         let (history, listed) = self.history();
         for (place, entry) in history.into_iter().enumerate() {
@@ -5126,6 +5255,16 @@ impl<'a> Converter<'a> {
                 Kind::Sweep => "sweep",
                 Kind::Loft => "loft",
                 Kind::Split => "split",
+                Kind::SpurGear => "spur gear",
+                Kind::ShaftKeyway => "shaft keyway",
+                Kind::HubKeyway => "hub keyway",
+                Kind::Move => "move",
+                Kind::Scale => "scale",
+                Kind::DeleteFaces => "delete face",
+                Kind::MoveFaces => "move face",
+                Kind::OffsetFaces => "direct edit, size",
+                Kind::Combine => "combine",
+                Kind::Draft => "face draft",
             };
             self.out.features.push(FeatureNote {
                 name: name.clone(),
@@ -5186,6 +5325,42 @@ impl<'a> Converter<'a> {
                     self.out.counts.split += 1;
                     self.split(f.number, properties, &name)
                 }
+                (Kind::SpurGear, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.spur_gear(f.number, properties, &name)
+                }
+                (kind @ (Kind::ShaftKeyway | Kind::HubKeyway), Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.keyway(f.number, properties, &name, kind)
+                }
+                (Kind::Move, Body::Feature { properties }) => {
+                    self.out.counts.moved += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Move)
+                }
+                (Kind::Scale, Body::Feature { properties }) => {
+                    self.out.counts.scaled += 1;
+                    self.place_bodies(f.number, properties, &name, Kind::Scale)
+                }
+                (Kind::DeleteFaces, Body::Feature { properties }) => {
+                    self.out.counts.deleted += 1;
+                    self.delete_faces(f.number, properties, &name)
+                }
+                (Kind::MoveFaces, Body::Feature { properties }) => {
+                    self.out.counts.moved_faces += 1;
+                    self.move_faces(f.number, properties, &name)
+                }
+                (Kind::OffsetFaces, Body::Feature { properties }) => {
+                    self.out.counts.offset_faces += 1;
+                    self.offset_faces(f.number, properties, &name)
+                }
+                (Kind::Draft, Body::Feature { properties }) => {
+                    self.out.counts.draft += 1;
+                    self.draft_faces(f.number, properties, &name)
+                }
+                (Kind::Combine, Body::Feature { properties }) => {
+                    self.out.counts.combine += 1;
+                    self.combine(f.number, properties, &name)
+                }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
                     self.mirror(f.number, features, *plane, &name)
@@ -5223,6 +5398,13 @@ impl<'a> Converter<'a> {
                         Step::Loft(x) => Some(x.name.clone()),
                         Step::Split(x) => Some(x.name.clone()),
                         Step::Remove(x) => Some(x.name.clone()),
+                        Step::Move(x) => Some(x.name.clone()),
+                        Step::Scale(x) => Some(x.name.clone()),
+                        Step::DeleteFaces(x) => Some(x.name.clone()),
+                        Step::MoveFace(x) => Some(x.name.clone()),
+                        Step::OffsetFaces(x) => Some(x.name.clone()),
+                        Step::Combine(x) => Some(x.name.clone()),
+                        Step::Draft(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5560,9 +5742,26 @@ impl<'a> Converter<'a> {
         let pieces = |solids: &[Solid]| solids.iter().map(|s| s.solids.len()).sum::<usize>();
         match (self.around)(index) {
             Ok(a) if a.left_out.is_empty() => {
-                Some(pieces(&a.after).saturating_sub(pieces(&a.before)))
+                Some((pieces(&a.after) + self.used_up(number)).saturating_sub(pieces(&a.before)))
             }
             _ => None,
+        }
+    }
+
+    /// How many bodies the feature at `number` takes away: the tools of a Combine that does
+    /// not keep them.
+    fn used_up(&self, number: u32) -> usize {
+        let Some(r) = self.m.get(number) else {
+            return 0;
+        };
+        match &r.body {
+            Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
+                match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+                    Some(Body::Boolean { value: true }) => 0,
+                    _ => self.bodies_named(properties).map_or(0, |b| b.len()),
+                }
+            }
+            _ => 0,
         }
     }
 
@@ -5577,7 +5776,12 @@ impl<'a> Converter<'a> {
 
     /// The body a split works on (FORMAT.md "Split", property 7).
     fn split_body(&self, properties: &[u32]) -> Option<u32> {
-        match &self.prop(properties, 7, n::SPLIT_BODY)?.body {
+        self.one_body(properties, 7)
+    }
+
+    /// The one body that the list of bodies at the place `i` names.
+    fn one_body(&self, properties: &[u32], i: usize) -> Option<u32> {
+        match &self.prop(properties, i, n::SPLIT_BODY)?.body {
             Body::Bodies { bodies } => match bodies[..] {
                 [one] if self.m.type_of(one) == Some(n::BODY) => Some(one),
                 _ => None,
@@ -5857,47 +6061,7 @@ impl<'a> Converter<'a> {
             let bodies = (self.before_shell)(index).map_err(|why| {
                 format!("the body it hollows out cannot be read from the file ({why})")
             })?;
-            for &item in items {
-                let ids = match m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
-                    Some(Body::FaceItem { ids }) if !ids.is_empty() => ids,
-                    Some(Body::FaceItem { .. }) => {
-                        return Err("a face it removes has lost its name in the file".into())
-                    }
-                    _ => return Err("a face it removes could not be read".into()),
-                };
-                for &id in ids {
-                    let found: Vec<(&Solid, &crate::brep::Face)> = bodies
-                        .iter()
-                        .flat_map(|solid| {
-                            solid
-                                .faces
-                                .iter()
-                                .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
-                                .map(move |f| (solid, f))
-                        })
-                        .collect();
-                    let (solid, face) = match found[..] {
-                        [one] => one,
-                        [] => {
-                            return Err("a face it removes is not on the bodies the file had \
-                                        before it"
-                                .into())
-                        }
-                        _ => {
-                            return Err(format!(
-                                "a face it removes stands for {} faces of the body the file \
-                                 had before it",
-                                found.len()
-                            ))
-                        }
-                    };
-                    let p = crate::pick::face_point(solid, face)
-                        .ok_or("no point is worked out that picks one of the faces it removes")?;
-                    if !faces.contains(&vec3(p)) {
-                        faces.push(vec3(p));
-                    }
-                }
-            }
+            faces = self.removed_faces(&self.face_ids(items, "removes")?, &bodies)?;
         }
         if outside {
             // the wall stands on the outside: the body grows by it on every side at most
@@ -5915,6 +6079,602 @@ impl<'a> Converter<'a> {
             outside,
         }));
         self.built.push((number, Built::new(name, Kind::Shell)));
+        Ok(())
+    }
+
+    /// The face ids of the items of a face collection; `does` is what the feature does to them.
+    fn face_ids(&self, items: &[u32], does: &str) -> R<Vec<u32>> {
+        let mut all = Vec::new();
+        for &item in items {
+            match self.m.get_as(item, n::FACE_ITEM).map(|r| &r.body) {
+                Some(Body::FaceItem { ids }) if !ids.is_empty() => all.extend(ids),
+                Some(Body::FaceItem { .. }) => {
+                    return Err(format!("a face it {does} has lost its name in the file"))
+                }
+                _ => return Err(format!("a face it {does} could not be read")),
+            }
+        }
+        Ok(all)
+    }
+
+    /// A point on each of the faces with these ids, on the bodies the file had just before the
+    /// feature that removes them.
+    fn removed_faces(&self, ids: &[u32], bodies: &[Solid]) -> R<Vec<V3>> {
+        let found = named_faces(ids, bodies, "removes")?;
+        Ok(found.into_iter().map(|(_, _, p)| p).collect())
+    }
+
+    /// Faces of a body moved or turned in their place, the faces beside them drawn along: Move
+    /// Face, and the direct edits Move and Rotate of faces (MAPPING.md "Moved faces"). The
+    /// stored motion says where each goes; SolidCraft moves one face at a time.
+    fn move_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it moves could not be read".into());
+        };
+        let Some(Body::Transform { matrix }) =
+            self.prop(properties, 12, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it moves the faces by could not be read".into());
+        };
+        let mut matrix = *matrix;
+        // the parameters typed for the shift
+        let (mut by, mut straight) = ([0; 3], false);
+        if properties.get(2).is_some_and(|&p| p != 0) {
+            // along a direction by a distance: the matrix is that of no motion
+            let along = self.prop(properties, 2, n::DIRECTION).map(|r| &r.body);
+            let against = self.prop(properties, 4, n::BOOLEAN).map(|r| &r.body);
+            let distance = properties.get(3).and_then(|&p| self.parameter_value(p));
+            let (
+                Some(Body::Direction { along }),
+                Some(Body::Boolean { value: against }),
+                Some(distance),
+            ) = (along, against, distance)
+            else {
+                return Err(
+                    "the direction and the distance it moves the faces by could not be read"
+                        .into(),
+                );
+            };
+            let (turned, shift) = placing::parts(&matrix);
+            if placing::axis_and_angle(&turned).is_some() || shift.iter().any(|v| num(*v) != 0.0) {
+                return Err("it moves the faces by a distance and by a matrix as well".into());
+            }
+            let way = if *against { -distance } else { distance };
+            for (row, along) in matrix.iter_mut().zip(along) {
+                row[3] = way * along;
+            }
+            by[0] = properties[3];
+        } else {
+            match m.placed_by(properties[12]) {
+                Some(Placed::Move { by: typed }) => by = typed,
+                Some(Placed::Drag { by: typed }) => (by, straight) = (typed, true),
+                _ => {}
+            }
+        }
+        if self.body.is_none() {
+            return Err("there is no body to move faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it moves cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "moves")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it moves faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "moves")?;
+        let on = self
+            .one_body(properties, 8)
+            .ok_or("the body it moves faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it moves faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let borders: Vec<_> = found
+            .iter()
+            .map(|(solid, face, _)| crate::pick::borders(solid, face))
+            .collect();
+        let faces: Vec<FaceToMove> = found
+            .iter()
+            .zip(&borders)
+            .map(|((solid, face, p), b)| (*p, &solid.surfaces[face.surface], &b[..]))
+            .collect();
+        let flat = std::array::from_fn(|i| matrix[i / 4][i % 4]);
+        let steps = face_motions(&faces, &flat)
+            .ok_or("its matrix mirrors or distorts the faces")?;
+        if steps.is_empty() {
+            return Err("it leaves each of its faces where it is".into());
+        }
+        let given = by.map(|p: u32| self.parameter_value(p).unwrap_or(f64::NAN) * 10.0);
+        let several = steps.len() > 1;
+        let (mut linked, mut chamfered) = (true, false);
+        let mut names = Vec::new();
+        for (k, step) in steps.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            self.out.steps.push(match step {
+                FaceStep::Move(moved) => {
+                    let amounts = placing::moved_by(moved.translate, given, straight);
+                    linked &= moved.angle == 0.0;
+                    let translate = amounts.map(|a| {
+                        let (text, typed) = self.typed(a, &by, " mm");
+                        linked &= typed || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                        text
+                    });
+                    Step::MoveFace(MoveFace {
+                        name,
+                        body: body.clone(),
+                        moved,
+                        translate,
+                    })
+                }
+                FaceStep::Chamfer {
+                    edges,
+                    distance,
+                    second,
+                } => {
+                    chamfered = true;
+                    Step::Chamfer(Chamfer {
+                        name,
+                        edges,
+                        distance: format!("{} mm", text(distance)),
+                        distance2: second.map(|v| format!("{} mm", text(v))),
+                        angle: None,
+                        flip: false,
+                    })
+                }
+            });
+        }
+        // where they were there is no face any more
+        self.opened.extend(found.iter().map(|(_, _, p)| *p));
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::MoveFaces);
+        built.more.extend(names);
+        self.built.push((number, built));
+        if chamfered {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} takes a chamfer along with its face: here the face is moved past \
+                     the chamfer, which removes it, and to its place, and the chamfer is made \
+                     there again"
+                ),
+                "chamfers-made-again",
+            );
+        } else if several {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} moves several faces at once: here it is one feature for each face \
+                     it changes"
+                ),
+                "faces-one-by-one",
+            );
+        }
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the faces where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
+    }
+
+    /// `Combine`: bodies joined to the first, cut from it or intersected with it (FORMAT.md
+    /// "Combine", MAPPING.md "Combine").
+    fn combine(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let operation = match self.prop(properties, 2, n::OPERATION).map(|r| &r.body) {
+            Some(Body::Enum { value: 2 }) => Operation::Cut,
+            Some(Body::Enum { value: 3 }) => Operation::Join,
+            Some(Body::Enum { value: 4 }) => Operation::Intersect,
+            _ => return Err("what it does with the bodies could not be read".into()),
+        };
+        let keep_tools = match self.prop(properties, 3, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => value,
+            _ => return Err("whether it keeps the bodies it uses could not be read".into()),
+        };
+        let unread = "the bodies it combines could not be read";
+        let target = self.one_body(properties, 0).ok_or(unread)?;
+        let tools = self
+            .bodies_named(properties)
+            .filter(|t| !t.is_empty() && !t.contains(&target))
+            .ok_or(unread)?;
+        let all: Vec<u32> = std::iter::once(target).chain(tools.iter().copied()).collect();
+        let Some(names) = self.names_known(&all) else {
+            return Err(
+                "a body it combines has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        if !keep_tools {
+            for tool in &tools {
+                self.body_names.remove(tool);
+            }
+        }
+        // what a join leaves is one body, also in pieces apart
+        if operation != Operation::Join {
+            self.worked_on.insert(target, number);
+        }
+        self.out.steps.push(Step::Combine(Combine {
+            name: name.to_string(),
+            target: names[0].clone(),
+            tools: names[1..].to_vec(),
+            operation,
+            keep_tools,
+        }));
+        self.built.push((number, Built::new(name, Kind::Combine)));
+        Ok(())
+    }
+
+    /// `Face Draft`: faces turned until they lean by the typed angle against the pull direction,
+    /// each about the line it keeps (FORMAT.md "Face Draft", MAPPING.md "Face Draft").
+    fn draft_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let along = match self.prop(properties, 0, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => unit(*along)?,
+            _ => return Err("its pull direction could not be read".into()),
+        };
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 1, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it drafts could not be read".into());
+        };
+        let parameter = properties[3];
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its angle could not be read")?;
+        if self.body.is_none() {
+            return Err("there is no body to draft faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it drafts cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "drafts")?;
+        let index = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it drafts faces of cannot be read from the file ({why})")
+        })?;
+        let on = self
+            .one_body(properties, 4)
+            .ok_or("the body it drafts faces of could not be read")?;
+        let body = match self.names_known(&[on]).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it drafts faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        // the faces that turn alike, each with a point as it was before
+        let mut groups: Vec<(lean::Turned, Vec<V3>)> = Vec::new();
+        for id in ids {
+            let before = named_faces(&[id], &around.before, "drafts")?;
+            let after: Vec<(&Surface, bool)> = around
+                .after
+                .iter()
+                .flat_map(|solid| {
+                    let named = move |f: &&Face| f.matched.iter().any(|&(face_id, _)| face_id == id);
+                    solid
+                        .faces
+                        .iter()
+                        .filter(named)
+                        .map(move |f| (&solid.surfaces[f.surface], f.forward))
+                })
+                .collect();
+            let (Some(&(solid, face, point)), [leaned]) = (before.first(), &after[..]) else {
+                return Err(format!(
+                    "a face it drafts is {} faces of the bodies the file has after it",
+                    after.len()
+                ));
+            };
+            let was = (&solid.surfaces[face.surface], face.forward);
+            let Some(one) = lean::turned(was, *leaned, along)? else {
+                continue;
+            };
+            if (one.after - value).abs() > 1e-6 {
+                return Err(format!(
+                    "one of its faces leans by {} deg after it in the file and not by the \
+                     {} deg typed",
+                    text(one.after.to_degrees()),
+                    text(value.to_degrees())
+                ));
+            }
+            let alike = |other: &lean::Turned| {
+                (other.height - one.height).abs() < 1e-6
+                    && (other.before - one.before).abs() < 1e-6
+                    && near(other.pull, one.pull, 1e-6)
+            };
+            match groups.iter_mut().find(|(other, _)| alike(other)) {
+                Some((_, points)) if points.contains(&point) => {}
+                Some((_, points)) => points.push(point),
+                None => groups.push((one, vec![point])),
+            }
+        }
+        if groups.is_empty() {
+            return Err("it names no face that turns".into());
+        }
+        let typed = match self.parameter(parameter) {
+            Some(p) => p.to_string(),
+            None => format!("{} deg", text(value.to_degrees())),
+        };
+        let several = groups.len() > 1;
+        let mut names = Vec::new();
+        for (k, (one, faces)) in groups.into_iter().enumerate() {
+            let name = if several {
+                format!("{name} ({})", k + 1)
+            } else {
+                name.to_string()
+            };
+            names.push(name.clone());
+            // where they were there is no face any more
+            self.opened.extend(faces.iter().copied());
+            let leant = num(one.before.to_degrees());
+            self.out.steps.push(Step::Draft(Draft {
+                name,
+                body: body.clone(),
+                faces,
+                // the angle is the one the faces have in the end
+                angle: match leant {
+                    0.0 => typed.clone(),
+                    l if l > 0.0 => format!("{typed} - {} deg", text(l)),
+                    l => format!("{typed} + {} deg", text(-l)),
+                },
+                origin: vec3(mul(along, one.height)),
+                normal: vec3(along),
+                pull: vec3(one.pull),
+            }));
+        }
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        let mut names = names.into_iter();
+        let mut built = Built::new(&names.next().unwrap_or_default(), Kind::Draft);
+        built.more.extend(names);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} turns its faces about the edges they keep: here about a plane that \
+                 stands where those edges are in the file, so an earlier feature that moves the \
+                 edges does not move it"
+            ),
+            "draft-plane-numbers",
+        );
+        Ok(())
+    }
+
+    /// The direct edit `Size`: faces moved along their normals by a distance, or a cylinder
+    /// given a new diameter (FORMAT.md "Direct edit Size", MAPPING.md "Size").
+    fn offset_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let unread = "the faces it sizes could not be read";
+        let sets = match self.prop(properties, 0, n::THICKNESS_SETS).map(|r| &r.body) {
+            Some(Body::ThicknessSets { sets }) => sets,
+            _ => return Err(unread.into()),
+        };
+        let [set] = sets[..] else {
+            return Err(format!(
+                "it has {} sets of faces with a size of their own, and no file seen shows how \
+                 they are told apart",
+                sets.len()
+            ));
+        };
+        let Some(&Body::FaceSet { faces, parameter }) =
+            m.get_as(set, n::FACE_SET).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let Some(Body::FaceCollection { items }) =
+            m.get_as(faces, n::FACE_COLLECTION).map(|r| &r.body)
+        else {
+            return Err(unread.into());
+        };
+        let notes = match self.prop(properties, 9, n::NOTES).map(|r| &r.body) {
+            Some(Body::Notes { items }) => &items[..],
+            _ => &[],
+        };
+        let measure = notes.iter().find_map(|&p| match m.get(p).map(|r| &r.body) {
+            Some(&Body::SizeNote {
+                measure,
+                parameter: of,
+            }) if of == parameter => Some(measure),
+            _ => None,
+        });
+        let value = self
+            .parameter_value(parameter)
+            .ok_or("its size could not be read")?
+            * 10.0;
+        if self.body.is_none() {
+            return Err("there is no body to size faces of yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it sizes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "sizes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let index = m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around).as_ref().map_err(|why| {
+            format!("the body it sizes faces of cannot be read from the file ({why})")
+        })?;
+        let found = named_faces(&ids, &around.before, "sizes")?;
+        let named = self.bodies_named(properties).unwrap_or_default();
+        let body = match self.names_known(&named).as_deref() {
+            Some([body]) => body.clone(),
+            _ => {
+                return Err(
+                    "the body it sizes faces of has no name here that SolidCraft knows it by: \
+                     the feature that made it is not carried over or made it in several \
+                     pieces, or it was joined from several bodies"
+                        .into(),
+                )
+            }
+        };
+        let distance = match measure {
+            Some(0) => self.typed(Amount::Given(0), &[parameter], " mm").0,
+            Some(3) => {
+                let mut radii = found.iter().map(|(solid, face, _)| outward_radius(solid, face));
+                let first = radii.next().flatten();
+                let radius = first
+                    .filter(|_| radii.all(|r| r == first))
+                    .ok_or("it sets the diameter of faces that are not cylinders of one radius")?;
+                to_diameter(
+                    radius,
+                    &self.typed(Amount::Given(0), &[parameter], " mm").0,
+                )
+            }
+            Some(other) => {
+                return Err(format!(
+                    "its number {} mm is of a kind ({other}) no file seen explains",
+                    text(value)
+                ))
+            }
+            None => return Err("what its number measures could not be read".into()),
+        };
+        let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
+        // where they were there is no face any more
+        self.opened.extend(faces.iter().copied());
+        for p in around.after.iter().flat_map(|solid| &solid.points) {
+            self.grow(*p);
+        }
+        self.out.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: name.to_string(),
+            body,
+            faces,
+            distance,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::OffsetFaces)));
+        if measure == Some(3) {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} sets a diameter: here the face is moved from the radius it has in the \
+                     file to the one typed, so an earlier feature that changes the first changes \
+                     the result too"
+                ),
+                "diameter-by-offset",
+            );
+        }
+        Ok(())
+    }
+
+    /// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete
+    /// face"). They are picked on the body the file had just before.
+    fn delete_faces(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::FaceCollection { items }) = self
+            .prop(properties, 0, n::FACE_COLLECTION)
+            .map(|r| &r.body)
+        else {
+            return Err("the faces it removes could not be read".into());
+        };
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("what it does with the gap could not be read".to_string()),
+        };
+        let (heal, pieces) = (says(1)?, says(2)?);
+        if pieces {
+            return Err(
+                "it takes separate pieces off a body whole; that is not carried over yet".into(),
+            );
+        }
+        if !heal {
+            return Err(
+                "it leaves the gap open, which makes a surface of the solid, and surfaces are \
+                 not carried over"
+                    .into(),
+            );
+        }
+        if self.body.is_none() {
+            return Err("there is no body to take faces off yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it removes cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let ids = self.face_ids(items, "removes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let bodies = (self.before_deleted)(&ids).map_err(|why| {
+            format!("the body it takes faces off cannot be read from the file ({why})")
+        })?;
+        let faces = self.removed_faces(&ids, &bodies)?;
+        let body = self
+            .one_body(properties, 3)
+            .and_then(|on| self.body_names.get(&on).cloned());
+        self.opened.extend(faces.iter().copied());
+        self.out.steps.push(Step::DeleteFaces(DeleteFaces {
+            name: name.to_string(),
+            faces,
+            body,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::DeleteFaces)));
         Ok(())
     }
 
@@ -9513,6 +10273,487 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// A generator's parameter by its own name, which stands behind a prefix (`iFeature1:1:`):
+    /// the name it has here, and its value.
+    fn generated(&self, properties: &[u32], own: &str) -> R<(String, f64)> {
+        properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::PARAMETER)?.body {
+                Body::Parameter { name, value, .. } if name.rsplit(':').next() == Some(own) => {
+                    Some((self.parameter(p)?.to_string(), *value))
+                }
+                _ => None,
+            })
+            .ok_or_else(|| format!("its parameter {own} could not be read"))
+    }
+
+    /// The planes among a feature's properties: origin (cm) and the two directions.
+    fn planes_of(&self, properties: &[u32]) -> Vec<(V3, V3, V3)> {
+        properties
+            .iter()
+            .filter_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane {
+                    origin,
+                    dir_u,
+                    dir_v,
+                } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A typed number of a step as an expression: the parameter by its name, or the number
+    /// with its unit. Says also whether a parameter stands there.
+    fn typed(&self, amount: Amount, nodes: &[u32], unit: &str) -> (String, bool) {
+        let name = |i: usize| nodes.get(i).and_then(|&p| self.parameter(p));
+        let number = |v: f64| (format!("{}{unit}", text(v)), false);
+        let value = |i: usize| {
+            let value = nodes.get(i).and_then(|&p| self.parameter_value(p));
+            value.unwrap_or(0.0) * if unit == " mm" { 10.0 } else { 1.0 }
+        };
+        match amount {
+            Amount::Number(v) => number(v),
+            Amount::Given(i) => match name(i) {
+                Some(p) => (p.to_string(), true),
+                None => number(value(i)),
+            },
+            Amount::Negated(i) => match name(i) {
+                Some(p) => (format!("-{p}"), true),
+                None => number(-value(i)),
+            },
+        }
+    }
+
+    /// A feature that moves, turns or scales whole bodies: Move Body, and the direct edits
+    /// Move, Rotate and Scale of bodies. The stored matrix says what it does; the numbers the
+    /// user typed stand for it where they say the same (FORMAT.md, MAPPING.md "Move body,
+    /// direct edit").
+    fn place_bodies(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let list = properties.get(1).and_then(|&p| m.placements(p));
+        let transform = match list.as_deref() {
+            Some([one]) => *one,
+            Some([]) | None => return Err("how it places the bodies could not be read".into()),
+            Some(_) => {
+                return Err("it places the bodies several times over, which is not carried over yet"
+                    .into())
+            }
+        };
+        let Some(Body::Transform { matrix }) =
+            m.get_as(transform, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the matrix it places the bodies by could not be read".into());
+        };
+        let named = self.bodies_named(properties).unwrap_or_default();
+        if named.is_empty() {
+            return Err("the bodies it works on could not be read".into());
+        }
+        let Some(bodies) = self.names_known(&named) else {
+            return Err(
+                "a body it works on has no name here that SolidCraft knows it by: the feature \
+                 that made it is not carried over or made it in several pieces, or it was \
+                 joined from several bodies"
+                    .into(),
+            );
+        };
+        let placed = m.placed_by(transform);
+        let values = |nodes: &[u32; 3]| {
+            let value = |p: u32| self.parameter_value(p).unwrap_or(f64::NAN);
+            nodes.map(value)
+        };
+        let point = |p: u32| m.work_point(p).map(|p| mul(p, 10.0));
+        let corners = self.body_corners();
+        // whether every number of the step that the user typed is a parameter there
+        let mut linked = true;
+
+        let (step, moved): (Step, Vec<V3>) = if kind == Kind::Scale {
+            let Some(Placed::Scale {
+                point: centre,
+                factors,
+                uniform,
+            }) = placed
+            else {
+                return Err("the numbers it scales by could not be read".into());
+            };
+            let centre = point(centre).ok_or("the point it scales about could not be read")?;
+            let uniform = match m.get_as(uniform, n::BOOLEAN).map(|r| &r.body) {
+                Some(Body::Boolean { value }) => *value,
+                _ => return Err("the numbers it scales by could not be read".into()),
+            };
+            let by = placing::scaled_by(matrix, centre).ok_or(
+                "it does not scale along the part's own directions about its point, which is \
+                 not carried over",
+            )?;
+            let amounts = placing::factors_by(by, values(&factors), uniform);
+            let mut texts = Vec::new();
+            for a in amounts {
+                let (text, given) = self.typed(a, &factors, "");
+                linked &= given;
+                texts.push(text);
+            }
+            let moved = corners.iter().map(|&p| placing::scale(by, centre, p));
+            (
+                Step::Scale(Scale {
+                    name: name.to_string(),
+                    bodies,
+                    origin: vec3(centre),
+                    factors: texts,
+                }),
+                moved.collect(),
+            )
+        } else {
+            let (turned, shift) = placing::parts(matrix);
+            if !placing::is_turn(&turned) {
+                return Err("its matrix mirrors or distorts the bodies".into());
+            }
+            let mut turn = None;
+            let mut rest = shift;
+            if let Some((axis, angle)) = placing::axis_and_angle(&turned) {
+                // about the axis it names, by the angle typed
+                let given = match placed {
+                    Some(Placed::Turn {
+                        angle,
+                        axis,
+                        point: through,
+                    }) => (|| {
+                        let Body::Axis { origin, direction } = &m.get_as(axis, n::AXIS)?.body
+                        else {
+                            return None;
+                        };
+                        let through = match through {
+                            Some(p) => point(p)?,
+                            None => mul(*origin, 10.0),
+                        };
+                        let by = self.parameter_value(angle)?;
+                        let axis = geom::unit(*direction)?;
+                        let axis = placing::turned_by(&turned, shift, through, axis, by)?;
+                        Some((vec3(through), axis, self.parameter(angle)?.to_string()))
+                    })(),
+                    _ => None,
+                };
+                if given.is_some() {
+                    rest = [0.0; 3];
+                } else {
+                    linked = false;
+                }
+                let plain = format!("{} deg", text(angle.to_degrees()));
+                turn = Some(given.unwrap_or(([0.0; 3], axis, plain)));
+            }
+            let (by, amounts) = match (&turn, placed) {
+                (None, Some(Placed::Drag { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, true))
+                }
+                (None, Some(Placed::Move { by })) => {
+                    let given = values(&by).map(|v| v * 10.0);
+                    (by, placing::moved_by(rest, given, false))
+                }
+                _ => ([0; 3], rest.map(Amount::Number)),
+            };
+            let translate = amounts.map(|a| {
+                let (text, given) = self.typed(a, &by, " mm");
+                linked &= given || matches!(a, Amount::Number(v) if num(v) == 0.0);
+                text
+            });
+            let moved = corners.iter().map(|&p| placing::place(&turned, shift, p));
+            (
+                Step::Move(Move {
+                    name: name.to_string(),
+                    bodies,
+                    turn,
+                    translate,
+                }),
+                moved.collect(),
+            )
+        };
+        for p in moved {
+            self.grow(p);
+        }
+        self.out.steps.push(step);
+        self.built.push((number, Built::new(name, kind)));
+        if !linked {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} places the bodies where the file does, by numbers: the parameters \
+                     typed for it do not change them here"
+                ),
+                "placement-numbers",
+            );
+        }
+        Ok(())
+    }
+
+    /// The teeth of the spur gear generator: the body is cut down to the tip circle where it
+    /// reaches past it, then one gap between two teeth is cut and repeated about the axis.
+    /// Docs: FORMAT.md "Spur gear", MAPPING.md "Spur gear".
+    fn spur_gear(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let given = |own: &str| self.generated(properties, own);
+        if given("da_straighttooth")?.1 < 0.5 {
+            return Err("its teeth are helical, which are not carried over yet".into());
+        }
+        let (count, teeth) = given("da_z")?;
+        if !(1.0..=10_000.0).contains(&teeth) || teeth.fract() != 0.0 {
+            return Err(format!("its number of teeth {teeth} is not a whole number"));
+        }
+        let (tip, root, width) = (given("da_da")?, given("da_df")?, given("da_b")?);
+        let teeth = Teeth {
+            count: (&count, teeth as u32),
+            tip: (&tip.0, tip.1 * 10.0),
+            root: (&root.0, root.1 * 10.0),
+        };
+        let (point, axis, blank) = properties
+            .iter()
+            .find_map(|&p| m.cylinder(p))
+            .ok_or("the cylinder it stands on could not be read")?;
+        let (origin, x, y) = *self
+            .planes_of(properties)
+            .first()
+            .ok_or("the plane its teeth start at could not be read")?;
+        let (axis, x, y) = (unit(axis)?, unit(x)?, unit(y)?);
+        let normal = cross(x, y);
+        if (dot(normal, axis).abs() - 1.0).abs() > 1e-9 {
+            return Err("the plane its teeth start at does not stand across its axis".into());
+        }
+        // the plane need not start on the axis
+        let along = dot(sub(origin, point), axis);
+        let frame = Frame {
+            origin: mul(add(point, mul(axis, along)), 10.0),
+            x,
+            y,
+            normal,
+        };
+        let (gap, inside) = teeth
+            .gap()
+            .ok_or("its numbers do not give the gap between two teeth")?;
+
+        // the teeth run from the plane against its normal
+        let mut cut = |own: &str, items: Vec<Item>, inside: V2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(width.0.clone()),
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        let mut b = Built::new(name, Kind::SpurGear);
+        // a shaft thicker than the gear is turned down first, a ring bored out
+        let reach = blank * 10.0;
+        if teeth.internal() || reach > tip.1 * 5.0 + 1e-6 {
+            let own = format!("{name}_tip");
+            let (items, inside) = teeth.to_tip(reach * 1.1);
+            cut(&own, items, inside);
+            b.more.push(own);
+        }
+        cut(name, gap, inside);
+        let all = format!("{name}_teeth");
+        self.out.steps.push(Step::Pattern(Pattern {
+            name: all.clone(),
+            features: vec![name.to_string()],
+            solids: None,
+            kind: PatternKind::Circular {
+                origin: vec3(frame.origin),
+                direction: vec3(normal),
+                count: count.clone(),
+                angle: None,
+                reversed: false,
+                centred: false,
+            },
+            skip: Vec::new(),
+        }));
+        b.more.push(all);
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
+    /// The keyways a generator cuts in a shaft or in a hub's bore
+    /// (docs/inventor/MAPPING.md "Shaft keyway, hub keyway").
+    fn keyway(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
+        let m = self.m;
+        let given = |own: &str| -> R<(String, f64)> {
+            let (parameter, value) = self.generated(properties, own)?;
+            Ok((parameter, value * 10.0))
+        };
+        let shaft = kind == Kind::ShaftKeyway;
+        let (diameter, width, depth) = (given("da_d")?, given("da_b")?, given("da_t")?);
+        let (count, copies) = self.generated(properties, "da_N")?;
+        if !(1.0..=1000.0).contains(&copies) || copies.fract() != 0.0 {
+            return Err(format!("its number of keyways {copies} is not a whole number"));
+        }
+        // the angle is the whole one, or the step from one keyway to the next
+        let apart = self.generated(properties, "da_angle")?.1;
+        let round = |angle: f64| (angle - TAU).abs() < 1e-6;
+        if copies > 1.0 && !round(apart) && !round(apart * copies) {
+            return Err(format!(
+                "its {copies} keyways do not stand evenly around the axis, which is not carried over yet"
+            ));
+        }
+        let turned = self.generated(properties, "da_a")?.1;
+        let corner = given("da_RR").ok().filter(|r| r.1 > 1e-6);
+
+        let on_axis = if shaft {
+            properties.iter().find_map(|&p| m.cylinder(p)).map(|c| c.0)
+        } else {
+            properties.iter().find_map(|&p| m.work_point(p))
+        }
+        .ok_or("the axis it stands about could not be read")?;
+        let planes = self.planes_of(properties);
+        let (Some(&start), Some(&reference)) = (planes.first(), planes.get(1)) else {
+            return Err("the planes it is placed by could not be read".into());
+        };
+        let normal = unit(cross(start.1, start.2))?;
+        let first = cross(normal, unit(cross(reference.1, reference.2))?);
+        if (dot(first, first) - 1.0).abs() > 1e-9 {
+            return Err("the plane its angle counts from does not stand along the axis".into());
+        }
+        // the angle counts down about the start plane's normal
+        let (sin, cos) = turned.sin_cos();
+        let out = sub(mul(first, cos), mul(cross(normal, first), sin));
+        // the start plane need not begin on the axis
+        let along = dot(sub(start.0, on_axis), normal);
+        let centre = mul(add(on_axis, mul(normal, along)), 10.0);
+
+        let mut bore = None;
+        let (frame, items, inside, extent) = if shaft {
+            for own in ["da_X1", "da_X2"] {
+                if (given(own)?.1 - width.1 / 2.0).abs() > 1e-6 {
+                    return Err("its ends are not round, which is not carried over yet".into());
+                }
+            }
+            let (length, offset) = (given("da_gl")?, given("da_X")?);
+            let (items, inside) = keyway::Slot {
+                width: (&width.0, width.1),
+                length: (&length.0, length.1),
+                offset: (&offset.0, offset.1),
+            }
+            .outline()
+            .ok_or("its numbers do not give a slot")?;
+            // on the shaft's wall, along the shaft away from the start plane
+            let x = mul(normal, -1.0);
+            let frame = Frame {
+                origin: add(centre, mul(out, diameter.1 / 2.0)),
+                x,
+                y: cross(out, x),
+                normal: out,
+            };
+            let floor = (corner.as_ref()).map(|_| {
+                let along = add(mul(x, inside[0]), mul(frame.y, width.1 / 2.0));
+                add(add(frame.origin, along), mul(out, -depth.1))
+            });
+            (frame, items, inside, (depth.0.clone(), Some(depth.0.clone()), floor))
+        } else {
+            let &end = planes.get(2).ok_or("the plane it ends at could not be read")?;
+            let across = unit(cross(end.1, end.2))?;
+            let length = dot(sub(start.0, end.0), normal) * 10.0;
+            if (dot(across, normal).abs() - 1.0).abs() > 1e-9 || length < 1e-6 {
+                return Err("the plane it ends at does not lie behind the one it starts at".into());
+            }
+            let groove = keyway::Groove {
+                bore: (&diameter.0, diameter.1),
+                width: (&width.0, width.1),
+                depth: (&depth.0, depth.1),
+                corner: corner.as_ref().map(|c| (c.0.as_str(), c.1)),
+            };
+            let (items, inside) = groove
+                .outline()
+                .ok_or("its numbers do not give a keyway")?;
+            if self.made_wall(centre, normal, diameter.1 / 2.0) {
+                bore = Some(groove.circle());
+            }
+            let frame = Frame {
+                origin: centre,
+                x: cross(out, normal),
+                y: out,
+                normal,
+            };
+            (frame, items, inside, (format!("{} mm", num(length)), None, None))
+        };
+        let (distance, distance2, floor) = extent;
+        if floor.is_some() && copies > 1.0 {
+            return Err("its several keyways have round corners at the floor, which are not carried over yet".into());
+        }
+        let mut b = Built::new(name, kind);
+        let mut cut = |own: &str, frame, items, inside, distance, distance2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(distance),
+                distance2,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        if let Some((items, inside)) = bore {
+            let own = format!("{name}_bore");
+            cut(&own, frame.clone(), items, inside, distance.clone(), None);
+            b.more.push(own);
+        }
+        cut(name, frame, items, inside, distance, distance2);
+        if let (Some(at), Some((radius, _))) = (floor, corner) {
+            let own = format!("{name}_floor");
+            self.out.steps.push(Step::Fillet(Fillet {
+                name: own.clone(),
+                edges: vec![vec3(at)],
+                radius,
+                tangent_chain: true,
+                feature: None,
+            }));
+            b.more.push(own);
+        }
+        if copies > 1.0 {
+            let own = format!("{name}_all");
+            self.out.steps.push(Step::Pattern(Pattern {
+                name: own.clone(),
+                features: vec![name.to_string()],
+                solids: None,
+                kind: PatternKind::Circular {
+                    origin: vec3(centre),
+                    direction: vec3(normal),
+                    count,
+                    angle: None,
+                    reversed: false,
+                    centred: false,
+                },
+                skip: Vec::new(),
+            }));
+            b.more.push(own);
+        }
+        b.operation = Some(Operation::Cut);
+        self.built.push((number, b));
+        Ok(())
+    }
+
     fn mirror(&mut self, number: u32, features: &[u32], plane: u32, name: &str) -> R<()> {
         let mut sources = Vec::new();
         for &f in features {
@@ -10463,6 +11704,76 @@ fn is_the_count(parameter: Option<f64>, count: u32) -> bool {
     parameter.is_some_and(|v| (v - f64::from(count)).abs() <= 1e-9)
 }
 
+/// The radius of a round cylinder's face, below 0 when the face looks at the axis (a bore).
+fn outward_radius(solid: &Solid, face: &Face) -> Option<f64> {
+    match solid.surfaces[face.surface] {
+        crate::brep::Surface::Cone {
+            radius,
+            ratio,
+            sine,
+            cosine,
+            ..
+        } if sine == 0.0 && ratio == 1.0 => {
+            let outward = face.forward == (cosine > 0.0);
+            Some(if outward { radius } else { -radius })
+        }
+        _ => None,
+    }
+}
+
+/// How far outward a cylinder's face of that `outward_radius` goes to have this diameter.
+fn to_diameter(radius: f64, diameter: &str) -> String {
+    // a bore's face looks at its axis: outward is the smaller radius
+    if radius < 0.0 {
+        format!("{} mm - {diameter} / 2", text(-radius))
+    } else {
+        format!("{diameter} / 2 - {} mm", text(radius))
+    }
+}
+
+/// The faces with these ids on `bodies`, those the file had just before the feature that
+/// `does` something to them, each once and with a point that picks it.
+fn named_faces<'b>(
+    ids: &[u32],
+    bodies: &'b [Solid],
+    does: &str,
+) -> R<Vec<(&'b Solid, &'b Face, V3)>> {
+    let mut faces: Vec<(&Solid, &Face, V3)> = Vec::new();
+    for &id in ids {
+        let found: Vec<(&Solid, &Face)> = bodies
+            .iter()
+            .flat_map(|solid| {
+                solid
+                    .faces
+                    .iter()
+                    .filter(|f| f.matched.iter().any(|&(face_id, _)| face_id == id))
+                    .map(move |f| (solid, f))
+            })
+            .collect();
+        let (solid, face) = match found[..] {
+            [one] => one,
+            [] => {
+                return Err(format!(
+                    "a face it {does} is not on the bodies the file had before it"
+                ))
+            }
+            _ => {
+                return Err(format!(
+                    "a face it {does} stands for {} faces of the body the file had before it",
+                    found.len()
+                ))
+            }
+        };
+        let p = crate::pick::face_point(solid, face).ok_or_else(|| {
+            format!("no point is worked out that picks one of the faces it {does}")
+        })?;
+        if !faces.iter().any(|f| f.2 == vec3(p)) {
+            faces.push((solid, face, vec3(p)));
+        }
+    }
+    Ok(faces)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -10546,6 +11857,7 @@ mod tests {
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
             &[],
             &[],
             &Default::default(),
@@ -10568,6 +11880,13 @@ mod tests {
         assert!(super::is_the_count(Some(8.0), 8));
         assert!(!super::is_the_count(Some(7.9), 8));
         assert!(!super::is_the_count(None, 8));
+    }
+
+    #[test]
+    fn a_diameter_is_reached_by_an_offset() {
+        // gt2-20t-6-5.ipt Size3: a bore of radius 4 becomes one of diameter 5
+        assert_eq!(super::to_diameter(-4.0, "d17"), "4 mm - d17 / 2");
+        assert_eq!(super::to_diameter(4.0, "12 mm"), "12 mm / 2 - 4 mm");
     }
 
     #[test]

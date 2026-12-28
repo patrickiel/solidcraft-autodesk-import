@@ -65,6 +65,10 @@ pub const CLASS_THREAD: &str = "0619aa28";
 pub const CLASS_TAGGING: &str = "e899dbdf";
 /// Features that bring in a finished body: from an imported file, from another part.
 pub const CLASS_BASE: &str = "2d11a90c";
+/// `Combine`.
+pub const CLASS_COMBINE: &str = "336723c0";
+/// The direct edit `Size`.
+pub const CLASS_SIZE: &str = "99316e46";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";
@@ -75,6 +79,7 @@ pub const INT_LINK: &str = "17b3e814";
 /// A pattern direction taken from an edge.
 pub const EDGE_DIRECTION: &str = "a244457b";
 pub const PLANE: &str = "ce52df42";
+pub const CYLINDER: &str = "528a064a";
 pub const FACE_SURFACE: &str = "151280f0";
 pub const FACE_ITEM: &str = "509fb5cc";
 pub const FACE_ID: &str = "03aa812c";
@@ -132,13 +137,30 @@ pub const PIPE_THREAD_NOTE: &str = "b269acef";
 /// removed, and the faces with a thickness of their own.
 pub const SHELL_SIDE: &str = "b3a169e4";
 pub const FACE_COLLECTION: &str = "24bcb2f1";
+/// How a feature that moves faces was told where to: freely, along a direction, ...
+pub const MOVED_FACES: &str = "ef8279fb";
 pub const THICKNESS_SETS: &str = "eff2257a";
+/// One of those sets: its faces and their thickness, or the distance a direct edit `Size` moves
+/// them by.
+pub const FACE_SET: &str = "bf8b8868";
+/// What the distance of a direct edit `Size` means (FORMAT.md "Direct edit Size").
+pub const SIZE_NOTE: &str = "797737b1";
+/// The drawn dimensions of a feature.
+pub const NOTES: &str = "d83ef271";
 pub const EDGE_COLLECTION: &str = "90874d51";
 /// The copies a pattern leaves out (FORMAT.md "Patterns").
 pub const LEFT_OUT_COPIES: &str = "8d6ef0be";
 /// The bodies a feature works on: the body it makes (operation new body), or the bodies it
 /// cuts, joins to or intersects (FORMAT.md "The bodies a feature works on").
 pub const BODIES: &str = "0e6870ae";
+/// The transforms a feature places whole bodies with, and the nodes that hold what the user
+/// typed for one (FORMAT.md "Move body, direct edit").
+pub const PLACEMENTS: &str = "0800fe29";
+const FREE_DRAG: &str = "90874d21";
+const TURN_ABOUT_LINE: &str = "45825754";
+const SCALING: &str = "36c24a82";
+const DIRECT_TURN: &str = "6480700a";
+const DIRECT_MOVE: &str = "7da7f733";
 /// A Split (FORMAT.md "Split"): what it does, the kind of its tool, the side a trim removes
 /// and the body it works on.
 pub const SPLIT_KIND: &str = "b8e19019";
@@ -406,6 +428,21 @@ pub enum Body {
     /// The sets of faces to which a shell gives a thickness of their own.
     ThicknessSets {
         sets: Vec<u32>,
+    },
+    /// Faces and the parameter that is theirs.
+    FaceSet {
+        faces: u32,
+        parameter: u32,
+    },
+    /// The drawn dimensions of a feature.
+    Notes {
+        items: Vec<u32>,
+    },
+    /// What the number typed for a direct edit `Size` is.
+    SizeNote {
+        /// 0 a distance outward, 3 the new diameter; no other seen.
+        measure: u8,
+        parameter: u32,
     },
     /// The bodies a feature works on: body nodes.
     Bodies {
@@ -1200,6 +1237,29 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.head_b()?;
             Body::ThicknessSets { sets: r.refs(2)? }
         }
+        FACE_SET => {
+            r.head_b()?;
+            let (faces, parameter) = (r.reference()?, r.reference()?);
+            match r.done() {
+                Ok(()) => Body::FaceSet { faces, parameter },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        NOTES => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(items) => Body::Notes { items },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        // points of the drawn dimension, and at the end what it measures
+        SIZE_NOTE => {
+            let mut e = r.at_end(5)?;
+            Body::SizeNote {
+                measure: e.c.u8()?,
+                parameter: e.reference()?,
+            }
+        }
         LEFT_OUT_COPIES => {
             r.head_a()?;
             // before the list: no u32 0xFFFFFFFF (files up to 2018), one (2019) or two (2022)
@@ -1500,6 +1560,28 @@ pub struct Health {
     pub unnamed_types: usize,
 }
 
+/// What was typed for the placement of whole bodies, by node number (FORMAT.md "Move body,
+/// direct edit"): parameters, an axis, a work point, a boolean.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Placed {
+    /// The ways along x, y and z.
+    Drag { by: [u32; 3] },
+    /// The angle about an axis, which goes through `point` where one is named.
+    Turn {
+        angle: u32,
+        axis: u32,
+        point: Option<u32>,
+    },
+    /// The ways along three axes of their own.
+    Move { by: [u32; 3] },
+    /// The factors about a point; `uniform`: the first holds for all directions.
+    Scale {
+        point: u32,
+        factors: [u32; 3],
+        uniform: u32,
+    },
+}
+
 /// All nodes of the design segment, decoded where a layout is known.
 pub struct Model<'a> {
     pub layout: &'a Layout,
@@ -1660,6 +1742,103 @@ impl<'a> Model<'a> {
         Some(three(&v))
     }
 
+    /// The work point (`ce52df3e`) a feature is placed by, one that no sketch curve names: its
+    /// position (cm).
+    pub fn work_point(&self, number: u32) -> Option<[f64; 3]> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != WORK_POINT {
+            return None;
+        }
+        // before the two empty lists it ends with
+        let mut r = Reader::new(&n.data, self.layout).at_end(24 + 16).ok()?;
+        let v = (0..3)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        for _ in 0..2 {
+            if r.list_count(2).ok()? != 0 {
+                return None;
+            }
+        }
+        Some(three(&v))
+    }
+
+    /// The transforms in a feature's list of placements.
+    pub fn placements(&self, number: u32) -> Option<Vec<u32>> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != PLACEMENTS {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout);
+        r.head_b().ok()?;
+        r.refs(2).ok()
+    }
+
+    /// What was typed for `transform`: the node of a placement that names it. Its fields
+    /// stand at the same distance from its end in every release.
+    pub fn placed_by(&self, transform: u32) -> Option<Placed> {
+        self.raw.iter().find_map(|n| {
+            // the transform and the other references, by their distance from the end
+            let (at, others): (usize, &[usize]) = match n.type_id.as_str() {
+                FREE_DRAG => (16, &[12, 8, 4]),
+                TURN_ABOUT_LINE => (13, &[9, 5]),
+                SCALING => (4, &[32, 20, 16, 12, 8]),
+                DIRECT_TURN => (8, &[29, 25, 17]),
+                DIRECT_MOVE => (4, &[34, 30, 26]),
+                _ => return None,
+            };
+            let from_end = |distance: usize| {
+                let mut r = Reader::new(&n.data, self.layout).at_end(distance).ok()?;
+                r.reference().ok()
+            };
+            if from_end(at)? != transform {
+                return None;
+            }
+            let v = others
+                .iter()
+                .map(|&d| from_end(d))
+                .collect::<Option<Vec<u32>>>()?;
+            Some(match n.type_id.as_str() {
+                FREE_DRAG => Placed::Drag {
+                    by: [v[0], v[1], v[2]],
+                },
+                TURN_ABOUT_LINE => Placed::Turn {
+                    angle: v[0],
+                    axis: v[1],
+                    point: None,
+                },
+                SCALING => Placed::Scale {
+                    point: v[0],
+                    factors: [v[1], v[2], v[3]],
+                    uniform: v[4],
+                },
+                DIRECT_TURN => Placed::Turn {
+                    angle: v[2],
+                    axis: v[1],
+                    point: Some(v[0]),
+                },
+                _ => Placed::Move {
+                    by: [v[0], v[1], v[2]],
+                },
+            })
+        })
+    }
+
+    /// The cylinder (`528a064a`) a generated gear stands on: a point of its axis, its axis
+    /// and its radius (cm).
+    pub fn cylinder(&self, number: u32) -> Option<([f64; 3], [f64; 3], f64)> {
+        let n = self.raw.get((number as usize).checked_sub(1)?)?;
+        if n.type_id != CYLINDER {
+            return None;
+        }
+        let mut r = Reader::new(&n.data, self.layout).at_end(136).ok()?;
+        let v = (0..8)
+            .map(|_| r.f64())
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        Some((three(&v[..3]), three(&v[5..]), v[3]))
+    }
+
     /// Every record, decoded or not, in node order.
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.records.iter().flatten()
@@ -1673,7 +1852,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 73] = [
+        const KNOWN: [&str; 76] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1695,6 +1874,9 @@ impl<'a> Model<'a> {
             SHELL_SIDE,
             FACE_COLLECTION,
             THICKNESS_SETS,
+            FACE_SET,
+            SIZE_NOTE,
+            NOTES,
             RECTANGULAR_PATTERN,
             CIRCULAR_PATTERN,
             INT_PARAMETER,
@@ -2086,6 +2268,39 @@ mod tests {
             );
         }
     }
+    /// The direct edits `Size2` (an offset) and `Size3` (a diameter) of `gt2-20t-6-5.ipt`.
+    #[test]
+    fn reads_what_a_size_measures() {
+        let body = |type_id: &str, hex: &str| {
+            let (raw, layout) = ([node(type_id, hex)], Layout::for_year(2015));
+            Model::new(&raw, &layout).get(1).map(|r| r.body.clone())
+        };
+        let set = "000000009115000000000000000003000080c4000000ad000080ac000080";
+        assert_eq!(
+            body(FACE_SET, set),
+            Some(Body::FaceSet {
+                faces: 173,
+                parameter: 172
+            })
+        );
+        let notes =
+            "00000000a015000000000000000003000080d000000002000030010000000100000000000000\
+             6f020080";
+        assert_eq!(
+            body(NOTES, notes),
+            Some(Body::Notes { items: vec![623] })
+        );
+        for (hex, measure, parameter) in [
+            ("333333333333eb3f008f000080", 0, 143),
+            ("303333333333fb3f03ac000080", 3, 172),
+        ] {
+            assert_eq!(
+                body(SIZE_NOTE, hex),
+                Some(Body::SizeNote { measure, parameter })
+            );
+        }
+    }
+
     /// The list of sections, one section and the node that ties it to its patch, from
     /// `Talon for encoder.ipt` (2019) and `Wednsday02-09-2026.ipt` (2026): FORMAT.md "Loft".
     #[test]
@@ -2279,5 +2494,109 @@ mod tests {
         assert_eq!(read(2011, &format!("{numbers}28000080"), [7, 8]), (0, 0x28));
         // from 2012 the bound names it
         assert_eq!(read(2012, &format!("{numbers}1600008028000080"), [7, 7]), (0x16, 0x28));
+    }
+
+    /// The list of placements and what was typed for one: a turn of Move Body
+    /// (`PiTFT 2.8in capacitive.ipt`), a free drag (`05-Safety-Pin.ipt`), a scale of either
+    /// length (`wheel.ipt`, `Arduino Uno.ipt`), a direct move (`NEMA_17_39mm.ipt`) and a
+    /// direct turn (`Owis - 46.095.51KN - 2 Inch Flip.ipt`).
+    #[test]
+    fn reads_what_was_typed_for_a_placement() {
+        let with = |year: u32, type_id: &str, hex: &str, read: &dyn Fn(&Model)| {
+            let raw = [node(type_id, hex)];
+            read(&Model::new(&raw, &Layout::for_year(year)));
+        };
+        with(
+            2026,
+            PLACEMENTS,
+            "000000003b000000000000000000000000000300008017000000ffffffffbd0b0000020000300100\
+             0000010000001000000022000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![34])),
+        );
+        with(
+            2019,
+            PLACEMENTS,
+            "00000000480500000000000000000300008053000000ffffffff0200003001000000010000000000\
+             00002b000080",
+            &|m| assert_eq!(m.placements(1), Some(vec![43])),
+        );
+        with(
+            2026,
+            TURN_ABOUT_LINE,
+            "000000006500000000000002000000000000030000801d000000ffffffff00000000220000802300\
+             00802400008001",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 35,
+                    axis: 36,
+                    point: None,
+                };
+                assert_eq!(m.placed_by(34), Some(turn));
+                // what was typed for another placement
+                assert_eq!(m.placed_by(35), None);
+            },
+        );
+        with(
+            2023,
+            FREE_DRAG,
+            "000000009a0000000000000200000300008033000000ffffffff0000000037000080380000803900\
+             00803a000080",
+            &|m| {
+                let drag = Placed::Drag { by: [56, 57, 58] };
+                assert_eq!(m.placed_by(55), Some(drag));
+            },
+        );
+        with(
+            2026,
+            SCALING,
+            "00000000bb03000000000002300000000000030000805300000000000000580000805a0000800000\
+             00005c0000805d0000805e0000805f00008067000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 88,
+                    factors: [92, 93, 94],
+                    uniform: 95,
+                };
+                assert_eq!(m.placed_by(103), Some(scale));
+            },
+        );
+        with(
+            2019,
+            SCALING,
+            "000000005b0000000000000230000300008012000000ffffffff2500008027000080000000001b00\
+             00801c0000801d0000801e0000802b000080",
+            &|m| {
+                let scale = Placed::Scale {
+                    point: 37,
+                    factors: [27, 28, 29],
+                    uniform: 30,
+                };
+                assert_eq!(m.placed_by(43), Some(scale));
+            },
+        );
+        with(
+            2015,
+            DIRECT_MOVE,
+            "000000003a0100000000000230000300008014000000ffffffff1e00008020000080000000002200\
+             008023000080240000800000000000000000000000000000000000012c000080",
+            &|m| {
+                let by = [34, 35, 36];
+                assert_eq!(m.placed_by(44), Some(Placed::Move { by }));
+            },
+        );
+        with(
+            2020,
+            DIRECT_TURN,
+            "00000000d3040000000000023000030000808b000000ffffffff7d0000807f000080000000008100\
+             00800000000002b100008000000000",
+            &|m| {
+                let turn = Placed::Turn {
+                    angle: 129,
+                    axis: 127,
+                    point: Some(125),
+                };
+                assert_eq!(m.placed_by(177), Some(turn));
+            },
+        );
     }
 }

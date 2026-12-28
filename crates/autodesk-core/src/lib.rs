@@ -14,6 +14,7 @@ pub mod helix;
 pub mod intersect;
 pub mod layouts;
 pub mod measure;
+pub mod moved;
 pub mod regions;
 pub mod status;
 pub mod step;

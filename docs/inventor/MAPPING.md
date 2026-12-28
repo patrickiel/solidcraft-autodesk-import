@@ -953,7 +953,8 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   of the limited step leaves alone (`Lifting frame.ipt` `Mirror1` of `Extrusion1` and
   `Extrusion2`: two bodies where the file has one). The limited step is then written
   without `targets`, with `feature-bodies`.
-- Not done: bodies brought in whole (only for a split, see *Split*), bodies made by a
+- Not done: bodies brought in whole (only when a step on whole bodies or on faces names them: *Split*,
+  *Combine*), bodies made by a
   mirror or pattern, a body a cut divides (its pieces).
 
 **Revolve** → `solid.revolve {sketch, profiles, exact_regions, name, operation, axis, angle?, direction?}`
@@ -1023,6 +1024,172 @@ along it (the document and the command as for an extrude).
   stands off it: two tried differ (`Capacitor 1000 UF.ipt` cuts 0.5387 mm³ where the file cuts
   0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
   crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
+
+**Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
+axis. The steps carry the feature's name:
+
+- `NAME_tip_sketch`, `NAME_tip`: only where the blank is wider than the tip circle (a ring cut
+  away) and in an internal gear (the bore, `da_da`); a cut over `da_b`.
+- `NAME_sketch`: the gap, on the plane the teeth start at, about the axis. Two equal arcs as
+  flanks, an arc of the root circle, and two lines that close it outside the body. Construction
+  rays from the axis carry the angles (`135 deg / da_z`, `90 deg / da_z`, `45 deg / da_z`) and
+  radii of the arc's three points, so the sketch follows `da_z`, `da_da` and `da_df`.
+- `NAME`: the cut over `da_b`, against the plane's normal; `NAME_teeth`: its circular pattern,
+  `da_z` times over the full turn.
+
+These are the gear's own numbers, never the stored solid's faces, and the result is checked like
+every history. Not carried over (`feature-error`): helical teeth; fewer than five teeth.
+Of the 49 different corpus parts with a gear opened, SolidCraft 0.72.1 builds 39 exactly and 2
+within tolerance, on both routes; in the others another feature is still lost, or the teeth
+are helical.
+
+A sketch dimension of a **document** names a parameter, never a formula ("unknown parameter
+`da_da / 2`", and the sketch is refused); `sketch.dimension` takes either and makes a model
+parameter `dN` for a formula. The document writer does the same (`document::name_formulas`),
+the name behind the part's prefix in an assembly.
+
+**Shaft keyway, hub keyway** (FORMAT.md of the same name) → a sketch and a cut that carry the
+feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters:
+
+- Shaft: the slot seen from outside, on the plane that touches the shaft's wall: two lines and
+  two half circles, dimensioned with `da_X`, `da_gl` and `da_b`; cut `da_t` deep, and as far out
+  of the shaft, so that no face of the tool touches the wall. With `da_RR` the floor's edge is
+  rounded by a fillet `NAME_floor`.
+- Hub: the groove seen along the axis, on the start plane, from the axis to `da_d / 2 + da_t`,
+  `da_b` wide, with `da_RR` as arcs in the two corners; cut to the end plane (the distance is a
+  number: the generator has no parameter for it).
+- Hub with a smaller bore or none: a circle of diameter `da_d` is cut first over the same
+  length (`NAME_bore`). It is written when the stored solid has that wall about the axis and the
+  stored bodies after the last earlier feature that has a step do not.
+- Several: `NAME_all`, a circular pattern of `da_N` over the full turn.
+- The angle of the first (`da_a`) is in the sketch's frame, and so is the shaft's `da_d`: a change
+  of these parameters does not move the keyway.
+
+Not carried over (`feature-error`): ends that are not round; copies that do not stand evenly;
+several slots with round corners at the floor.
+
+35 parts with a keyway have been checked with SolidCraft 0.72.1: 29 exact and three within
+tolerance, on both routes. Two of the other three lose an iFeature.
+
+**Move body, direct edit** of whole bodies (FORMAT.md of the same name; `placing.rs`) → one
+`solid.move` or `solid.scale` with the feature's name, on the bodies it names by the names they
+have in SolidCraft. The matrix says what is done; a typed parameter is written where it says the
+same:
+
+- A turn: `{origin, axis, angle}` with the axis the file names and the angle's parameter, about
+  the opposite axis where the matrix turns that way. A turn the typed angle does not give: about
+  the part's origin with the matrix's own axis and angle, then the translation.
+- A translation: the free drag's parameters in order; a direct move's where one parameter alone
+  has the length of one coordinate alone, with a minus where the file moves the other way.
+- A scale: `origin` the centre, `factor` the first parameter when it is uniform, else `factors`.
+
+A number no parameter says is written as a number, and the loss `placement-numbers` (degraded)
+names the feature: none in the corpus. Not carried over (`feature-error`): a body without a name
+of its own here (its maker is lost, made it in pieces or joined it from several: 16 of 109), a
+matrix that mirrors or distorts, a scale along other directions than the part's, several
+placements in one feature. The body box that decides how far a cut "through all" goes takes in
+the moved body.
+
+**Delete face**, and the direct edit `Delete` (FORMAT.md "Delete face") → one `face.delete
+{faces: [[x, y, z], ...], name, body}` when the feature heals (document: `{"type":
+"delete_face", faces, "grow": true, body}`). Each face is given by a point on it, taken from the
+stored bodies before the feature; `body` is written when the body has a name of its own here.
+The points are kept as a shell's are: a later sketch gets no face pick on a face that is gone.
+49 features in 9 parts are written; three of the parts are exact and one is within tolerance
+(SolidCraft 0.72.1). In four SolidCraft refuses faces beside a cylinder ("requires planar
+neighbours", "select all the round faces"): the feature is left out and named
+(`feature-refused`). Not carried over (`feature-error`):
+
+- the gap stays open (163 in 41 parts): the result is a surface body, or was one before;
+- whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
+- no body yet, or an earlier feature lost that the picks would need (33).
+
+**Moved faces**: the direct edits `Move` and `Rotate` of faces, and `Move Face` (FORMAT.md
+"Move body, direct edit", the other form) → `solid.transform_face {face, body, translate,
+origin, axis, angle}` (document: `{"type": "transform_face", body, face, rotate_axis,
+translate, origin, angle}`), one for each face the motion changes. The rules of the motion are
+shared with Fusion (`autodesk_core::moved`; `docs/fusion/MAPPING.md` "MoveFace"): only the part
+that changes the face, a turn about the face's own point, the foremost first, a chamfer at the
+end of a shaft made again. Here in addition:
+
+- The faces and the points that pick them are those of the stored bodies just before the
+  feature's step. The body needs a name (the command requires it): the label of its node, as for
+  a split.
+- `translate` in the document is the parameter typed for it where that is the way along x, y or
+  z; the command gets the numbers. Snapped or oblique moves, and turns, stand as numbers (loss
+  `placement-numbers`, degraded; 16 features in 7 parts).
+- Several faces: `Move1 (1)`, `Move1 (2)`, ... (loss `faces-one-by-one`, degraded; 15 features
+  in 7 parts).
+- The old points are kept as a shell's are: no later pick lands on a face that has moved away.
+- Not carried over (`feature-error`): the feature has no step in the history, a face is not on
+  the bodies before it, no name for the body, no body yet, an earlier feature lost.
+
+62 features in 28 parts are written, as 129 steps; 18 of these parts lose no feature then.
+With SolidCraft 0.72.1 ten of the parts are exact and one is within tolerance. It refuses 32 steps
+in 14 parts ("the face can't be moved by this amount", "its surface opens across its seam"): each
+is left out and named. In `FAB-CAM013`, `FAB-P0026` and `Blade-3` the solid is right all the same,
+so the plugin, for which a refused feature counts, gives the exact body there. `pielers2.ipt` is
+the other way round: a command script's `Move1` after its fillet is refused, the same feature in
+a design document is built and exact.
+
+**Size**, the direct edit (FORMAT.md "Direct edit Size") → `solid.offset_face {faces, distance,
+body, name}` (document: `{"type": "offset_face", faces, distance, body}`). Both count along the
+face's outward normal. Faces, their points and the body's name as for moved faces.
+
+- `distance` is the typed parameter. For a new diameter it is worked out from the radius the
+  face has in the file before the feature: `d17 / 2 - 4 mm` for a shaft, `4 mm - d17 / 2` for a
+  bore (loss `diameter-by-offset`, degraded: an earlier feature that changes the first radius
+  changes the result too).
+- Not carried over (`feature-error`): as moved faces; several sets of faces, a number of
+  another kind than these two, a diameter for faces that are not round cylinders of one radius
+  (none of these three seen).
+
+7 features in 5 parts are written, and these parts lose no feature then; the other 23 stand
+behind an earlier feature that is lost (22) or have no step (1). With SolidCraft 0.72.1
+`gt2-20t-6-5.ipt` is exact; three steps in three parts are refused, `Size3` of `ASF-10001` one of
+them (the solid is right without it).
+
+**Face Draft** (FORMAT.md "Face Draft") → `solid.draft {faces, angle, neutral: {origin, normal},
+pull, body, name}` (document: `{"type": "draft", faces, angle, neutral: {"type": "custom", plane},
+pull, body}`). Faces, their points and the body's name as for moved faces.
+
+- `neutral` is the plane across the pull direction D in which the faces keep their lines and
+  circles, worked out from each face as the file has it before and after the feature
+  (`lean.rs`): the point D · height, the normal D.
+- SolidCraft turns a face's outward normal by `angle` towards `pull`, which must lie along the
+  face. For a face that stands along D the pull is D and the angle the typed parameter. For one
+  that leans already the pull is D laid into the face, and the angle what is left: `d5 - 3 deg`.
+- One step for each height and each pull: `FaceDraft3 (1)`, `FaceDraft3 (2)`.
+- Loss `draft-plane-numbers` (degraded): the plane stands where the kept edges are in the file and
+  does not follow an earlier feature that moves them.
+- The plane a draft starts from, picked with its faces, is no face to turn.
+- Not carried over (`feature-error`): as moved faces; a face that is not a plane that stays one or
+  a cylinder that becomes a cone about the same axis, along D; a line that is not across D; a
+  face that does not lean by the typed angle afterwards.
+
+26 features in 17 parts are written, one step each; 9 of these parts lose no feature then. The
+other 33 stand behind an earlier feature that is lost (29) or have no body yet (1), no name for
+the body (`Chip stand.ipt`), or a face that is not of these forms afterwards (`474-1113`
+`FaceDraft3`, `T1HDM-110` `FaceDraft3`). No case written yet has a face that leaned before or
+needs two steps. SolidCraft 0.72.1 builds every one; eleven parts are exact and two within
+tolerance, on the command script.
+
+**Combine** (FORMAT.md "Combine") → `solid.combine {target, tools, operation, keep_tools, name}`
+(document: `{"type": "combine", operation, target, tools, keep_tools}`), the bodies by their
+names (*Several bodies*, whose rule of when a body can be named holds here too).
+
+- The target keeps its name for the features after it; the tools' names are gone, unless they
+  are kept. A cut or an intersection that leaves the target in more pieces than it was takes
+  its name as any cut does, counted without the tools that are used up.
+- Not carried over (`feature-error`): a body without a name that SolidCraft knows it by.
+- Not settled: a join of bodies that meet only along an edge or at a point. The file has one
+  body; SolidCraft's `touching` is `separate` by default and makes them bodies of their own, and
+  `one_body` would keep them together. No such case is known.
+
+27 features in 23 parts are written (13 joins, 14 cuts); 16 of these parts lose no feature then.
+The other 67 stand behind an earlier feature that is lost. SolidCraft 0.72.1 builds all but one
+(`Kombinieren1` of `OberArm_A.ipt`: a tool body already fails its check). `0.125 Pop Rivet` is exact; the others have no stored solid
+to compare with, only its box.
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is

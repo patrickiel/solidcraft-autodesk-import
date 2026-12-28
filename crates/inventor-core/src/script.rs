@@ -640,6 +640,57 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     json!({ "bodies": r.bodies, "name": r.name }),
                 ));
             }
+            Step::Move(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "translate": s.translate, "name": s.name });
+                if let Some((origin, axis, angle)) = &s.turn {
+                    params["origin"] = json!(origin);
+                    params["axis"] = json!(axis);
+                    params["angle"] = json!(angle);
+                }
+                out.push(command("solid.move", params));
+            }
+            Step::DeleteFaces(s) => {
+                let mut params = json!({ "faces": s.faces, "name": s.name });
+                if let Some(body) = &s.body {
+                    params["body"] = json!(body);
+                }
+                out.push(command("face.delete", params));
+            }
+            Step::Combine(s) => out.push(command(
+                "solid.combine",
+                json!({ "target": s.target, "tools": s.tools, "operation": s.does(),
+                        "keep_tools": s.keep_tools, "name": s.name }),
+            )),
+            Step::Draft(s) => out.push(command(
+                "solid.draft",
+                json!({ "faces": s.faces, "body": s.body, "angle": s.angle,
+                        "neutral": { "origin": s.origin, "normal": s.normal },
+                        "pull": s.pull, "name": s.name }),
+            )),
+            Step::OffsetFaces(s) => out.push(command(
+                "solid.offset_face",
+                json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
+            )),
+            Step::MoveFace(s) => {
+                let mut params = json!({ "face": s.moved.face, "body": s.body,
+                                         "translate": s.moved.translate, "name": s.name });
+                if s.moved.angle != 0.0 {
+                    params["origin"] = json!(s.moved.face);
+                    params["axis"] = json!(s.moved.axis);
+                    params["angle"] = json!(format!("{} rad", s.moved.angle));
+                }
+                out.push(command("solid.transform_face", params));
+            }
+            Step::Scale(s) => {
+                let mut params =
+                    json!({ "bodies": s.bodies, "origin": s.origin, "name": s.name });
+                match &s.factors[..] {
+                    [one] => params["factor"] = json!(one),
+                    each => params["factors"] = json!(each),
+                }
+                out.push(command("solid.scale", params));
+            }
             Step::Shell(s) => {
                 let mut params = Map::new();
                 params.insert("faces".into(), json!(s.faces));
@@ -1460,6 +1511,157 @@ mod tests {
             last["params"],
             json!({ "sketch": "Sketch1", "profiles": [{ "point": [1.0, 2.0] }], "exact_regions": true,
                     "name": "rib", "operation": "cut", "distance": "d7", "from": [90.0, 2.0, -20.0] })
+        );
+    }
+
+    #[test]
+    fn writes_a_draft() {
+        use crate::model::{Draft, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Draft(Draft {
+            name: "FaceDraft1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            angle: "d5".into(),
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            pull: [0.0, 0.0, 1.0],
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.draft", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "angle": "d5",
+                "neutral": { "origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0] },
+                "pull": [0.0, 0.0, 1.0], "name": "FaceDraft1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_a_combine() {
+        use crate::model::{Combine, Operation, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Combine(Combine {
+            name: "Combine1".into(),
+            target: "Solid1".into(),
+            tools: vec!["Solid2".into(), "Solid3".into()],
+            operation: Operation::Join,
+            keep_tools: false,
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.combine", "params": {
+                "target": "Solid1", "tools": ["Solid2", "Solid3"], "operation": "join",
+                "keep_tools": false, "name": "Combine1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_offset_faces() {
+        use crate::model::{OffsetFaces, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::OffsetFaces(OffsetFaces {
+            name: "Size1".into(),
+            body: "Solid1".into(),
+            faces: vec![[1.0, 2.0, 3.0]],
+            distance: "d17".into(),
+        }));
+        assert_eq!(
+            super::write(&part, "p").last(),
+            Some(&json!({ "command": "solid.offset_face", "params": {
+                "faces": [[1.0, 2.0, 3.0]], "body": "Solid1", "distance": "d17",
+                "name": "Size1" } }))
+        );
+    }
+
+    #[test]
+    fn writes_moved_faces() {
+        use crate::model::{MoveFace, Step};
+        use crate::moved::FaceMotion;
+        let mut part = crate::model::tests::sample();
+        let moved = |angle: f64, translate: [f64; 3]| FaceMotion {
+            face: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            angle,
+            translate,
+        };
+        for (name, moved, translate) in [
+            ("Move1", moved(0.0, [0.0, 0.0, -2.0]), ["0 mm", "0 mm", "-d3"]),
+            ("Rotate1", moved(0.5, [0.0, 0.0, 0.0]), ["0 mm", "0 mm", "0 mm"]),
+        ] {
+            part.steps.push(Step::MoveFace(MoveFace {
+                name: name.into(),
+                body: "Solid1".into(),
+                moved,
+                translate: translate.map(String::from),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        assert_eq!(
+            commands[commands.len() - 2..],
+            [
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, -2.0], "name": "Move1" } }),
+                json!({ "command": "solid.transform_face", "params": {
+                        "face": [1.0, 2.0, 3.0], "body": "Solid1",
+                        "translate": [0.0, 0.0, 0.0], "name": "Rotate1",
+                        "origin": [1.0, 2.0, 3.0], "axis": [0.0, 0.0, 1.0],
+                        "angle": "0.5 rad" } }),
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_moves_and_scales_of_bodies() {
+        use crate::model::{DeleteFaces, Move, Scale, Step};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Move(Move {
+            name: "Move Body1".into(),
+            bodies: vec!["Solid1".into()],
+            turn: None,
+            translate: ["d1".into(), "-d2".into(), "0 mm".into()],
+        }));
+        part.steps.push(Step::Move(Move {
+            name: "Move Body2".into(),
+            bodies: vec!["Solid1".into()],
+            turn: Some(([-10.0, 0.0, 0.5], [0.0, 1.0, 0.0], "d4".into())),
+            translate: ["0 mm".into(), "0 mm".into(), "0 mm".into()],
+        }));
+        for (name, factors) in [("Scale1", vec!["d5"]), ("Scale2", vec!["1", "d6", "d7"])] {
+            part.steps.push(Step::Scale(Scale {
+                name: name.into(),
+                bodies: vec!["Solid1".into()],
+                origin: [0.0, 0.0, -2.0],
+                factors: factors.into_iter().map(String::from).collect(),
+            }));
+        }
+        for (name, body) in [("Delete Face1", None), ("Delete Face2", Some("Solid1"))] {
+            part.steps.push(Step::DeleteFaces(DeleteFaces {
+                name: name.into(),
+                faces: vec![[1.0, 2.0, 3.0]],
+                body: body.map(String::from),
+            }));
+        }
+        let commands = super::write(&part, "p");
+        let last: Vec<_> = commands[commands.len() - 6..].iter().collect();
+        assert_eq!(
+            last,
+            [
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["d1", "-d2", "0 mm"], "name": "Move Body1" } }),
+                &json!({ "command": "solid.move", "params": { "bodies": ["Solid1"],
+                         "translate": ["0 mm", "0 mm", "0 mm"], "origin": [-10.0, 0.0, 0.5],
+                         "axis": [0.0, 1.0, 0.0], "angle": "d4", "name": "Move Body2" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factor": "d5", "name": "Scale1" } }),
+                &json!({ "command": "solid.scale", "params": { "bodies": ["Solid1"],
+                         "origin": [0.0, 0.0, -2.0], "factors": ["1", "d6", "d7"],
+                         "name": "Scale2" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face1" } }),
+                &json!({ "command": "face.delete", "params": { "faces": [[1.0, 2.0, 3.0]],
+                         "name": "Delete Face2", "body": "Solid1" } }),
+            ]
         );
     }
 

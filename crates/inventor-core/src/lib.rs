@@ -26,22 +26,26 @@ pub mod document;
 pub mod drill;
 pub mod finder;
 pub mod formula;
+pub mod gear;
 pub mod iprops;
+pub mod keyway;
 pub mod kinds;
 pub mod layouts;
+pub mod lean;
 pub mod model;
 pub mod nodes;
 pub mod occurrences;
 pub mod oracle;
 pub mod part_work;
 pub mod pick;
+pub mod placing;
 pub mod script;
 pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
 mod step_planes;
 
-pub use autodesk_core::{curve, geom, helix, regions, step, winding};
+pub use autodesk_core::{curve, geom, helix, moved, regions, step, winding};
 
 use std::cell::OnceCell;
 
@@ -329,6 +333,12 @@ impl Source {
             brep::read_before_shell(parsed.map_err(reasons)?, node, index)
                 .map_err(|blocked| reasons(&blocked))
         };
+        // the bodies as they were just before faces with these ids were deleted
+        let before_deleted = |ids: &[u32]| -> Result<Vec<brep::Solid>, String> {
+            let (node, parsed) = history()?;
+            brep::read_before_deleted(parsed.map_err(reasons)?, node, ids)
+                .map_err(|blocked| reasons(&blocked))
+        };
         // the edges a fillet or chamfer was given, as they were just before it
         let given_edges = |index: u32| -> Result<Vec<brep::GivenEdge>, String> {
             let (node, parsed) = history()?;
@@ -354,6 +364,7 @@ impl Source {
                 solid,
                 &made,
                 &before_shell,
+                &before_deleted,
                 &given_edges,
                 &edges_then,
                 &around,
@@ -708,7 +719,7 @@ pub fn summary(part: &model::Part) -> Value {
         "release": { "major": r.major, "year": r.year, "schema": r.schema },
         "layout": part.layout,
         "health": { "nodes": h.nodes, "decoded": h.decoded, "failed": h.failed, "failed_types": h.failed_types, "unnamed_types": h.unnamed_types },
-        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "unsupported": c.unsupported },
+        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "move": c.moved, "scale": c.scaled, "delete face": c.deleted, "move face": c.moved_faces, "offset face": c.offset_faces, "combine": c.combine, "draft": c.draft, "unsupported": c.unsupported },
         "not_carried_over": not_carried_over(part),
         "bbox_only": part.file_bbox,
         // what the file gives; a design document holds it as its component's appearance

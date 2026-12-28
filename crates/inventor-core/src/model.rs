@@ -3,6 +3,7 @@
 
 use crate::container::Release;
 use crate::geom::{Frame, V2, V3};
+use crate::moved::FaceMotion;
 use crate::nodes::Health;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,13 +67,20 @@ pub struct Counts {
     pub coil: usize,
     pub loft: usize,
     pub split: usize,
+    pub moved: usize,
+    pub scaled: usize,
+    pub deleted: usize,
+    pub moved_faces: usize,
+    pub offset_faces: usize,
+    pub combine: usize,
+    pub draft: usize,
     pub unsupported: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureNote {
     pub name: String,
-    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `loft`, `other`, or `suppressed`
+    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `emboss`, `spur gear`, `loft`, `other`, or `suppressed`
     /// for a feature the file has switched off (left out; the body is the same without it).
     pub kind: &'static str,
     /// Why it is not carried over; `None` when it is.
@@ -140,6 +148,7 @@ impl Loss {
             "hole-placement" => "Hole detached from the geometry that placed it",
             "hole-extent" => "Hole detached from the plane it ends at",
             "hole-as-cut" => "Hole made as a cut",
+            "placement-numbers" => "Move or scale carried over as numbers",
             "hole-start" => "Hole starts on the body, not in its plane",
             "exact-body" => "Exact body instead of the feature history",
             "history-exact" => "Feature history equals the stored solid",
@@ -279,6 +288,13 @@ pub enum Step {
     Loft(Loft),
     Split(Split),
     Remove(Remove),
+    Move(Move),
+    Scale(Scale),
+    DeleteFaces(DeleteFaces),
+    MoveFace(MoveFace),
+    OffsetFaces(OffsetFaces),
+    Combine(Combine),
+    Draft(Draft),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -805,6 +821,13 @@ impl Step {
             Step::Loft(s) => &s.name,
             Step::Split(s) => &s.name,
             Step::Remove(s) => &s.name,
+            Step::Move(s) => &s.name,
+            Step::Scale(s) => &s.name,
+            Step::DeleteFaces(s) => &s.name,
+            Step::MoveFace(s) => &s.name,
+            Step::OffsetFaces(s) => &s.name,
+            Step::Combine(s) => &s.name,
+            Step::Draft(s) => &s.name,
         }
     }
 
@@ -830,7 +853,14 @@ impl Step {
             | Step::Chamfer(_)
             | Step::Import(_)
             | Step::Shell(_)
-            | Step::Split(_) => Vec::new(),
+            | Step::Split(_)
+            | Step::Move(_)
+            | Step::Scale(_)
+            | Step::DeleteFaces(_)
+            | Step::MoveFace(_)
+            | Step::OffsetFaces(_)
+            | Step::Combine(_)
+            | Step::Draft(_) => Vec::new(),
         }
     }
 }
@@ -856,6 +886,103 @@ pub struct Remove {
     pub bodies: Vec<String>,
     /// The name of the split that made them.
     pub split: String,
+}
+
+/// Whole bodies turned about an axis, then moved (MAPPING.md "Move body, direct edit").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Move {
+    pub name: String,
+    /// The names of the bodies.
+    pub bodies: Vec<String>,
+    /// A point of the axis (mm), its direction (right-handed) and the angle; none: only moved.
+    pub turn: Option<(V3, V3, String)>,
+    /// The ways along x, y and z.
+    pub translate: [String; 3],
+}
+
+/// Bodies joined to one, cut from it or intersected with it (MAPPING.md "Combine").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Combine {
+    pub name: String,
+    /// The name of the body that stays.
+    pub target: String,
+    /// The names of the others.
+    pub tools: Vec<String>,
+    pub operation: Operation,
+    /// Do the others stay as well?
+    pub keep_tools: bool,
+}
+
+impl Combine {
+    pub fn does(&self) -> &'static str {
+        match self.operation {
+            Operation::New | Operation::Join => "join",
+            Operation::Cut => "cut",
+            Operation::Intersect => "intersect",
+        }
+    }
+}
+
+/// Faces of a body turned about the lines they meet a plane in (MAPPING.md "Face Draft").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Draft {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each face.
+    pub faces: Vec<V3>,
+    /// How far each face's outward normal turns toward `pull`, an expression.
+    pub angle: String,
+    /// The plane whose lines on the faces stay: a point and its normal.
+    pub origin: V3,
+    pub normal: V3,
+    /// Along every one of the faces.
+    pub pull: V3,
+}
+
+/// Faces of a body moved along their own normals (MAPPING.md "Size").
+#[derive(Debug, Clone, PartialEq)]
+pub struct OffsetFaces {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each face.
+    pub faces: Vec<V3>,
+    /// How far outward, an expression.
+    pub distance: String,
+}
+
+/// One face of a body moved or turned, the faces beside it drawn along (MAPPING.md "Moved
+/// faces").
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveFace {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    pub moved: FaceMotion,
+    /// The shift along x, y and z as expressions, the parameters the user typed where they say it.
+    pub translate: [String; 3],
+}
+
+/// Faces taken off a body, the gap closed by the faces beside it (MAPPING.md "Delete face").
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeleteFaces {
+    pub name: String,
+    /// A point (mm) on each face.
+    pub faces: Vec<V3>,
+    /// The name of the body, when it has one here.
+    pub body: Option<String>,
+}
+
+/// Whole bodies scaled about a point that stays where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scale {
+    pub name: String,
+    /// The names of the bodies.
+    pub bodies: Vec<String>,
+    pub origin: V3,
+    /// One factor for all directions, or one each along x, y and z.
+    pub factors: Vec<String>,
 }
 
 /// A body hollowed out to a wall.

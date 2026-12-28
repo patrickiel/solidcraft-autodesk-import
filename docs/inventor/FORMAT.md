@@ -674,7 +674,8 @@ part). Every statement holds on all 148:
 
 ### The kinds that are not carried over
 
-Features of a kind the importer has no rule for, in the 2963 parts of the corpus (of 17,716
+Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
+gear, keyways and the moves and scales of whole bodies have one now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -757,7 +758,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   (`0d87bd7b`, 45 features in 35 parts), `iSBeltToothT` (`637d1251`, 8 parts). Class `d47bfcde` (6 features in 3 parts, all with
   names of the user's: `Base Coil(Right)`, `Basic Curve(Left)`) has the properties of a coil
   ("Features" below, **Coil**); what sets it apart is not known. The generators
-  of Inventor (spur gear, keyways, `Flansch links` / `Left flange` `d3ad789a`) have fixed
+  of Inventor (spur gear, keyways: "Features" below, `Flansch links` / `Left flange` `d3ad789a`) have fixed
   classes and the same form of properties: parameters, then planes, axes and points. A
   class that is not in the table is told by its number.
 - **All zeros** (older and converted files): only coils, face drafts and splits were found so
@@ -1155,6 +1156,272 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+
+**Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
+classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a
+feature with no sketch and no reference to a face it made. 42 of them in 41 parts (2015 to
+2026), the properties in one of three fixed orders (tag = `d83ef271`):
+
+| Form | Properties | Order |
+|---|---|---|
+| on a blank of its own (35) | 58 | tag, `Output:d7`, `d6`, tag, `d5`, `d4`, tag, tag, `d3`, `d2`, tag, tag, `d1`, `d0`, cylinder `528a064a`, plane `ce52df42`, `da_aw`, the plane again, `da_b`, `da_beta`, `da_d`, `da_da`, `da_df`, `da_dw`, `da_lefttooth`, `da_righttooth`, `da_straighttooth`, `da_z`, `da_z2`, then booleans and the solid `d5daaa83` |
+| on a shaft (5) | 58 | tag, tag, `d7`, `d6`, tag, tag, `d5`, `d4`, tag, `d3`, `d2`, tag, `d1`, `d0`, then as above |
+| internal (2) | 65 | tag, `d9`, `d8`, tag, `d7`, …, `d0`, cylinder, `da_aw`, `da_b`, …, `da_z2`, plane, then booleans |
+
+- **Parameters** carry the generator's prefix (`iFeature1:1:`); their own name is what follows the
+  last `:`. Teeth `da_z`, tip diameter `da_da`, root diameter `da_df`, pitch diameter `da_d`,
+  working pitch diameter `da_dw`, width `da_b`, helix angle `da_beta`; `da_straighttooth`,
+  `da_lefttooth`, `da_righttooth` 1 or 0; teeth of the mate `da_z2`, centre distance `da_aw`.
+- The `Output:dN` are the generator's own numbers and say nothing more: three pairs of the tooth
+  count and 360°, an angle of 0° and the width. An internal gear has two more, 0° and 10 mm (in
+  both, while `da_b` is 10 and 5 mm: presumably the length its bore is cut over).
+- **Cylinder `528a064a`**: from the end of the node, 17 f64: a point of the axis, the radius
+  twice, the axis, the reference direction, four zeros, −π, π (cm). It is the blank's.
+- **Where the teeth stand** (40 of 40 straight gears). The centre is the plane's origin projected
+  on the cylinder's axis; the origin itself can lie off it. The teeth run from the plane against
+  its normal u × v over `da_b`. Its second direction v points at the middle of a tooth, in an
+  internal gear at the middle of a gap between two teeth.
+- **The flank of a straight tooth is one arc, not an involute.** With the pitch angle p = 2π/z
+  it goes through three points, by their angle from the middle of the tooth: p/8 on the tip
+  circle, 3p/8 on the root circle, and p/4 on the circle 5/9 of the way from the smaller to the
+  larger of the two radii. In a gear of full depth (tip 1, root 1.25 modules) that third circle
+  is the pitch circle; in one of another depth (`Spur Gear13.ipt`, tip 0.75 modules) and in an
+  internal gear it is not. `da_d`, `da_dw` and a pressure angle do not come in. The root is an
+  arc of the root circle, with no fillet. **Evidence:** radius and centre distance of every
+  flank in the stored solids of the 37 gears not on a shaft, both internal ones among them (z 10
+  to 80), within 1e-12 mm; of the three straight ones on shafts (`Back Drive Transfer
+  Shaft.ipt` z 16, `Winder Transfer Shaft.ipt` z 51 and z 18) to the 1e-4 mm compared.
+- **The blank.** A shaft can be thicker than the tip circle and is turned down to it over the
+  width of the teeth (`Winder Transfer Shaft.ipt` `Spur Gear1`: 30 to 29.15 mm; `Back Drive
+  Transfer Shaft.ipt`: 9.832 to 9.455 mm). An internal gear starts as a full disc of 1.1 times
+  `da_df`, and the feature bores it to the tip circle. Teeth shorter than `da_b` in the finished
+  part were cut by other features.
+- **Open: helical teeth** (`da_straighttooth` 0): `Front Drive Transfer Shaft.ipt` (z 15) and
+  `Shaft1.ipt` (z 51). Their flanks are B-spline surfaces; how these follow from the numbers is
+  not known.
+
+**Shaft keyway, hub keyway** (labelled `Shaft Keyway…`, `Hub Keyway…`, `Wellenkeilnut…`,
+`Nabenkeilnut…`; classes `e4e0d41d`, `c3939949` for the shaft, `716fd7b2`, `a3da1129` for the
+hub): the grooves made by Inventor's key connection generator, features with no sketch. 13 in 12
+different shafts, 11 in 11 different hubs (2011 to 2024), in one of four fixed orders (tag =
+`d83ef271`, the `Output:dN` are the generator's own numbers and say nothing more):
+
+| Form | Properties | Order |
+|---|---|---|
+| shaft (12) | 55 | tag, `Output:d8`, `d7`, tag, `d6`, `d5`, tag, `d4`, `d3`, tag, `d2`, tag, `d1`, `d0`, cylinder `528a064a`, start plane, reference plane, `da_N`, `da_R`, `da_X`, `da_X1`, `da_X2`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_gl`, `da_t`, then booleans and the solid `d5daaa83` |
+| shaft, round corners at the floor (1) | 67 | as above with `Output:d0` to `d9`, then `da_N`, `da_R`, `da_RR`, `da_X`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, `da_X1`, `da_X2`, `da_gl` |
+| hub (9) | 27 | tag, `d3`, `d2`, tag, `d1`, `d0`, start plane, work point `ce52df3e`, reference plane, `da_N`, `da_a`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, end plane, then booleans and the solid |
+| hub, round corners at the floor (2) | 39 | tag, `d4`, `d3`, tag, `d2`, tag, `d1`, `d0`, `da_N`, `da_RR`, `da_angle`, `da_b`, a boolean, `da_d`, `da_t`, start plane, work point, reference plane, `da_a`, end plane, then as above |
+
+- **Parameters** (own names behind the generator's prefix, as in a spur gear): diameter of the
+  shaft or bore `da_d`, width `da_b`, depth `da_t`, whole length `da_gl`, number of keyways
+  `da_N`, angle of the first `da_a`, `da_angle` for the others, distance of the near end from
+  the start plane `da_X`, radii of the two ends `da_X1` (near) and `da_X2`, radius of the
+  corners at the floor `da_RR`, radius of the cutter `da_R`.
+- **The axis** goes through the cylinder's point (shaft) or the work point (hub: 3 × f64 before
+  its two empty lists), along the normal n = u × v of the start plane. The start plane's origin
+  can lie off the axis, on the wall.
+- **The direction of the first keyway** is n × (normal of the reference plane), turned about n by
+  −`da_a`. The keyway runs from the start plane against n.
+- **Several** stand evenly around the axis. `da_angle` is 360° (`da_N` 3) or 180° (`da_N` 2) in
+  the shafts and the step in the hubs (120° for 3, 180° for 2); with one keyway 360° or 0°. No
+  file shows another spacing.
+- **Shaft**: a floor at `da_d` / 2 − `da_t` from the axis, two sides `da_b` apart, and at both
+  ends a half cylinder of radius `da_b` / 2 square to the floor, so that the whole slot is
+  `da_gl` long from `da_X` on. `da_X1` and `da_X2` are `da_b` / 2 there. `da_RR` rounds the whole
+  edge of the floor (`Shaft2.ipt`, 0.16 mm).
+- **Hub**: a floor at `da_d` / 2 + `da_t` from the axis, two sides `da_b` apart, from the start
+  plane to the end plane. `da_RR` rounds the two corners at the floor (`Spur Gear11.ipt`
+  0.16 mm, `Spur Gear21.ipt` 0.25 mm).
+- **The hub generator bores the hub to `da_d` too**, from the start plane to the end plane: a hub
+  with no bore or a smaller one has the round wall of diameter `da_d` in the stored solid, and
+  no other feature makes it (`Keilriemenscheibe2.ipt`: 5.3 mm before, 8 mm after; also
+  `Grooved Pulley31.ipt`, `Spur Gear11.ipt`, `Wechsel_Stirnrad1.ipt`). With the bore cut too, 19
+  more hubs rebuild exactly. The history kept with the stored solid has no step of these
+  features (`Keilriemenscheibe2.ipt`, `Grooved Pulley31.ipt`, `Spur Gear11.ipt`).
+- **Evidence:** floor, sides and end cylinders of every keyway and every copy in the stored
+  solids of the 22 parts with these forms, within 2e-4 mm (the comparison's own limit; `da_t` is
+  not the diameter's depth, and the shaft's wall does not come in).
+- **Open: the end a disc cutter leaves.** `Shaft1.ipt` has `da_X`, `da_X1` and `da_X2` 0 and
+  `da_R` 25 mm (1 mm in all others, where it says nothing): the slot is open at the shaft's
+  end, its floor flat over `da_gl`, and runs out in an arc of radius `da_R` that touches the
+  floor there. One part, whose helical gear is lost too; what else says so is not known.
+
+**Move body, direct edit** (2026-12-25; all 109 features of the corpus that move, turn or scale
+whole bodies, in 53 different parts: `Move Body…`, `Körper verschieben…`,
+`Scale…`, and those of `Move…` and `Rotate…` that were given bodies): a feature with 3
+properties: 0 the bodies it works on (`0e6870ae`), 1 its placements `0800fe29` (header B, a
+list of kind 2 of transforms `90874d18`), 2 a tag `d83ef271` (no parameter). Every list seen
+names exactly one transform.
+
+- **The matrix is what the feature does** (cm), after all earlier ones: a turn with a
+  translation, or a scale; none mirrors or distorts. The history kept with the stored solid has
+  no step of such a feature, so it was checked between the steps around it: the vertices of
+  the last state before, taken through the matrices in their order, are those of the next
+  state (or of the stored solid) within 0.003 mm (`PiTFT 2.8in capacitive.ipt` 934 of 934,
+  `Arduino Uno.ipt` 826 of 826 through two scales, the chess pieces of `ChessSet v2.ipt` 1343
+  to 2304 through three moves). Not told where the stored solid is empty or not read, or where
+  a feature between is lost.
+- **A scale has two forms.** Up to 2019 (16 of 2019, 1 of 2017) the matrix is the map itself:
+  factors on the diagonal, translation centre × (1 − factor). In 2026 and 2027 (9; none of a
+  release between in the corpus) its translation **is** the centre and its columns are the
+  directions times the factors; the map is centre + directions · factors · directionsᵀ ·
+  (p − centre) (`wheel.ipt` 1.25 about z −2 mm, `cap.ipt` 3.5 about y 0.1 mm). The centre in
+  the definition below tells which it is. Only `M-RS-0022-A Kumho Tyre (Left).ipt` has
+  factors that differ (1, 1.2222, 1.2222).
+- **What the user typed** is in a node that names the transform (as do `90874d63` and
+  `90874d74`, which hold no numbers). It has header B and references, and is 4 bytes longer
+  from release 2024 on; its fields stand at the same distance from its **end** in all:
+
+| Node | Bytes | From the end |
+|---|---|---|
+| `90874d21` free drag (Move Body) | 46 / 50 | 16 transform; 12, 8, 4 parameters: the ways along x, y, z |
+| `45825754` turn about a line (Move Body) | 43 / 47 | 13 transform; 9 parameter: the angle; 5 axis `8ef06c89`; last byte 0 or 1, not understood (not the sense of the turn) |
+| `36c24a82` scale | 58 / 62 | 32 centre (work point `ce52df3e`); 28 directions, may be 0 (`8ef06c89`, `ce52df40`, `cafe99df`); 20, 16, 12 parameters: the factors; 8 boolean `90874d28`: 1 = uniform, only the first factor counts; 4 transform |
+| `6480700a` direct turn | 55 / 59 | 29 a point of the axis (`ce52df3e`); 25 axis `8ef06c89` or direction `ce52df40`; 17 parameter: the angle; 8 transform |
+| `7da7f733` direct move | 72 / 76 | 46 point; 42 directions (`8ef06c89`, `ce52df40`, `cafe99df`), may be 0; 34, 30, 26 parameters: the ways along those directions; 18, 14, 10 what it was snapped to (`ce52df42`, `8ef06c89`, `9e43716a`, `ce52df3e`), or 0; 4 transform |
+
+  A free drag's parameters are the translation in all 46. A turn's angle goes about the axis
+  or about its opposite. A direct move's parameters are the translation up to their order and
+  sign (`NEMA_17_39mm.ipt`: typed 61 mm, moved −61 mm along z), except where it was snapped to
+  something: then the matrix says the way, and the parameters do not (`FAB-CAM013.ipt`
+  `Move4`, of faces).
+- **The other form, on faces** (151 of the features `Move`, 18 of `Rotate`; and every `Move
+  Face` `62b03aab`). The same 13 properties in the releases seen (2015 to 2027):
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `24bcb2f1` | the faces, as a deleted face's |
+| 1 | `ef8279fb` | not read |
+| 2, 3, 4 | `ce52df40`, `90874d26`, `90874d28` | `Move Face` along a direction only: the direction, the distance, 1 = against the direction; else 0 |
+| 8 | `d5daaa83` | the body: a list of one |
+| 9 | `d83ef271` | a tag, not read |
+| 11 | `90874d28` | 1 in the direct edits looked at, 0 in `Move Face` along a direction; not understood |
+| 12 | `90874d18` | the transform, which a direct move or turn or a free drag above defines; that of no motion with a direction |
+
+  - **What it does**: the feature has a step of its own in the history, and after it the body
+    has the surface of each named face taken by the matrix (translation in cm). The ids are no
+    longer on the faces then: compare by surface. So in 134 features; not shown in 25, with
+    faces on splines (`mouse.ipt`), faces the step swallowed (`RAMPSDrakon_1.75_Body.ipt`
+    `Move2`) or bodies that are not read (`474-2110_3.ipt`); 14 features in 5 parts have no
+    step (`Rear Compression Fan.ipt` `Rotate2`, `transit-original-size-boxy.ipt` `Move3`).
+  - The direction form's sense: `Paper Holder.ipt` `Move Face2` and `3` (+x, 3.2 mm, 0: the face
+    goes +3.2 along x), `Spur Gear241.ipt` `Move Face1` (−z, 3 mm, 1: the face goes +3 along z).
+  - Most shift one face (112 of 142 shifts). Several faces often touch each other
+    (`FAB-CAM013.ipt` `Move2`: 8 faces, 9 shared edges).
+
+**Direct edit Size** (2026-12-25; the 30 features `99316e46` of the 12 different parts that have
+one, 2015 to 2026): faces moved along their own normals. 18 properties, the same in all:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `eff2257a` | the sets of faces, as a shell's (one set in every feature): a `bf8b8868` names a face collection `24bcb2f1` and the parameter of the size |
+| 1 | `729abe28` | operation: 3, join, in all (also where the faces go inward) |
+| 2, 3, 4, 7, 10 | `90874d28` | 0 |
+| 5 | `90874d47` or 0 | the body (in the parts of 2024 and 2026) |
+| 6, 8, 11 | 0 | |
+| 9 | `d83ef271` | header B; list of kind 2: the drawn dimension, one `797737b1` |
+| 12 | `90874d26` | `RDxVar…`, 10 mm: not used by what the feature does |
+| 13, 14 | `a3b0404c`, `637b1cc1` | 3, 0, as in a shell |
+| 15 | `0e6870ae` | the body the faces are on |
+| 16, 17 | `90874d28` | 1, 0 |
+
+- **What the number means** stands in the drawn dimension `797737b1`: points and directions of
+  the drawing (not worked out; 95 to 167 bytes), and at the end a u8 and the reference to the
+  parameter of the set. The u8 is **0**: a distance along the face's outward normal, positive
+  adds material; or **3**: the new **diameter** of a cylinder. Nothing else tells the two apart.
+  Seen as 3 in two features: `gt2-20t-6-5.ipt` `Size3` (5 mm: the bore of radius 4 becomes one
+  of 2.5) and `472-4382-2.ipt` `Size8` (17.46 mm: radius 8.7315 becomes 8.73).
+- Checked on the stored solid before and after the feature's step: every plane (36 faces in 8
+  features) and every cone (6) stands where the offset puts it, and of 22 cylinders with a 0
+  20 do; the other two (`FAB-P0048 - Wedge Only Mt Upper.ipt` `Size1`, 1.5 mm) are gone after it.
+  The 8 features on spline faces (`plastic_case_3.2_TOP.ipt`, `plastic_case_TOP_reserve.ipt`)
+  were not compared. `FAB-P0033- Filter Cube- Emission.ipt` `Size1` has no step in the history.
+
+**Combine** (`336723c0`; 2026-12-25, the 94 features of the 54 differently named parts that have
+one, 2012 to 2027): one body joined with others, cut by them or intersected with them. Four
+properties, the same in all:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `d5daaa83` | the one body that stays (Inventor's base) |
+| 1 | `0e6870ae` | the bodies it uses (its tools): one in 88 features, 2 to 5 or 18 in the others |
+| 2 | `729abe28` | what it does: 2 cut (43), 3 join (48), 4 intersect (3) |
+| 3 | `90874d28` | 1: the tools stay as bodies of their own (3 features: `0.125 Pop Rivet.ipt` `Combine1`, `Fan Cover Mold_Fan Cover_MP.ipt` `Combine3` and `Combine4`) |
+
+Evidence, the solids before and after the feature in the history kept with the stored solid:
+in 92 of the 94 the number of bodies falls by the number of tools, or stays where property 3
+is 1, and what is left of the base is one body, also after a cut. The two others show
+nothing: `hand.ipt` `Combine2` has an empty step, and at `P07.01.ipt` `Combine1` the tool,
+brought in from another part, is not among the solids before. In a cut the result has the
+place and the faces of property 0's body and not of property 1's (`5P.00.17.01-IB-VTP-Control-Horn.ipt`
+`Combine2`: a horn cut by the wing's body, which is gone after it). A feature after it names
+the base by the same body node.
+
+**Face Draft** (`0009faf4`, all zeros in older and converted files; 2026-12-25, the 59 features
+of the 28 differently named parts that have one, 2012 to 2026): faces of one body turned until
+they lean by an angle against a pull direction. 21 properties, 19 in the files up to 2015:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `ce52df40` | the pull direction D |
+| 1 | `24bcb2f1` | the faces: one item with one id each |
+| 2 | `90874d51` | edges: as many as faces in 55 features, one more in 2 (`Crankshaft Cover.ipt`, `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft7`), two more in 1 (`T1HDM-110` `FaceDraft4`); 0 in the form with a plane |
+| 3 | `90874d26` | the angle, also negative (23 faces) |
+| 4 | `d5daaa83` | the body |
+| 5, 6 | `d83ef271`, `3170e5b0` | not read |
+| 9 | `0b85010c` | not read |
+| 10 | `509fb5cc` | 0, or the plane the draft starts from (only `A-03.ipt` `FaceDraft1`, whose property 2 is 0 and whose faces hold that plane's own face too, which stays) |
+| 7, 14, 17, 18, 20 | `90874d28` | 0; 0 or 1; 0 (1 in both features of `474-4548.ipt`); 1; 0 or 1. None makes a difference to the rule below |
+| 15, 16 | `b8e19017`, `1a1c8265` | not read |
+
+The rule, from the picked faces in the solids before and after the feature in the history kept
+with the stored solid (115 planes and 33 cylinders, all that stay planes or become cones):
+
+- Afterwards a face's outward normal makes the typed angle with the plane across D, towards D
+  (normal · D = sin(angle)), for outer and inner faces and negative angles alike. It is the
+  angle the face has in the end, not the one it turns by: the two faces of
+  `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft5` and `FaceDraft7` lean by 3° before, 5° is typed,
+  and they lean by 5° after.
+- A plane turns about a line across D, at one height along D for all faces of a feature but
+  those of `INV_nist_ctc_02_asme1_2021.ipt` `FaceDraft3` (330 and 360 mm). A cylinder, its axis
+  along D in every case, becomes a cone about the same axis that keeps its radius at that height.
+- The other faces stay as they are but for their edges.
+
+Open: that the line and the circle that stay are the edges of property 2 (their heights are
+those of the faces' ends; the edges themselves are not compared). Not explained: a plane that
+is a spline surface or several faces afterwards (`474-1113` `FaceDraft3` and `FaceDraft5`,
+`T1HDM-110` `FaceDraft4`), a face that is gone (`T1HDM-110` `FaceDraft3`), and `472-1410.ipt`,
+whose picked faces are not on the bodies before the feature.
+
+**Delete face**, and the direct edit `Delete` (2026-12-25; 181 features read in 63 different
+parts; seven more parts, `SURFACES.ipt` and `FINAL mold assembly.ipt` among them, were too slow
+for the viewer). The two have the same four properties:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `24bcb2f1` | the faces: a list of face items `509fb5cc`, each with its face ids, as a shell's removed faces |
+| 1 | `90874d28` | heal: 1 the faces beside the gap are carried on until it is closed; 0 the gap stays |
+| 2 | `90874d28` | whole pieces: 1 an id stands for the separate piece (lump) its face is on, and that goes whole |
+| 3 | `d5daaa83` | the body: a list of one |
+
+- The three settings that occur, with what the step did to the faces of the body:
+
+| Heal, pieces | Features / parts | The step |
+|---|---|---|
+| 1, 0 | 76 / 23 | mostly exactly the named faces go, or more with them; the body stays a solid (`Z24de.ipt`: 94 faces) |
+| 0, 0 | 87 / 34 | the solid becomes an open surface body (39 in 28), or the faces go off a surface body (33 in 15) |
+| 0, 1 | 18 / 13 | more faces go than ids are named: each lump whole |
+
+- Pieces: `472-7803-1.ipt` 2 → 1 lumps, `472-7804-1.ipt` 3 → 1, `474-3700_D` 10 → 2,
+  `474-3705-1.ipt` 4 → 3. The setting could stand for a void as well; no sample takes one.
+- With heal 0 and pieces 0, naming every face of a lump takes that lump too and leaves a solid:
+  `Fan Cover Mold` (35 of 35 and 42 of 42 faces), `Foam next to elevator.ipt` `Delete Face3`.
+- **Where the faces are.** The feature's step in the stored history names no face, so its index
+  does not lead to them. The ids are on the faces (`INV_NMX_MATCHED_ATTRIB`, one face for each
+  id) until one step takes these links away: the bodies just before the newest step that
+  removes a link of one of the ids are the bodies the feature worked on. All faces of the 49
+  features carried over are found so (`brep::read_before_deleted`).
 
 **Fillet** (constant radius): a feature with a property of type `1b48e9da`; it is property 0.
 All 4426 such fillets of the 1866 corpus parts that have one (run 20) have 17 properties. By
