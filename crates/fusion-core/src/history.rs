@@ -6167,9 +6167,56 @@ fn kept_borders(copies: &[&StoredFace]) -> Result<Vec<[f64; 3]>, (&'static str, 
     Ok(points)
 }
 
+/// A Mirror that joins its copies to the bodies it mirrors: its plane and those bodies'
+/// records.
+type Joined = ([[f64; 3]; 3], Vec<u64>);
+
+/// The borders of the faces `copies` as the joined Mirrors about `planes` left them, each edge
+/// once (docs/fusion/MAPPING.md "History", "A picked face"). A copy can be the half a face was
+/// before such a Mirror: a flat face square to the plane, on one side of it, with an edge that
+/// runs in it. That edge is no edge of the joined body, and the mirrored others are.
+fn whole_borders(copies: &[&StoredFace], planes: &[[[f64; 3]; 3]]) -> Result<Vec<[f64; 3]>, (&'static str, &'static str)> {
+    let near = |a: &[f64; 3], b: &[f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    let mut points = kept_borders(copies)?;
+    for face in copies {
+        let (Some(Surface::Plane { normal, .. }), Some(borders), Some(outline)) = (&face.face.surface, &face.borders, &face.outline) else { continue };
+        if borders.len() != outline.len() {
+            continue;
+        }
+        let mut edges: Vec<([f64; 3], Vec<[f64; 3]>)> = borders.iter().copied().zip(outline.iter().cloned()).collect();
+        for [origin, x, y] in planes {
+            let across = cross(*x, *y);
+            if dot(*normal, across).abs() > 1e-9 {
+                continue;
+            }
+            let off = |p: &[f64; 3]| (0..3).map(|k| (p[k] - origin[k]) * across[k]).sum::<f64>();
+            let inside = |e: &([f64; 3], Vec<[f64; 3]>)| !e.1.is_empty() && e.1.iter().all(|p| off(p).abs() < 1e-5);
+            let sides: Vec<f64> = edges.iter().flat_map(|e| &e.1).map(off).filter(|d| d.abs() >= 1e-5).collect();
+            if !edges.iter().any(inside) || sides.is_empty() || sides.iter().any(|d| d.signum() != sides[0].signum()) {
+                continue;
+            }
+            points.retain(|p| !edges.iter().any(|e| inside(e) && near(p, &e.0)));
+            edges.retain(|e| !inside(e));
+            let image = |p: &[f64; 3]| {
+                let d = 2.0 * off(p);
+                [0, 1, 2].map(|k| p[k] - d * across[k])
+            };
+            let images: Vec<_> = edges.iter().map(|(middle, along)| (image(middle), along.iter().map(image).collect())).collect();
+            edges.extend(images);
+            for (p, _) in &edges {
+                if !points.iter().any(|q| near(p, q)) {
+                    points.push(p.map(num));
+                }
+            }
+        }
+    }
+    Ok(points)
+}
+
 /// The edges of the faces the object `holder` of a fillet's or a chamfer's set lists, a point
-/// on each, as the copies of the faces have them.
-fn face_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, holder: u64) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
+/// on each, as the copies of the faces have them and the joined Mirrors `joined` before the
+/// feature left them.
+fn face_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, holder: u64, joined: &[Joined]) -> Result<Vec<[f64; 3]>, (&'static str, String)> {
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or_else(|| ("list not read", format!("has a list of faces (object {holder}) that is not read")))?;
     let list: Vec<u64> = list.into_iter().filter(|s| counts(design, only, *s)).collect();
     let mut picks = Vec::with_capacity(list.len());
@@ -6182,7 +6229,11 @@ fn face_points(design: &Design, shared: &Shared, component: u64, only: Option<&B
     }
     // the face each copy keeps; only where one is not found, the faces the tags find
     let found = match copies_of(design, shared, component, &list, &picks) {
-        Some(copies) => kept_borders(&copies),
+        Some(copies) => {
+            let records: Vec<u64> = list.iter().flat_map(|s| design.refs_of(*s, BODY_RECORD)).collect();
+            let of_these = |j: &&Joined| records.is_empty() || j.1.iter().any(|b| records.contains(b));
+            whole_borders(&copies, &joined.iter().filter(of_these).map(|j| j.0).collect::<Vec<_>>())
+        }
         None => borders_of(shared.stored.get_or_init(|| (shared.faces)()), &picks),
     };
     found.map_err(|(what, why)| (what, format!("names {why}")))
@@ -6231,13 +6282,13 @@ fn borders_of(faces: &[StoredFace], picks: &[Vec<(String, Vec<i32>)>]) -> Result
 /// The points of a fillet's or a chamfer's set: on the edges `edges` lists, then on those of the
 /// faces `faces` lists, each edge once; with `only` those of the bodies of these records alone. A
 /// refusal says whether it is the faces'.
-fn set_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, edges: Option<u64>, faces: Option<u64>) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
+fn set_points(design: &Design, shared: &Shared, component: u64, only: Option<&BTreeSet<u64>>, edges: Option<u64>, faces: Option<u64>, joined: &[Joined]) -> Result<Vec<[f64; 3]>, (bool, &'static str, String)> {
     let mut points = match edges {
         Some(holder) => edge_points(design, only, holder).map_err(|(what, why)| (what == "edge not stored", what, why))?,
         None => Vec::new(),
     };
     if let Some(holder) = faces {
-        for p in face_points(design, shared, component, only, holder).map_err(|(what, why)| (true, what, why))? {
+        for p in face_points(design, shared, component, only, holder, joined).map_err(|(what, why)| (true, what, why))? {
             if !points.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-5)) {
                 points.push(p);
             }
@@ -13101,6 +13152,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut tools_brought = 0;
     // the bodies Mirrors and Splits made: each has its name from its Mirror or Split
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
+    let mut joined: Vec<Joined> = Vec::new();
     let mut splits = 0;
     // the Splits whose kept side or whose pieces' order is not proved, and the places of those
     // SolidCraft leaves the other piece the name of
@@ -13619,6 +13671,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 bodies.push(body(record));
             }
             mirrored.extend(m.made.iter().copied());
+            if m.join {
+                joined.push((plane, held));
+            }
             mirrors_fixed += usize::from(origin.is_none());
             let made = m.made.iter().map(|r| body(*r)).collect();
             out.features.push(Feature::Mirror { name: unique(named(d, "Mirror", place)), features: Vec::new(), bodies, made, plane, origin });
@@ -14005,7 +14060,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if own.iter().any(|p| p.role == "TangencyWeight" && (p.value - 1.0).abs() > 1e-12) {
                     return Err(refusal("fillet-kind", "tangency weight", me("has a tangency weight that is not 1")));
                 }
-                let edges = set_points(&design, shared, home, only, picked, faces).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, home, only, picked, faces, &joined).map_err(|(selection, what, why)| refusal(if selection { "fillet-selection" } else { "fillet-edge" }, what, me(&why)))?;
                 // a set of other bodies' edges alone
                 if edges.is_empty() && only.is_some() {
                     continue;
@@ -14070,7 +14125,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 let no_chain = chain == 0 || set.lead == Some(0);
                 chains += usize::from(no_chain);
-                let edges = set_points(&design, shared, home, only, set.edges, set.faces).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
+                let edges = set_points(&design, shared, home, only, set.edges, set.faces, if second.is_none() { &joined } else { &[] }).map_err(|(selection, what, why)| refusal(if selection { "chamfer-selection" } else { "chamfer-edge" }, what, me(&why)))?;
                 // a set of other bodies' edges alone
                 if edges.is_empty() && only.is_some() {
                     continue;
@@ -14084,7 +14139,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         let size = if key == "angle" { Second::Angle(p.value) } else { Second::Distance(p.value * MM) };
                         let found = set
                             .faces
-                            .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, home, only, faces))
+                            .map_or(Ok(Vec::new()), |faces| face_points(&design, shared, home, only, faces, &[]))
                             .map_err(|(what, why)| refusal("chamfer-selection", what, me(&why)))
                             .and_then(|borders| chamfer_asked(&design, shared, set.edges, &borders, distance.value * MM, size, set.marked).map_err(|(what, why)| refusal("chamfer-kind", what, me(why))))?;
                         either_face += usize::from(found.is_none());
@@ -23388,6 +23443,34 @@ mod tests {
         assert_eq!(of(&["e"]), Err("face with an edge not read"));
         assert_eq!(of(&["f"]), Err("face without edges"));
         assert_eq!(of(&["x"]), Err("face not stored"));
+    }
+
+    #[test]
+    fn a_half_of_a_face_kept_before_a_joined_mirror_is_made_whole() {
+        // a rectangle 0..8 by 0..4 at z 10, its edge at x 0 in the mirror's plane
+        let ends = [([0.0, 0.0], [8.0, 0.0]), ([8.0, 0.0], [8.0, 4.0]), ([8.0, 4.0], [0.0, 4.0]), ([0.0, 4.0], [0.0, 0.0])];
+        let at = |p: [f64; 2]| [p[0], p[1], 10.0];
+        let face = |normal: [f64; 3]| StoredFace {
+            record: None,
+            face: TaggedFace { tags: Vec::new(), surface: Some(Surface::Plane { origin: [0.0, 0.0, 10.0], normal, u: [0.0, 1.0, 0.0] }) },
+            forward: true,
+            alone: Some(Vec::new()),
+            around: None,
+            borders: Some(ends.iter().map(|(a, b)| at([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0])).collect()),
+            outline: Some(ends.iter().map(|(a, b)| vec![at(*a), at(*b)]).collect()),
+            courses: None,
+        };
+        let top = face([0.0, 0.0, 1.0]);
+        let plane = |x: f64| [[x, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let half = vec![[4.0, 0.0, 10.0], [8.0, 2.0, 10.0], [4.0, 4.0, 10.0]];
+        let images = [[-4.0, 0.0, 10.0], [-8.0, 2.0, 10.0], [-4.0, 4.0, 10.0]];
+        assert_eq!(whole_borders(&[&top], &[plane(0.0)]).unwrap(), [half, images.to_vec()].concat());
+        // no Mirror, one whose plane holds no edge, one through the face, one the face leans to
+        let same = kept_borders(&[&top]).unwrap();
+        assert_eq!(whole_borders(&[&top], &[]).unwrap(), same);
+        assert_eq!(whole_borders(&[&top], &[plane(-1.0)]).unwrap(), same);
+        assert_eq!(whole_borders(&[&top], &[plane(4.0)]).unwrap(), same);
+        assert_eq!(whole_borders(&[&face([0.6, 0.0, 0.8])], &[plane(0.0)]).unwrap(), same);
     }
 
     #[test]
