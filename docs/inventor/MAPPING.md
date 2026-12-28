@@ -1038,6 +1038,14 @@ axis. The steps carry the feature's name:
 
 These are the gear's own numbers, never the stored solid's faces, and the result is checked like
 every history. Not carried over (`feature-error`): helical teeth; fewer than five teeth.
+Of the 49 different corpus parts with a gear opened, SolidCraft 0.72.1 builds 39 exactly and 2
+within tolerance, on both routes; in the others another feature is still lost, or the teeth
+are helical.
+
+A sketch dimension of a **document** names a parameter, never a formula ("unknown parameter
+`da_da / 2`", and the sketch is refused); `sketch.dimension` takes either and makes a model
+parameter `dN` for a formula. The document writer does the same (`document::name_formulas`),
+the name behind the part's prefix in an assembly.
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
