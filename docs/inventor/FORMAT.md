@@ -1869,6 +1869,33 @@ in every release, the first a `b8e19019`. Studied on the 634 Splits of 417 corpu
 - Tool 3 (a surface body) trims in 39 Splits (`Rim.ipt`, `MyBoxEdgeWB.ipt`, mould parts)
   and divides into two bodies in 1; the side was not worked out.
 
+**Sculpt** (class `e653f237`): four properties. Studied on the 171 parts of run 78 that lose
+nothing but a Sculpt and its Surface (39 file names; releases 2016 to 2026), 2026-12-28.
+
+| Position | Content |
+|---|---|
+| 0 | `5fb25a7e` (header B; list of kind 2 of references): **the surfaces**, each a `20976662` whose last 8 bytes are two references: the surface body `90874d47`, and an `ee767654` (header B; s16 2; u16 value) with **the side** |
+| 1 | a boolean `90874d28`, false in all 171, which all take something off; what true means is open (adding to the solid is the guess) |
+| 2 | `d5daaa83`: the body it works on |
+| 3 | a boolean `90874d28`, false in all 171; not understood |
+
+- **The surface body** is of kind 3 in its descriptor `cc0f7521` and is read as it was made
+  (`brep::read_as_made_in`). Its label is the surface's (`Srf1`). A `Surface` feature
+  (`798f4de3`) before the Sculpt has the same body node at its position 1: it is what
+  brought the surface in (`Switch Mold_Cover_EP Group2_EP2.ipt`: node 270 in both).
+- **The side**, from the 122 Sculpts with one surface, one file for each name, by where the
+  part's final solid lies. Value 1 (9, pins): nothing of the solid lies outside the closed
+  surface, and its box is the surface's: what is behind the faces stays. Value 2 (113): the
+  solid reaches beyond the surface; at an open plane face (`Fan Cover Mold_Fan Cover_EP
+  Group1_*.ipt`) all of it lies on the side the face looks to (0 to 105.76 mm along its
+  normal): what is behind the faces is removed. Rebuilt so, 32 of the 39 file names equal
+  their stored solid.
+- The history kept with the stored solid has no step of these Sculpts.
+- `Layer1.ipt` to `Layer5.ipt`: one open spline face as the tool.
+- `CE-7.1.1_MB_SA-S-AP.ipt`: four Sculpts with closed surfaces on one body in three
+  pieces, two of them webs 0.004 mm thick between its pockets; the bolt of Sculpt7 cuts
+  through all three.
+
 Profile of an extrude:
 
 | Type | Layout |

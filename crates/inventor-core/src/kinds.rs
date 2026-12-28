@@ -2,6 +2,11 @@
 //! language of Inventor called it (docs/inventor/FORMAT.md "The kinds that are not carried
 //! over").
 
+/// `Surface`: brings in a surface body.
+pub fn is_surface(class: &str) -> bool {
+    class == "798f4de3"
+}
+
 /// By the class of the entry's label (its first four bytes). A kind may have several.
 const CLASSES: &[(&str, &str)] = &[
     ("c65f5855", "sheet metal plate"),

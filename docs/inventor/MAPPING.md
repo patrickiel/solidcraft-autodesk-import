@@ -679,7 +679,8 @@ it was when it came into the part**, at the feature's place in the history:
 - SolidCraft does not read the STEP of the body (script: `file.insert_step` fails) →
   `feature-refused` (dropped), the import and its two commands are left out and the rest
   is tried.
-- Not carried over: imported and derived surfaces (`feature-kind`).
+- Not carried over: imported and derived surfaces (`feature-kind`), except the one a Sculpt
+  uses (*Sculpt*).
 
 A part whose solid features are all imports is **import only**: see "Checking a rebuild".
 
@@ -1635,6 +1636,25 @@ Open after it: fillets on the edges a loft made are not located (`Top Clip.ipt`
 `Fillet1`, `Banjo Burner.ipt` `Fillet2`: the lofts equal the file's bodies after their
 steps, the parts differ by the fillets); profiles with splines and ellipses
 (`f9372fd4`, `4507d460`) keep 23 parts of the corpus from their lofts.
+
+**Sculpt** (FORMAT.md "Sculpt"; `sculpt.rs`, `Converter::sculpt`). Recognised by its
+properties (0 `5fb25a7e`, 1 `90874d28`, 2 `d5daaa83`). Carried over: a Sculpt with **one
+surface** that takes something off (boolean at 1 false).
+
+- **A closed surface**, in one piece, its faces looking outwards (a plane face with the
+  whole body behind it, by `Solid::reach`, and none with all of it before): the surface body
+  comes in as an import feature `NAME (tool)`, then `solid.combine` with the operation cut
+  (side 2) or intersect (side 1), `keep_tools` false. Loss item `body-import` (degraded):
+  the surface is the file's finished one and does not follow the model.
+- **One plane face**: the two steps of a Split that trims (below). The normal points to the
+  side that stays: the way the face looks for side 2, against it for side 1.
+- The `Surface` feature that brought the tool in is named and does not count as lost
+  (`feature-aside`).
+- Lost by name (`feature-error`): several surfaces, a boolean true, a work plane, an open
+  surface that is no single plane face, a closed one that looks inwards or is not decided, a
+  body whose name is not known.
+- A body in several pieces is several bodies in SolidCraft and the tool works on the first
+  only: such a part differs and gets its exact solid (`CE-7.1.1_MB_SA-S-AP.ipt`).
 
 **Split** (FORMAT.md "Split"). Recognised by its properties (0 `b8e19019`,
 3 `b8e19017`, 6 `402a8f9f`, 7 `d5daaa83`). What is carried over is **a split that trims a

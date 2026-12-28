@@ -21,6 +21,7 @@ use crate::moved::{face_motions, FaceStep, FaceToMove};
 use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
+use crate::sculpt::{self, Tool};
 use std::f64::consts::TAU;
 
 /// Why a feature or sketch cannot be converted, in words fit for the loss report.
@@ -204,6 +205,8 @@ enum Kind {
     OffsetFaces,
     /// bodies joined, cut or intersected
     Combine,
+    /// what lies on one side of a surface taken off a body
+    Sculpt,
     /// faces of a body turned to lean
     Draft,
 }
@@ -404,10 +407,14 @@ pub(crate) struct Converter<'a> {
     emitting: HashSet<u32>,
     /// the final body stored in the file, when it can be read
     solid: Option<&'a Solid>,
+    /// the surface bodies a Sculpt works with, each with the Sculpt's name
+    sculpt_tools: HashMap<u32, String>,
     /// the solid body the design knows by this `index`, as it was when it came into the part
     as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+    /// the surface body the design knows by this `index`, and whether it is closed
+    surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
     before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
@@ -714,6 +721,7 @@ impl<'a> Converter<'a> {
         solid: Option<&'a Solid>,
         as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
+        surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
         before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
         given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
         edges_then: &'a dyn Fn(Option<u32>) -> Result<Vec<IdEdge>, String>,
@@ -743,6 +751,7 @@ impl<'a> Converter<'a> {
             bodies_made: HashSet::new(),
             worked_on: HashMap::new(),
             split_bodies: HashSet::new(),
+            sculpt_tools: HashMap::new(),
             inert,
             labels: HashMap::new(),
             tree: HashMap::new(),
@@ -771,6 +780,7 @@ impl<'a> Converter<'a> {
             solid,
             as_made,
             before_shell,
+            surface_made,
             before_deleted,
             given_edges,
             edges_then,
@@ -5053,6 +5063,11 @@ impl<'a> Converter<'a> {
             Some(Kind::OffsetFaces)
         } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
             Some(Kind::Combine)
+        } else if at(0) == Some(n::SCULPT_TOOLS)
+            && at(1) == Some(n::BOOLEAN)
+            && at(2) == Some(n::SPLIT_BODY)
+        {
+            Some(Kind::Sculpt)
         } else if at(0) == Some(n::DIRECTION)
             && at(1) == Some(n::FACE_COLLECTION)
             && at(3) == Some(n::PARAMETER)
@@ -5142,6 +5157,14 @@ impl<'a> Converter<'a> {
                     self.split_bodies.extend(self.one_body(properties, 4));
                     continue;
                 }
+                Body::Feature { properties } if self.kind_of(r) == Some(Kind::Sculpt) => {
+                    self.split_bodies.extend(self.one_body(properties, 2));
+                    let name = self.name_of(r.number, "Feature");
+                    for (surface, _) in self.sculpted_with(properties).unwrap_or_default() {
+                        self.sculpt_tools.entry(surface).or_insert_with(|| name.clone());
+                    }
+                    continue;
+                }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Combine) => {
                     self.split_bodies.extend(self.one_body(properties, 0));
                     properties
@@ -5205,6 +5228,11 @@ impl<'a> Converter<'a> {
             };
             let name = self.name_of(f.number, "Feature");
             let Some(kind) = self.kind_of(f) else {
+                // a surface changes no solid; what is done with it is the Sculpt's
+                if let Some(user) = self.brings_a_tool(f) {
+                    self.aside(f.number, &format!("it brings in the surface that {user} uses"));
+                    continue;
+                }
                 let kind = self.kind_in_words(f.number);
                 self.out.counts.unsupported += 1;
                 self.lose(
@@ -5264,6 +5292,7 @@ impl<'a> Converter<'a> {
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
                 Kind::Combine => "combine",
+                Kind::Sculpt => "sculpt",
                 Kind::Draft => "face draft",
             };
             self.out.features.push(FeatureNote {
@@ -5360,6 +5389,10 @@ impl<'a> Converter<'a> {
                 (Kind::Combine, Body::Feature { properties }) => {
                     self.out.counts.combine += 1;
                     self.combine(f.number, properties, &name)
+                }
+                (Kind::Sculpt, Body::Feature { properties }) => {
+                    self.out.counts.sculpt += 1;
+                    self.sculpt(f.number, properties, &name)
                 }
                 (_, Body::Mirror { features, plane }) => {
                     self.out.counts.mirror += 1;
@@ -6341,6 +6374,149 @@ impl<'a> Converter<'a> {
             keep_tools,
         }));
         self.built.push((number, Built::new(name, Kind::Combine)));
+        Ok(())
+    }
+
+    /// The surfaces a Sculpt works with, each with the number of its side.
+    fn sculpted_with(&self, properties: &[u32]) -> Option<Vec<(u32, u32)>> {
+        let Body::SculptTools { tools } = &self.prop(properties, 0, n::SCULPT_TOOLS)?.body else {
+            return None;
+        };
+        tools
+            .iter()
+            .map(|&tool| match self.m.get_as(tool, n::SCULPT_TOOL)?.body {
+                Body::SculptTool { surface, side } => {
+                    match self.m.get_as(side, n::SCULPT_SIDE)?.body {
+                        Body::Enum { value } => Some((surface, value)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The Sculpt that uses the surface which the feature `f`, a `Surface`, brings in.
+    fn brings_a_tool(&self, f: &Record) -> Option<String> {
+        let (class, _) = self.tree.get(&f.number)?;
+        match &f.body {
+            Body::Feature { properties } if kinds::is_surface(class) => {
+                self.sculpt_tools.get(properties.get(1)?).cloned()
+            }
+            _ => None,
+        }
+    }
+
+    /// `Sculpt` with one surface: a closed one is brought in as a body and cut from the solid
+    /// or intersected with it, at a plane the solid is trimmed (FORMAT.md "Sculpt", MAPPING.md
+    /// "Sculpt").
+    fn sculpt(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        if m.index_of(number).is_some_and(|i| self.inert.contains(&i)) {
+            return Err("in the file its surface took nothing off the solid".into());
+        }
+        match self.prop(properties, 1, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value: false }) => {}
+            Some(Body::Boolean { value: true }) => {
+                return Err("it does something else than taking off what lies on one side of \
+                            its surface"
+                    .into())
+            }
+            _ => return Err("what it does could not be read".into()),
+        }
+        let tools = self
+            .sculpted_with(properties)
+            .ok_or("the surfaces it uses could not be read")?;
+        let [(surface, side)] = tools[..] else {
+            return Err(format!(
+                "it uses {} surfaces together; only one with a single surface is carried over",
+                tools.len()
+            ));
+        };
+        let keeps_behind = match side {
+            1 => true,
+            2 => false,
+            _ => return Err(format!("the side it takes off (kind {side}) is not understood")),
+        };
+        if m.type_of(surface) != Some(n::BODY) {
+            return Err("it works with a work plane or a surface of a kind that is not read".into());
+        }
+        let index = m
+            .index_of(surface)
+            .ok_or("the surface it uses could not be read")?;
+        let on = self
+            .one_body(properties, 2)
+            .ok_or("the body it works on could not be read")?;
+        if self.body.is_none() {
+            return Err("there is no body to sculpt yet".into());
+        }
+        let (solid, closed) = (self.surface_made)(index)?;
+        let tool = sculpt::tool(&solid, closed)?;
+        let Some(target) = self.names_known(&[on]).and_then(|mut n| n.pop()) else {
+            return Err(
+                "the body it works on has no name here that SolidCraft knows it by: the \
+                 feature that made it is not carried over or made it in several pieces, or it \
+                 was joined from several bodies"
+                    .into(),
+            );
+        };
+        self.worked_on.insert(on, number);
+        let mut built = Built::new(name, Kind::Sculpt);
+        match tool {
+            Tool::Plane { origin, front } => {
+                let piece = format!("{name} (removed)");
+                let remove = format!("{name}_2");
+                self.out.steps.push(Step::Split(Split {
+                    name: name.to_string(),
+                    body: target,
+                    origin: vec3(origin),
+                    normal: vec3(if keeps_behind { mul(front, -1.0) } else { front }),
+                    piece: piece.clone(),
+                }));
+                self.out.steps.push(Step::Remove(Remove {
+                    name: remove.clone(),
+                    bodies: vec![piece],
+                    split: name.to_string(),
+                }));
+                built.more.push(remove);
+            }
+            Tool::Closed => {
+                let mut tool = format!("{name} (tool)");
+                while !self.body_names_used.insert(tool.clone()) {
+                    tool.push_str(" (tool)");
+                }
+                let k = self.out.counts.import;
+                self.out.counts.import += 1;
+                self.out.steps.push(Step::Import(Import {
+                    name: tool.clone(),
+                    file: format!("imported/{k}.step"),
+                    step: crate::step::write(&solid, &tool),
+                }));
+                self.out.bodies.entry(tool.clone()).or_default().makes = Some(tool.clone());
+                self.out.steps.push(Step::Combine(Combine {
+                    name: name.to_string(),
+                    target,
+                    tools: vec![tool.clone()],
+                    operation: if keeps_behind {
+                        Operation::Intersect
+                    } else {
+                        Operation::Cut
+                    },
+                    keep_tools: false,
+                }));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} works with a finished surface; it is carried over as that \
+                         closed body ({tool}), as the file stores it"
+                    ),
+                    "body-import",
+                );
+                built.more.push(tool);
+            }
+        }
+        self.built.push((number, built));
         Ok(())
     }
 
@@ -11852,6 +12028,7 @@ mod tests {
         let out = Converter::new(
             &m,
             None,
+            &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),

@@ -167,6 +167,11 @@ pub const SPLIT_KIND: &str = "b8e19019";
 pub const SPLIT_TOOL: &str = "b8e19017";
 pub const SPLIT_SIDE: &str = "402a8f9f";
 pub const SPLIT_BODY: &str = "d5daaa83";
+/// A Sculpt (FORMAT.md "Sculpt"): the list of its surfaces, one of them with its side, and
+/// the side.
+pub const SCULPT_TOOLS: &str = "5fb25a7e";
+pub const SCULPT_TOOL: &str = "20976662";
+pub const SCULPT_SIDE: &str = "ee767654";
 pub const EDGE_ITEM: &str = "375c6982";
 pub const EDGE_ID: &str = "90874d53";
 pub const NAME_TABLE: &str = "cce92042";
@@ -447,6 +452,15 @@ pub enum Body {
     /// The bodies a feature works on: body nodes.
     Bodies {
         bodies: Vec<u32>,
+    },
+    /// The surfaces a Sculpt works with, each a [`Body::SculptTool`].
+    SculptTools {
+        tools: Vec<u32>,
+    },
+    /// One of them: its body node (or its work plane) and the node of its side.
+    SculptTool {
+        surface: u32,
+        side: u32,
     },
     /// The sections of a loft, in order (also its rails, or its centre line).
     LoftSections {
@@ -1116,7 +1130,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         }
         OPERATION | EXTENT | REVOLVE_SIDE | REVOLVE_SETTING | CHAMFER_KIND | HOLE_KIND
         | SHELL_SIDE | SWEEP_KIND | SWEEP_ORIENTATION | SWEEP_SETTING | SPLIT_KIND | SPLIT_TOOL
-        | LOFT_CONDITION | LOFT_KIND | COIL_KIND => {
+        | LOFT_CONDITION | LOFT_KIND | COIL_KIND | SCULPT_SIDE => {
             r.head_b()?;
             r.c.u16()?;
             Body::Enum {
@@ -1318,6 +1332,20 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             match r.refs(2) {
                 Ok(bodies) => Body::Bodies { bodies },
                 Err(_) => Body::Undecoded,
+            }
+        }
+        SCULPT_TOOLS => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(tools) => Body::SculptTools { tools },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        SCULPT_TOOL => {
+            let mut e = r.at_end(8)?;
+            Body::SculptTool {
+                surface: e.reference()?,
+                side: e.reference()?,
             }
         }
         BODIES => {
@@ -1852,7 +1880,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 76] = [
+        const KNOWN: [&str; 79] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1865,6 +1893,9 @@ impl<'a> Model<'a> {
             SPLIT_TOOL,
             SPLIT_SIDE,
             SPLIT_BODY,
+            SCULPT_TOOLS,
+            SCULPT_TOOL,
+            SCULPT_SIDE,
             LEFT_OUT_COPIES,
             BODIES,
             PATH_BOUND,
@@ -2439,6 +2470,41 @@ mod tests {
 
     /// Sketches of releases 2011 and 2012 (FORMAT.md "Release-dependent sizes"): a constraint
     /// without its two lists, a curve without its tail, and in 2011 a bound without its sketch.
+    #[test]
+    fn the_surfaces_of_a_sculpt() {
+        // Switch Mold_Cover_EP Group2_EP2.ipt (2016) and CE-7.1.1_MB_SA-S-AP.ipt (2026): the
+        // later release has a longer header, the end is the same
+        let old = |id: &str, n: &str| format!("02000000{id}520000000000{n}00030000807c100000");
+        let new = |id: &str, n: &str| {
+            format!("00000000{id}730000000000{n}0000000000030000807b0a0000ffffffffbd0b0000")
+        };
+        let read = |year: u32, kind: &str, data: String| {
+            let raw = [node(kind, &data)];
+            let layout = Layout::for_year(year);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{year} {kind}: {:?}", m.failed);
+            let body = m.records().next().unwrap().body.clone();
+            body
+        };
+        let list = "02000030010000000100000000000000";
+        let heads: [(u32, &dyn Fn(&str, &str) -> String, &str, u32); 2] =
+            [(2016, &old, "12010080", 0x112), (2026, &new, "f4030080", 0x3f4)];
+        for (year, head, count, first) in heads {
+            assert_eq!(
+                read(year, SCULPT_TOOLS, format!("{}{list}{count}", head("49", "0000"))),
+                Body::SculptTools { tools: vec![first] }
+            );
+            assert_eq!(
+                read(year, SCULPT_SIDE, format!("{}02000200", head("4b", "0202"))),
+                Body::Enum { value: 2 }
+            );
+            assert_eq!(
+                read(year, SCULPT_TOOL, format!("{}0e010080{count}", head("4c", "0200"))),
+                Body::SculptTool { surface: 0x10e, side: first }
+            );
+        }
+    }
+
     #[test]
     fn the_sketches_of_releases_before_2013() {
         const HEAD: &str = "000000002e0000000000084200000300008014000000";
