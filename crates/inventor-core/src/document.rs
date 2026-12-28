@@ -932,10 +932,15 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     .iter()
                     .filter_map(|f| ids.get(f.as_str()).copied())
                     .collect();
-                (
-                    &m.name,
-                    object(json!({ "type": "mirror", "features": sources, "plane": plane })),
-                )
+                let mut feature =
+                    object(json!({ "type": "mirror", "features": sources, "plane": plane }));
+                if let Some(solids) = &m.solids {
+                    feature.insert("bodies".into(), json!(solids.bodies));
+                    if solids.join {
+                        feature.insert("combine".into(), json!(true));
+                    }
+                }
+                (&m.name, feature)
             }
             Step::Hole(h) => {
                 let form: Map<String, Value> = crate::script::hole_form(h)

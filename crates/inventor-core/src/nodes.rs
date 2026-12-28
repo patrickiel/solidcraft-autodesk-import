@@ -342,9 +342,12 @@ pub enum Body {
     Feature {
         properties: Vec<u32>,
     },
+    /// A mirror: the features it copies and its plane. `tail`: the references after the byte
+    /// that follows the six after the features, as in a pattern (read when it lists no feature).
     Mirror {
         features: Vec<u32>,
         plane: u32,
+        tail: Vec<u32>,
     },
     /// A rectangular or circular pattern: the features it repeats, the six references after
     /// them and the references after the byte that follows those.
@@ -1049,9 +1052,20 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.refs(2)?;
             r.u32()?;
             let features = r.refs(2)?;
+            let plane = r.at_end(4)?.reference()?;
+            let mut tail = Vec::new();
+            if features.is_empty() {
+                let head = 6 + usize::from(r.layout.pattern_body);
+                if (0..head).all(|_| r.reference().is_ok()) && r.skip(1).is_ok() {
+                    while let Ok(x) = r.reference() {
+                        tail.push(x);
+                    }
+                }
+            }
             Body::Mirror {
                 features,
-                plane: r.at_end(4)?.reference()?,
+                plane,
+                tail,
             }
         }
         RECTANGULAR_PATTERN | CIRCULAR_PATTERN => {

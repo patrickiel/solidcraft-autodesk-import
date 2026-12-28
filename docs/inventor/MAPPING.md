@@ -1783,6 +1783,13 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
 it is an origin plane, else `{origin, normal}`. A mirrored feature that was not carried over:
 loss `mirror-source`.
 
+*A mirror of a whole solid* (FORMAT.md "Patterns"): `bodies: [names]` in place of `features`,
+named as for a pattern of whole solids. The image joins the solid with `combine: true`, or is
+a body of its own without it. Where the image takes the solid's place, it is a body of its
+own named `NAME (mirrored)` and a `solid.remove`, `MIRROR_2`, takes the solid out; later
+features that name the solid get the image. Several solids replaced by one mirror get such a
+pair of steps each (`MIRROR`, `MIRROR_2`, `MIRROR_3`, ...).
+
 *The copy of the step that makes the body* (FORMAT.md "The history behind the model": a mirror
 or pattern of the feature that made the body leaves one body). In the file the copy of the
 step that made a body is a piece of the same body, joined where it touches. SolidCraft replays

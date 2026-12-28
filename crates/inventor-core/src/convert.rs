@@ -5136,11 +5136,15 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
-        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // a pattern or mirror of a whole solid names it too, and so does a feature that moves or scales it
         // or moves, offsets or drafts faces of it, or combines it with others
         for r in m.records() {
             let named = match &r.body {
-                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Pattern { features, tail, .. } | Body::Mirror { features, tail, .. }
+                    if features.is_empty() =>
+                {
+                    tail
+                }
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
@@ -5394,9 +5398,16 @@ impl<'a> Converter<'a> {
                     self.out.counts.sculpt += 1;
                     self.sculpt(f.number, properties, &name)
                 }
-                (_, Body::Mirror { features, plane }) => {
+                (
+                    _,
+                    Body::Mirror {
+                        features,
+                        plane,
+                        tail,
+                    },
+                ) => {
                     self.out.counts.mirror += 1;
-                    self.mirror(f.number, features, *plane, &name)
+                    self.mirror(f.number, features, *plane, tail, &name)
                 }
                 (
                     _,
@@ -10083,7 +10094,7 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// What a pattern without a list of features repeats: the bodies it names whole, when its
+    /// What a pattern or mirror without a list of features repeats: the bodies it names whole, when its
     /// flag says so (FORMAT.md "Patterns", *A pattern of whole solids*).
     fn pattern_solids(&mut self, tail: &[u32]) -> R<PatternSolids> {
         let flag = |i: usize| match self.m.get_as(tail[i], n::BOOLEAN).map(|r| &r.body) {
@@ -10931,7 +10942,29 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    fn mirror(&mut self, number: u32, features: &[u32], plane: u32, name: &str) -> R<()> {
+    fn mirror(
+        &mut self,
+        number: u32,
+        features: &[u32],
+        plane: u32,
+        tail: &[u32],
+        name: &str,
+    ) -> R<()> {
+        // the flag before the list of bodies: the image takes the place of the solid
+        let replaces = tail
+            .iter()
+            .position(|&r| self.m.type_of(r) == Some(n::BODIES))
+            .and_then(|k| tail[..k].get(1))
+            .and_then(|&r| self.m.get_as(r, n::BOOLEAN))
+            .is_some_and(|r| matches!(r.body, Body::Boolean { value: true }));
+        let mut solids = None;
+        if features.is_empty() {
+            let mut whole = self.pattern_solids(tail)?;
+            if replaces {
+                whole.join = false;
+            }
+            solids = Some(whole);
+        }
         let mut sources = Vec::new();
         for &f in features {
             match self.built(f).map(|b| b.name.clone()) {
@@ -10951,7 +10984,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        if sources.is_empty() {
+        if sources.is_empty() && solids.is_none() {
             return Err("none of the features it mirrors is carried over".into());
         }
         let Some(Body::Plane {
@@ -10982,12 +11015,57 @@ impl<'a> Converter<'a> {
         });
         self.copies_join(&sources);
         self.copies_named(name, &sources);
-        self.out.steps.push(Step::Mirror(Mirror {
-            name: name.to_string(),
-            features: sources,
-            plane,
-        }));
-        self.built.push((number, Built::new(name, Kind::Mirror)));
+        let mut built = Built::new(name, Kind::Mirror);
+        let named = self.bodies_named(tail).unwrap_or_default();
+        match solids {
+            // the image in the place of each solid: a mirror of it under a name of its own,
+            // then the solid taken out
+            Some(whole) if replaces => {
+                for (k, (body, node)) in whole.bodies.into_iter().zip(named).enumerate() {
+                    let mirror = match k {
+                        0 => name.to_string(),
+                        _ => format!("{name}_{}", 2 * k + 1),
+                    };
+                    let remove = format!("{name}_{}", 2 * k + 2);
+                    let mut image = format!("{body} (mirrored)");
+                    while !self.body_names_used.insert(image.clone()) {
+                        image.push_str(" (mirrored)");
+                    }
+                    self.out.bodies.entry(mirror.clone()).or_default().makes = Some(image.clone());
+                    self.body_names.insert(node, image);
+                    self.out.steps.push(Step::Mirror(Mirror {
+                        name: mirror.clone(),
+                        features: Vec::new(),
+                        solids: Some(PatternSolids {
+                            bodies: vec![body.clone()],
+                            join: false,
+                        }),
+                        plane: plane.clone(),
+                    }));
+                    self.out.steps.push(Step::Remove(Remove {
+                        name: remove.clone(),
+                        bodies: vec![body],
+                        split: mirror.clone(),
+                    }));
+                    if k > 0 {
+                        built.more.push(mirror);
+                    }
+                    built.more.push(remove);
+                }
+            }
+            _ => {
+                if solids.as_ref().is_some_and(|s| s.join) {
+                    self.worked_on.extend(named.iter().map(|&b| (b, number)));
+                }
+                self.out.steps.push(Step::Mirror(Mirror {
+                    name: name.to_string(),
+                    features: sources,
+                    solids,
+                    plane,
+                }));
+            }
+        }
+        self.built.push((number, built));
         // the body now reaches as far on the other side
         for corner in self.body_corners() {
             self.grow(sub(

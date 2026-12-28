@@ -879,13 +879,14 @@ pub struct Split {
     pub piece: String,
 }
 
-/// Bodies taken out of the part: the piece a split that trims a solid cuts off.
+/// Bodies taken out of the part: the piece a split that trims a solid cuts off, or the solid
+/// a mirror puts its image in the place of.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Remove {
     pub name: String,
     /// The names of the bodies.
     pub bodies: Vec<String>,
-    /// The name of the split that made them.
+    /// The name of the split that made them, or of the mirror that copied them.
     pub split: String,
 }
 
@@ -1072,8 +1073,10 @@ pub enum MirrorPlane {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mirror {
     pub name: String,
-    /// Names of the mirrored features.
+    /// Names of the mirrored features; empty when it mirrors whole bodies.
     pub features: Vec<String>,
+    /// The bodies it mirrors whole.
+    pub solids: Option<PatternSolids>,
     pub plane: MirrorPlane,
 }
 
@@ -1123,7 +1126,7 @@ pub struct Pattern {
     pub skip: Vec<LeftOut>,
 }
 
-/// What a pattern of whole bodies repeats.
+/// What a pattern or mirror of whole bodies repeats.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PatternSolids {
     /// The bodies' names.

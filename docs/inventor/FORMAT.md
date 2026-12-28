@@ -874,6 +874,21 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
   a `90874d91` entry for each copy, labelled `Pattern of Solid1:1`, `:2`, ... (`tiny dual
   sprocket.ipt`, `Water Heater.ipt`, `RO_PROTEC_ARISWA.ipt`). Count, spacing or angle,
   direction or axis and the flags follow as in the other patterns.
+- **A mirror of whole solids** (found 2026-12-28; 104 mirrors in 88 files of the corpus). A
+  mirror has the same references after its list of features as a pattern, and the same first
+  boolean: set with an empty list of features, clear in the 1187 mirrors with features that
+  have it (45 of older files, `BUSS-BASE.ipt`, `conrod-cap.ipt`, have neither boolean). A second boolean follows it, which patterns do
+  not have, then the list `0e6870ae` of the body nodes mirrored and the boolean behind it.
+  - Second boolean clear, last clear (50 mirrors): the image joins the solid
+    (`5P.00.20.01-IB-VTP-Control-Rod.ipt`, `Circular Pattern.ipt`, `Crankshaft Cover.ipt`).
+  - Second set, last clear (48): the image takes the place of the solid, which is gone, as in
+    a right-hand part derived from the left-hand one (`jenga_L.ipt`, `SE02.ipt`,
+    `ring support left.ipt`).
+  - Second clear, last set (6): the image is a body of its own; a list `1a26ff54` stands
+    before `0e6870ae`, as in a pattern (`BearingHolderNM.ipt`).
+  - Second and last both set: not seen. The second is set in one mirror of a feature
+    (`base_plate.ipt` of shyan-shah__robot-penguin, `HipPocket_L`); what it does there is
+    not looked at.
 - **Copies that are left out** (found 2026-11-21). The second reference of `head`,
   `8d6ef0be`: header A; one u32 0xFFFFFFFF in the files of 2019, two in those of 2022, none
   up to 2018; a list of kind 4 (u16 4, u16 0x3000, u32 n; when n > 0, eight zero bytes and n pairs of
@@ -897,7 +912,7 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 | Type | Layout |
 |---|---|
 | `90874d91` feature | header AS; u32; list of references `properties`. What kind of feature it is follows from the types of its properties; the position of a property in the list is its meaning. |
-| `fad9a9b5` mirror feature | header AS; u32; list of references; u32; list of references `features` (the mirrored features); from the end: reference `plane` at −4 |
+| `fad9a9b5` mirror feature | header AS; u32; list of references; u32; list of references `features` (the mirrored features), empty when it mirrors whole solids; then as in a pattern ("Patterns"): the six references, a byte, references; from the end: reference `plane` at −4 |
 | `ce52df42` plane | from the end, 9 × f64 at −72: origin, and the two directions spanning the plane (normal = first × second) |
 | `729abe28` operation | header B; s16; u16 value: 1 new body, 2 cut, 3 join, 4 intersect; 5 occurs on features labelled `ExtrusionSrf…` (presumably a surface) |
 | `92637d29` extent | header B; s16; u16 value: 1 and 2 distance, 5 through all, 7 up to a plane or face, 6 from one plane or face to another, 4 up to the next face of the body, 12 a distance from a plane or face (see *Extrude*); 3 a full turn (revolves) |
