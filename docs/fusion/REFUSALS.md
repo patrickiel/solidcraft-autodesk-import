@@ -150,10 +150,13 @@ them, and whether our reading is right was not looked at; they are not ready for
   v3.f3z`, where Fusion lets the face vanish); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
-- Base-feature solids (32 components of 24 files; the solid is the file's, not a history):
-  "N seam edges added to faces that wind around their surface" 15 / 14, "N edges lie off
-  their faces' surfaces by more than N mm" 12 / 10, "healed SMLib's check failures: N curve
-  pieces of no length cut out" 3 / 3, "needs repair before it can be modelled" 2 / 2.
+- Base-feature solids (the solid is the file's, not a history; 26 files looked at again on
+  0.72.1): what holds a component there is "needs repair before it can be modelled" (17 files
+  on either route; not always the same ones, `evaluate` does not say it of every body the
+  command line says it of), in 4 of them with "N faces between two edges that lie within
+  0.00001 mm of each other left out" and "not imported". Seam edges, edges off their faces and
+  patches continued past their knot range leave the solid as written: volume, box and centre
+  are those 0.68.0 measured (MAPPING.md "History", condition 3).
 
 ## Builds, and is not the stored solid
 

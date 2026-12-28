@@ -736,6 +736,21 @@ const SEAM_EDGES: &str = "seam edges added to faces that wind around their surfa
 /// What SolidCraft says when it splits an edge at the pole of a face: a vertex more.
 const POLE: &str = "edges split where they pass through a face's pole";
 
+/// What SolidCraft says when it carries a spline surface on to where its face's edges end, a
+/// little past the net's last knot: the same surface, a longer piece of it.
+const PATCHES: &str = " spline patches continued past their knot range to their faces' trims";
+
+/// Whether `part` goes on with the remark on edges off their faces ([`measure::EDGE_GAP`]):
+/// "3 of them by 3.33e-3 mm or more, too far for a part accurate to 0.00001 mm: in the program
+/// that made the file, rebuild ..." says how many lie furthest off, and nothing done to the solid.
+fn too_far(part: &str) -> bool {
+    let number = |n: &str| n.parse::<f64>().is_ok();
+    let Some((count, rest)) = part.split_once(" of them by ") else { return false };
+    let Some((gap, rest)) = rest.split_once(" mm or more, too far for a part accurate to ") else { return false };
+    let accurate = rest.strip_suffix(" mm: in the program that made the file, rebuild the faces there so that they meet, then export it again");
+    count.parse::<u32>().is_ok() && number(gap) && accurate.is_some_and(number)
+}
+
 /// The end of a warning that holds three remarks of more: "(+N more)".
 fn cut_short(warning: &str) -> Option<(&str, usize)> {
     let (words, more) = warning.strip_suffix(" more)")?.rsplit_once(" (+")?;
@@ -762,8 +777,8 @@ pub fn all_words(inspected: &mut Value) {
 }
 
 /// Whether what SolidCraft says of an imported solid leaves it the solid that was written, fit to
-/// be built on: seams and vertices added to its faces, edges off their faces, a finer
-/// tolerance, and a heal ([`healed`]). Every other word speaks against it, and so does a
+/// be built on: seams and vertices added to its faces, edges off their faces, spline patches
+/// carried on to their trims, a finer tolerance, and a heal ([`healed`]). Every other word speaks against it, and so does a
 /// warning cut short.
 fn solid_stands(words: &str) -> bool {
     let mut remarks: Vec<Vec<&str>> = Vec::new();
@@ -771,6 +786,8 @@ fn solid_stands(words: &str) -> bool {
         match remarks.last_mut() {
             // the words of a heal go on behind a "; " of their own
             Some(last) if !part.starts_with("solid ") && last[0].contains(HEALED) => last.push(part),
+            // so does what is said of the edges furthest off, once
+            Some(last) if last.len() == 1 && last[0].contains(measure::EDGE_GAP) && too_far(part) => last.push(part),
             _ => remarks.push(vec![part]),
         }
     }
@@ -779,7 +796,7 @@ fn solid_stands(words: &str) -> bool {
         && !remarks.iter().flatten().any(|w| w.contains("; solid "))
         && remarks.iter().all(|r| match r[0].split_once(": ") {
             Some((_, first)) if first.starts_with(HEALED) => healed(first, &r[1..]),
-            _ => r[0].contains(SEAM_EDGES) || r[0].contains(measure::EDGE_GAP) || r[0].ends_with(POLE) || (r[0].contains(": the file states a tolerance of ") && r[0].contains(": read at ")),
+            _ => r[0].contains(SEAM_EDGES) || r[0].contains(measure::EDGE_GAP) || r[0].ends_with(POLE) || r[0].ends_with(PATCHES) || (r[0].contains(": the file states a tolerance of ") && r[0].contains(": read at ")),
         })
 }
 
@@ -2783,12 +2800,18 @@ mod tests {
         let gap = "solid #1681: 10 edges lie off their faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to 1.177e-2 mm)";
         let heal = |steps: &str| format!("{gap}; solid #1681: healed SMLib's check failures: {steps}");
         let tightened = "tolerances tightened on 2 edges and 4 vertices (nothing moved more than 0.00e0 mm; no tolerance raised)";
+        let far = "solid #1818: 10 edges lie off their faces' surfaces (up to 3.925e-3 mm, the edge from (43.377, -5.249, 27.500) to (44.857, -0.000, 32.750)): their tolerances cover the gaps; 2 of them by 3.33e-3 mm or more, too far for a part accurate to 0.00001 mm: in the program that made the file, rebuild the faces there so that they meet, then export it again";
         for words in [
             heal(&format!("{tightened}; SMLib's check fails 0 tests, was 6")),
             heal("1 curve pieces of no length cut out (nothing moved more than 1.88e-9 mm; no tolerance raised); SMLib's check fails 0 tests, was 1"),
             heal("tolerances tightened on 22 edges and 44 vertices, 2 curve pieces of no length cut out (nothing moved more than 1.88e-8 mm; no tolerance raised); SMLib's check fails 0 tests, was 9"),
             heal("1 faces split at seam (check fails 0 tests now, was 1)"),
             format!("{}; solid #7: 2 seam edges added to faces that wind around their surface", heal(&format!("{tightened}; SMLib's check fails 0 tests, was 6"))),
+            // the words of 0.72.1 on edges off their faces, and on patches carried on
+            "solid #4916: 16 edges lie off their faces' surfaces (up to 2.234e-3 mm, the edge from (8.339, -10.396, 1.405) to (9.706, -8.387, 1.905)): their tolerances cover the gaps".into(),
+            format!("{far}; solid #1818: 12 seam edges added to faces that wind around their surface"),
+            format!("{far}; {}", heal(&format!("{tightened}; SMLib's check fails 0 tests, was 2"))),
+            "solid #1928: 1 spline patches continued past their knot range to their faces' trims; solid #1928: 4 seam edges added to faces that wind around their surface".into(),
             "solid #132: 4 edges split where they pass through a face's pole".into(),
             "solid #10409: the file states a tolerance of 0.00001 mm, but the part has edges as short as 1.607e-5 mm: read at 4.018e-6 mm".into(),
         ] {
@@ -2814,6 +2837,20 @@ mod tests {
             "SMLib's check fails 0 tests, was 1".into(),
         ] {
             assert!(!stands(&heal(&steps)), "{steps}");
+        }
+        // the words on the edges furthest off stand behind the edges' remark alone, once and whole
+        let (_, tail) = far.split_once("gaps; ").unwrap();
+        for words in [
+            tail.to_string(),
+            format!("solid #1: 2 seam edges added to faces that wind around their surface; {tail}"),
+            format!("{far}; {tail}"),
+            format!("{far}, 2 faces left out"),
+            far.replace("2 of them by", "2 of them left out, by"),
+            far.replace("rebuild the faces there so that they meet, then export it again", "something else"),
+            // the check of the file's own solid fails, as behind many of them
+            format!("{far}; solid 'A': needs repair before it can be modelled: SMLib's check fails it: 1 failed test: SmBrep::Test #7 Tolerance: Edge tolerance relative to brep tolerance (×3) on edges 1, 2, 3"),
+        ] {
+            assert!(!stands(&words), "{words}");
         }
         // a name with a bracket of its own hides no remark
         assert!(!stands("solid 'a (b': 4 edges lie off their faces' surfaces; solid 'a (b': needs repair"));
