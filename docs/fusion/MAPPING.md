@@ -1556,7 +1556,8 @@ component stays its solids):
   sets at once, and at a corner the smaller round runs on along the larger one, which has to be
   there (FORMAT.md "Fillet"). A history that is refused or gives other solids so is asked once more
   with the sets in the file's order (`History::sets_as_filed`; `Clamp` of
-  `TinyEngineerBellButton.f3d` needs it). `edges` as one point
+  `TinyEngineerBellButton.f3d` needed it before the sets were asked for as one feature, "A fillet
+  or chamfer asked for another way"). `edges` as one point
   on each edge, the middle of the selection's copy of it (a straight edge: start + half
   the vector; a circular edge: the point at the middle angle; an edge on an ellipse: the
   point at the middle angle, its two directions being its axes; an edge on a spline: the
@@ -2621,7 +2622,8 @@ doc when its first rule is written.
 
 SolidCraft can refuse a fillet or chamfer as it is usually written (every edge in one feature, with
 their tangent chains) and build the same one asked for otherwise. When the first refusal of a
-history is a blend's, `selfcheck::blends_another_way` asks, up to that feature, for each edge as a feature
+history is a blend's, `selfcheck::blends_another_way` asks, up to that feature, first for a fillet of
+several edge sets as one feature (below), then for each edge as a feature
 of its own (`Fillet3`, `Fillet3 edge 2`, ... in the file's order), then for the picked edges without
 their chains; where the file marks the chain as off, without the chain first. Each edge as a
 feature is asked for of at most 8 edges (`EACH_EDGES`; it frees `Non_movable_piece.f3d`, 2 edges): without
@@ -2639,15 +2641,28 @@ With the chain off SolidCraft builds the picked edges and warns of those they ru
 that the picked edges run on into smoothly are still sharp because tangent_chain: false ..."). That
 refuses no history (`selfcheck::chain_left_sharp`): Fusion leaves them sharp too, and the bodies are
 compared (loss `chain-left-sharp`, degraded).
+
+**The sets as one feature** (`selfcheck::sets_as_one`, `History::sets_as_one`): Fusion blends all sets at
+once, and SolidCraft's fillet takes a radius for each edge (`edge_radii`, `docs/WORKING-NOTES.md`
+"Fillets"). With it the chain is off, so the edges the chains run on into are named as well:
+`model.edges` lists the edges of the body before the fillet, and `chain::beyond` follows each
+pick over lines and arcs that meet in one tangent; a picked edge keeps the radius of its own set,
+and a set whose chain the file has off is not followed. When that is refused, the picks alone. Three
+openings up to the feature at most, two when no chain runs on. The feature has the first set's name and place, the ids
+of the others stay free, and a pattern that repeats the sets repeats it once. Loss
+`tangent-chain-spelt-out` (degraded): the edges are fixed, a later change of the design adds none.
+`Clamp` of `TinyEngineerBellButton.f3d` is built so. A history that builds other solids with its sets one after the other
+is not asked for so: it gave the same solids in both components where it was measured
+(`z_chain_guide`, `110mm_Y_alignment_spacer_x2`).
 Loss `blend-by-edge` (degraded), counted by blends; one whose chain is off as in the file no longer counts in
 `tangent-chain-default`.
 
 #### More forms of fillets and chamfers (not implemented)
 
-The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's fillet and chamfer have one size
-for a feature, so each set stays a feature of its own, a fillet's in the order "Fillet" says, a
-chamfer's as they stand. The check against the stored solids
-decides every one of these, as ever.
+The bytes are in FORMAT.md "Fillet" and "Chamfer". SolidCraft's chamfer has one size for a
+feature, so each set stays a feature of its own, as they stand; a fillet's sets do too, in the
+order "Fillet" says, until SolidCraft refuses one. The check against the stored solids decides
+every one of these, as ever.
 
 Still refused by name: a tangency weight other than 1, variable radius, chord length, a set
 or a fillet that names no size (`no radius`, `fillet-header`), a full round of other faces, a
