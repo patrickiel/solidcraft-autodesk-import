@@ -62,7 +62,8 @@ the plugin").
 Carried over for parts: parameters whose formula is a name or a number; sketches with lines,
 circles, arcs, ellipses, splines, points, constraints and dimensions; curves projected from the
 body; extrude, revolve, hole, fillet, chamfer, shell, sweep, plain loft, the Split that trims at
-a plane, mirror, rectangular and circular pattern; imported and derived bodies as they were at
+a plane, mirror, rectangular and circular pattern, coil, emboss on flat faces, spur gear, shaft and
+hub keyways, direct edits of bodies and faces, Delete Face, Combine, Face Draft; imported and derived bodies as they were at
 their feature; the iProperties. The stored solid of every release from 2008 on is the reference
 and the plugin's fallback body.
 
@@ -283,7 +284,10 @@ Read the current lists at the top of `out/check-report.md`; Inventor's counts ar
 
 - **Parts that are not exact** (loss codes by parts): `sketch-face` 2991, `projection` 2986,
   `constraint-kind` 2881, `feature-kind` 2631 (sheet metal, surface features, loft kinds,
-  emboss, coil, rib, face draft: stage 6), `feature-error` 2594, `feature-refused` 956
+  rib: stage 6; read since run 78: coils, emboss on flat faces, spur gears, shaft and hub keyways,
+  direct edits of bodies and faces, Delete Face, Combine, Face Draft; what is left of them is
+  `feature-error` or 32 face moves SolidCraft refuses in 14 parts), `feature-error`
+  2594, `feature-refused` 956
   (SolidCraft's limits on fillets and chamfers), `constraint-mismatch` 931, `sketch-entity`
   888, `extrude-extent` 859, `feature-aside` 758.
 - **No reference** (why the stored solid is not carried over): transform not identity 104;

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-23",
+  "updated": "2026-12-28",
   "intro": "Each milestone is usable when it is done, and they come in this order.",
   "readme_link": "Every milestone with its steps: [detailed roadmap]{link}.",
   "milestones": [
@@ -392,8 +392,13 @@
           "state": "not started"
         },
         {
-          "text": "Emboss, coil, sweep kinds, face draft, rib, the rest of loft and split",
+          "text": "Sweep kinds, rib, the rest of emboss, loft and split",
           "state": "not started"
+        },
+        {
+          "text": "Coils, emboss on flat faces, spur gears, keyways, direct edits, Delete Face, Combine, Face Draft",
+          "state": "done",
+          "done": "2026-12-28T15:54:21+01:00"
         }
       ]
     },
