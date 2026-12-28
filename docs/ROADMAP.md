@@ -6,7 +6,7 @@ Each milestone is usable when it is done, and they come in this order.
 
 ✅ done · 🔄 in progress · ⬜ not started
 
-Last changed 23 December 2026.
+Last changed 28 December 2026.
 
 ## 1. Inventor: parts import
 
@@ -119,13 +119,14 @@ Parts that open as the exact solid today because their history differs from it g
 
 ## 7. Inventor parts: more feature kinds
 
-**Not started**, 0 of 3 steps done.
+**In progress**, 1 of 4 steps done.
 
 Features deferred from the parts import; until then such parts open as the exact solid.
 
 - ⬜ Sheet metal
 - ⬜ Surface features
-- ⬜ Emboss, coil, sweep kinds, face draft, rib, the rest of loft and split
+- ⬜ Sweep kinds, rib, the rest of emboss, loft and split
+- ✅ Coils, emboss on flat faces, spur gears, keyways, direct edits, Delete Face, Combine, Face Draft
 
 ## 8. Inventor assemblies: linked parts and assembly features
 
