@@ -135,6 +135,24 @@ pub struct Groove<'a> {
 }
 
 impl Groove<'_> {
+    /// The circle the bore is cut to where the hub has a smaller one, and a point inside it.
+    pub fn circle(&self) -> (Vec<Item>, V2) {
+        let circle = Item::Circle {
+            id: "c1".into(),
+            center: id("origin"),
+            center_at: [0.0, 0.0],
+            radius: self.bore.1 / 2.0,
+            construction: false,
+        };
+        let diameter = Item::Constraint(Constraint::Dimension {
+            entities: vec!["c1".into()],
+            measure: Some(Measure::Diameter),
+            parameter: self.bore.0.to_string(),
+            value: self.bore.1,
+        });
+        (vec![circle, diameter], [0.0, 0.0])
+    }
+
     /// The outline, in a sketch about the bore's axis whose y axis points at the middle of
     /// the keyway, and a point inside it. It starts at the axis: the bore is empty.
     pub fn outline(&self) -> Option<(Vec<Item>, V2)> {
@@ -299,6 +317,8 @@ mod tests {
         let (items, inside) = groove.outline().expect("a groove");
         assert_eq!(closed(&items), 4);
         assert_eq!(inside, [0.0, 5.9]);
+        let (bore, _) = groove.circle();
+        assert!(matches!(&bore[0], Item::Circle { radius, .. } if *radius == 10.0));
         assert!(pieces(&items).contains(&([3.0, 11.8], [-3.0, 11.8])));
         groove.corner = Some(("da_RR", 0.16));
         let (items, _) = groove.outline().expect("a groove");
