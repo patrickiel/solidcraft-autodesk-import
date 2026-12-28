@@ -226,5 +226,20 @@
    "distinct parts exact": 4607,
    "assemblies exact": 5918
   }
+ },
+ {
+  "version": "0.6.0",
+  "solidcraft": "0.72.1",
+  "about": "design document `solidcraft/101`, plugin interface `craft:plugin@0.2.0`, capabilities `formats@0.2` and `evaluate@0.2`",
+  "run": 78,
+  "run_commit": "788cc0f",
+  "date": "2026-12-27",
+  "counts": {
+   "parts exact": 7415,
+   "parts within tolerance": 73,
+   "distinct parts exact": 4646,
+   "assemblies exact": 5926
+  },
+  "accepted_drop": "14 parts that were within tolerance are exact on SolidCraft 0.72.1, and one that differed is within tolerance now; no part became worse by this count."
  }
 ]
