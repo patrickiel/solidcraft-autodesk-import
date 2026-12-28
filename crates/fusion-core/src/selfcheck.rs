@@ -928,7 +928,15 @@ fn repair_refused(words: &str) -> String {
 fn notes(warning: &str) -> Vec<String> {
     // the advice behind the words has a "; " of its own
     let warning = warning.replace("the cut removes no material; check where its profile lies, the direction and the distance", "the cut removes no material");
-    warning.split("; ").map(String::from).collect()
+    let mut out: Vec<String> = Vec::new();
+    for note in warning.split("; ") {
+        // the points of the edges a note counts, a "; " between them, are the note's own
+        match out.last_mut().filter(|_| note.starts_with("a point on ") || note.starts_with('(')) {
+            Some(last) => *last = format!("{last}; {note}"),
+            None => out.push(note.to_string()),
+        }
+    }
+    out
 }
 
 /// What SolidCraft warns of a cut, a hole or cut copies that meet no material: the feature
@@ -3166,6 +3174,7 @@ mod tests {
             "3 edges that the picked edge runs on into smoothly are still sharp because tangent_chain: false rounds only the picked edges (to blend them too, pick them in another fillet, which may fail where the edges meet)",
             "1 edge that the picked edges run on into smoothly is still sharp because tangent_chain: false rounds only the picked edges (to blend it too, pick it in another fillet, which may fail where the edges meet)",
             "2 edges that the picked edges run on into smoothly are still sharp because tangent_chain: false chamfers only the picked edges (to blend them too, pick them in another chamfer, which may fail where the edges meet)",
+            "4 edges that the picked edges run on into smoothly are still sharp because tangent_chain: false chamfers only the picked edges (to blend them too, pick them in another chamfer, which may fail where the edges meet); a point on each: (-94.734, -4.769, -5.351); (-94.734, 4.769, -5.351); (-51.647, -8.224, -8.224); (-51.647, 8.224, -8.224)",
         ];
         for sharp in sharp {
             assert_eq!((said(&feature(sharp)), noted(&json!({ "timeline": [feature(sharp)] }), chain_left_sharp)), (None, vec![format!("Fillet5: {sharp}")]));
