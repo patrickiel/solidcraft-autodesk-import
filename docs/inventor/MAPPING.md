@@ -1088,8 +1088,10 @@ the moved body.
 "delete_face", faces, "grow": true, body}`). Each face is given by a point on it, taken from the
 stored bodies before the feature; `body` is written when the body has a name of its own here.
 The points are kept as a shell's are: a later sketch gets no face pick on a face that is gone.
-49 features in 9 parts are written; SolidCraft has not yet confirmed them, nor that
-`face.delete` takes `name`. Not carried over (`feature-error`):
+49 features in 9 parts are written; three of the parts are exact and one is within tolerance
+(SolidCraft 0.72.1). In four SolidCraft refuses faces beside a cylinder ("requires planar
+neighbours", "select all the round faces"): the feature is left out and named
+(`feature-refused`). Not carried over (`feature-error`):
 
 - the gap stays open (163 in 41 parts): the result is a surface body, or was one before;
 - whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
