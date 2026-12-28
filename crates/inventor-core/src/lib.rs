@@ -310,7 +310,7 @@ impl Source {
             Ok((&node.data, self.parsed(node)))
         };
         let reasons = |blocked: &brep::Blocked| blocked.reasons.join(", ");
-        let made = |index: u32| -> Result<brep::Solid, String> {
+        let made = |index: u32, before: Option<&[u32]>| -> Result<brep::Solid, String> {
             let descriptors = stored
                 .iter()
                 .filter(|n| n.type_id == brep::BODY_NODE)
@@ -320,7 +320,10 @@ impl Source {
             let (node, parsed) = history()?;
             parsed
                 .map_err(brep::Blocked::clone)
-                .and_then(|parsed| brep::read_as_made_in(parsed, node, id))
+                .and_then(|parsed| match before {
+                    Some(later) => brep::read_before_in(parsed, node, id, later),
+                    None => brep::read_as_made_in(parsed, node, id),
+                })
                 .map_err(|blocked| {
                     format!(
                         "its body as it came into the part cannot be carried over ({})",

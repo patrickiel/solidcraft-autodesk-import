@@ -57,6 +57,9 @@ pub const UCS: &str = "4aca204d";
 pub const ANNOTATIONS: &str = "b8cb3560";
 pub const SKETCH_3D: &str = "3ae9d8da";
 pub const DECAL: &str = "7f936baa";
+/// The entry of an assembly the part is derived from, and one solid it brought in.
+pub const DERIVED_ASSEMBLY: &str = "27ecb60f";
+pub const DERIVED_SOLID: &str = "bfb5eb93";
 pub const UNNAMED_FOLDER: &str = "26287e96";
 /// An entry made by an add-in (FORMAT.md "Client features").
 pub const CLIENT_FEATURE: &str = "4ef32ef0";
@@ -341,6 +344,10 @@ pub enum Body {
     },
     Feature {
         properties: Vec<u32>,
+    },
+    /// A solid of an assembly the part is derived from: the body of the part it went into.
+    DerivedSolid {
+        body: u32,
     },
     /// A mirror: the features it copies and its plane. `tail`: the references after the byte
     /// that follows the six after the features, as in a pattern (read when it lists no feature).
@@ -1044,6 +1051,13 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.u32()?;
             Body::Feature {
                 properties: r.refs(2)?,
+            }
+        }
+        DERIVED_SOLID => {
+            r.head_as()?;
+            r.u32()?;
+            Body::DerivedSolid {
+                body: r.refs(2)?.last().copied().unwrap_or(0),
             }
         }
         MIRROR => {
@@ -2102,6 +2116,34 @@ mod tests {
             if features[..] == [12]
                 && head[..] == [233, 260, 258, 246, 234, 247]
                 && tail[..] == [0, 0, 0, 242, 244, 237, 236, 245, 0]));
+    }
+
+    /// Solids of a derived assembly, of `AV6_M.ipt` and `X95_corner_cube.ipt`: the body is the
+    /// last reference, alone or after two others.
+    #[test]
+    fn reads_the_body_of_a_derived_solid() {
+        let read = |year, hex: &str| {
+            let n = node(DERIVED_SOLID, &hex.replace(' ', ""));
+            let layout = Layout::for_year(year);
+            let mut r = Reader::new(&n.data, &layout);
+            decode(DERIVED_SOLID, &mut r).unwrap()
+        };
+        assert!(matches!(
+            read(
+                2019,
+                "00000000490035000080006200000300008015000000fd0800000000000002000030010000000100\
+                 00000000000009000080000000000500000031003100360037003000"
+            ),
+            Some(Body::DerivedSolid { body: 9 })
+        ));
+        assert!(matches!(
+            read(
+                2012,
+                "000000005f005d00008000620000030000801f0000004200000000000000020000300300000003000000\
+                 000000001c0000802300008009000080000000000e000000300030003000310031003400"
+            ),
+            Some(Body::DerivedSolid { body: 9 })
+        ));
     }
 
     /// A number that is its own offset by chance stays: the 50 before the entities of the

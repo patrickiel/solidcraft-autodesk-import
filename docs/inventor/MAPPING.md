@@ -670,6 +670,13 @@ it was when it came into the part**, at the feature's place in the history:
 - A second feature of these classes on a body that an earlier one brought in (`…_Bodies`
   beside `Solid1::…` in mould parts; no step of the history belongs to it) is set aside:
   `feature-aside`, "it stands for a body that X has brought in already".
+- A **derived assembly** (`27ecb60f`) gives one import for each body its solids `bfb5eb93` went
+  into (`X.iam`, `X.iam_2`, ...), as the body was just before the first step of the history that
+  names a later feature, or as it is now when none does (`brep::read_before_in`). Derived
+  surfaces after it do not count as later features: they come in with it. One loss `body-import`
+  for the entry; it also says how many of the bodies it names are no stored solid. Lost by name
+  (`feature-error`) when a feature before it made one of the bodies and no other is left, or
+  when no body can be read.
 - Not found → the feature is lost by name (`feature-error`, dropped, counts as lost): "its
   body is not one of the solid bodies stored in the file" (no descriptor of kind 0), "the
   file stores no solid", "its body as it came into the part cannot be carried over

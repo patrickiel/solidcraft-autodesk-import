@@ -3921,7 +3921,7 @@ pub fn read_as_made(node: &[u8], id: i32) -> Result<Solid, Blocked> {
 
 /// As [`read_as_made`], of a node that is already split (`parsed`).
 pub fn read_as_made_in(parsed: &Parsed, node: &[u8], id: i32) -> Result<Solid, Blocked> {
-    let (mut stream, history) = parsed.with_history(node)?;
+    let (stream, history) = parsed.with_history(node)?;
     // the newest step that made a body with this identifier
     let made = history.iter().enumerate().find_map(|(i, state)| {
         state.changes.iter().find_map(|&change| match change {
@@ -3938,8 +3938,58 @@ pub fn read_as_made_in(parsed: &Parsed, node: &[u8], id: i32) -> Result<Solid, B
             "the history kept with the stored solid does not say when the body was made",
         ));
     };
+    body_after(stream, history, body, at)
+}
+
+/// The body with the identifier `id` as it was just before the oldest step of the history in
+/// which a face, edge or vertex got a name from one of the `features` (by their `index`);
+/// where no step names one of them, as it is now.
+pub fn read_before_in(
+    parsed: &Parsed,
+    node: &[u8],
+    id: i32,
+    features: &[u32],
+) -> Result<Solid, Blocked> {
+    let (stream, history) = parsed.with_history(node)?;
+    let undone = history
+        .iter()
+        .rposition(|state| {
+            state.changes.iter().any(|&change| match change {
+                (None, Some(n)) => stream
+                    .records
+                    .get(n)
+                    .is_some_and(|r| makers_of(&stream, r).iter().any(|m| features.contains(m))),
+                _ => false,
+            })
+        })
+        .map_or(0, |i| i + 1);
+    let body = history[undone..].iter().find_map(|state| {
+        state.changes.iter().find_map(|&change| match change {
+            (None, Some(n)) => stream
+                .records
+                .get(n)
+                .is_some_and(|r| body_id(stream.data, r) == Some(id))
+                .then_some(n),
+            _ => None,
+        })
+    });
+    match body {
+        Some(body) => body_after(stream, history, body, undone),
+        None => Err(Blocked::one(
+            "the history kept with the stored solid does not say when the body was made",
+        )),
+    }
+}
+
+/// The body record `body` with the newest `undone` steps of the history put back.
+fn body_after(
+    mut stream: Stream<'_>,
+    history: &[State],
+    body: usize,
+    undone: usize,
+) -> Result<Solid, Blocked> {
     let own = stream.records.clone();
-    for state in &history[..at] {
+    for state in &history[..undone] {
         for &change in state.changes.iter().rev() {
             if let (Some(before), Some(after)) = change {
                 let (Some(copy), Some(slot)) = (own.get(before), stream.records.get_mut(after))
@@ -6416,6 +6466,35 @@ mod tests {
             check_closed(&first);
             assert!(!first.faces.is_empty(), "{name}");
             assert!(first.faces.len() <= last.faces.len(), "{name}");
+        }
+    }
+
+    /// Before the second feature the body is what the first one made; before a feature that no
+    /// step names it is the final one.
+    #[test]
+    fn body_before_a_feature() {
+        for name in ["seitenteil", "verbinder", "bar"] {
+            let path = format!(
+                "{}/../../tests/fixtures/{name}.ipt",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let part = inventor_core::import(&data, None).unwrap();
+            let later: Vec<u32> = part.features[1..].iter().filter_map(|f| f.index).collect();
+            let file = inventor_core::container::PartFile::open(&data, None).unwrap();
+            let nodes = file.segment(inventor_core::SOLID_SEGMENT).unwrap().unwrap();
+            let of = |t| nodes.iter().filter(move |n| n.type_id == t);
+            let node = of(inventor_core::brep::SOLID_NODE).next().unwrap();
+            let descriptors = of(inventor_core::brep::BODY_NODE).map(|n| n.data.as_slice());
+            let id = solid_ids(descriptors).unwrap()[0];
+            let parsed = Parsed::of(&node.data).unwrap();
+            let faces = |features: &[u32]| {
+                let solid = read_before_in(&parsed, &node.data, id, features).unwrap();
+                check_closed(&solid);
+                solid.faces.len()
+            };
+            assert_eq!(faces(&later), as_made(name).unwrap().faces.len(), "{name}");
+            assert_eq!(faces(&[999_999]), fixture(name).faces.len(), "{name}");
         }
     }
 

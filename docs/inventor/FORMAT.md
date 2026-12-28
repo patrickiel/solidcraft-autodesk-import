@@ -809,6 +809,24 @@ or nothing (71 of 631).
   imported file is named only by the label of `fbc6c635`, the source of a derived part by
   the label of `255d7ed7` (its path stands in the stream `UFRxDoc`, not decoded).
 
+**Derived assembly** `27ecb60f` (no feature node, class zero, labelled `X.iam`; 97 parts of the
+corpus lose one as the maker of a solid). Its node refers to its occurrences `cd7c1c53` and to
+one derivation `27ecb60e` (in 6 of 36 parts also to a `213c9a4c`, not decoded). Below it in the
+tree, under the parts and sub-assemblies they are from, stand the solids it brought in:
+
+- **Solid node** `bfb5eb93`: header AS; u32; list (kind 2) of references; then the source's name
+  in UTF-16 (`00011479.ipt:1`). The list holds the body `90874d47` alone (377 nodes), or the
+  derivation `27ecb60e`, a boolean `c2d0676b` and the body (5 nodes, all of
+  `X95_corner_cube.ipt`): the body is the last reference in both.
+- The body is the one of the part the solid **went into**: in 20 of 36 parts all solids name the
+  same one, in the others 2 to 62 are named. Some name a body with no descriptor of a solid
+  (`assembled_kuka.ipt`): surfaces.
+- The steps of the stored solid's history carry the `index` of the `bfb5eb93` nodes, not of the
+  entry: `X95_corner_cube.ipt` has steps of 31, 34, 37, 40 and 43, each followed by one without
+  a name. `AV6_M.ipt` has one step (21) and a nameless one after it, `Cube_30_with35hole.ipt`
+  many nameless ones after the first. So the solids are merged into the body step by step, and
+  the finished body is the one just before the first step of the next feature.
+
 ### Patterns
 
 `20673244` rectangular pattern, `06977131` circular pattern: features of their own node types.
