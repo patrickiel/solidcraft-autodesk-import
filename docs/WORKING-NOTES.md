@@ -15,10 +15,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - A face pick where an earlier fillet or a shell removed the face is refused ("the selected
   planar face no longer exists"); the importer gives such a sketch a free plane.
 - A sketch on a face pick that finds no flat face: `sketch.create` refuses it, a document
-  (`{"type": "face", "plane", "at"}`) opens the sketch on the plane written beside the pick with
-  **no error and no warning**. The script puts the sketch on that plane too and reports
-  `sketch-face` (MAPPING "What SolidCraft refuses"): count those losses to see how often the pick
-  rule misses.
+  (`{"type": "face", "plane", "at"}`) opens without an error, but the sketch is **not** on the
+  plane written beside the pick: SolidCraft moves it to the nearest flat face that looks the same
+  way, with a `warning` in the timeline ("no face is at the point the sketch was placed on, ..."),
+  and sometimes builds another solid with no warning at all. Only a plane of type `custom` stays.
+  Both routes write that and report `sketch-face` (MAPPING "What SolidCraft refuses", "The
+  plugin's loop"): count those losses to see how often the pick rule misses.
 - `sketch.project {axis}` gives a stub from −100 to 100 mm; it does not close a profile region.
 - A second projection of the same edge in one sketch is refused; make it once and reuse the id.
 - `sketch.project` with an edge point takes the nearest edge the body has at that moment; a point
@@ -35,6 +37,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   re-found on the nearest geometry") and keeps the curves as drawn; in a script an edge that
   projects to a point makes no line, and every later line id is one lower than the writer
   counted. `timeline[].warning` of the document's `eval` is the cheapest sign of a wrong pick.
+- A profile whose corner is where a line touches an arc (tangent, neither ends there) moves along
+  the line by √(2·r·d) when the solver moves either by d: 1e-7 mm on an arc of 28 mm gave 0.003 mm,
+  and an exact part became one that differs as soon as its constraints were read (`W50-55003.ipt`).
 - **A line tangent to a circle that ends a hair inside it costs the circle its region**: the
   extrude says "unknown profile at ..." for every point in it (0.68.0; circle of radius 3.5 mm,
   line from the tangent point on: refused with the end 1e-6 and 3e-6 mm inside, built at 1e-7
@@ -261,7 +266,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the stored solid's two bodies (MAPPING "One body in several pieces").
 - A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
-  side's); `through_all: true` with `distance: "0"`; `start_offset` moves the start along the
+  side's); `through_all: true` with `distance: "0"` and `through_all_to_corner: true` (without it
+  a cut can end inside the body, and nothing says so); `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
   A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
   length the document's second side through all is left out and nothing says so.
@@ -363,7 +369,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
   `axis`; `features` took extrudes, holes, fillets and chamfers when tried, not sketches; the command
   refuses mirrors and patterns, a document may hold them (below). `solid.pattern.rectangular {skip}` numbers the second direction first and saves
-  `[[[0, i, j]], ...]`. Fusion's patterns use both; Inventor's still lose such copies.
+  `[[[0, i, j]], ...]`. Both systems' patterns use both.
   A pattern in a document repeats `offset_face` and `thread` too, with their cut or alone
   behind the cut's own pattern; a copy with no hole there ends it ("no face at [x, y, z]").
 - **`mirror` with `features`** (as `solid.mirror {features}` is saved: `bodies` empty, no
@@ -2418,6 +2424,14 @@ loop".
   (2026-11-22): the box of `cb072b3b` was documented at −113 and is there only in 2015 to
   2021 (the tail is 0, 64, 65, 97 or 113 bytes by release). Read such a node from the
   front. The same for the class in a browser entry (7 or 11 bytes before the id).
+- **SolidCraft's box of a stored spline surface can be too wide**: `Passive Roller Spring.ipt`
+  (a coil of 200 turns, wire 0.1 mm) rebuilds with the volume, area and centre of mass of its
+  stored solid (3e-8), and `inspect.measure` puts the stored one's box 0.093 mm out on four
+  sides, where nothing of the wire is. The part reads DIFFERS for it.
+- **`solid.coil`** (0.68.0): takes one closed profile without holes, in a plane at any angle to the
+  axis; the profile is carried along the screw as drawn. A projected sketch line given as the
+  axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
+  refused ("the result would not be a solid"). No taper and no flat ends.
 - **A stored bounding box is not the box of the stored solid's edge points** (2026-11-22):
   an assembly's box of a part equals the points on the part's edges in 4 of 5 parts only; a
   sphere, a torus or a spline face reaches beyond its edges, and some boxes include bodies

@@ -45,7 +45,7 @@ fn read_at(m: &Model, number: u32, depth: usize) -> Option<Formula> {
             .flatten()
     };
     match m.type_of(number)? {
-        n::FORMULA_NUMBER if b.len() == layouts::FORMULA_NUMBER_LEN => Some(Formula::Number {
+        n::FORMULA_NUMBER if b.len() == m.layout.formula_number => Some(Formula::Number {
             value: f64::from_le_bytes(b.get(first..first + 8)?.try_into().ok()?),
             unit: reference(b, layouts::FORMULA_HEAD)?,
         }),
@@ -255,7 +255,7 @@ pub(crate) mod tests {
             self.0.extend(0x3000u16.to_le_bytes());
             self = self.u32(items.len() as u32);
             if !items.is_empty() {
-                self = self.zeros(if kind == 8 { 4 } else { 8 });
+                self = self.zeros(if matches!(kind, 3 | 8) { 4 } else { 8 });
             }
             items.iter().fold(self, |b, &i| b.r(i))
         }

@@ -59,10 +59,11 @@ One `parameters.add {name, expression}` per parameter node with a name.
   else what its unit node says (FORMAT.md): length → mm, angle → degrees, plain number → the bare
   value with `unit: ""`; else mm.
 - A name SolidCraft refuses (anything but letters, digits and `_`, starting with a letter; or
-  one of the names its expressions keep, case-sensitive, from `parameters.complete` of 0.45.0
-  and tried one by one: the constants `pi` and `PI`, the functions `abs acos acosh asin asinh
-  atan atan2 atanh ceil cos cosh exp floor hypot ln log log10 max min mod pow round sign sin
-  sinh sqrt tan tanh trunc`, the units `cm deg ft in inch km m mil mm nm rad um yd`) is
+  one of the names its expressions keep, case-sensitive: the constants `pi` and `PI`, the
+  functions `abs acos acosh asin asinh atan atan2 atanh ceil cos cosh eq exp floor ge gt hypot
+  if le ln log log10 lt max min mod ne pow round sign sin sinh sqrt tan tanh trunc`, the units
+  `cm deg ft g in inch kg km lb m mil ml mm nm rad um yd`; SolidCraft adds to them, so
+  `tests/test_names.py` compares the list with the release in use) is
   rewritten (other characters → `_`, `p_` in front if needed or if the name is a kept one, so
   `pi` → `p_pi`, `_2`, `_3` to stay unique): loss `param-name` (degraded). Every reference to
   it (formulas, dimensions, feature fields) uses the new name. A file's `pi` is renamed even
@@ -88,10 +89,12 @@ One `parameters.add {name, expression}` per parameter node with a name.
     the value is smaller) of the parameter's value in mm or degrees.
   Brackets are written wherever the file's order of operations would otherwise change (the
   right side of a difference or a quotient, a sum inside a product, a negative number on the
-  right). A formula that comes to a plain number is added with `unit: ""` in a script: a
-  bare number without it would be a length there.
-- Any other formula (a function, a power, a number of another unit, a result SolidCraft would
-  not come to) → the same number, plus loss `param-formula` (degraded).
+  right). A plain number, its formula or the name of another one is added with `unit: ""` in a
+  script: a bare number without it would be a length there.
+- Any other formula (a function, a power, a number of another unit, a reference to a parameter
+  that is written with another unit, a result SolidCraft would not come to) → the same number,
+  plus loss `param-formula` (degraded). A reference across units would hand its unit on: a count
+  that refers to a length is refused where a number is asked for.
 
 **Text parameters** (FORMAT.md "Text parameters"): one `parameters.add {name, expression,
 unit: "text"}` each after the numbers, in the file's order; in a document the list
@@ -101,8 +104,8 @@ prefix inside an assembly. In a script the text stands between double quotes, or
 single quotes when it holds a double one: SolidCraft takes one pair of quotes off and keeps
 the rest as it is, spaces at the ends too. Loss `param-text` (dropped), with the name and the
 text: a text that holds both kinds of quotes, a parameter without a name, a node that does
-not read. Nothing in the design uses a text parameter yet (sketch texts are not carried
-over).
+not read. Nothing in the design uses a text parameter (a text in a sketch is carried over as
+its outlines: "Texts in sketches").
 
 ## Sketches
 
@@ -305,7 +308,7 @@ onto the curve exactly as the sketch stores it:
    - When rule 4 gives a point on the same edge (the same middle within 1e-6 mm, or a point on
      the same whole circle), that point is given.
    - **The edge is there and projects onto another curve**: SolidCraft would draw that other
-     curve, so nothing is projected, unless rule 4 gives a point. Stand-in, "the edge its id
+     curve, so nothing is projected, unless rule 4 gives a point that holds. Stand-in, "the edge its id
      stands on in the file's body at the sketch's place does not project onto it". This is the
      answer for an edge that was cut between the sketch and its feature, and for an arc seen
      from its side (the file stores its whole shadow; what SolidCraft makes of such an arc
@@ -354,6 +357,14 @@ onto the curve exactly as the sketch stores it:
    equal; for an arc, also both ends and the point half-way; for a line that stands for a
    circle seen from its side, the planes are perpendicular and the line runs across the
    circle's centre with its diameter as length.
+   - **Not when the edge is cut or gone by then.** The name gives the edge as its feature made
+     it. When the file's body just before the feature that uses the sketch is known, a straight
+     edge of it must pass through the point and project onto the line with its two ends (a round
+     edge there is left to the point); otherwise stand-in, "the edge its name gives is cut or
+     gone in the file's body at the sketch's place". `Base.ipt` (2012) `Sketch3`: the upright
+     edge at x = 38.1 mm went in a fillet, SolidCraft takes the fillet's edge at 34.925, and
+     the distance to it moves four circles by 3.175 mm. `472-5740.ipt` `Sketch3`: the bore of
+     `Hole1` cut the edge, so the middle of the line is another point.
 5. **By shape**, when rule 3 has no answer, the name gives nothing and the stored solid can be
    read: an edge of the
    stored solid (the final body) whose projection along the sketch normal is the stored curve:
@@ -437,6 +448,24 @@ Its points get the ids of drawn points, so constraints and profiles that use it 
 A projection SolidCraft refuses all the same (it took another edge than meant: a feature before
 the sketch was refused, so the body differs, or an edge was not there yet) is converted again
 without that point: see *What SolidCraft refuses*.
+
+### Texts in sketches
+
+A text that a profile names is written as the outlines the file stores (FORMAT.md "Text in a
+sketch"), after the sketch's other geometry: each closed outline as lines and splines end to
+end, its points taken from the part into the sketch. SolidCraft's own `sketch.text` is not used:
+it draws the letters with a font of the machine, which is another shape where the font is
+missing or differs. Loss `sketch-text`:
+
+- degraded, once per text, with its words: "is kept as its outlines (lines and splines); its
+  words, font and frame can no longer be edited". It stands for the text's point (`2510347f`)
+  and frame (`7a98ad0e`) too.
+- dropped: a text no profile names ("no feature uses it"), and an outline that cannot be
+  written: more than 1e-5 mm off the sketch plane, not closed, or not read. The feature that
+  names it is then lost.
+
+In a profile an outline is an outer loop when its area has the sign of the sum of the areas of
+all its outlines, else a hole; each hole goes to the region it lies in, as with drawn loops.
 
 ### Sketch visibility
 
@@ -595,6 +624,10 @@ before that entry (it acts where its parent stands). Every entry ends as one of:
   document `timeline_groups: [{id, name, features: [ids], parent}]`, tried headless on
   0.45.0); writing the entry as such a folder is not done.
 - an entry of a node type not listed here: `feature-kind`, dropped, counts as lost;
+  its loss, like that of a feature with no rule, names the kind in brackets whatever the
+  feature is called ("feature Zwój1 is of a kind that is not carried over (coil)";
+  FORMAT.md "The kinds that are not carried over"), and `tools/check.py` ranks the parts by
+  it under "Lost features by kind";
 - nothing: the folders `Solid Bodies` / `Surface Bodies`, the origin, the end marker, 2D
   sketches (converted with the feature that uses them), entries that only hold nested
   features (those are reported one by one), work planes, work axes, work points and UCS
@@ -743,7 +776,9 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   and takes it for the others). Checked on three boxes: with `["*"]`, with every body named
   and as a document feature without `targets` the join gives the same bodies, and a body
   it does not reach is left alone. A cut reaches every body in both; a `single` hole too.
-- extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true`.
+- extent 1 or 2 → `distance` = the parameter's name; extent 5 → `through_all: true` (in the
+  document with `through_all_to_corner: true`, as SolidCraft's own command writes it: without it a
+  cut can end inside the body, `cage2table-mount-M4(top)-M6(bottom)-H50mm.ipt` Extrusion5).
 - extent 1 with a second extent (property 29, FORMAT.md "A second side") → also
   `distance2` = the second distance parameter's name (document: `"distance2"` in `extent`,
   as SolidCraft saves its Two Sides extrude). `distance` runs along the direction and
@@ -948,11 +983,46 @@ operation, symmetric?}`)
 - A revolve whose property 9, 10 or 12 has another value than in FORMAT.md is not carried over
   (`feature-error` "it has a setting … that is not understood"): what it changes is not known.
 - A revolve with operation 5 (a surface) is not carried over (`feature-error`, as for an
-  extrude).
+  extrude). A lost feature that makes a surface does not count as "an earlier feature was lost"
+  for the features after it: it leaves the body as it was.
 - Remember per feature the box of the full turn of its profile (for the running bounding box
   of the body). Edges made by a revolve have no name rule; a fillet or chamfer on them is
   located by the face it left (*Edges*, rule 1). A sketch on a flat face of a revolve gets no
   face pick (loss `sketch-face`).
+
+**Coil** → one `solid.coil {sketch, profiles, name, operation, axis, pitch?, height?, turns?,
+clockwise?, reversed?}` for each region of the profile, the further ones named `name_2`, ...
+(SolidCraft's takes one region; document: `{"type": "coil", sketch, profiles, axis_ref, axis,
+base, pitch, turns, section: "circular", operation}`)
+
+- `profiles`, `operation`, `axis`: as for a revolve, with two differences. The axis need not lie in
+  the plane of the sketch, and it is never given as a **projected** line: which way that runs
+  is SolidCraft's choice, and the coil grows along the axis (`Passive Roller Spring.ipt` came out
+  on the wrong side of its sketch, 26 mm off).
+- Size: the two parameters the kind names, by name. Turns whose parameter is not written as a
+  plain number are given as the number, loss `coil-turns` (degraded).
+- `reversed` when the coil runs against the axis as it is given; `clockwise` for a left-handed
+  one. SolidCraft measures the height from centre to centre and cuts an end in the plane of the
+  profile, as Inventor's natural end is.
+- Not carried over (`feature-error`): an end that runs out flat, a taper, a flat spiral, a size
+  of zero or below, a profile with a hole, an intersect of several regions.
+- SolidCraft refuses a coil whose neighbouring turns only touch along a line (threads drawn with
+  a profile as wide as the pitch: `sleeve.ipt`, `light base.ipt`): `feature-refused`.
+- Remember per feature the box of the full turn of its profile at both ends.
+
+**Emboss** → an extrude of its profile by its depth: a cut against the normal of the sketch, a join
+along it (the document and the command as for an extrude).
+
+- SolidCraft's own `solid.emboss` is not used on a flat face: it asks for the face by a point on
+  it, and the extrude gives the file's solid without one.
+- Not carried over (`feature-error`): one wrapped around a face; an angle; a direction that is
+  not the sketch's normal; a depth of zero or below; properties 4 or 7 true.
+- A lead for the wrapped ones, tried by hand and not built: `solid.emboss` with a point of the
+  cylinder gives the stored solid (volume, area, box, centre within the limits of EXACT) in the
+  two parts whose sketch plane touches the cylinder. In the five `Capacitor … UF.ipt` the plane
+  stands off it: two tried differ (`Capacitor 1000 UF.ipt` cuts 0.5387 mm³ where the file cuts
+  0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
+  crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is
@@ -1014,7 +1084,8 @@ and `bar.ipt` need an extrude "to a face" first.
 
 - kind 0 → `distance` = the distance parameter's name; kind 2 → also `distance2` = the second
   distance; kind 1 → `distance` and `angle` = the angle parameter. Another kind, or a boolean
-  5 or 6 that is not true: `feature-error`.
+  5 or 6 that is not true: `feature-error`. Kind 0 is taken as kind 2 when an edge's cut on the
+  body just after the step stands at the two distances and they differ (one part of 2008).
 - Each edge is located by *Edges*, rule 0, else by the face the chamfer left (rule 1). That
   face also says how the cut lies: for each of the two faces beside it, how far the cut reaches
   along the face and at what angle it stands to it. It is looked for on the body **just after
@@ -1081,21 +1152,47 @@ to?, "hole": {type, tip_angle?, cb_diameter?, cb_depth?, cs_diameter?, cs_angle?
 volumes against the formulas): `depth` is the length of the full-diameter cylinder from the
 start, a counterbore lies inside it, the cone of the drill point (`tip_angle`, the full angle)
 beyond it; a countersink has `cs_diameter` at the start and the full angle `cs_angle`; without
-`depth` the hole goes through all. Cuts stand in its place in one case only (*Where a hole
-starts*, below); a revolved cut never.
+`depth` the hole goes through all. Cuts stand in its place only as *Where a hole
+starts*, below, says; a revolved cut never.
 
 - `diameter` = the diameter parameter's name, for a tapped hole too (it is the diameter of the
   body's hole, FORMAT.md "Thread").
 - kind 0 → `type: "simple"`, or `"drilled"` with `tip_angle` = the drill point parameter when
   the hole is blind and that angle is above 0 and below 180°; kind 2 → `"counterbore"` with
   `cb_diameter`, `cb_depth`; kind 1 → `"countersink"` with `cs_diameter`, `cs_angle` (both also
-  get `tip_angle` under the same condition). Kind 3 (spotface): `feature-error`.
+  get `tip_angle` under the same condition). Kind 3 (spotface) →
+  `"counterbore"` too; a blind one has as `depth` the sum of its depth and the spotface's
+  (`d2 + d6`), because Inventor counts it from the floor and SolidCraft from the start.
 - extent 5 → no `depth`; extent 1 → `depth` = the depth parameter's name; extent 7 with a plane
   across the axis in front of the start → `to: [x, y, z]`, the point where the axis of the
   first centre meets that plane (SolidCraft ends every hole of the feature in the plane
   through that point across the axis), plus loss `hole-extent` (degraded: the plane is not
-  referred to, only a point of it). Extent 7 with a face in place of the plane, a plane that
-  does not lie across the axis, any other extent: `feature-error`.
+  referred to, only a point of it). A plane that does not lie across the axis, any other
+  extent: `feature-error`. Extent 7 with a face in place of the plane:
+  - the face is flat and lies across the axis (found by its ids on the bodies the file had
+    just before the hole) → `to` as for a plane.
+  - any other face (slanted, round, several planes, not found there): Inventor's cylinder ends
+    on the face, a SolidCraft hole `to` a point on it is cut flat there or drilled on to the
+    far side of the bore. The hole ends flat in the air behind the face instead, which is the
+    same body: `wall` = the farthest edge point of the round walls of the bore's radius about
+    the axis in the bodies just after the hole's step (`drill::wall_end`); behind it the
+    air is asked on the axis and at 0.9 of the radius on four sides (`Bodies::room`); `to` =
+    the point of the first axis at the farthest `wall` + a fifth of the radius, at most
+    halfway to what follows. No drill point (the file's solid has none there). Loss
+    `hole-extent` says that the end is a fixed place behind the face.
+- **Extended start** (property 27): asked backwards from the plane as *Where a hole starts*
+  asks forwards, with the widest radius of the hole. Air that never ends with nothing beside
+  it at every centre → the hole as without the flag. Otherwise a cut of the widest circle,
+  backwards through all, comes first: `name_start`, its circles drawn as for the cuts below;
+  a centre inside the material then counts as one on a face. Where the hole itself is made
+  of cuts, it is one more of them (`name_<n>`). All of the body in front of the plane → that
+  cut alone, under the hole's name (loss `hole-as-cut`).
+- **Both ways** (property 26; a plain hole through all) → as an extended start: what lies in
+  front of the plane goes with the same circle.
+- Either of them on a plain hole through all that was placed by other geometry → one hole that
+  starts where its axis enters the body from outside (asked as *Where a hole starts* from a
+  point in front of the whole body, with nothing beside the axis): SolidCraft wants the
+  position on a face, and the plane may lie inside the material.
 - The direction is the normal of the hole's plane (of the centres' sketch as the file stores
   it, or of the hole's own frame), reversed unless *flip* is set.
 - **Centres are sketch points** → the sketch is converted first (its centre points are made
@@ -1125,6 +1222,8 @@ starts*, below); a revolved cut never.
   as `thread`: SolidCraft takes a drill from the thread's minor diameter upwards and refuses
   Inventor's rounded value just below it (M4x0.7: 3.242 against 3.2422). The thread is
   cosmetic on both sides, so the body is the same.
+- A tapered pipe thread → the hole with its drilled diameter and the loss `hole-taper`
+  (degraded): the cone Inventor cuts for it is not made, so the body differs where it is left.
 - **Where a hole starts.** Inventor drills from the plane of the centres (FORMAT.md "Hole");
   SolidCraft's hole starts where its axis enters the body, measures its depths from there
   and leaves what other faces bound beside the axis above that place
@@ -1199,6 +1298,9 @@ starts*, below); a revolved cut never.
       stored solid then gives the exact body in the plugin. A hole that is only hidden
       stays `solid.hole` with no loss: it may be the same one (the cuts above are made
       for it because they are the file's hole either way).
+  - Every ray from a point hidden somewhere (a part with sphere or spline faces all around): what
+    each ray meets first tells it, when that is a face it goes through and no two rays
+    contradict each other.
   - Not told, and so left as it was: an earlier feature is lost (the body is not the
     file's); the history has no step of the hole or a body before it cannot be read; at the
     centre the axis passes an edge, runs in a face or passes a spline face's box and no ray
@@ -1211,8 +1313,12 @@ starts*, below); a revolved cut never.
     SolidCraft's hole would be the same (13 parts of the corpus that were equal as holes).
 - Not carried over (`feature-error`): no body yet; the body's box lies wholly behind the start
   ("it runs away from the body"); a hole by a depth or to a plane whose start plane lies off
-  the body's box and that can be neither the hole from its position nor the cuts above; an extended start (property 27);
-  properties 22, 23 or 26 set.
+  the body's box and that can be neither the hole from its position nor the cuts above; an
+  extended start with material in front of the plane when its circles touch, or when the hole
+  was placed by other geometry and is not a plain one through all, or where its axis enters
+  the body is not told; *both ways* on any but a plain hole through all; an end at a face that does not lie across the axis when the
+  hole's step made no wall, the body goes on right behind the face or what lies there is not
+  told.
 
 **Shell** (FORMAT.md "Shell") → `solid.shell {faces: [[x, y, z], ...], thickness, direction?,
 name}` (document: `{"type": "shell", faces, thickness, direction?}`). SolidCraft's shell
@@ -1405,6 +1511,13 @@ document):
   body (*A lost feature that left the solid as it was*). The end trims of frame members
   that end square are of this kind. Without that proof (changed, not known, no stored
   solid) the split is written.
+- **A fillet or chamfer of a surface** goes the same way in a part with a surface that is
+  not carried over: the edges it names are that surface's, but SolidCraft would be asked for
+  them on the solid and refuse, and a refused feature counts as lost. When the history
+  proves that it left every solid as it was and a feature that makes a surface (operation 5)
+  is a maker of one of its edges, it is lost by name instead (`feature-error`, "in the file
+  it works on a surface and on no edge of the solid"). What is lost with that proof leaves
+  the body known, so the edges of later features are still looked for on it.
 - Not carried over, each a lost feature by name (`feature-error`, dropped, counts as lost),
   "feature NAME is not carried over: ...":
   - tool 1: "it trims a solid along curves of a sketch; only a split at a plane is carried
@@ -1445,24 +1558,37 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
   the other way in both programs. The turn is right-handed about the axis in both;
   `reversed: true` when the file's flag is set (not for a full turn).
 - `count` is the name of the parameter the count is tied to (`17b3e814`) when that parameter
-  is a plain number; else the number itself, and when a parameter was tied to it the loss
+  is a plain number of the same value (the balls of `STN 024630 - SKF 618_8.ipt`: a parameter of
+  7.9 for 8 copies); else the number itself, and when a parameter was tied to it the loss
   `pattern-count` (degraded).
-- **Copies the pattern leaves out** (the list `8d6ef0be`, FORMAT.md "Patterns"; 28 patterns
-  of the corpus, 7 file names). SolidCraft's patterns make every copy and have no way to
-  leave one out (`solid.pattern.rectangular`, `.circular` 0.45.0), so the pattern is written
-  whole and the body has the copies the part leaves out: loss item `pattern-skipped`
-  (degraded), with how many and where. It explains a rebuild that differs (no
-  `feature-departs` beside it). Not done: writing the copies that are kept as several
-  patterns (along one direction every kept place k is the second copy of a pattern of two
-  with the spacing (k − 1) × step; that gives up the count as a parameter).
+- **Copies on both sides** of the original (the fourth boolean of a rectangular direction, the
+  second of a circular pattern): `alignment: "center"`, for the second direction
+  `alignment2`, the same names in the document. Both programs place them by turns, the first
+  along the direction, with the same step. Not written for a full turn, where it changes
+  nothing.
+- **Copies the pattern leaves out** (the list `8d6ef0be`, FORMAT.md "Patterns"): `skip` with
+  the copies' numbers in the command, 1 the original, the second direction counted before the
+  first: (place along 1 − 1) × count 2 + place along 2; in the document the steps along each
+  direction, `[[[0, i, j]], ...]`, for a circular pattern `[[0, k, 0]]`. `M178-1001.ipt`, `PCI
+  Slot.ipt`, `Motherboard PCB.ipt` and the circular `SICK_AFM60A_S1LA000256__1_.ipt` rebuild
+  exactly. Loss `pattern-skipped` (degraded), the pattern written whole, where a pair cannot
+  be placed: in a pattern with copies on both sides (no sample says how they are numbered) or
+  outside the counts.
+- **A pattern of whole solids** (FORMAT.md "Patterns"): `bodies: [names]` in place of
+  `features` (in the document beside `"features": []`), and `join: true` when the copies join
+  the solid; without it each is a body of its own. SolidCraft wants the bodies' names (`"*"`
+  is refused), so the step that makes such a body gives it the label of its node, as for a
+  Split. A joined copy that touches nothing stays a body `NAME (2)`: after a pattern whose own
+  step left more pieces the name is not used again, and a further pattern of that solid is not
+  carried over. The entries `Pattern of Solid1:1`, ... are named as `feature-kind`; they
+  change nothing. Exact: the six files FORMAT.md names except `RO_PROTEC_ARISWA.ipt`, whose
+  stored solid is no reference.
 - The repeated features are named by what they became. Not carried over, each with loss
   `feature-error` naming the reason, and counting as a lost feature for everything after it:
-  a pattern with an empty list (a pattern of the whole solid), one that repeats a lost
+  a pattern of a whole solid that has no name here or is in several pieces, one that repeats a lost
   feature or a hole, or only entries that make no geometry (see *Mirror*), a direction of another
   kind, any of the flags that are not understood set, a spacing or count that is not
   positive, a spacing or angle whose parameter is missing or of another unit.
-- Suppressed copies have not been found in the bytes; a pattern with some would differ from
-  the stored solid, which the check shows.
 - The body's extent used for later features grows by the boxes of the repeated extrudes and
   revolves at the far copies.
 
@@ -1670,8 +1796,8 @@ A script stops at the first command SolidCraft refuses. The `autodesk2sc` progra
   is given the sketch's own frame as its plane instead (`script::free_plane`, without
   `project_edges`) and the sketch is kept, loss `sketch-face` (degraded: "sketch NAME was
   placed on a face; it is now a free plane at the same position: SolidCraft does not take
-  the point given for the face (...)"). That is where a design document's sketch lies in
-  the same case (*Sketches*), so the two routes build the same body. It is done again in a
+  the point given for the face (...)"). A design document's sketch does not lie there by
+  itself: the plugin's loop puts it there (step 2 below). It is done again in a
   script written anew (after a projection or a fillet asked another way). Only the `autodesk2sc`
   program does this; `autodesk2sc.rebuild` leaves the sketch out
 - any other command inside a sketch: the whole sketch from `sketch.create` to `sketch.finish`
@@ -1768,7 +1894,12 @@ STEP), so the check's plugin column runs the plugin's own code.
    `inspect.measure` (the bodies; a body that cannot be measured has an `error` and no
    volume) and `document.inspect {"bodies": false}` (the `timeline`: `id`, `name`, `error`,
    `warning`, `ms` of each feature). `inspect.measure` alone names no failed feature.
-2. While the timeline holds a feature with an `error`, or a body cannot be measured:
+2. First the sketches SolidCraft moved: one whose `warning` holds "no face is at the point the
+   sketch was placed on" lies on the nearest flat face that looks the same way, not on the
+   frame the document holds beside the pick. It is written on that frame (`plane` of type
+   `custom`; loss `sketch-face`, the script route's words) and the design is looked at again,
+   before any failed feature is judged: what follows the sketch may fail for that alone.
+   Then, while the timeline holds a feature with an `error`, or a body cannot be measured:
    - **An unmeasurable body** is looked for first: once per part before the first failed
      feature, and over all features when none failed. The staged design is rolled
      (`timeline.roll_to {"feature": id}`) to one feature and to another, halving the range;
@@ -1791,7 +1922,12 @@ STEP), so the check's plugin column runs the plugin's own code.
      with it), and the feature's entry is marked lost. The design is written again, staged
      and looked at, and the loop goes on with what it shows.
 3. A history that is whole and differs has its fillets of several edges asked edge by edge
-   ("A fillet that builds another body", above; `selfcheck::by_edges`).
+   ("A fillet that builds another body", above; `selfcheck::by_edges`). When it still differs,
+   every sketch on a face is written on its own frame, in one design (`selfcheck::off_faces`):
+   SolidCraft can take a pick where no face is without a warning and build another solid from
+   the sketch (`Turbine.ipt` Sketch4, `CollagenSampleHolder.ipt` Sketch21, `Rodo.ipt` Sketch7:
+   the command refuses each point, "no face of a body is at ..."). Kept only when the bodies
+   equal the stored solid; each such sketch is a loss `sketch-face`.
 4. The last look is compared with the stored solid and `oracle::given` decides. A
    feature SolidCraft refused counts as lost (`lost_that_count`), so a design with a refused
    feature is not handed out as "equals the stored solid" (a design can measure equal with a
@@ -1818,7 +1954,7 @@ to fail are left out of the design and named as lost although the design without
 not looked at again (`looked_at: false`), and the report has the item `check-stopped`
 (info: "The check of the rebuilt history was not finished: ...").
 `details.helps` of the report (and the same keys in `NAME.plugin.json`) says what was done:
-`left_out` (`name`, `why`: refused / unmeasured body / needs, `error`), `fillet_ways`,
+`left_out` (`name`, `why`: refused / unmeasured body / needs, `error`), `fillet_ways`, `freed_sketches` (put on their own frames: `name`, `error`),
 `failed_features` (still failing in the design handed out; empty unless a look failed),
 `unmeasured_bodies`, `looked_at`, `stopped`, `designs_opened`, `estimated_ms` (SolidCraft's
 time for the designs opened, from the features' times).
@@ -2286,7 +2422,6 @@ DIFFERS, and no dropped loss item of a feature, sketch, mirror source or edge (`
 | An extrude or revolve builds another body | 22 / 18 | volume and area of the feature itself differ (`bearingHousing.ipt` +379 for +929 mm³, `storage.ipt`, `frame_uni_vert.ipt`, `nitR2.ipt`): profile regions, extent or place; several causes, not separated | open (ours first) | located |
 | Extent that is a stand-in | 21 / 9 | the feature has `extrude-extent` or `hole-extent` (to the next face, to a face, through all as a stand-in) and departs there (`Generator.ipt`, `DDR Connector.ipt`, `Structural Support.ipt`) | ours, known | named before (`extrude-extent`, `hole-extent`) |
 | Area only, 1e-5 to 1e-4 | 17 / 13 | volume equal, area off, and edges of the file's body lie up to 0.008 mm off their faces (SolidCraft's note on the STEP). `Piston Pin.ipt` by hand (a pin of radius 1.7399 cut by a cylinder of radius 6.9215 across it): area 168.08818 mm²; rebuilt 168.08815; the file's body as SolidCraft measures it 168.08265. The rebuild is right | the reference: `tolerance_mm` is 0 though the stored intersection curves are approximations | settled: the gap SolidCraft reports widens the area limit ("The gap SolidCraft finds"), these parts are WITHIN TOLERANCE |
-| A pattern leaves copies out | 16 / 4 | the pattern's change is a whole number of copies less in the file (`M178-1001.ipt`: 9 for 11 times 923.42 mm³); the list `8d6ef0be` names the copies | SolidCraft has no way to leave a copy out; the importer could write several patterns | named (`pattern-skipped`) |
 | A fillet of several edges whose radius is as wide as a face beside an edge, or wider | 11 / 6 | Inventor ends the round at the far edge of the narrow face; SolidCraft builds a round tangent to the wide face only, which takes the narrow face away and more: `overflow: "keep_edges"` ("Fillet") ends it as Inventor does for a fillet of one edge only (`tampa 2.ipt`, `platform.ipt`: exact since). `Hinge-Kikplate.ipt` (15 mm beside a face of 0.1 mm, two edges: exact with a fillet for each edge, "A fillet that builds another body"), `00_Aluminiumrail_nutslider_block.ipt` (1 mm beside 0.5 mm), `Pool Noodle Part2 (26x28 robot).ipt`, `Bed Slider.ipt`, `LS Pillow Bearing Block.ipt`; `Frame_Z_Endstop_Mount_LM3048.ipt` presumed | SolidCraft's (WORKING-NOTES, fillets) | `Hinge-Kikplate.ipt` settled, the others located: a fillet for each edge does not give the file's body |
 | The second set of a fillet rounds further | 5 / 1 | `M178-4001-XX.ipt` `Fillet1`: sets of 1.905 and 3.81 mm, 8 edges each, 16 round faces. The file's one step takes 1222.90 mm³; the sets built one after the other with the chain 1214.81; with `tangent_chain: false` on the second set exactly the file's. The same switch on every second set whose edges end where the first set's do breaks `Engine Piston.ipt`, `10_Cube_1x1_IM.ipt` and `20_Cube_Insert_Laser_Decentered_Galvo_lid.ipt`, which are exact with the chain; what tells the two apart is not found (not the count of round faces) | ours | located |
 | A round whose centre lies on its edge | 2 / 2 | the step takes π/4 · r² along the edge, not (1 - π/4) · r²: `Base.ipt` `Fillet2` (10 mm: 15707.96 mm³ for 4292.04), `GT2 60T Pulley Powge.ipt` (0.6 mm on a rim of radius 12.5: 21.75 for 6.00). What in the feature says so is not read (FORMAT.md "Fillet", open) | ours | located |
@@ -2312,8 +2447,7 @@ read by the same reader: both texts and both sets of marker names are taken,
 `layouts::solid_coedge_numbered` says by the stream's version whether a coedge holds the
 number before its pcurve, and `layouts::body_descriptor` reads the body node of either
 length. Nothing else is release-dependent, so every reason below holds for those streams
-too. Of the 731 corpus parts of those releases 84 are NO REFERENCE (211 DIFFERS, every one
-with losses of the history; 101 are of 2011, whose history is mostly not read). What blocks
+too. Of the 731 corpus parts of those releases 84 are NO REFERENCE. What blocks
 the 84, by reason (a part can have several): `transform (not identity)` 41,
 `spline-surface (cyl_spl_sur)` 28, `face without edge loop` 13, SolidCraft reads the STEP as
 an open body 8, leaves faces out 7, turns faces over 2, cannot measure it 2,

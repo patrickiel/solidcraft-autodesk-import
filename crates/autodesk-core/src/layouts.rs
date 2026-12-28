@@ -16,6 +16,14 @@ pub fn solid_coedge_numbered(version: u32) -> bool {
     version >= SOLID_COEDGE_NUMBERED_FROM
 }
 
+/// The first stream version whose names on faces and edges start with a number before their
+/// makers (FORMAT.md "The stream of releases 2008 to 2013"): Inventor 2011.
+const SOLID_NAME_NUMBERED_FROM: u32 = 21600;
+
+pub fn solid_name_numbered(version: u32) -> bool {
+    version >= SOLID_NAME_NUMBERED_FROM
+}
+
 pub fn solid_version_known(version: u32) -> bool {
     (SOLID_VERSIONS.0..=SOLID_VERSIONS.1).contains(&version)
 }

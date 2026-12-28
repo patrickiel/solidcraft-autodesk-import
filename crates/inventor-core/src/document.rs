@@ -669,6 +669,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     }
                     (None, None) => {
                         extent.insert("through_all".into(), json!(true));
+                        // as SolidCraft's own command writes it: without it a cut can end
+                        // inside the body
+                        extent.insert("through_all_to_corner".into(), json!(true));
                     }
                 }
                 if let Some(d) = &e.distance2 {
@@ -742,6 +745,40 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     feature.insert("tangent_chain".into(), json!(false));
                 }
                 (&f.name, feature)
+            }
+            Step::Coil(c) => {
+                let operation = match c.operation {
+                    Operation::New => "new_body",
+                    Operation::Cut => "cut",
+                    Operation::Join => "join",
+                    Operation::Intersect => "intersect",
+                };
+                let axis = match &c.axis {
+                    RevolveAxis::SketchLine(id) => json!({ "type": "sketch_line", "curve": id }),
+                    RevolveAxis::World(name) => json!({ "type": "world", "axis": name }),
+                    RevolveAxis::Free { origin, direction } => {
+                        json!({ "type": "line", "origin": vec3(*origin), "dir": vec3(*direction) })
+                    }
+                };
+                let (pitch, turns) = c.pitch_and_turns();
+                let mut feature = object(json!({
+                    "type": "coil",
+                    "sketch": ids.get(c.sketch.as_str()).copied().unwrap_or(0),
+                    "profiles": { "type": "points", "points": c.profiles },
+                    "axis_ref": axis,
+                    "axis": vec3(c.along),
+                    "base": vec3(c.base),
+                    "pitch": pitch,
+                    "turns": turns,
+                    "section": "circular",
+                    "operation": operation,
+                }));
+                for (key, value) in [("reversed", c.reversed), ("clockwise", c.left_hand)] {
+                    if value {
+                        feature.insert(key.into(), json!(true));
+                    }
+                }
+                (&c.name, feature)
             }
             Step::Sweep(s) => {
                 let operation = match s.operation {
@@ -876,7 +913,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     .iter()
                     .filter_map(|f| ids.get(f.as_str()).copied())
                     .collect();
-                let pattern = match &p.kind {
+                let mut pattern = match &p.kind {
                     PatternKind::Rectangular { first, second } => {
                         let mut o = object(
                             json!({ "type": "rectangular", "dir1": first.direction, "count1": first.count, "spacing1": first.spacing }),
@@ -885,6 +922,12 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                             o.insert("dir2".into(), json!(row.direction));
                             o.insert("count2".into(), json!(row.count));
                             o.insert("spacing2".into(), json!(row.spacing));
+                            if row.centred {
+                                o.insert("alignment2".into(), json!("center"));
+                            }
+                        }
+                        if first.centred {
+                            o.insert("alignment".into(), json!("center"));
                         }
                         o
                     }
@@ -894,6 +937,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         count,
                         angle,
                         reversed,
+                        centred,
                     } => {
                         let angle = angle.clone().unwrap_or_else(|| "360 deg".to_string());
                         let mut o = object(
@@ -902,13 +946,25 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                         if *reversed {
                             o.insert("reversed".into(), json!(true));
                         }
+                        if *centred {
+                            o.insert("alignment".into(), json!("center"));
+                        }
                         o
                     }
                 };
-                (
-                    &p.name,
-                    object(json!({ "type": "pattern", "features": sources, "pattern": pattern })),
-                )
+                if !p.skip.is_empty() {
+                    let skip: Vec<_> = p.skip.iter().map(|c| [[0, c.steps[0], c.steps[1]]]).collect();
+                    pattern.insert("skip".into(), json!(skip));
+                }
+                let mut feature =
+                    object(json!({ "type": "pattern", "features": sources, "pattern": pattern }));
+                if let Some(solids) = &p.solids {
+                    feature.insert("bodies".into(), json!(solids.bodies));
+                    if solids.join {
+                        feature.insert("join".into(), json!(true));
+                    }
+                }
+                (&p.name, feature)
             }
         };
         feature.insert("id".into(), json!(id));
@@ -2112,6 +2168,26 @@ pub(crate) mod tests {
             json!({ "type": "chamfer", "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "distance2": "d6",
                     "flip": true, "id": 4, "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_coil() {
+        let coil = |size, reversed, left| {
+            let part = crate::model::tests::coiled(size, reversed, left);
+            write(&part, "spring").json["features"][1].clone()
+        };
+        assert_eq!(
+            coil([Some("p"), None, Some("t")], false, false),
+            json!({ "type": "coil", "sketch": 1, "profiles": { "type": "points", "points": [[5.0, 2.0]] },
+                    "axis_ref": { "type": "sketch_line", "curve": "l1" }, "axis": [0.0, 1.0, 0.0], "base": [0.0, 0.0, 0.0],
+                    "pitch": "p", "turns": "t", "section": "circular", "operation": "new_body", "id": 2, "name": "Coil1" })
+        );
+        // SolidCraft keeps the pitch and the turns whichever two sizes a coil is told by
+        let feature = coil([None, Some("h"), Some("t")], true, true);
+        assert_eq!((&feature["pitch"], &feature["turns"]), (&json!("(h) / (t)"), &json!("t")));
+        assert_eq!((&feature["reversed"], &feature["clockwise"]), (&json!(true), &json!(true)));
+        let feature = coil([Some("p"), Some("h"), None], false, false);
+        assert_eq!((&feature["pitch"], &feature["turns"]), (&json!("p"), &json!("(h) / (p)")));
     }
 
     #[test]

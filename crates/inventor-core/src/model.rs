@@ -63,6 +63,7 @@ pub struct Counts {
     pub import: usize,
     pub shell: usize,
     pub sweep: usize,
+    pub coil: usize,
     pub loft: usize,
     pub split: usize,
     pub unsupported: usize,
@@ -71,7 +72,7 @@ pub struct Counts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureNote {
     pub name: String,
-    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `loft`, `other`, or `suppressed`
+    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `loft`, `other`, or `suppressed`
     /// for a feature the file has switched off (left out; the body is the same without it).
     pub kind: &'static str,
     /// Why it is not carried over; `None` when it is.
@@ -122,6 +123,7 @@ impl Loss {
             "body-import" => "Body brought in whole, without its source",
             "profile-sliver" => "Thin region left out of a profile",
             "pattern-count" => "Pattern count no longer follows its parameter",
+            "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",
             "features-unreadable" => "History that cannot be read",
@@ -134,6 +136,7 @@ impl Loss {
             "pattern-source" => "Pattern source set aside",
             "suppressed" => "Suppressed feature left out",
             "hole-thread" => "Thread of a hole not carried over",
+            "hole-taper" => "Tapered thread of a hole not cut",
             "hole-placement" => "Hole detached from the geometry that placed it",
             "hole-extent" => "Hole detached from the plane it ends at",
             "hole-as-cut" => "Hole made as a cut",
@@ -252,12 +255,10 @@ pub struct TextParameter {
 }
 
 impl Parameter {
-    /// Whether SolidCraft has it as a number without a unit: a plain number that is its own
-    /// value or a formula (which comes to one: MAPPING.md "Parameters"), not the name of
-    /// one of `all`, whose unit it would have.
-    pub fn plain(&self, all: &[Parameter]) -> bool {
+    /// Whether SolidCraft has it as a number without a unit. The name of another parameter
+    /// is written only when that one is a plain number too (MAPPING.md "Parameters").
+    pub fn plain(&self) -> bool {
         self.quantity == Quantity::Number
-            && (self.literal || !all.iter().any(|p| p.name == self.expression))
     }
 }
 
@@ -266,6 +267,7 @@ pub enum Step {
     Sketch(Sketch),
     Extrude(Extrude),
     Revolve(Revolve),
+    Coil(Coil),
     Fillet(Fillet),
     Chamfer(Chamfer),
     Mirror(Mirror),
@@ -619,6 +621,42 @@ pub struct Revolve {
     pub direction: Direction,
 }
 
+/// A profile that turns about an axis and climbs along it, its ends in the plane it was
+/// drawn in turned with it. Two of `pitch`, `height` and `turns` are given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Coil {
+    pub name: String,
+    /// Name of the sketch.
+    pub sketch: String,
+    /// The profile: one point (in the sketch, mm) inside the one region it has.
+    pub profiles: Vec<V2>,
+    pub operation: Operation,
+    pub axis: RevolveAxis,
+    /// The line `axis` stands for: a point (mm) and its unit direction.
+    pub base: V3,
+    pub along: V3,
+    /// The parameters of the climb of one turn, of the climb from the first end's middle to the
+    /// last end's, and of the number of turns.
+    pub pitch: Option<String>,
+    pub height: Option<String>,
+    pub turns: Option<String>,
+    /// It climbs against `along`. The hand stays.
+    pub reversed: bool,
+    pub left_hand: bool,
+}
+
+impl Coil {
+    /// The pitch and the number of turns, as SolidCraft keeps a coil.
+    pub fn pitch_and_turns(&self) -> (String, String) {
+        let part = |a: &Option<String>, by: &Option<String>| match (a, &self.height, by) {
+            (Some(a), _, _) => a.clone(),
+            (None, Some(height), Some(by)) => format!("({height}) / ({by})"),
+            _ => String::new(),
+        };
+        (part(&self.pitch, &self.turns), part(&self.turns, &self.pitch))
+    }
+}
+
 /// A profile carried along a path.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sweep {
@@ -755,6 +793,7 @@ impl Step {
             Step::Sketch(s) => &s.name,
             Step::Extrude(s) => &s.name,
             Step::Revolve(s) => &s.name,
+            Step::Coil(s) => &s.name,
             Step::Fillet(s) => &s.name,
             Step::Chamfer(s) => &s.name,
             Step::Mirror(s) => &s.name,
@@ -775,6 +814,7 @@ impl Step {
         match self {
             Step::Extrude(s) => vec![&s.sketch],
             Step::Revolve(s) => vec![&s.sketch],
+            Step::Coil(s) => vec![&s.sketch],
             Step::Sweep(s) => vec![&s.sketch, &s.path_sketch],
             Step::Loft(s) => s
                 .sections
@@ -918,6 +958,9 @@ pub struct PatternRow {
     pub count: String,
     /// The distance from one to the next: an expression of parameters.
     pub spacing: String,
+    /// The copies stand on both sides of the original; with an even count the side of
+    /// `direction` has one more.
+    pub centred: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -935,15 +978,39 @@ pub enum PatternKind {
         /// The angle from the first to the last; `None` for a full turn shared out evenly.
         angle: Option<String>,
         reversed: bool,
+        /// The copies stand on both sides of the original, as in a [`PatternRow`].
+        centred: bool,
     },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pattern {
     pub name: String,
-    /// Names of the repeated features.
+    /// Names of the repeated features; empty when it repeats whole bodies.
     pub features: Vec<String>,
+    /// The bodies it repeats whole.
+    pub solids: Option<PatternSolids>,
     pub kind: PatternKind,
+    /// The copies it does not make.
+    pub skip: Vec<LeftOut>,
+}
+
+/// What a pattern of whole bodies repeats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PatternSolids {
+    /// The bodies' names.
+    pub bodies: Vec<String>,
+    /// The copies join the body where they touch it; else each is a body of its own.
+    pub join: bool,
+}
+
+/// A copy a pattern leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeftOut {
+    /// Its number, 1 the original, the second direction counted before the first.
+    pub number: u32,
+    /// How many steps it stands from the original along each direction.
+    pub steps: [u32; 2],
 }
 
 #[cfg(test)]
@@ -1116,6 +1183,28 @@ pub(crate) mod tests {
             appearance: None,
             work: Default::default(),
         }
+    }
+
+    /// The sample part with a coil of `Sketch1` in place of its solid features.
+    pub(crate) fn coiled(size: [Option<&str>; 3], reversed: bool, left_hand: bool) -> Part {
+        let mut part = sample();
+        part.steps.retain(|s| matches!(s, Step::Sketch(_)));
+        let [pitch, height, turns] = size.map(|s| s.map(str::to_string));
+        part.steps.push(Step::Coil(Coil {
+            name: "Coil1".into(),
+            sketch: "Sketch1".into(),
+            profiles: vec![[5.0, 2.0]],
+            operation: Operation::New,
+            axis: RevolveAxis::SketchLine("l1".into()),
+            base: [0.0, 0.0, 0.0],
+            along: [0.0, 1.0, 0.0],
+            pitch,
+            height,
+            turns,
+            reversed,
+            left_hand,
+        }));
+        part
     }
 
     /// The sample part with a revolve of `Sketch1` in place of its solid features.

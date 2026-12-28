@@ -27,6 +27,7 @@ pub mod drill;
 pub mod finder;
 pub mod formula;
 pub mod iprops;
+pub mod kinds;
 pub mod layouts;
 pub mod model;
 pub mod nodes;
@@ -283,11 +284,16 @@ impl Source {
         let design = file.segment(DESIGN_SEGMENT).and_then(|raw| {
             raw.ok_or_else(|| Error::Format(format!("no {DESIGN_SEGMENT} in the file")))
         });
-        let (raw, unread) = match design {
+        let (mut raw, unread) = match design {
             Ok(raw) => (raw, None),
             Err(e) if self.stored_solid().is_ok() => (Vec::new(), Some(e)),
             Err(e) => return Err(e),
         };
+        if file.layout.offset_words {
+            for node in &mut raw {
+                node.data = layouts::without_offset_words(&node.type_id, &node.data);
+            }
+        }
         let nodes = nodes::Model::new(&raw, &file.layout);
         // the final body, when it can be read: its edges tell where projected sketch curves come from
         let solid = self.stored_solid().ok();
@@ -361,11 +367,12 @@ impl Source {
         let mut out = convert(&Default::default());
         // a split that is carried over although the history kept with the stored solid proves
         // that it left the solid as it was: SolidCraft would refuse it (its tool cuts nothing
-        // off), so the part is converted again without it (MAPPING.md "Split")
-        let inert = self.solid_effects(&mut out.features, &out.unlisted, &mut out.losses);
+        // off), so the part is converted again without it (MAPPING.md "Split"); so it is with
+        // a fillet or chamfer of a surface that is not carried over
+        let inert = self.solid_effects(&mut out);
         if !inert.is_empty() {
             out = convert(&inert);
-            self.solid_effects(&mut out.features, &out.unlisted, &mut out.losses);
+            self.solid_effects(&mut out);
         }
         let (features, mut losses) = (out.features, out.losses);
         if let Some(why) = unread {
@@ -479,18 +486,19 @@ impl Source {
 
     /// Notes on every feature that is not carried over what the history kept with the stored
     /// solid says it did to the solids of the part
-    /// (`FeatureNote::solid`), and says so in the feature's loss. `unlisted`: the places in
-    /// `features` of those whose place in the history is not known. The same is asked of
-    /// every split that is carried over; the result is the `index` of each of those that
+    /// (`FeatureNote::solid`), and says so in the feature's loss. The same is asked of
+    /// every split that is carried over, and of every fillet and chamfer when a feature that
+    /// makes a surface is lost; the result is the `index` of each of those that
     /// the history proves to have left the solids as they were.
-    fn solid_effects(
-        &self,
-        features: &mut [model::FeatureNote],
-        unlisted: &[usize],
-        losses: &mut [model::Loss],
-    ) -> std::collections::HashSet<u32> {
+    fn solid_effects(&self, out: &mut convert::Output) -> std::collections::HashSet<u32> {
+        let (features, unlisted) = (&mut out.features, &out.unlisted);
+        let (losses, surfaces) = (&mut out.losses, out.surface_lost);
         let mut inert = std::collections::HashSet::new();
-        let asked = |f: &model::FeatureNote| f.lost.is_some() || f.kind == "split";
+        let asked = |f: &model::FeatureNote| {
+            f.lost.is_some()
+                || f.kind == "split"
+                || surfaces && matches!(f.kind, "fillet" | "chamfer")
+        };
         if !features.iter().any(asked) {
             return inert;
         }
@@ -700,7 +708,7 @@ pub fn summary(part: &model::Part) -> Value {
         "release": { "major": r.major, "year": r.year, "schema": r.schema },
         "layout": part.layout,
         "health": { "nodes": h.nodes, "decoded": h.decoded, "failed": h.failed, "failed_types": h.failed_types, "unnamed_types": h.unnamed_types },
-        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "loft": c.loft, "split": c.split, "unsupported": c.unsupported },
+        "features": { "extrude": c.extrude, "revolve": c.revolve, "fillet": c.fillet, "chamfer": c.chamfer, "mirror": c.mirror, "hole": c.hole, "pattern": c.pattern, "import": c.import, "shell": c.shell, "sweep": c.sweep, "coil": c.coil, "loft": c.loft, "split": c.split, "unsupported": c.unsupported },
         "not_carried_over": not_carried_over(part),
         "bbox_only": part.file_bbox,
         // what the file gives; a design document holds it as its component's appearance

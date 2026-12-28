@@ -1470,6 +1470,14 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// The number a name on a face or edge starts with, in the streams that have it.
+    fn name_head(&mut self, version: u32) -> Field<()> {
+        if layouts::solid_name_numbered(version) {
+            self.int()?;
+        }
+        Ok(())
+    }
+
     fn int(&mut self) -> Field<i32> {
         match self.next()? {
             Value::Int(n) => Ok(n),
@@ -2870,6 +2878,7 @@ impl<'a> Reader<'a> {
                 end: r.fields.end,
             })
         };
+        let version = self.stream.version;
         let mut out = Vec::new();
         let mut at = fields(number).and_then(|mut f| f.reference().ok().flatten());
         let mut seen = 0;
@@ -2922,7 +2931,7 @@ impl<'a> Reader<'a> {
                 if matched {
                     // one maker, the face id; then the key of the face's name
                     let read_matched = |f: &mut Fields<'a>| -> Field<Option<Tag>> {
-                        f.int()?;
+                        f.name_head(version)?;
                         let (makers, id, instance, key) = (f.int()?, f.int()?, f.int()?, f.int()?);
                         Ok((makers == 1 && instance == -1 && id >= 0 && key >= 0)
                             .then_some(Tag::Matched(id as u32, key as u32)))
@@ -2931,7 +2940,7 @@ impl<'a> Reader<'a> {
                 }
                 if generated {
                     let read_made = |f: &mut Fields<'a>| -> Field<Option<Tag>> {
-                        f.int()?;
+                        f.name_head(version)?;
                         let n = f.int()?;
                         if !(1..=16).contains(&n) {
                             return Ok(None);
@@ -2957,7 +2966,7 @@ impl<'a> Reader<'a> {
                     return Ok((next, read_made(&mut f).unwrap_or(None)));
                 }
                 let read_name = |f: &mut Fields<'a>| -> Field<Option<(u32, u32)>> {
-                    f.int()?;
+                    f.name_head(version)?;
                     let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
                     if makers != 1 || instance != -1 {
                         return Ok(None);
@@ -3582,7 +3591,7 @@ fn shelled_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let n = f.int()?;
         if !(1..=16).contains(&n) {
             return Ok(None);
@@ -3891,7 +3900,7 @@ fn blended_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
         Ok((makers == 1 && feature >= 0 && instance == -1).then_some(feature as u32))
     };
@@ -3922,7 +3931,7 @@ fn matched_by(stream: &Stream<'_>, record: &Record) -> Option<(u32, u32, usize)>
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, id, instance, key) = (f.int()?, f.int()?, f.int()?, f.int()?);
         Ok(match owner {
             Some(owner) if makers == 1 && instance == -1 && id >= 0 && key >= 0 => {
@@ -3964,7 +3973,7 @@ fn named_by(stream: &Stream<'_>, record: &Record) -> Option<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let (makers, feature, instance) = (f.int()?, f.int()?, f.int()?);
         Ok((makers == 1 && feature >= 0 && instance == -1).then_some(feature as u32))
     };
@@ -4198,7 +4207,7 @@ fn makers_of(stream: &Stream<'_>, record: &Record) -> Vec<u32> {
             }
             f.int()?;
         }
-        f.int()?;
+        f.name_head(stream.version)?;
         let n = f.int()?;
         if !(1..=16).contains(&n) {
             return Ok(Vec::new());
@@ -5035,6 +5044,9 @@ impl Reader<'_> {
                 .unwrap_or_default()
                 .to_string();
             let mut numbers = Vec::new();
+            if kind.starts_with("NMx_") && !layouts::solid_name_numbered(self.stream.version) {
+                numbers.push(0);
+            }
             let mut first = true;
             while let Ok(v) = f.next() {
                 match v {
