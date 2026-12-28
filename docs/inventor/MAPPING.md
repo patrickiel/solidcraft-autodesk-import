@@ -2479,8 +2479,7 @@ read by the same reader: both texts and both sets of marker names are taken,
 `layouts::solid_coedge_numbered` says by the stream's version whether a coedge holds the
 number before its pcurve, and `layouts::body_descriptor` reads the body node of either
 length. Nothing else is release-dependent, so every reason below holds for those streams
-too. Of the 731 corpus parts of those releases 84 are NO REFERENCE (211 DIFFERS, every one
-with losses of the history; 101 are of 2011, whose history is mostly not read). What blocks
+too. Of the 731 corpus parts of those releases 84 are NO REFERENCE. What blocks
 the 84, by reason (a part can have several): `transform (not identity)` 41,
 `spline-surface (cyl_spl_sur)` 28, `face without edge loop` 13, SolidCraft reads the STEP as
 an open body 8, leaves faces out 7, turns faces over 2, cannot measure it 2,
