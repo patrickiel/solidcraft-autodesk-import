@@ -5,8 +5,8 @@ Replaced after every full corpus run, except its first section. The numbers of e
 [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-23: Inventor's run 77 and Fusion's run 15 on SolidCraft 0.68.0 (design
-document `solidcraft/96`), one run each, no timeout pass.
+Last update: 2026-12-28: Inventor's run 78 and Fusion's run 16 on SolidCraft 0.72.1 (design
+document `solidcraft/101`), one run each; the new timeouts of Inventor had their second start.
 **Known wrong**: 396 solids a join used up still come in beside the body that holds them, in
 71 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
 cut"); the import report names each one, and the check counts them apart. A body cut from one
@@ -41,10 +41,11 @@ Taken, and can be undone:
 | The plugin would give | | 7470 history, 5156 import only, 3833 exact body, 1200 history unchecked, 57 not known |
 | Inventor assemblies (`.iam`) | 8304 | 5926 exact, 1270 incomplete, 5 differ, 1034 no reference, 26 timeout, 43 error |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2208 solids, 24 incomplete, 87 no reference, 98 no solid, 15 timeout, 1 error |
-| Fusion files opened as designs | 694 | 555 exact, 102 incomplete, 0 differ, 8 no reference, 7 no solid, 21 timeout, 1 error |
-| Fusion files through the plugin | 694 | 554 exact, 98 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 27 timeout |
-| Fusion files with feature history | 672 | 149 as checked history, 139 with that of some components (1699 of 3837 components with a history to import hold it); through the plugin 151 and 130 of 666 (1511 of 3290) |
+| Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2228 solids, 33 incomplete, 68 no reference, 98 no solid, 5 timeout, 1 error |
+| Fusion files opened as designs | 694 | 572 exact, 96 incomplete, 0 differ, 7 no reference, 7 no solid, 11 timeout, 1 error |
+| Fusion files through the plugin | 694 | 572 exact, 98 incomplete, 0 differ, 9 no reference, 7 no solid, 1 refused, 7 timeout |
+| Fusion files fully imported (plugin: exact, and every history the file holds) | 687 with a solid | 325 (47 %), before 238 (35 %) |
+| Fusion files with feature history | 694 | 236 as checked history, 152 with that of some components (2574 of 3604 components with a history to import hold it) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -52,8 +53,8 @@ and opened, then what the installed plugin gives for it (`docs/fusion/MAPPING.md
 design", "Checking a design", "Checking the plugin"). No file differs on either route. The
 plugin refuses one file, a broken archive; no file is refused for its size and no body left
 out for its work. The cost: a very large design runs many minutes and SolidCraft takes
-several GB (only Cancel ends it). Of the 27 files that give no result through the plugin in
-300 s all but `wheel_mesh.f3d` are such designs; the check's limit is not the plugin's, which has none. Three files
+several GB (only Cancel ends it). The 7 files that give no result through the plugin in
+900 s are such designs; the check's limit is not the plugin's, which has none. Three files
 (copies of one design) are compared as the saved design holds them: SolidCraft had not healed
 two bodies yet when the importing process measured them (`docs/fusion/MAPPING.md` "Checking
 the plugin").
@@ -79,60 +80,53 @@ holes, Combines, OffsetFaces, circular patterns, cosmetic
 threads, a Form as the solid it made: `docs/fusion/MAPPING.md` "History"), each component decided alone, the design checked
 as it is handed over.
 
-**`EnderWire-Open-Initial.f3z`** held 32 components with their history in
-run 12. A design of many solids is opened whole only once the histories
-stand among themselves: run alone it gives 39 components as history in about 420 s (650 s
-before; 0.4.1 took 613 s under the same load), the bodies measured alone being the largest
-cost (240 s, cached in a run). The plugin gives the same histories as the command line, in 315 s.
-Since then 77 histories are kept (61 in run 15) and it takes 991 s with nothing cached: 261 s the
-bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft
-refuses only after minutes (read since the Loft is). No rule from the geometry cures it; it
-stays a TIMEOUT in a full run, as in run 15.
+**`EnderWire-Open-Initial.f3z`** keeps 77 histories run alone, in 991 s with nothing cached (261 s the
+bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft refuses
+only after minutes). It is a TIMEOUT in a full run, as in run 16.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Measured on ba05deb of 2026-12-24 (`tools/fusion_blockers.py --whole`) against the check
-of run 15: 550 files hold a history, in 4049 components that can have one (a component of base
-features only, or of a design that stores none, has nothing to import and is not counted); 2 files
-were not read (`DECODE_Differential_Turret_Fusion360.f3z`: 300 s; `OpenEarable ExG Earpiece.f3z`:
-no ZIP end record). **149 files are whole**, 1687 components hold their history; **116 more files**
-and 1086 components are read since and wait for the check. The other 285 are held by the check
-alone 92, the reading alone 103, both 32, bodies with no chain, alone or beside others, 58.
+history). Measured against run 16 (`tools/fusion_blockers.py --whole --report
+out/fusion/check-fusion.json`): 549 files hold a history, in 4037 components that can have one;
+**236 files are whole**, 2574 components hold their history. The other 313 are held by the check
+alone 170, the reading alone 43, both 37, bodies with no chain, alone or beside others, 59, not
+checked since 4. **At most 283 files are whole once the reading is complete, 490 were SolidCraft to
+keep every history read**: the check comes first now, the reading second.
 
-**At most 368 files are whole once the reading is complete**, 492 were SolidCraft to keep every
-history read. The order today, by whole files gained: profile regions 0 (the two files it alone held, `IC Bike SE v8.f3d` and `DUAL Encoder.f3d`, are held by more: SolidCraft refuses the first's fillets, DeleteFaces and OffsetFaces; the second's Extrude7, long before that profile, cuts a body the history does not make), extents at an object 0 (what is left SolidCraft does not have),
-profiles of faces 5, DeleteFace of other surfaces 2, single curves and several sketches 0 (read as far as it gains; `Splad v25.f3z` now stops at a fillet SolidCraft refuses), Emboss 8
-(large; on a flat face it is read, the curved ones stay), Loft 0 (what is left SolidCraft builds as another body). Of the 13 files held
-only by a history that is read whole and differs from the stored solid, 6 are cured, 6 are
-SolidCraft's (`docs/fusion/REFUSALS.md`) and one now stops at a fillet.
+What the check holds, by the first message of a file (224 files `history-rebuild`, 38
+`history-differs`):
 
-The table below was measured on f5a51a1; its counts of whole files are of then, its words of today.
-Each row adds to the ones above it. All are **upper bounds**, far above what a step has given so
-far (Split: 9 estimated, 1 gained): a step counts as reading every form of its reasons, and a
-history read since the check counts as passing it. The order is the whole files gained for the
-size of the work (small 1, medium 2, large 4), looking up to three steps ahead; the size of a
-row marked ~ is a guess. "Holds" is components / files / files it alone holds back.
+1. **Next: a base solid with edges off its faces** (about 20 files, most with one component open):
+   SolidCraft 0.72.1 words the warning of a Base or Derived feature anew ("their tolerances cover the
+   gaps", "N of them by 3.33e-3 mm or more, too far for a part accurate to 0.00001 mm", "N spline
+   patches continued past their knot range"), and `fusion_core::selfcheck` then takes the feature as
+   not built. Find out which of these leave the stored solid the reference. Two files lost their
+   whole history by it: `2133 Adafruit EZ-SFX with Headphone.f3d`, `6055 HSTX to DVI Adapter.f3d`.
+2. "The fillet is larger than the faces beside its edges allow": 58 files, 31 of the largest
+   group of 44 with one component open; the chamfer's like it 8. Mostly SolidCraft's
+   (`docs/fusion/REFUSALS.md`); to be sampled again on 0.72.1.
+3. "The blend failed ... a step of" 7, DeleteFace beside a cylinder 5, OffsetFaces that cannot move
+   a face 4, a fillet at a corner 4, a mirrored hole that ends above its face 3.
+4. `history-differs` in volume, area and centre 24, in area alone 10.
 
-| Step (what is left of it) | Size | Whole files gained | Whole so far | With SolidCraft's refusals lifted | Holds |
-|---|---|---|---|---|---|
-| 1. Profiles of faces, the rest: face not read (3 / 2 / 2: `HapCompass`, `FlangeCutter`; two forms of the recipe are in `docs/fusion/FORMAT.md`, not decoded), several faces with one not read (2 / 1 / 1), several copies of a face (1 / 1 / 1: `PrintNC-V3.0`), a revolve's (2 / 2 / 0), face not stored (1 / 1 / 0), a face of a component that stood elsewhere whose outline is not read (4 / 3: a weighted spline of degree 5, which a sketch of SolidCraft does not take). | medium | 3 | 189 | 264 | 20 / 12 / 2 |
-| 2. Fillets, the rest: nothing more to gain on SolidCraft 0.68.0. A tangency weight (14 / 9 / 9) and a choice of chamfer corner (4 / 3 / 1) SolidCraft does not have; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read) | small | 0 | 199 | 276 | |
-| 3. Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read) | medium | 1 | 205 | 282 | |
-| 4. Extents at an object, the rest: a start on a curved or slanted face and an end at a body with several faces there, which SolidCraft does not have; a face not stored, an object not read (ends on curved and slanted faces, of a face's extrude, of either side and at a face that runs along the extrude are read) | small | 0 | 210 | 289 | |
-| 5. DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain) | small | 0 | 210 | 291 | |
-| 6. PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each | small | 0 | 216 | 295 | |
-| 7. Profile regions, the rest (a sketch changed under an extrude has the regions the extrude's start faces show, where the file keeps them: about 34 components read): a loop not closed by whole curves, pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves, of regions, of two sides and of a sketch whose component stood elsewhere are read: 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build). 16 files are left with such a component, each held by something else too; the lead for start faces of which some are gone is in `docs/fusion/FORMAT.md` | medium | 0 | 220 | 303 | 104 / 73 / 1 |
-| 8. Loft, the rest: the 4 files it alone holds cannot be had from SolidCraft's loft (rails, three sections, a direction at an end: measured, another surface; `Biomecanichal...` a section that is no plane); left are a point, mapped points, a Loft's body moved, combined or brought into another component. A region with a hole and a mirror or pattern of a Loft are read: no file gained, the two components stop at fillets SolidCraft refuses (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off) | large | 7 | 227 | 311 | 46 / 34 / 5 |
-| 8b. Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers) | medium | | | | 206 / 39 / 7 |
-| 9. Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft or an extrude of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes and a Revolve held by other features too, a SurfaceStitch; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`) | large | 4 | 233 | 317 | 15 / 15 / 2 |
-| 10. Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured) | large | 5 | 240 | 330 | |
-| 11. OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces") | medium | 3 | 243 | 335 | 57 / 37 / 0 |
-| 12. Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read; a circular one of two instances over any angle too); the other Pipes (a Convert Mesh is read as the solid it made: 2 components read, no whole file; a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out) | medium each | 3 each | 252 | 344 | 96 / 20 / 1 |
-| 13. MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file) | medium | | | | 139 / 45 / 1 |
+What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). What is
+left of each step (upper bounds are in the tool's output):
 
-The tool's own second row, profiles of a sketch text, of single curves and of several sketches
-(270 / 77 / 7, 7 files, counted in "so far" from row 2 on), was mostly sketch texts, row 8b,
-which are read now (FORMAT.md "Extrude", "A sketch text"). "So far" is approximate
-where rows were put together. Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
+- Profiles of faces, the rest: face not read (3 / 2 / 2: `HapCompass`, `FlangeCutter`; two forms of the recipe are in `docs/fusion/FORMAT.md`, not decoded), several faces with one not read (2 / 1 / 1), several copies of a face (1 / 1 / 1: `PrintNC-V3.0`), a revolve's (2 / 2 / 0), face not stored (1 / 1 / 0), a face of a component that stood elsewhere whose outline is not read (4 / 3: a weighted spline of degree 5, which a sketch of SolidCraft does not take).
+- Fillets, the rest: nothing more to gain on SolidCraft 0.68.0. A tangency weight (14 / 9 / 9) and a choice of chamfer corner (4 / 3 / 1) SolidCraft does not have; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read)
+- Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read)
+- Extents at an object, the rest: a start on a curved or slanted face and an end at a body with several faces there, which SolidCraft does not have; a face not stored, an object not read (ends on curved and slanted faces, of a face's extrude, of either side and at a face that runs along the extrude are read)
+- DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain)
+- PCB boards: read (plating, slots, an outline from a derived sketch); all 11 boards of the corpus give exactly their stored solids, two still leave out one other body each
+- Profile regions, the rest (a sketch changed under an extrude has the regions the extrude's start faces show, where the file keeps them: about 34 components read): a loop not closed by whole curves, pieces of a profile, no curve of a loop left, open profiles (thin extrudes along single sketch curves, of regions, of two sides and of a sketch whose component stood elsewhere are read: 1 whole file of 35 measured; the other components read by it stop at a later fillet or chamfer SolidCraft does not build). 16 files are left with such a component, each held by something else too; the lead for start faces of which some are gone is in `docs/fusion/FORMAT.md`
+- Loft, the rest: the 4 files it alone holds cannot be had from SolidCraft's loft (rails, three sections, a direction at an end: measured, another surface; `Biomecanichal...` a section that is no plane); left are a point, mapped points, a Loft's body moved, combined or brought into another component. A region with a hole and a mirror or pattern of a Loft are read: no file gained, the two components stop at fillets SolidCraft refuses (a Loft between two sections of sketch regions is read: 1 component, 1 whole file of 34 measured; a planar face as a section too: 4 components read, all still exact solids, three because SolidCraft refuses a shell, fillets or chamfers, `z_chain_guide.f3d` 4 mm³ off)
+- Sketch texts, the rest: a text beside sketch curves in one profile (their faces cannot be told apart), a text whose faces are not all kept, a taper on two sides (an extrude of a sketch text is read, its outline from the faces the extrude made, as plain curves with the loss `text-outlines`; text components that stay solids are held by profiles of faces, fillets and chamfers)
+- Thicken (`BCE0AD0E`), the rest: one of a Form's surface body, and of a surface a Loft or an extrude of sketch curves makes, is written (`7-5`, `7-6 Example File.f3d` and `Turbine.f3d` have their history; `Design 16 v1.f3d` is read whole, but SolidCraft does not build its fillets). Left: a SurfaceOffset 11, two extrudes and a Revolve held by other features too, a SurfaceStitch; and a ComponentFromBodies of a body a Thicken made (4 components of `Micro Class Drone.f3d`)
+- Bodies of another component, the rest: the two Moves, the ComponentFromBodies reasons (a Combine's tools of another component, those Fusion only kept a copy of, and a Combine whose result goes into a new component are read as their exact solids: 51 and 11 components read, 3 whole files measured)
+- OffsetFaces: faces on planes, cylinders, cones, tori, spheres and spline surfaces are read; left are a face not stored (8 components), no point inside, a face not read and another form (1 each), none held by it alone. The 21 components read by it stay exact solids: SolidCraft refuses the offset or stops at another feature (`docs/fusion/MAPPING.md` "OffsetFaces")
+- Other pattern forms: of faces that are no round hole's (a pattern or Mirror of an imported body's holes repeats a cut of the hole: 37 components read), symmetric with an extent and an even count (rectangular patterns on both sides of their start, with instances left out, and each copy by its body are read: 33 components read; a circular one of two instances over any angle too); the other Pipes (a Convert Mesh is read as the solid it made: 2 components read, no whole file; a round Pipe along a whole path of sketch curves is read: 7 components read, 1 whole file measured; an `Align` is read as the move it stores: 16 components read, 1 whole file measured; mesh features are passed over, the mesh bodies named as left out)
+- MoveFace, the rest: a record or a list of faces not read, a body not found (a MoveFace is read as one feature for each face it changes, a chamfer taken along made again: 39 components read, 5 whole by the importer's check; the rule for a turn is not confirmed on a file)
+
+Left of Draft: `face not read` 3, `two angles` 2, inside a Mirror
 or pattern 3. Left of Split: a curved face (`4-4 Sample File.f3d`), the order of more than two
 lumps (`endstop` of `uniDelta.f3z`), a body as tool that is solid or a bent sheet (one flat
 sheet is read: `Assem1.f3z` is whole). Left of SplitFace: a body as tool, several
@@ -154,12 +148,6 @@ What the first rounds left, by components that name the reason (alone or beside 
 - ContourFlange is read, as SolidCraft sheet metal. Left: an angle of 0 and a flange with a width
   of its own; SolidCraft builds two flanges that meet at a corner otherwise and refuses a cut
   across a bend (`docs/fusion/MAPPING.md`).
-
-How it was counted: `python3 tools/fusion_blockers.py --whole --report
-out/fusion/check-fusion.json` (`autodesk2sc --history-blockers`: every reason of every
-component). Its three lists name every blocker with the smallest file. The check holds 164
-components in 104 files listed there as "not checked": 132 of them are features SolidCraft
-refuses (run 15's command line gave the wrong name; the next run says `history-rebuild`).
 
 Where those that differ, or stop in a feature, depart: 78 files up to 20 MB, 20 of them held by
 the check alone, feature by feature against the steps the file keeps (`tools/fusion_depart.py`,
@@ -256,10 +244,7 @@ Also ours: a fillet whose edge the body no longer has, which
 SolidCraft builds on another edge (`ElbowBracket.f3d`, `docs/fusion/REFUSALS.md` "Looked at
 and ours").
 
-The timeouts of the opened stage (11: run 12's ten and EnderWire) and of the plugin (16, five
-of them ended by a signal) are not looked into beyond EnderWire. `TechCNC_AP4060_25052026.f3d`
-is near the limit since its `Vacuum table` comes with its history (262 s alone, 23 s in run 15):
-a timeout there in the next full run is speed, not a wrong result. Also open:
+Also open:
 - no profile bounded by a spline or an ellipse of a real file is confirmed by a built history
   (`docs/TEST-FILES-WANTED.md`);
 - `Insert3` of `Case_Revision 1` builds 1 body where the file stores 2 (which lump of an
@@ -311,24 +296,17 @@ Read the current lists at the top of `out/check-report.md`; Inventor's counts ar
 - **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1022, `part-not-found`
   524, part not measured by SolidCraft 110 (not compared), `occurrence-no-document` 89,
   `part-solid-refused` 13.
-- **Fusion files that do not open exact** (run 15, by files; the list is in
-  `out/fusion/check-fusion.md`): a body SolidCraft reads with faces left out 34 or as open 27
+- **Fusion files that do not open exact** (run 16, by files; the list is in
+  `out/fusion/check-fusion.md`): a body SolidCraft reads with faces left out 30 or as open 19
   (not confirmed, left out); occurrences not read 25; the reader's refusals: lump with several
-  shells 21, `VBL_SURF` 15, edge 13 or vertex 12 off a spline surface, vertex off an intcurve
-  13, body not closed 10, edge shared by more than two faces 9, a left-handed
-  `helix_spl_circ` 8. The body reasons are Inventor's too: one fix in the shared reader moves
-  both.
-- **Fusion histories** (run 15, files where it is a component's first reason): history not
-  checked 104, DeleteFace 74, PasteBodies 69, a feature SolidCraft does not build 54,
-  ComponentFromBodies 46, MoveFace 40, Sweep 34, Loft 33, a Combine with bodies of another
-  component 27, a solid that differs in volume, area and centre 25, Draft 21, a sketch text 21.
-- **Time and memory**: no result in 300 s for 26 assemblies and 13 parts (run 78), 15 Fusion
-  designs, 21 files opened as designs and 27 through the plugin (run 15). The 13 new ones are
-  all the plugin's: files whose histories are read now and take longer to check (the three
-  Voron assemblies, `V0.2R1_Master_Assembly.f3d`, two PrintNC Metalcutters and their cabinet,
-  `Full Field.f3d`, `Kitbot 2026 with Bumpers.f3d`, `Ender SW Release_2.f3d`,
-  `RCM_f360_archive.f3z`, `EnderWire-Open-Initial.f3z`), and one small file,
-  `wheel_mesh.f3d`: exact in 3 s before, 225 s on the command line now. Assemblies and plugin stages run with `--jobs
+  shells 19, edge 17 or vertex 14 off a spline surface, `VBL_SURF` 15, vertex off an intcurve
+  12, edge shared by more than two faces 11, body not closed 11, a left-handed `helix_spl_circ` 8.
+  The body reasons are Inventor's too: one fix in the shared reader moves both.
+- **Fusion histories** (run 16, files where it is a component's reason): a feature SolidCraft does
+  not build 224, feature kinds not read 47, a solid that differs 38, solids left out 22, Sweep 14,
+  Split 12, a Combine's body 12, a base feature's body not read 10.
+- **Time and memory**: no result in 300 s for 26 assemblies and 13 parts (run 78), 5 Fusion
+  designs, 11 files opened as designs and 7 through the plugin in 900 s (run 16). Assemblies and plugin stages run with `--jobs
   4`, Fusion's plugin stage with 2. The 5 assemblies that differ are
   designs larger than SolidCraft's 256 MB limit for a design file.
 
