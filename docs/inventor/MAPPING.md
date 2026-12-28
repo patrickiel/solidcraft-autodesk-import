@@ -2939,7 +2939,9 @@ reader's `tolerance_mm` is 0. SolidCraft says so when it reads the STEP, as the 
 the import feature in `timeline[]` of `solidcraft-cli eval` and of `document.inspect` (the
 plugin's look through `evaluate` sees the same text): "solid #139: 4 edges lie off their
 faces' surfaces by more than 0.00001 mm: their tolerances are the gaps they have (up to
-1.417e-3 mm)", mm, one clause per solid, joined by "; ", sometimes ended "(+N more)".
+1.417e-3 mm)", since 0.72.1 "... surfaces (up to 1.417e-3 mm, the edge from (x, y, z) to (x, y,
+z)): their tolerances cover the gaps", mm, one clause per solid, joined by "; ", sometimes ended
+"(+N more)".
 `oracle::reported_gap` takes the largest "up to" of the stored solid's measure (0 when none).
 Such a body's faces are exact surfaces trimmed by edges up to g off them: what SolidCraft
 measures of its area is off, the material it bounds is not. So g widens the **area only**
