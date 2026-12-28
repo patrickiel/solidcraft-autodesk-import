@@ -2,7 +2,7 @@
 //! a design. Only what the model says is written: names of edges and faces, parameter names of
 //! feature inputs, body names and id counters are SolidCraft's to derive when it opens the file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
@@ -1001,6 +1001,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     // the part's own work planes, axes and points, after every other feature (MAPPING.md
     // "Work planes, axes and points")
     let hidden_work = work_features(part, name, base, &mut features, &mut losses);
+    name_formulas(&mut params, &mut features);
     let mut json = json!({ "format": FORMAT, "name": name, "units": "mm", "params": params, "features": features });
     set_sketch_visibility(&mut json, &hidden, &shown);
     if !hidden_work.is_empty() {
@@ -1304,6 +1305,48 @@ pub fn rebase(features: &mut [Value], by: i64, component: u64) {
     }
 }
 
+/// A sketch dimension in a document names a parameter; `sketch.dimension` takes a formula too
+/// and SolidCraft makes a model parameter `dN` for it. The same is done here: every formula
+/// gets a parameter with the next free `dN`, behind the prefix of its part in an assembly
+/// ([`parameter_prefix`]: what stands before the first `__` of the first name in it).
+fn name_formulas(params: &mut Vec<Value>, features: &mut [Value]) {
+    let mut names: HashSet<String> = params
+        .iter()
+        .filter_map(|p| Some(p["name"].as_str()?.to_ascii_lowercase()))
+        .collect();
+    let mut n = 0;
+    for feature in features {
+        let Some(constraints) = feature
+            .pointer_mut("/sketch/constraints")
+            .and_then(Value::as_array_mut)
+        else {
+            continue;
+        };
+        for c in constraints {
+            let Some(formula) = c["param"].as_str().map(str::to_string) else {
+                continue;
+            };
+            if names.contains(&formula.to_ascii_lowercase()) {
+                continue;
+            }
+            let prefix = formula
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .find_map(|word| Some(&word[..word.find("__")? + 2]))
+                .unwrap_or("");
+            let name = loop {
+                let name = format!("{prefix}d{n}");
+                n += 1;
+                if names.insert(name.to_ascii_lowercase()) {
+                    break name;
+                }
+            };
+            let unit = if c["type"] == "angle" { "deg" } else { "mm" };
+            params.push(json!({ "name": name, "expr": formula, "unit": unit, "model": true }));
+            c["param"] = json!(name);
+        }
+    }
+}
+
 /// The prefix the parameters of the part named `name` get inside an assembly (MAPPING.md
 /// "Assemblies: parts with their history"): the name with everything but ASCII letters and
 /// digits as `_`, runs of `_` as one and none at its end, at most 32 characters, `p_` in front
@@ -1597,6 +1640,34 @@ pub(crate) mod tests {
             shown: None,
         }));
         part
+    }
+
+    #[test]
+    fn a_formula_of_a_dimension_becomes_a_parameter() {
+        let mut params = vec![
+            json!({ "name": "bar__da", "expr": "10 mm" }),
+            json!({ "name": "BAR__D0", "expr": "1 mm" }),
+        ];
+        let mut features = vec![
+            json!({ "type": "extrude" }),
+            json!({ "sketch": { "constraints": [
+                { "type": "coincident" },
+                { "type": "diameter", "param": "bar__da" },
+                { "type": "distance", "param": "(2 * bar__da) / 2" },
+                { "type": "angle", "param": "180 deg / 7" },
+            ] } }),
+        ];
+        super::name_formulas(&mut params, &mut features);
+        let c = &features[1]["sketch"]["constraints"];
+        assert_eq!(c[1]["param"], "bar__da");
+        assert_eq!(c[2]["param"], "bar__d1");
+        assert_eq!(c[3]["param"], "d2");
+        assert!(features[0].get("sketch").is_none());
+        assert_eq!(
+            params[2],
+            json!({ "name": "bar__d1", "expr": "(2 * bar__da) / 2", "unit": "mm", "model": true })
+        );
+        assert_eq!(params[3]["unit"], "deg");
     }
 
     /// Text parameters are a list of their own; a 3D sketch is a sketch on XY with 3D on
