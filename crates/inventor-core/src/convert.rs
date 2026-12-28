@@ -6485,8 +6485,9 @@ impl<'a> Converter<'a> {
                 while !self.body_names_used.insert(tool.clone()) {
                     tool.push_str(" (tool)");
                 }
-                let k = self.out.counts.import;
+                // (counted first, as every import is: the number is the name of its file)
                 self.out.counts.import += 1;
+                let k = self.out.counts.import;
                 self.out.steps.push(Step::Import(Import {
                     name: tool.clone(),
                     file: format!("imported/{k}.step"),
