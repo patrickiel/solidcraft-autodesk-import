@@ -1849,8 +1849,9 @@ component stays its solids):
   that way: counts and distances as parameters' names, and a pattern in a component
   below the root. **A pattern or a Mirror of faces** is written as one of the features that
   made the faces, for each face the last one before the pattern that an operation in its
-  tags belongs to, and every fillet and chamfer whose operation is in them (`history::blends_in`),
-  in the timeline's order (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
+  tags belongs to, and every fillet, chamfer, pattern and Mirror of features whose operation is in them
+  (`history::beside_maker`; without the earlier pattern the copies of a block a later join
+  carried on are not repeated), in the timeline's order (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
   as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
   the maker. When the faces picked are only some of the holes of one cut, only these are

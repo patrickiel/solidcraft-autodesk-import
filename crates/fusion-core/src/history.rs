@@ -11383,21 +11383,28 @@ fn made_by(pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>
     place.map(|at| list[at])
 }
 
-/// The fillets and chamfers of `list` that an operation in the tags `tags` of a face belongs
-/// to: a round that lies on a later feature's face is one face with it, and has both's tags.
-fn blends_in(design: &Design, pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>)]) -> Vec<u64> {
+/// The fillets and chamfers of `list`, and the patterns and Mirrors `copies` says yes to, that
+/// an operation in the tags `tags` of a face belongs to: a round, or a face a pattern made, that
+/// lies on a later feature's face is one face with it, and has both's tags.
+fn beside_maker(design: &Design, pairs: &BTreeSet<(u64, u64)>, list: &[u64], tags: &[(String, Vec<i32>)], copies: &dyn Fn(u64) -> bool) -> Vec<u64> {
     let numbers = tags.iter().flat_map(|t| &t.1).filter_map(|n| u64::try_from(*n).ok());
     let of = numbers.flat_map(|n| pairs.range((n, 0)..=(n, u64::MAX))).map(|p| p.1);
-    of.filter(|f| [FILLET, CHAMFER].contains(&design.group(*f)) && list.contains(f)).collect()
+    let kind = |f: u64| match design.group(f) {
+        FILLET | CHAMFER => true,
+        MIRROR | PATTERN | CIRCULAR => copies(f),
+        _ => false,
+    };
+    of.filter(|f| list.contains(f) && kind(*f)).collect()
 }
 
 /// The features that made the faces the holder of a pattern or a Mirror lists, a feature it
-/// names itself among them, in the timeline's order. Else what stands in the way.
-fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &'static str> {
+/// names itself among them, in the timeline's order. `copies`: whether a pattern or a Mirror is
+/// one of features. Else what stands in the way.
+fn face_makers(design: &Design, list: &[u64], holder: u64, copies: &dyn Fn(u64) -> bool) -> Result<Vec<u64>, &'static str> {
     let pairs = operation_pairs(design).ok_or("a table of operations that is not read")?;
     let mut out = Vec::new();
     for selection in listed(design, holder).filter(|l| !l.is_empty()).ok_or("a list of faces that is not read")? {
-        let mut blends = Vec::new();
+        let mut beside = Vec::new();
         let maker = if design.group(selection) == PLANE_SELECTION {
             held_feature(design, selection)
         } else {
@@ -11406,11 +11413,11 @@ fn face_makers(design: &Design, list: &[u64], holder: u64) -> Result<Vec<u64>, &
                 _ => None,
             };
             let tags = tags.ok_or("a face whose recipe is not read")?;
-            blends = blends_in(design, &pairs, list, &tags);
+            beside = beside_maker(design, &pairs, list, &tags, copies);
             made_by(&pairs, list, &tags)
         };
         out.push(maker.ok_or("a face no feature before it made")?);
-        out.extend(blends);
+        out.extend(beside);
     }
     out.sort_by_key(|f| list.iter().position(|g| g == f));
     out.dedup();
@@ -11744,7 +11751,9 @@ fn held_bores(design: &Design, shared: &Shared, component: u64, holder: u64, res
 fn held_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], holder: Option<u64>, resized: &[(usize, Resized)], own: &dyn Fn(u64) -> std::ops::Range<usize>, features: &[Feature]) -> Result<(Vec<u64>, Vec<Bore>), String> {
     let holder = holder.ok_or("has no list of faces")?;
     let bores = || held_bores(design, shared, component, holder, resized);
-    match face_makers(design, list, holder) {
+    // one of whole bodies is not repeated
+    let copies = |f: u64| own(f).all(|at| !matches!(&features[at], Feature::Mirror { bodies, .. } | Feature::Pattern { bodies, .. } | Feature::Circular { bodies, .. } if !bodies.is_empty()));
+    match face_makers(design, list, holder, &copies) {
         Ok(makers) if makers.iter().any(|m| own(*m).any(|at| cuts_several(features, at))) => match bores() {
             Ok(bores) if makers.iter().any(|m| own(*m).any(|at| cuts_beside(features, at, &bores))) => Ok((Vec::new(), bores)),
             _ => Ok((makers, Vec::new())),
@@ -22700,7 +22709,7 @@ mod tests {
         let v = 8;
         let id = |group: &str| format!("{group}-0000-0000-0000-000000000000");
         let (holder, face, by_name, tags, name) = (id(PROFILE), id(FACES_PROFILE), id(PLANE_SELECTION), id(RECIPE), id(PLANE_NAME));
-        let (cut, bent, table) = (id(EXTRUDE), id(FILLET), id(OPERATIONS));
+        let (cut, bent, pattern, table) = (id(EXTRUDE), id(FILLET), id(PATTERN), id(OPERATIONS));
         let refs = |ids: &[u64]| ids.iter().fold(vec![0, 0], |out, i| [out, plain(*i, v)].concat());
         let list = |ids: &[u64]| [vec![0, 0], (ids.len() as u32).to_le_bytes().to_vec(), refs(ids)[2..].to_vec()].concat();
         let pairs = |of: &[(u64, u64)]| {
@@ -22718,6 +22727,10 @@ mod tests {
                 (&holder, 12, "", list(&[24])),
                 (&holder, 13, "", list(&[25])),
                 (&holder, 14, "", list(&[26])),
+                (&holder, 15, "", list(&[27])),
+                (&face, 27, "", refs(&[35])),
+                // the copy of a pattern, carried on by the later cut
+                (&tags, 35, "", recipe(&[&[("4", &[301, 304]), ("1", &[302])]], "bounded_face_recipe_data")),
                 (&face, 26, "", refs(&[34])),
                 // a round of the fillet that lies on a face of the later cut
                 (&tags, 34, "", recipe(&[&[("1", &[303]), ("3", &[302])]], "bounded_face_recipe_data")),
@@ -22737,24 +22750,27 @@ mod tests {
                 (&cut, 50, "", vec![0, 0]),
                 (&cut, 51, "", vec![0, 0]),
                 (&bent, 52, "", vec![0, 0]),
-                (&table, 60, "", pairs(&[(301, 50), (302, 51), (303, 52)])),
+                (&pattern, 53, "", vec![0, 0]),
+                (&table, 60, "", pairs(&[(301, 50), (302, 51), (303, 52), (304, 53)])),
             ],
             &[],
         );
         let mut meta = structure::meta(&meta).unwrap();
         meta.classes.iter_mut().filter(|c| c.guid.starts_with(OPERATIONS)).for_each(|c| c.version = 0);
-        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE) || c.guid.starts_with(FILLET)).for_each(|c| c.base = format!("{FEATURE}-0000-0000-0000-000000000000"));
+        meta.classes.iter_mut().filter(|c| c.guid.starts_with(EXTRUDE) || c.guid.starts_with(FILLET) || c.guid.starts_with(PATTERN)).for_each(|c| c.base = format!("{FEATURE}-0000-0000-0000-000000000000"));
         let design = Design::new(&meta, &bulk).unwrap();
         let list = [50, 51, 52];
-        assert_eq!(face_makers(&design, &list, 10), Ok(vec![50, 51]));
-        assert_eq!(face_makers(&design, &list, 11), Ok(vec![50, 52]));
-        assert_eq!(face_makers(&design, &list, 12), Err("a face no feature before it made"));
-        assert_eq!(face_makers(&design, &list, 13), Err("a face whose recipe is not read"));
-        assert_eq!(face_makers(&design, &[50, 52, 51], 14), Ok(vec![52, 51]));
-        assert_eq!(face_makers(&design, &list, 14), Ok(vec![52]));
+        assert_eq!(face_makers(&design, &list, 10, &|_| true), Ok(vec![50, 51]));
+        assert_eq!(face_makers(&design, &list, 11, &|_| true), Ok(vec![50, 52]));
+        assert_eq!(face_makers(&design, &list, 12, &|_| true), Err("a face no feature before it made"));
+        assert_eq!(face_makers(&design, &list, 13, &|_| true), Err("a face whose recipe is not read"));
+        assert_eq!(face_makers(&design, &[50, 52, 51], 14, &|_| true), Ok(vec![52, 51]));
+        assert_eq!(face_makers(&design, &list, 14, &|_| true), Ok(vec![52]));
+        assert_eq!(face_makers(&design, &[50, 53, 51], 15, &|_| true), Ok(vec![53, 51]));
+        assert_eq!(face_makers(&design, &[50, 53, 51], 15, &|_| false), Ok(vec![51]));
         // only what stands before the pattern
-        assert_eq!(face_makers(&design, &[51], 14), Ok(vec![51]));
-        assert_eq!(face_makers(&design, &[51], 11), Err("a face no feature before it made"));
+        assert_eq!(face_makers(&design, &[51], 14, &|_| true), Ok(vec![51]));
+        assert_eq!(face_makers(&design, &[51], 11, &|_| true), Err("a face no feature before it made"));
         assert_eq!(operations(&design, 51), Some(BTreeSet::from([302])));
     }
 
