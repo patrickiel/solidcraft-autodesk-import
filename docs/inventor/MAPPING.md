@@ -1068,6 +1068,9 @@ feature's name (`NAME_sketch`, `NAME`), driven by the generator's own parameters
 Not carried over (`feature-error`): ends that are not round; copies that do not stand evenly;
 several slots with round corners at the floor.
 
+35 parts with a keyway have been checked with SolidCraft 0.72.1: 29 exact and three within
+tolerance, on both routes. Two of the other three lose an iFeature.
+
 **Move body, direct edit** of whole bodies (FORMAT.md of the same name; `placing.rs`) → one
 `solid.move` or `solid.scale` with the feature's name, on the bodies it names by the names they
 have in SolidCraft. The matrix says what is done; a typed parameter is written where it says the
@@ -1122,7 +1125,12 @@ end of a shaft made again. Here in addition:
   the bodies before it, no name for the body, no body yet, an earlier feature lost.
 
 62 features in 28 parts are written, as 129 steps; 18 of these parts lose no feature then.
-SolidCraft has not yet confirmed them, nor that the command takes `name`.
+With SolidCraft 0.72.1 ten of the parts are exact and one is within tolerance. It refuses 32 steps
+in 14 parts ("the face can't be moved by this amount", "its surface opens across its seam"): each
+is left out and named. In `FAB-CAM013`, `FAB-P0026` and `Blade-3` the solid is right all the same,
+so the plugin, for which a refused feature counts, gives the exact body there. `pielers2.ipt` is
+the other way round: a command script's `Move1` after its fillet is refused, the same feature in
+a design document is built and exact.
 
 **Size**, the direct edit (FORMAT.md "Direct edit Size") → `solid.offset_face {faces, distance,
 body, name}` (document: `{"type": "offset_face", faces, distance, body}`). Both count along the
@@ -1137,8 +1145,9 @@ face's outward normal. Faces, their points and the body's name as for moved face
   (none of these three seen).
 
 7 features in 5 parts are written, and these parts lose no feature then; the other 23 stand
-behind an earlier feature that is lost (22) or have no step (1). SolidCraft has not yet
-confirmed them.
+behind an earlier feature that is lost (22) or have no step (1). With SolidCraft 0.72.1
+`gt2-20t-6-5.ipt` is exact; three steps in three parts are refused, `Size3` of `ASF-10001` one of
+them (the solid is right without it).
 
 **Face Draft** (FORMAT.md "Face Draft") → `solid.draft {faces, angle, neutral: {origin, normal},
 pull, body, name}` (document: `{"type": "draft", faces, angle, neutral: {"type": "custom", plane},
@@ -1162,7 +1171,8 @@ pull, body}`). Faces, their points and the body's name as for moved faces.
 other 33 stand behind an earlier feature that is lost (29) or have no body yet (1), no name for
 the body (`Chip stand.ipt`), or a face that is not of these forms afterwards (`474-1113`
 `FaceDraft3`, `T1HDM-110` `FaceDraft3`). No case written yet has a face that leaned before or
-needs two steps. SolidCraft has not yet confirmed them.
+needs two steps. SolidCraft 0.72.1 builds every one; eleven parts are exact and two within
+tolerance, on the command script.
 
 **Combine** (FORMAT.md "Combine") → `solid.combine {target, tools, operation, keep_tools, name}`
 (document: `{"type": "combine", operation, target, tools, keep_tools}`), the bodies by their
@@ -1177,8 +1187,9 @@ names (*Several bodies*, whose rule of when a body can be named holds here too).
   `one_body` would keep them together. No such case is known.
 
 27 features in 23 parts are written (13 joins, 14 cuts); 16 of these parts lose no feature then.
-The other 67 stand behind an earlier feature that is lost. SolidCraft has not yet confirmed
-them.
+The other 67 stand behind an earlier feature that is lost. SolidCraft 0.72.1 builds all but one
+(`Kombinieren1` of `OberArm_A.ipt`: a tool body already fails its check). `0.125 Pop Rivet` is exact; the others have no stored solid
+to compare with, only its box.
 
 **Fillet** → one `solid.fillet {edges: [[x, y, z], ...], radius: parameter name, name}` per set
 (the second and further sets of a feature are named `name_2`, ...). Each edge of the set is

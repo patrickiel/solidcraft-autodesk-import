@@ -1236,10 +1236,9 @@ different shafts, 11 in 11 different hubs (2011 to 2024), in one of four fixed o
 - **The hub generator bores the hub to `da_d` too**, from the start plane to the end plane: a hub
   with no bore or a smaller one has the round wall of diameter `da_d` in the stored solid, and
   no other feature makes it (`Keilriemenscheibe2.ipt`: 5.3 mm before, 8 mm after; also
-  `Grooved Pulley31.ipt`, `Spur Gear11.ipt`, `Wechsel_Stirnrad1.ipt`). With the bore cut too, 18
+  `Grooved Pulley31.ipt`, `Spur Gear11.ipt`, `Wechsel_Stirnrad1.ipt`). With the bore cut too, 19
   more hubs rebuild exactly. The history kept with the stored solid has no step of these
   features (`Keilriemenscheibe2.ipt`, `Grooved Pulley31.ipt`, `Spur Gear11.ipt`).
-- **Open:** `Spur Gear21.ipt` with 428 faces is off by -0.027 % of its volume from the keyway on.
 - **Evidence:** floor, sides and end cylinders of every keyway and every copy in the stored
   solids of the 22 parts with these forms, within 2e-4 mm (the comparison's own limit; `da_t` is
   not the diameter's depth, and the shaft's wall does not come in).

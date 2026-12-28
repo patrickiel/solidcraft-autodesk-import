@@ -2858,7 +2858,8 @@ impl<'a> Converter<'a> {
     /// Whether the feature being converted made the round wall of `radius` about the axis
     /// through `at` along the unit vector `dir`, for a feature that has no step in the history
     /// kept with the stored solid: the final body has the wall, and the bodies after the last
-    /// feature before it that has a step do not.
+    /// feature before it that has a step do not. A body that could not be read there does not
+    /// matter: the wall is one of the final body in any case.
     fn made_wall(&self, at: V3, dir: V3, radius: f64) -> bool {
         let wall = |solid: &Solid| {
             solid
@@ -2891,7 +2892,7 @@ impl<'a> Converter<'a> {
             around.is_ok().then_some(around)
         });
         before.is_some_and(|around| match &*around {
-            Ok(a) => a.left_out.is_empty() && !a.after.is_empty() && !a.after.iter().any(wall),
+            Ok(a) => !a.after.is_empty() && !a.after.iter().any(wall),
             Err(_) => false,
         })
     }
