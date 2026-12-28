@@ -12743,6 +12743,14 @@ fn is_base(group: &str) -> bool {
     group == BASE_FEATURE || group == DERIVED
 }
 
+/// Whether the bodies each feature of `list` made have to be known: one of them names bodies,
+/// or a join or cut may stand before a body it does not name, for there is a base feature or
+/// more than one feature that makes a new body.
+fn finds_bodies(design: &Design, list: &[u64]) -> bool {
+    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+        || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
+}
+
 /// Whether a feature of the class `group` stands in a history as import features of its
 /// bodies: a base feature, a Form or a Convert Mesh.
 fn is_imported(group: &str) -> bool {
@@ -13125,10 +13133,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     // the body records each feature made, when a feature that names bodies has to find them
     let mut records: HashMap<u64, Vec<u64>> = HashMap::new();
-    if brought.is_some_and(|b| !b.beside.is_empty())
-        || list.iter().any(|f| matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
-        || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
-    {
+    if brought.is_some_and(|b| !b.beside.is_empty()) || finds_bodies(design, list) {
         for r in design.of(BODY_RECORD) {
             if let Some((_, maker, _)) = body_record(design, r) {
                 records.entry(maker).or_default().push(r);
@@ -21392,6 +21397,21 @@ mod tests {
     /// 14 name both, those of 15 the 33, those of 16 the 34 (body 44), the one of 17 none.
     fn joined(kind: &str, join: Vec<u8>, later: &[(&str, u64, Vec<u8>)], own: &[u64], gone: &[u64]) -> BTreeSet<u64> {
         both(kind, join, later, own, gone).0
+    }
+
+    /// `Z stepper bracket` of T1's `New assembly.f3z`: a derived body beside the one the joins name.
+    #[test]
+    fn a_base_feature_beside_one_extrude_has_the_joins_name_their_body() {
+        let asked = |later: &[(&str, u64, Vec<u8>)], list: &[u64]| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, 4, &[&[], &[], &[]], 0), later, &[]);
+            finds_bodies(&Design::new(&meta, &bulk).unwrap(), list)
+        };
+        assert!(!asked(&[], &[10]));
+        let derived = [(DERIVED, 90, vec![0, 0])];
+        assert!(asked(&derived, &[90, 10]));
+        assert!(!asked(&derived, &[10]));
+        let second = [(EXTRUDE, 91, sweep(false, 4, &[&[], &[], &[]], 0))];
+        assert!(asked(&second, &[10, 91]));
     }
 
     /// `Iteration 1.f3z`, `1st stage planet carrier`: Extrude4 cuts the hub out of the body
