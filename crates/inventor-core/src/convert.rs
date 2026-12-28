@@ -2852,6 +2852,47 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the feature being converted made the round wall of `radius` about the axis
+    /// through `at` along the unit vector `dir`, for a feature that has no step in the history
+    /// kept with the stored solid: the final body has the wall, and the bodies after the last
+    /// feature before it that has a step do not.
+    fn made_wall(&self, at: V3, dir: V3, radius: f64) -> bool {
+        let wall = |solid: &Solid| {
+            solid
+                .faces
+                .iter()
+                .any(|f| match solid.surfaces.get(f.surface) {
+                    Some(Surface::Cone {
+                        centre,
+                        axis,
+                        radius: r,
+                        ratio,
+                        sine,
+                        ..
+                    }) => {
+                        let off = cross(sub(*centre, at), dir);
+                        *sine == 0.0
+                            && (ratio - 1.0).abs() < 1e-9
+                            && (r - radius).abs() < 1e-3
+                            && dot(off, off).sqrt() < 1e-3
+                            && unit(*axis).is_ok_and(|a| dot(a, dir).abs() > 1.0 - 1e-9)
+                    }
+                    _ => false,
+                })
+        };
+        if !self.solid.is_some_and(wall) {
+            return false;
+        }
+        let before = self.built.iter().rev().find_map(|(number, _)| {
+            let around = self.around_of(self.m.get(*number)?.index?);
+            around.is_ok().then_some(around)
+        });
+        before.is_some_and(|around| match &*around {
+            Ok(a) => a.left_out.is_empty() && !a.after.is_empty() && !a.after.iter().any(wall),
+            Err(_) => false,
+        })
+    }
+
     /// Whether one of `solids` has an edge through `p`: on its curve, and no farther from
     /// its middle than its ends are unless it is closed.
     fn has_edge_at(solids: &[Solid], p: V3, tol: f64) -> bool {
@@ -10418,6 +10459,7 @@ impl<'a> Converter<'a> {
         let along = dot(sub(start.0, on_axis), normal);
         let centre = mul(add(on_axis, mul(normal, along)), 10.0);
 
+        let mut bore = None;
         let (frame, items, inside, extent) = if shaft {
             for own in ["da_X1", "da_X2"] {
                 if (given(own)?.1 - width.1 / 2.0).abs() > 1e-6 {
@@ -10452,14 +10494,18 @@ impl<'a> Converter<'a> {
             if (dot(across, normal).abs() - 1.0).abs() > 1e-9 || length < 1e-6 {
                 return Err("the plane it ends at does not lie behind the one it starts at".into());
             }
-            let (items, inside) = keyway::Groove {
+            let groove = keyway::Groove {
                 bore: (&diameter.0, diameter.1),
                 width: (&width.0, width.1),
                 depth: (&depth.0, depth.1),
                 corner: corner.as_ref().map(|c| (c.0.as_str(), c.1)),
+            };
+            let (items, inside) = groove
+                .outline()
+                .ok_or("its numbers do not give a keyway")?;
+            if self.made_wall(centre, normal, diameter.1 / 2.0) {
+                bore = Some(groove.circle());
             }
-            .outline()
-            .ok_or("its numbers do not give a keyway")?;
             let frame = Frame {
                 origin: centre,
                 x: cross(out, normal),
@@ -10472,28 +10518,36 @@ impl<'a> Converter<'a> {
         if floor.is_some() && copies > 1.0 {
             return Err("its several keyways have round corners at the floor, which are not carried over yet".into());
         }
-        let sketch = format!("{name}_sketch");
-        self.out.steps.push(Step::Sketch(Sketch {
-            name: sketch.clone(),
-            plane: SketchPlane::Free,
-            frame,
-            items,
-            wires: Vec::new(),
-            shown: Some(false),
-        }));
-        self.out.steps.push(Step::Extrude(Extrude {
-            name: name.to_string(),
-            sketch,
-            profiles: vec![inside],
-            operation: Operation::Cut,
-            direction: Direction::Negative,
-            distance: Some(distance),
-            distance2,
-            to: None,
-            from: None,
-            taper: None,
-        }));
         let mut b = Built::new(name, kind);
+        let mut cut = |own: &str, frame, items, inside, distance, distance2| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame,
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation: Operation::Cut,
+                direction: Direction::Negative,
+                distance: Some(distance),
+                distance2,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        if let Some((items, inside)) = bore {
+            let own = format!("{name}_bore");
+            cut(&own, frame.clone(), items, inside, distance.clone(), None);
+            b.more.push(own);
+        }
+        cut(name, frame, items, inside, distance, distance2);
         if let (Some(at), Some((radius, _))) = (floor, corner) {
             let own = format!("{name}_floor");
             self.out.steps.push(Step::Fillet(Fillet {
