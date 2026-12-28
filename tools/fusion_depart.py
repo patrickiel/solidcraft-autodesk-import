@@ -35,7 +35,7 @@ def alone(document, component):
     features = document["features"]
     kept = [f for f in features if f.get("component", 0) == component]
     own = [dict(c, parent=0) for c in document.get("components", []) if c["id"] == component]
-    return {**{k: document[k] for k in ("format", "name", "units", "params") if k in document}, "components": own, "features": kept}
+    return {**{k: document[k] for k in ("format", "name", "units", "params", "sheet") if k in document}, "components": own, "features": kept}
 
 
 def measured(design, steps, work):
@@ -59,7 +59,7 @@ def total(bodies):
         return (0, 0.0, 0.0, None)
     low = [min(b["bbox"]["min"][i] for b in bodies) for i in range(3)]
     high = [max(b["bbox"]["max"][i] for b in bodies) for i in range(3)]
-    return (len(bodies), sum(b["volume_mm3"] for b in bodies), sum(b["area_mm2"] for b in bodies), low + high)
+    return (len(bodies), sum(b["volume_mm3"] or 0.0 for b in bodies), sum(b["area_mm2"] for b in bodies), low + high)
 
 
 def same(a, b):

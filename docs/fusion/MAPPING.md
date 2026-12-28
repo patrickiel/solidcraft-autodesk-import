@@ -1596,6 +1596,10 @@ component stays its solids):
   the set, the tags do: the one face that stands alone under those of the first entry; where n
   picks of one set name the same tags, n different copies are needed and all are taken
   (copies with the same edges count as one). Loss `edges-of-faces` (degraded), counted by sets.
+  The copy can be the half a face was before a Mirror that joins its copies to its body (FORMAT.md,
+  the copies of picked faces): of a flat face square to such a Mirror's plane, on one side of it, with an
+  edge that runs in it, that edge is left out and the others are taken mirrored too
+  (`history::whole_borders`). For fillets and chamfers of one distance.
   **A full round** (FORMAT.md "Fillet") is a fillet of the two edges between its middle face and
   the sides, with the radius that touches all three as a number: w / (cot(a/2) + cot(b/2)).
   SolidCraft makes both rounds one cylinder and the middle face goes. Loss `full-round-fixed` (degraded).
@@ -1849,8 +1853,9 @@ component stays its solids):
   that way: counts and distances as parameters' names, and a pattern in a component
   below the root. **A pattern or a Mirror of faces** is written as one of the features that
   made the faces, for each face the last one before the pattern that an operation in its
-  tags belongs to, and every fillet and chamfer whose operation is in them (`history::blends_in`),
-  in the timeline's order (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
+  tags belongs to, and every fillet, chamfer, pattern and Mirror of features whose operation is in them
+  (`history::beside_maker`; without the earlier pattern the copies of a block a later join
+  carried on are not repeated), in the timeline's order (FORMAT.md "The operations of a face"; loss `faces-repeated`, degraded:
   it no longer names the faces); a feature named among the faces stands for itself. Refused
   as `of faces` when a face's recipe is not read, and as a pattern of features when SolidCraft's does not take
   the maker. When the faces picked are only some of the holes of one cut, only these are
@@ -1925,9 +1930,10 @@ component stays its solids):
   `diameter` and, where the hole has
   one, `depth` as the parameters' names (a length in mm when a parameter is not written);
   without a depth item the distance from each point to the plane of the face the hole names, as a
-  length and with a flat end (`history::hole_end`, `depth_to`; loss `extrude-to-face`, degraded); no
+  length and with a flat end (`history::hole_end`, `depth_to`; loss `extrude-to-face`, degraded),
+  plus radius · tan(lean) where the face leans, so that the whole circle is past it; no
   `depth`, through all, when it names a body or nothing, or a face that is not found, not
-  planar, not square to the hole or not ahead of it: the check decides. With a depth or a counterbore
+  planar, leaning 45° or more or not ahead of it: the check decides. With a depth or a counterbore
   `measure_from: "position"`: Fusion counts from the point, also where it stands in the air above
   the face (the wallet's `Hole2`, at z 7.62 mm where the surface is at about 5.8), SolidCraft
   otherwise from where the axis enters the body. A hole whose wall the file keeps longer than
@@ -2507,8 +2513,8 @@ tried in SolidCraft.
    Without the last two conditions solids go that do not lie in a remaining body any more
    (FORMAT.md has the counts). Lists that are not read use nothing up.
 2. **A join or cut names its bodies**: `participants` the names of the bodies list 3 names,
-   only where the component has other bodies at that step; their makers get `body_names`
-   as for a Combine. A join of named bodies keeps the first one's name (a command's
+   only where the component has other bodies at that step, a body of a base feature or of another
+   design among them (`history::finds_bodies`); their makers get `body_names` as for a Combine. A join of named bodies keeps the first one's name (a command's
    `targets` and a document's `participants`, docs/WORKING-NOTES.md "Bodies by name"), so
    the survivor, the one not in list 2, is written first.
    **In force** (`history::Known::acted`) for every joining, cutting or intersecting extrude, revolve,

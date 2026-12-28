@@ -3896,9 +3896,9 @@ the copies:
   Not so in `110mm_Y_alignment_spacer_x2.f3d`: a joined Mirror1 (object 1052) stands before
   Chamfer1 (772, two whole faces), and the copies of both faces are the left half's, 32 edges
   with the one on the mirror plane, which the joined solid has not. The chain reaches only a
-  part of the right half: 8888.835 mm³ and 84 faces, stored 8875.288 and 89. A lead: an edge
-  of the copy in the plane of an earlier joined mirror tells such a copy; its other edges
-  mirrored are the missing ones. One file known.
+  part of the right half: 8888.835 mm³ and 84 faces, stored 8875.288 and 89. An edge
+  of the copy in the plane of the joined Mirror before it tells such a copy: without that edge and
+  with the others mirrored the solid is the stored one. One file known.
 - `CD57BC48`, `E03784ED`: not read. In the 41 designs:
   273 straight, 53 circular, 25 `C46D3EEB`, 16 `2319971D`, 6 `98E8921B`, 2 others.
 
@@ -4894,8 +4894,8 @@ copy equals it in 30 of the 32: Hole6 to Hole10 and the two of 16 and 1 points o
 The other two: 171387 of that file saved 13 where the face lies 12 away, and the stored wall
 ends at 12, so the face is right and not the number; and 2944 of `TerminalBlock v3`
 (`FlangeCutter.f3z`, tapped, 2 points), whose face leans 5° against the square of the axis: saved
-4.1662 mm where the axis meets it at 4.111, by the look the depth at which the whole
-circle (radius 0.635) is past the face. `Y-MainBeam` is a box beam: through all, its holes would
+4.1662 mm where the axis meets it at 4.111, the depth at which the whole
+circle (radius 0.635) is past the face: 4.1106 + 0.635 · tan 5° = 4.1661. `Y-MainBeam` is a box beam: through all, its holes would
 pierce the far wall too (18 441 mm³ less than the stored solid); to the face the
 history is the stored solid.
 
@@ -6532,7 +6532,11 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   and `Design 4 v1.f3d` rebuild exactly with those features repeated. A round that lies on a
   later feature's face is one face with it and has a tag of each: face 1308 of Mirror1 (1293)
   in Design 4 has (`1`, 308) of Fillet2 (1063) and (`3`, 310) of the cylinder behind it, and the
-  Mirror repeats both. A face of an imported
+  Mirror repeats both. A copy an earlier pattern made keeps the tags of the seed and has the
+  pattern's operation beside them, and a later join's when that carried the face on:
+  R-Pattern14 of `resolution_test_plate_increasing_feature_size v6.f3d` picks towers whose
+  faces have the tags of Extrude21, R-Pattern13, an instance number no feature has, and the
+  join on top (Extrude31 to 39); the seed tower's have Extrude21's alone. A face of an imported
   body has only numbers no feature has, or a base feature's.
 - **The faces of a pattern** that no feature made: their selections keep no copy (the count of
   copies is 0), yet the component's model blob holds each picked face alone, a root before its
