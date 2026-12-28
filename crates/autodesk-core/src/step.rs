@@ -1,6 +1,7 @@
 //! Writes the stored solid as STEP text (ISO 10303-21, AP214), following docs/inventor/MAPPING.md
 //! "The stored solid as STEP". Lengths are mm, angles radians.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -193,7 +194,7 @@ impl Writer {
                     self.add(&format!(
                         "SURFACE_OF_LINEAR_EXTRUSION('',#{section},#{vector})"
                     ))
-                } else if sine == 0.0 {
+                } else if (sine / cosine).abs() < NO_CONE {
                     let at = self.placement(centre, axis, major);
                     self.add(&format!("CYLINDRICAL_SURFACE('',#{at},{})", real(radius)))
                 } else {
@@ -756,8 +757,12 @@ fn sphere_points(solid: &Solid) -> HashMap<usize, SpherePoints> {
             match l {
                 Loop::Vertex(v) => on_edges.push(solid.points[*v]),
                 Loop::Edges(uses) => {
-                    // a loop of several edges: the direction to the middle of its points
-                    if uses.len() > 1 {
+                    // a loop of several edges, or of one closed spline (a circle has its normal,
+                    // below): the direction to the middle of its points
+                    let circle = |&(e, _): &(usize, bool)| {
+                        matches!(solid.curves[solid.edges[e].curve], Curve::Ellipse { .. })
+                    };
+                    if uses.len() > 1 || !uses.iter().all(circle) {
                         let mut sum = [0.0; 3];
                         for &(e, _) in uses {
                             let edge = &solid.edges[e];
@@ -889,6 +894,13 @@ fn sphere_frame(centre: V3, pole: V3, u: V3, radius: f64, points: &SpherePoints)
 /// The least angle (radians) the loops of a torus face must leave free for a seam circle.
 const SEAM_ROOM: f64 = 0.02;
 
+/// A cone that opens by less than this (radians) is written as a cylinder: SolidCraft refuses a
+/// half angle of 1e-12 and takes 1e-11, and over a metre the two are 0.00000001 mm apart.
+const NO_CONE: f64 = 1e-11;
+
+/// How far (mm) a face's vertex may lie from the point where its torus meets the axis.
+const TIP_OFF: f64 = 0.001;
+
 /// For a face on a ring torus whose loops are all holes (none goes round the axis or round
 /// the tube, and the face lies outside each: it keeps the handle of the torus): the angles
 /// round the axis and round the tube of its two seam circles, each in the middle of the
@@ -973,20 +985,81 @@ fn torus_seams(
             }
         }
     }
-    let free = |taken: &mut Vec<(f64, f64)>| -> Option<f64> {
-        taken.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut reach = taken.first()?.1;
-        let mut best: Option<(f64, f64)> = None;
-        for &(a, b) in &taken[1..] {
-            if (0.0..TAU).contains(&reach) && a - reach > best.map_or(SEAM_ROOM, |g| g.0) {
-                best = Some((a - reach, (a + reach) / 2.0));
-            }
-            reach = reach.max(b);
-        }
-        best.map(|g| g.1)
-    };
     let [mut round_axis, mut round_tube] = taken;
-    Some((free(&mut round_axis)?, free(&mut round_tube)?))
+    Some((widest_free(&mut round_axis)?, widest_free(&mut round_tube)?))
+}
+
+/// For a face with edge loops on a torus whose tube crosses its axis (apple or lemon) that
+/// holds both points where the surface meets the axis, each as a vertex loop: those two
+/// vertices, the one below the centre first, and the arc of the tube's circle from the one to
+/// the other in the middle of the widest angle round the axis the loops leave free
+/// (docs/inventor/MAPPING.md "Torus faces that hold both tips").
+fn tip_seam(solid: &Solid, loops: &[Loop], surface: &Surface) -> Option<([usize; 2], Curve)> {
+    use std::f64::consts::{PI, TAU};
+    let &Surface::Torus { centre, axis, u, major, minor, .. } = surface else {
+        return None;
+    };
+    if major.abs() >= minor {
+        return None;
+    }
+    let x = perpendicular(axis, u);
+    let y = cross(axis, x);
+    let height = (minor * minor - major * major).sqrt();
+    let mut tips = [None; 2];
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    for l in loops {
+        let uses = match l {
+            Loop::Vertex(v) => {
+                let side = usize::from(dot(sub(solid.points[*v], centre), axis) > 0.0);
+                let tip = add(centre, mul(axis, if side == 1 { height } else { -height }));
+                let off = sub(solid.points[*v], tip);
+                if dot(off, off).sqrt() > TIP_OFF || tips[side].replace(*v).is_some() {
+                    return None;
+                }
+                continue;
+            }
+            Loop::Edges(uses) => uses,
+        };
+        let angles: Vec<f64> = loop_polyline(solid, uses)
+            .iter()
+            .map(|p| sub(*p, centre))
+            .map(|d| dot(d, y).atan2(dot(d, x)))
+            .collect();
+        for (i, &a) in angles.iter().enumerate() {
+            let step = (angles[(i + 1) % angles.len()] - a + PI).rem_euclid(TAU) - PI;
+            let from = (a + step.min(0.0)).rem_euclid(TAU);
+            for turn in [-TAU, 0.0, TAU] {
+                taken.push((from + turn, from + turn + step.abs()));
+            }
+        }
+    }
+    let [Some(below), Some(above)] = tips else { return None };
+    let angle = widest_free(&mut taken)?;
+    let away = add(mul(x, angle.cos()), mul(y, angle.sin()));
+    let arc = Curve::Ellipse {
+        centre: add(centre, mul(away, major)),
+        normal: cross(away, axis),
+        major: away,
+        radius: minor,
+        ratio: 1.0,
+    };
+    Some(([below, above], arc))
+}
+
+/// The middle of the widest angle in one turn that the `taken` ones leave free (each given in
+/// the turn before, the turn and the one after), when it is wider than `SEAM_ROOM`.
+fn widest_free(taken: &mut [(f64, f64)]) -> Option<f64> {
+    use std::f64::consts::TAU;
+    taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut reach = taken.first()?.1;
+    let mut best: Option<(f64, f64)> = None;
+    for &(a, b) in &taken[1..] {
+        if (0.0..TAU).contains(&reach) && a - reach > best.map_or(SEAM_ROOM, |g| g.0) {
+            best = Some((a - reach, (a + reach) / 2.0));
+        }
+        reach = reach.max(b);
+    }
+    best.map(|g| g.1)
 }
 
 /// The outer circles of the thin flat rings: for every plane face bounded by two whole
@@ -1131,7 +1204,7 @@ impl Topology<'_> {
         ids
     }
 
-    /// The straight seam edge between two pieces of a winding face.
+    /// The seam edge between two pieces of a winding face.
     fn seam(&mut self, w: &mut Writer, s: usize) -> usize {
         if let Some(&id) = self.seams.get(&s) {
             return id;
@@ -1142,11 +1215,23 @@ impl Topology<'_> {
             self.plan.point(self.solid, seam.from),
             self.plan.point(self.solid, seam.to),
         );
-        let line = w.curve(&Curve::Line {
-            origin: p,
-            direction: unit(sub(q, p)).unwrap_or([0.0, 0.0, 1.0]),
+        let curve = w.curve(&match seam.arc {
+            None => Curve::Line {
+                origin: p,
+                direction: unit(sub(q, p)).unwrap_or([0.0, 0.0, 1.0]),
+            },
+            Some((centre, normal)) => {
+                let out = |v: V3| dot(sub(v, centre), sub(v, centre)).sqrt();
+                Curve::Ellipse {
+                    centre,
+                    normal,
+                    major: perpendicular(normal, sub(p, centre)),
+                    radius: (out(p) + out(q)) / 2.0,
+                    ratio: 1.0,
+                }
+            }
         });
-        let id = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{line},.T.)"));
+        let id = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{curve},.T.)"));
         self.seams.insert(s, id);
         id
     }
@@ -1182,23 +1267,22 @@ const SMALLEST_PER_UNCERTAINTY: f64 = 2.0;
 /// ([`Solid::edge_off`]), rounded up to two digits, so that SolidCraft counts every edge as
 /// lying on its faces. [`UNCERTAINTY`] as before when no edge is that far off, when that
 /// length is above [`UNCERTAINTY_MOST`] or not well below the solid's smallest edge, when it
-/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]), and when
-/// a face is written in pieces (`winding.rs`: the pieces' edges are shorter than the stored).
+/// reaches the size of a thin face ([`Solid::band`], [`thinnest_face`]). The vertices of faces
+/// written in pieces (`winding.rs`) count as the stored ones do.
 pub fn uncertainty(solid: &Solid) -> f64 {
     let solid = &*crate::intersect::refined(solid);
-    let wanted = wanted_uncertainty(solid);
-    if wanted > UNCERTAINTY
-        && !crate::winding::plan(solid, &thin_ring_outers(solid))
-            .faces
-            .is_empty()
-    {
-        return UNCERTAINTY;
+    let whole = wanted_uncertainty(solid, &Default::default());
+    if whole == UNCERTAINTY {
+        return whole;
     }
-    wanted
+    wanted_uncertainty(
+        solid,
+        &crate::winding::plan(solid, &thin_ring_outers(solid)),
+    )
 }
 
-/// [`uncertainty`] but for the faces written in pieces.
-fn wanted_uncertainty(solid: &Solid) -> f64 {
+/// [`uncertainty`] with the faces cut as `plan` says.
+fn wanted_uncertainty(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let gap = GAP_PER_DISTANCE * solid.edge_off;
     if !(gap.is_finite() && gap > UNCERTAINTY) {
         return UNCERTAINTY;
@@ -1212,7 +1296,7 @@ fn wanted_uncertainty(solid: &Solid) -> f64 {
     } else {
         f64::INFINITY
     };
-    let smallest = shortest.min(nearest_vertices(solid));
+    let smallest = shortest.min(nearest_vertices(solid, plan));
     let band = if solid.band > 0.0 {
         solid.band
     } else {
@@ -1272,9 +1356,10 @@ fn thinnest_face(solid: &Solid) -> f64 {
 }
 
 /// The smallest distance (mm) between two vertices that are not in the same place (within
-/// 1e-9 mm); infinite with fewer than two.
-fn nearest_vertices(solid: &Solid) -> f64 {
+/// 1e-9 mm), those where `plan` cuts edges among them; infinite with fewer than two.
+fn nearest_vertices(solid: &Solid, plan: &crate::winding::Plan) -> f64 {
     let mut points = solid.points.clone();
+    points.extend(plan.cuts.values().flatten());
     points.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut best = f64::INFINITY;
     for (i, p) in points.iter().enumerate() {
@@ -1322,8 +1407,60 @@ pub fn write_open(surface: &Solid, name: &str) -> String {
     write_as(surface, name, true)
 }
 
+/// Whether a loop is a slit: it runs out along edges and back along the same ones, so it
+/// bounds nothing.
+fn is_slit(uses: &[(usize, bool)]) -> bool {
+    let mut out: Vec<(usize, bool)> = Vec::new();
+    for &(e, along) in uses {
+        match out.last() {
+            Some(&(last, way)) if last == e && way != along => {
+                out.pop();
+            }
+            _ => out.push((e, along)),
+        }
+    }
+    !uses.is_empty() && out.is_empty()
+}
+
+/// The solid without the slits in its faces (docs/inventor/MAPPING.md "Slits in a face"): the
+/// loops that run along edges no other loop uses and back. A face keeps them when nothing
+/// else bounds it and SolidCraft does not read its surface without bounds.
+fn without_slits(solid: &Solid) -> Cow<'_, Solid> {
+    let slit = |l: &Loop| matches!(l, Loop::Edges(uses) if is_slit(uses));
+    if !solid.faces.iter().any(|f| f.loops.iter().any(slit)) {
+        return Cow::Borrowed(solid);
+    }
+    let mut used: HashMap<usize, usize> = HashMap::new();
+    for l in solid.faces.iter().flat_map(|f| &f.loops) {
+        if let Loop::Edges(uses) = l {
+            for &(e, _) in uses {
+                *used.entry(e).or_default() += 1;
+            }
+        }
+    }
+    let own = |l: &Loop| matches!(l, Loop::Edges(uses) if uses.iter().all(|(e, _)| used[e] == 2));
+    let mut out = solid.clone();
+    for face in &mut out.faces {
+        let gone = |l: &Loop| slit(l) && own(l);
+        let bounded = face
+            .loops
+            .iter()
+            .any(|l| matches!(l, Loop::Edges(_)) && !gone(l));
+        let whole = match solid.surfaces[face.surface] {
+            Surface::Sphere { .. } => true,
+            Surface::Torus { major, minor, .. } => major >= minor,
+            _ => false,
+        };
+        if bounded || whole {
+            face.loops.retain(|l| !gone(l));
+        }
+    }
+    Cow::Owned(out)
+}
+
 fn write_as(solid: &Solid, name: &str, open: bool) -> String {
     let solid = &*crate::intersect::refined(solid);
+    let solid = &*without_slits(solid);
     let name = string(name);
     let mut w = Writer {
         text: String::new(),
@@ -1358,11 +1495,7 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
     let halved = thin_ring_outers(solid);
     // faces that wind round their axis more than a turn are written in half turns
     let plan = crate::winding::plan(solid, &halved);
-    let accuracy = if plan.faces.is_empty() {
-        wanted_uncertainty(solid)
-    } else {
-        UNCERTAINTY
-    };
+    let accuracy = wanted_uncertainty(solid, &plan);
     let accuracy = w.add(&format!(
         "UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({}),#{mm},'distance_accuracy_value','')",
         real(accuracy)
@@ -1449,8 +1582,14 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                         }
                         // the same surface with its seam across the axis from the piece
                         let mut surface = written[face.surface].clone();
-                        if let Surface::Cone { major, .. } = &mut surface {
-                            *major = piece.reference;
+                        match (&mut surface, &solid.surfaces[face.surface]) {
+                            (Surface::Cone { major: u, .. }, _)
+                            | (Surface::Torus { u, .. }, _) => *u = piece.reference,
+                            // the pieces' rulings run to the stored poles
+                            (Surface::Sphere { pole, u, .. }, Surface::Sphere { pole: own, .. }) => {
+                                (*pole, *u) = (*own, piece.reference)
+                            }
+                            _ => {}
                         }
                         let (surface, as_stored) = w.surface(&surface);
                         face_ids.push(w.add(&format!(
@@ -1542,7 +1681,23 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                             .push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
                     }
                 }
+                // SolidCraft takes two tips as vertex loops for no part of the face and keeps the
+                // other side of its holes: a seam from the one to the other instead
+                let tips = tip_seam(solid, &face.loops, &written[face.surface]).filter(|_| edged);
+                if let Some((ends, arc)) = &tips {
+                    let [from, to] = ends.map(|v| topology.vertex(&mut w, Vertex::Stored(v)));
+                    let c = w.curve(arc);
+                    let seam = w.add(&format!("EDGE_CURVE('',#{from},#{to},#{c},.T.)"));
+                    let there_and_back = [true, false].map(|along| {
+                        w.add(&format!("ORIENTED_EDGE('',*,*,#{seam},{})", logical(along)))
+                    });
+                    let boundary = w.add(&format!("EDGE_LOOP('',({}))", list(&there_and_back)));
+                    bounds.push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
+                }
                 for l in face.loops.iter().filter(|_| edged) {
+                    if tips.is_some() && matches!(l, Loop::Vertex(_)) {
+                        continue;
+                    }
                     let boundary = match l {
                         Loop::Vertex(v) => {
                             let v = topology.vertex(&mut w, Vertex::Stored(*v));
@@ -1568,9 +1723,16 @@ fn write_as(solid: &Solid, name: &str, open: bool) -> String {
                     // a loop runs counter-clockwise about the stored normal
                     bounds.push(w.add(&format!("FACE_BOUND('',#{boundary},{})", logical(!void))));
                 }
-                let (surface, as_stored) = match surfaces.get(&face.surface) {
-                    Some(&known) => known,
-                    None => {
+                let (surface, as_stored) = match (plan.turned.get(&f), surfaces.get(&face.surface)) {
+                    (Some(&reference), _) => {
+                        let mut surface = written[face.surface].clone();
+                        if let Surface::Torus { u, .. } = &mut surface {
+                            *u = reference;
+                        }
+                        w.surface(&surface)
+                    }
+                    (None, Some(&known)) => known,
+                    (None, None) => {
                         let made = w.surface(&written[face.surface]);
                         surfaces.insert(face.surface, made);
                         made
@@ -1891,6 +2053,19 @@ mod tests {
         let crowded: Vec<f64> = (0..400).map(|i| i as f64 * 0.9 * degree).collect();
         let start = net_start(&crowded);
         assert!(start > 0.0 && start < std::f64::consts::FRAC_PI_2);
+    }
+
+    #[test]
+    fn a_cone_without_an_angle_is_a_cylinder() {
+        let cone = |sine: f64| {
+            let mut s = tube(4.0, 1.0, 2.0);
+            if let Surface::Cone { sine: to, .. } = &mut s.surfaces[2] {
+                *to = sine;
+            }
+            write(&s, "tube").matches("CYLINDRICAL_SURFACE").count()
+        };
+        assert_eq!(cone(0.0), cone(-3.6e-13));
+        assert_eq!(cone(0.0), cone(1e-10) + 1);
     }
 
     #[test]
@@ -2473,7 +2648,8 @@ mod tests {
     fn uncertainty_stays_below_the_smallest_edge() {
         // the tube's four vertices: (15.5, 0, 0), (15.5, 0, 10), (-10, 0, 0), (-10, 0, 10)
         let mut s = tube(15.5, 10.0, 10.0);
-        assert_eq!(nearest_vertices(&s), 10.0);
+        let whole = crate::winding::Plan::default();
+        assert_eq!(nearest_vertices(&s, &whole), 10.0);
         s.edge_off = 0.002;
         s.shortest_edge = 0.012;
         assert_eq!(uncertainty(&s), 0.006);
@@ -2485,8 +2661,15 @@ mod tests {
         s.points.push([15.5, 0.0, 0.0]);
         assert_eq!(uncertainty(&s), 0.006);
         s.points.push([15.5, 0.011, 0.0]);
-        assert_eq!(nearest_vertices(&s), 0.011);
+        assert_eq!(nearest_vertices(&s, &whole), 0.011);
         assert_eq!(uncertainty(&s), 1e-5);
+        // the vertices where a face is cut count as well
+        s.points.pop();
+        let mut cut = whole.clone();
+        cut.cuts.insert(0, vec![[0.0, 15.5, 0.0], [-10.0, 0.013, 0.0]]);
+        assert_eq!(wanted_uncertainty(&s, &cut), 0.006);
+        cut.cuts.insert(1, vec![[0.0, 15.5, 0.011]]);
+        assert_eq!(wanted_uncertainty(&s, &cut), 1e-5);
     }
 
     /// A thin band between two edges of a face, a nearly flat cone and a torus whose tube
@@ -2958,6 +3141,124 @@ mod tests {
         // the lens of the lifting lug: the pole goes beside it, far from its arcs
         let (axis, _, _) = frame_of(&sphere_shapes()[10].2);
         assert!(axis[1].abs() > 0.99, "{axis:?}");
+    }
+
+    #[test]
+    fn a_loop_of_one_closed_spline_gives_the_sphere_its_pole() {
+        // a ball's seat in a pin: the face is the ball but for the one hole its spline bounds,
+        // so a pole lies on it whatever the axis; SolidCraft 0.68.0 turned the face over with
+        // the stored pole
+        let n = unit([1.0, 0.2, 0.1]).unwrap();
+        let mut solid = Ball::new().cap(n, -60.0);
+        let Curve::Ellipse { centre, major, radius, .. } = solid.curves[0] else {
+            panic!()
+        };
+        let minor = cross(n, major);
+        // the circle as a closed polyline on its points
+        let points: Vec<V3> = (0..=64)
+            .map(|i| {
+                let t = (i % 64) as f64 * std::f64::consts::TAU / 64.0;
+                add(centre, add(mul(major, radius * t.cos()), mul(minor, radius * t.sin())))
+            })
+            .collect();
+        solid.curves[0] = Curve::Spline {
+            degree: 1,
+            multiplicities: (0..=64).map(|i| if i % 64 == 0 { 2 } else { 1 }).collect(),
+            knots: (0..=64).map(f64::from).collect(),
+            points,
+            weights: None,
+            closed: true,
+            tolerance: 0.0,
+        };
+        let (axis, _, _) = frame_of(&solid);
+        assert!(dot(axis, n).abs() > 0.999, "{axis:?}");
+    }
+
+    #[test]
+    fn a_lemon_that_holds_both_tips_is_written_with_a_seam_between_them() {
+        // a ball's seat of revolution (tube 2.45 about a line 0.1335 off the axis) cut by a
+        // plane 0.7 beside the axis: the face is the side with the tips, which SolidCraft
+        // 0.68.0 gave up for the other one when they were written as vertex loops
+        let (major, minor, cut) = (-0.1335_f64, 2.45_f64, 0.7_f64);
+        let mut ball = Ball::new();
+        ball.s.surfaces[0] = Surface::Torus {
+            centre: [0.0; 3],
+            axis: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+            major,
+            minor,
+            outward: true,
+        };
+        let height = (minor * minor - major * major).sqrt();
+        let (top, bottom) = (ball.point([0.0, 0.0, height]), ball.point([0.0, 0.0, -height]));
+        // the plane x = 0.7 meets the lemon where the distance from the axis is at least 0.7
+        let reach = ((cut - major) / minor).acos();
+        let rim = |t: f64, side: f64| {
+            let away = major + minor * t.cos();
+            let y = (away * away - cut * cut).max(0.0).sqrt();
+            [cut, side * y, minor * t.sin()]
+        };
+        let mut points: Vec<V3> = (0..=32)
+            .map(|i| rim(reach * (i as f64 / 16.0 - 1.0), 1.0))
+            .collect();
+        points.extend((1..=32).map(|i| rim(reach * (1.0 - i as f64 / 16.0), -1.0)));
+        let start = ball.point(points[0]);
+        let rim = ball.curve(Curve::Spline {
+            degree: 1,
+            multiplicities: (0..=64).map(|i| if i % 64 == 0 { 2 } else { 1 }).collect(),
+            knots: (0..=64).map(f64::from).collect(),
+            points,
+            weights: None,
+            closed: true,
+            tolerance: 0.0,
+        });
+        let rim = ball.edge(start, start, rim);
+        ball.face(0, vec![vec![(rim, true)]]);
+        let mut solid = ball.s;
+        solid.faces[0].loops.extend([Loop::Vertex(top), Loop::Vertex(bottom)]);
+        let ([below, above], arc) =
+            tip_seam(&solid, &solid.faces[0].loops, &solid.surfaces[0]).unwrap();
+        assert_eq!((below, above), (bottom, top));
+        let Curve::Ellipse { centre, major: away, .. } = arc else { panic!() };
+        // across the axis from the hole, its circle's centre on the hole's side
+        assert!(away[0] < -0.999 && centre[0] > 0.13, "{away:?} {centre:?}");
+        // one tip alone is no such face
+        assert!(tip_seam(&solid, &solid.faces[0].loops[..2], &solid.surfaces[0]).is_none());
+    }
+
+    #[test]
+    fn a_ball_with_slits_is_a_whole_ball() {
+        // the balls of a rolling bearing: each touches its rings along an arc, which the file
+        // stores as a loop there and back
+        let mut ball = Ball::new();
+        let ends = [0.3_f64, 0.9, 2.0, 2.6].map(|a| {
+            ball.point([Ball::R * a.cos(), Ball::R * a.sin(), 0.0])
+        });
+        let ring = ball.curve(Curve::Ellipse {
+            centre: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: Ball::R,
+            ratio: 1.0,
+        });
+        let a = ball.edge(ends[0], ends[1], ring);
+        let b = ball.edge(ends[2], ends[3], ring);
+        let mut solid = ball.whole();
+        let there_and_back = |e| Loop::Edges(vec![(e, true), (e, false)]);
+        solid.faces[0].loops = vec![there_and_back(a), there_and_back(b)];
+        let text = write(&solid, "ball");
+        assert!(text.contains("ADVANCED_FACE('',(),#"), "{text}");
+        assert!(!text.contains("EDGE_LOOP"));
+        // on a plane the slit is all that says where the face is: it stays, for SolidCraft to refuse
+        solid.surfaces[0] = Surface::Plane {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            u: [1.0, 0.0, 0.0],
+        };
+        assert!(write(&solid, "ball").contains("EDGE_LOOP"));
+        // two seams of a torus are no slit, a path of two edges there and back is one
+        assert!(!is_slit(&[(0, true), (1, true), (0, false), (1, false)]));
+        assert!(is_slit(&[(0, true), (1, true), (1, false), (0, false)]));
     }
 
     #[test]

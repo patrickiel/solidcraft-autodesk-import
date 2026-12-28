@@ -2181,10 +2181,24 @@ none), s32, reference (none in every record seen). The fields after those:
 | `edge` | reference `start` vertex, f64 start parameter, reference `end` vertex, f64 end parameter, reference `coedge`, reference `curve`, flag `sense`, text (`unknown`, `tangent`, `convex`, ...) |
 | `vertex` | reference `edge`, s32, reference `point` |
 | `point` | position |
-| `transform` | (only the first two common fields) 3 vectors (matrix rows), vector (translation), f64 scale, 3 flags. Every one seen is the identity (rows 1 0 0, 0 1 0, 0 0 1, no translation, scale 1, flags `0B`) |
+| `transform` | (only the first two common fields) 3 vectors (matrix rows), vector (translation), f64 scale, 3 flags; see "The body's transform" |
 
 A stream has a `body` record for every body; they are not chained, find them by name. Parts
 without a body exist (6 % of the corpus), and parts with up to 131.
+
+### The body's transform
+
+The three flags say, by the usual order in such records, whether it rotates, reflects, shears
+(only the first is ever seen set). No body of the corpus is really moved by it but one:
+
+- Most are the identity to the last digit with all flags `0B`.
+- 103 parts (39 each of 2012 and 2015, the others 2013 to 2026) have the first flag `0A` on
+  numbers that are the identity but for rounding: 95 have exact rows, in the others a row is off
+  by at most 4.4e-16, and the translation is at most 1.8e-15 cm. The flag alone says nothing.
+- `sprezy23.ipt` has all flags `0B`, exact rows and a translation of (1.54e-5, −1.40e-5,
+  −1.7e-32) cm: 0.2 µm. Which way it applies cannot be told from one part so small.
+
+The reader takes a transform within 1e-12 of the identity as none.
 
 ### Which bodies are the part
 
@@ -2208,6 +2222,18 @@ ones (in `Fan Cover Mold_LR-100-36.ipt` a cylinder with all normals pointing inw
 real solid). What exactly they are for is not known; they are not part of the final solid. A
 few bodies have no such node at all (open ones in the cases seen).
 
+**A node can outlive its body.** In 97 parts of the corpus a node of kind 0 names a body that
+is not in the current model; its other fields are those of any other (the reference at 11 leads
+to the same node). In 85 of them the history behind the model ("The history behind the model"
+below) holds every such body as removed by one of its steps: it was split, taken into another
+body or deleted, and the bodies that are there are the part (`Smoke_Detector.ipt`: 21972, the
+first solid, removed; 22579, 22580 and 23268 there). The rebuilt history says the same where a
+split or a Combine is all it lacks: `AJS8-100-0.5H.6mmGap.ipt`, `N-565.260_N-565_26mm.SPLIT.ipt`,
+`8P-MainWingJoint Clamp.ipt`, `04-RaspberryPiZeroW.ipt` and `Sprager.ipt` have the volume of
+the bodies that are there to 1e-11, four of them with another number of bodies. In the other 12 the history never held the body (`Combustion Shell.ipt` 86895,
+`LRM1-Step.ipt` 1, `RH4D_hand_base.ipt` 4624); what it was is not known, and such a part has
+no reference.
+
 How the pieces relate (each statement checked on a fifth of the corpus without exception
 unless a number is given):
 
@@ -2219,6 +2245,9 @@ unless a number is given):
   curve(−start parameter), its end vertex at curve(−end parameter). An edge with the same start
   and end vertex and a curve is a closed curve (a full circle). An edge without a curve has the
   same start and end vertex: it is a point (the tip of a cone, the pole of a sphere).
+  A parameter may lie just past the end of an open curve: on two edges of `Vent Filter.ipt` (five
+  copies) the end parameter is 0.500000992 and 0.500000916 on a spline whose range is 0..0.5,
+  and the vertex lies on the spline's end within 3e-13 mm: the edge ends where the curve does.
 - **Coedge.** The use of an edge in one loop. Forward = along the edge from start to end.
   Following `next` walks the loop: the end of each coedge is the start of the next (359 005 of
   359 005). `partner` is the coedge of the neighbouring face on the same edge and has the
@@ -2233,12 +2262,18 @@ unless a number is given):
 - **Shell, lump.** Faces of a shell are chained by `next`, the shells of a lump too. A lump is
   one connected piece of material; a body with more than one lump occurs. A lump with more
   than one shell (2 % of the parts, up to 5 shells; closed hollow sections of welded frames)
-  has one outer shell and voids inside it. In 98 of the 99 such lumps of the corpus the
-  **first** shell is the outer one: the box around its vertices contains the boxes of the
-  others with room on every side. The faces of a void follow the rule of all faces: their
-  outward normal points out of the material, here into the void. The one other lump
-  (`NSK 30BER20HV1V.ipt`, a bearing) has two shells of which neither contains the other; what
-  that means is not known.
+  has one outer shell and voids inside it. Nearly always the **first** shell is the outer one.
+  It is the one whose extent contains the extents of the others with room on every side. The
+  extent is that of the faces, not of the vertices: a ring's circles have one vertex each and a
+  ball has none, so the vertices of a bearing span a flat box or no box (`BEARING_5_16_5.ipt`: a void
+  that is one whole sphere; `Bearing-Turbine.ipt`, `newfocus_9356.ipt`). The faces of a void
+  follow the rule of all faces: their outward normal points out of the material, here into the
+  void. `NSK 30BER20HV1V.ipt` confirms it: its rebuilt history has the volume of the outer
+  shell less the void.
+  Not explained: three parts whose lump holds shells of equal size side by side, none inside
+  another: `2 Omni AS, No Insert.ipt` (four shells of 15 faces, a quarter turn apart),
+  `276-6498-015 Rev1.ipt` (two of 137 faces) and `Wheel_new1.ipt` (two of 1734 faces, one
+  twice as large as the other, and smaller ones).
 
 **Tolerant records.** `tvertex-vertex`, `tedge-edge` and `tcoedge-coedge` (168 of 4985 parts)
 stand where a `vertex`, `edge` or `coedge` would and start with the same fields. They mark
@@ -2246,12 +2281,25 @@ places where the pieces do not meet exactly; the extra fields say by how much:
 
 | Record | After the fields of the plain record |
 |---|---|
-| `tvertex-vertex` | f64 (−1 in every record), 2 × f64: the tolerance in cm (the two are equal; 4e-11 to 0.043, mostly below 1e-4), in a fifth of the records one more s32 (0) |
+| `tvertex-vertex` | f64 (−1 in every record), 2 × f64: the tolerance in cm (the two are equal; 4e-11 to 0.043, mostly below 1e-4) or −1 twice: not worked out (below), in a fifth of the records one more s32 (0) |
 | `tedge-edge` | f64: the tolerance in cm (up to 0.026), s32 (a version, e.g. 22300), in a fifth of the records one more s32 |
 | `tcoedge-coedge` | 2 × f64 (a parameter range), reference, s32, then a curve of its own written out in place (`null_curve` names or an `intcurve` with its definition group, which counts in the numbering of groups); not decoded past the s32 |
 
 The edge of a tolerant coedge still has its `curve`; the vertices of a tolerant edge lie
 within the tolerances of its curve.
+
+**A tolerance of −1** stands in `tvertex-vertex` records of 115 of the 33,033 sample parts,
+whose solid came from another system (imported or catalogue parts: `SPANN.ipt`, `RS4P_M.ipt`,
+`LX10_M.ipt`, the VEX library of `62019S__2020-2021_CAD`); both numbers are then −1. It states
+nothing about a gap. In 105 of the parts there is none: each such vertex lies within 0.001 mm
+of the curves of its edges. In the others some lie off a line or an ellipse, by 0.002 to
+0.011 mm (`692141030100_23.ipt` 0.01 mm, `276-2193-002.ipt` 0.011 mm, `WHEEL-HUB-OUT-R.ipt`
+0.0033 mm), or off a spline surface (`Battery Clip.ipt`). The reader therefore takes −1 as no
+tolerance and asks such a vertex to lie on the curves of its edges, a line or an ellipse too,
+within the 0.001 mm it allows at a spline and the tolerance the edge itself states; otherwise
+the solid is refused ("tvertex-vertex (off its edge, no tolerance)"). SolidCraft reads
+all but two of the solids so read as closed bodies; of `217-2428-001 Rev1.ipt` and
+`276-2194-NONE-42108.ipt` it leaves faces out.
 
 ### Edges where the body touches itself
 
@@ -2553,6 +2601,14 @@ along `major` and ratio · |major| along axis × major (every vertex of the 309 
 cylinders in the solids of the corpus fits that ellipse within 1e-8 mm). The normal rule is
 the same.
 
+A face's own sense can be wrong in the file: in `91257A552.ipt` and `91257A560.ipt` (github
+HuskieRobotics frc-cad, stream version 21900) the cylinder at the root of the thread (radius
+2.3555 mm, cosine 1) is stored reversed, while its loop runs counter-clockwise seen from
+outside and fits its neighbours, as in `91257A551.ipt`, the same screw 1/8 inch shorter, whose
+face is stored forward. SolidCraft goes by the loops, gives the right volume (2293.291 mm³, on
+the line of the other lengths) and says "31 faces turned over", so that these two have no
+reference. No other part of the corpus is known to do it.
+
 With sine ≠ 0 and a ratio other than 1 the surface is an **elliptical cone**: the
 cross-section at height h is that ellipse scaled about the axis by s = 1 + h · sine / (cosine ·
 |major|), both half-axes alike, so every point lies on a line through the apex at
@@ -2650,6 +2706,16 @@ three times the tolerance, except 5 edges that are 0.5 µm off. On a periodic cu
 parameters of an edge may lie outside the knot range: add or subtract the period (last knot −
 first knot); 28 edges do. Reading the weights as homogeneous coordinates fails on 400 edges.
 
+The vertices of such an edge are exact, the spline is what misses them: in both systems most
+vertices further than 1e-5 mm from their curve lie within the spline's own fit tolerance, with no
+tolerant record at the edge. `27 - 1x1 Angle (Thick 5-Wide).f3d` (Fusion; a cylinder of radius
+0.8128 cut by a spline surface): 1.02e-4 and 4.64e-4 mm off, fit tolerances 1.71e-3 and 5.11e-3 mm,
+the vertices' records allow less. Of 30,191 different parts 2594 have a vertex off its curve
+within what the file allows, 1328 of them off such splines only.
+SolidCraft 0.72.1 says "needs repair" of 146 of those parts and of 4 Fusion bodies of this kind.
+Written with the splines ending on the vertices they are read clean, with the same volume, area
+and box; no verdict changes by it, so the solid is written as stored.
+
 Not decoded: `pcurve` (a curve in the parameter space of a surface, referenced by coedges only;
 not needed when the edge has a curve).
 
@@ -2695,7 +2761,7 @@ equal points along that boundary (458 of 458). 70 nets are closed or shrink with
 | Sub-kind | Definitions | Net | Fit tolerance (mm) |
 |---|---|---|---|
 | `rb_blend_spl_sur` (rolling-ball fillet) | 4730 | after the recipe | 7e-7 to 0.48, median 0.007 |
-| `cyl_spl_sur` (a curve swept along a direction) | 1438 | after | 0 in 98 %, else up to 0.01 |
+| `cyl_spl_sur` (a curve swept along a direction) | 1438 | after, or **none**: see "A swept curve without a net" | 0 in 98 %, else up to 0.01 |
 | `exact_spl_sur` | 1231 | no recipe: the net is the surface (88 % `nurbs`) | 0 |
 | `sweep_spl_sur` | 885 | after | 0.01 |
 | `defm_spl_sur` | 795 | after | 1e-5 to 0.007 |
@@ -2712,7 +2778,7 @@ equal points along that boundary (458 of 458). 70 nets are closed or shrink with
 | `VBL_SURF` (a patch filling a corner between fillets) | 15 in 5 parts | **none** | |
 | `helix_spl_line`, `helix_spl_circ` (a line or a circle carried along a helix) | 165 in 37 parts | **none**: see "Helix curves and surfaces" | |
 
-So all sub-kinds but three store their points (the two helix kinds store exact numbers instead). Where the tolerance is not 0 the net is an
+So all sub-kinds but three store their points, `cyl_spl_sur` not always (the two helix kinds store exact numbers instead). Where the tolerance is not 0 the net is an
 approximation of the true surface: the file does not hold that surface in any other form than
 the recipe.
 
@@ -2722,12 +2788,53 @@ the tolerance: 24 364 of 24 364 faces of the solids of all parts that can be rea
 the `rot_spl_sur` faces off.
 
 **Normal.** With S the net, the surface normal is ∂S/∂u × ∂S/∂v when `sense` is forward and the
-opposite when reversed; the face's `sense` then applies as for every surface. One exception:
-in an `off_spl_sur` the recipe starts with the surface it is an offset of (name `spline`, that
-surface's own `sense` flag, its definition group); when that inner flag is reversed the normal
-is the opposite again. Checked on every face with one loop on a surface that is not closed:
-seen against the outward normal the loop must run counter-clockwise in (u, v). 22 956 of 22 956
-faces agree (without the `off_spl_sur` rule 105 faces of two parts disagree).
+opposite when reversed; the face's `sense` then applies as for every surface. One exception is
+the `off_spl_sur`. Its recipe:
+
+| Field | Content |
+|---|---|
+| s32 | a version |
+| surface | what it is an offset of: `spline` with that surface's own `sense` flag and its definition group, or `cone` with its numbers; then that surface's two ranges |
+| float | the distance |
+| 4 flags | the first is `0A` where the inner spline surface is reversed, and on an offset of a `cone` with the cosine > 0 and its own flag `0B`; the second is `0A` in parts made by mirroring (and in a few others); the last two are `0B` in every record seen |
+| | then the net; in one file (`4_4-VacuumSkirt38-Rev3.ipt`) a fifth flag `0A` and more numbers and curves before it |
+
+The normal is turned over once for its own `sense`, once for the first flag and once for the
+second. The inner surface's `sense` alone does not say it: it misses the second flag and the
+offsets of a cone.
+
+Checked on every face with one loop on a surface that is not closed: seen against the outward
+normal the loop must run counter-clockwise in (u, v). 22 956 of 22 956 faces agree on the kinds
+without a rule of their own. On the `off_spl_sur` faces of all files (138 different parts) 1 644
+agree, 217 are too narrow to say, and two different faces seem to disagree (`Hairdryer.ipt`,
+`ringInner.ipt`), which SolidCraft reads as written; with the inner `sense` alone 459 disagreed.
+
+### A swept curve without a net
+
+A `cyl_spl_sur` holds its recipe and then either a net or only its ranges. 31 parts of the
+corpus (and five Fusion files) have definitions without a net, 630 in the parts. After the name:
+
+| Field | Content |
+|---|---|
+| s32 | a version |
+| the curve | a name and its fields: `intcurve` (the reversed flag, then the definition's group or `ref n`) or `ellipse` (centre, normal, major axis, ratio); then its 2 range ends |
+| vector `direction` | what the curve is swept along; not a unit vector in general |
+| position | not known; not the curve's middle |
+| tag `15` | 0 = a net follows, 2 = none |
+| 2 range ends, 2 range ends | only without a net: the range of u, then of v; all bounded |
+
+surface(u, v) = curve(u) + v · direction
+
+u is the curve's own parameter, that of the reversed curve when its flag says so (point(u) =
+stored curve(−u)); for an ellipse it is the angle. The curves of the 630: `exact_int_cur` 610,
+`ellipse` 16, `int_int_cur` 3, `proj_int_cur` 1.
+
+Evidence: the rule gives the stored net where there is one. `bsc-45-1d8-n-beat-7.ipt`: 340 of
+340 definitions, at most 3.4e-13 cm off. `Halo Controller v137.f3d`: all 298 on an
+`exact_int_cur`; of those on an `int_int_cur` 15 agree and 11 are up to 3e-4 cm off (that curve
+is itself an approximation). Of the 31 parts 10 have no other reason; SolidCraft reads each of
+their solids as one closed body. The ranges of v can be far longer than the faces (±100 m in
+`bsc-45-1d8-n-beat-7.ipt`), which does no harm there.
 
 ### Helix curves and surfaces
 

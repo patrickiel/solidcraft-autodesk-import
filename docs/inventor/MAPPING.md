@@ -2614,9 +2614,9 @@ read by the same reader: both texts and both sets of marker names are taken,
 `layouts::solid_coedge_numbered` says by the stream's version whether a coedge holds the
 number before its pcurve, and `layouts::body_descriptor` reads the body node of either
 length. Nothing else is release-dependent, so every reason below holds for those streams
-too. Of the 731 corpus parts of those releases 84 are NO REFERENCE. What blocks
-the 84, by reason (a part can have several): `transform (not identity)` 41,
-`spline-surface (cyl_spl_sur)` 28, `face without edge loop` 13, SolidCraft reads the STEP as
+too. Of the 731 corpus parts of those releases 76 are NO REFERENCE. What blocks
+the 76, by reason (a part can have several): `transform (not identity)` 41,
+`face without edge loop` 13, SolidCraft reads the STEP as
 an open body 8, leaves faces out 7, turns faces over 2, cannot measure it 2,
 `intcurve-curve (blend_int_cur)` 4, `spline-surface (rb_blend_spl_sur)` 3 and
 `intcurve-curve (par_int_cur)` 2 and `spline-surface (rot_spl_sur)` 1 (4 parts of 2008 and
@@ -2630,12 +2630,16 @@ Reading rules:
 - The part's solids are the `body` records whose identifier is named by a body node of kind 0
   (FORMAT.md "Which bodies are the part"). Other bodies are not part of the final solid: they
   are left out and counted (`other_bodies`). No body of kind 0: "no reference" (`no solid body`).
-  A kind 0 identifier without `body` record: `solid body is not in the stream`.
+  A kind 0 identifier without `body` record is passed over when the stored history shows that
+  body as removed and another solid of the part is there; otherwise: `solid body is not in the
+  stream`.
 - From each such body follow lump → shell → face → loop → coedge → edge → vertex → point and
   the surfaces and curves they use. Records not reached this way are not looked at.
 - Each lump is one solid. A lump with several shells is a solid with voids: its outer shell is
-  the one whose vertex box contains the vertex boxes of all the others with room (more than
-  1e-6 mm) on every side; the others are the voids. When no shell is such: reason
+  the one that goes around all the others: the box of what it reaches for certain (vertices,
+  points on its edges, arcs, whole spheres and tori) contains theirs with room (more than
+  1e-6 mm) on every side, and on some side it reaches further than the other can at most
+  (`brep::shell_boxes`, `is_around`). The others are the voids. When no shell is such: reason
   `lump with several shells`.
 - **Anything that cannot be carried over exactly makes the whole part "no reference"**, with a
   list of what was in the way; no partial STEP is written. The reasons are named after the
@@ -2704,8 +2708,9 @@ Reading rules:
   touched beyond that; SolidCraft notes such edges ("edges lie off their faces' surfaces ...:
   their tolerances are the gaps they have"). Both vertices of the edge must lie on the spline
   at the edge's parameters within 0.001 mm + 3 × tolerance (on a closed curve after moving
-  the parameter into the knot range by whole periods), else: reason
-  `intcurve-curve (vertex off the curve)` (not seen in the corpus). A definition that is not
+  the parameter into the knot range by whole periods; on an open one a parameter past an end
+  by at most 1e-5 of the range is that end, FORMAT.md "Edge"), else: reason
+  `intcurve-curve (vertex off the curve)` (Fusion only: `docs/fusion/FORMAT.md`). A definition that is not
   a spline and no helix: reason `intcurve-curve (<name>)` (not seen in the corpus).
 - A spline surface is taken as its stored net (FORMAT.md "Spline surfaces"): the first net
   found directly inside its definition, whatever the sub-kind; the recipe is skipped. A
@@ -2745,13 +2750,18 @@ Reading rules:
 - Every vertex of a face on a spline surface must lie on the net within 0.001 mm + 3 × its
   tolerance, and 7 points between the ends of each of its edges within that + 0.01 mm + 3 ×
   the tolerance of the edge's curve; else: reason `spline-surface (vertex off the surface)`
-  or `spline-surface (edge off the surface)` (neither seen in the corpus: these catch a net
-  that is not the face's surface). The nearest point of the net is searched from the four
+  or `spline-surface (edge off the surface)` (these catch a net that is not
+  the face's surface). The nearest point of the net is searched from the four
   nearest points of a grid (4 or the degree per knot span, at most 240 per direction; along
   a helix 8 points per pitch of arc, 4 to 64 per span: the next turn of a thread is nearer
   than a knot span is long, and a coarser grid starts the search on the wrong turn) by
   Newton steps that are halved until they come closer; past the end of a direction in which
   the net closes the search goes on at the other end.
+  When the distance found is over the limit, the point is sought again in every patch of the
+  net whose control points come within the limit of it, each from its own 6 × 6 points
+  (`SplineSurface::nearest_by_patches`): on a cut thread's net of 400 to 580 rows all four grid
+  points can lie on another turn. A distance found is always one to a point of the surface, so
+  a search can refuse a good face and never pass a bad one.
 - A face with no loop of edges (a whole ring on a torus has no loop at all; a whole ball has
   at most its poles, as vertex loops) is written as an `ADVANCED_FACE` without bounds, its
   vertex loops left out (points, no boundary): SolidCraft reads that on a sphere and on a
@@ -2781,9 +2791,9 @@ chooses the pole (an axis: both its ends are poles):
    (a whole sphere) holds every point.
 2. Else (a face holds a pole whatever the axis: a whole sphere, a hemisphere, a ball with a
    small hole) the rule of 0.44.1: for every loop of the sphere's faces a direction, the normal
-   of an edge that is a whole circle; for a loop of several edges the direction from the
-   centre to the mean of the edges' start vertices and of 4 points per knot span of their
-   spline curves. The pole is the direction whose axis stays furthest from all edges.
+   of an edge that is a whole circle; for a loop of several edges, or of one closed
+   spline, the direction from the centre to the mean of the edges' start vertices and of 4
+   points per knot span of their spline curves. The pole is the direction whose axis stays furthest from all edges.
 3. Else the stored pole, if that clear.
 4. Else the clearest of twelve fixed directions in the stored frame.
 
@@ -2794,7 +2804,10 @@ the samples of a circle: a hemisphere of `Power Module.ipt` got a pole on its ed
 turned over"). The seam direction is the stored `u`, made perpendicular to the pole.
 
 Measured on 0.44.1 for steps 2 to 4 on the 58 distinct corpus parts with a sphere: 57 import
-closed and whole. Measured on 0.48.1 for step 1: own shapes (caps of 2 to 80
+closed and whole. Without the direction of a loop of one closed spline (0.68.0) the ball's seat
+of `pin_quick_ring_.25_2.5.ipt` and `98320A143...ipt` was turned over (the volume a whole ball too
+large) and `Pacman-friday21.ipt` (a ball with a wedge cut out and a hole through it) read as its
+holes; with it all three read whole, Pacman equal to its history. Measured on 0.48.1 for step 1: own shapes (caps of 2 to 80
 degrees with the pole 0.3, 5 and 90 degrees outside, lenses 0.6 degrees wide, bands, a groove
 3 mm wide holding the pole, two caps of two solids on one sphere) all read closed with the pole
 outside, while a pole inside was refused at many places, even on the axis of the face's one
@@ -2854,6 +2867,7 @@ others within a second of before.
 | `plane-surface` | `PLANE`, placement (origin, normal, u) |
 | `cone-surface`, sine 0 | `CYLINDRICAL_SURFACE`, placement (centre, axis, major), radius \|major\| |
 | `cone-surface`, sine 0, ratio ≠ 1 | `SURFACE_OF_LINEAR_EXTRUSION(ellipse, VECTOR(axis, 1))` with the `ELLIPSE` of the cross-section written as for an `ellipse-curve` (normal = axis). Its STEP normal (tangent of the ellipse × axis) points away from the axis, so same_sense follows the rule of the cylinder. All 61 corpus parts this brought in (13 distinct) import closed and whole |
+| `cone-surface`, half angle below 1e-11 but not 0 | as sine = 0: SolidCraft 0.68.0 refuses the cone ("a negative radius or a semi angle outside (0, 90°)" at 1e-12, not at 1e-11). `Rubber Link bent.ipt` (6e-14, 23 faces) and `20_Cube_Insert_RMS.ipt` (3.6e-13, 50 faces) |
 | `cone-surface`, sine ≠ 0 | `CONICAL_SURFACE` with radius \|major\| and half angle atan \|sine / cosine\|; its placement axis is `axis` when sine / cosine > 0 and −`axis` otherwise (a STEP cone widens along its axis) |
 | `cone-surface`, sine ≠ 0, ratio ≠ 1 | STEP has no elliptical cone: the rational `B_SPLINE_SURFACE_WITH_KNOTS` that is exactly the surface (`step::elliptical_cone`), written as a `spline-surface` with weights. Around (u, closed): the cross-section ellipse at height h, a cos t · major + b sin t · (axis × major) with a = s(h) · \|major\| and b = ratio · a (s(h) of FORMAT.md), as four quarter arcs of degree 2 counter-clockwise about `axis` from t₀: 9 points, at t₀ + kπ/2 on the ellipse (weight 1) and between them at t₀ + π/4 + kπ/2 √2 times as far out (weight √½), knots 0 to 4 (multiplicities 3, 2, 2, 2, 3). t₀ is the first of π/64, 2π/64, ..., 31π/64 that keeps half a degree (in t, modulo a quarter turn) from every vertex of the faces on the surface, else the clearest of them (`step::net_start`): never on the ellipse's axes, where SolidCraft 0.52.0 left a face of `beak_lower.ipt` out ("pcurves failed ... knot multiplicity"; the same net started 1e-9 rad off the axes, or anywhere else tried, read whole; the half degree from the vertices is a precaution, not measured). Along (v): degree 1 from h₀ to h₁, knots h₀, h₁. h₀ and h₁ are the lowest and highest heights over the axis of the vertices and the three points inside each edge of every face on that surface, each widened by a quarter of their distance plus a thousandth of \|major\|, but towards the apex by at most half the way there, and to the apex itself (a row of 9 equal points) when a face reaches it (s ≤ 0 within rounding). ∂u × ∂v points away from the axis, so same_sense follows the rule of the cone. A face beyond the apex (s < −1e-9 at a point of its edges): reason `cone-surface (elliptical cone: a face beyond its apex)`. Read by SolidCraft 0.52.0 exactly (WORKING-NOTES "Reading our STEP") |
 | `sphere-surface` | `SPHERICAL_SURFACE`, placement (centre, pole, u) after "Frame of a sphere", radius \|radius\| |
@@ -2862,6 +2876,8 @@ others within a second of before.
 | `torus-surface`, \|minor\| > \|major\| | `DEGENERATE_TOROIDAL_SURFACE` with radii \|major\| and \|minor\| and select_outer = major > 0 (the outer part; `.F.` is the inner part) |
 | face | `ADVANCED_FACE(bounds, surface, same_sense)`; same_sense = sense is forward when the STEP normal is the stored normal, the opposite otherwise. The STEP normal is the stored one for a plane; for cylinder and cone (STEP: away from the axis) when cosine > 0; for a sphere (STEP: away from the centre) when radius > 0; for a torus (STEP: away from the centre line of the tube) when minor > 0, and the other way round on the inner part of a self-cutting torus, where the STEP normal points to the centre line; for a spline surface (STEP: ∂/∂u × ∂/∂v) when the reading rule above says so |
 | face on a ring torus that keeps the handle (every loop a hole) | the same `ADVANCED_FACE` with a first bound of its own: the torus's two seam circles (*Torus faces that keep the handle*, below) |
+| loop that runs along edges and back | not written (*Slits in a face*, below) |
+| face with edge loops on a torus whose tube crosses its axis, both tips as vertex loops | the same `ADVANCED_FACE` with a seam from tip to tip in place of the two vertex loops (*Torus faces that hold both tips*, below) |
 | lump with one shell | `MANIFOLD_SOLID_BREP` on a `CLOSED_SHELL` |
 | lump with voids | `BREP_WITH_VOIDS(outer CLOSED_SHELL, (voids))`. Each void is `ORIENTED_CLOSED_SHELL(*, CLOSED_SHELL, .F.)`: STEP wants the shell as seen from inside the void and then turned over, so its faces are written with the opposite same_sense and their bounds as `FACE_BOUND(.., .F.)` (the loops still run for the stored normal) |
 
@@ -3018,8 +3034,37 @@ loops alone decide.
 
 Faces turned over that are no thin ring stay "no reference": a spline face with 14 holes
 (`ringOuter_Split_MIR.ipt`), a plane face of 31 arcs and lines (`Trimmed Leaktite ... Hopper
-V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`, sphere faces whose loops are all holes
-(`Pacman-friday21.ipt`: a ball with a wedge cut out and a hole through it; *Frame of a sphere*).
+V3.ipt`), `PC, RACK MOUNT, 2U.ipt`, `Valve.ipt`.
+
+**Slits in a face** (measured on 0.68.0; `step::without_slits`). Where something touches a face
+from outside along a line, the face can have a loop of its own that runs along that line and
+back (FORMAT.md "Edges where the body touches itself"): it bounds nothing. SolidCraft refuses the
+face ("pcurves failed", "loop encloses no (u, v) area"). So a loop that runs out along edges and
+back along the same ones, edges no other loop uses, is not written, and the face is the same
+without it. The face keeps the loop when it has no other edge loop and lies on anything but a
+sphere or a ring torus (the two SolidCraft reads without bounds). Checked on the six rolling
+bearings of the corpus that were refused for it: closed, every face there, and the balls exact
+(`Rolling bearing 70000B S723 GB_T 292-94.ipt`: 3.1566 mm³ each, 4/3 π 0.91³). Left: SolidCraft
+says "needs repair before it can be modelled" of such a bearing (`SmShell::Test #22`), since
+its rings and balls are one shell in several pieces; with every piece a solid of its own the
+remark is gone. Not done: it changes the body counts of the check.
+
+**Torus faces that hold both tips** (measured on 0.68.0; `step::tip_seam`). A ball's seat
+revolved a little off its axis lies on a lemon (|minor| > |major|), and the face can be the
+whole lemon but for a hole: its loops are the hole and the two tips, each a loop of one vertex.
+With the tips as `VERTEX_LOOP`s SolidCraft keeps the other side of the hole ("N faces turned
+over", "needs repair", and the body closed, its volume wrong). With the tips left out it does
+the same, and with `same_sense` turned as well it says nothing at all and still has the wrong
+side: a missing remark proves no side here, the volume does. So in place of the two vertex loops
+the writer gives the face one bound along the arc of the tube's circle from tip to tip and back,
+in the middle of the widest angle round the axis that the other loops leave free (0.02 rad at
+least, else the vertex loops stay). The loop has no area: the face is the same.
+
+`20_Cube_Insert_Kinematic_Mirrormount_Plate.ipt`: a plate 40 × 30 × 4 mm with four such seats
+(tube 2.45, 0.13352 off the axis, the plate's face 0.7 mm beside the axis). By the lemon's
+integral each seat holds 38.8769 mm³ and the cap on the other side of the plane 15.0884 mm³:
+4800 − 4 · 38.8769 = 4644.492 mm³ is the part, and what the seam gives (area 3076.235 mm²);
+4860.354 = 4800 + 4 · 15.0884 mm³, four bumps, is what the vertex loops gave.
 
 **Torus faces that keep the handle** (measured on 0.52.0; `step::torus_seams`). A face on a
 ring torus (`TOROIDAL_SURFACE`) can be the whole torus but for some holes: none of its loops
@@ -3081,9 +3126,11 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   digits 44 edges of one part stayed just above u). u ≤ 1.E-5: the file keeps 1.E-5.
 - u is kept at 1.E-5 (the warning and the cost with it)
   when u > 0.1 mm, when 2 · u is more than the solid's shortest edge or than the distance of
-  its nearest two vertices that are not in one place (1e-9 mm), and when a face is written
-  in half turns (*Winding faces in half turns*: the pieces' edges are shorter than the
-  stored ones). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
+  its nearest two vertices that are not in one place (1e-9 mm; the new vertices of faces
+  written in half turns, *Winding faces in half turns*, count: `Rotor-inventor-1.ipt`, one
+  face in pieces, had 291 edges off their faces with 1.E-5 and has none with its u of
+  0.015. Of 50 screws and nuts with such faces, 24 that "needed repair" with 1.E-5 come in
+  clean, one standoff the other way round, the volumes the same). Why: SolidCraft does not take a tolerance above the shortest edge ("the file
   states a tolerance of 0.05 mm, but the part has edges as short as 4.934e-2 mm: read at
   1.233e-2 mm", a quarter of that edge), the edges then stay off their faces, and what it
   reads can be another body: a corpus part with an edge of 2.8e-4 mm written with u = 0.0042
@@ -3204,12 +3251,13 @@ second. The rule:
 - Which faces: every loop is a closed run of edges that does not go round the axis (its angle
   about the axis, followed along the loop, comes back to where it started), and one loop
   reaches round more than 2π (with a hair of 1e-9 for rounding). Faces with a vertex loop,
-  elliptical cylinders and cones, tori and spline surfaces stay as they are, and so does every
-  face of exactly one turn or less.
-- And a **band with no free ruling** (`winding::free_ruling`): two loops go round the axis (the
-  rims) and the other loops (holes, windows, slots) between them take every angle, so that no
-  ruling runs from rim to rim without meeting one (the angles each loop reaches, followed as
-  above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
+  elliptical cylinders and cones and spline surfaces stay as they are, and so does every
+  face of exactly one turn or less that is no band of the next kind.
+- And a **band with no free ruling** (`winding::free_ruling`), on a cylinder, cone, sphere or
+  torus: two loops go round the axis (the rims), and the other loops (holes, windows, slots)
+  between them and the angles where a rim turns back (a ruling meets it more than once)
+  take every angle, so that no ruling runs from rim to rim meeting each once and nothing else
+  (the angles, followed as above, cover the turn but for less than 1e-6 rad). SolidCraft 0.52.0 has to add a seam to a
   band and refuses this one ("not supported yet: a band whose other loops leave its seam no
   angle"; with a ruling free in 0.001° it reads). Such a band is cut on two lines, a and a + π,
   taken modulo a turn: two pieces, or more where a loop reaches from one line to the other.
@@ -3218,6 +3266,18 @@ second. The rule:
   range, on past the curve's end; the part of such an edge across the curve's end is written
   as one spline (the piece up to the end and the piece from the start joined, the knot between
   them `degree` times; `winding::spline_between`). Every other band stays whole.
+- On a **sphere or torus** the "ruling" is the circle round the tube at one angle (a sphere's
+  meridian; the axis is the stored pole), the angle round the tube stands for the height along
+  the axis, and the seams are arcs of that circle. On a torus the tube angle is counted from
+  the middle of what the band leaves free, so that it rises from the lower rim to the upper;
+  the lower rim is the one that runs counter-clockwise about the axis where the face's normal
+  points out of the tube. Rims that leave nothing free, or a loop on the axis: the face stays
+  whole. A sphere's pieces are written with the stored pole as their axis.
+- A band on a **torus whose tube crosses its axis** (`DEGENERATE_TOROIDAL_SURFACE`) that has a
+  free ruling, but none at the surface's reference direction or a quarter turn, half a turn or
+  three quarters from it, is written whole on a surface of its own whose reference direction is
+  the middle of the widest free angle: SolidCraft tries those four only ("a band round a
+  revolved surface whose other loops reach each of its quarter lines").
 - Where: in the angle about the axis, measured from the stored surface's reference direction,
   at a + k·π for every k inside the face. a is the first of 0, π/64, 2π/64, ... that keeps half a
   degree from every vertex of the face and from every point where an edge turns back round the
@@ -3231,15 +3291,17 @@ second. The rule:
   knot is made at the knot (a knot span of almost nothing is refused: "portable B-rep: knot
   multiplicity"). The neighbouring face uses the same parts. On each cut line the crossings, sorted along the axis, pair up from below;
   each pair is a straight seam edge (a `LINE` between the two new vertices: a ruling of the
-  surface). The pieces are traced as arc of the loop, seam, arc, ...; each lies between two
+  surface; a `CIRCLE` on a sphere or torus). The pieces are traced as arc of the loop, seam, arc, ...; each lies between two
   neighbouring cut lines. A loop that meets no cut line (a hole) goes into the piece it lies in.
   Two faces that cut the same edge within 1e-9 of its length share the vertex.
 - Each piece is an `ADVANCED_FACE` on its own copy of the surface whose reference direction
   points across the axis from the piece's middle, so the surface's seam never touches the
   piece (SolidCraft's export does the same). The sense and the loops' direction are the face's.
+- An edge on a part of a closed spline is followed on that part, on past the spline's end
+  when it lies between the edge's vertices.
 - A face whose loops cannot be followed (a closed edge unless the face is a band with no free
-  ruling, an open edge on a closed spline, a spline edge whose vertex lies more than
-  1e-3 mm from its curve or against the edge's sense, an edge written as two halves for the thin
+  ruling, a spline edge whose vertex lies more than
+  1e-2 mm from its curve (`wheel.ipt`: 0.003 mm) or against the edge's sense, an edge written as two halves for the thin
   rings above) or whose cut does not give pieces between neighbouring lines (an odd number of
   crossings on a line, a hole in no piece or in two) stays whole.
 
@@ -3250,13 +3312,24 @@ numbers (unit tests `winding::tests`, measured by `tests/test_winding.py`): a cy
 face 2.5 turns, six pieces): volume π r² h = 3769.911184307752 (SolidCraft 3769.9111843077526),
 area 1382.300767579509 (1382.3007675795066); cone π h (r0² + r0 r1 + r1²)/3 = 2463.00864041439
 (2463.0086404143963), area 1063.0702498991623 (1063.0702498991616).
-142 corpus parts have such faces.
+142 corpus parts have such faces. Bands with no free ruling that SolidCraft refused and now
+closes, each with every face:
+
+| part | surface, what takes the rulings | volume (mm³), area (mm²) |
+|---|---|---|
+| `Rotor-inventor-1.ipt`, `30_Cube_Z_Focus_MGN_NEMA_adapter_RMS_bolted.ipt`, `M4-INSERT_THERMO-SET.ipt` | cylinder, a rim that turns back | 135256.662, 58055.631; 5131.357, 5021.416; 65.326, 193.598 |
+| `BiThread.ipt`, `Main Axis Shaft.ipt` | cylinder, a rim that turns back ("rulings from its vertices meet another loop first"); holes and rims | 3303.234, 4189.777; 198404.814, 44434.25 |
+| `Tire - 2.ipt`, `Rad.ipt` | sphere, 15 and 20 holes between two wavy rims | 9694.191, 18969.57; 150590.83, 28196.118 |
+| `OPENTRONS_Autofocus_spiral_Nema.ipt`, `9010679.ipt` | ring torus, wavy rims | 4895.569, 2681.729; 42.696, 129.316 |
+| `Nose Cone.ipt`, `00_LC_Duplex_Fiber_Connector.ipt` | torus whose tube crosses its axis | 47554.19, 39137.01; 371.119 + 462.354 |
+| `wheel.ipt` (and two copies), `XLN25P_M.ipt` | cylinders, a rim that turns back; hole edges on parts of closed splines | 14 bodies, each closed (13 before); 4 bodies, each closed |
+
 A band with no free ruling, own shape (`out/scratch` repro 2, by hand): a tube (radii 10 and 8, h
 10) with two windows through its wall, from -100° to 100° and from 80° to 280°: 879.645943 mm³;
 each wall as one face is refused, as two halves it reads closed with that volume and the area
 1373.16803 and no remark. Of the 33 corpus parts (22 names) SolidCraft refused for such a band,
-21 read whole with the rule; the rest have such a band on a sphere, a torus or a self-cutting
-torus, or loops the rule does not follow.
+21 read whole with the rule for two rims and holes; those of the table needed rims that turn
+back, spheres, tori and parts of closed splines.
 
 **What SolidCraft does not take.** Of the 346 corpus parts whose STEP was written and was no
 reference, 240 (172 distinct) were whole: closed, every face in the kernel, only SolidCraft's
@@ -3315,16 +3388,13 @@ curves, 318 import closed, whole and with the right body count; the failures see
   So the 1e-5 limit stays for exact solids.
 
 - Helix curves and surfaces (on the 68 corpus parts that have them, 51
-  distinct names): 56 parts (39 names) import closed, with every face and no face turned
-  over. SolidCraft's own limits keep 6 open: a band on a cylinder or cone between two helix
+  distinct names): 57 parts (40 names) import closed, with every face and no face turned
+  over. SolidCraft's own limits keep 3 open: a band on a cylinder or cone between two helix
   edges of more than 64 turns ("a face that winds 115.8 turns about its axis, past the 64 a
   form takes", `SD.00.04.00.02.ipt`, a ball screw; "an edge of a face that winds round its
   axis, whose curve has too many knot spans", `01-Electronic-Compartment-Height-Adjusted.ipt`,
-  67 turns: the same with 8 spans a turn, the fewest a spline of degree 7 can do with), "a
-  band whose other loops leave its seam no angle" (`Main Axis Shaft.ipt`), "a band winding
-  round its axis whose rulings from its vertices meet another loop first" (`BiThread.ipt`),
-  "cone with a negative radius or a semi angle outside (0, 90°)" (`Rubber Link bent.ipt`: a
-  cone face, not a helix one), a stored net left at its range end (`support_joint.ipt`).
+  67 turns: the same with 8 spans a turn, the fewest a spline of degree 7 can do with),
+  a stored net left at its range end (`support_joint.ipt`).
   `Ch5_tut4.ipt` has three faces turned over that are no helix faces (turning the helix nets
   over on purpose adds exactly the helix faces to that count, on four parts tried: the
   normal rule is the one SolidCraft reads from the loops). A B-spline with some thousands of

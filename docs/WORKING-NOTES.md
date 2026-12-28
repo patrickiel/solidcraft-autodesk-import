@@ -728,13 +728,20 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - **A band with no free ruling** between its rims (holes at every angle) is refused ("a band
   whose other loops leave its seam no angle"); a ruling free in 0.001° is found. Written as two
   halves between two rulings it reads right, also with windows that reach across a cut line
-  (MAPPING "Winding faces in half turns"). Repro 2, reported: #25089. Not covered: such bands on a sphere, a
-  torus or a `DEGENERATE_TOROIDAL_SURFACE`.
+  (MAPPING "Winding faces in half turns"). Repro 2, reported: #25089. The same holds where a rim turns
+  back, and on a sphere, a torus or a `DEGENERATE_TOROIDAL_SURFACE` with arcs as seams.
 - **A torus face that is the torus but for some holes** reads as those holes ("faces turned
   over", the ring without mass) unless its two seam circles bound it; the writer adds them
   (MAPPING "Torus faces that keep the handle"). Repro 3, reported: #25090. With them the remark "N faces on a
   sphere or torus that are the outside of their loops given the surface's seams" goes too.
-  The same on a sphere (every loop a hole, `Pacman-friday21.ipt`) is still turned over.
+  On a sphere the pole decides: one inside a hole reads (MAPPING "Frame of a sphere").
+- **A lemon torus but for a hole** (`DEGENERATE_TOROIDAL_SURFACE`, both tips as `VERTEX_LOOP`s)
+  reads as the hole, also with `same_sense` turned, then without any remark: compare a volume
+  calculated by hand before taking a silent import for right. The writer adds a seam from tip to
+  tip (MAPPING "Torus faces that hold both tips").
+- What is still "turned over" in the corpus (0.68.0) are slivers and folded faces the files store: a
+  loop that runs along a line and back (`upper_plate.ipt`), an arc and a spline on one circle
+  (`ME-2.ipt`), two splines 0.002 mm apart (`472-1321.ipt`). Nothing to write otherwise.
 - Its own `faces` count is lower than the kernel's (`kernel.faces`) whenever neighbouring faces
   lie on one surface (two half cylinders of a hole count as one). Compare the kernel's count;
   more faces than written is normal (a face split at its seam).
@@ -1208,6 +1215,11 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
     other left out"). The body stays closed with the same volume, but has fewer faces than
     were written, so `measure::unusable` does not take it as confirmed: `H_Tail` of `a3.f3d`
     (DBF-VTOL), 27 faces written, 25 read.
+    Leave it so: the remark says the same when the body itself is that thin. Ten Inventor
+    parts (`NONE_6.ipt` and others of 4Pi-Oxford) are discs 0.001 mm thick; SolidCraft leaves
+    out both halves of the rim, two flat faces remain and the body still counts as closed.
+    Of the other ten parts with the remark alone one has a history that proves the solid
+    whole (`pvc_Y_2in.ipt`, EXACT).
 - **An imported solid is checked and healed beside what is asked next**, so what
   `inspect.measure` and `document.inspect` say of one STEP text depends on when they are
   asked. `solidcraft-cli eval` and `run --in` gave the healed solid every time (import

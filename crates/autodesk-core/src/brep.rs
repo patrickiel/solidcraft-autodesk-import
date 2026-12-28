@@ -5,10 +5,10 @@
 //! is the net the file stores for it, with the fit tolerance the file gives it.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::geom::{dot, mul, sub, unit, V3};
+use crate::geom::{add, cross, dot, mul, sub, unit, V3};
 use crate::helix;
 use crate::layouts;
 
@@ -581,6 +581,69 @@ impl SplineSurface {
                 starts.truncate(GRID_STARTS);
             }
         }
+        self.descend(&grid.full, p, starts.iter().map(|s| s.1))
+    }
+
+    /// The same as [`SplineSurface::nearest`], sought in every patch of the net that can come
+    /// within `reach` of `p`: a patch lies in the box around its control points. For a net with
+    /// many turns side by side, where the grid's nearest points can all be on another turn.
+    /// `None` when no patch can.
+    fn nearest_by_patches(&self, grid: &SurfaceGrid, p: V3, reach: f64) -> Option<(f64, [f64; 2])> {
+        let [p0, p1] = self.degree;
+        crate::budget::spend(self.points.len());
+        let mut best: Option<(f64, [f64; 2])> = None;
+        for i in (p0..self.count[0]).filter(|&i| grid.full[0][i] < grid.full[0][i + 1]) {
+            for j in (p1..self.count[1]).filter(|&j| grid.full[1][j] < grid.full[1][j + 1]) {
+                let mut b = None;
+                for k in i - p0..=i {
+                    for l in j - p1..=j {
+                        take(&mut b, self.points[k * self.count[1] + l]);
+                    }
+                }
+                let Some([low, high]) = b else { continue };
+                let away = [0, 1, 2].map(|i| (low[i] - p[i]).max(p[i] - high[i]).max(0.0));
+                if dot(away, away).sqrt() > reach {
+                    continue;
+                }
+                let along = |d: usize, k: usize, n: usize| {
+                    let (a, b) = (grid.full[d][k], grid.full[d][k + 1]);
+                    a + (b - a) * (n as f64 + 0.5) / PATCH_POINTS as f64
+                };
+                let mut starts: Vec<(f64, [f64; 2])> = Vec::new();
+                for m in 0..PATCH_POINTS {
+                    for n in 0..PATCH_POINTS {
+                        let uv = [along(0, i, m), along(1, j, n)];
+                        let d = sub(p, self.at(&grid.full, uv[0], uv[1])[0]);
+                        starts.push((dot(d, d), uv));
+                    }
+                }
+                crate::budget::spend(starts.len());
+                starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                starts.truncate(GRID_STARTS);
+                let found = self.descend(&grid.full, p, starts.iter().map(|s| s.1));
+                if best.is_none_or(|b| found.0 < b.0) {
+                    best = Some(found);
+                }
+                if found.0 <= 1e-9 {
+                    return best;
+                }
+            }
+        }
+        best
+    }
+
+    /// From each of the parameters `starts` Newton steps that are shortened until they come
+    /// closer to `p`: the least distance met and its parameters.
+    fn descend(
+        &self,
+        full: &[Vec<f64>; 2],
+        p: V3,
+        starts: impl Iterator<Item = [f64; 2]>,
+    ) -> (f64, [f64; 2]) {
+        let distance = |q: V3| {
+            let d = sub(p, q);
+            dot(d, d).sqrt()
+        };
         let range = |d: usize| (self.knots[d][0], self.knots[d][self.knots[d].len() - 1]);
         // past an end: on to the other end where the surface closes there, else stay
         let wrap = |d: usize, t: f64, other: f64| {
@@ -591,7 +654,7 @@ impl SplineSurface {
             let (near, far) = if t < lo { (lo, hi) } else { (hi, lo) };
             let at = |end: f64| {
                 let (u, v) = if d == 0 { (end, other) } else { (other, end) };
-                self.at(&grid.full, u, v)[0]
+                self.at(full, u, v)[0]
             };
             let (a, b) = (at(near), at(far));
             let gap = sub(a, b);
@@ -603,8 +666,8 @@ impl SplineSurface {
             }
         };
         let mut best = (f64::INFINITY, [0.0; 2]);
-        for &(_, [mut u, mut v]) in &starts {
-            let [mut q, mut su, mut sv] = self.at(&grid.full, u, v);
+        for [mut u, mut v] in starts {
+            let [mut q, mut su, mut sv] = self.at(full, u, v);
             let mut d = distance(q);
             for _ in 0..40 {
                 let r = sub(p, q);
@@ -627,7 +690,7 @@ impl SplineSurface {
                         wrap(0, u + share * step_u, v),
                         wrap(1, v + share * step_v, u),
                     );
-                    let [next_q, next_su, next_sv] = self.at(&grid.full, next_u, next_v);
+                    let [next_q, next_su, next_sv] = self.at(full, next_u, next_v);
                     let next_d = distance(next_q);
                     if next_d < d {
                         (u, v, q, su, sv, d) = (next_u, next_v, next_q, next_su, next_sv, next_d);
@@ -802,6 +865,9 @@ const SPANS_MOST: usize = 32;
 
 /// The most grid points per direction used to start the search for a nearest point.
 const GRID_MOST: usize = 240;
+
+/// How many points per direction of one patch start the search in [`SplineSurface::nearest_by_patches`].
+const PATCH_POINTS: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Loop {
@@ -1687,6 +1753,61 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// A range: each of its two ends a flag and, where that is set, its value.
+    fn range(&mut self) -> Field<()> {
+        for _ in 0..2 {
+            if self.flag()? {
+                self.float()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// On behind the group opened last.
+    fn skip_group(&mut self) -> Field<()> {
+        let mut depth = 1;
+        while depth > 0 {
+            match self.next()? {
+                Value::Open => depth += 1,
+                Value::Close => depth -= 1,
+                Value::End => return Err(()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The recipe of an `off_spl_sur`: whether its normal is turned over against its net's
+    /// (FORMAT.md "Normal").
+    fn offset_turned(&mut self) -> Field<bool> {
+        self.int()?;
+        match self.name()? {
+            b"spline" => {
+                self.flag()?;
+                self.open()?;
+                self.skip_group()?;
+            }
+            b"cone" => {
+                for _ in 0..3 {
+                    self.triple()?;
+                }
+                self.float()?;
+                self.range()?;
+                for _ in 0..3 {
+                    self.float()?;
+                }
+                self.flag()?;
+            }
+            // no other surface was seen here
+            _ => return Err(()),
+        }
+        self.range()?;
+        self.range()?;
+        // the distance
+        self.float()?;
+        Ok(self.flag()? ^ self.flag()?)
+    }
+
     /// A range end that must be bounded: its value.
     fn bound(&mut self) -> Field<f64> {
         if self.flag()? {
@@ -1789,6 +1910,8 @@ struct Reader<'a> {
     /// For every point of `Solid::points` and every edge of `Solid::edges` its tolerance (mm),
     /// 0 for a plain vertex or edge.
     point_gaps: Vec<f64>,
+    /// Vertices whose tolerance the file leaves open (-1).
+    open_points: HashSet<usize>,
     edge_gaps: Vec<f64>,
     /// Whether a body that is not closed is taken as its open shells ([`Bodies::read_open`]).
     open: bool,
@@ -1873,6 +1996,9 @@ impl<'a> Reader<'a> {
                 Ok((point, gap))
             })?;
         let p = self.decode(point, "point", |f| f.triple())?;
+        // -1: the tolerance was never worked out; `edge` then asks for none
+        let open = gap == -1.0;
+        let gap = if open { 0.0 } else { gap };
         if gap < 0.0 {
             return self.stop("malformed tvertex-vertex");
         }
@@ -1880,6 +2006,9 @@ impl<'a> Reader<'a> {
         self.point_gaps.push(gap * MM);
         self.out.points.push(mul(p, MM));
         let i = self.out.points.len() - 1;
+        if open {
+            self.open_points.insert(i);
+        }
         self.vertices.insert(number, i);
         Ok(i)
     }
@@ -2014,6 +2143,88 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The net of a `cyl_spl_sur` that stores none, from its recipe: point(u, v) = curve(u) +
+    /// v · direction (docs/inventor/FORMAT.md "A swept curve without a net").
+    fn swept(&self, f: &mut Fields<'a>) -> Field<SplineSurface> {
+        f.int()?;
+        let curve = match f.name()? {
+            b"ellipse" => {
+                let (centre, normal, major) = (f.triple()?, f.triple()?, f.triple()?);
+                let ratio = f.float()?;
+                f.range()?;
+                Ok((centre, normal, major, ratio))
+            }
+            b"intcurve" => {
+                let reversed = f.flag()?;
+                f.open()?;
+                let start = f.at;
+                let mut inner = Fields { data: f.data, at: f.at, end: f.end };
+                if inner.name()? == b"ref" {
+                    let n = usize::try_from(inner.int()?).map_err(|_| ())?;
+                    let at = *self.stream.definitions.get(n).filter(|at| **at < start).ok_or(())?;
+                    inner = Fields { data: self.stream.data, at, end: self.stream.data.len() };
+                } else {
+                    inner.at = start;
+                }
+                if !inner.name()?.ends_with(b"int_cur") {
+                    return Err(());
+                }
+                inner.int()?;
+                inner.enumeration()?;
+                let curve = inner.spline()?;
+                f.skip_group()?;
+                f.range()?;
+                Err(if reversed { reverse(curve) } else { curve })
+            }
+            _ => return Err(()),
+        };
+        let direction = f.triple()?;
+        f.triple()?;
+        // what follows: 0 a net, 2 none
+        if f.enumeration()? != 2 {
+            return Err(());
+        }
+        let u = (f.bound()?, f.bound()?);
+        let v = (f.bound()?, f.bound()?);
+        if !(u.0 < u.1 && v.0 < v.1) || dot(direction, direction) == 0.0 {
+            return Err(());
+        }
+        let curve = match curve {
+            Ok((centre, normal, major, ratio)) => ellipse_arc(centre, normal, major, ratio, u).ok_or(())?,
+            Err(curve) => {
+                let Curve::Spline { knots, .. } = &curve else {
+                    return Err(());
+                };
+                let (from, to) = (knots[0], knots[knots.len() - 1]);
+                let near = 1e-9 * (to - from);
+                if u.0 < from - near || u.1 > to + near {
+                    return Err(());
+                }
+                if u.0 - from <= near && to - u.1 <= near {
+                    curve
+                } else {
+                    crate::winding::spline_between(&curve, u.0.max(from), u.1.min(to)).ok_or(())?
+                }
+            }
+        };
+        let Curve::Spline { degree, knots, multiplicities, points, weights, closed, tolerance } = curve else {
+            return Err(());
+        };
+        let ends = [v.0, v.1].map(|v| mul(direction, v * MM));
+        Ok(SplineSurface {
+            degree: [degree, 1],
+            knots: [knots, vec![v.0, v.1]],
+            multiplicities: [multiplicities, vec![2, 2]],
+            count: [points.len(), 2],
+            points: points.iter().flat_map(|p| ends.map(|e| add(*p, e))).collect(),
+            weights: weights.map(|w| w.iter().flat_map(|w| [*w; 2]).collect()),
+            closed: [closed, false],
+            forward: true,
+            tolerance,
+            search: [0; 2],
+        })
+    }
+
     /// A `spline-surface`: the net stored in its definition.
     fn spline_surface(&mut self, number: usize) -> Result<Surface, Stop> {
         const NAME: &str = "spline-surface";
@@ -2061,15 +2272,26 @@ impl<'a> Reader<'a> {
             };
         }
         if kind == b"off_spl_sur" {
-            // the net runs as the surface this one is an offset of, without that one's sense
+            // the net runs as the surface this one is an offset of; two flags after the distance
+            // say what that does to the normal
             let at = f.at;
-            if let (Ok(_), Ok(b"spline"), Ok(true)) = (f.int(), f.name(), f.flag()) {
-                forward = !forward;
+            match f.offset_turned() {
+                Ok(turned) => forward ^= turned,
+                Err(()) => return self.stop("malformed spline-surface (off_spl_sur)"),
             }
             f.at = at;
         }
+        let recipe = f.at;
         match f.find_net() {
             Ok(Some(net)) => Ok(Surface::Spline(SplineSurface { forward, ..net })),
+            // the curve and the direction it is swept along are the surface
+            Ok(None) if kind == b"cyl_spl_sur" => {
+                f.at = recipe;
+                match self.swept(&mut f) {
+                    Ok(net) => Ok(Surface::Spline(SplineSurface { forward, ..net })),
+                    Err(()) => self.stop("spline-surface (cyl_spl_sur)"),
+                }
+            }
             // a kind without a net and without a rule of its own, e.g. VBL_SURF
             Ok(None) => {
                 let kind = String::from_utf8_lossy(kind).into_owned();
@@ -2144,7 +2366,8 @@ impl<'a> Reader<'a> {
                 if *closed {
                     t = first + (t - first).rem_euclid(last - first);
                 }
-                let outside = t < first - 1e-9 || t > last + 1e-9;
+                let past = f64::max(first - t, t - last);
+                let outside = past > f64::max(1e-9, SPLINE_PAST * (last - first));
                 let p = self.out.curves[curve].spline_point(t);
                 off = off.max(match p {
                     Some(p) if !outside => {
@@ -2158,6 +2381,17 @@ impl<'a> Reader<'a> {
             if off > SPLINE_END + 3.0 * tolerance + gaps {
                 return self.stop("intcurve-curve (vertex off the curve)");
             }
+        } else {
+            // a vertex without a stated tolerance must lie on a line or an ellipse as well
+            for (t, vertex) in [(from, a), (to, b)] {
+                if self.open_points.contains(&vertex) {
+                    let t = if reversed { -t } else { t };
+                    let off = off_curve(&self.out.curves[curve], t, self.out.points[vertex]);
+                    if !(off <= SPLINE_END + gap) {
+                        return self.stop("tvertex-vertex (off its edge, no tolerance)");
+                    }
+                }
+            }
         }
         self.out.edges.push(Edge {
             start: a,
@@ -2165,8 +2399,17 @@ impl<'a> Reader<'a> {
             curve,
             forward: !reversed,
         });
-        self.spans
-            .push(if reversed { (-from, -to) } else { (from, to) });
+        let mut span = if reversed { (-from, -to) } else { (from, to) };
+        if let Curve::Spline {
+            knots,
+            closed: false,
+            ..
+        } = &self.out.curves[curve]
+        {
+            let (first, last) = (knots[0], knots[knots.len() - 1]);
+            span = (span.0.clamp(first, last), span.1.clamp(first, last));
+        }
+        self.spans.push(span);
         self.out.gap = self.out.gap.max(gap);
         self.edge_gaps.push(gap);
         self.out.edge_offs.push(0.0);
@@ -2788,20 +3031,27 @@ impl<'a> Reader<'a> {
                 let grid = self.grids.entry(index).or_insert_with(|| net.grid());
                 // the largest distance met, for `Solid::edge_off`
                 let furthest = std::cell::Cell::new(0.0_f64);
-                let off = |p: V3| {
-                    let d = grid.as_ref().map_or(f64::INFINITY, |g| net.nearest(g, p).0);
+                let off = |p: V3, limit: f64| {
+                    let mut d = f64::INFINITY;
+                    if let Some(g) = grid.as_ref() {
+                        d = net.nearest(g, p).0;
+                        if d > limit {
+                            let again = net.nearest_by_patches(g, p, limit);
+                            d = again.map_or(d, |again| d.min(again.0));
+                        }
+                    }
                     furthest.set(furthest.get().max(d));
-                    d
+                    d <= limit
                 };
                 let limit = |curve: f64| SPLINE_END + 3.0 * (net.tolerance + curve);
-                if !vertices.iter().all(|(p, gap)| off(*p) <= limit(0.0) + gap) {
+                if !vertices.iter().all(|(p, gap)| off(*p, limit(0.0) + gap)) {
                     self.reasons
                         .insert("spline-surface (vertex off the surface)".into());
                     failed = true;
                 } else if !along.iter().all(|(points, curve, gaps)| {
                     points
                         .iter()
-                        .all(|p| off(*p) <= SPLINE_EDGE + limit(*curve) + gaps)
+                        .all(|p| off(*p, SPLINE_EDGE + limit(*curve) + gaps))
                 }) {
                     self.reasons
                         .insert("spline-surface (edge off the surface)".into());
@@ -2998,7 +3248,10 @@ impl<'a> Reader<'a> {
         out
     }
 
+    /// Whether a body's transform leaves it where it is, but for the rounding of the numbers
+    /// it was computed from (FORMAT.md "The body's transform").
     fn identity(&mut self, number: usize) -> Result<(), Stop> {
+        const ROUNDING: f64 = 1e-12;
         let Some(record) = self.stream.records.get(number) else {
             return self.stop("malformed transform");
         };
@@ -3018,13 +3271,14 @@ impl<'a> Reader<'a> {
             let mut same = true;
             for row in 0..3 {
                 let v = f.triple()?;
-                same &= (0..3).all(|i| v[i] == if i == row { 1.0 } else { 0.0 });
+                same &= (0..3).all(|i| (v[i] - if i == row { 1.0 } else { 0.0 }).abs() <= ROUNDING);
             }
-            same &= f.triple()? == [0.0; 3];
-            same &= f.float()? == 1.0;
-            for _ in 0..3 {
-                same &= !f.flag()?;
-            }
+            same &= f.triple()?.iter().all(|x| x.abs() <= ROUNDING);
+            same &= (f.float()? - 1.0).abs() <= ROUNDING;
+            // whether it rotates, reflects, shears: the first is often set on an identity
+            f.flag()?;
+            f.flag()?;
+            f.flag()?;
             f.done()?;
             Ok(same)
         };
@@ -3116,32 +3370,6 @@ impl<'a> Reader<'a> {
         Ok((next_shell, faces))
     }
 
-    /// `[min, max]` of the vertices of `faces`; `None` without vertices.
-    fn vertex_box(&self, faces: &[Face]) -> Option<[V3; 2]> {
-        let mut b: Option<[V3; 2]> = None;
-        let mut take = |p: V3| {
-            let b = b.get_or_insert([p, p]);
-            for i in 0..3 {
-                b[0][i] = b[0][i].min(p[i]);
-                b[1][i] = b[1][i].max(p[i]);
-            }
-        };
-        for face in faces {
-            for l in &face.loops {
-                match l {
-                    Loop::Vertex(v) => take(self.out.points[*v]),
-                    Loop::Edges(edges) => {
-                        for &(e, _) in edges {
-                            take(self.out.points[self.out.edges[e].start]);
-                            take(self.out.points[self.out.edges[e].end]);
-                        }
-                    }
-                }
-            }
-        }
-        b
-    }
-
     fn body_solids(
         &mut self,
         number: usize,
@@ -3185,9 +3413,9 @@ impl<'a> Reader<'a> {
             }
             // the outer shell first; the others are voids inside it
             if shells.len() > 1 {
-                let boxes: Vec<_> = shells.iter().map(|f| self.vertex_box(f)).collect();
+                let boxes: Vec<_> = shells.iter().map(|f| shell_boxes(&self.out, f)).collect();
                 let outer = (0..shells.len()).find(|&i| {
-                    (0..shells.len()).all(|j| i == j || strictly_inside(boxes[j], boxes[i]))
+                    (0..shells.len()).all(|j| i == j || is_around(boxes[i], boxes[j]))
                 });
                 match outer {
                     Some(i) => shells.swap(0, i),
@@ -3201,6 +3429,39 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+}
+
+/// The arc from the angle `u.0` to `u.1` of the ellipse centre + cos t · major + sin t ·
+/// ratio · normal × major (cm), as an exact rational spline (mm) whose knots are angles.
+fn ellipse_arc(centre: V3, normal: V3, major: V3, ratio: f64, u: (f64, f64)) -> Option<Curve> {
+    let turn = 2.0 * std::f64::consts::PI;
+    let sweep = u.1 - u.0;
+    if !(ratio > 0.0 && sweep <= turn + 1e-9) {
+        return None;
+    }
+    let minor = mul(cross(unit(normal)?, major), ratio);
+    let pieces = (sweep / std::f64::consts::FRAC_PI_2 - 1e-9).ceil().max(1.0) as usize;
+    let half = sweep / (2 * pieces) as f64;
+    // the ends of the pieces, and between them where the tangents at the ends meet
+    let (points, weights) = (0..=2 * pieces)
+        .map(|i| {
+            let (t, weight) = (u.0 + i as f64 * half, if i % 2 == 1 { half.cos() } else { 1.0 });
+            let across = add(mul(major, t.cos() / weight), mul(minor, t.sin() / weight));
+            (mul(add(centre, across), MM), weight)
+        })
+        .unzip();
+    let mut multiplicities = vec![2; pieces + 1];
+    multiplicities[0] = 3;
+    multiplicities[pieces] = 3;
+    Some(Curve::Spline {
+        degree: 2,
+        knots: (0..=pieces).map(|i| u.0 + 2.0 * i as f64 * half).collect(),
+        multiplicities,
+        points,
+        weights: Some(weights),
+        closed: (sweep - turn).abs() <= 1e-9,
+        tolerance: 0.0,
+    })
 }
 
 /// The same spline run the other way: point(t) of the result = point(−t) of `curve`.
@@ -3238,9 +3499,159 @@ pub(crate) fn reverse(curve: Curve) -> Curve {
     }
 }
 
+/// How far `p` is from the line, or from the ellipse's point at parameter `t` (mm).
+fn off_curve(curve: &Curve, t: f64, p: V3) -> f64 {
+    let on = match curve {
+        Curve::Line { origin, direction } => {
+            let along = dot(sub(p, *origin), *direction);
+            crate::geom::add(*origin, mul(*direction, along))
+        }
+        Curve::Ellipse {
+            centre,
+            normal,
+            major,
+            radius,
+            ratio,
+        } => {
+            let x = mul(*major, radius * t.cos());
+            let y = mul(crate::geom::cross(*normal, *major), radius * ratio * t.sin());
+            crate::geom::add(*centre, crate::geom::add(x, y))
+        }
+        Curve::Spline { .. } => return f64::INFINITY,
+    };
+    let d = sub(p, on);
+    dot(d, d).sqrt()
+}
+
 /// How far a vertex may lie from the spline of its edge or of its face, beyond three times the
 /// spline's own tolerance (mm).
 const SPLINE_END: f64 = 1e-3;
+/// How far past the end of its spline an edge may state its parameter, as a part of the
+/// spline's range: the edge ends where the spline does, and its vertex must lie there.
+const SPLINE_PAST: f64 = 1e-5;
+
+/// Widens the box `b` to hold `p`.
+fn take(b: &mut Option<[V3; 2]>, p: V3) {
+    let b = b.get_or_insert([p, p]);
+    for i in 0..3 {
+        b[0][i] = b[0][i].min(p[i]);
+        b[1][i] = b[1][i].max(p[i]);
+    }
+}
+
+/// Two boxes `[min, max]` around the shell `faces` of `s`: one it reaches on every side at least
+/// (points that lie on it, its arcs, whole spheres and tori) and one it stays inside.
+fn shell_boxes(s: &Solid, faces: &[Face]) -> [Option<[V3; 2]>; 2] {
+    let (mut least, mut most) = (None, None);
+    let around = |b: &mut Option<[V3; 2]>, centre: V3, reach: V3| {
+        take(b, sub(centre, reach));
+        take(b, crate::geom::add(centre, reach));
+    };
+    for face in faces {
+        let surface = &s.surfaces[face.surface];
+        // a flat or a ruled face lies between its edges, any other within its surface
+        let whole = match surface {
+            Surface::Plane { .. } | Surface::Cone { .. } => None,
+            Surface::Sphere { centre, radius, .. } => Some((*centre, [radius.abs(); 3])),
+            Surface::Torus {
+                centre,
+                axis,
+                major,
+                minor,
+                ..
+            } => Some((
+                *centre,
+                axis.map(|a| major.abs() * (1.0 - a * a).max(0.0).sqrt() + minor.abs()),
+            )),
+            Surface::Spline(net) => {
+                for &p in &net.points {
+                    around(&mut most, p, [net.tolerance; 3]);
+                }
+                None
+            }
+        };
+        if let Some((centre, reach)) = whole {
+            around(&mut most, centre, reach);
+            if face.loops.is_empty() {
+                around(&mut least, centre, reach);
+            }
+        }
+        for l in &face.loops {
+            let edges = match l {
+                Loop::Vertex(v) => {
+                    take(&mut least, s.points[*v]);
+                    take(&mut most, s.points[*v]);
+                    continue;
+                }
+                Loop::Edges(edges) => edges,
+            };
+            for &(e, _) in edges {
+                let edge = &s.edges[e];
+                for v in [edge.start, edge.end] {
+                    take(&mut least, s.points[v]);
+                    take(&mut most, s.points[v]);
+                }
+                for p in s.inner[e] {
+                    take(&mut least, p);
+                }
+                match &s.curves[edge.curve] {
+                    Curve::Line { .. } => {}
+                    Curve::Ellipse {
+                        centre,
+                        normal,
+                        major,
+                        radius,
+                        ratio,
+                    } => {
+                        // the points where the arc turns back along an axis
+                        let minor = mul(crate::geom::cross(*normal, *major), *ratio);
+                        let angle = |p: V3| {
+                            let d = sub(p, *centre);
+                            dot(d, minor).atan2(dot(d, *major) * ratio * ratio)
+                        };
+                        let [a, b, c] = s.inner[e];
+                        let on = [s.points[edge.start], a, b, c, s.points[edge.end]].map(angle);
+                        let turn = 2.0 * std::f64::consts::PI;
+                        let sweep: f64 = on
+                            .windows(2)
+                            .map(|w| (w[1] - w[0] + turn / 2.0).rem_euclid(turn) - turn / 2.0)
+                            .sum();
+                        let (from, to) = (on[0].min(on[0] + sweep), on[0].max(on[0] + sweep));
+                        for i in 0..3 {
+                            let first = minor[i].atan2(major[i]);
+                            let mut t = first + ((from - first) / (turn / 2.0)).ceil() * turn / 2.0;
+                            while t <= to {
+                                let across = crate::geom::add(mul(*major, t.cos()), mul(minor, t.sin()));
+                                let p = crate::geom::add(*centre, mul(across, *radius));
+                                take(&mut least, p);
+                                take(&mut most, p);
+                                t += turn / 2.0;
+                            }
+                        }
+                    }
+                    Curve::Spline {
+                        points, tolerance, ..
+                    } => {
+                        for &p in points {
+                            around(&mut most, p, [*tolerance; 3]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    [least, most]
+}
+
+/// Whether of two shells of one lump, given by their [`shell_boxes`], `a` is the outer one:
+/// what `b` reaches for certain lies inside what `a` reaches, and on some side `a` reaches
+/// further than `b` can, so `b` is not around `a`.
+fn is_around(a: [Option<[V3; 2]>; 2], b: [Option<[V3; 2]>; 2]) -> bool {
+    let further = |a: [V3; 2], b: [V3; 2]| {
+        (0..3).any(|i| a[0][i] < b[0][i] - 1e-6 || a[1][i] > b[1][i] + 1e-6)
+    };
+    strictly_inside(b[0], a[0]) && matches!((a[0], b[1]), (Some(a), Some(b)) if further(a, b))
+}
 
 /// Whether box `a` lies inside box `b` with room on every side. A missing box is never inside.
 fn strictly_inside(a: Option<[V3; 2]>, b: Option<[V3; 2]>) -> bool {
@@ -3450,6 +3861,21 @@ pub fn stored_curve(parsed: &Parsed, node: &[u8], id: i32) -> Result<Curve, Bloc
     }
 }
 
+/// The identifiers of the bodies that a step of the history kept with the solid removed
+/// (docs/inventor/FORMAT.md "Which bodies are the part"); none when it cannot be read.
+fn removed_bodies(parsed: &Parsed, node: &[u8]) -> HashSet<i32> {
+    let Ok((stream, history)) = parsed.with_history(node) else {
+        return HashSet::new();
+    };
+    let changes = history.iter().flat_map(|state| &state.changes);
+    changes
+        .filter_map(|&change| match change {
+            (Some(n), None) => body_id(stream.data, stream.records.get(n)?),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Reads the node of type [`SOLID_NODE`] into the model. Only the bodies whose identifier is
 /// in `solid_ids` are the part's solids; other bodies are counted and left out.
 pub fn read(node: &[u8], solid_ids: &[i32]) -> Result<Solid, Blocked> {
@@ -3475,8 +3901,13 @@ pub fn read_in(parsed: &Parsed, node: &[u8], solid_ids: &[i32]) -> Result<Solid,
             None => return Err(Blocked::one("malformed body")),
         }
     }
-    if solid_ids.iter().any(|id| !found.contains(id)) {
-        return Err(Blocked::one("solid body is not in the stream"));
+    // a descriptor can outlive its body: one that a later step removed is no solid of the part
+    let mut missing = solid_ids.iter().filter(|id| !found.contains(id)).peekable();
+    if missing.peek().is_some() {
+        let removed = removed_bodies(parsed, node);
+        if found.is_empty() || !missing.all(|id| removed.contains(id)) {
+            return Err(Blocked::one("solid body is not in the stream"));
+        }
     }
     model(stream, &bodies, other_bodies)
 }
@@ -4891,6 +5322,7 @@ fn reader_of(stream: Stream<'_>, other_bodies: usize) -> Reader<'_> {
         grids: HashMap::new(),
         spans: Vec::new(),
         point_gaps: Vec::new(),
+        open_points: HashSet::new(),
         edge_gaps: Vec::new(),
         open: false,
     }
@@ -5682,6 +6114,125 @@ mod tests {
         assert!(!strictly_inside(b(3.0, 7.0), None));
     }
 
+    #[test]
+    fn a_point_on_one_of_many_close_turns_is_found() {
+        // a ribbon in 48 turns of 10.5 straight pieces, each turn 0.5 above the one before
+        let n = 500;
+        let ribbon = |r: f64| {
+            (0..n).map(move |i| {
+                let t = i as f64 / 10.5;
+                let (sin, cos) = (2.0 * std::f64::consts::PI * t).sin_cos();
+                [r * cos, r * sin, 0.5 * t]
+            })
+        };
+        let mut ends = vec![1; n];
+        (ends[0], ends[n - 1]) = (2, 2);
+        let net = SplineSurface {
+            degree: [1, 1],
+            knots: [vec![0.0, 1.0], (0..n).map(|i| i as f64).collect()],
+            multiplicities: [vec![2, 2], ends],
+            count: [2, n],
+            points: ribbon(9.0).chain(ribbon(10.0)).collect(),
+            weights: None,
+            closed: [false; 2],
+            forward: true,
+            tolerance: 0.0,
+            search: [0; 2],
+        };
+        let grid = net.grid().unwrap();
+        let p = net.point(&grid, 0.5, 210.5)[0];
+        assert!(net.nearest(&grid, p).0 > 0.1);
+        let (d, uv) = net.nearest_by_patches(&grid, p, 1e-3).unwrap();
+        assert!(d < 1e-9 && (uv[1] - 210.5).abs() < 1e-6);
+        // a point that is off the ribbon stays off it
+        let above = [p[0], p[1], p[2] + 0.1];
+        assert!(net.nearest_by_patches(&grid, above, 1e-3).is_none_or(|f| f.0 > 0.05));
+        assert!(net.nearest_by_patches(&grid, [50.0; 3], 1e-3).is_none());
+    }
+
+    #[test]
+    fn a_ring_is_as_wide_as_its_circles_and_balls() {
+        // a ring's circle has one vertex, a ball none: their vertices span no box
+        let face = |surface, loops| Face {
+            surface,
+            forward: true,
+            loops,
+            blends: Vec::new(),
+            made: Vec::new(),
+            matched: Vec::new(),
+        };
+        let circle = |z: f64| Curve::Ellipse {
+            centre: [0.0, 0.0, z],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 10.0,
+            ratio: 1.0,
+        };
+        let quarters = |z| [[0.0, 10.0, z], [-10.0, 0.0, z], [0.0, -10.0, z]];
+        let edge = |v, curve| Edge {
+            start: v,
+            end: v,
+            curve,
+            forward: true,
+        };
+        let s = Solid {
+            points: vec![[10.0, 0.0, -5.0], [10.0, 0.0, 5.0]],
+            curves: vec![circle(-5.0), circle(5.0)],
+            edges: vec![edge(0, 0), edge(1, 1)],
+            inner: vec![quarters(-5.0), quarters(5.0)],
+            surfaces: vec![
+                Surface::Cone {
+                    centre: [0.0; 3],
+                    axis: [0.0, 0.0, 1.0],
+                    major: [1.0, 0.0, 0.0],
+                    radius: 10.0,
+                    ratio: 1.0,
+                    sine: 0.0,
+                    cosine: 1.0,
+                },
+                Surface::Sphere {
+                    centre: [1.0, 0.0, 0.0],
+                    pole: [0.0, 0.0, 1.0],
+                    u: [1.0, 0.0, 0.0],
+                    radius: 4.0,
+                    outward: true,
+                },
+            ],
+            ..Solid::default()
+        };
+        let edges = |e| Loop::Edges(vec![(e, true)]);
+        let ring = shell_boxes(&s, &[face(0, vec![edges(0), edges(1)])]);
+        for b in ring {
+            let [low, high] = b.unwrap();
+            for (v, e) in low.into_iter().chain(high).zip([-10.0, -10.0, -5.0, 10.0, 10.0, 5.0]) {
+                assert!((v - e as f64).abs() < 1e-9, "{b:?}");
+            }
+        }
+        let ball = shell_boxes(&s, &[face(1, vec![])]);
+        assert_eq!(ball, [Some([[-3.0, -4.0, -4.0], [5.0, 4.0, 4.0]]); 2]);
+        assert!(is_around(ring, ball));
+        assert!(!is_around(ball, ring));
+        assert!(!is_around(ring, ring));
+        // a part of a ball reaches its edges for certain, the whole ball at most
+        let cap = shell_boxes(&s, &[face(1, vec![Loop::Vertex(1)])]);
+        assert_eq!(cap[0], Some([[10.0, 0.0, 5.0]; 2]));
+        assert_eq!(cap[1], Some([[-3.0, -4.0, -4.0], [10.0, 4.0, 5.0]]));
+        // a short arc of the circle is no wider than its bow
+        let mut arc = s.clone();
+        let at = |t: f64| [10.0 * t.cos(), 10.0 * t.sin(), -5.0];
+        arc.points = vec![at(-0.4), at(0.4)];
+        arc.edges[0].end = 1;
+        arc.inner[0] = [at(-0.2), at(0.0), at(0.2)];
+        let bow = shell_boxes(&arc, &[face(0, vec![edges(0)])]);
+        assert_eq!(bow[0], bow[1]);
+        let [low, high] = bow[0].unwrap();
+        assert!((low[0] - 10.0 * 0.4f64.cos()).abs() < 1e-9 && (high[0] - 10.0).abs() < 1e-9);
+        assert!((high[1] - 10.0 * 0.4f64.sin()).abs() < 1e-9 && (low[1] + high[1]).abs() < 1e-9);
+        // inside as far as is known, but it may reach further on every side
+        let wide = [Some([[-1.0; 3], [1.0; 3]]), Some([[-20.0; 3], [20.0; 3]])];
+        assert!(!is_around(ring, wide));
+    }
+
     fn fixture(name: &str) -> Solid {
         let path = format!(
             "{}/../../tests/fixtures/{name}.ipt",
@@ -6254,7 +6805,10 @@ mod tests {
             text(&mut out, 0x0d, last);
             // the identifier 7 for every record: only that of a body matters
             out.extend_from_slice(&[0x0c, 0xff, 0xff, 0xff, 0xff, 0x04, 7, 0, 0, 0]);
-            refs(&mut out, &[-1]);
+            // a transform has no third common field
+            if *last != "transform" {
+                refs(&mut out, &[-1]);
+            }
             out.extend_from_slice(fields);
             out.push(0x11);
         }
@@ -6347,6 +6901,32 @@ mod tests {
         assert_eq!(reasons(&records), ["mesh-surface"]);
     }
 
+    #[test]
+    fn a_body_transform_that_is_only_rounding() {
+        // the reasons of a body without lump whose transform has these numbers and flags
+        let moved = |x: f64, shift: f64, scale: f64, rotates: u8| {
+            let mut t = Vec::new();
+            for v in [[x, 0.0, 0.0], [0.0, 1.0, 2.2e-16], [0.0, 0.0, 1.0], [0.0, shift, 0.0]] {
+                triple(&mut t, v);
+            }
+            float(&mut t, scale);
+            t.extend_from_slice(&[rotates, 0x0b, 0x0b]);
+            let records: Vec<(&[&str], Vec<u8>)> = vec![
+                (&["asmheader"], vec![]),
+                (&["body"], fields(&[-1, -1, 2], &[])),
+                (&["transform"], t),
+            ];
+            reasons(&records)
+        };
+        let still = ["body without lump"];
+        assert_eq!(moved(1.0, 0.0, 1.0, 0x0b), still);
+        assert_eq!(moved(1.0 - 2.2e-16, -4.4e-16, 1.0, 0x0a), still);
+        let refused = ["body without lump", "transform (not identity)"];
+        assert_eq!(moved(1.0, 1.5e-5, 1.0, 0x0b), refused);
+        assert_eq!(moved(-1.0, 0.0, 1.0, 0x0a), refused);
+        assert_eq!(moved(1.0, 0.0, 1.01, 0x0b), refused);
+    }
+
     /// A quarter of a cylinder of radius 2 cm about z, 3 cm high, as the fields of a net:
     /// rational of degree 2 around (u), degree 1 along z (v).
     fn quarter_cylinder() -> Vec<u8> {
@@ -6409,6 +6989,7 @@ mod tests {
             grids: HashMap::new(),
             spans: Vec::new(),
             point_gaps: Vec::new(),
+            open_points: HashSet::new(),
             edge_gaps: Vec::new(),
         };
         match reader.surface(1) {
@@ -6466,6 +7047,7 @@ mod tests {
                 grids: HashMap::new(),
                 spans: Vec::new(),
                 point_gaps: Vec::new(),
+                open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
             };
             let vertex = reader.vertex(1).is_ok();
@@ -6488,6 +7070,34 @@ mod tests {
             assert_eq!(out.points, [[10.0, 20.0, 30.0]]);
             assert!((out.gap - 3e-4).abs() < 1e-18);
         }
+        // the tolerance left open (-1) is none; another negative number is malformed
+        for (gap, read) in [(-1.0, true), (-2.0, false)] {
+            let mut f = fields(&[-1], &[]);
+            int(&mut f, 0x04, 1);
+            refs(&mut f, &[2]);
+            for v in [-1.0, gap, gap] {
+                float(&mut f, v);
+            }
+            let (vertex, _, out) = read_one(&["tvertex", "vertex"], f);
+            assert_eq!(vertex, read);
+            assert_eq!(out.gap, 0.0);
+        }
+        // such a vertex is measured against the line or the ellipse of its edge
+        let line = Curve::Line {
+            origin: [1.0, 0.0, 0.0],
+            direction: [0.0, 0.0, 1.0],
+        };
+        assert_eq!(off_curve(&line, 0.0, [1.0, 0.5, 7.0]), 0.5);
+        let ellipse = Curve::Ellipse {
+            centre: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            major: [1.0, 0.0, 0.0],
+            radius: 4.0,
+            ratio: 0.5,
+        };
+        let top = std::f64::consts::FRAC_PI_2;
+        assert!(off_curve(&ellipse, top, [0.0, 2.0, 0.0]) < 1e-12);
+        assert!((off_curve(&ellipse, 0.0, [4.0, 0.0, 0.1]) - 0.1).abs() < 1e-12);
         // a tolerant coedge: range, reference, number, then a curve of its own
         let mut f = fields(&[5, 6, 7, 8], &[0x0a]);
         refs(&mut f, &[9]);
@@ -6667,6 +7277,61 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_may_state_its_end_just_past_its_curve() {
+        // a spline from (0, 0, 0) to (4, 0, 0) cm over 0..1, an edge from its start to `to`
+        // whose end vertex lies at `x`
+        let edge = |to: f64, x: f64| {
+            let mut edge = fields(&[3], &[]);
+            float(&mut edge, 0.0);
+            refs(&mut edge, &[4]);
+            float(&mut edge, to);
+            refs(&mut edge, &[-1, 1]);
+            edge.push(0x0b);
+            text(&mut edge, 0x07, "unknown");
+            let vertex = |point: i32| {
+                let mut v = fields(&[2], &[]);
+                int(&mut v, 0x04, 0);
+                refs(&mut v, &[point]);
+                v
+            };
+            let point = |p: V3| {
+                let mut out = Vec::new();
+                triple(&mut out, p);
+                out
+            };
+            let mut inside = Vec::new();
+            int(&mut inside, 0x15, 0);
+            inside.extend_from_slice(&spline_bytes(
+                "nubs",
+                2,
+                &[&[0.0, 0.0, 0.0], &[2.0, 2.0, 0.0], &[4.0, 0.0, 0.0]],
+            ));
+            let curve = spline_record("exact_int_cur", &inside);
+            let records: Vec<(&[&str], Vec<u8>)> = vec![
+                (&["asmheader"], vec![]),
+                (&["intcurve", "curve"], curve),
+                (&["edge"], edge),
+                (&["vertex"], vertex(5)),
+                (&["vertex"], vertex(6)),
+                (&["point"], point([0.0; 3])),
+                (&["point"], point([x, 0.0, 0.0])),
+            ];
+            let node = stream(&records);
+            let mut reader = reader_of(super::records(&node).unwrap(), 0);
+            match reader.edge(2, None) {
+                Ok(_) => Ok(reader.spans[0]),
+                Err(Stop) => Err(reader.reasons.into_iter().collect::<Vec<_>>()),
+            }
+        };
+        assert_eq!(edge(1.0, 4.0), Ok((0.0, 1.0)));
+        assert_eq!(edge(1.0 + 2e-6, 4.0), Ok((0.0, 1.0)));
+        // the vertex must lie on the end, and the parameter near it
+        let off = Err(vec!["intcurve-curve (vertex off the curve)".to_string()]);
+        assert_eq!(edge(1.0 + 2e-6, 4.001), off);
+        assert_eq!(edge(1.01, 4.0), off);
+    }
+
+    #[test]
     fn helix_curves() {
         let distance = |a: V3, b: V3| dot(sub(a, b), sub(a, b)).sqrt();
         let curve = curve_record(spline_record("helix_int_cur", &helix_bytes(0.0))).unwrap();
@@ -6804,6 +7469,91 @@ mod tests {
     }
 
     #[test]
+    fn swept_curves_without_a_net() {
+        let close = |a: V3, b: V3| dot(sub(a, b), sub(a, b)).sqrt() < 1e-9;
+        // the curve's record, then the direction, a point, what follows and both ranges
+        let swept = |curve: &[u8], follows: i32, u: (f64, f64)| {
+            let mut f = curve.to_vec();
+            triple(&mut f, [0.0, 0.0, 2.0]);
+            triple(&mut f, [7.0, 7.0, 7.0]);
+            int(&mut f, 0x15, follows);
+            for end in [u.0, u.1, -1.0, 3.0] {
+                f.push(0x0a);
+                float(&mut f, end);
+            }
+            spline(spline_record("cyl_spl_sur", &f))
+        };
+        // an ellipse of 2 × 1 cm in the plane z = 1 cm
+        let mut ellipse = Vec::new();
+        text(&mut ellipse, 0x0d, "ellipse");
+        for v in [[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [2.0, 0.0, 0.0]] {
+            triple(&mut ellipse, v);
+        }
+        float(&mut ellipse, 0.5);
+        ellipse.extend_from_slice(&[0x0b, 0x0b]);
+        let Ok(Surface::Spline(net)) = swept(&ellipse, 2, (0.5, 4.0)) else {
+            panic!("no net")
+        };
+        assert_eq!((net.degree, net.count, net.closed), ([2, 1], [7, 2], [false; 2]));
+        assert_eq!((net.tolerance, net.forward), (0.0, true));
+        let grid = net.grid().unwrap();
+        // at the ends of the three arcs the parameter is the angle
+        for u in [0.5f64, 0.5 + 3.5 / 3.0, 4.0] {
+            for v in [-1.0, 0.25, 3.0] {
+                let want = [20.0 * u.cos(), 10.0 * u.sin(), 10.0 + 20.0 * v];
+                assert!(close(net.point(&grid, u, v)[0], want), "{u} {v}");
+            }
+        }
+        // between them the point is on the ellipse
+        let [x, y, _] = net.point(&grid, 0.9, 0.0)[0];
+        assert!(((x / 20.0).powi(2) + (y / 10.0).powi(2) - 1.0).abs() < 1e-12);
+        let turn = 2.0 * std::f64::consts::PI;
+        let Ok(Surface::Spline(whole)) = swept(&ellipse, 2, (0.0, turn)) else {
+            panic!("no net")
+        };
+        assert_eq!(whole.closed, [true, false]);
+        // a spline from (0, 0, 0) to (4, 0, 0) cm, its middle point at (2, 2, 0)
+        let intcurve = |reversed: bool| {
+            let mut f = Vec::new();
+            text(&mut f, 0x0d, "intcurve");
+            f.extend_from_slice(&[if reversed { 0x0a } else { 0x0b }, 0x0f]);
+            text(&mut f, 0x0d, "exact_int_cur");
+            int(&mut f, 0x04, 21201);
+            int(&mut f, 0x15, 0);
+            f.extend_from_slice(&spline_bytes(
+                "nubs",
+                2,
+                &[&[0.0, 0.0, 0.0], &[2.0, 2.0, 0.0], &[4.0, 0.0, 0.0]],
+            ));
+            f.extend_from_slice(&[0x10, 0x0b, 0x0b]);
+            f
+        };
+        let on = |t: f64| [40.0 * t, 40.0 * t * (1.0 - t), 0.0];
+        for (reversed, u) in [
+            (false, (0.0, 1.0)),
+            (false, (0.25, 0.5)),
+            (true, (-1.0, 0.0)),
+        ] {
+            let Ok(Surface::Spline(net)) = swept(&intcurve(reversed), 2, u) else {
+                panic!("no net")
+            };
+            assert!((net.tolerance - 0.002).abs() < 1e-12);
+            let grid = net.grid().unwrap();
+            for u in [u.0, 0.7 * u.0 + 0.3 * u.1, u.1] {
+                let [x, y, z] = on(u.abs());
+                assert!(close(net.point(&grid, u, 0.5)[0], [x, y, z + 10.0]), "{u}");
+            }
+        }
+        // a net is said to follow and none does; a range outside the curve's
+        for (follows, u) in [(0, (0.0, 1.0)), (2, (0.5, 1.5))] {
+            assert_eq!(
+                swept(&intcurve(false), follows, u).unwrap_err(),
+                ["spline-surface (cyl_spl_sur)"]
+            );
+        }
+    }
+
+    #[test]
     fn spline_surface_kinds() {
         // no net: the kind is the reason
         let mut inside = Vec::new();
@@ -6833,21 +7583,28 @@ mod tests {
             panic!("no net")
         };
         assert!(!net.forward);
-        // an offset of a surface whose own sense is reversed: turned over once more
-        let offset = |inner: u8| {
+        // an offset: two of the flags after its distance turn it over, each once; the sense of
+        // the surface it is an offset of does not
+        let offset = |inner: u8, flags: [u8; 4]| {
             let mut inside = Vec::new();
             text(&mut inside, 0x0d, "spline");
             inside.extend_from_slice(&[inner, 0x0f]);
             text(&mut inside, 0x0d, "exact_spl_sur");
-            inside.push(0x10);
+            inside.extend_from_slice(&[0x10, 0x0b, 0x0b, 0x0b, 0x0b]);
             float(&mut inside, -0.12);
+            inside.extend_from_slice(&flags);
+            int(&mut inside, 0x15, 0);
             inside.extend_from_slice(&quarter_cylinder());
             match spline(spline_record("off_spl_sur", &inside)) {
                 Ok(Surface::Spline(net)) => net.forward,
                 _ => panic!("no net"),
             }
         };
-        assert!(offset(0x0b) && !offset(0x0a));
+        let (no, yes) = (0x0b, 0x0a);
+        assert!(offset(no, [no; 4]));
+        assert!(!offset(yes, [yes, no, no, no]));
+        assert!(!offset(no, [no, yes, no, no]));
+        assert!(offset(yes, [yes, yes, no, no]));
     }
 
     /// The middle of half a circle by the edge's range, whichever way its curve runs; an edge its
@@ -6948,6 +7705,59 @@ mod tests {
             reasons(&[(&["asmheader"], vec![])]),
             ["solid body is not in the stream"]
         );
+    }
+
+    #[test]
+    fn a_body_the_history_shows_as_removed_is_no_solid_of_the_part() {
+        let mut node = stream(&[
+            (&["asmheader"], vec![]),
+            (&["body"], fields(&[2, -1, -1], &[])),
+            (&["lump"], fields(&[-1, 3, 1], &[])),
+            (&["shell"], fields(&[-1, -1, 4, -1, 2], &[])),
+            (&["face"], fields(&[-1, -1, 3, -1, 5], &[0x0b, 0x0b])),
+            (&["mesh", "surface"], vec![]),
+        ]);
+        let int = |out: &mut Vec<u8>, v: i32| {
+            out.push(0x04);
+            out.extend_from_slice(&v.to_le_bytes());
+        };
+        text(&mut node, 0x0d, "history_stream");
+        for v in [2, 2, 0, 0] {
+            int(&mut node, v);
+        }
+        refs(&mut node, &[0, 0, 0, -1]);
+        node.push(0x11);
+        // one step, which removed record 6
+        text(&mut node, 0x0d, STATE);
+        for v in [2, 1, 0] {
+            int(&mut node, v);
+        }
+        refs(&mut node, &[-1, -1, 0, -1, 0]);
+        node.push(0x0b);
+        int(&mut node, 1);
+        refs(&mut node, &[0]);
+        int(&mut node, 2);
+        int(&mut node, 1);
+        refs(&mut node, &[6, -1]);
+        for v in [0, 0, 0] {
+            int(&mut node, v);
+        }
+        node.push(0x11);
+        text(&mut node, 0x0d, HISTORY_END);
+        // record 6: the body with the identifier 9, as it was
+        text(&mut node, 0x0d, "body");
+        refs(&mut node, &[-1]);
+        int(&mut node, 9);
+        refs(&mut node, &[-1, -1, -1, -1]);
+        node.push(0x11);
+        text(&mut node, 0x0d, DATA_END);
+
+        let why = |ids: &[i32]| read(&node, ids).unwrap_err().reasons;
+        // passed over: only what stands in the way of the other solid is left
+        assert_eq!(why(&[7, 9]), ["mesh-surface"]);
+        // never seen, or nothing but removed bodies: refused
+        assert_eq!(why(&[7, 10]), ["solid body is not in the stream"]);
+        assert_eq!(why(&[9]), ["solid body is not in the stream"]);
     }
 
     /// Boxes of 1 cm with their corners at `corners` as one body, lump and shell. Vertices
@@ -7433,6 +8243,7 @@ mod tests {
                 grids: HashMap::new(),
                 spans: Vec::new(),
                 point_gaps: Vec::new(),
+                open_points: HashSet::new(),
                 edge_gaps: Vec::new(),
             };
             (1..=4)
