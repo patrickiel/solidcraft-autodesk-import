@@ -2386,6 +2386,8 @@ entry of a kind that is not carried over (`ExtrusionSrf…`): the part is conver
 that known, so that edges and faces of later features are looked for on the body
 (`Converter::left_the_solids`; without it they were refused with "an earlier feature is not
 carried over"). Not in a part that ends without a solid, where nothing checks the result.
+Such a feature stays out of the second conversion for its first reason, also when its edges or
+faces could be found then: SolidCraft refuses what changes nothing (`Fillet1` of `Fan Cover Mold`).
 
 *Which steps are a feature's.* The features named as makers (at any place of the list) by the
 names made in a step are the step's features; the oldest step that names a feature is its

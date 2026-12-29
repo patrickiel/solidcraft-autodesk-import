@@ -361,6 +361,9 @@ pub(crate) struct Converter<'a> {
     /// The `index` of each split that left the solid as it was in the file (the history
     /// kept with the stored solid proves it): it is not carried over.
     inert: &'a HashSet<u32>,
+    /// The features lost in a conversion before this one that left every solid as it was
+    /// (their `index`), and why they were lost: they stay out.
+    idle: HashMap<u32, String>,
     labels: HashMap<u32, String>,
     /// owner -> (class of its label, the entries below it in the browser)
     tree: HashMap<u32, (String, Vec<u32>)>,
@@ -711,6 +714,13 @@ impl<'a> Converter<'a> {
     /// From now on every parameter is named with `prefix` in front (letters, digits and `_`,
     /// starting with a letter: `document::parameter_prefix`), in its own place and wherever
     /// it is used.
+    /// These features (their `index`) stay lost, for the reason given: SolidCraft may refuse to
+    /// build what changed nothing in the file.
+    pub(crate) fn with_idle(mut self, idle: HashMap<u32, String>) -> Self {
+        self.idle = idle;
+        self
+    }
+
     pub(crate) fn with_parameter_prefix(mut self, prefix: &'a str) -> Self {
         self.param_prefix = prefix;
         self
@@ -753,6 +763,7 @@ impl<'a> Converter<'a> {
             split_bodies: HashSet::new(),
             sculpt_tools: HashMap::new(),
             inert,
+            idle: HashMap::new(),
             labels: HashMap::new(),
             tree: HashMap::new(),
             by_index: HashMap::new(),
@@ -5095,7 +5106,7 @@ impl<'a> Converter<'a> {
     /// of the part as it was: when it is lost, the body is still the one the file had.
     fn left_the_solids(&self, number: u32) -> bool {
         let index = self.m.index_of(number);
-        index.is_some_and(|i| self.inert.contains(&i))
+        index.is_some_and(|i| self.inert.contains(&i) || self.idle.contains_key(&i))
     }
 
     fn features(&mut self) {
@@ -5312,7 +5323,7 @@ impl<'a> Converter<'a> {
             let (mark, lost) = (self.out.steps.len(), self.out.losses.len());
             self.current = Some(f.number);
             self.drilling = matches!(kind, Kind::Hole);
-            let result = match (kind, &f.body) {
+            let mut result = match (kind, &f.body) {
                 (Kind::Extrude, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.profiled(f.number, properties, &name, Kind::Extrude)
@@ -5419,6 +5430,11 @@ impl<'a> Converter<'a> {
                 }
                 _ => Ok(()),
             };
+            // tried all the same: its sketches are placed where the feature stands
+            if let (Ok(()), Some(why)) = (&result, f.index.and_then(|i| self.idle.get(&i))) {
+                result = Err(why.clone());
+                self.worked_on.retain(|_, by| *by != f.number);
+            }
             if result.is_ok() {
                 let names = self.out.steps[mark..]
                     .iter()
@@ -5482,7 +5498,7 @@ impl<'a> Converter<'a> {
                 self.built.retain(|(number, _)| *number != f.number);
                 // a surface leaves the body as it was, and so does what the file's own history
                 // proves to have changed no solid
-                let inert = f.index.is_some_and(|i| self.inert.contains(&i));
+                let inert = self.left_the_solids(f.number);
                 if self.makes_a_surface(f) {
                     self.out.surface_lost = true;
                 } else if !inert {
@@ -12032,7 +12048,7 @@ mod tests {
             assert_eq!(c.out.losses.len(), 1);
             c.unfaithful
         };
-        let unknown_after = |inert: &HashSet<u32>| {
+        let unknown_after = |inert: &HashSet<u32>, idle: HashMap<u32, String>| {
             after(Converter::new(
                 &m,
                 None,
@@ -12046,10 +12062,14 @@ mod tests {
                 &[],
                 &[],
                 inert,
-            ))
+            )
+            .with_idle(idle))
         };
-        assert!(unknown_after(&HashSet::new()));
-        assert!(!unknown_after(&HashSet::from([m.index_of(3).unwrap()])));
+        assert!(unknown_after(&HashSet::new(), HashMap::new()));
+        let index = m.index_of(3).unwrap();
+        assert!(!unknown_after(&HashSet::from([index]), HashMap::new()));
+        let idle = HashMap::from([(index, "why".to_string())]);
+        assert!(!unknown_after(&HashSet::new(), idle));
     }
 
     #[test]
