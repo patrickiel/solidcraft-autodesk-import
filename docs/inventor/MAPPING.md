@@ -1994,7 +1994,9 @@ split in a pattern (`3inch OmniWheel.ipt`).
   "pattern": {"type": "rectangular", "dir1", "count1", "spacing1", ...}}`. `dir` is the unit
   vector of the direction node (turned round when an edge direction is `reversed`). `spacing`
   is the spacing parameter; when the file gives the whole length of the row instead, the
-  expression `length / (count - 1)`.
+  expression `length / (count - 1)`. A negative spacing turns `dir` round and is written `-NAME`.
+  A direction with a count of 1 and no positive spacing copies nothing and SolidCraft refuses it: it is
+  left out, loss `pattern-count` (degraded).
 - Circular → `solid.pattern.circular {features, axis: {origin, dir}, count, angle?,
   reversed?, name}`; in the document `"pattern": {"type": "circular", "origin", "axis",
   "count", "angle", "reversed"?}`. SolidCraft shares a full turn out evenly and gives a
@@ -2043,8 +2045,8 @@ split in a pattern (`3inch OmniWheel.ipt`).
   `feature-error` naming the reason, and counting as a lost feature for everything after it:
   a pattern of a whole solid that has no name here or is in several pieces, one that repeats a lost
   feature or a hole, or only entries that make no geometry (see *Mirror*), a direction of another
-  kind, any of the flags that are not understood set, a spacing or count that is not
-  positive, a spacing or angle whose parameter is missing or of another unit.
+  kind, any of the flags that are not understood set, a count below 1, several copies
+  with a spacing of 0, a spacing or angle whose parameter is missing or of another unit.
 - The body's extent used for later features grows by the boxes of the repeated extrudes and
   revolves at the far copies.
 

@@ -889,7 +889,10 @@ stands in `head` after the second (`ring-oill.ipt`, `bore.ipt`, `crank.ipt`: cir
 
 - rectangular: count 1 `bb1dd5df`, count 2 or none, spacing 1 (parameter `90874d26`), spacing
   2 or none, direction 1, direction 2 or none, then booleans in pairs (one for each
-  direction): three pairs (older, followed by eight zero bytes) or four.
+  direction): three pairs (older, followed by eight zero bytes) or four. The second direction can
+  stand there with a count of 1 and a spacing of 0 and then copies nothing
+  (`TSM-120-01-T-DV-P_body.ipt`, `CS_Connector_734-102.ipt`: exact without it); a spacing can be negative
+  and then runs against the direction (`474-3204.ipt` `Rectangular Pattern1`, −7.2 cm: exact so).
 - circular: count `bb1dd5df`, angle (parameter), axis `8ef06c89`, an enum `8b2be62e` (values
   2 and 3; meaning not known, no effect found), then one to three booleans.
 

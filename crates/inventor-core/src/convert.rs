@@ -13499,6 +13499,8 @@ impl<'a> Converter<'a> {
             })
         };
         let mut unlinked: Vec<String> = Vec::new();
+        // the directions left out because their count is 1 and they have no spacing
+        let mut single: Vec<usize> = Vec::new();
         let measure = |r: u32, quantity: Quantity, what: &str| -> R<(f64, String)> {
             let (Some(value), Some(name)) = (self.parameter_value(r), self.parameter(r)) else {
                 return Err(format!("its {what} has no parameter"));
@@ -13629,6 +13631,12 @@ impl<'a> Converter<'a> {
                 let (copies, count, loose) = count(tail[k + d])?;
                 unlinked.extend(loose);
                 let (value, spacing) = measure(tail[k + 2 + d], Quantity::Length, "spacing")?;
+                // a row of one copies nothing, and SolidCraft takes none without a spacing
+                if copies == 1 && value <= 0.0 {
+                    counted &= d == 1;
+                    single.push(d + 1);
+                    continue;
+                }
                 let at = tail[k + 4 + d];
                 let vector = match m.get(at).map(|r| &r.body) {
                     Some(Body::EdgeDirection { reversed, vector }) => match flag(*reversed)? {
@@ -13644,6 +13652,12 @@ impl<'a> Converter<'a> {
                             ))
                         }
                     },
+                };
+                // a negative spacing runs the other way
+                let (value, spacing, vector) = if value < 0.0 {
+                    (-value, format!("-{spacing}"), mul(vector, -1.0))
+                } else {
+                    (value, spacing, vector)
                 };
                 let direction = unit(vector)?;
                 let mut flags = (0..)
@@ -13738,6 +13752,17 @@ impl<'a> Converter<'a> {
             skip: skip.unwrap_or_default(),
         }));
         self.built.push((number, Built::new(name, Kind::Pattern)));
+        for d in single {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "direction {d} of {name} has a count of 1 and no spacing, so it copies nothing; \
+                     it is left out, and the pattern no longer follows its count and spacing"
+                ),
+                "pattern-count",
+            );
+        }
         for parameter in unlinked {
             self.lose(
                 "degraded",
