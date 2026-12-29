@@ -341,7 +341,12 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
         }
         Step::Sheet(s) => {
-            json!({ "body": s.body, "thickness": s.thickness, "bend_radius": s.radius })
+            json!({ "body": s.body, "thickness": s.rule.thickness, "bend_radius": s.rule.radius })
+        }
+        Step::Contour(s) => {
+            json!({ "sketch": s.sketch, "curves": s.curves, "distance": s.distance, "orientation": s.orientation,
+                    "reverse": s.reverse, "symmetric": s.symmetric, "thickness": s.rule.thickness,
+                    "bend_radius": s.rule.radius })
         }
         Step::Fold(s) => {
             json!({ "body": s.body, "line": s.line, "ends": s.ends, "angle": s.angle, "radius": s.radius,

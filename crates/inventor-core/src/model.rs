@@ -300,6 +300,7 @@ pub enum Step {
     Sheet(Sheet),
     Flange(Flange),
     Fold(Fold),
+    Contour(Contour),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -836,6 +837,7 @@ impl Step {
             Step::Sheet(s) => &s.name,
             Step::Flange(s) => &s.name,
             Step::Fold(s) => &s.name,
+            Step::Contour(s) => &s.name,
         }
     }
 
@@ -872,6 +874,7 @@ impl Step {
             | Step::Sheet(_)
             | Step::Flange(_)
             | Step::Fold(_) => Vec::new(),
+            Step::Contour(s) => vec![&s.sketch],
         }
     }
 }
@@ -960,21 +963,46 @@ pub struct Sheet {
     pub body: String,
     /// A point on the side of the sheet that is its front; none: SolidCraft takes the larger.
     pub face: Option<V3>,
-    /// The name of the sheet metal rule, one of its own for each body.
-    pub rule: String,
+    pub rule: Rule,
+}
+
+/// A sheet metal rule, one of its own for each sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    pub name: String,
     /// Expressions.
     pub thickness: String,
+    /// The inner radius of a bend.
     pub radius: String,
     /// Where the sheet keeps its length in a bend, 0 its inner face; none: SolidCraft's own.
     pub k_factor: Option<&'static str>,
 }
 
-impl Sheet {
+/// A sheet along a chain of lines and arcs, bent at its corners (MAPPING.md "Sheet metal
+/// contour flange").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contour {
+    pub name: String,
+    pub sketch: String,
+    /// The ids of the curves in their sketch, in the order of the chain.
+    pub curves: Vec<String>,
+    /// An expression; each way when `symmetric`.
+    pub distance: String,
+    /// The side of the chain the thickness lies on: `side1` its right, seen against the
+    /// sketch's normal, `side2` its left, `center` half on each.
+    pub orientation: &'static str,
+    /// Against the sketch's normal.
+    pub reverse: bool,
+    pub symmetric: bool,
+    pub rule: Rule,
+}
+
+impl Rule {
     /// The rule as the design document's table holds it. A bend and a corner get no relief
     /// but the gap; the K factor, SolidCraft's own, counts for flat patterns alone.
     pub fn written(&self) -> serde_json::Value {
         serde_json::json!({
-            "name": self.rule, "thickness": self.thickness, "k_factor": self.k_factor.unwrap_or("0.44"), "bend_radius": self.radius,
+            "name": self.name, "thickness": self.thickness, "k_factor": self.k_factor.unwrap_or("0.44"), "bend_radius": self.radius,
             "relief_width": self.thickness, "relief_depth": format!("({}) * 0.5", self.thickness),
             "corner_relief": format!("({}) * 4", self.thickness), "corner_relief_shape": "tear",
             "hem_gap": "0.01 mm", "gap": self.thickness,
@@ -1395,17 +1423,41 @@ pub(crate) mod tests {
         }
     }
 
+    fn rule() -> Rule {
+        Rule {
+            name: "Solid1".into(),
+            thickness: "Thickness".into(),
+            radius: "d9".into(),
+            k_factor: None,
+        }
+    }
+
+    /// The sample part with a contour flange along two curves of `Sketch1` in place of its
+    /// solid features.
+    pub(crate) fn contoured() -> Part {
+        let mut part = sample();
+        part.steps.retain(|s| matches!(s, Step::Sketch(_)));
+        part.steps.push(Step::Contour(Contour {
+            name: "Plate1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "l2".into()],
+            distance: "d7".into(),
+            orientation: "side2",
+            reverse: true,
+            symmetric: false,
+            rule: rule(),
+        }));
+        part
+    }
+
     /// The sample part with a flange on its body.
     pub(crate) fn flanged() -> Part {
         let mut part = sample();
         part.steps.push(Step::Sheet(Sheet {
             name: "Solid1 (sheet metal)".into(),
             face: None,
-            k_factor: None,
             body: "Solid1".into(),
-            rule: "Solid1".into(),
-            thickness: "Thickness".into(),
-            radius: "d9".into(),
+            rule: rule(),
         }));
         part.steps.push(Step::Flange(Flange {
             name: "Plate2".into(),

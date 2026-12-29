@@ -1047,7 +1047,7 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
   first walking round the sheet's face with the sheet on the left. SolidCraft measures from where
   the edge ended before a bend took its end, the file from the bend: the difference is added
   ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
-- Not carried over (`feature-error`): a contour flange; an angle of 0; a bend radius of 0; a flange
+- Not carried over (`feature-error`): an angle of 0; a bend radius of 0; a flange
   over a part of several edges; one that runs on past its edge; one after a feature that was not
   carried over.
 - SolidCraft (0.72.1) builds the body again from its sheet and has no way back to a plain solid, so
@@ -1058,6 +1058,20 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
   flange on the rest of an edge is refused ("that edge is the bend line of a flange",
   `Hew_Frame_2017.ipt`).
 - In an assembly such a part is its exact solid: its features name their body.
+
+**Sheet metal contour flange** (FORMAT.md "Sheet metal contour flange") → a rule of its own
+(`sheet.manage_rules`: the thickness, the bend radius; loss `sheet-k-factor`) and `sheet.flange` of
+type `contour` along the sketch's curves; in the document `sheet_contour`. It makes the body, which
+is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
+
+- `curves` in the order of the chain: SolidCraft walks along them in the order given, along one
+  alone from its start. The file's side 0 is `side1`, 1 `side2`, 2 `center`; turned is `reverse`.
+  When SolidCraft's sketch normal is the other one, both sides and `reverse` change over.
+- SolidCraft's `symmetric` goes the distance each way: the file's is halved.
+- Not carried over (`feature-error`): one joined to a sheet; a chain with a curve that is neither a
+  line nor an arc, or with only a piece of a curve; a distance, thickness or radius of 0.
+- What follows on the sheet has the limits of a flange, and the part then keeps its exact solid:
+  SolidCraft (0.72.1) refuses a chamfer on an edge across the thickness (`reference frame 01.01.ipt`).
 
 **Sheet metal fold** (FORMAT.md "Sheet metal fold") → `sheet.fold` at the drawn line (`sketch` and
 `curve`; its two points where the line is projected), with the parameters of its angle and radius

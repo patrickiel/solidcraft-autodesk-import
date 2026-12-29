@@ -173,7 +173,12 @@ pub const FLANGE: &str = "6bf0a0aa";
 pub const PLATE_SECTION: &str = "fc203f47";
 /// The chain of lines and arcs a contour flange follows, among the plate's nodes.
 pub const CONTOUR: &str = "0455b440";
+/// The chain itself with its section, and how far the first plate of a body is pulled from it.
+pub const CONTOUR_CHAIN: &str = "eaa82e7b";
+pub const CONTOUR_REACH: &str = "716090b3";
 pub const BEND_TIE: &str = "265034e9";
+/// The bend of a flange, named by the flange and by the bend feature made with it.
+pub const BEND_SHAPE: &str = "a96b5992";
 pub const CORNER_TIE: &str = "299b2dce";
 /// One set of edges a flange stands on; the node at `CORNER_TIE` lists them.
 pub const FLANGE_EDGES: &str = "fa7c9c79";
@@ -500,6 +505,26 @@ pub enum Body {
     /// The sets of edges of a sheet metal flange.
     FlangeSets {
         sets: Vec<u32>,
+    },
+    /// A contour flange: its inner bend radius.
+    Contour {
+        radius: u32,
+    },
+    /// The chain of a contour flange: its bound, the section the plate starts with and the side
+    /// of the chain its thickness lies on.
+    ContourChain {
+        thickness: u32,
+        bound: u32,
+        section: u32,
+        side: u32,
+    },
+    /// How far a contour flange goes from its sketch, whether against the sketch's normal, and
+    /// whether half of it each way.
+    ContourReach {
+        bound: u32,
+        distance: u32,
+        turned: u32,
+        symmetric: u32,
     },
     /// The lines `8ef06c89` a sheet metal fold bends at.
     FoldLines {
@@ -1376,6 +1401,23 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.head_b()?;
             Body::FlangeSets { sets: r.refs(2)? }
         }
+        CONTOUR => Body::Contour { radius: r.at_end(28)?.reference()? },
+        CONTOUR_CHAIN => {
+            r.head_as()?;
+            let [thickness, bound, section] = [r.reference()?, r.reference()?, r.reference()?];
+            // a boolean, the direction, the sheet it is joined to, the bend radius
+            r.skip(16)?;
+            Body::ContourChain { thickness, bound, section, side: r.reference()? }
+        }
+        CONTOUR_REACH => {
+            let mut e = r.at_end(16)?;
+            Body::ContourReach {
+                bound: e.reference()?,
+                distance: e.reference()?,
+                turned: e.reference()?,
+                symmetric: e.reference()?,
+            }
+        }
         FOLD_LINES => {
             r.head_b()?;
             Body::FoldLines { lines: r.refs(2)? }
@@ -1992,7 +2034,10 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 85] = [
+        const KNOWN: [&str; 88] = [
+            CONTOUR,
+            CONTOUR_CHAIN,
+            CONTOUR_REACH,
             FOLD_LINES,
             FOLD_POSITION,
             CORNER_TIE,
@@ -2672,6 +2717,37 @@ mod tests {
         assert_eq!(read(FLANGE_EDGES, set), Body::FlangeSet { edges: 193 });
         assert!(crate::kinds::is_bend_or_corner("f258f74c"));
         assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
+    }
+
+    /// `CDROM Bracket 02.ipt` and `XY Motor Holder.ipt`: the chain of a contour flange, its
+    /// bend radius, how far it goes.
+    #[test]
+    fn a_sheet_metal_contour_flange() {
+        let read = |kind: &str, data: &str| {
+            let raw = [node(kind, data)];
+            let layout = Layout::for_year(2020);
+            let m = Model::new(&raw, &layout);
+            assert!(m.failed.is_empty(), "{:?}", m.failed);
+            m.get(1).map(|r| r.body.clone()).unwrap()
+        };
+        let chain = "00000000060d000000000002000003000080f6010000ffffffff1d0000804a0000806200008064000080\
+                     3400008000000000000000009001008091010080ac010080";
+        assert_eq!(
+            read(CONTOUR_CHAIN, chain),
+            Body::ContourChain { thickness: 29, bound: 74, section: 98, side: 400 }
+        );
+        let older = "00000000190d000000000002000003000080fe0100006b0000801d000080680000804f0000806e000080\
+                     650000806900008027000080560000806c0000800101016f00008000";
+        assert_eq!(read(CONTOUR, older), Body::Contour { radius: 101 });
+        let newer = "000000008504000000000002000003000080d2000000ffffffff930000805f0000808e00008085000080\
+                     f9010080880000808f000080680000806e000080900000800101019100008000";
+        assert_eq!(read(CONTOUR, newer), Body::Contour { radius: 136 });
+        let reach = "000000006204000000000002000003000080be000000040000000300000000000000000000008600008085\
+                     0000805f000080000000008400008000000000000000005b000080800000808100008082000080";
+        assert_eq!(
+            read(CONTOUR_REACH, reach),
+            Body::ContourReach { bound: 91, distance: 128, turned: 129, symmetric: 130 }
+        );
     }
 
     /// `New frame.ipt` (2020) and `V5 Shooter Frame Side Connector P1.ipt` (2014): the line a

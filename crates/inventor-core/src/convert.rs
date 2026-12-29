@@ -5656,6 +5656,7 @@ impl<'a> Converter<'a> {
                         Step::Sheet(_) => None,
                         Step::Flange(x) => Some(x.name.clone()),
                         Step::Fold(x) => Some(x.name.clone()),
+                        Step::Contour(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5789,6 +5790,7 @@ impl<'a> Converter<'a> {
                     Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
+                    Step::Contour(x) => Some((x.name.clone(), Operation::New)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
                     _ => None,
                 })
@@ -5919,6 +5921,7 @@ impl<'a> Converter<'a> {
             Step::Coil(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Sweep(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Loft(x) => sources.contains(&x.name) && x.operation == Operation::New,
+            Step::Contour(x) => sources.contains(&x.name),
             _ => false,
         };
         if !self.out.steps.iter().any(new) {
@@ -6080,6 +6083,7 @@ impl<'a> Converter<'a> {
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Contour(x) => Some((x.name.clone(), true)),
                 _ => None,
             })
             .collect();
@@ -7165,63 +7169,7 @@ impl<'a> Converter<'a> {
         let path_frame = ps.frame();
         let path_name = ps.name.clone();
         let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "path")?;
-        let mut ids: Vec<String> = Vec::new();
-        for (&item, piece) in items.iter().zip(&pieces) {
-            let node = match m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
-                Some(Body::EntityReference { entity, .. }) => {
-                    self.attributes.get(&(ps.number, *entity)).copied()
-                }
-                _ => None,
-            };
-            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
-                return Err(format!(
-                    "a curve of its path was not found in sketch {path_name}"
-                ));
-            };
-            let whole = ps
-                .shapes
-                .iter()
-                .find(|(i, _)| i == id)
-                .is_some_and(|(_, shape)| {
-                    let near2 = |a: V2, b: V2, size: f64| {
-                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
-                    };
-                    match (shape.clone(), piece.clone()) {
-                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
-                            let (lo, hi) = c.range();
-                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
-                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
-                        }
-                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
-                            let size = hypot(a[0] - b[0], a[1] - b[1]);
-                            (near2(a, p, size) && near2(b, q, size))
-                                || (near2(a, q, size) && near2(b, p, size))
-                        }
-                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - TAU).abs() < 1e-9
-                        }
-                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - (to - from)).abs() < 1e-7
-                        }
-                        _ => false,
-                    }
-                });
-            if !whole {
-                return Err(format!(
-                    "its path runs along only a piece of a curve of sketch {path_name}, and a \
-                     path is given as whole curves"
-                ));
-            }
-            if ids.contains(id) {
-                return Err(format!(
-                    "its path runs along a curve of sketch {path_name} more than once"
-                ));
-            }
-            ids.push(id.clone());
-        }
-        if ids.is_empty() {
-            return Err("its path is empty".into());
-        }
+        let ids = self.whole_curves(ps, items, &pieces, "path")?;
         // the path in the part: points along it, end to end
         let mut along: Vec<V3> = Vec::new();
         for piece in &pieces {
@@ -7934,7 +7882,7 @@ impl<'a> Converter<'a> {
         };
         if kind == Kind::Plate && properties.first().and_then(|&p| tied(p)).is_none() {
             if self.m.type_of(properties[4]) == Some(n::CONTOUR) {
-                return Err("it is a contour flange, which is not carried over yet".into());
+                return self.contour_flange(number, properties, name);
             }
             return self.flange(number, properties, name);
         }
@@ -8077,6 +8025,209 @@ impl<'a> Converter<'a> {
             }
         }
         out
+    }
+
+    /// A contour flange that makes a sheet of its own: a chain of lines and arcs given a
+    /// thickness and pulled along the sketch's normal (FORMAT.md "Sheet metal contour flange",
+    /// MAPPING.md "Sheet metal contour flange").
+    fn contour_flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let section = properties[0];
+        let chain = m.of_type(&[n::CONTOUR_CHAIN]).find_map(|r| match r.body {
+            Body::ContourChain { thickness, bound, section: s, side } if s == section => {
+                Some((thickness, bound, side))
+            }
+            _ => None,
+        });
+        let Some((thickness, bound, side)) = chain else {
+            return Err("it is a contour flange whose chain was not found".into());
+        };
+        let reach = m.of_type(&[n::CONTOUR_REACH]).find_map(|r| match r.body {
+            Body::ContourReach { bound: b, distance, turned, symmetric } if b == bound => {
+                Some((distance, turned, symmetric))
+            }
+            _ => None,
+        });
+        let Some((distance, turned, symmetric)) = reach else {
+            return Err(
+                "it is a contour flange joined to the sheet, which is not carried over yet".into(),
+            );
+        };
+        let Some(Body::Contour { radius }) = m.get_as(properties[4], n::CONTOUR).map(|r| &r.body)
+        else {
+            return Err("its bend radius was not found".into());
+        };
+        let truth = |p: u32| match m.get_as(p, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("a setting of it could not be read".to_string()),
+        };
+        let (turned, symmetric) = (truth(turned)?, truth(symmetric)?);
+        let side = match m.get_as(side, n::PLATE_SIDE).map(|r| &r.body) {
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its chain it lies on is not understood".into()),
+        };
+        let above = |p: u32, what: &str| match (self.parameter(p), self.parameter_value(p)) {
+            (Some(text), Some(v)) if v > 0.0 => Ok((text.to_string(), v * 10.0)),
+            _ => Err(format!("its {what} is not above 0")),
+        };
+        let (thickness, thick) = above(thickness, "thickness")?;
+        let (distance, far) = above(distance, "distance")?;
+        let (radius, _) = above(*radius, "bend radius")?;
+
+        let Some(Body::Bound { loops, sketch, .. }) = m.get_as(bound, n::PATH_BOUND).map(|r| &r.body)
+        else {
+            return Err("its chain could not be read".into());
+        };
+        let (&[one], sketch) = (loops.as_slice(), *sketch) else {
+            return Err("its chain is not one chain of curves in one sketch".into());
+        };
+        if m.type_of(sketch) != Some(n::SKETCH) {
+            return Err("its chain is not drawn in a 2D sketch".into());
+        }
+        let Some(Body::Loop { items, .. }) = m.get_as(one, n::LOOP).map(|r| &r.body) else {
+            return Err("its chain could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        if pieces.iter().any(|p| matches!(p, Piece::Free { .. })) {
+            return Err("its chain has a curve that is neither a line nor an arc".into());
+        }
+        let curves = self.whole_curves(ps, items, &pieces, "chain")?;
+        // SolidCraft walks along the curves in the order given, along one alone as it is drawn;
+        // its sides are seen against its own normal
+        let mut other = ps.flip;
+        if let ([id], [piece]) = (&curves[..], &pieces[..]) {
+            let drawn = ps.shapes.iter().find(|(i, _)| i == id).map(|(_, s)| s);
+            other ^= match (drawn, piece) {
+                (Some(Shape::Segment(a, _)), Piece::Line(p, q)) => {
+                    let to = |v: &V2| hypot(a[0] - v[0], a[1] - v[1]);
+                    to(q) < to(p)
+                }
+                (Some(Shape::Arc(..)), Piece::Arc { sweep, .. }) if !ps.flip => *sweep < 0.0,
+                _ => return Err("the direction of its one curve is not sure".into()),
+            };
+        }
+        let orientation = match (side, other) {
+            (2, _) => "center",
+            (0, false) | (1, true) => "side1",
+            _ => "side2",
+        };
+        let step = Contour {
+            name: name.to_string(),
+            sketch: ps.name.clone(),
+            curves,
+            distance: if symmetric { format!("({distance}) / 2") } else { distance },
+            orientation,
+            reverse: !symmetric && turned != ps.flip,
+            symmetric,
+            rule: Rule {
+                name: format!("{}{name}", self.param_prefix),
+                thickness,
+                radius,
+                k_factor: None,
+            },
+        };
+        let frame = ps.frame();
+        let ends = match (symmetric, turned) {
+            (true, _) => [-far / 2.0, far / 2.0],
+            (false, true) => [-far, 0.0],
+            (false, false) => [0.0, far],
+        };
+        let mut grown: Vec<V3> = Vec::new();
+        for piece in &pieces {
+            for k in 0..=8 {
+                let p = piece.at(k as f64 / 8.0);
+                for d in [[-thick, 0.0], [thick, 0.0], [0.0, -thick], [0.0, thick]] {
+                    grown.extend(ends.map(|h| frame.world(p[0] + d[0], p[1] + d[1], h)));
+                }
+            }
+        }
+        self.out.steps.push(Step::Contour(step));
+        for p in grown {
+            self.grow(p);
+        }
+        if let Some([body]) = self.bodies_named(properties).as_deref() {
+            self.sheets.insert(*body, None);
+        }
+        self.lose_k_factor(name, name);
+        self.tie_bends(properties, name);
+        let mut built = Built::new(name, Kind::Plate);
+        built.operation = Some(Operation::New);
+        self.built.push((number, built));
+        Ok(())
+    }
+
+    /// The curves of the sketch `ps` that the chain `items`, its `pieces`, runs along, each of
+    /// them whole. `what`: the chain's name in a loss.
+    fn whole_curves(
+        &self,
+        ps: &SketchState,
+        items: &[u32],
+        pieces: &[Piece],
+        what: &str,
+    ) -> R<Vec<String>> {
+        let mut ids: Vec<String> = Vec::new();
+        for (&item, piece) in items.iter().zip(pieces) {
+            let node = match self.m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
+                Some(Body::EntityReference { entity, .. }) => {
+                    self.attributes.get(&(ps.number, *entity)).copied()
+                }
+                _ => None,
+            };
+            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
+                return Err(format!(
+                    "a curve of its {what} was not found in sketch {}",
+                    ps.name
+                ));
+            };
+            let whole = ps
+                .shapes
+                .iter()
+                .find(|(i, _)| i == id)
+                .is_some_and(|(_, shape)| {
+                    let near2 = |a: V2, b: V2, size: f64| {
+                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
+                    };
+                    match (shape.clone(), piece.clone()) {
+                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
+                            let (lo, hi) = c.range();
+                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
+                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
+                        }
+                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
+                            let size = hypot(a[0] - b[0], a[1] - b[1]);
+                            (near2(a, p, size) && near2(b, q, size))
+                                || (near2(a, q, size) && near2(b, p, size))
+                        }
+                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - TAU).abs() < 1e-9
+                        }
+                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - (to - from)).abs() < 1e-7
+                        }
+                        _ => false,
+                    }
+                });
+            if !whole {
+                return Err(format!(
+                    "its {what} runs along only a piece of a curve of sketch {}, and a \
+                     {what} is given as whole curves",
+                    ps.name
+                ));
+            }
+            if ids.contains(id) {
+                return Err(format!(
+                    "its {what} runs along a curve of sketch {} more than once",
+                    ps.name
+                ));
+            }
+            ids.push(id.clone());
+        }
+        if ids.is_empty() {
+            return Err(format!("its {what} is empty"));
+        }
+        Ok(ids)
     }
 
     /// The body a sheet metal plate names without a list, as older releases do.
@@ -8345,11 +8496,7 @@ impl<'a> Converter<'a> {
         for p in grown {
             self.grow(p);
         }
-        for &p in properties {
-            if matches!(self.m.type_of(p), Some(n::PLATE_SECTION | n::BEND_TIE | n::CORNER_TIE)) {
-                self.flange_ties.insert(p, name.to_string());
-            }
-        }
+        self.tie_bends(properties, name);
         self.built.push((number, Built::new(name, Kind::Plate)));
         Ok(())
     }
@@ -8377,26 +8524,47 @@ impl<'a> Converter<'a> {
         if k_factor.is_some() {
             self.inner_length.insert(body);
         } else {
-            self.lose(
-                "degraded",
-                name,
-                format!(
-                    "the K factor of the sheet {called} is not read from the file: SolidCraft's \
-                     own, 0.44, stands for it, which counts for the flat pattern only"
-                ),
-                "sheet-k-factor",
-            );
+            self.lose_k_factor(name, called);
         }
         self.out.steps.push(Step::Sheet(Sheet {
             name: format!("{called} (sheet metal)"),
             body: called.to_string(),
             face,
-            rule: format!("{}{called}", self.param_prefix),
-            thickness,
-            radius: radius.to_string(),
-            k_factor,
+            rule: Rule {
+                name: format!("{}{called}", self.param_prefix),
+                thickness,
+                radius: radius.to_string(),
+                k_factor,
+            },
         }));
         Ok(())
+    }
+
+    fn lose_k_factor(&mut self, name: &str, called: &str) {
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "the K factor of the sheet {called} is not read from the file: SolidCraft's \
+                 own, 0.44, stands for it, which counts for the flat pattern only"
+            ),
+            "sheet-k-factor",
+        );
+    }
+
+    /// Keeps what the bends and corners made with the flange `name` name it by.
+    fn tie_bends(&mut self, properties: &[u32], name: &str) {
+        for &p in properties {
+            if matches!(self.m.type_of(p), Some(
+                    n::PLATE_SECTION
+                        | n::BEND_TIE
+                        | n::CORNER_TIE
+                        | n::CONTOUR
+                        | n::BEND_SHAPE
+                )) {
+                self.flange_ties.insert(p, name.to_string());
+            }
+        }
     }
 
     /// The side of a sheet the line `[start, end]`, drawn in a sketch with the normal `normal`,
@@ -9702,6 +9870,7 @@ impl<'a> Converter<'a> {
         what: &str,
     ) -> R<(Vec<Piece>, Vec<V2>)> {
         let m = self.m;
+        let open = matches!(what, "path" | "chain");
         let mut pieces: Vec<Piece> = Vec::new();
         for &item in items {
             let Some(Body::EntityReference {
@@ -9790,8 +9959,8 @@ impl<'a> Converter<'a> {
                 if hypot(p.x - q.x, p.y - q.y) * 10.0 <= 1e-9 * size {
                     if (from - lo).abs() <= seam || (from - hi).abs() <= seam {
                         pieces.push(whole(*forward));
-                    } else if what == "path" {
-                        return Err("its path runs around a closed curve from a point that is not where the curve starts".into());
+                    } else if open {
+                        return Err(format!("its {what} runs around a closed curve from a point that is not where the curve starts"));
                     } else if *forward {
                         pieces.extend([piece(from, hi), piece(lo, from)]);
                     } else {
@@ -9816,8 +9985,8 @@ impl<'a> Converter<'a> {
                 }
                 if (to > from) == *forward {
                     pieces.push(piece(from, to));
-                } else if what == "path" {
-                    return Err("its path runs across the point where a closed curve starts".into());
+                } else if open {
+                    return Err(format!("its {what} runs across the point where a closed curve starts"));
                 } else if *forward {
                     pieces.extend([piece(from, hi), piece(lo, to)]);
                 } else {
@@ -9886,7 +10055,7 @@ impl<'a> Converter<'a> {
             lines.entry(*entity).or_insert(ends);
             pieces.push(Piece::Line(mm(p), mm(q)));
         }
-        if what == "path" {
+        if open {
             return Ok((pieces, Vec::new()));
         }
         let poly = polygon(&pieces)?;

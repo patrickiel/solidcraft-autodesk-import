@@ -187,6 +187,16 @@ fn every_body() -> Value {
     json!(["*"])
 }
 
+/// The command that makes a sheet metal rule and takes it.
+fn rule(r: &Rule) -> Value {
+    let mut params = json!({ "name": r.name, "thickness": r.thickness, "bend_radius": r.radius,
+        "corner_relief_shape": "tear", "active": true });
+    if let Some(k) = r.k_factor {
+        params["k_factor"] = json!(k);
+    }
+    command("sheet.manage_rules", params)
+}
+
 /// The bodies of a step in a part of several bodies (`Part::bodies`; docs/inventor/MAPPING.md
 /// "Several bodies"): `body_name`, the name of the body it makes, and `targets`, the bodies
 /// it works on (instead of the command's default and of every body).
@@ -669,13 +679,8 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "pull": s.pull, "name": s.name }),
             )),
             Step::Sheet(s) => {
-                let mut rule = json!({ "name": s.rule, "thickness": s.thickness,
-                    "bend_radius": s.radius, "corner_relief_shape": "tear", "active": true });
-                if let Some(k) = s.k_factor {
-                    rule["k_factor"] = json!(k);
-                }
-                out.push(command("sheet.manage_rules", rule));
-                let mut params = object(json!({ "body": s.body, "rule": s.rule, "name": s.name }));
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "body": s.body, "rule": s.rule.name, "name": s.name }));
                 if let Some(face) = s.face {
                     params.insert("face".into(), json!(vec3(face)));
                 }
@@ -690,6 +695,18 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         params.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
                     }
                 }
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Contour(s) => {
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "type": "contour", "sketch": s.sketch, "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "name": s.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        params.insert(key.into(), json!(true));
+                    }
+                }
+                bodies(part, &s.name, &mut params);
                 out.push(command("sheet.flange", Value::Object(params)));
             }
             Step::Fold(s) => {
@@ -1369,10 +1386,25 @@ mod tests {
             _ => None,
         });
         let sheet = sheet.unwrap();
-        assert_eq!(sheet.written()["k_factor"], "0.44");
-        sheet.k_factor = Some("0");
-        assert_eq!(sheet.written()["k_factor"], "0");
+        assert_eq!(sheet.rule.written()["k_factor"], "0.44");
+        sheet.rule.k_factor = Some("0");
+        assert_eq!(sheet.rule.written()["k_factor"], "0");
         assert_eq!(rule(&part)["k_factor"], "0");
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let steps = super::write(&crate::model::tests::contoured(), "p");
+        let [.., rule, flange] = &steps[..] else { panic!() };
+        assert_eq!(rule["params"]["thickness"], "Thickness");
+        assert_eq!(
+            (&flange["command"], &flange["params"]),
+            (
+                &json!("sheet.flange"),
+                &json!({ "type": "contour", "sketch": "Sketch1", "curves": ["l1", "l2"],
+                         "distance": "d7", "orientation": "side2", "reverse": true, "name": "Plate1" })
+            )
+        );
     }
 
     #[test]

@@ -864,8 +864,8 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
             ),
             // the pull is written: the plane's normal is not along a face that leans
             Step::Sheet(s) => {
-                rules.push(s.written());
-                let mut feature = object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule }));
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule.name }));
                 if let Some(face) = s.face {
                     feature.insert("face".into(), json!(vec3(face)));
                 }
@@ -878,6 +878,18 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
                     if by > 0.0 {
                         feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                (&s.name, feature)
+            }
+            Step::Contour(s) => {
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_contour",
+                    "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0), "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "rule": s.rule.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        feature.insert(key.into(), json!(true));
                     }
                 }
                 (&s.name, feature)
@@ -2357,6 +2369,17 @@ pub(crate) mod tests {
         assert!(fold["sketch"].is_number());
         assert_eq!((&fold["stays"], &fold["flip"]), (&json!("right"), &json!(true)));
         assert_eq!(fold["b"], json!([1.0, 9.0, 3.0]));
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let d = write(&crate::model::tests::contoured(), "bracket").json;
+        let flange = d["features"].as_array().unwrap().last().unwrap();
+        assert_eq!((&flange["type"], &flange["rule"]), (&json!("sheet_contour"), &json!("Solid1")));
+        assert_eq!((&flange["orientation"], &flange["reverse"]), (&json!("side2"), &json!(true)));
+        assert_eq!((&flange["curves"], &flange["symmetric"]), (&json!(["l1", "l2"]), &json!(null)));
+        assert!(flange["sketch"].is_number());
+        assert_eq!(d["sheet"]["rules"][0]["thickness"], "Thickness");
     }
 
     #[test]

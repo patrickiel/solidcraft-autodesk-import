@@ -1196,7 +1196,7 @@ nothing but these three kinds.
 - **Older releases** name the body itself (`90874d47`) at 6; newer ones a body list `0e6870ae`
   at 15.
 - **Property 4 is `0455b440`** in a contour flange (`Exhaust Offset`, `CDROM Bracket 02.ipt`,
-  `Case Top.ipt`): not read further.
+  `Case Top.ipt`): "Sheet metal contour flange" below.
 - **The definition `6bf0a0aa`**, one layout in every release; a node names it with the Plate's
   `fc203f47`. After header A and a word:
 
@@ -1233,6 +1233,38 @@ nothing but these three kinds.
 - Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
   of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
   (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
+
+**Sheet metal contour flange**: a Plate whose property 4 is `0455b440`, in 99 files (49 names) of the
+corpus. A chain of sketch curves gets the sheet's thickness, a bend at each sharp corner, and is
+pulled along the sketch's normal. Read on all names; each field below agrees with the stored solid
+after the step wherever that is the first plate of its body. Its Bend and Corner name its nodes as
+a flange's do; a Bend also names, at 3, the node the Plate has at 4 (`0455b440`, `a96b5992` in a
+flange).
+
+- **`0455b440`** (70 bytes; 74 with `ffffffff` before the references), 28 bytes before its end:
+  the **inner bend radius**. Before it a boolean, the thickness, `3bcc6772`, two directions;
+  after it `3bcc6772`, the gap, the relief's size, two booleans.
+- **`eaa82e7b`**, the chain (62 bytes, 66 in newer files). After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` | thickness |
+| `424eb7d7` | the bound: the sketch and its one loop, open, as of a sweep's path |
+| `fc203f47` | the section: property 0 of the Plate |
+| `90874d28`, `ce52df40` | a boolean, the sketch's normal |
+| `299b2dce` or 0 | set when it is joined to a sheet |
+| `90874d26` or 0 | the bend radius, in some files |
+| `5e50b969` | the side of the thickness, seen against the sketch's normal and walking along the chain: 0 right, 1 left, 2 half on each side |
+
+- **`716090b3`**, how far it goes, tied to the chain by the same bound; its last 16 bytes: the
+  bound, the **distance**, a boolean **turned** (against the sketch's normal), a boolean
+  **symmetric** (the distance is the whole, half of it each way). Property 3 of the Plate is this
+  distance in older files only; where property 2 is `5e50b969` it is the thickness.
+- **Joined to a sheet there is no `716090b3`** (property 16 is 3, 12 is set): `Chassis Base L.ipt`,
+  `Channel - Spring Clip.ipt`, `Drag Lever Spring Arm.ipt`, `Ch6_tut1.ipt`, `Mounting Bracket.ipt`,
+  `Hard Drive Bracket.ipt`, `474-3315.ipt`. What says where such a one ends is open.
+- The chain can hold a spline: alone (`472-3312.ipt` to `472-3372.ipt`), of class `3e55d947`
+  (`474-3321.ipt` to `474-3327.ipt`), or among other curves (`474-3311.ipt`).
 
 **Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
 layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.
