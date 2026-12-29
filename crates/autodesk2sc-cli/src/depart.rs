@@ -340,6 +340,22 @@ fn inputs(part: &Part, step: &Step) -> Value {
         Step::Combine(s) => {
             json!({ "target": s.target, "tools": s.tools, "operation": s.does(), "keep_tools": s.keep_tools })
         }
+        Step::Sheet(s) => {
+            json!({ "body": s.body, "thickness": s.rule.thickness, "bend_radius": s.rule.radius })
+        }
+        Step::Contour(s) => {
+            json!({ "sketch": s.sketch, "curves": s.curves, "distance": s.distance, "orientation": s.orientation,
+                    "reverse": s.reverse, "symmetric": s.symmetric, "thickness": s.rule.thickness,
+                    "bend_radius": s.rule.radius })
+        }
+        Step::Fold(s) => {
+            json!({ "body": s.body, "line": s.line, "ends": s.ends, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip })
+        }
+        Step::Flange(s) => {
+            json!({ "body": s.body, "edges": s.edges, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "setback": s.setback })
+        }
         Step::Draft(s) => {
             json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
         }

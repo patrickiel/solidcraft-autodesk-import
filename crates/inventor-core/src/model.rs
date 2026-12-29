@@ -81,7 +81,7 @@ pub struct Counts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureNote {
     pub name: String,
-    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `emboss`, `spur gear`, `loft`, `other`, or `suppressed`
+    /// `extrude`, `revolve`, `fillet`, `chamfer`, `mirror`, `hole`, `pattern`, `import`, `shell`, `sweep`, `coil`, `emboss`, `plate`, `spur gear`, `loft`, `other`, or `suppressed`
     /// for a feature the file has switched off (left out; the body is the same without it).
     pub kind: &'static str,
     /// Why it is not carried over; `None` when it is.
@@ -134,6 +134,7 @@ impl Loss {
             "pattern-points" => "Pattern no longer follows the points of its sketch",
             "pattern-count" => "Pattern count no longer follows its parameter",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
+            "sheet-k-factor" => "Sheet metal rule without a K factor",
             "feature-aside" => "Entry without effect on the body not carried over",
             "feature-error" => "Feature not carried over",
             "features-unreadable" => "History that cannot be read",
@@ -297,6 +298,10 @@ pub enum Step {
     OffsetFaces(OffsetFaces),
     Combine(Combine),
     Draft(Draft),
+    Sheet(Sheet),
+    Flange(Flange),
+    Fold(Fold),
+    Contour(Contour),
 }
 
 /// A finished body that a feature brings into the part (an imported file, a body derived
@@ -830,6 +835,10 @@ impl Step {
             Step::OffsetFaces(s) => &s.name,
             Step::Combine(s) => &s.name,
             Step::Draft(s) => &s.name,
+            Step::Sheet(s) => &s.name,
+            Step::Flange(s) => &s.name,
+            Step::Fold(s) => &s.name,
+            Step::Contour(s) => &s.name,
         }
     }
 
@@ -862,7 +871,11 @@ impl Step {
             | Step::MoveFace(_)
             | Step::OffsetFaces(_)
             | Step::Combine(_)
-            | Step::Draft(_) => Vec::new(),
+            | Step::Draft(_)
+            | Step::Sheet(_)
+            | Step::Flange(_)
+            | Step::Fold(_) => Vec::new(),
+            Step::Contour(s) => vec![&s.sketch],
         }
     }
 }
@@ -940,6 +953,103 @@ pub struct Draft {
     pub normal: V3,
     /// Along every one of the faces.
     pub pull: V3,
+}
+
+/// A body that becomes sheet metal, so that flanges can stand on it (MAPPING.md "Sheet metal
+/// flange"). The body stays as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sheet {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on the side of the sheet that is its front; none: SolidCraft takes the larger.
+    pub face: Option<V3>,
+    pub rule: Rule,
+}
+
+/// A sheet metal rule, one of its own for each sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rule {
+    pub name: String,
+    /// Expressions.
+    pub thickness: String,
+    /// The inner radius of a bend.
+    pub radius: String,
+    /// Where the sheet keeps its length in a bend, 0 its inner face; none: SolidCraft's own.
+    pub k_factor: Option<&'static str>,
+}
+
+/// A sheet along a chain of lines and arcs, bent at its corners (MAPPING.md "Sheet metal
+/// contour flange").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Contour {
+    pub name: String,
+    pub sketch: String,
+    /// The ids of the curves in their sketch, in the order of the chain.
+    pub curves: Vec<String>,
+    /// An expression; each way when `symmetric`.
+    pub distance: String,
+    /// The side of the chain the thickness lies on: `side1` its right, seen against the
+    /// sketch's normal, `side2` its left, `center` half on each.
+    pub orientation: &'static str,
+    /// Against the sketch's normal.
+    pub reverse: bool,
+    pub symmetric: bool,
+    pub rule: Rule,
+}
+
+impl Rule {
+    /// The rule as the design document's table holds it. A bend and a corner get no relief
+    /// but the gap; the K factor, SolidCraft's own, counts for flat patterns alone.
+    pub fn written(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name, "thickness": self.thickness, "k_factor": self.k_factor.unwrap_or("0.44"), "bend_radius": self.radius,
+            "relief_width": self.thickness, "relief_depth": format!("({}) * 0.5", self.thickness),
+            "corner_relief": format!("({}) * 4", self.thickness), "corner_relief_shape": "tear",
+            "hem_gap": "0.01 mm", "gap": self.thickness,
+        })
+    }
+}
+
+/// A sheet metal flange on edges of the sheet, with its bends (MAPPING.md "Sheet metal flange").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flange {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on each edge, on the side of the sheet the flange rises to.
+    pub edges: Vec<V3>,
+    /// Expressions.
+    pub height: String,
+    pub angle: String,
+    pub radius: String,
+    /// `inside`, `outside`, `material_outside` or `tangent`.
+    pub position: &'static str,
+    /// `outer` or `inner`.
+    pub height_from: &'static str,
+    /// How far the flange stops short of the edge's start and end (mm); 0: not at all.
+    pub setback: [f64; 2],
+}
+
+/// A sheet bent at a line drawn on it (MAPPING.md "Sheet metal fold").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fold {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// The drawn line: its sketch and its id there; none when its direction there is not sure.
+    pub line: Option<(String, String)>,
+    /// The ends of the line.
+    pub ends: [V3; 2],
+    /// Expressions.
+    pub angle: String,
+    pub radius: String,
+    /// `centerline`, `start` or `end`: what of the bend lies at the line.
+    pub position: &'static str,
+    /// `left` or `right` of the line, seen from the side of the sheet it lies on.
+    pub stays: &'static str,
+    /// Whether the other side turns away from the side the line lies on.
+    pub flip: bool,
 }
 
 /// Faces of a body moved along their own normals (MAPPING.md "Size").
@@ -1312,6 +1422,77 @@ pub(crate) mod tests {
             appearance: None,
             work: Default::default(),
         }
+    }
+
+    fn rule() -> Rule {
+        Rule {
+            name: "Solid1".into(),
+            thickness: "Thickness".into(),
+            radius: "d9".into(),
+            k_factor: None,
+        }
+    }
+
+    /// The sample part with a contour flange along two curves of `Sketch1` in place of its
+    /// solid features.
+    pub(crate) fn contoured() -> Part {
+        let mut part = sample();
+        part.steps.retain(|s| matches!(s, Step::Sketch(_)));
+        part.steps.push(Step::Contour(Contour {
+            name: "Plate1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "l2".into()],
+            distance: "d7".into(),
+            orientation: "side2",
+            reverse: true,
+            symmetric: false,
+            rule: rule(),
+        }));
+        part
+    }
+
+    /// The sample part with a flange on its body.
+    pub(crate) fn flanged() -> Part {
+        let mut part = sample();
+        part.steps.push(Step::Sheet(Sheet {
+            name: "Solid1 (sheet metal)".into(),
+            face: None,
+            body: "Solid1".into(),
+            rule: rule(),
+        }));
+        part.steps.push(Step::Flange(Flange {
+            name: "Plate2".into(),
+            body: "Solid1".into(),
+            edges: vec![[1.0, 2.0, 3.0]],
+            height: "d7".into(),
+            angle: "d8".into(),
+            radius: "d9".into(),
+            position: "inside",
+            height_from: "outer",
+            setback: [0.0, 2.5],
+        }));
+        part
+    }
+
+    /// The sample part with its body folded at the line `l1` of `Sketch1`.
+    pub(crate) fn folded() -> Part {
+        let mut part = flanged();
+        part.steps.pop();
+        if let Some(Step::Sheet(sheet)) = part.steps.last_mut() {
+            sheet.face = Some([4.0, 5.0, 3.0]);
+        }
+        part.steps.push(Step::Fold(Fold {
+            name: "Fold1".into(),
+            body: "Solid1".into(),
+            line: Some(("Sketch1".into(), "l1".into())),
+            ends: [[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]],
+            angle: "d8".into(),
+            radius: "d9".into(),
+            position: "centerline",
+            stays: "right",
+            flip: true,
+        }));
+        part
     }
 
     /// The sample part with a coil of `Sketch1` in place of its solid features.

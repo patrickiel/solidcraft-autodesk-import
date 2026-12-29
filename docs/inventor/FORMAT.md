@@ -679,7 +679,8 @@ part). Every statement holds on all 148:
 ### The kinds that are not carried over
 
 Features of a kind the importer had no rule for when this was counted (coil, emboss, spur
-gear, keyways and the moves and scales of whole bodies have one now), in the 2963 parts of the corpus (of 17,716
+gear, keyways, the moves and scales of whole bodies and the plates drawn in a sketch have one
+now), in the 2963 parts of the corpus (of 17,716
 checked) that lose an entry by its kind. The class tells the kind whatever the user or the
 language of Inventor called the feature: each class below stands under one default name and
 its translations (`Coil`, `Zwój`, `Spirale`), and no class under two kinds. A few kinds have
@@ -1160,6 +1161,173 @@ the 83 parts that lose nothing else.
   the angle height/3 mm, to 1e-9 mm (a radius of 2.95 or 3.05 is off by 0.025 mm). The floors lie
   at radius 2.95 and the sides are radial: each of their 70 corners has one of the wall at its
   own angle.
+
+**Sheet metal plate** (class `c65f5855`, `Plate`; Inventor's Face and Flange): a feature with 17
+properties, or 15 in older files, which end before the operation. Read on the 632 plates of 297
+parts.
+
+| At | Type | Meaning |
+|---|---|---|
+| 0 | `fc203f47` | the curves it is made from, as of a loft's section (27 bytes; names a `cc0f7521`) |
+| 1 | `ce52df40` | a direction: the normal of the sketch |
+| 2 | `90874d28` or, in newer files, `5e50b969` | the side of the sketch: false or 0 along the direction, true or 1 against it, 2 half on each side |
+| 3 | `90874d26` | the thickness: the parameter of the sheet (`Thickness`) |
+| 4 | `a96b5992` or `0455…` | set when it meets a body, empty for the first plate |
+| 5, 6, 7, 8 | | bodies, not needed |
+| 9 to 14 | `8677ce83 96058864 265034e9 299b2dce e5721705 …` | the bend that joins it, set only then ("Sheet metal flange" below) |
+| 15 | `0e6870ae` | the bodies it works on |
+| 16 | `729abe28` | the operation, as an extrude's (1 new, 3 join) |
+
+- **Two kinds share the class.** A node `4fd0dc2a` ("Loft": it ties a section to a patch) names
+  property 0 and the patch `22947391` of a sketch for 339 plates: these are drawn. All 339 have
+  properties 9 to 14 empty. The other 293 have no such node: flanges on an edge, 290 of them with
+  the bend's properties, 3 without (4 is `0455…` there).
+- **A drawn plate is its profile, one thickness high.** The side is 0 or false in 272, 1 or true
+  in 66 and 2 in one (`ClaseZzzzzipt.ipt`: its box fits only so; an iFeature is lost there too).
+  Both forms of side 0 and 1 are seen in parts that rebuild exact (`CurvedSlot.ipt`,
+  `obround.ipt` for side 1).
+- **Without property 16** the plate joins when 4 is set and starts a body otherwise (16 and 61
+  of the drawn ones; exact with it: `steel weight.ipt`, `baseplate.ipt`).
+
+**Sheet metal flange** (Inventor's Flange): three entries of the history, a Plate (the class of the
+section above, without a node `4fd0dc2a`), a Bend (class `f258f74c`) and, not always, a Corner
+(classes `7f588068`, `82df989f`). Read on 255 definitions; checked on the 49 parts that lose
+nothing but these three kinds.
+
+- **They belong together by shared nodes.** The Bend names the Plate's `90874d51` and `265034e9`,
+  the Corner its `8677ce83`, `299b2dce` and `fc203f47`. The stored history has the bend's two
+  cylinders in the Plate's step already; the Bend's step changes nothing and the Corner has none.
+- **Older releases** name the body itself (`90874d47`) at 6; newer ones a body list `0e6870ae`
+  at 15.
+- **Property 4 is `0455b440`** in a contour flange (`Exhaust Offset`, `CDROM Bracket 02.ipt`,
+  `Case Top.ipt`): "Sheet metal contour flange" below.
+- **The definition `6bf0a0aa`**, one layout in every release; a node names it with the Plate's
+  `fc203f47`. After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` ×3 | height, angle (radians, also negative), thickness |
+| `90874d28` | a boolean, not understood |
+| `90874d26` | the width of the bend relief (an angle stood there in `Gusset 5.ipt`) |
+| `375c6982` | the edge the outline below is drawn on |
+| references | the plane of the outline `ce52df42`, last; older files have the body before it |
+| list `30000002` | the outline's four points `ce52df35` |
+| `97dbcf9c`, `843a19fe` or `30892938` | how wide: the whole edge, an offset from each end, a width with an offset |
+| `90874d26` | the bend radius |
+| `90874d28` | a boolean, presumably the side it is turned to |
+| u32 | where the bend starts: 1 the inner sharp on the edge, 2 the outer sharp on it (inside), 3 the bend starts at the edge, 4 tangent |
+| u32 | what the height is measured from: 1 the inner sharp, 2 the outer sharp, 3 the tangent (seen only in `uchannel`, whose radius is 0) |
+| u8, `299b2dce`, `ce52df40`, `fc203f47` | then the Plate's corner node, direction and section; newer files add the side and the body list |
+
+- 2 and 3 of the start are seen in parts that rebuild exact; 1 and 4 are few and by reading only.
+- **The width node** (from the front): the edge, the width, a direction, the thickness, `8f2822f9`,
+  then in `843a19fe` two planes `ce52df3e` and the two offsets, in `30892938` a plane, the offset and
+  the width. The outline has the result: its extent along the edge is what the flange takes. An
+  offset counts from the end the edge has then, so from the bend where one took the edge's end
+  (`Hew_Frame_2017.ipt`: 25.4 mm from y 118.742, not from the sheet's 120.470).
+- **A flange on several edges** has only the first in its definition. All of them: the Plate's
+  `299b2dce` (header B, a list of `fa7c9c79`), each `fa7c9c79` (header B, a reference to a
+  `90874d51`), its list of `375c6982` (`CE-8.2.2-01-001.ipt`, three edges: exact to 0.002 %
+  with them, 25 % short without). The Plate's own property `90874d51` is empty there. Each edge
+  is found by its id in the body before the step, and all lie on the same side of the sheet,
+  also on walls that stand opposite each other (`slidingShelf.ipt`).
+- **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
+  back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
+  `8677ce83`, not read.
+- Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
+  of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
+  (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
+
+**Sheet metal contour flange**: a Plate whose property 4 is `0455b440`, in 99 files (49 names) of the
+corpus. A chain of sketch curves gets the sheet's thickness, a bend at each sharp corner, and is
+pulled along the sketch's normal. Read on all names; each field below agrees with the stored solid
+after the step wherever that is the first plate of its body. Its Bend and Corner name its nodes as
+a flange's do; a Bend also names, at 3, the node the Plate has at 4 (`0455b440`, `a96b5992` in a
+flange).
+
+- **`0455b440`** (70 bytes; 74 with `ffffffff` before the references), 28 bytes before its end:
+  the **inner bend radius**. Before it a boolean, the thickness, `3bcc6772`, two directions;
+  after it `3bcc6772`, the gap, the relief's size, two booleans.
+- **`eaa82e7b`**, the chain (62 bytes, 66 in newer files). After header A and a word:
+
+| Field | Meaning |
+|---|---|
+| `90874d26` | thickness |
+| `424eb7d7` | the bound: the sketch and its one loop, open, as of a sweep's path |
+| `fc203f47` | the section: property 0 of the Plate |
+| `90874d28`, `ce52df40` | a boolean, the sketch's normal |
+| `299b2dce` or 0 | set when it is joined to a sheet |
+| `90874d26` or 0 | the bend radius; 0: the stored step has sharp corners |
+| `5e50b969` | the side of the thickness, seen against the sketch's normal and walking along the chain: 0 right, 1 left, 2 half on each side |
+
+- **`716090b3`**, how far it goes, tied to the chain by the same bound; its last 16 bytes: the
+  bound, the **distance**, a boolean **turned** (against the sketch's normal), a boolean
+  **symmetric** (the distance is the whole, half of it each way). Property 3 of the Plate is this
+  distance in older files only; where property 2 is `5e50b969` it is the thickness.
+- **Joined to a sheet there is no `716090b3`** (property 16 is 3, 12 is set): `Chassis Base L.ipt`,
+  `Channel - Spring Clip.ipt`, `Drag Lever Spring Arm.ipt`, `Ch6_tut1.ipt`, `Mounting Bracket.ipt`,
+  `Hard Drive Bracket.ipt`, `474-3315.ipt`. What says where such a one ends is open.
+- **Without a radius in the chain** the Plate's stored step has sharp corners and its first Bend
+  entry rounds them: `Case Top.ipt` 210240.00 mm³ after `Plate1`, 209930.97 after `Bend1`;
+  `CDROM Bracket 02.ipt` 8800.00 and 8714.16. The radius of `0455b440` gives the second solid.
+- **A Bend can also join two plates drawn apart** (open, not read): after the Plate the stored step
+  has the new plate as a body of its own, after the Bend one body (`Plate2` and `Bend2` of
+  `Case Top.ipt`, `Plate4` and `Bend4` of `CDROM Bracket 02.ipt`, `Plate2` with two lumps and
+  `Bend3` to `Bend6` of `Motherboard Support.ipt`).
+- The chain can hold a spline: alone (`472-3312.ipt` to `472-3372.ipt`), of class `3e55d947`
+  (`474-3321.ipt` to `474-3327.ipt`), or otherwise (`474-3311.ipt`, `474-3312.ipt`).
+
+**Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
+layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.
+
+| Property | Meaning |
+|---|---|
+| 0 `06262cc1` | u16 5, u16 where the line lies in the bend: 0 its middle, 1 its start |
+| 1 `90874d28` | the side it folds to: 1 out of the face the line lies on, 0 into the sheet's other side |
+| 2 `90874d28` | the part that stays: with n the way out of that face and d the line's direction, 1 the side of n × d, 0 the other |
+| 3, 4, 10 `90874d26` | angle (radians), inner bend radius, thickness (cm) |
+| 5 `833d1b91` | header B, a list `30000002` with one `8ef06c89`: the line, its start and its vector the 6 f64 before the last byte (cm) |
+| 7 | the body: `90874d47`, or a list `d5daaa83` |
+| 6 `96058864`, 13 `265034e9`, 14 `90b64134` | not read |
+| 8, 12 `90874d28` | always 0, always 1 |
+| 9, 11 | empty |
+
+- The sketch the line is drawn in is found by the line's ends. The feature's first reference,
+  `2b48a42b`, names the sketch it used up.
+- **Both flags count from the face, not from the sketch's normal.** The two differ where the sketch
+  looks into the sheet: `New front.ipt` (six folds), `V5 Shooter Frame Channel P5.ipt` and `V5
+  Shooter Frame Side Connector P1.ipt` are exact only by the face; in `overlapStrip1.ipt` normal
+  and face agree.
+- Value 1 is the start of the bend: `RT 01.01.02.ipt`, the box of the stored step after its first
+  fold is met to 0.001 mm, 3.5 mm off with the end. Another value is in `V5 Shooter Frame
+  Channel Bracket (Guide…`, presumably the end.
+- The length a bend takes is that of K 0.44 in the twelve parts that rebuild exact.
+- Two folds at one line (`RT 01.01.02.ipt`, `472-2912_FORM.ipt`): the second line lies on the bend
+  of the first. Open: `angleBracketB.ipt`, a file whose features name no body.
+
+**Bend part** (class `07bf96d3`, `Bend Part`): a body bent at a line of a sketch, also outside sheet
+metal; 10 properties (2014 to 2019).
+
+| Property | Meaning |
+|---|---|
+| 0 `22947391` | header B, a list `30000002` with one path `a477243b`; the bound `424eb7d7` that names the path names the sketch and the line, as in a sweep |
+| 1, 2, 3 `90874d26` | bend radius (cm), angle (radians), length of the arc (cm): one of the three is empty, always radius × angle = arc |
+| 4 `90874d28` | always 0: not read, presumably the direction turned round |
+| 5 `90874d28` | the part that stays: with n the sketch's normal and d the line's direction, 1 the side of n × d, 0 the other |
+| 6 `90874d28` | 1: both parts turn, each by half the angle, and the line's middle of the bend stays where it is; 0: the bend starts at the line |
+| 7 `90874d28` | always 1 |
+| 8 | the body, a list `d5daaa83` |
+| 9 `d83ef271` | not read |
+
+- The body folds to the side the sketch's normal shows to. **The sketch's plane keeps its length**
+  and the radius is the one there: a bend starting at the line with K 0 when the sketch is on the
+  inner face. All bends in plates have it there.
+- Evidence: after each bend, volume and area of the stored step are met in `battery holder poly.ipt`
+  (one side), `back.ipt` (180°, both sides), `finger.ipt` (two bends, both sides, by arc), `side
+  guard.ipt`, `End Gusset Fixed.ipt` (two, one side), `15 mounting cortex.ipt` (one of each).
+- Not plates: `PIPE.ipt` (a tube, the sketch through its axis), `474-2600_bent.ipt` and
+  `POWER_EXTERNAL_WIND_THREADED_ROD.ipt` (rods): the sketch cuts the body, a cylinder becomes a
+  torus.
 
 **Spur gear** (labelled `Spur Gear…`, `Engrenagem reta…`, `Stirnzahnrad…`, `Przekładnia walcowa…`;
 classes `5925d773`, `67896236`, `066ba17b`): the teeth made by Inventor's gear generator, a

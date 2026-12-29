@@ -641,6 +641,8 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     }
 
     let mut features = Vec::new();
+    // the sheet metal rules the flanges follow
+    let mut rules: Vec<Value> = Vec::new();
     let mut ids: HashMap<&str, u64> = HashMap::new();
     for (i, step) in part.steps.iter().enumerate() {
         let id = base + i as u64 + 1;
@@ -861,6 +863,47 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 ),
             ),
             // the pull is written: the plane's normal is not along a face that leans
+            Step::Sheet(s) => {
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_recognize", "body": s.body, "rule": s.rule.name }));
+                if let Some(face) = s.face {
+                    feature.insert("face".into(), json!(vec3(face)));
+                }
+                (&s.name, feature)
+            }
+            Step::Flange(s) => {
+                let mut feature = object(json!({ "type": "sheet_flange", "body": s.body, "edges": s.edges.iter().map(|&p| vec3(p)).collect::<Vec<_>>(),
+                    "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        feature.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                (&s.name, feature)
+            }
+            Step::Contour(s) => {
+                rules.push(s.rule.written());
+                let mut feature = object(json!({ "type": "sheet_contour",
+                    "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0), "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "rule": s.rule.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        feature.insert(key.into(), json!(true));
+                    }
+                }
+                (&s.name, feature)
+            }
+            Step::Fold(s) => {
+                let mut feature = object(json!({ "type": "sheet_fold", "body": s.body,
+                    "a": vec3(s.ends[0]), "b": vec3(s.ends[1]), "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip }));
+                if let Some((sketch, curve)) = &s.line {
+                    feature.insert("sketch".into(), json!(ids.get(sketch.as_str()).copied().unwrap_or(0)));
+                    feature.insert("curve".into(), json!(curve));
+                }
+                (&s.name, feature)
+            }
             Step::Draft(s) => {
                 let neutral = plane_from_normal(s.origin, s.normal)
                     .map(|p| json!({ "type": "custom", "plane": p }));
@@ -1069,6 +1112,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
     let hidden_work = work_features(part, name, base, &mut features, &mut losses);
     name_formulas(&mut params, &mut features);
     let mut json = json!({ "format": FORMAT, "name": name, "units": "mm", "params": params, "features": features });
+    set_sheet_rules(&mut json, rules);
     set_sketch_visibility(&mut json, &hidden, &shown);
     if !hidden_work.is_empty() {
         if !json["visibility"].is_object() {
@@ -1281,6 +1325,13 @@ pub fn visibility_item(hidden: usize, shown: usize) -> Option<Loss> {
         message,
         code: "sketches-hidden",
     })
+}
+
+/// Writes the design's table of sheet metal rules, when it has any.
+pub fn set_sheet_rules(json: &mut Value, rules: Vec<Value>) {
+    if let Some(first) = rules.first() {
+        json["sheet"] = json!({ "active": first["name"], "rules": rules });
+    }
 }
 
 /// Writes the sketches a design hides and shows against SolidCraft's default into its
@@ -2305,6 +2356,46 @@ pub(crate) mod tests {
             json!({ "type": "chamfer", "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "distance2": "d6",
                     "flip": true, "id": 4, "name": "Chamfer1" })
         );
+    }
+
+    #[test]
+    fn writes_a_fold() {
+        let d = write(&crate::model::tests::folded(), "plate").json;
+        let [.., sheet, fold] = &d["features"].as_array().unwrap()[..] else {
+            panic!("two features")
+        };
+        assert_eq!(sheet["face"], json!([4.0, 5.0, 3.0]));
+        assert_eq!((&fold["type"], &fold["curve"]), (&json!("sheet_fold"), &json!("l1")));
+        assert!(fold["sketch"].is_number());
+        assert_eq!((&fold["stays"], &fold["flip"]), (&json!("right"), &json!(true)));
+        assert_eq!(fold["b"], json!([1.0, 9.0, 3.0]));
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let d = write(&crate::model::tests::contoured(), "bracket").json;
+        let flange = d["features"].as_array().unwrap().last().unwrap();
+        assert_eq!((&flange["type"], &flange["rule"]), (&json!("sheet_contour"), &json!("Solid1")));
+        assert_eq!((&flange["orientation"], &flange["reverse"]), (&json!("side2"), &json!(true)));
+        assert_eq!((&flange["curves"], &flange["symmetric"]), (&json!(["l1", "l2"]), &json!(null)));
+        assert!(flange["sketch"].is_number());
+        assert_eq!(d["sheet"]["rules"][0]["thickness"], "Thickness");
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let d = write(&part, "plate").json;
+        let features = d["features"].as_array().unwrap();
+        let [.., sheet, flange] = &features[..] else {
+            panic!("two features")
+        };
+        assert_eq!((&sheet["type"], &sheet["rule"]), (&json!("sheet_recognize"), &json!("Solid1")));
+        assert_eq!((&flange["type"], &flange["height"]), (&json!("sheet_flange"), &json!("d7")));
+        assert_eq!(flange["end_setback"], "2.5 mm");
+        assert_eq!(flange["start_setback"], json!(null));
+        assert_eq!(d["sheet"]["active"], "Solid1");
+        assert_eq!(d["sheet"]["rules"][0]["bend_radius"], "d9");
     }
 
     #[test]

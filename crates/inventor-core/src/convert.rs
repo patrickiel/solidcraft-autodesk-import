@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::brep::{Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
+use crate::brep::{self, Around, Curve, Face, FaceName, GivenEdge, IdEdge, Solid, Surface};
 use crate::curve::{Flat, Nurbs};
 use crate::drill::{self, Bodies, Start};
 use crate::geom::{
@@ -22,7 +22,7 @@ use crate::nodes::{self as n, Body, Model, Placed, Record};
 use crate::placing::{self, Amount};
 use crate::regions::{self, Piece};
 use crate::sculpt::{self, Tool};
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 /// Why a feature or sketch cannot be converted, in words fit for the loss report.
 type Reason = String;
@@ -98,8 +98,166 @@ fn mul2(v: V2, by: f64) -> V2 {
     [v[0] * by, v[1] * by]
 }
 
+/// The length of a vector.
+fn long(a: V3) -> f64 {
+    dot(a, a).sqrt()
+}
+
 fn unit(a: V3) -> R<V3> {
     geom::unit(a).ok_or_else(|| "a direction of length zero".to_string())
+}
+
+/// Where a line lies on a sheet.
+struct SheetSide {
+    /// The way out of the face it lies on.
+    out: V3,
+    /// Whether that face is on the sheet's front.
+    front: bool,
+    /// mm
+    thick: f64,
+    /// A corner of the front that stays where it is, and the way out of it there.
+    known: Option<(V3, V3)>,
+    /// A point inside the face.
+    point: Option<V3>,
+    /// The corners of the bodies after the feature.
+    after: Vec<V3>,
+}
+
+/// The way out of the solid at a flat face.
+fn flat_side(s: &Solid, f: &brep::Face) -> Option<V3> {
+    match s.surfaces[f.surface] {
+        Surface::Plane { normal, .. } => Some(if f.forward { normal } else { mul(normal, -1.0) }),
+        _ => None,
+    }
+}
+
+/// The way out of the solid at the point `at` of a flat or round face.
+fn way_out(s: &Solid, f: &brep::Face, at: V3) -> Option<V3> {
+    match s.surfaces[f.surface] {
+        Surface::Cone { centre, axis, sine, cosine, .. } if sine.abs() < 1e-9 => {
+            let d = sub(at, centre);
+            let d = unit(sub(d, mul(axis, dot(d, axis)))).ok()?;
+            Some(if f.forward == (cosine > 0.0) { d } else { mul(d, -1.0) })
+        }
+        _ => flat_side(s, f),
+    }
+}
+
+/// The edges of a face.
+fn edges_of(f: &brep::Face) -> impl Iterator<Item = usize> + '_ {
+    f.loops.iter().flat_map(|l| match l {
+        brep::Loop::Edges(edges) => edges.as_slice(),
+        _ => &[],
+    }).map(|e| e.0)
+}
+
+/// The corners of a face.
+fn corners_of(s: &Solid, f: &brep::Face) -> Vec<V3> {
+    edges_of(f).flat_map(|e| [s.points[s.edges[e].start], s.points[s.edges[e].end]]).collect()
+}
+
+/// Whether the line parts the flat face: corners of it lie on both sides.
+fn crosses(s: &Solid, f: &brep::Face, start: V3, along: V3) -> bool {
+    let Some(out) = flat_side(s, f) else {
+        return false;
+    };
+    let aside = cross(out, along);
+    let off = |p: &V3| dot(sub(*p, start), aside);
+    let points = corners_of(s, f);
+    points.iter().any(|p| off(p) > 1e-4) && points.iter().any(|p| off(p) < -1e-4)
+}
+
+/// The faces that go on smoothly from the face `from`: that side of a sheet.
+fn smoothly_joined(s: &Solid, from: usize) -> HashSet<usize> {
+    let mut seen = HashSet::from([from]);
+    let mut next = vec![from];
+    while let Some(i) = next.pop() {
+        for e in edges_of(&s.faces[i]) {
+            let at = s.inner[e][1];
+            let Some(out) = way_out(s, &s.faces[i], at) else {
+                continue;
+            };
+            for (j, f) in s.faces.iter().enumerate() {
+                if !seen.contains(&j)
+                    && edges_of(f).any(|x| x == e)
+                    && way_out(s, f, at).is_some_and(|o| dot(o, out) > 1.0 - 1e-6)
+                {
+                    seen.insert(j);
+                    next.push(j);
+                }
+            }
+        }
+    }
+    seen
+}
+
+/// Whether the edge through `at` runs along `along` when the sheet's face on the side `out`
+/// is walked round with the face on the left.
+fn along_the_sheet(solids: &[Solid], at: V3, along: V3, out: V3) -> Option<bool> {
+    solids.iter().find_map(|s| {
+        s.faces.iter().find_map(|f| {
+            let Surface::Plane { normal, .. } = s.surfaces[f.surface] else {
+                return None;
+            };
+            let normal = if f.forward { normal } else { mul(normal, -1.0) };
+            if dot(normal, out) < 1.0 - 1e-6 {
+                return None;
+            }
+            f.loops.iter().find_map(|l| {
+                let brep::Loop::Edges(edges) = l else {
+                    return None;
+                };
+                edges.iter().find_map(|&(e, forward)| {
+                    let (a, b) = (s.points[s.edges[e].start], s.points[s.edges[e].end]);
+                    let runs = unit(sub(b, a)).ok()?;
+                    let off = sub(at, mul(add(a, b), 0.5));
+                    (long(off) < 1e-4 && dot(runs, along).abs() > 1.0 - 1e-6)
+                        .then(|| (dot(runs, along) > 0.0) == forward)
+                })
+            })
+        })
+    })
+}
+
+/// How much longer the edge of the sheet that ends in `end`, going on towards `onwards`, was
+/// before a bend took its end: up to where the sheet's outer sides on both sides of the bend
+/// meet. 0 when no bend starts there.
+fn taken_by_a_bend(solids: &[Solid], end: V3, onwards: V3, thick: f64) -> f64 {
+    let arc = |s: &Solid, e: &brep::Edge| match s.curves[e.curve] {
+        Curve::Ellipse { centre, normal, radius, ratio, .. } if (ratio - 1.0).abs() < 1e-9 => {
+            Some((centre, normal, radius))
+        }
+        _ => None,
+    };
+    let near = |a: V3, b: V3| long(sub(a, b)) < 1e-4;
+    let taken = solids.iter().find_map(|s| {
+        s.edges.iter().find_map(|e| {
+            let (centre, normal, radius) = arc(s, e)?;
+            let (a, b) = (s.points[e.start], s.points[e.end]);
+            let far = if near(a, end) {
+                b
+            } else if near(b, end) {
+                a
+            } else {
+                return None;
+            };
+            let smooth = dot(sub(end, centre), onwards).abs() < 1e-4 && dot(normal, onwards).abs() < 1e-6;
+            let chord = sub(far, end);
+            if !smooth || dot(chord, onwards) < 1e-6 || long(chord) >= 2.0 * radius {
+                return None;
+            }
+            // the bend's outer side: this one, or the one the sheet's thickness outside it
+            let outside = s.edges.iter().filter_map(|o| arc(s, o)).any(|(c, n, r)| {
+                let off = sub(c, centre);
+                (r - radius - thick).abs() < 1e-4
+                    && dot(n, normal).abs() > 1.0 - 1e-6
+                    && long(sub(off, mul(normal, dot(off, normal)))) < 1e-4
+            });
+            let outer = if outside { radius + thick } else { radius };
+            Some(outer * (long(chord) / (2.0 * radius)).asin().tan())
+        })
+    });
+    taken.unwrap_or(0.0)
 }
 
 /// The angle (radians) at which a whole circle is picked: away from angle 0, where SolidCraft
@@ -228,6 +386,11 @@ enum Kind {
     Coil,
     /// a profile sunk into a face or raised from it
     Emboss,
+    /// a profile of sheet metal, as thick as the sheet
+    Plate,
+    /// a sheet bent at a line drawn on it
+    Fold,
+    BendPart,
     Fillet,
     Chamfer,
     Mirror,
@@ -491,6 +654,15 @@ pub(crate) struct Converter<'a> {
     /// entry node number → why it was set aside as leaving the body as it is ([`Self::aside`],
     /// [`Self::group`]): a mirror or pattern of it has nothing of it to repeat
     set_aside: HashMap<u32, String>,
+    /// The nodes that tie the flanges carried over so far to their bends and corners, each
+    /// with the flange's name.
+    flange_ties: HashMap<u32, String>,
+    /// The bodies that are sheet metal already.
+    /// The bodies that are sheets, each with a corner of its front and the way out of it
+    /// there, when they are known.
+    sheets: HashMap<u32, Option<(V3, V3)>>,
+    /// Those of them whose inner face keeps its length in a bend (Bend Part).
+    inner_length: HashSet<u32>,
     /// The 3D sketches that are carried over, in the order of the history: they go after
     /// every other step (MAPPING.md "3D sketches").
     sketches_3d: Vec<Sketch>,
@@ -797,6 +969,9 @@ impl<'a> Converter<'a> {
             several_bodies: false,
             body_names: HashMap::new(),
             body_names_used: HashSet::new(),
+            flange_ties: HashMap::new(),
+            sheets: HashMap::new(),
+            inner_length: HashSet::new(),
             bodies_seen: HashSet::new(),
             bodies_made: HashSet::new(),
             worked_on: HashMap::new(),
@@ -4489,6 +4664,9 @@ impl<'a> Converter<'a> {
         if let Some(why) = self.set_aside.get(&source) {
             return Some(why.clone());
         }
+        if self.m.get(source).is_some_and(|r| self.makes_a_surface(r)) {
+            return Some("it makes a surface and no solid".into());
+        }
         matches!(
             self.m.type_of(source),
             Some(n::PLANE | n::AXIS | n::WORK_POINT | n::UCS)
@@ -5051,6 +5229,15 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_hub_keyway) {
             return Some(Kind::HubKeyway);
         }
+        if class.is_some_and(kinds::is_fold) {
+            return Some(Kind::Fold);
+        }
+        if class.is_some_and(kinds::is_bend_part) {
+            return Some(Kind::BendPart);
+        }
+        if class.is_some_and(kinds::is_plate) {
+            return Some(Kind::Plate);
+        }
         if at(0) == Some(n::BODIES) && at(1) == Some(n::PLACEMENTS) {
             return Some(if class.is_some_and(kinds::is_scale) {
                 Kind::Scale
@@ -5206,7 +5393,7 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
-                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces)
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Fold | Kind::BendPart)
                     ) =>
                 {
                     properties
@@ -5214,6 +5401,12 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::MoveFaces) => {
                     self.split_bodies.extend(self.one_body(properties, 8));
                     continue;
+                }
+                Body::Feature { properties }
+                    if self.kind_of(r) == Some(Kind::Plate)
+                        && self.flange_of(properties).is_some() =>
+                {
+                    properties
                 }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Draft) => {
                     self.split_bodies.extend(self.one_body(properties, 4));
@@ -5289,6 +5482,16 @@ impl<'a> Converter<'a> {
                 continue;
             };
             let name = self.name_of(f.number, "Feature");
+            if let Some(flange) = self.made_with_a_flange(f) {
+                self.set_aside.insert(f.number, "a flange makes it".to_string());
+                self.lose(
+                    "degraded",
+                    &name,
+                    format!("{name} is no step of its own: the flange {flange} makes it"),
+                    "feature-aside",
+                );
+                continue;
+            }
             let Some(kind) = self.kind_of(f) else {
                 // a surface changes no solid; what is done with it is the Sculpt's
                 if let Some(user) = self.brings_a_tool(f) {
@@ -5335,6 +5538,9 @@ impl<'a> Converter<'a> {
                 Kind::Revolve => "revolve",
                 Kind::Coil => "coil",
                 Kind::Emboss => "emboss",
+                Kind::Plate => "plate",
+                Kind::Fold => "fold",
+                Kind::BendPart => "bend part",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -5379,6 +5585,18 @@ impl<'a> Converter<'a> {
                 (Kind::Emboss, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.profiled(f.number, properties, &name, Kind::Emboss)
+                }
+                (Kind::Plate, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.profiled(f.number, properties, &name, Kind::Plate)
+                }
+                (Kind::Fold, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.fold(f.number, properties, &name)
+                }
+                (Kind::BendPart, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.bend_part(f.number, properties, &name)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -5504,6 +5722,10 @@ impl<'a> Converter<'a> {
                         Step::OffsetFaces(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
                         Step::Draft(x) => Some(x.name.clone()),
+                        Step::Sheet(_) => None,
+                        Step::Flange(x) => Some(x.name.clone()),
+                        Step::Fold(x) => Some(x.name.clone()),
+                        Step::Contour(x) => Some(x.name.clone()),
                     })
                     .collect();
                 self.made.insert(f.number, names);
@@ -5577,6 +5799,7 @@ impl<'a> Converter<'a> {
                 ),
                 _ => None,
             })
+            .or_else(|| Some(vec![self.plate_body(properties).or_else(|| self.fold_body(properties))?]))
     }
 
     /// Marks the bodies the feature at `number` names in its list, and the body nodes among
@@ -5636,6 +5859,7 @@ impl<'a> Converter<'a> {
                     Step::Coil(x) => Some((x.name.clone(), x.operation)),
                     Step::Sweep(x) => Some((x.name.clone(), x.operation)),
                     Step::Loft(x) => Some((x.name.clone(), x.operation)),
+                    Step::Contour(x) => Some((x.name.clone(), Operation::New)),
                     Step::Hole(x) => Some((x.name.clone(), Operation::Cut)),
                     _ => None,
                 })
@@ -5766,6 +5990,7 @@ impl<'a> Converter<'a> {
             Step::Coil(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Sweep(x) => sources.contains(&x.name) && x.operation == Operation::New,
             Step::Loft(x) => sources.contains(&x.name) && x.operation == Operation::New,
+            Step::Contour(x) => sources.contains(&x.name),
             _ => false,
         };
         if !self.out.steps.iter().any(new) {
@@ -5927,6 +6152,7 @@ impl<'a> Converter<'a> {
                 }
                 Step::Loft(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
                 Step::Coil(x) if x.operation == Operation::New => Some((x.name.clone(), true)),
+                Step::Contour(x) => Some((x.name.clone(), true)),
                 _ => None,
             })
             .collect();
@@ -7012,63 +7238,7 @@ impl<'a> Converter<'a> {
         let path_frame = ps.frame();
         let path_name = ps.name.clone();
         let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "path")?;
-        let mut ids: Vec<String> = Vec::new();
-        for (&item, piece) in items.iter().zip(&pieces) {
-            let node = match m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
-                Some(Body::EntityReference { entity, .. }) => {
-                    self.attributes.get(&(ps.number, *entity)).copied()
-                }
-                _ => None,
-            };
-            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
-                return Err(format!(
-                    "a curve of its path was not found in sketch {path_name}"
-                ));
-            };
-            let whole = ps
-                .shapes
-                .iter()
-                .find(|(i, _)| i == id)
-                .is_some_and(|(_, shape)| {
-                    let near2 = |a: V2, b: V2, size: f64| {
-                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
-                    };
-                    match (shape.clone(), piece.clone()) {
-                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
-                            let (lo, hi) = c.range();
-                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
-                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
-                        }
-                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
-                            let size = hypot(a[0] - b[0], a[1] - b[1]);
-                            (near2(a, p, size) && near2(b, q, size))
-                                || (near2(a, q, size) && near2(b, p, size))
-                        }
-                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - TAU).abs() < 1e-9
-                        }
-                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
-                            (sweep.abs() - (to - from)).abs() < 1e-7
-                        }
-                        _ => false,
-                    }
-                });
-            if !whole {
-                return Err(format!(
-                    "its path runs along only a piece of a curve of sketch {path_name}, and a \
-                     path is given as whole curves"
-                ));
-            }
-            if ids.contains(id) {
-                return Err(format!(
-                    "its path runs along a curve of sketch {path_name} more than once"
-                ));
-            }
-            ids.push(id.clone());
-        }
-        if ids.is_empty() {
-            return Err("its path is empty".into());
-        }
+        let ids = self.whole_curves(ps, items, &pieces, "path")?;
         // the path in the part: points along it, end to end
         let mut along: Vec<V3> = Vec::new();
         for piece in &pieces {
@@ -7771,10 +7941,25 @@ impl<'a> Converter<'a> {
     /// An extrude, a revolve or a coil: finds the sketch of its profile and converts it on that.
     fn profiled(&mut self, number: u32, properties: &[u32], name: &str, kind: Kind) -> R<()> {
         let m = self.m;
+        // a plate names curves of the model; a node of its own ties them to the patch
+        let tied = |section: u32| {
+            m.of_type(&[n::LOFT_SECTION_PATCH])
+                .find_map(|r| match r.body {
+                    Body::LoftSectionPatch { section: s, patch } if s == section => Some(patch),
+                    _ => None,
+                })
+        };
+        if kind == Kind::Plate && properties.first().and_then(|&p| tied(p)).is_none() {
+            if self.m.type_of(properties[4]) == Some(n::CONTOUR) {
+                return self.contour_flange(number, properties, name);
+            }
+            return self.flange(number, properties, name);
+        }
         let patch = properties
             .iter()
             .copied()
             .find(|&p| p != 0 && m.type_of(p) == Some(n::PATCH))
+            .or_else(|| (kind == Kind::Plate).then(|| tied(properties[0]))?)
             .unwrap_or(0);
         let bounds: Vec<(u32, &[u32])> = m
             .of_type(&[n::BOUND])
@@ -7797,10 +7982,965 @@ impl<'a> Converter<'a> {
             Kind::Revolve => self.revolve_on(&st, number, properties, name, &bounds),
             Kind::Coil => self.coil_on(&st, number, properties, name, &bounds),
             Kind::Emboss => self.emboss_on(&st, number, properties, name, &bounds),
+            Kind::Plate => self.plate_on(&st, number, properties, name, &bounds),
             _ => self.extrude_on(&st, number, properties, name, &bounds),
         };
         self.sketches[slot] = st;
         result
+    }
+
+    /// A sheet metal plate: its profile, as thick as the sheet (FORMAT.md "Sheet metal
+    /// plate", MAPPING.md "Sheet metal plate").
+    fn plate_on(
+        &mut self,
+        st: &SketchState,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        bounds: &[(u32, &[u32])],
+    ) -> R<()> {
+        if (9..15).any(|i| properties.get(i).is_some_and(|&p| p != 0)) {
+            return Err("a bend joins it to the plate before it, which is not carried over".into());
+        }
+        // 2: half of the sheet on each side
+        let side = match properties.get(2).and_then(|&p| self.m.get(p)).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => *value as u32,
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its sketch it lies on is not understood".into()),
+        };
+        // up to 2010 or so the node ends before the operation: a plate that names what it
+        // meets joins it
+        let operation = match properties.len() > 16 {
+            true => self.operation(properties, 16)?,
+            false if properties.get(4).is_some_and(|&p| p != 0) => Operation::Join,
+            false => Operation::New,
+        };
+        let sheet = properties.get(3).copied().unwrap_or(0);
+        let distance = self.parameter(sheet).map(str::to_string);
+        let distance = distance.ok_or("its thickness has no parameter")?;
+        let d = self.parameter_value(sheet).unwrap_or(0.0) * 10.0;
+        if d <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let frame = st.frame();
+        let along = match self.prop(properties, 1, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => dot(*along, frame.normal),
+            _ => 0.0,
+        };
+        if along.abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        let mut b = Built::new(name, Kind::Extrude);
+        b.sketch = st.number;
+        b.frame = Some(frame);
+        let profiles = self.profiles(st, bounds, &mut b)?;
+        b.operation = Some(operation);
+        b.sign = if side == 1 { -1 } else { 1 } * along.signum() as i32;
+        let direction = if side == 2 {
+            Direction::Symmetric
+        } else if (b.sign < 0) != st.flip {
+            Direction::Negative
+        } else {
+            Direction::Positive
+        };
+        b.exact_range = true;
+        (b.low, b.high) = match side {
+            2 => (-d / 2.0, d / 2.0),
+            _ if b.sign < 0 => (-d, 0.0),
+            _ => (0.0, d),
+        };
+        self.out.steps.push(Step::Extrude(Extrude {
+            name: name.to_string(),
+            sketch: st.name.clone(),
+            profiles,
+            operation,
+            direction,
+            distance: Some(distance),
+            distance2: None,
+            to: None,
+            from: None,
+            taper: None,
+        }));
+        self.keep_extrude(number, b, &frame, operation);
+        Ok(())
+    }
+
+    /// What the plate of a flange is made from; `None` for a plate drawn in a sketch.
+    fn flange_of(&self, properties: &[u32]) -> Option<&'a Body> {
+        let section = properties.first().copied().filter(|&p| p != 0)?;
+        self.m.of_type(&[n::FLANGE]).map(|r| &r.body).find(
+            |b| matches!(b, Body::Flange { section: s, .. } if *s == section),
+        )
+    }
+
+    /// The edges a flange stands on, one item for each.
+    fn flange_edges(&self, properties: &[u32]) -> Vec<u32> {
+        let sets = properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::CORNER_TIE)?.body {
+                Body::FlangeSets { sets } => Some(sets.as_slice()),
+                _ => None,
+            });
+        let mut out = Vec::new();
+        for &set in sets.unwrap_or_default() {
+            let edges = match self.m.get_as(set, n::FLANGE_EDGES).map(|r| &r.body) {
+                Some(Body::FlangeSet { edges }) => *edges,
+                _ => continue,
+            };
+            if let Some(Body::EdgeCollection { items }) =
+                self.m.get_as(edges, n::EDGE_COLLECTION).map(|r| &r.body)
+            {
+                out.extend(items);
+            }
+        }
+        out
+    }
+
+    /// A contour flange that makes a sheet of its own: a chain of lines and arcs given a
+    /// thickness and pulled along the sketch's normal (FORMAT.md "Sheet metal contour flange",
+    /// MAPPING.md "Sheet metal contour flange").
+    fn contour_flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let section = properties[0];
+        let chain = m.of_type(&[n::CONTOUR_CHAIN]).find_map(|r| match r.body {
+            Body::ContourChain { thickness, bound, section: s, side } if s == section => {
+                Some((thickness, bound, side))
+            }
+            _ => None,
+        });
+        let Some((thickness, bound, side)) = chain else {
+            return Err("it is a contour flange whose chain was not found".into());
+        };
+        let reach = m.of_type(&[n::CONTOUR_REACH]).find_map(|r| match r.body {
+            Body::ContourReach { bound: b, distance, turned, symmetric } if b == bound => {
+                Some((distance, turned, symmetric))
+            }
+            _ => None,
+        });
+        let Some((distance, turned, symmetric)) = reach else {
+            return Err(
+                "it is a contour flange joined to the sheet, which is not carried over yet".into(),
+            );
+        };
+        let Some(Body::Contour { radius }) = m.get_as(properties[4], n::CONTOUR).map(|r| &r.body)
+        else {
+            return Err("its bend radius was not found".into());
+        };
+        let truth = |p: u32| match m.get_as(p, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("a setting of it could not be read".to_string()),
+        };
+        let (turned, symmetric) = (truth(turned)?, truth(symmetric)?);
+        let side = match m.get_as(side, n::PLATE_SIDE).map(|r| &r.body) {
+            Some(Body::Enum { value }) if *value <= 2 => *value,
+            _ => return Err("the side of its chain it lies on is not understood".into()),
+        };
+        let above = |p: u32, what: &str| match (self.parameter(p), self.parameter_value(p)) {
+            (Some(text), Some(v)) if v > 0.0 => Ok((text.to_string(), v * 10.0)),
+            _ => Err(format!("its {what} is not above 0")),
+        };
+        let (thickness, thick) = above(thickness, "thickness")?;
+        let (distance, far) = above(distance, "distance")?;
+        let (radius, _) = above(*radius, "bend radius")?;
+
+        let Some(Body::Bound { loops, sketch, .. }) = m.get_as(bound, n::PATH_BOUND).map(|r| &r.body)
+        else {
+            return Err("its chain could not be read".into());
+        };
+        let (&[one], sketch) = (loops.as_slice(), *sketch) else {
+            return Err("its chain is not one chain of curves in one sketch".into());
+        };
+        if m.type_of(sketch) != Some(n::SKETCH) {
+            return Err("its chain is not drawn in a 2D sketch".into());
+        }
+        let Some(Body::Loop { items, .. }) = m.get_as(one, n::LOOP).map(|r| &r.body) else {
+            return Err("its chain could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        if pieces.iter().any(|p| matches!(p, Piece::Free { .. })) {
+            return Err("its chain has a curve that is neither a line nor an arc".into());
+        }
+        let curves = self.whole_curves(ps, items, &pieces, "chain")?;
+        // SolidCraft walks along the curves in the order given, along one alone as it is drawn;
+        // its sides are seen against its own normal
+        let mut other = ps.flip;
+        if let ([id], [piece]) = (&curves[..], &pieces[..]) {
+            let drawn = ps.shapes.iter().find(|(i, _)| i == id).map(|(_, s)| s);
+            other ^= match (drawn, piece) {
+                (Some(Shape::Segment(a, _)), Piece::Line(p, q)) => {
+                    let to = |v: &V2| hypot(a[0] - v[0], a[1] - v[1]);
+                    to(q) < to(p)
+                }
+                (Some(Shape::Arc(..)), Piece::Arc { sweep, .. }) if !ps.flip => *sweep < 0.0,
+                _ => return Err("the direction of its one curve is not sure".into()),
+            };
+        }
+        let orientation = match (side, other) {
+            (2, _) => "center",
+            (0, false) | (1, true) => "side1",
+            _ => "side2",
+        };
+        let step = Contour {
+            name: name.to_string(),
+            sketch: ps.name.clone(),
+            curves,
+            distance: if symmetric { format!("({distance}) / 2") } else { distance },
+            orientation,
+            reverse: !symmetric && turned != ps.flip,
+            symmetric,
+            rule: Rule {
+                name: format!("{}{name}", self.param_prefix),
+                thickness,
+                radius,
+                k_factor: None,
+            },
+        };
+        let frame = ps.frame();
+        let ends = match (symmetric, turned) {
+            (true, _) => [-far / 2.0, far / 2.0],
+            (false, true) => [-far, 0.0],
+            (false, false) => [0.0, far],
+        };
+        let mut grown: Vec<V3> = Vec::new();
+        for piece in &pieces {
+            for k in 0..=8 {
+                let p = piece.at(k as f64 / 8.0);
+                for d in [[-thick, 0.0], [thick, 0.0], [0.0, -thick], [0.0, thick]] {
+                    grown.extend(ends.map(|h| frame.world(p[0] + d[0], p[1] + d[1], h)));
+                }
+            }
+        }
+        self.out.steps.push(Step::Contour(step));
+        for p in grown {
+            self.grow(p);
+        }
+        if let Some([body]) = self.bodies_named(properties).as_deref() {
+            self.sheets.insert(*body, None);
+        }
+        self.lose_k_factor(name, name);
+        self.tie_bends(properties, name);
+        let mut built = Built::new(name, Kind::Plate);
+        built.operation = Some(Operation::New);
+        self.built.push((number, built));
+        Ok(())
+    }
+
+    /// The curves of the sketch `ps` that the chain `items`, its `pieces`, runs along, each of
+    /// them whole. `what`: the chain's name in a loss.
+    fn whole_curves(
+        &self,
+        ps: &SketchState,
+        items: &[u32],
+        pieces: &[Piece],
+        what: &str,
+    ) -> R<Vec<String>> {
+        let mut ids: Vec<String> = Vec::new();
+        for (&item, piece) in items.iter().zip(pieces) {
+            let node = match self.m.get_as(item, n::ENTITY_REFERENCE).map(|r| &r.body) {
+                Some(Body::EntityReference { entity, .. }) => {
+                    self.attributes.get(&(ps.number, *entity)).copied()
+                }
+                _ => None,
+            };
+            let Some(id) = node.and_then(|node| ps.ids.get(&node)) else {
+                return Err(format!(
+                    "a curve of its {what} was not found in sketch {}",
+                    ps.name
+                ));
+            };
+            let whole = ps
+                .shapes
+                .iter()
+                .find(|(i, _)| i == id)
+                .is_some_and(|(_, shape)| {
+                    let near2 = |a: V2, b: V2, size: f64| {
+                        hypot(a[0] - b[0], a[1] - b[1]) <= 1e-7 * size.max(1.0)
+                    };
+                    match (shape.clone(), piece.clone()) {
+                        (Shape::Free(c), Piece::Free { from, to, .. }) => {
+                            let (lo, hi) = c.range();
+                            (from.min(to) - lo).abs() <= 1e-9 * (hi - lo)
+                                && (from.max(to) - hi).abs() <= 1e-9 * (hi - lo)
+                        }
+                        (Shape::Segment(a, b), Piece::Line(p, q)) => {
+                            let size = hypot(a[0] - b[0], a[1] - b[1]);
+                            (near2(a, p, size) && near2(b, q, size))
+                                || (near2(a, q, size) && near2(b, p, size))
+                        }
+                        (Shape::Circle(..), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - TAU).abs() < 1e-9
+                        }
+                        (Shape::Arc(_, _, from, to), Piece::Arc { sweep, .. }) => {
+                            (sweep.abs() - (to - from)).abs() < 1e-7
+                        }
+                        _ => false,
+                    }
+                });
+            if !whole {
+                return Err(format!(
+                    "its {what} runs along only a piece of a curve of sketch {}, and a \
+                     {what} is given as whole curves",
+                    ps.name
+                ));
+            }
+            if ids.contains(id) {
+                return Err(format!(
+                    "its {what} runs along a curve of sketch {} more than once",
+                    ps.name
+                ));
+            }
+            ids.push(id.clone());
+        }
+        if ids.is_empty() {
+            return Err(format!("its {what} is empty"));
+        }
+        Ok(ids)
+    }
+
+    /// The body a sheet metal plate names without a list, as older releases do.
+    fn plate_body(&self, properties: &[u32]) -> Option<u32> {
+        let first = *properties.first()?;
+        if self.m.type_of(first) != Some(n::PLATE_SECTION) {
+            return None;
+        }
+        properties
+            .iter()
+            .copied()
+            .find(|&p| p != 0 && self.m.type_of(p) == Some(n::BODY))
+    }
+
+    /// The body a fold bends.
+    fn fold_body(&self, properties: &[u32]) -> Option<u32> {
+        if self.prop(properties, 0, n::PATCH).is_some() {
+            return self.one_body(properties, 8);
+        }
+        self.prop(properties, 0, n::FOLD_POSITION)?;
+        let named = *properties.get(7)?;
+        if self.m.type_of(named) == Some(n::BODY) {
+            return Some(named);
+        }
+        self.one_body(properties, 7)
+    }
+
+    /// The flange carried over whose bend or corner `f` is.
+    fn made_with_a_flange(&self, f: &Record) -> Option<String> {
+        let (class, _) = self.tree.get(&f.number)?;
+        if !kinds::is_bend_or_corner(class) {
+            return None;
+        }
+        let Body::Feature { properties } = &f.body else {
+            return None;
+        };
+        properties
+            .iter()
+            .find_map(|p| self.flange_ties.get(p))
+            .cloned()
+    }
+
+    /// A flange on an edge of the sheet, with its bend (FORMAT.md "Sheet metal flange",
+    /// MAPPING.md "Sheet metal flange").
+    fn flange(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::Flange {
+            height,
+            angle,
+            thickness,
+            edge,
+            planes,
+            corners,
+            radius,
+            position,
+            datum,
+            ..
+        }) = self.flange_of(properties)
+        else {
+            return Err("it is a flange whose definition was not found".into());
+        };
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the edge it stands on cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let position = match position {
+            1 => "material_outside",
+            2 => "inside",
+            3 => "outside",
+            4 => "tangent",
+            _ => return Err("where its bend starts is not understood".into()),
+        };
+        let height_from = match datum {
+            1 => "inner",
+            2 => "outer",
+            3 => "tangent",
+            _ => return Err("where its height is measured from is not understood".into()),
+        };
+        let expression = |p: u32, what: &str| {
+            let text = self.parameter(p).map(str::to_string);
+            text.ok_or_else(|| format!("its {what} has no parameter"))
+        };
+        let turned = self.parameter_value(*angle).ok_or("its angle has no value")?;
+        if turned.abs() < 1e-6 || turned.abs() > PI + 1e-6 {
+            return Err("its angle is not one SolidCraft bends".into());
+        }
+        let named = expression(*angle, "angle")?;
+        let angle = if turned < 0.0 { format!("-({named})") } else { named };
+        let thick = self.parameter_value(*thickness).unwrap_or(0.0) * 10.0;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let (height, thickness) = (expression(*height, "height")?, expression(*thickness, "thickness")?);
+        if self.parameter_value(*radius).is_some_and(|r| r <= 0.0) {
+            return Err("its bend radius is 0, which SolidCraft does not bend".into());
+        }
+        let radius = expression(*radius, "bend radius")?;
+        // the outline of its flat part
+        let frame = planes
+            .iter()
+            .rev()
+            .find_map(|&p| match self.m.get_as(p, n::PLANE)?.body {
+                Body::Plane { origin, dir_u, dir_v } => Some((origin, dir_u, dir_v)),
+                _ => None,
+            })
+            .ok_or("the plane of its outline could not be read")?;
+        let outline: Vec<V3> = corners
+            .iter()
+            .filter_map(|&c| self.point(c))
+            .map(|p| {
+                let at = add(frame.0, add(mul(frame.1, p.x), mul(frame.2, p.y)));
+                mul(at, 10.0)
+            })
+            .collect();
+        if outline.len() != 4 || corners.len() != 4 {
+            return Err("its outline is not a rectangle".into());
+        }
+        // the edges it stands on, as they were before the flange: the one the outline is
+        // drawn on, then the others
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let edges = (self.edges_then)(Some(index)).map_err(|why| {
+            format!("the edge it stands on cannot be read from the file ({why})")
+        })?;
+        let straight = |item: u32| -> R<(IdEdge, V3)> {
+            let Some(Body::EdgeItem { ids }) = self.m.get_as(item, n::EDGE_ITEM).map(|r| &r.body)
+            else {
+                return Err("an edge it stands on could not be read".into());
+            };
+            let on: Vec<&IdEdge> = edges.iter().filter(|e| ids.contains(&e.id)).collect();
+            let [on] = on[..] else {
+                return Err("an edge it stands on was not found in the body before it".into());
+            };
+            let along = unit(sub(on.end, on.start))
+                .ok()
+                .filter(|_| matches!(on.curve, Curve::Line { .. }))
+                .ok_or("an edge it stands on is not straight")?;
+            Ok((on.clone(), along))
+        };
+        let (on, along) = straight(*edge)?;
+        let away = |p: V3| {
+            let p = sub(p, on.start);
+            sub(p, mul(along, dot(p, along)))
+        };
+        // from the side of the outline at the edge to the one away from it
+        let mut by_distance: Vec<V3> = outline.clone();
+        by_distance.sort_by(|a, b| long(away(*a)).total_cmp(&long(away(*b))));
+        let up = unit(sub(away(by_distance[3]), away(by_distance[0])))
+            .map_err(|_| "its outline has no height".to_string())?;
+        // the sheet's thickness at the edge says on which side of it the edge lies
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the body before it cannot be read from the file ({why})"))?;
+        let is_there = |p: V3| {
+            let mut points = around.before.iter().flat_map(|s| &s.points);
+            points.any(|q| long(sub(*q, p)) < 1e-4)
+        };
+        let mut rises: Vec<V3> = Vec::new();
+        for q in around.before.iter().flat_map(|s| &s.points) {
+            let v = sub(*q, on.start);
+            if (long(v) - thick).abs() > 1e-4
+                || dot(v, along).abs() > 1e-4
+                || !is_there(add(on.end, v))
+            {
+                continue;
+            }
+            let v = mul(v, 1.0 / thick);
+            let lean = dot(v, up);
+            if (lean.abs() - turned.abs().sin()).abs() < 1e-4 {
+                rises.push(mul(v, lean.signum()));
+            }
+        }
+        let [rise] = rises[..] else {
+            return Err("the side of the sheet it rises to was not found".into());
+        };
+        // each edge as SolidCraft takes it: the one on the side the flange rises to
+        let place = |on: &IdEdge, rise: V3| {
+            let up = mul(rise, thick);
+            let middle = mul(add(on.start, on.end), 0.5);
+            if is_there(add(on.start, up)) && is_there(add(on.end, up)) {
+                Some((add(middle, up), false))
+            } else if is_there(sub(on.start, up)) && is_there(sub(on.end, up)) {
+                Some((middle, true))
+            } else {
+                None
+            }
+        };
+        let unknown_side = || "the side of the sheet it rises to was not found".to_string();
+        let (first, on_the_side) = place(&on, rise).ok_or_else(unknown_side)?;
+        let mut at = vec![first];
+        for item in self.flange_edges(properties).into_iter().filter(|i| i != edge) {
+            let (other, along) = straight(item)?;
+            // the file's edges are all on the same side of the sheet, also where a part of it
+            // lies another way
+            let mut through: Vec<V3> = Vec::new();
+            for q in around.before.iter().flat_map(|s| &s.points) {
+                let v = sub(*q, other.start);
+                if (long(v) - thick).abs() < 1e-4
+                    && dot(v, along).abs() < 1e-4
+                    && is_there(add(other.end, v))
+                    && !through.iter().any(|w| long(sub(*w, v)) < 1e-4)
+                {
+                    through.push(v);
+                }
+            }
+            let middle = mul(add(other.start, other.end), 0.5);
+            at.push(match through[..] {
+                [_] if on_the_side => middle,
+                [through] => add(middle, through),
+                _ => place(&other, rise).ok_or_else(unknown_side)?.0,
+            });
+        }
+        // where along the edge it runs
+        let length = long(sub(on.end, on.start));
+        let spans: Vec<f64> = outline.iter().map(|&p| dot(sub(p, on.start), along)).collect();
+        let from = spans.iter().copied().fold(f64::INFINITY, f64::min);
+        let to = spans.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mut setback = [from, length - to];
+        if to - from < 1e-4 || setback.iter().all(|s| s.abs() < 1e-4) {
+            setback = [0.0; 2];
+        } else if setback.iter().any(|&s| s < -1e-4) {
+            return Err("it runs on past the edge it stands on, which is not carried over".into());
+        } else if at.len() > 1 {
+            return Err("it runs along a part of its edges, which is not carried over".into());
+        } else {
+            // SolidCraft measures from where the edge ended before a bend took its end
+            let inside = |s: &Step| !matches!(s, Step::Flange(f) if f.position != "inside");
+            if self.out.steps.iter().all(inside) {
+                let ends = [(on.start, mul(along, -1.0)), (on.end, along)];
+                for (s, (end, on_from)) in setback.iter_mut().zip(ends) {
+                    if *s > 1e-4 {
+                        *s += taken_by_a_bend(&around.before, end, on_from, thick);
+                    }
+                }
+            }
+            if !along_the_sheet(&around.before, at[0], along, rise)
+                .ok_or("the face of the sheet at its edge was not found")?
+            {
+                setback.reverse();
+            }
+        }
+        let setback = setback.map(|s| if s < 1e-4 { 0.0 } else { s });
+        let grown: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let body = match self.bodies_named(properties).as_deref() {
+            Some([one]) => *one,
+            _ => return Err("its body could not be read".into()),
+        };
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it stands on is not known by a name".into()),
+        };
+        self.make_sheet(body, &called, name, thickness, &radius, None, None)?;
+        self.out.steps.push(Step::Flange(Flange {
+            name: name.to_string(),
+            body: called,
+            edges: at,
+            height,
+            angle,
+            radius,
+            position,
+            height_from,
+            setback,
+        }));
+        for p in grown {
+            self.grow(p);
+        }
+        self.tie_bends(properties, name);
+        self.built.push((number, Built::new(name, Kind::Plate)));
+        Ok(())
+    }
+
+    /// Makes the body a sheet with a rule of its own, before the first feature that bends it.
+    fn make_sheet(
+        &mut self,
+        body: u32,
+        called: &str,
+        name: &str,
+        thickness: String,
+        radius: &str,
+        face: Option<V3>,
+        k_factor: Option<&'static str>,
+    ) -> R<()> {
+        if self.sheets.contains_key(&body) {
+            // one sheet has one K factor
+            return if self.inner_length.contains(&body) == k_factor.is_some() {
+                Ok(())
+            } else {
+                Err("the sheet it bends keeps its length elsewhere in an earlier bend".into())
+            };
+        }
+        self.sheets.insert(body, None);
+        if k_factor.is_some() {
+            self.inner_length.insert(body);
+        } else {
+            self.lose_k_factor(name, called);
+        }
+        self.out.steps.push(Step::Sheet(Sheet {
+            name: format!("{called} (sheet metal)"),
+            body: called.to_string(),
+            face,
+            rule: Rule {
+                name: format!("{}{called}", self.param_prefix),
+                thickness,
+                radius: radius.to_string(),
+                k_factor,
+            },
+        }));
+        Ok(())
+    }
+
+    fn lose_k_factor(&mut self, name: &str, called: &str) {
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "the K factor of the sheet {called} is not read from the file: SolidCraft's \
+                 own, 0.44, stands for it, which counts for the flat pattern only"
+            ),
+            "sheet-k-factor",
+        );
+    }
+
+    /// Keeps what the bends and corners made with the flange `name` name it by.
+    fn tie_bends(&mut self, properties: &[u32], name: &str) {
+        for &p in properties {
+            if matches!(self.m.type_of(p), Some(
+                    n::PLATE_SECTION
+                        | n::BEND_TIE
+                        | n::CORNER_TIE
+                        | n::CONTOUR
+                        | n::BEND_SHAPE
+                )) {
+                self.flange_ties.insert(p, name.to_string());
+            }
+        }
+    }
+
+    /// The side of a sheet the line `[start, end]`, drawn in a sketch with the normal `normal`,
+    /// lies on, in the body before the feature `number`. `left`: the part on the side of
+    /// outwards × line is the one that stays. `thick` (mm): the sheet's thickness, when known.
+    fn side_of_sheet(
+        &self,
+        number: u32,
+        body: u32,
+        [start, end]: [V3; 2],
+        normal: V3,
+        left: bool,
+        thick: Option<f64>,
+    ) -> R<SheetSide> {
+        // the side of the sheet the line lies on
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the body before it cannot be read from the file ({why})"))?;
+        let along = unit(sub(end, start))?;
+        let mut on: Vec<(&Solid, usize, V3)> = Vec::new();
+        for s in &around.before {
+            for (i, f) in s.faces.iter().enumerate() {
+                let Some(out) = flat_side(s, f) else {
+                    continue;
+                };
+                if dot(out, normal).abs() > 1.0 - 1e-9
+                    && corners_of(s, f).iter().all(|&p| dot(sub(p, start), normal).abs() < 1e-4)
+                    && crosses(s, f, start, along)
+                {
+                    on.push((s, i, out));
+                }
+            }
+        }
+        let [(solid, face, out)] = on[..] else {
+            return Err("the side of the sheet its line lies on was not found".into());
+        };
+        // SolidCraft counts left, right and up from the sheet's front, the side of the first line
+        let front = match self.sheets.get(&body) {
+            None => true,
+            Some(None) => return Err("which side of the sheet is its front is not known".into()),
+            Some(&Some((corner, way))) => {
+                let from = solid.faces.iter().position(|f| {
+                    flat_side(solid, f).is_some_and(|out| dot(out, way) > 1.0 - 1e-6)
+                        && corners_of(solid, f).iter().any(|&p| near(p, corner, 1e-4))
+                });
+                let from = from.ok_or("the front of the sheet was not found again")?;
+                smoothly_joined(solid, from).contains(&face)
+            }
+        };
+        let thick = match thick {
+            Some(thick) => thick,
+            // the nearest flat face behind it
+            None => solid
+                .faces
+                .iter()
+                .filter_map(|f| {
+                    let way = flat_side(solid, f)?;
+                    let deep = dot(sub(start, *corners_of(solid, f).first()?), out);
+                    (dot(way, out) < -1.0 + 1e-9 && deep > 1e-6).then_some(deep)
+                })
+                .min_by(f64::total_cmp)
+                .ok_or("the body it bends is not a plate of one thickness")?,
+        };
+        let surface = if front { out } else { mul(out, -1.0) };
+        // a corner of the front that stays where it is, to know the front by at the next fold
+        let staying = mul(cross(out, along), if left { 1.0 } else { -1.0 });
+        let far = |p: &V3| dot(sub(*p, start), staying);
+        let corner = corners_of(solid, &solid.faces[face]).into_iter().max_by(|a, b| far(a).total_cmp(&far(b)));
+        let known = corner.map(|p| {
+            (if front { p } else { sub(p, mul(out, thick)) }, surface)
+        });
+        Ok(SheetSide {
+            out,
+            front,
+            thick,
+            known,
+            point: crate::pick::face_point(solid, &solid.faces[face]),
+            after: around.after.iter().flat_map(|s| s.points.iter().copied()).collect(),
+        })
+    }
+
+    /// A plate bent at a line drawn in a sketch on it (FORMAT.md "Bend part", MAPPING.md
+    /// "Bend part").
+    fn bend_part(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the face its line lies on \
+                        cannot be told"
+                .into());
+        }
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        if says(4)? || !says(7)? {
+            return Err("its settings are not understood".into());
+        }
+        let (left, both) = (says(5)?, says(6)?);
+        let path = match self.prop(properties, 0, n::PATCH).map(|r| &r.body) {
+            Some(Body::Patch { paths }) if paths.len() == 1 => paths[0],
+            _ => return Err("the line it bends at could not be read".into()),
+        };
+        let bound = self.m.records().find_map(|r| match &r.body {
+            Body::Bound { loops, sketch, patch, .. }
+                if r.type_id == n::PATH_BOUND && *patch == path && loops.len() == 1 =>
+            {
+                Some((*sketch, loops[0]))
+            }
+            _ => None,
+        });
+        let (sketch, chain) = bound.ok_or("the line it bends at was not found in a sketch")?;
+        let entity = match self.m.get_as(chain, n::LOOP).map(|r| &r.body) {
+            Some(Body::Loop { items, .. }) => match items[..] {
+                [one] => match self.m.get_as(one, n::ENTITY_REFERENCE).map(|r| &r.body) {
+                    Some(Body::EntityReference { entity, .. }) => {
+                        self.attributes.get(&(sketch, *entity)).copied()
+                    }
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let entity = entity.ok_or("the line it bends at was not found in a sketch")?;
+        let slot = self.need_sketch(sketch)?;
+        let frame = self.sketches[slot].frame();
+        let ends = self.line(entity).and_then(|ln| self.ends_of(&ln));
+        let (p, q) = ends.ok_or("it does not bend at a line")?;
+        let start = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+        let end = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+
+        // two of the radius, the angle and the arc's length are given
+        let given = |i: usize| {
+            let p = properties.get(i).copied().unwrap_or(0);
+            Some((self.parameter(p)?.to_string(), self.parameter_value(p)?))
+        };
+        let (radius, bend, angle, turned) = match (given(1), given(2), given(3)) {
+            (Some((r, bend)), Some((a, turned)), None) => (r, bend * 10.0, a, turned),
+            (None, Some((a, turned)), Some((arc, long))) if turned > 1e-6 => {
+                (format!("({arc}) / (({a}) / 1 rad)"), long * 10.0 / turned, a, turned)
+            }
+            _ => return Err("its size is not given by its angle".into()),
+        };
+        if bend <= 1e-9 || turned < 1e-6 || turned > PI + 1e-6 {
+            return Err("its radius or angle is not one SolidCraft bends".into());
+        }
+        let body = self.fold_body(properties).ok_or("its body could not be read")?;
+        let side = self.side_of_sheet(number, body, [start, end], frame.normal, left, None)?;
+        if dot(side.out, frame.normal) < 0.0 {
+            return Err("its sketch is not on the inner face of the bend".into());
+        }
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it bends is not known by a name".into()),
+        };
+        let st = &self.sketches[slot];
+        let line = st.ids.get(&entity).map(|id| (st.name.clone(), id.clone()));
+        let thickness = format!("{} mm", num(side.thick));
+        self.make_sheet(body, &called, name, thickness, &radius, side.point, Some("0"))?;
+        self.out.steps.push(Step::Fold(Fold {
+            name: name.to_string(),
+            body: called.clone(),
+            line,
+            ends: [start, end],
+            angle: angle.clone(),
+            radius,
+            position: if both { "centerline" } else { "start" },
+            stays: if left == side.front { "left" } else { "right" },
+            flip: !side.front,
+        }));
+        let mut known = side.known;
+        if both {
+            // both sides turn by half the angle about the line: SolidCraft keeps one still, so
+            // the whole body turns back
+            let along = unit(sub(end, start))?;
+            let staying = mul(cross(side.out, along), if left { 1.0 } else { -1.0 });
+            let half = bend * turned / 2.0;
+            let origin = add(start, add(mul(staying, half), mul(side.out, bend)));
+            let axis = cross(staying, side.out);
+            let shift = mul(staying, -half);
+            let m = placing::turn(axis, turned / 2.0);
+            let still = placing::place(&m, [0.0; 3], origin);
+            let whole = add(sub(origin, still), shift);
+            known = known.map(|(p, way)| {
+                (placing::place(&m, whole, p), placing::place(&m, [0.0; 3], way))
+            });
+            self.out.steps.push(Step::Move(Move {
+                name: format!("{name}_both_sides"),
+                bodies: vec![called],
+                turn: Some((origin, axis, format!("({angle}) / 2"))),
+                translate: shift.map(|v| format!("{} mm", num(v))),
+            }));
+        }
+        self.sheets.insert(body, known);
+        for p in side.after {
+            self.grow(p);
+        }
+        self.built.push((number, Built::new(name, Kind::BendPart)));
+        Ok(())
+    }
+
+    /// The sheet bent at a line drawn on it (FORMAT.md "Sheet metal fold", MAPPING.md
+    /// "Sheet metal fold").
+    fn fold(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the side of the sheet its line \
+                        lies on cannot be told"
+                .into());
+        }
+        let says = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(Body::Boolean { value }) => Ok(*value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let place = self.prop(properties, 0, n::FOLD_POSITION).map(|r| &r.body);
+        let position = match place {
+            Some(Body::Enum { value: 0 }) => "centerline",
+            Some(Body::Enum { value: 1 }) => "start",
+            _ => return Err("where its bend lies about the line is not understood".into()),
+        };
+        if says(8)? || !says(12)? {
+            return Err("its settings are not understood".into());
+        }
+        let (toward, left) = (says(1)?, says(2)?);
+        let line = match self.prop(properties, 5, n::FOLD_LINES).map(|r| &r.body) {
+            Some(Body::FoldLines { lines }) => match lines[..] {
+                [one] => one,
+                _ => return Err("it bends at more than one line".into()),
+            },
+            _ => return Err("the line it bends at could not be read".into()),
+        };
+        let Some(Body::Axis { origin, direction }) = self.m.get_as(line, n::AXIS).map(|r| &r.body)
+        else {
+            return Err("the line it bends at could not be read".into());
+        };
+        let start = mul(*origin, 10.0);
+        let end = add(start, mul(*direction, 10.0));
+        let expression = |i: usize, what: &str| {
+            let p = properties.get(i).copied().unwrap_or(0);
+            match (self.parameter(p), self.parameter_value(p)) {
+                (Some(text), Some(value)) => Ok((text.to_string(), value)),
+                _ => Err(format!("its {what} could not be read")),
+            }
+        };
+        let (angle, turned) = expression(3, "angle")?;
+        if turned < 1e-6 || turned > PI + 1e-6 {
+            return Err("its angle is not one SolidCraft bends".into());
+        }
+        let (radius, bend) = expression(4, "bend radius")?;
+        if bend <= 0.0 {
+            return Err("its bend radius is 0, which SolidCraft does not bend".into());
+        }
+        let (thickness, thick) = expression(10, "thickness")?;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        // the sketch the line is drawn in, and the line there
+        let sketches: Vec<u32> = self.m.of_type(&[n::SKETCH]).map(|r| r.number).collect();
+        let drawn = sketches.into_iter().find_map(|sketch| {
+            let slot = self.sketch_slot(sketch).ok()?;
+            let (frame, entities) = (self.sketches[slot].frame(), self.sketches[slot].entities.clone());
+            entities.into_iter().find_map(|e| {
+                let ln = self.line(e)?;
+                let (p, q) = self.ends_of(&ln)?;
+                let p = frame.world(p.x * 10.0, p.y * 10.0, 0.0);
+                let q = frame.world(q.x * 10.0, q.y * 10.0, 0.0);
+                let same = near(p, start, 1e-5) && near(q, end, 1e-5);
+                let sure = !ln.reference && !self.links.contains_key(&e);
+                (same || (near(q, start, 1e-5) && near(p, end, 1e-5)))
+                    .then_some((sketch, e, same, sure, frame.normal))
+            })
+        });
+        let (sketch, entity, same, sure, normal) =
+            drawn.ok_or("the line it bends at was not found in a sketch")?;
+        let body = self.fold_body(properties).ok_or("its body could not be read")?;
+        let side = self.side_of_sheet(number, body, [start, end], normal, left, Some(thick * 10.0))?;
+        let front = side.front;
+        let slot = self.need_sketch(sketch)?;
+        let st = &self.sketches[slot];
+        let id = st.ids.get(&entity).filter(|_| sure);
+        let drawn = id.map(|id| (st.name.clone(), id.clone()));
+        // written the way it is drawn, else the way the file has it
+        let turned_round = drawn.is_some() && !same;
+        let ends = if turned_round { [end, start] } else { [start, end] };
+        let stays = if (left == front) != turned_round { "left" } else { "right" };
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it bends is not known by a name".into()),
+        };
+        self.make_sheet(body, &called, name, thickness, &radius, side.point, None)?;
+        self.sheets.insert(body, side.known);
+        self.out.steps.push(Step::Fold(Fold {
+            name: name.to_string(),
+            body: called,
+            line: drawn,
+            ends,
+            angle,
+            radius,
+            position,
+            stays,
+            flip: toward != front,
+        }));
+        for p in side.after {
+            self.grow(p);
+        }
+        self.built.push((number, Built::new(name, Kind::Fold)));
+        Ok(())
     }
 
     /// An Emboss on a flat face: a cut or a join of the profile by its depth
@@ -8799,6 +9939,7 @@ impl<'a> Converter<'a> {
         what: &str,
     ) -> R<(Vec<Piece>, Vec<V2>)> {
         let m = self.m;
+        let open = matches!(what, "path" | "chain");
         let mut pieces: Vec<Piece> = Vec::new();
         for &item in items {
             let Some(Body::EntityReference {
@@ -8887,8 +10028,8 @@ impl<'a> Converter<'a> {
                 if hypot(p.x - q.x, p.y - q.y) * 10.0 <= 1e-9 * size {
                     if (from - lo).abs() <= seam || (from - hi).abs() <= seam {
                         pieces.push(whole(*forward));
-                    } else if what == "path" {
-                        return Err("its path runs around a closed curve from a point that is not where the curve starts".into());
+                    } else if open {
+                        return Err(format!("its {what} runs around a closed curve from a point that is not where the curve starts"));
                     } else if *forward {
                         pieces.extend([piece(from, hi), piece(lo, from)]);
                     } else {
@@ -8913,8 +10054,8 @@ impl<'a> Converter<'a> {
                 }
                 if (to > from) == *forward {
                     pieces.push(piece(from, to));
-                } else if what == "path" {
-                    return Err("its path runs across the point where a closed curve starts".into());
+                } else if open {
+                    return Err(format!("its {what} runs across the point where a closed curve starts"));
                 } else if *forward {
                     pieces.extend([piece(from, hi), piece(lo, to)]);
                 } else {
@@ -8983,7 +10124,7 @@ impl<'a> Converter<'a> {
             lines.entry(*entity).or_insert(ends);
             pieces.push(Piece::Line(mm(p), mm(q)));
         }
-        if what == "path" {
+        if open {
             return Ok((pieces, Vec::new()));
         }
         let poly = polygon(&pieces)?;

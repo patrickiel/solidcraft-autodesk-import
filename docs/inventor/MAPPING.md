@@ -1029,6 +1029,85 @@ along it (the document and the command as for an extrude).
   0.5222), and with the plane of that one moved onto the wall SolidCraft refuses, "profile
   crosses an edge of the cylindrical face (a cut's, a seam's or an endcap's)".
 
+**Sheet metal plate** (FORMAT.md "Sheet metal plate") → an extrude of its profile by the parameter
+of the thickness, to the side the file names or half to each side, new or join.
+
+- Not carried over (`feature-error`): a plate a bend joins to the one before it that is no flange;
+  a side other than the three; a direction that is not the sketch's normal.
+- The plate itself needs no sheet metal of SolidCraft: the extrude gives the file's solid. Its body
+  becomes a sheet only when a flange follows.
+
+**Sheet metal flange** (FORMAT.md "Sheet metal flange") → `sheet.flange` on the edges, with the
+parameters of its height, angle and bend radius. Its Bend and Corner are part of it: loss
+`feature-aside` (degraded) each.
+
+- Before a body's first flange: a rule of its own with the parameter of the thickness and the first
+  bend radius, and `sheet.recognize`. The K factor is not read: SolidCraft's own, 0.44, stands
+  for it (loss `sheet-k-factor`, degraded); it counts for the flat pattern only.
+- An edge is given by its middle, on the side of the sheet the flange rises to: the side is told
+  by the outline of the first edge's flange, the other edges are on the same side as the file's.
+- A flange over a part of its edge: `start_setback` and `end_setback`. The start is the end met
+  first walking round the sheet's face with the sheet on the left. SolidCraft measures from where
+  the edge ended before a bend took its end, the file from the bend: the difference is added
+  ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
+- Not carried over (`feature-error`): an angle of 0; a bend radius of 0; a flange
+  over a part of several edges; one that runs on past its edge; one after a feature that was not
+  carried over.
+- SolidCraft (0.72.1) builds the body again from its sheet and has no way back to a plain solid, so
+  some histories fail on a later feature and the part keeps its exact solid: a join followed by
+  another change ("is rebuilt from its sheet metal features"), a fillet or cut that reaches a bend
+  ("can't be kept in the sheet yet"). A flange on an edge whose neighbours are not square to it
+  comes out wider than the file's (`Pipe to Gas Spring Connector (9417K91).ipt`), and a second
+  flange on the rest of an edge is refused ("that edge is the bend line of a flange",
+  `Hew_Frame_2017.ipt`).
+- In an assembly such a part is its exact solid: its features name their body.
+
+**Sheet metal contour flange** (FORMAT.md "Sheet metal contour flange") → a rule of its own
+(`sheet.manage_rules`: the thickness, the bend radius; loss `sheet-k-factor`) and `sheet.flange` of
+type `contour` along the sketch's curves; in the document `sheet_contour`. It makes the body, which
+is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
+
+- `curves` in the order of the chain: SolidCraft walks along them in the order given, along one
+  alone from its start. The file's side 0 is `side1`, 1 `side2`, 2 `center`; turned is `reverse`.
+  When SolidCraft's sketch normal is the other one, both sides and `reverse` change over.
+- SolidCraft's `symmetric` goes the distance each way: the file's is halved.
+- Not carried over (`feature-error`): one joined to a sheet; a chain with a curve that is neither a
+  line nor an arc, or with only a piece of a curve; a distance, thickness or radius of 0.
+- What follows on the sheet has the limits of a flange, and the part then keeps its exact solid:
+  SolidCraft (0.72.1) refuses a chamfer on an edge across the thickness (`reference frame 01.01.ipt`).
+
+**Sheet metal fold** (FORMAT.md "Sheet metal fold") → `sheet.fold` at the drawn line (`sketch` and
+`curve`; its two points where the line is projected), with the parameters of its angle and radius
+and `position` `centerline` or `start`.
+
+- The sheet is made before the body's first fold as for a flange, with `face`: a point on the face
+  the first line lies on. SolidCraft counts `stays` and `flip` from that side of the sheet, whichever
+  side a later line lies on; without `face` it takes one of the two itself. A later line's face is
+  the front when smooth edges lead to it from a corner of the front that stayed where it was.
+- `stays` turns round when the line is drawn against the direction the file has.
+- Not carried over (`feature-error`): another position; a radius of 0; a line whose face, or a sheet
+  whose front, is not found; a fold after a feature that was not carried over.
+- SolidCraft (0.72.1) refuses some, and the part keeps its exact solid: a bend that reaches a corner
+  of the outline (`CPU Case.ipt`, `New top.ipt`), a line that does not part its panel.
+
+**Bend part** (FORMAT.md "Bend part") → a sheet and `sheet.fold`, the only command of SolidCraft that
+bends a solid; so a plate only.
+
+- The sheet as for a fold, with `k_factor` 0 in its rule: the inner face keeps its length. Its
+  thickness is the way to the nearest face opposite the line's. One sheet has one K factor: a body
+  with a fold or flange of the other kind loses the later one (`feature-error`).
+- One side bends: `position` `start`. Both sides: `centerline`, then `solid.move`
+  (`NAME_both_sides`) turns the whole body back by half the angle about the bend's axis, since
+  SolidCraft keeps one part still. The bend after it counts from the moved front.
+- Given by its arc: the radius is `(arc) / ((angle) / 1 rad)`.
+- Not carried over (`feature-error`): a body that is no plate (a tube, a rod: the line lies on no
+  flat face), a sketch on the outer face of the bend.
+- SolidCraft (0.72.1) limits, where the self-check keeps the exact solid: `sheet.recognize` drops a
+  fillet along the plate's edge without a word (`472-3413.ipt`, volume +4.2 %), refuses a hole that
+  reaches into the bend (`2 x 3 bent for 169A rev5 hardstop.ipt`) and walls of two thicknesses
+  (`472-3420-1 Formed.ipt`); a cut after a join to a folded body is refused (`End Gusset
+  Fixed.ipt`).
+
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:
 

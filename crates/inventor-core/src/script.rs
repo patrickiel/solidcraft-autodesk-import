@@ -187,6 +187,16 @@ fn every_body() -> Value {
     json!(["*"])
 }
 
+/// The command that makes a sheet metal rule and takes it.
+fn rule(r: &Rule) -> Value {
+    let mut params = json!({ "name": r.name, "thickness": r.thickness, "bend_radius": r.radius,
+        "corner_relief_shape": "tear", "active": true });
+    if let Some(k) = r.k_factor {
+        params["k_factor"] = json!(k);
+    }
+    command("sheet.manage_rules", params)
+}
+
 /// The bodies of a step in a part of several bodies (`Part::bodies`; docs/inventor/MAPPING.md
 /// "Several bodies"): `body_name`, the name of the body it makes, and `targets`, the bodies
 /// it works on (instead of the command's default and of every body).
@@ -668,6 +678,51 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         "neutral": { "origin": s.origin, "normal": s.normal },
                         "pull": s.pull, "name": s.name }),
             )),
+            Step::Sheet(s) => {
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "body": s.body, "rule": s.rule.name, "name": s.name }));
+                if let Some(face) = s.face {
+                    params.insert("face".into(), json!(vec3(face)));
+                }
+                out.push(command("sheet.recognize", Value::Object(params)));
+            }
+            Step::Flange(s) => {
+                let mut params = object(json!({ "type": "edge", "edges": s.edges.iter().map(|&p| json!({ "point": vec3(p) })).collect::<Vec<_>>(),
+                    "body": s.body, "height": s.height, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "height_from": s.height_from, "name": s.name }));
+                for (key, by) in ["start_setback", "end_setback"].iter().zip(s.setback) {
+                    if by > 0.0 {
+                        params.insert(key.to_string(), json!(format!("{} mm", autodesk_core::geom::num(by))));
+                    }
+                }
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Contour(s) => {
+                out.push(rule(&s.rule));
+                let mut params = object(json!({ "type": "contour", "sketch": s.sketch, "curves": s.curves,
+                    "distance": s.distance, "orientation": s.orientation, "name": s.name }));
+                for (key, on) in [("reverse", s.reverse), ("symmetric", s.symmetric)] {
+                    if on {
+                        params.insert(key.into(), json!(true));
+                    }
+                }
+                bodies(part, &s.name, &mut params);
+                out.push(command("sheet.flange", Value::Object(params)));
+            }
+            Step::Fold(s) => {
+                let mut params = object(json!({ "body": s.body, "angle": s.angle, "radius": s.radius,
+                    "position": s.position, "stays": s.stays, "flip": s.flip, "name": s.name }));
+                match &s.line {
+                    Some((sketch, curve)) => {
+                        params.insert("sketch".into(), json!(sketch));
+                        params.insert("curve".into(), json!(curve));
+                    }
+                    None => {
+                        params.insert("points".into(), json!(s.ends.map(vec3)));
+                    }
+                }
+                out.push(command("sheet.fold", Value::Object(params)));
+            }
             Step::OffsetFaces(s) => out.push(command(
                 "solid.offset_face",
                 json!({ "faces": s.faces, "body": s.body, "distance": s.distance, "name": s.name }),
@@ -881,6 +936,7 @@ fn work_commands(part: &Part, name: &str) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{Part, Step};
     use serde_json::json;
 
     /// Copies on both sides of the original, and copies left out: in the command by their
@@ -1314,6 +1370,83 @@ mod tests {
             last["params"],
             json!({ "edges": [[1.0, 2.0, 3.0]], "distance": "d5", "angle": "d7", "flip": true,
                     "name": "Chamfer1" })
+        );
+    }
+
+    #[test]
+    fn writes_a_sheet_that_keeps_its_inner_length() {
+        let mut part = crate::model::tests::folded();
+        let rule = |part: &Part| {
+            let steps = super::write(part, "p");
+            steps.iter().find(|c| c["command"] == "sheet.manage_rules").unwrap()["params"].clone()
+        };
+        assert!(rule(&part).get("k_factor").is_none());
+        let sheet = part.steps.iter_mut().find_map(|s| match s {
+            Step::Sheet(sheet) => Some(sheet),
+            _ => None,
+        });
+        let sheet = sheet.unwrap();
+        assert_eq!(sheet.rule.written()["k_factor"], "0.44");
+        sheet.rule.k_factor = Some("0");
+        assert_eq!(sheet.rule.written()["k_factor"], "0");
+        assert_eq!(rule(&part)["k_factor"], "0");
+    }
+
+    #[test]
+    fn writes_a_contour_flange() {
+        let steps = super::write(&crate::model::tests::contoured(), "p");
+        let [.., rule, flange] = &steps[..] else { panic!() };
+        assert_eq!(rule["params"]["thickness"], "Thickness");
+        assert_eq!(
+            (&flange["command"], &flange["params"]),
+            (
+                &json!("sheet.flange"),
+                &json!({ "type": "contour", "sketch": "Sketch1", "curves": ["l1", "l2"],
+                         "distance": "d7", "orientation": "side2", "reverse": true, "name": "Plate1" })
+            )
+        );
+    }
+
+    #[test]
+    fn writes_a_fold() {
+        let mut part = crate::model::tests::folded();
+        let params = |part: &Part| super::write(part, "p").last().unwrap()["params"].clone();
+        let common = json!({ "body": "Solid1", "angle": "d8", "radius": "d9", "position": "centerline",
+                             "stays": "right", "flip": true, "name": "Fold1" });
+        let mut drawn = common.clone();
+        drawn["sketch"] = json!("Sketch1");
+        drawn["curve"] = json!("l1");
+        assert_eq!(params(&part), drawn);
+        let Some(Step::Fold(fold)) = part.steps.last_mut() else {
+            panic!("a fold")
+        };
+        fold.line = None;
+        let mut free = common;
+        free["points"] = json!([[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]]);
+        assert_eq!(params(&part), free);
+    }
+
+    #[test]
+    fn writes_a_flange() {
+        let part = crate::model::tests::flanged();
+        let steps = super::write(&part, "p");
+        let [.., rule, sheet, flange] = &steps[..] else {
+            panic!("three commands")
+        };
+        assert_eq!(rule["command"], "sheet.manage_rules");
+        assert_eq!(
+            rule["params"],
+            json!({ "name": "Solid1", "thickness": "Thickness", "bend_radius": "d9",
+                    "corner_relief_shape": "tear", "active": true })
+        );
+        assert_eq!(sheet["command"], "sheet.recognize");
+        assert_eq!(sheet["params"]["body"], "Solid1");
+        assert_eq!(flange["command"], "sheet.flange");
+        assert_eq!(
+            flange["params"],
+            json!({ "type": "edge", "edges": [{ "point": [1.0, 2.0, 3.0] }], "body": "Solid1",
+                    "height": "d7", "angle": "d8", "radius": "d9", "position": "inside",
+                    "height_from": "outer", "end_setback": "2.5 mm", "name": "Plate2" })
         );
     }
 

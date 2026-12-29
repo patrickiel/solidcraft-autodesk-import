@@ -7,16 +7,22 @@ pub fn is_surface(class: &str) -> bool {
     class == "798f4de3"
 }
 
+const PLATE: &str = "sheet metal plate";
+const FOLD: &str = "fold";
+const BEND_PART: &str = "bend part";
+const BEND: &str = "sheet metal bend";
+const CORNER: &str = "sheet metal corner";
+
 /// By the class of the entry's label (its first four bytes). A kind may have several.
 const CLASSES: &[(&str, &str)] = &[
-    ("c65f5855", "sheet metal plate"),
-    ("f258f74c", "sheet metal bend"),
-    ("7f588068", "sheet metal corner"),
-    ("82df989f", "sheet metal corner"),
+    ("c65f5855", PLATE),
+    ("f258f74c", BEND),
+    ("7f588068", CORNER),
+    ("82df989f", CORNER),
     ("aaf21093", "flat pattern"),
     ("1a406611", "unfold"),
     ("e9a3cc35", "refold"),
-    ("e8ff374c", "fold"),
+    ("e8ff374c", FOLD),
     ("852f6bb0", "hem"),
     ("9fc54604", "rip"),
     ("63ce09fa", "contour roll"),
@@ -61,7 +67,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("3f7100f9", "chamfer"),
     ("1a7d751f", "hole"),
     ("12963cb8", "shell"),
-    ("07bf96d3", "bend part"),
+    ("07bf96d3", BEND_PART),
     ("e99f832b", "move body"),
     ("336723c0", "combine"),
     ("5bb87e87", "pattern of a solid"),
@@ -137,6 +143,26 @@ pub fn is_spur_gear(class: &str) -> bool {
 /// Whether the class is that of the generator of keyways in shafts.
 pub fn is_shaft_keyway(class: &str) -> bool {
     look(CLASSES, class) == Some(SHAFT_KEYWAY)
+}
+
+/// Whether the class is that of a sheet metal fold.
+pub fn is_fold(class: &str) -> bool {
+    look(CLASSES, class) == Some(FOLD)
+}
+
+/// Is the class of a feature that of a Bend Part, a body bent at a line of a sketch?
+pub fn is_bend_part(class: &str) -> bool {
+    look(CLASSES, class) == Some(BEND_PART)
+}
+
+/// Whether the class is that of a sheet metal plate.
+pub fn is_plate(class: &str) -> bool {
+    look(CLASSES, class) == Some(PLATE)
+}
+
+/// Whether the class is that of the bend or the corner that Inventor lists beside a flange.
+pub fn is_bend_or_corner(class: &str) -> bool {
+    matches!(look(CLASSES, class), Some(BEND | CORNER))
 }
 
 /// Whether the class is that of the direct edit that scales bodies.
