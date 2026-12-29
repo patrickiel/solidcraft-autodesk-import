@@ -7681,7 +7681,13 @@ impl<'a> Outline<'a> {
             }
             lines.push(line);
         }
-        let [firsts, seconds] = round.map(|r| r.map_or(vec![0.0], |r| (-3..=3).map(|k| f64::from(k) * r).collect::<Vec<f64>>()));
+        // a helix's borders run many turns, one up and the next down: as many as they stand apart
+        let [firsts, seconds] = [0, 1].map(|k| {
+            let Some(r) = round[k] else { return vec![0.0] };
+            let (low, high) = lines.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), q| (low.min(q[k]), high.max(q[k])));
+            let most = (((high - low) / r).ceil() as i32).clamp(2, 10_000) + 1;
+            (-most..=most).map(|k| f64::from(k) * r).collect::<Vec<f64>>()
+        });
         let rounds = firsts.iter().flat_map(|a| seconds.iter().map(move |b| [*a, *b])).collect();
         Some(Outline { chart, paths, lines, rounds })
     }
@@ -25051,6 +25057,17 @@ mod tests {
         // loops that say the face is the rest of the cylinder: no point there has an odd
         // number of borders above it
         assert_eq!(curved_point(&half(true)).unwrap_err().0, "no point found on the face");
+        // a thread's root, 9 turns of pitch 2 and 0.5 wide: one border runs up all turns, the next down
+        let helix = |from: f64, back: bool| -> Vec<[f64; 3]> {
+            let mut points: Vec<[f64; 3]> = (0..=576).map(|k| f64::from(k) * PI / 32.0).map(|a| [5.0 * a.cos(), 5.0 * a.sin(), from + a / PI]).collect();
+            if back {
+                points.reverse();
+            }
+            points
+        };
+        let root = curved_point(&turned_face(cylinder.clone(), true, vec![helix(0.0, false), vec![[5.0, 0.0, 18.0], [5.0, 0.0, 18.5]], helix(0.5, true), vec![[5.0, 0.0, 0.5], [5.0, 0.0, 0.0]]])).unwrap();
+        let above = (root[2] - root[1].atan2(root[0]) / PI).rem_euclid(2.0);
+        assert!((above - 0.25).abs() < 0.1, "{root:?} is {above} above the lower border");
         // a cone with its tip at z = 10 above its base circle: half way up
         let root = 5f64.sqrt();
         let cone = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 1.0, sine: -1.0 / root, cosine: 2.0 / root };

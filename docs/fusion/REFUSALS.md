@@ -222,6 +222,10 @@ them, and whether our reading is right was not looked at; they are not ready for
   (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Unable to Make Topology", "Fillet Surface Computation
   Failure" (chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
   the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
+- OffsetFaces of `Completed Filter Design.f3d`: `Nozzle (1)` OffsetFaces1 moves the four helical faces of a
+  modelled thread (root r 26.5112, crest r 27.6311 and both flanks, 4.5 turns of pitch 2; the file's step takes
+  288.32 mm³): "the face can't be moved by this amount". `Clamping Insert` OffsetFaces1: "a blend on a moved
+  face whose section is no circle"; its Fillet1 is not the file's either ("Builds, and is not the stored solid").
 - OffsetFaces: "the offset is refused at face N: how far its neighbours extend to meet it has
   no certified bound" 4 / 4 (and since, on 0.68.0, `Ball` of `Device Stand.f3d` and three
   components of `tangletron-3000.f3z`; OffsetFaces2 of `Plug` in both `Shifter_Cover` files), "a blend on a moved face could not be taken off" 1,
@@ -352,5 +356,3 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   - `BF12 Riser` of `BKHM12_BF12_Risers.f3d`: OffsetFaces2 (48842.262 against 48835.819 mm³).
   - `Minolta 2006-3309-2 v9.f3d`: its modelled Thread1; Extrude11 then has a point in no region of `Sketch16`.
 - `SINGLE Encoder.f3d`: Extrude7 to 9 cut before the component has a body.
-- `Nozzle (1)` of `Completed Filter Design.f3d`, OffsetFaces1: our point lies on no face; the file's step takes
-  288.32 mm³. Its `Cap` and `Clamping Insert` are refused too.

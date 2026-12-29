@@ -2133,7 +2133,8 @@ component stays its solids):
     to the sphere's pole, to the spline surface's end or once round; of up to 16 such points the one farthest from every
     border, more than 1e-3 mm. On a cylinder, a cone and a spline surface that is open one way
     a point counts only when the borders between it and the far end along the axis, or that
-    way, are odd in number.
+    way, are odd in number. A border that runs round many times (a thread's) is looked at in
+    every turn that the borders stand apart.
   - Refused, the component its exact solids (`delete-face`): `record not read`, `makes
     bodies` (faces that parted a body: which body is which is not read), `no holder`, `face
     not read` (no list of selections), the reasons of a picked face and of a point in a
