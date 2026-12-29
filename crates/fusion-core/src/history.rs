@@ -8550,6 +8550,13 @@ fn reach(start: f64, (face, end): (f64, f64)) -> Result<f64, &'static str> {
     Ok(end - start)
 }
 
+/// Which way along the sketch's normal an extrude runs from its flat end `flat` to the place
+/// `face` where it meets the face it ends on; None when they lie together.
+fn way_between(flat: f64, face: f64) -> Option<f64> {
+    let run = face - flat;
+    (run.abs() > 1e-7).then(|| run.signum())
+}
+
 /// The lengths of an extrude's sides to objects as they are written and whether they are two
 /// (docs/fusion/MAPPING.md "History", "Two sides"): a side that ends where it starts leaves
 /// the other as the only one when `single` allows it; `None` when none is left.
@@ -17481,13 +17488,31 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         sides.push((Some(length), None, length.signum(), None));
                     }
                 }
-                if matches!(sides[..], [(_, _, a, _), (_, _, b, _)] if a == b) {
-                    return Err(refusal("extrude-sides", "two sides that end on one side of the start, one at a face not square to it", me("is of two sides that end on one side of its start, one of them at a face that is curved or slanted")));
+                // both ends on one side of the start: what lies between them, one extrude from
+                // the flat end to the face
+                let mut flat_end = None;
+                if let [(a, _, first, _), (b, _, second, _)] = sides[..] {
+                    if first == second {
+                        let no = || refusal("extrude-sides", "two sides that end on one side of the start, one at a face not square to it", me("is of two sides that end on one side of its start, one of them at a face that is curved or slanted"));
+                        let (Some(flat), Some(end)) = (a.or(b), sides.iter().find_map(|s| s.1)) else { return Err(no()) };
+                        let along = |end: &FaceEnd| dot([0, 1, 2].map(|k| end.point[k] - sketch.origin[k]), sketch.normal) - start;
+                        let way = way_between(flat, along(&end)).ok_or_else(no)?;
+                        let (object, item, role) = if a.is_none() { (header.to_object, header.to_offset, "Side1Offset") } else { (header.second_object, second_offset, "Side2Offset") };
+                        let from: Vec<[f64; 3]> = begins().iter().map(|p| [0, 1, 2].map(|k| p[k] + flat * sketch.normal[k])).collect();
+                        // the point and the side its offset counts to, as it runs now
+                        let end = ending(object, item, role, &from, sketch.normal.map(|c| c * way))?;
+                        // an offset with the flat end past the face was never seen: its side is not known
+                        if way_between(flat, along(&end)) != Some(way) || (way != first && end.past != 0.0) {
+                            return Err(no());
+                        }
+                        flat_end = Some(start + flat);
+                        sides = vec![(None, Some(end), way, None)];
+                    }
                 }
                 from_faces += usize::from(from.is_some());
                 to_faces += 1;
                 let point = aside(&out.features[sketch.place]).unwrap_or(sketch.origin);
-                let start_at = from.or(offset.map(|o| o.value * MM)).map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k])));
+                let start_at = flat_end.or(from).or(offset.map(|o| o.value * MM)).map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k])));
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 let bodies = known.acted(design, f, several, &mut out.features);
                 for (length, onto, way, distance) in sides {
@@ -24524,6 +24549,19 @@ mod tests {
         assert_eq!(sides_with_length(Some(3.0), None, true), Some((Some(3.0), None, true)));
         // tapered, both, or the other side by a distance
         assert!([(Some(0.0), Some(4.0), false), (Some(0.0), Some(0.0), true), (Some(0.0), None, true)].iter().all(|s| sides_with_length(s.0, s.1, s.2).is_none()));
+    }
+
+    /// `Bottom Shell` of `Casing.f3z`, Extrude13: its second side ends 0.37 mm below the start,
+    /// its first at a slanted face 6.519 mm below it, and what lies between is the extrude.
+    #[test]
+    fn two_ends_on_one_side_run_from_the_flat_one_to_the_face() {
+        assert_eq!(way_between(-0.37, -6.519), Some(-1.0));
+        // the flat end past the face, on either side of the start
+        assert_eq!(way_between(-8.0, -6.519), Some(1.0));
+        assert_eq!(way_between(8.0, 6.519), Some(-1.0));
+        assert_eq!(way_between(1.0, 6.519), Some(1.0));
+        // nothing between them
+        assert_eq!(way_between(-6.519, -6.519), None);
     }
 
     /// FORMAT.md "The point a selection names": the copy of a sketch's point.

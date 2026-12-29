@@ -1114,9 +1114,14 @@ component stays its solids):
   `3d-printable-radial-engine-final-f3d.f3d`, second distance −31.902 mm. With the second side
   to an object, or the first to a slanted face, a join or cut is written as two extrudes from the
   one start, each with its own end and offset; the place of its face says which way each runs. Their bodies
-  are told as those of an extrude written as several. A new body, a taper, a wall, the second side
-  through all, faces beside the sketch, two ends on one side of the start (`extrude-sides`)
-  and a face as the profile (`face not planar`) are refused.
+  are told as those of an extrude written as several. **Both ends on one side of the start**, one
+  flat and one at the face: one extrude of what lies between them, `from` the flat end's plane `to`
+  the face. `Bottom Shell` of `Casing.f3z` and `all together.f3z`: its Extrude13 (object 310824)
+  on the file's step 24 adds 721.5588 mm³ in SolidCraft as in the file, Extrude21 (389494)
+  2323.4412 less the 26.3029 that lie in the body already, the file's 2297.1385. A new body, a
+  taper, a wall, the second side through all, faces beside the sketch, two such faces on one side of
+  the start, an offset from the face where the flat end lies past it (`extrude-sides`) and a face as
+  the profile (`face not planar`) are refused.
 - **Not written**: a start on a curved or slanted face (`Tire.f3d` Extrude2, `Mount` of
   `EnderWire-Open-Initial.f3z`: the end is the start's surface moved along the extrude; SolidCraft's
   `from` was seen to start in a slanted face's plane, not measured as a way to write this) and an

@@ -193,7 +193,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
   its edges, so a profile wider than the face ends on it; without it "the To face does not lie
   over the whole profile". The volume is the same where the face covers the profile. Refused
-  with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
+  with a taper ("extending the To face with a taper"); a taper with `to` alone is built. With no
+  body at the `to` point it ends flat at the point's height, without a word (0.72.1): an extrude
+  tried alone needs the body whose face it ends on.
 - `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
   ("the second side's To Object on a curved face or a face not parallel to the sketch").
 - `to` a curved face with `extend_to_face` beside `distance2` (0.68.0): a positive `distance2` is

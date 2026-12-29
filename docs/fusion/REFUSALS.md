@@ -337,6 +337,10 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 
 ## Looked at and not to be had from the history
 
+- `Bottom Shell` of `Casing.f3z` and `all together.f3z` (0.72.1): the booleans on its bodies, from Extrude1 (a cut) on and
+  also the joins Extrude13 and 21 on the bodies of the file's own steps 24 and 41: SMLib's check says "the first
+  operand already fails it" (edges about 0.011 mm off their faces). Emboss2 (a sketch text whose faces are not
+  kept) is not read either.
 - `Component` (id 102) of `entire assembly v5.f3z`, Combine2: "SMLib's check refuses the result: 3 failed
   tests" (an edge of `Body 1693` is 0.0066 mm off its faces, 0.005 allowed).
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
