@@ -2248,6 +2248,8 @@ component stays its solids):
   to the next face on the body's side; `flip` is not written.
   - Refused (`rib`): `drafted or rounded` (an angle or a radius that is not 0), `sketch curve
     not read`, `record not read`; a sketch that is not read is `profile-sketch`.
+  - **Web** (FORMAT.md "Web") → the same `rib` with `web`, `normal` and `copies_keep_side`, its
+    curves those of all holders. Refused (`web`) for the Rib's reasons.
   - SolidCraft 0.68.0 ends a rib at the faces of other components' bodies too, each taken in its
     own component's space; `participants` changes nothing. Of copies of one part with a rib
     (`PLA-spacer 1 Y` of `CNC-Router v34.f3z`) only the first in the design is then built as
