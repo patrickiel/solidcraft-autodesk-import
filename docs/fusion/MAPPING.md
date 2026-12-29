@@ -669,7 +669,7 @@ component stays its solids):
   alone and of the surface bodies the number (exactly those the history holds and does not
   remove) and the faces (at least as many: SolidCraft may cut a closed face); otherwise
   `history-differs`, `surface bodies`. Nothing would tell that a feature changed such a
-  body wrongly, so only a Thicken and a RemoveBody may name it: any other refuses the
+  body wrongly, so only a Thicken, a RemoveBody, a Patch of its edges and a Stitch into a solid may name it: any other refuses the
   component (`form`, `body not read`). A body that is no solid and no surface the reader
   carries over (a wire, a mesh) is left out as a base feature's (`form-no-solid`), or
   refuses the component when a later feature names it.
@@ -1004,12 +1004,31 @@ component stays its solids):
   of some faces of a body was not found; one would fail the check.
   `Micro Class Drone.f3d` waits for a ComponentFromBodies that takes a body a Thicken made.
   SolidCraft fails to thicken the surfaces of the Vase and of `FlangeCutter.f3z` `Stub`.
+- **Patch and Stitch** (FORMAT.md "Patch", "Stitch"; `history::patch_outline`, `Feature::Patch`,
+  `Feature::Stitch`). A Patch that fills one run of edges of one body is SolidCraft's
+  `surface.patch` of those edges, each named by a point on it, with the file's continuity (0 `g0`,
+  1 `g1`). A Stitch whose record says that the surfaces close is `surface.stitch` of its bodies
+  with the file's tolerance parameter; it uses them up, and the solid it makes is compared
+  with the stored one, which proves the patches too. A Patch's surface may be taken by a Stitch
+  only.
+  - A Patch whose surface no later feature takes is left out, whatever its outline: it changed no
+    solid, and nothing would show it wrong. Loss `patch-unused` (dropped).
+  - Refused, the component its exact solids. Patch: `patch-header`, `patch-operation`,
+    `patch-bodies`; `patch-outline` with `curves or points inside` (SolidCraft's patch takes
+    points and no curves), `regions of a sketch`, `several outlines`, `sketch curves`, `edges of
+    several bodies` or `not read`; `patch-continuity` (another value, or not the same at each edge);
+    `patch-used` (a feature other than a Stitch takes the surface). Stitch: `stitch-header`,
+    `stitch-bodies`, `stitch-tolerance`, and `stitch-open`: the result does not close, and of a
+    surface body the self-check sees the number and the faces only.
+  - Histories by it, on both routes: `2-17 Surface Modeling Example File.f3d` exactly (its Patch
+    unused); `7-7 Example File.f3d` and `7-7 End File.f3d` within the tolerance (`tolerance_mm` 0.01935,
+    from their Thicken).
 - **Surfaces a Thicken thickens.** A Loft or an extrude that makes a surface body is
   SolidCraft's own surface feature (`Feature::Surface`: `surface_loft`, `surface_extrude`)
   when a later Thicken of the component thickens that body (`history::sheet_of`): then the
   stored solids prove it. Any other keeps its refusal (`loft-surface`, `profile-sketch` with
   `single sketch curves`), as nothing would show it wrong. Such a body is counted and guarded
-  as a Form's surface (above); a feature other than a Thicken or a RemoveBody that names it
+  as a Form's surface (above); a feature other than those a Form's surface may have that names it
   refuses the component (`surface-reshaped`).
   - A Loft: a new body, two sections of single sketch curves, or more with rails, nothing
     asked of its ends, no points mapped, the flags such a loft has (`loft-operation`,

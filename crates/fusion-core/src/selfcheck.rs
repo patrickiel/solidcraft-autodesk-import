@@ -1766,7 +1766,9 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
     let thickens = h.features.iter().filter(|f| matches!(f, Feature::Thicken { .. })).count();
-    for (key, value) in [("thickens", thickens), ("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    let patches = h.features.iter().filter(|f| matches!(f, Feature::Patch { .. })).count();
+    let stitches = h.features.iter().filter(|f| matches!(f, Feature::Stitch { .. })).count();
+    for (key, value) in [("patches", patches), ("stitches", stitches), ("thickens", thickens), ("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     let [surfaces, _] = h.surfaces();
@@ -2249,7 +2251,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "pipes": sum("pipes"), "lofts": sum("lofts"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
-        "thickens": sum("thickens"), "surfaces": sum("surfaces"), "surfaces_placed": sum("surfaces_placed"), "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
+        "thickens": sum("thickens"), "patches": sum("patches"), "stitches": sum("stitches"), "surfaces": sum("surfaces"), "surfaces_placed": sum("surfaces_placed"), "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
         "components_within_tolerance": kept.iter().filter(|d| near(&d.about)).count(),
         "tolerance_mm": kept.iter().filter_map(|d| d.about["tolerance_mm"].as_f64()).fold(0.0, f64::max),
         "loss": loss,
@@ -2412,6 +2414,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "pattern-faces-more" => ("Patterns of faces with the faces that close them", "pattern", "degraded"),
         "bodies-cut-away" => ("Cuts that take a whole body away", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
+        "patch-unused" => ("Patch whose surface nothing takes left out", "patch", "dropped"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
         "pcb-plating" => ("Plating of a PCB layout's holes as plain circles", "plated hole", "degraded"),
@@ -2467,6 +2470,8 @@ fn counted(count: u64, noun: &str) -> String {
     let plural = match noun {
         "body" => "bodies",
         "surface body" => "surface bodies",
+        "Patch" => "Patches",
+        "Stitch" => "Stitches",
         "sketch" => "sketches",
         "box or cylinder" => "boxes or cylinders",
         _ if count == 1 => return format!("1 {noun}"),
@@ -2595,7 +2600,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine"), ("thickens", "Thicken"), ("surfaces", "surface body")] {
+        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine"), ("thickens", "Thicken"), ("patches", "Patch"), ("stitches", "Stitch"), ("surfaces", "surface body")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }

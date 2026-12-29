@@ -98,6 +98,12 @@ const REMOVE_BODY: &str = "4A782808";
 const SHELL: &str = "E8063467";
 /// A Thicken: a surface body, or faces of one, made a solid (FORMAT.md "Thicken").
 const THICKEN: &str = "BCE0AD0E";
+/// A Patch: a closed outline filled with a surface (FORMAT.md "Patch"), and one edge or curve
+/// of its outline.
+const PATCH: &str = "BF77AE1A";
+const PATCH_EDGE: &str = "7A1DDA31";
+/// A Stitch: surface bodies made one body (FORMAT.md "Stitch").
+const STITCH: &str = "16722593";
 const DELETE_FACE: &str = "29EF07D3";
 /// A RemoveFaces: the record of a DeleteFace under a class of its own.
 const REMOVE_FACES: &str = "84932AF7";
@@ -267,7 +273,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 82] = [
+const KINDS: [(&str, &str); 84] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -350,6 +356,8 @@ const KINDS: [(&str, &str); 82] = [
     ("221EA5C3", "ReparentDecal"),
     (FORM, "Form"),
     (THICKEN, "Thicken"),
+    (PATCH, "SurfacePatch"),
+    (STITCH, "SurfaceStitch"),
 ];
 const ATTRIBUTE: &[u8] = b"IntrinsicMetaTypeuint64";
 /// File lengths are cm.
@@ -873,6 +881,28 @@ pub enum Feature {
         thickness: String,
         symmetric: bool,
     },
+    /// A Patch: the closed run of edges of a body filled with a surface, which a later Stitch
+    /// takes.
+    Patch {
+        name: String,
+        /// The body the edges are of.
+        of: String,
+        /// The name of the surface body it makes.
+        body: String,
+        /// A point on each edge.
+        edges: Vec<[f64; 3]>,
+        /// `g0` or `g1`: how it meets the faces at the edges.
+        continuity: &'static str,
+    },
+    /// A Stitch: surface bodies made one solid, which uses them up.
+    Stitch {
+        name: String,
+        bodies: Vec<String>,
+        /// The name of the solid.
+        body: String,
+        /// An expression.
+        tolerance: String,
+    },
     /// A tool of a Combine that no earlier feature of the component made, as the copy the
     /// component's model blob keeps of it: an import feature of exactly that solid, in
     /// front of the Combine (docs/fusion/MAPPING.md "Combine").
@@ -992,6 +1022,8 @@ impl Feature {
             Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
+            Feature::Patch { of, body, .. } => vec![of, body],
+            Feature::Stitch { bodies, body, .. } => bodies.iter_mut().chain(std::iter::once(body)).collect(),
             Feature::Split { body, pieces, .. } => std::iter::once(body).chain(pieces).collect(),
             Feature::Hole { bodies, .. } => bodies.iter_mut().collect(),
             Feature::Rib { .. } | Feature::Sketch { .. } => Vec::new(),
@@ -1757,7 +1789,8 @@ impl History {
         self.features.iter().any(|f| matches!(f, Feature::Base { body: b, named: Some(_), .. } if *b == body))
     }
 
-    /// Whether a later feature other than a Thicken of it or a Remove names the body `body`
+    /// Whether a later feature other than a Thicken of it, a Patch at its edges, a Stitch or a
+    /// Remove names the body `body`
     /// of a Form: of a surface body only number and faces are compared, so nothing would tell
     /// that such a feature built it differently.
     pub fn reshapes(&self, body: u64) -> bool {
@@ -1768,23 +1801,28 @@ impl History {
         of.is_some_and(|name| self.reshaped(&name))
     }
 
-    /// Whether a feature other than its maker, a Thicken of it or a Remove names the surface
-    /// body `name`.
+    /// Whether a feature other than its maker, a Thicken of it, a Patch at its edges, a Stitch
+    /// (its solid is compared) or a Remove names the surface body `name`.
     fn reshaped(&self, name: &str) -> bool {
         self.features.iter().any(|f| match f {
-            Feature::Base { .. } | Feature::Tool { .. } | Feature::Remove { .. } | Feature::Surface { .. } => false,
+            Feature::Base { .. } | Feature::Tool { .. } | Feature::Remove { .. } | Feature::Surface { .. } | Feature::Patch { .. } | Feature::Stitch { .. } => false,
             Feature::Thicken { body, .. } => *body == name,
             _ => f.clone().body_names().into_iter().any(|n| *n == name),
         })
     }
 
     /// How many surface bodies the design holds of this history, those it imports or makes
-    /// and does not remove, and their faces (of those it makes, the fewest).
+    /// and neither removes nor stitches, and their faces (of those it makes, the fewest).
     pub fn surfaces(&self) -> [usize; 2] {
-        let removed = |name: Option<&String>| self.features.iter().any(|f| matches!(f, Feature::Remove { body, .. } if Some(body) == name));
+        let removed = |name: Option<&String>| self.features.iter().any(|f| match f {
+            Feature::Remove { body, .. } => Some(body) == name,
+            Feature::Stitch { bodies, .. } => name.is_some_and(|n| bodies.contains(n)),
+            _ => false,
+        });
         let of = |f: &Feature| match f {
             Feature::Base { surfaces, named, .. } if !removed(named.as_ref()) => *surfaces,
             Feature::Surface { body, sheet, .. } if !removed(Some(body)) => [1, sheet.faces()],
+            Feature::Patch { body, .. } if !removed(Some(body)) => [1, 1],
             _ => [0; 2],
         };
         self.features.iter().map(of).fold([0; 2], |a, b| [a[0] + b[0], a[1] + b[1]])
@@ -1988,6 +2026,7 @@ impl History {
                 }
                 Feature::Offset { distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } | Feature::Rib { thickness, .. } => *thickness = swapped(thickness),
+                Feature::Stitch { tolerance, .. } => *tolerance = swapped(tolerance),
                 Feature::Surface { sheet, .. } => {
                     if let Sheet::Extrude { distance, .. } = sheet {
                         *distance = swapped(distance);
@@ -2006,7 +2045,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Scale { factors, .. } => factors.iter_mut().for_each(|f| *f = swapped(f)),
-                Feature::Sweep { .. } | Feature::Loft { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::MoveFace { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Sheet { .. } => {}
+                Feature::Patch { .. } | Feature::Sweep { .. } | Feature::Loft { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::MoveFace { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Sheet { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -2326,6 +2365,21 @@ impl History {
                     feature[if *operation == "new_body" { "body_names" } else { "targets" }] = json!([body]);
                     feature
                 }
+                Feature::Patch { name, of, body, edges, continuity } => {
+                    let mut feature = json!({
+                        "type": "patch", "id": id, "name": name, "profiles": { "type": "all" }, "body": of, "edges": edges,
+                        "body_names": [body], "requested_body_names": [body], "component": component,
+                    });
+                    // as SolidCraft saves it: by position alone goes without saying
+                    if *continuity != "g0" {
+                        feature["continuity"] = json!({ "all": continuity });
+                    }
+                    feature
+                }
+                Feature::Stitch { name, bodies, body, tolerance } => json!({
+                    "type": "stitch", "id": id, "name": name, "bodies": bodies, "tolerance": tolerance,
+                    "body_names": [body], "requested_body_names": [body], "component": component,
+                }),
                 // as SolidCraft saves a move: lengths and the angle as text with their units
                 Feature::Move { name, bodies, axis, angle, translate } => json!({
                     "type": "move", "id": id, "name": name, "bodies": bodies,
@@ -6884,6 +6938,170 @@ fn thicken_record(design: &Design, id: u64) -> Option<ThickenRecord> {
     Some(ThickenRecord { operation, holders, symmetric, flag, thickness, acts })
 }
 
+/// The references of a list, each to an object of the class `group`.
+fn listed_refs(design: &Design, c: &mut Cursor, group: &str) -> Option<Vec<u64>> {
+    let n = c.count(1)?;
+    (0..n).map(|_| design.reference(c)?.id().filter(|r| design.group(*r) == group)).collect()
+}
+
+/// A Patch's record (docs/fusion/FORMAT.md "Patch").
+#[derive(Debug, PartialEq)]
+struct PatchRecord {
+    operation: u32,
+    /// Its closed outlines, each as the edges or curves `7A1DDA31` it runs along.
+    loops: Vec<Vec<u64>>,
+    /// The holders of the sketch regions it fills.
+    regions: Vec<u64>,
+    /// The holders of the curves and points inside the outline it runs through.
+    inside: Vec<u64>,
+    /// The records of the bodies it makes.
+    made: Vec<u64>,
+}
+
+fn patch_record(design: &Design, id: u64) -> Option<PatchRecord> {
+    let new = match design.class_version(id) {
+        5 => false,
+        6 => true,
+        _ => return None,
+    };
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    if c.take(6)? != [0; 6] {
+        return None;
+    }
+    let operation = c.u32()?;
+    let loops = (0..c.count(4)?).map(|_| listed_refs(design, &mut c, PATCH_EDGE)).collect::<Option<_>>()?;
+    let regions = listed_refs(design, &mut c, PROFILE)?;
+    // class version 6 has one more number in front of the inner curves and two behind
+    let zeros = |c: &mut Cursor, n: usize| (0..n).try_for_each(|_| (c.u32()? == 0).then_some(()));
+    zeros(&mut c, 1 + usize::from(new))?;
+    let inside = listed_refs(design, &mut c, PROFILE)?;
+    zeros(&mut c, 1 + usize::from(new))?;
+    design.reference(&mut c)?.id()?;
+    zeros(&mut c, usize::from(new))?;
+    let made = listed_refs(design, &mut c, BODY_RECORD)?;
+    Some(PatchRecord { operation, loops, regions, inside, made })
+}
+
+/// One edge or curve of a Patch's outline: its continuity to the face there and the holder of
+/// its selection.
+fn patch_edge(design: &Design, id: u64) -> Option<(u32, u64)> {
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if design.class_version(id) != 0 || c.take(2)? != [0, 0] || c.u8()? > 1 {
+        return None;
+    }
+    let continuity = c.u32()?;
+    if !matches!(c.u32()?, 0 | 2) || f64s::<1>(&mut c)? != [-1.0] {
+        return None;
+    }
+    let holder = design.reference(&mut c)?.id().filter(|h| design.group(*h) == PROFILE)?;
+    Some((continuity, holder))
+}
+
+/// The holders of the edges the Patch of the record `record` fills and its continuity there,
+/// when its outline is one run of a body's edges; else the refusal's code, its `what` and what
+/// the Patch does (docs/fusion/MAPPING.md "Patch and Stitch").
+fn patch_outline(design: &Design, record: &PatchRecord) -> Result<(Vec<u64>, &'static str), (&'static str, &'static str, &'static str)> {
+    if record.operation != 4 {
+        return Err(("patch-operation", "", "has an operation that is not read"));
+    }
+    if record.made.len() != 1 {
+        return Err(("patch-bodies", "", "makes no body or several"));
+    }
+    if !record.inside.is_empty() {
+        return Err(("patch-outline", "curves or points inside", "runs through curves or points inside its outline, which SolidCraft's patch cannot"));
+    }
+    if !record.regions.is_empty() {
+        return Err(("patch-outline", "regions of a sketch", "fills regions of a sketch, which is not read yet"));
+    }
+    let [edges] = &record.loops[..] else {
+        return Err(("patch-outline", "several outlines", "has several outlines"));
+    };
+    let Some(edges) = edges.iter().map(|e| patch_edge(design, *e)).collect::<Option<Vec<_>>>().filter(|e| !e.is_empty()) else {
+        return Err(("patch-outline", "not read", "has an outline that is not read"));
+    };
+    let of_body = |h: u64| held(design, h).is_some_and(|l| !l.is_empty() && l.iter().all(|s| design.group(*s) == FACES_PROFILE));
+    if !edges.iter().all(|e| of_body(e.1)) {
+        return Err(("patch-outline", "sketch curves", "has an outline of sketch curves, which is not read yet"));
+    }
+    let continuity = match edges[0].0 {
+        0 => "g0",
+        1 => "g1",
+        _ => return Err(("patch-continuity", "", "meets its faces in a way that is not read")),
+    };
+    if edges.iter().any(|e| e.0 != edges[0].0) {
+        return Err(("patch-continuity", "not the same at each edge", "does not meet every face in the same way"));
+    }
+    Ok((edges.into_iter().map(|e| e.1).collect(), continuity))
+}
+
+/// A Stitch's record (docs/fusion/FORMAT.md "Stitch").
+#[derive(Debug, PartialEq)]
+struct StitchRecord {
+    operation: u32,
+    /// Its surfaces close, and the body it makes is a solid.
+    solid: bool,
+    /// The item of its tolerance.
+    tolerance: u64,
+    /// The records of the bodies it makes and of those it takes in.
+    made: Vec<u64>,
+    used: Vec<u64>,
+}
+
+fn stitch_record(design: &Design, id: u64) -> Option<StitchRecord> {
+    if design.class_version(id) != 0 {
+        return None;
+    }
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    if c.u8()? != 0 {
+        return None;
+    }
+    match c.u8()? {
+        0 => {}
+        1 => properties(&mut c)?,
+        _ => return None,
+    }
+    let operation = c.u32()?;
+    if c.u32()? != 0 {
+        return None;
+    }
+    let solid = match c.u8()? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    for _ in 0..c.count(1)? {
+        design.reference(&mut c)?;
+    }
+    c.take(8)?;
+    design.reference(&mut c)?.id()?;
+    let holders = listed_refs(design, &mut c, PROFILE)?;
+    let tolerance = design.reference(&mut c)?.id().filter(|i| design.group(*i) == ITEM)?;
+    // stream 8 has one more list, empty in every file
+    let mut made = listed_refs(design, &mut c, BODY_RECORD)?;
+    if made.is_empty() {
+        made = listed_refs(design, &mut c, BODY_RECORD)?;
+    }
+    let used = listed_refs(design, &mut c, BODY_RECORD)?;
+    // the bodies its selections name are those it used up
+    let named: BTreeSet<u64> = holders.iter().map(|h| held_body(design, *h)).collect::<Option<_>>()?;
+    (named == used.iter().copied().collect()).then_some(StitchRecord { operation, solid, tolerance, made, used })
+}
+
+/// Whether anything but the feature `maker` and the component's list of bodies names the body
+/// record `record`: a selection of a later feature.
+fn named_later(design: &Design, maker: u64, record: u64) -> bool {
+    let others = design.ids.iter().filter(|id| **id != maker && design.group(**id) != OWNER);
+    others.into_iter().any(|id| design.refs(*id).contains(&record))
+}
+
 /// The kind of a feature of the class `group` as a Thicken's refusal names the feature that
 /// made its surface body: the kinds that make surface bodies in the sample files by their
 /// names, another by `KINDS`.
@@ -6891,7 +7109,6 @@ fn surface_maker(group: &str) -> &'static str {
     match group {
         EXTRUDE => "Extrude",
         "1589BC73" => "SurfaceOffset",
-        "16722593" => "SurfaceStitch",
         _ => KINDS.iter().find(|k| k.0 == group).map_or("a feature that is not read", |k| k.1),
     }
 }
@@ -12744,6 +12961,12 @@ fn change(design: &Design, f: u64) -> Change {
         SPLIT_FACE => split_face_record(design, f).map(|s| Change { changed: named(&s.faces, &[FACES_PROFILE]), needs: named(&s.tools, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() }),
         // it takes the faces' body as it is, and makes a body or joins one
         THICKEN => thicken_record(design, f).map(|t| Change { changed: bodies(&t.acts.holders), needs: named(&t.holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() }),
+        // the edges' body stays as it is
+        PATCH => patch_record(design, f).map(|p| {
+            let holders: Vec<u64> = p.loops.iter().flatten().filter_map(|e| Some(patch_edge(design, *e)?.1)).collect();
+            Change { needs: named(&holders, &[FACES_PROFILE]), ..Change::default() }
+        }),
+        STITCH => stitch_record(design, f).map(|s| Change { changed: s.used.clone(), needs: s.used.clone(), used: s.used, repeats: Vec::new() }),
         _ => None,
     };
     read.unwrap_or_else(|| Change { changed: named(&holders, &[BODY_SELECTION, FACES_PROFILE]), ..Change::default() })
@@ -13278,9 +13501,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
-/// a PCB layout, a Thicken, an Emboss, a Rib, or a Coil.
+/// a PCB layout, a Thicken, a Patch, a Stitch, an Emboss, a Rib, or a Coil.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, PATCH, STITCH, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -13292,7 +13515,7 @@ fn is_base(group: &str) -> bool {
 /// or a join or cut may stand before a body it does not name, for there is a base feature or
 /// more than one feature that makes a new body.
 fn finds_bodies(design: &Design, list: &[u64]) -> bool {
-    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER))
+    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER | PATCH | STITCH))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
 }
 
@@ -13626,6 +13849,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     // (the Shell, its thickness)
     // whether the thickness is taken with its sign turned: a Thicken's second side
     let mut walls: Vec<(usize, &Parameter, bool)> = Vec::new();
+    // (the Stitch, its tolerance), and the Patches whose surface nothing takes
+    let mut stitches: Vec<(usize, &Parameter)> = Vec::new();
+    let mut patches_unused = 0;
     // (the draft, its angle, whether it counts against the plane's normal)
     let mut tilts: Vec<(usize, &Parameter, bool)> = Vec::new();
     // the ContourFlanges with their length and their angle
@@ -14955,6 +15181,64 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let operation = if back { "join" } else { operation };
                 out.features.push(Feature::Thicken { name: unique(name.clone()), surface: surface.clone(), operation, body: body.clone(), thickness: String::new(), symmetric: both });
             }
+            continue;
+        }
+        if design.group(f) == PATCH {
+            let name = named(d, "SurfacePatch", place);
+            let no = |(code, what, why): (&'static str, &str, &str)| refusal(code, what, format!("the patch {name} (object {f}) {why}"));
+            let Some(record) = patch_record(design, f) else {
+                return Err(no(("patch-header", &format!("class version {}", design.class_version(f)), "has a header that is not read")));
+            };
+            // its surface is a body of its own: no solid is another without it
+            if record.operation == 4 && !record.made.is_empty() && !record.made.iter().any(|b| named_later(design, f, *b)) {
+                patches_unused += 1;
+                continue;
+            }
+            let (holders, continuity) = patch_outline(design, &record).map_err(no)?;
+            let stitched = |g: &u64| design.group(*g) == STITCH && stitch_record(design, *g).is_some_and(|s| s.used.contains(&record.made[0]));
+            if !list[place..].iter().any(stitched) {
+                return Err(no(("patch-used", "", "makes a surface body that a feature other than a Stitch takes")));
+            }
+            let mut edges: Vec<[f64; 3]> = Vec::new();
+            let mut of: BTreeSet<u64> = BTreeSet::new();
+            for holder in holders {
+                edges.extend(edge_points(design, None, holder).map_err(|(what, why)| no(("patch-outline", what, &why)))?);
+                of.extend(held(design, holder).into_iter().flatten().flat_map(|s| design.refs_of(s, BODY_RECORD)));
+            }
+            let of: Vec<u64> = of.into_iter().collect();
+            if of.len() != 1 {
+                return Err(no(("patch-outline", "edges of several bodies", "has edges of several bodies as its outline")));
+            }
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let of = known.named(design, &of, &mut out.features).map_err(|(what, why)| no(("patch-bodies", &what, &why)))?.swap_remove(0);
+            makers.insert(f, out.features.len());
+            out.features.push(Feature::Patch { name: unique(name.clone()), of, body: format!("Body {}", record.made[0]), edges, continuity });
+            continue;
+        }
+        if design.group(f) == STITCH {
+            let name = named(d, "SurfaceStitch", place);
+            let no = |code: &'static str, what: &str, why: &str| refusal(code, what, format!("the stitch {name} (object {f}) {why}"));
+            let Some(record) = stitch_record(design, f) else {
+                return Err(no("stitch-header", &format!("class version {}", design.class_version(f)), "has a header that is not read"));
+            };
+            let ([made], 4) = (&record.made[..], record.operation) else {
+                return Err(no("stitch-bodies", "not one new body", "does not make one new body"));
+            };
+            if !record.solid {
+                return Err(no("stitch-open", "", "makes a surface body that does not close: nothing would tell whether SolidCraft builds that body as the file has it"));
+            }
+            let Some(tolerance) = by_item.get(&record.tolerance).copied().filter(|p| p.role == "StitchingTolerence" && p.value.is_finite() && p.value > 0.0 && LENGTHS.contains(&p.unit.as_str())) else {
+                return Err(no("stitch-tolerance", "", "has no tolerance that is read"));
+            };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let bodies = known.named(design, &record.used, &mut out.features).map_err(|(what, why)| no("stitch-bodies", &what, &why))?;
+            gone.extend(record.used.iter().copied());
+            makers.insert(f, out.features.len());
+            if !wanted.iter().any(|p| std::ptr::eq(*p, tolerance)) {
+                wanted.push(tolerance);
+            }
+            stitches.push((out.features.len(), tolerance));
+            out.features.push(Feature::Stitch { name: unique(name.clone()), bodies, body: format!("Body {made}"), tolerance: String::new() });
             continue;
         }
         if [DELETE_FACE, REMOVE_FACES].contains(&design.group(f)) {
@@ -17198,7 +17482,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         _ => None,
     };
     if let Some(name) = out.features.iter().find_map(sheet) {
-        return Err(refusal("surface-reshaped", "", format!("a feature other than a Thicken names the surface body of {name}: nothing would tell whether SolidCraft builds that body as the file has it")));
+        return Err(refusal("surface-reshaped", "", format!("a feature other than a Thicken or a Stitch names the surface body of {name}: nothing would tell whether SolidCraft builds that body as the file has it")));
     }
     // reading on past a refusal: the feature stepped over may be the extrude
     let stepped = past.is_some_and(|p| !p.skip.is_empty() || !others.is_empty());
@@ -17236,7 +17520,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } => *distance = length,
-            Feature::Surface { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
+            Feature::Surface { .. } | Feature::Patch { .. } | Feature::Stitch { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
         }
     }
     for (k, was) in &resized {
@@ -17252,6 +17536,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     for (k, p) in face_moves {
         if let Feature::Offset { distance, .. } = &mut out.features[k] {
             *distance = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
+        }
+    }
+    for (k, p) in stitches {
+        if let Feature::Stitch { tolerance, .. } = &mut out.features[k] {
+            *tolerance = if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
         }
     }
     for (k, p, back) in walls {
@@ -17488,6 +17777,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     };
     lose("base-feature-empty", empty_bases, "base features that hold no body are left out");
     lose("forms", forms, "a Form's body is the solid or surface the file keeps of it, as an import feature: the T-spline it was modelled as is not carried over, so its shape cannot be edited");
+    lose("patch-unused", patches_unused, "a Patch whose surface no later feature takes is left out: it made a surface body of its own and changed no solid");
     lose("features-failed", errors.len(), "features Fusion itself could not compute (it shows them with an error) changed nothing in the design and are left out");
     lose("meshes-converted", converted, "the solid a Convert Mesh made of a mesh stands here as it was made: the mesh is not carried over, and the solid no longer follows it");
     lose("form-empty", empty_forms, "Forms that hold no body are left out");
@@ -19977,7 +20267,7 @@ mod tests {
             assert!(nothing_to_rebuild(code));
         }
         // anything beside it that makes or changes a body, or no layer at all
-        for list in [&[PCB_EXTRUDE, EXTRUDE][..], &[PCB_COPPER, BASE_FEATURE], &[PCB_COPPER, FORM], &[PCB_COPPER, "BF77AE1A"], &[PCB_HOLE]] {
+        for list in [&[PCB_EXTRUDE, EXTRUDE][..], &[PCB_COPPER, BASE_FEATURE], &[PCB_COPPER, FORM], &[PCB_COPPER, "1589BC73"], &[PCB_HOLE]] {
             assert_eq!(rebuilt_of(list), None, "{list:?}");
         }
     }
@@ -19986,7 +20276,7 @@ mod tests {
     fn a_form_beside_a_feature_that_is_rebuilt_stays_in_the_history() {
         // one feature that SolidCraft builds, or one that is not read: the timeline is read
         // on, the Form its import feature or the other feature its refusal
-        for other in [EXTRUDE, BOX, MOVE, SKETCH_FEATURE, COMBINE, REMOVE_BODY, "BF77AE1A"] {
+        for other in [EXTRUDE, BOX, MOVE, SKETCH_FEATURE, COMBINE, REMOVE_BODY, "1589BC73"] {
             assert_eq!(rebuilt_of(&[FORM, other]), None, "{other}");
             assert_eq!(rebuilt_of(&[other, BASE_FEATURE, FORM]), None, "{other}");
         }
@@ -21815,7 +22105,7 @@ mod tests {
         fields.extend([0; 3]);
         let record = |body: u64, maker: u64| [vec![0, 0], s16("16807969-3cff-4d1e-9174-7c3197499133"), vec![0, 1], plain(body, v), plain(maker, v)].concat();
         let names = |record: u64| [vec![0, 0], plain(record, v)].concat();
-        let classes = [THICKEN, ITEM, PROFILE, FACES_PROFILE, BODY_SELECTION, SELECTION, BODY_RECORD, BODY, FORM, "16722593", EXTRUDE, "FFFFFFFF"].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+        let classes = [THICKEN, ITEM, PROFILE, FACES_PROFILE, BODY_SELECTION, SELECTION, BODY_RECORD, BODY, FORM, STITCH, EXTRUDE, "FFFFFFFF"].map(|g| format!("{g}-0000-0000-0000-000000000000"));
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         let (meta, bulk) = streams(
             v,
@@ -21915,6 +22205,137 @@ mod tests {
         // no new body, two
         assert_eq!((made(&[]).0, made(&[]).1), no("thicken-bodies", "0 new bodies"));
         assert_eq!((made(&[60, 62]).0, made(&[60, 62]).1), no("thicken-bodies", "2 new bodies"));
+    }
+
+    /// What `read` says of the Patch 10 of the class version `class` (an outline for each of
+    /// `loops`, of the edges 20 to 24; the holders `regions` and `inside`) and of the Stitch 11,
+    /// which takes in the Patch's body 60 and the body 61 (its bytes `solid` and `extra`: one
+    /// more empty list) and names what the holders `holders` select. The edges 20 and 21 are of
+    /// a body, 22 is tangent there, 23 a sketch curve, 24 has a continuity not seen.
+    fn patch_and_stitch<T>(class: u32, loops: &[&[u64]], regions: &[u64], inside: &[u64], (solid, extra, holders): (u8, bool, &[u64]), read: impl Fn(&Design) -> T) -> T {
+        use crate::structure::tests::{plain, streams};
+        let v = 8;
+        let list = |ids: &[u64]| {
+            let mut out = (ids.len() as u32).to_le_bytes().to_vec();
+            ids.iter().for_each(|id| out.extend(plain(*id, v)));
+            out
+        };
+        let zeros = |n: usize| vec![0; 4 * n];
+        let more = usize::from(class == 6);
+        let outlines: Vec<u8> = loops.iter().flat_map(|l| list(l)).collect();
+        let patch = [vec![0, 1], zeros(1), vec![0; 6], vec![4, 0, 0, 0], (loops.len() as u32).to_le_bytes().to_vec(), outlines, list(regions), zeros(1 + more), list(inside), zeros(1 + more), plain(50, v), zeros(more), list(&[60]), vec![0; 8]].concat();
+        let stitch = [vec![0, 0, 4, 0, 0, 0], zeros(1), vec![solid, 1, 0, 0, 0, 0, 7, 0, 0, 0], zeros(1), plain(50, v), list(holders), plain(51, v), if extra { zeros(1) } else { vec![] }, list(&[62]), list(&[60, 61]), zeros(1)].concat();
+        let edge = |continuity: u8, holder: u64| [vec![0, 0, 1, continuity, 0, 0, 0, 2, 0, 0, 0], (-1f64).to_le_bytes().to_vec(), plain(holder, v)].concat();
+        let picks = |id: u64| [vec![0, 0], list(&[id])].concat();
+        let names = |record: u64| [vec![0, 0], plain(record, v)].concat();
+        let classes = [PATCH, STITCH, PATCH_EDGE, PROFILE, FACES_PROFILE, SKETCH_FEATURE, BODY_SELECTION, BODY_RECORD, ITEM, "E17B013D", OWNER].map(|g| format!("{g}-0000-0000-0000-000000000000"));
+        let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
+        let (meta, bulk) = streams(
+            v,
+            &[
+                object(0, 10, patch),
+                object(1, 11, stitch),
+                object(2, 20, edge(0, 30)),
+                object(2, 21, edge(0, 30)),
+                object(2, 22, edge(1, 30)),
+                object(2, 23, edge(0, 31)),
+                object(2, 24, edge(3, 30)),
+                object(3, 30, picks(40)),
+                object(3, 31, picks(41)),
+                object(3, 32, picks(42)),
+                object(3, 33, picks(43)),
+                object(4, 40, names(61)),
+                object(5, 41, vec![0, 0]),
+                object(6, 42, names(60)),
+                object(6, 43, names(61)),
+                object(7, 60, vec![0, 0]),
+                object(7, 61, vec![0, 0]),
+                object(7, 62, vec![0, 0]),
+                object(8, 51, vec![0, 0]),
+                object(9, 50, vec![0, 0]),
+                object(10, 70, [vec![0, 0], list(&[60, 61, 62])].concat()),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let mut design = Design::new(&meta, &bulk).unwrap();
+        design.class.get_mut(&10).unwrap().1 = class;
+        design.class.get_mut(&11).unwrap().1 = 0;
+        for edge in 20..25 {
+            design.class.get_mut(&edge).unwrap().1 = 0;
+        }
+        read(&design)
+    }
+
+    #[test]
+    fn a_patch_gives_its_outlines_what_lies_inside_and_its_body() {
+        let read = |class, loops: &[&[u64]], regions: &[u64], inside: &[u64]| patch_and_stitch(class, loops, regions, inside, (1, false, &[32, 33]), |d| patch_record(d, 10));
+        for class in [5, 6] {
+            let want = PatchRecord { operation: 4, loops: vec![vec![20, 21], vec![23]], regions: vec![31], inside: vec![32, 33], made: vec![60] };
+            assert_eq!(read(class, &[&[20, 21], &[23]], &[31], &[32, 33]), Some(want));
+        }
+        // another class version, an outline of what is no edge
+        assert_eq!(read(4, &[&[20]], &[], &[]), None);
+        assert_eq!(read(6, &[&[30]], &[], &[]), None);
+    }
+
+    #[test]
+    fn a_patch_is_written_on_one_run_of_edges_and_each_other_outline_is_named() {
+        let read = |loops: &[&[u64]], regions: &[u64], inside: &[u64]| patch_and_stitch(6, loops, regions, inside, (1, false, &[32, 33]), |d| patch_outline(d, &patch_record(d, 10).unwrap()).map_err(|e| (e.0, e.1)));
+        assert_eq!(read(&[&[20, 21]], &[], &[]), Ok((vec![30, 30], "g0")));
+        assert_eq!(read(&[&[22]], &[], &[]), Ok((vec![30], "g1")));
+        assert_eq!(read(&[&[20, 22]], &[], &[]), Err(("patch-continuity", "not the same at each edge")));
+        assert_eq!(read(&[&[24]], &[], &[]), Err(("patch-continuity", "")));
+        assert_eq!(read(&[&[20, 23]], &[], &[]), Err(("patch-outline", "sketch curves")));
+        assert_eq!(read(&[&[20], &[21]], &[], &[]), Err(("patch-outline", "several outlines")));
+        assert_eq!(read(&[], &[31], &[]), Err(("patch-outline", "regions of a sketch")));
+        assert_eq!(read(&[&[20]], &[], &[31]), Err(("patch-outline", "curves or points inside")));
+        assert_eq!(read(&[&[]], &[], &[]), Err(("patch-outline", "not read")));
+    }
+
+    #[test]
+    fn a_stitch_gives_the_bodies_it_takes_in_and_whether_they_close() {
+        let read = |how: (u8, bool, &[u64])| patch_and_stitch(6, &[&[20]], &[], &[], how, |d| stitch_record(d, 11));
+        let want = |solid| Some(StitchRecord { operation: 4, solid, tolerance: 51, made: vec![62], used: vec![60, 61] });
+        assert_eq!(read((1, false, &[32, 33])), want(true));
+        // stream 8 has an empty list more
+        assert_eq!(read((0, true, &[33, 32])), want(false));
+        // its selections name other bodies than those it used up; a byte not seen
+        assert_eq!(read((1, false, &[32])), None);
+        assert_eq!(read((2, false, &[32, 33])), None);
+    }
+
+    #[test]
+    fn a_patchs_body_counts_as_taken_when_a_selection_names_it() {
+        // the Stitch and its selection name 60; of 62 only its maker and the component's list
+        patch_and_stitch(6, &[&[20]], &[], &[], (1, false, &[32, 33]), |d| {
+            assert!(named_later(d, 10, 60));
+            assert!(!named_later(d, 11, 62));
+        });
+    }
+
+    #[test]
+    fn a_stitch_uses_up_the_form_and_the_patches_it_closes() {
+        let patch = |name: &str, body: &str, continuity| Feature::Patch { name: name.into(), of: "Body 7".into(), body: body.into(), edges: vec![[1.0, 2.0, 3.0]], continuity };
+        let mut h = History {
+            features: vec![
+                Feature::Base { name: "Form1".into(), body: 7, kept: Some(("a.smb".into(), 1)), step: String::new(), named: Some("Body 7".into()), surfaces: [1, 3] },
+                patch("Patch1", "Body 8", "g1"),
+                patch("Patch2", "Body 9", "g0"),
+            ],
+            ..History::default()
+        };
+        assert_eq!(h.surfaces(), [3, 5]);
+        h.features.push(Feature::Stitch { name: "Stitch1".into(), bodies: vec!["Body 8".into(), "Body 7".into(), "Body 9".into()], body: "Body 10".into(), tolerance: "d7".into() });
+        assert_eq!(h.surfaces(), [0, 0]);
+        // the solid is compared: that a Patch and a Stitch name the Form's surface is no doubt
+        assert!(!h.reshapes(7));
+        let written = h.written(10, 3);
+        assert_eq!(written[1], json!({ "type": "patch", "id": 11, "name": "Patch1", "component": 3, "profiles": { "type": "all" }, "body": "Body 7",
+            "edges": [[1.0, 2.0, 3.0]], "continuity": { "all": "g1" }, "body_names": ["Body 8"], "requested_body_names": ["Body 8"] }));
+        assert!(written[2].get("continuity").is_none());
+        assert_eq!(written[3], json!({ "type": "stitch", "id": 13, "name": "Stitch1", "component": 3, "bodies": ["Body 8", "Body 7", "Body 9"], "tolerance": "d7",
+            "body_names": ["Body 10"], "requested_body_names": ["Body 10"] }));
     }
 
     /// A Form's body 7 and a Thicken of it to both sides.
