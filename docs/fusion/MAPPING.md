@@ -1988,6 +1988,10 @@ component stays its solids):
     (232 of `Cable Zip Tie Plate` in the `PrintNC V4` files: 220 s). Refused there, and not
     for a face not found, the history is refused; the command line's message then names that
     feature alone.
+  - **A history of two coils or more** (threads) is asked for up to the second, without it,
+    before the whole of it, by the same rule: a coil joined to a body or cut from it costs
+    SolidCraft more than the rest of the part (`SFU1204` of `CNC-Router v34.f3z`: its
+    `Flächen versetzen1` is refused in 2 s, the whole history takes minutes and over 7 GB).
   - **One that changes no face** (no motion stored, or each face only shifted along itself) is
     left out and named (loss `faces-not-moved`); the check against the stored solid decides.
   - A MoveFace by distances no longer follows them (`move-fixed`).
