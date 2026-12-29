@@ -131,6 +131,18 @@ def designs():
         rest = [len(points) - 2, len(points) - 1, len(points)]
         lines = [(1, 2), (2, 3), (3, 4), (4, 5), (5, 1)] + list(zip([first] + rest, rest + [first]))
         out[name] = design(name, [sketch(4, XY, points, [('line', a, b) for a, b in lines]), extrude(5, 4, [(50, 20)], '5 mm'), face, taken])
+    # A join that does not close: a block of 40 x 40 x 10 mm with a slot of 10 x 9 mm through
+    # it, filled again by a join whose end stops 0.0000103 mm short of the slot's wall. The gap
+    # stays open; at 0.000009 mm it closes.
+    def filled(gap):
+        block = [(-20, -20), (20, -20), (20, 20), (-20, 20)]
+        slot = [(-5, -5), (5, -5), (5, 4), (-5, 4)]
+        rest = [(-5, -5 + gap), (5, -5 + gap), (5, 4), (-5, 4)]
+        lines = [('line', 1, 2), ('line', 2, 3), ('line', 3, 4), ('line', 4, 1)]
+        return [sketch(4, XY, block, lines), extrude(5, 4, [(0, 0)], '10 mm'), sketch(6, XY, slot, lines), extrude(7, 6, [(0, 0)], '10 mm', 'cut'),
+                sketch(8, XY, rest, lines), extrude(9, 8, [(0, 0)], '6 mm', 'join')]
+    out['join-that-leaves-a-gap'] = design('join-that-leaves-a-gap', filled(1.03e-5))
+    out['join-that-closes-a-gap'] = design('join-that-closes-a-gap', filled(9e-6))
     return out
 
 

@@ -262,15 +262,16 @@ fn lent(net: &Net, named: &BTreeSet<usize>, may: &dyn Fn(usize) -> bool) -> Vec<
 }
 
 /// The ways through a stretch of every curve still there, run as the records say, and of as
-/// few others that `may` close it as do.
-fn closed_by(net: &Net, sides: &[Side], outer: bool, may: &dyn Fn(usize) -> bool) -> Option<Vec<Way>> {
+/// few others that `may` close it as do and that `keep` takes.
+fn closed_by(net: &Net, sides: &[Side], outer: bool, may: &dyn Fn(usize) -> bool, keep: &dyn Fn(&Way) -> bool) -> Option<Vec<Way>> {
     let named: BTreeSet<usize> = sides.iter().filter_map(|s| s.curve).collect();
     let gone = sides.iter().filter(|s| s.curve.is_none()).count();
     let first = *named.first()?;
     let starts: Vec<usize> = (0..net.stretches.len()).filter(|&s| net.stretches[s].of.iter().any(|o| o.0 == first)).collect();
     let mut search = Search::new(net, runs(net, sides), lent(net, &named, may), named, outer);
     for spend in 0..=LENT_CURVES + gone {
-        let ways = search.ways(&starts, spend)?;
+        let mut ways = search.ways(&starts, spend)?;
+        ways.retain(|w| keep(w));
         if !ways.is_empty() {
             return Some(ways);
         }
@@ -279,7 +280,8 @@ fn closed_by(net: &Net, sides: &[Side], outer: bool, may: &dyn Fn(usize) -> bool
 }
 
 /// The loop that curves younger than the profile (`new`) close with those still there,
-/// where each of these is then cut as its record says and gives the piece it says. Only
+/// where each of these is then cut as its record says and gives the piece it says: a whole
+/// circle is not the loop of a record that has it cut in two. Only
 /// for a loop with a gone curve and a record of a piece of a curve that is left: a record
 /// of a whole curve says nothing about what closes it.
 pub(crate) fn closed_as_told(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> bool, curves: &[Piece], tol: f64) -> Option<Vec<Piece>> {
@@ -288,10 +290,9 @@ pub(crate) fn closed_as_told(sides: &[Side], outer: bool, new: &dyn Fn(usize) ->
         return None;
     }
     let net = net(curves, tol);
-    let ways = closed_by(&net, sides, outer, new)?;
-    let mut fit = ways.iter().filter(|w| told(w, sides, &net, curves, tol) == left);
-    match (fit.next(), fit.next()) {
-        (Some(way), None) => Some(net.pieces(way)),
+    let ways = closed_by(&net, sides, outer, new, &|w| told(w, sides, &net, curves, tol) == left)?;
+    match &ways[..] {
+        [way] => Some(net.pieces(way)),
         _ => None,
     }
 }
@@ -334,7 +335,7 @@ pub(crate) fn closed_now(sides: &[Side], outer: bool, new: &dyn Fn(usize) -> boo
             return the_one(ways, sides, &net, curves, tol);
         }
     }
-    let with = |may: &dyn Fn(usize) -> bool| closed_by(&net, sides, outer, may);
+    let with = |may: &dyn Fn(usize) -> bool| closed_by(&net, sides, outer, may, &|_| true);
     let mut ways = with(new)?;
     if ways.is_empty() {
         let mut search = Search::new(&net, runs(&net, sides), vec![None; net.stretches.len()], BTreeSet::new(), outer);
@@ -452,6 +453,25 @@ mod tests {
         assert_eq!(found(&sides, false, 4, &curves), None);
         let back: Vec<Side> = (0..4).map(|k| Side { along: false, ..side(k) }).collect();
         assert_eq!(found(&back, false, 4, &curves), Some(84.0));
+    }
+
+    #[test]
+    fn a_circle_cut_in_two_does_not_close_its_loop_alone() {
+        // entire assembly v5.f3z, Extrude5: the arm of an eye, its three sides drawn again
+        // under other ids; the circle's record says piece 1 of 2
+        let (c, r) = ([-370.0, 80.0], 17.0);
+        let (left, right) = ([-386.888082918947, 78.052525912171], [-353.111917081053, 78.052525912171]);
+        let curves = [
+            Piece::Arc { c, r, from: 0.0, sweep: std::f64::consts::TAU },
+            line([-382.5, 40.0], [-357.5, 40.0]),
+            line([-382.5, 40.0], left),
+            line([-357.5, 40.0], right),
+        ];
+        let circle = Side { along: false, piece: 1, pieces: 2, ..side(0) };
+        let way = closed_as_told(&[circle, gone(), gone(), gone()], true, &|k| k >= 1, &curves, TOL).unwrap();
+        assert_eq!(way.len(), 4);
+        // the stored solid's face has 1638.32 mm²; `turn_of` takes an arc as chords
+        assert!((turn_of(&way) / 2.0 + 1638.32).abs() < 1.0, "{}", turn_of(&way) / 2.0);
     }
 
     #[test]

@@ -29,10 +29,22 @@ pub trait Host {
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Value, String>;
 
+    /// The names under `repair` of the design opened last, asked once more; `None` when the host
+    /// says all there is to say in [`Host::look`].
+    fn repair_now(&mut self) -> Option<Value> {
+        None
+    }
+
     /// The edges of each body of the design that `design` writes, by the body's name, as
     /// `model.edges` gives them.
     fn edges(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
         Err("the host lists no edges".into())
+    }
+
+    /// The faces of each body of the design that `design` writes, by the body's name, as
+    /// `model.faces` gives them.
+    fn faces(&mut self, _design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+        Err("the host lists no faces".into())
     }
 
     fn cancelled(&mut self) -> bool {
@@ -907,6 +919,29 @@ fn needing(reply: &Value) -> Option<Vec<Value>> {
     Some(solids_apart(reply).0.into_iter().filter(|b| names.contains(&b["name"])).collect())
 }
 
+/// How often [`needing_in_time`] asks SolidCraft again, at most.
+const ASKED_AGAIN: usize = 200_000;
+
+/// The solids of the design that `document` holds that SolidCraft says need repair, as soon as they
+/// make `enough`. SolidCraft checks an imported solid beside what is asked next and says nothing of
+/// it until it is through, so the first time it reads one it is asked again and again
+/// (docs/WORKING-NOTES.md "An imported solid is checked").
+fn needing_in_time(document: &Value, host: &mut dyn Host, enough: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let Ok(mut reply) = asked(host, document) else { return Vec::new() };
+    let mut needy = needing(&reply).unwrap_or_default();
+    for _ in 0..ASKED_AGAIN {
+        if enough(&needy) || host.cancelled() {
+            break;
+        }
+        let Some(names) = host.repair_now() else { break };
+        if names != reply["repair"] {
+            reply["repair"] = names;
+            needy = needing(&reply).unwrap_or_default();
+        }
+    }
+    needy
+}
+
 /// Whether each built body of `needy`, which SolidCraft says need repair, is a stored solid of
 /// `want` of its own that needs it too: one of `stored`, the solids opened without a history.
 fn no_sounder(needy: &[Value], want: &[Value], stored: &[Value]) -> bool {
@@ -972,6 +1007,19 @@ fn hollows(note: &str) -> bool {
     note.starts_with("the cut leaves a closed cavity inside `")
 }
 
+/// What SolidCraft warns of a cut that takes whole bodies away, as pieces an earlier cut parted
+/// off: Fusion does so without a word (docs/fusion/MAPPING.md "Cuts that take a whole body").
+fn takes_whole(note: &str) -> bool {
+    note.starts_with("the cut removes all of `")
+}
+
+/// What SolidCraft warns of a pattern of faces whose picked faces alone do not close: it repeats
+/// the rest of their pocket or boss too (docs/fusion/MAPPING.md "RectangularPattern").
+fn closes_the_rest(note: &str) -> bool {
+    let after = note.strip_prefix("also copied ").map_or("", |n| n.trim_start_matches(|c: char| c.is_ascii_digit()));
+    [" more face of ", " more faces of "].iter().any(|w| after.starts_with(w)) && after.ends_with(" which the picked faces need to close")
+}
+
 /// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
 /// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
 /// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
@@ -1003,8 +1051,9 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
 /// That it removes nothing, repeats the copies of its source alone, joins a piece apart from
-/// its body, leaves a closed cavity, leaves an edge that is smooth already, or leaves sharp what
-/// the picked edges run on into, is not against it: the bodies are compared.
+/// its body, leaves a closed cavity, takes a whole body away, repeats faces beside the picked
+/// ones, leaves an edge that is smooth already, or leaves sharp what the picked edges run on
+/// into, is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says leaves the solid as it was written ([`solid_stands`],
 /// all of its remarks: [`all_words`]), or say of it that it needs repair ([`needs_repair`]:
@@ -1020,7 +1069,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = all_said(f)?;
     let solid = f["type"] == "BaseFeature" && (solid_stands(warning, false) || needs_repair(warning).is_some());
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || smooth_already(n) || chain_left_sharp(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || takes_whole(n) || closes_the_rest(n) || smooth_already(n) || chain_left_sharp(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -1143,6 +1192,82 @@ fn asked(host: &mut dyn Host, document: &Value) -> Result<Value, String> {
     host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other))
 }
 
+/// The SplitFace of `h` that `why` ([`refusals`]) is first against, when SolidCraft finds its tool
+/// beside the faces it picks: every feature before it stands, so it divides nothing.
+fn split_of_nothing<'a>(h: &'a History, why: &str) -> Option<&'a str> {
+    let words = why.split("; ").next()?;
+    h.features.iter().find_map(|f| match f {
+        Feature::SplitFace { name, .. } if words.strip_prefix(name.as_str()) == Some(": invalid input: the tool does not cross the selected faces") => Some(name.as_str()),
+        _ => None,
+    })
+}
+
+/// The DeleteFace of `h` that `why` ([`refusals`]) is first against, and the number of the flat
+/// face it names, when SolidCraft does not close the gap beside a curved face.
+fn deletion_refused<'a>(h: &'a History, why: &str) -> Option<(&'a str, u64)> {
+    let words = why.split("; ").next()?;
+    h.features.iter().find_map(|f| {
+        let Feature::Delete { name, .. } = f else { return None };
+        let rest = words.strip_prefix(name.as_str())?.strip_prefix(": invalid input: Delete Face: face ")?;
+        let (number, rest) = rest.split_once(' ')?;
+        let flat = rest.starts_with("(a plane), borders face ") && rest.contains("requires planar neighbours");
+        Some((name.as_str(), number.parse().ok().filter(|_| flat)?))
+    })
+}
+
+/// More flat faces than this beside a picked one, and none is asked for with it: each way
+/// opens the design up to the DeleteFace once.
+const FACES_BESIDE: usize = 4;
+
+/// The flat faces that share an edge with the face `number` of a body and hold none of the
+/// points `picks`, a point on each: `faces` and `edges` as SolidCraft lists them, an edge named by the two
+/// faces it lies between.
+fn flat_beside(number: u64, faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let named = |name: &str| {
+        let mut of = faces.iter().filter(|f| f["name"] == name);
+        of.next().filter(|_| of.next().is_none())
+    };
+    let Some(face) = faces.iter().find(|f| f["index"] == number).and_then(|f| f["name"].as_str()) else { return Vec::new() };
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for (a, b) in edges.iter().filter_map(|e| e["name"].as_str()?.split_once('|')) {
+        let other = if a == face { b } else if b == face { a } else { continue };
+        let Some(f) = named(other).filter(|_| other != face) else { continue };
+        let (Some(n), Some(at)) = (vector(&f["plane_normal"]), vector(&f["point"])) else { continue };
+        let picked = picks.iter().any(|p| (0..3).map(|k| n[k] * (p[k] - at[k])).sum::<f64>().abs() < 1e-3);
+        if !picked && !out.contains(&at) {
+            out.push(at);
+        }
+    }
+    out
+}
+
+/// The history `h` with its DeleteFace `deletion` taking a flat face beside the picked flat face
+/// `number` too, or all of them, whichever SolidCraft builds first: Fusion takes with a picked
+/// face the rest of a notch that loses its place (docs/fusion/MAPPING.md "DeleteFace").
+fn deleting_beside(name: &str, h: &History, deletion: &str, number: u64, host: &mut dyn Host) -> Option<History> {
+    let (body, picks) = h.deletion(deletion)?;
+    let mut before = up_to_a_blend(name, h, deletion, false);
+    before["features"].as_array_mut()?.pop();
+    let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+    // the face's number counts in its body
+    let of = |mut all: Vec<(String, Vec<Value>)>| match body {
+        Some(body) => all.into_iter().find(|b| b.0 == body).map(|b| b.1),
+        None => all.pop().filter(|_| all.is_empty()).map(|b| b.1),
+    };
+    let faces = of(host.faces(&mut write).ok()?)?;
+    let edges = of(host.edges(&mut write).ok()?)?;
+    let beside = flat_beside(number, &faces, &edges, picks);
+    if beside.len() > FACES_BESIDE {
+        return None;
+    }
+    let mut ways: Vec<&[[f64; 3]]> = beside.chunks(1).collect();
+    if beside.len() > 1 {
+        ways.push(&beside);
+    }
+    ways.into_iter().map(|more| h.deleting_more(deletion, more)).find(|h| asked(host, &up_to_a_blend(name, h, deletion, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
+}
+
 /// The history `h` with the edge sets at `sets` of its fillet `first` as one feature, when SolidCraft
 /// builds it so: with the edges their tangent chains run on into named too, else with the
 /// picked ones alone. Three openings up to that feature at most.
@@ -1157,15 +1282,122 @@ fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize
     chained.into_iter().chain([picked]).find(|h| asked(host, &up_to_a_blend(name, h, first, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
 }
 
-/// The history `h` with each fillet and chamfer SolidCraft refuses (`why`) asked for another way,
-/// and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
-/// feature. A fillet of several edge sets is asked for as one feature first. None: one is
+/// Those of the points `picks` that lie on a hollow edge between two flat faces: `faces` and
+/// `edges` as SolidCraft lists them of the body.
+fn hollow_edges(faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let plane = |name: &str| {
+        let mut of = faces.iter().filter(|f| f["name"] == name);
+        let face = of.next().filter(|_| of.next().is_none())?;
+        Some((vector(&face["plane_normal"])?, vector(&face["point"])?))
+    };
+    let hollow = |pick: &[f64; 3]| {
+        let edge = edges.iter().find(|e| vector(&e["mid"]).is_some_and(|m| (0..3).all(|k| (m[k] - pick[k]).abs() < 1e-3)))?;
+        let (a, b) = edge["name"].as_str()?.split_once('|')?;
+        let ((normal, _), (_, point)) = (plane(a)?, plane(b)?);
+        Some((0..3).map(|k| normal[k] * (point[k] - pick[k])).sum::<f64>() > 1e-6)
+    };
+    picks.iter().filter(|p| hollow(p) == Some(true)).copied().collect()
+}
+
+/// The history `h` with the edge sets of one radius of its fillets as one feature each, their
+/// hollow edges rounded before the others by one of their own (docs/fusion/MAPPING.md
+/// "Fillet"): with the tangent chains of the edges spelt out, and with the picked edges alone.
+/// Empty: no fillet has both kinds of edges in such sets.
+fn hollow_first(name: &str, h: &History, host: &mut dyn Host) -> Vec<History> {
+    let (mut chained, mut picked) = (h.clone(), h.clone());
+    let mut found = false;
+    for (first, sets) in h.sets_of_one_radius() {
+        let mut before = up_to_a_blend(name, h, &first, false);
+        if let Some(features) = before["features"].as_array_mut() {
+            features.pop();
+        }
+        let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+        let (Ok(faces), Ok(edges)) = (host.faces(&mut write), host.edges(&mut write)) else { continue };
+        let picks = h.fillet_picks(sets.clone());
+        let hollow: Vec<[f64; 3]> = edges.iter().flat_map(|(body, edges)| faces.iter().filter(move |f| f.0 == *body).flat_map(|f| hollow_edges(&f.1, edges, &picks)).collect::<Vec<_>>()).collect();
+        let Some(alone) = picked.sets_as_one(sets.clone(), &[]).hollow_first(&first, &hollow) else { continue };
+        picked = alone;
+        chained = chained.sets_as_one(sets.clone(), &edges).hollow_first(&first, &hollow).unwrap_or(chained);
+        found = true;
+    }
+    let mut out = if found { vec![chained, picked] } else { Vec::new() };
+    out.dedup();
+    out.iter_mut().for_each(History::tell_turns);
+    out
+}
+
+/// The middles of the edges round the one flat face of a body that all the points `picks` lie on
+/// and that has one of them on an edge: `faces` and `edges` as SolidCraft lists them.
+/// `None`: there is no such face, or not one alone.
+fn borders_of_one(faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Option<Vec<[f64; 3]>> {
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let mut found = faces.iter().filter_map(|f| {
+        let (normal, at, name) = (vector(&f["plane_normal"])?, vector(&f["point"])?, f["name"].as_str()?);
+        if faces.iter().filter(|g| g["name"] == name).count() > 1 || picks.iter().any(|p| (0..3).map(|k| normal[k] * (p[k] - at[k])).sum::<f64>().abs() > 1e-3) {
+            return None;
+        }
+        let round = edges.iter().filter(|e| e["name"].as_str().and_then(|n| n.split_once('|')).is_some_and(|(a, b)| a == name || b == name));
+        let round: Vec<[f64; 3]> = round.map(|e| vector(&e["mid"])).collect::<Option<_>>()?;
+        let met = round.iter().any(|m| picks.iter().any(|p| (0..3).all(|k| (m[k] - p[k]).abs() < 1e-3)));
+        met.then_some(round)
+    });
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// The history `h` with its fillets and chamfers of a picked face round the edges the face has in
+/// the body as built, where these are others than the file's copy of the face has
+/// (docs/fusion/MAPPING.md "A picked face"). `None`: there is none.
+fn bordered_as_built(name: &str, h: &History, host: &mut dyn Host) -> Option<History> {
+    let mut out = h.clone();
+    let blends = h.features.iter().filter_map(|f| match f {
+        Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } if h.bordered.contains(name) => Some(name.as_str()),
+        _ => None,
+    });
+    for blend in blends {
+        let Some((body, picks)) = out.blend(blend) else { continue };
+        let mut before = up_to_a_blend(name, &out, blend, false);
+        if let Some(features) = before["features"].as_array_mut() {
+            features.pop();
+        }
+        let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+        let (Ok(faces), Ok(edges)) = (host.faces(&mut write), host.edges(&mut write)) else { continue };
+        let of = |b: &&(String, Vec<Value>)| body.is_none_or(|n| n == b.0);
+        let mut round = faces.iter().filter(of).filter_map(|(b, faces)| borders_of_one(faces, &edges.iter().find(|e| e.0 == *b)?.1, picks));
+        let Some(now) = round.next().filter(|_| round.next().is_none()) else { continue };
+        let near = |p: &[f64; 3], all: &[[f64; 3]]| all.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3));
+        if !(now.len() == picks.len() && now.iter().all(|p| near(p, picks))) {
+            out = out.bordering(blend, now);
+        }
+    }
+    (out != *h).then_some(out)
+}
+
+/// The history `h` with each fillet, chamfer and DeleteFace SolidCraft refuses (`why`) asked for
+/// another way, and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
+/// feature. A SplitFace that divides nothing is left out ([`split_of_nothing`]), a DeleteFace is
+/// asked for with the flat faces beside it ([`deleting_beside`]), a fillet of several edge sets is asked for as one feature first. None: one is
 /// refused in every way, or something else is refused. The ways round the same edges by the
-/// same size, and the bodies are compared all the same.
-fn blends_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
+/// same size or take faces off, and the bodies are compared all the same.
+fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
     let mut h = h.clone();
     let mut why = why.to_string();
     loop {
+        let nothing = split_of_nothing(&h, &why).map(|split| h.without_split(split));
+        let deletion = deletion_refused(&h, &why).map(|(d, number)| (d.to_string(), number));
+        if nothing.is_some() || deletion.is_some() {
+            h = match (nothing, deletion) {
+                (Some(without), _) => without?,
+                (None, deletion) => deletion.and_then(|(d, number)| deleting_beside(name, &h, &d, number, host))?,
+            };
+            let reply = asked(host, &alone_document(name, &h));
+            why = refusals(&reply);
+            if let (true, Ok(reply)) = (why.is_empty(), reply) {
+                h.tell_turns();
+                return Some((h, reply));
+            }
+            continue;
+        }
         let blend = blend_refused(&h, &why)?.to_string();
         let sets = h.fillet_sets(&blend);
         if sets.as_ref().is_some_and(|(first, _)| h.as_one.contains_key(first)) {
@@ -1182,10 +1414,23 @@ fn blends_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -
             let single = h.count() > h.features.len();
             [false, true].iter().filter(|whole| **whole || single).all(|whole| ask(&up_to_a_blend(name, h, &blend, *whole)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
         };
-        let sets = h.sets_asked_again(&blend);
         h = match one {
             Some(one) => one,
-            None => h.turns_of(&blend).into_iter().map(|t| h.asked_again(&blend, t)).chain(sets).find(|h| builds(h, ask))?,
+            None => {
+                // a chamfer's flat corner is given up before anything else is; a turn the mitre
+                // builds with is asked for with the flat corner too
+                let mitred = h.corners_mitred(Some(&blend));
+                let plain = mitred.as_ref().unwrap_or(&h);
+                if mitred.is_some() && builds(plain, ask) {
+                    plain.clone()
+                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| builds(h, ask)) {
+                    let flat = h.asked_again(&blend, turn);
+                    if mitred.is_some() && !matches!(turn, crate::history::AnotherWay::Each) && builds(&flat, ask) { flat } else { turned }
+                } else {
+                    let every = h.corners_mitred(None);
+                    every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| builds(h, ask))?
+                }
+            }
         };
         let reply = ask(&alone_document(name, &h));
         why = refusals(&reply);
@@ -1408,22 +1653,76 @@ impl Decided {
 /// ([`History::with_picked_faces`]): the body's face can have changed since. One that gives
 /// other solids is asked before that with the tangent chains off that the file marks with 0.
 /// One refused, or that gives other solids, is asked with the edge sets of its fillets in the
-/// file's order. One that gives other solids and has cuts through all that remove nothing is
+/// file's order; one that gives other solids then with the hollow edges of sets of one radius
+/// first ([`hollow_first`]), then with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
+/// ([`bordered_as_built`]). Before these ways, one refused or that gives other solids is asked
+/// with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
 /// asked first with these cuts to the other side ([`History::cuts_turned`]). Last, one refused or
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
 ///
+/// One that fails in all these ways goes through them again with its chamfers' other corner
+/// ([`History::corners_mitred`], [`History::corners_cut`]), when SolidCraft's answer to it is
+/// another so.
+///
 /// `solids`: the design's document of exact solids, for a history with a base feature whose
 /// solid needs repair.
 fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let ways = candidate.history.as_ref().map_or([None, None], |h| [h.corners_mitred(None), h.corners_cut()]);
+    let others: Vec<import::Candidate> = ways.into_iter().flatten().map(|h| import::Candidate { history: Ok(h), ..candidate.clone() }).collect();
+    // what SolidCraft refuses up to the first of them has nothing to do with a corner before it
+    let mut up_to_first = Vec::new();
+    if let Ok(h) = &candidate.history {
+        for f in h.written(1, 1) {
+            let name = f["name"].as_str().unwrap_or_default().to_string();
+            let cornered = h.flat_corners.contains(&name) || h.untold_corners.contains(&name);
+            up_to_first.push(name);
+            if cornered {
+                break;
+            }
+        }
+    }
+    let names = |message: &Value, name: &str| message.as_str().is_some_and(|m| m.contains(&format!("({name}: ")) || m.contains(&format!("({name} edge ")));
+    let mut out = decide_with_its_corners(candidate, solids, host, keep);
+    for other in others {
+        let refused = out.about["reason"] == "history-rebuild";
+        if out.about["reason"] != "history-differs" && (!refused || up_to_first.iter().any(|name| names(&out.about["message"], name))) {
+            break;
+        }
+        let as_read = decide_as_read(other.clone(), solids, host, false);
+        if as_read.about["reason"].is_null() {
+            return as_read;
+        }
+        if as_read.about["message"] == out.about["message"] && as_read.built == out.built {
+            continue;
+        }
+        let second = decide_with_its_corners(other, solids, host, keep);
+        // of two that fail the one SolidCraft builds is the one to report, and to keep
+        if second.about["reason"].is_null() || (out.about["reason"] == "history-rebuild" && second.about["reason"] == "history-differs") {
+            out = second;
+        }
+    }
+    out
+}
+
+/// [`decide`] for the corners the history's chamfers have.
+fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
     let unchained = candidate.history.as_ref().ok().and_then(History::without_chains).map(|mut h| {
         h.tell_turns();
         import::Candidate { history: Ok(h), ..candidate.clone() }
     });
     let filed = candidate.history.as_ref().ok().and_then(History::sets_as_filed).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let rounded = candidate.history.as_ref().is_ok_and(|h| !h.one_radius.is_empty()).then(|| candidate.clone());
+    let alone = candidate.history.as_ref().ok().and_then(History::picked_alone).map(|mut h| {
+        h.tell_turns();
+        import::Candidate { history: Ok(h), ..candidate.clone() }
+    });
+    let faced = candidate.history.as_ref().ok().and_then(History::faces_repeated).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let bordered = candidate.history.as_ref().is_ok_and(|h| !h.bordered.is_empty()).then(|| candidate.clone());
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
+    let doubled = candidate.history.as_ref().is_ok_and(|h| !h.doubled().is_empty()).then(|| candidate.clone());
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
     let out = decide_as_read(candidate, solids, host, keep);
     if let Some(turnable) = turnable.filter(|_| out.about["reason"] == "history-differs") {
@@ -1432,6 +1731,12 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
             if second.about["outcome"] == "history" {
                 return second;
             }
+        }
+    }
+    if let Some(faced) = faced.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
+        let second = decide_as_read(faced, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
         }
     }
     if let Some(unchained) = unchained.filter(|_| out.about["reason"] == "history-differs") {
@@ -1444,6 +1749,36 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
         let second = decide_as_read(filed, solids, host, false);
         if second.about["outcome"] == "history" {
             return second;
+        }
+    }
+    if let Some(rounded) = rounded.filter(|_| out.about["reason"] == "history-differs") {
+        let ways = match (&rounded.history, host.as_deref_mut()) {
+            (Ok(h), Some(host)) => hollow_first(&rounded.name, h, host),
+            _ => Vec::new(),
+        };
+        for h in ways {
+            let second = decide_as_read(import::Candidate { history: Ok(h), ..rounded.clone() }, solids, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
+        }
+    }
+    if let Some(alone) = alone.filter(|_| out.about["reason"] == "history-differs") {
+        let second = decide_as_read(alone, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
+        }
+    }
+    if let Some(bordered) = bordered.filter(|_| out.about["reason"] == "history-differs") {
+        let now = match (&bordered.history, host.as_deref_mut()) {
+            (Ok(h), Some(host)) => bordered_as_built(&bordered.name, h, host),
+            _ => None,
+        };
+        if let Some(h) = now {
+            let second = decide_as_read(import::Candidate { history: Ok(h), ..bordered }, solids, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
         }
     }
     if let Some(again) = again.filter(|_| out.about["reason"] == "history-differs" || no_outline(&out.about)) {
@@ -1460,7 +1795,32 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
             }
         }
     }
+    if let Some(doubled) = doubled.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
+        if let Some(second) = doubled_drawn(&doubled, solids, host) {
+            return second;
+        }
+    }
     out
+}
+
+/// The history `candidate` with the outlines of extrudes drawn whose sketch has a curve twice
+/// ([`History::with_drawn_profiles`]), when it gives the stored solids so: of all of them, and
+/// then of no more than it takes.
+fn doubled_drawn(candidate: &import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>) -> Option<Decided> {
+    let h = candidate.history.as_ref().ok()?;
+    let mut ask = |extrudes: &[String]| {
+        let one = import::Candidate { history: Ok(h.with_drawn_profiles(extrudes)?), ..candidate.clone() };
+        Some(decide_as_read(one, solids, host, false)).filter(|d| d.about["outcome"] == "history")
+    };
+    let mut drawn = h.doubled();
+    let mut best = ask(&drawn)?;
+    for extrude in h.doubled() {
+        let fewer: Vec<String> = drawn.iter().filter(|e| **e != extrude).cloned().collect();
+        if let Some(d) = ask(&fewer) {
+            (best, drawn) = (d, fewer);
+        }
+    }
+    Some(best)
 }
 
 /// Whether SolidCraft refused the history `about` for a linked face it finds no outline of
@@ -1518,7 +1878,7 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         return out;
     }
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
-    let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. } | Feature::Surface { sheet: crate::history::Sheet::Revolve { .. }, .. })).count();
     let sweeps = h.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
     let pipes = h.features.iter().filter(|f| matches!(f, Feature::Pipe { .. })).count();
     let lofts = h.features.iter().filter(|f| matches!(f, Feature::Loft { .. })).count();
@@ -1528,7 +1888,9 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     let holes = h.features.iter().filter(|f| matches!(f, Feature::Hole { .. })).count();
     let combines = h.features.iter().filter(|f| matches!(f, Feature::Combine { .. })).count();
     let thickens = h.features.iter().filter(|f| matches!(f, Feature::Thicken { .. })).count();
-    for (key, value) in [("thickens", thickens), ("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
+    let patches = h.features.iter().filter(|f| matches!(f, Feature::Patch { .. })).count();
+    let stitches = h.features.iter().filter(|f| matches!(f, Feature::Stitch { .. })).count();
+    for (key, value) in [("patches", patches), ("stitches", stitches), ("thickens", thickens), ("features", h.features.len()), ("sketches", h.sketches()), ("extrudes", extrudes), ("revolves", revolves), ("sweeps", sweeps), ("pipes", pipes), ("lofts", lofts), ("primitives", primitives), ("fillets", fillets), ("chamfers", chamfers), ("holes", holes), ("combines", combines), ("params", h.params.len())] {
         out.about[key] = json!(value);
     }
     let [surfaces, _] = h.surfaces();
@@ -1558,11 +1920,10 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
             (reply, out.history) = (again, Some(other));
         }
     }
-    if let Some((other, again)) = out.history.as_ref().and_then(|h| blends_another_way(&name, h, &refusals(&reply), &mut **host)) {
+    if let Some((other, again)) = out.history.as_ref().and_then(|h| asked_another_way(&name, h, &refusals(&reply), &mut **host)) {
         out.about["loss"] = losses(&other);
         (reply, out.history) = (Ok(again), Some(other));
     }
-    let mut ask = |document: &Value| asked(&mut **host, document);
     let reply = match reply {
         Ok(reply) => reply,
         Err(why) => {
@@ -1603,8 +1964,11 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     let need = in_need(&reply, usize::MAX);
     if let (false, true) = (need.is_empty(), same.is_ok()) {
         let needy = needing(&reply).unwrap_or_else(|| built.clone());
-        let mut stored = || ask(&stored_document(&name, solids, component)).ok().and_then(|r| needing(&r)).unwrap_or_default();
-        if !needy.is_empty() && !no_sounder(&needy, &want, &stored()) {
+        let mut stands = || {
+            let alike = |stored: &[Value]| no_sounder(&needy, &want, stored);
+            alike(&needing_in_time(&stored_document(&name, solids, component), &mut **host, alike))
+        };
+        if !needy.is_empty() && !stands() {
             out.refuse(true, "history-rebuild", "", repair_refused(&need[0].1), keep);
             return out;
         }
@@ -1628,6 +1992,16 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     if let (false, Some(loss)) = (hollow.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "closed-cavities", "count": hollow.len(),
                           "message": format!("cuts leave a closed cavity inside a body, in the file as here: SolidCraft marks them with a warning ({})", hollow.join(", ")) }));
+    }
+    let whole = noted(&reply, takes_whole);
+    if let (false, Some(loss)) = (whole.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "bodies-cut-away", "count": whole.len(),
+                          "message": format!("cuts take whole bodies away, in the file as here: SolidCraft marks them with a warning ({})", whole.join(", ")) }));
+    }
+    let more = noted(&reply, closes_the_rest);
+    if let (false, Some(loss)) = (more.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "pattern-faces-more", "count": more.len(),
+                          "message": format!("patterns of faces repeat faces beside the ones the file picks, those that close the same pocket or boss: SolidCraft marks them with a warning ({})", more.join(", ")) }));
     }
     let sharp = noted(&reply, chain_left_sharp);
     if let (false, Some(loss)) = (sharp.is_empty(), out.about["loss"].as_array_mut()) {
@@ -1676,12 +2050,12 @@ fn repairs_in_design(all: &mut [Decided], reply: &Value, solids: &Value, host: &
         let alike = |a: &Value, b: &Value| ["volume_mm3", "area_mm2"].iter().all(|n| matches!((a[n].as_f64(), b[n].as_f64()), (Some(a), Some(b)) if (a - b).abs() <= REL * a.abs().max(1.0)));
         let built = d.built.iter().flatten();
         let needy: Vec<Value> = built.filter(|b| there.as_ref().is_none_or(|t| t.iter().any(|n| alike(b, n)))).cloned().collect();
-        let mut stored = || {
+        let mut stands = || {
             let document = stored_document(d.about["name"].as_str().unwrap_or_default(), solids, d.component);
-            let reply = host.look(&mut |out| serde_json::to_writer(out, &document).map_err(std::io::Error::other)).ok()?;
-            needing(&reply)
+            let alike = |stored: &[Value]| no_sounder(&needy, d.stored.as_deref().unwrap_or_default(), stored);
+            alike(&needing_in_time(&document, host, alike))
         };
-        if !needy.is_empty() && !no_sounder(&needy, d.stored.as_deref().unwrap_or_default(), &stored().unwrap_or_default()) {
+        if !needy.is_empty() && !stands() {
             unsound.push((k, repair_refused(&own[0].1)));
             continue;
         }
@@ -2001,7 +2375,7 @@ fn history_within(histories: Vec<import::Candidate>, solids: &Value, mut host: O
         "components_no_history": none,
         "components_solids": all.len() - kept.len() - base - none,
         "features": sum("features"), "sketches": sum("sketches"), "extrudes": sum("extrudes"), "revolves": sum("revolves"), "sweeps": sum("sweeps"), "pipes": sum("pipes"), "lofts": sum("lofts"), "primitives": sum("primitives"), "fillets": sum("fillets"), "chamfers": sum("chamfers"), "holes": sum("holes"), "combines": sum("combines"), "params": sum("params"),
-        "thickens": sum("thickens"), "surfaces": sum("surfaces"), "surfaces_placed": sum("surfaces_placed"), "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
+        "thickens": sum("thickens"), "patches": sum("patches"), "stitches": sum("stitches"), "surfaces": sum("surfaces"), "surfaces_placed": sum("surfaces_placed"), "built": sum("built"), "stored": sum("stored"), "used_up": sum("used_up"), "within_tolerance": sum("within_tolerance"),
         "components_within_tolerance": kept.iter().filter(|d| near(&d.about)).count(),
         "tolerance_mm": kept.iter().filter_map(|d| d.about["tolerance_mm"].as_f64()).fold(0.0, f64::max),
         "loss": loss,
@@ -2132,16 +2506,24 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "full-round-fixed" => ("Full round with a fixed radius", "feature", "degraded"),
         "rule-fillet-edges" => ("Rule fillet on fixed edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
+        "chamfer-corner-mitred" => ("Flat corner of a chamfer as SolidCraft's mitre", "feature", "degraded"),
+        "chamfer-corner-assumed" => ("Corner of a chamfer not told by the file", "feature", "degraded"),
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
         "faces-cut-again" => ("Pattern or mirror of faces repeats a cut of the same hole", "pattern", "degraded"),
         "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
+        "delete-face-more" => ("Face taken away with a picked one, picked too", "face", "degraded"),
+        "hollow-edges-first" => ("Fillet as two features, hollow edges first", "feature", "degraded"),
         "blend-by-edge" => ("Fillet or chamfer as one feature for each edge", "feature", "degraded"),
+        "tangent-chain-off" => ("Tangent chain off, its edges named one by one", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
         "pipe-fixed" => ("Pipe along its whole path, without the parameters of its distances", "pipe", "degraded"),
+        "pipe-path-drawn" => ("Path of a pipe in space in a 3D sketch of its own", "pipe", "degraded"),
+        "pipe-past-end" => ("Straight piece of a pipe past the end of its path", "pipe", "degraded"),
         "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
+        "sheet-as-extrude" => ("flat sheet on both sides of its sketch as an extrude", "sheet metal", "degraded"),
         "sheet-k-factor" => ("sheet metal rule without a K factor", "sheet metal", "degraded"),
         "split-sides-assumed" => ("Split whose pieces' order is not shown", "split", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
@@ -2155,7 +2537,10 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
         "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
         "cut-other-side" => ("Cut through all to the side that has material", "extrude", "degraded"),
+        "pattern-faces-more" => ("Patterns of faces with the faces that close them", "pattern", "degraded"),
+        "bodies-cut-away" => ("Cuts that take a whole body away", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
+        "patch-unused" => ("Patch whose surface nothing takes left out", "patch", "dropped"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
         "pcb-plating" => ("Plating of a PCB layout's holes as plain circles", "plated hole", "degraded"),
@@ -2171,7 +2556,9 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "sketch-helper-lines" => ("Lines that shape splines, ellipses and texts left out", "line", "dropped"),
         "sketch-texts" => ("Texts of sketches not imported", "text", "dropped"),
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
+        "doubled-outlines" => ("Extrudes of a sketch with a curve twice, drawn", "feature", "degraded"),
         "profile-outlines" => ("Extrudes with their profile drawn from their own faces", "feature", "degraded"),
+        "emboss-wrapped" => ("Emboss round a cylinder from a copy of its sketch", "feature", "degraded"),
         "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),
@@ -2188,6 +2575,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "cut-of-nothing" => ("Cut before the first body left out", "extrude", "dropped"),
+        "split-face-nothing" => ("SplitFace that divides nothing left out", "split_face", "dropped"),
         "faces-not-moved" => ("MoveFace that changes no face left out", "move_face", "dropped"),
         "faces-one-by-one" => ("MoveFace or OffsetFaces as one feature for each face", "move_face", "degraded"),
         "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
@@ -2209,6 +2598,8 @@ fn counted(count: u64, noun: &str) -> String {
     let plural = match noun {
         "body" => "bodies",
         "surface body" => "surface bodies",
+        "Patch" => "Patches",
+        "Stitch" => "Stitches",
         "sketch" => "sketches",
         "box or cylinder" => "boxes or cylinders",
         _ if count == 1 => return format!("1 {noun}"),
@@ -2337,7 +2728,7 @@ pub fn told(report: &Value, checked: &Checked) -> Value {
     if is_history {
         let count = |key: &str| about[key].as_u64().unwrap_or(0);
         let mut kinds = vec![counted(count("sketches"), "sketch"), counted(count("extrudes"), "extrude")];
-        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine"), ("thickens", "Thicken"), ("surfaces", "surface body")] {
+        for (key, noun) in [("revolves", "revolve"), ("sweeps", "sweep"), ("pipes", "pipe"), ("lofts", "loft"), ("primitives", "box or cylinder"), ("fillets", "fillet"), ("chamfers", "chamfer"), ("holes", "hole"), ("combines", "Combine"), ("thickens", "Thicken"), ("patches", "Patch"), ("stitches", "Stitch"), ("surfaces", "surface body")] {
             if count(key) > 0 {
                 kinds.push(counted(count(key), noun));
             }
@@ -3131,6 +3522,8 @@ mod tests {
     /// Says of the base feature of a history that its solid needs repair, alone or only in
     /// the design, and of the exact solid when `stored`.
     struct Needy {
+        /// How often it says nothing of the exact solid before its check is through.
+        late: usize,
         alone: bool,
         /// Whether the body of the history needs it, or a later feature used that solid up.
         body: bool,
@@ -3153,11 +3546,21 @@ mod tests {
             let mut body = built(if exact { 8.0 } else { self.volume }, [1.0; 3]);
             body["name"] = json!("A (1)");
             let mut reply = json!({ "timeline": timeline, "defects": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [body] });
-            if says && (exact || self.body) {
+            if says && (exact || self.body) && !(exact && self.late > 0) {
                 reply["defects"] = json!([{ "body": "A (1)", "detail": REPAIR, "kind": "needs_repair" }]);
             }
             all_words(&mut reply);
             Ok(reply)
+        }
+
+        fn repair_now(&mut self) -> Option<Value> {
+            self.late = self.late.saturating_sub(1);
+            let mut reply = json!({ "timeline": [], "defects": [] });
+            if self.stored && self.late == 0 {
+                reply["defects"] = json!([{ "body": "A (1)", "detail": REPAIR, "kind": "needs_repair" }]);
+            }
+            all_words(&mut reply);
+            Some(reply["repair"].take())
         }
     }
 
@@ -3171,11 +3574,16 @@ mod tests {
         if let Some(Feature::Extrude { sketch, .. }) = h.features.last_mut() {
             *sketch = 1;
         }
+        let late = std::cell::Cell::new(0);
         let asked = |alone: bool, body: bool, stored: bool, volume: f64| {
-            let got = history(vec![candidate(4, "a", Ok(h.clone()))], &solids, Some(&mut Needy { alone, body, stored, volume }), false);
+            let got = history(vec![candidate(4, "a", Ok(h.clone()))], &solids, Some(&mut Needy { late: late.get(), alone, body, stored, volume }), false);
             let named = got.report["loss"].as_array().unwrap().iter().any(|l| l["code"] == "base-needs-repair" && l["count"] == 1 && l["message"].as_str().unwrap().contains("Base Feature1: solid 'A (1)': needs repair"));
             (got.report["components"][0]["reason"].as_str().unwrap_or("history").to_string(), named)
         };
+        // said of the exact solid only when SolidCraft has checked it: waited for
+        late.set(1000);
+        assert_eq!([true, false].map(|alone| asked(alone, true, true, 8.0)), [("history".to_string(), true), ("history".to_string(), true)]);
+        late.set(0);
         // said of the history alone, as on the command line, or in the design only, as the
         // plugin's `evaluate` can: the same answer
         for alone in [true, false] {
@@ -3230,11 +3638,13 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_joined_later_and_a_closed_cavity_stand_and_are_named() {
+    fn a_piece_joined_later_a_closed_cavity_and_a_body_cut_away_stand_and_are_named() {
         let feature = |warning: &str| json!({ "name": "Extrude1", "type": "ExtrudeFeature", "error": null, "warning": warning });
         let apart = "the joined piece doesn't touch `Body 5`, so `Body 5` is now in 2 separate pieces (New Body makes it a body of its own)";
         let cavity = "the cut leaves a closed cavity inside `Body 5` that opens on no face, taking 90.79 mm³ (extend the tool through the face to open it)";
-        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows)] {
+        let more = "also copied 1 more face of the same pocket or boss, which the picked faces need to close";
+        let gone = "the cut removes all of `Body1 (1)`, `Body1 (2)`";
+        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows), (gone, takes_whole), (more, closes_the_rest)] {
             assert_eq!(said(&feature(words)), None);
             assert_eq!(noted(&json!({ "timeline": [feature(words), feature("")] }), such), [format!("Extrude1: {words}")]);
             let other = format!("{words}; something else");
@@ -3463,6 +3873,100 @@ mod tests {
     }
 
     #[test]
+    fn a_split_of_faces_that_divides_nothing_is_left_out() {
+        /// Refuses every SplitFace, and says `first` of another feature before it.
+        struct Beside(&'static str);
+        impl Host for Beside {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let splits = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "split_face");
+                let said: Vec<String> = splits.map(|f| format!("{}{}: invalid input: the tool does not cross the selected faces", self.0, f["name"].as_str().unwrap())).collect();
+                match said.is_empty() {
+                    true => Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] })),
+                    false => Err(said.join("; ")),
+                }
+            }
+        }
+        let mut h = a_history();
+        for name in ["SplitFace1", "SplitFace1 (2)"] {
+            let by = crate::history::FaceCut::Plane([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+            h.features.push(Feature::SplitFace { name: name.into(), body: None, faces: vec![[1.0; 3]], by });
+        }
+        let decided = |first| {
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut Beside(first) as &mut dyn Host), true);
+            let left = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "split-face-nothing").map(|l| l["count"].clone());
+            (got.about["reason"].clone(), left)
+        };
+        assert_eq!(decided(""), (Value::Null, Some(json!(2))));
+        // behind a feature that fails nothing says what the split would meet
+        assert_eq!(decided("Extrude1: too large; "), (json!("history-rebuild"), None));
+    }
+
+    #[test]
+    fn a_refused_face_deletion_is_asked_for_with_the_flat_faces_beside_it() {
+        /// Deletes only when the faces at these `z` are picked; `far`: the flat face beside the
+        /// picked one.
+        struct Notch {
+            takes: Vec<f64>,
+            far: &'static str,
+            volume: f64,
+            asked: usize,
+        }
+        const WHY: &str = "invalid input: Delete Face: face 3 (a plane), borders face 7, a cylinder: healing this selection requires planar neighbours to close the gap";
+        impl Host for Notch {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let deletion = design["features"].as_array().unwrap().iter().find(|f| f["type"] == "delete_face").unwrap();
+                let picked: Vec<f64> = deletion["faces"].as_array().unwrap().iter().map(|p| p[2].as_f64().unwrap()).collect();
+                if picked != self.takes {
+                    return Err(format!("DeleteFace1: {WHY}"));
+                }
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(self.volume, [1.0; 3])] }))
+            }
+            fn edges(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let names = ["bore|picked", "picked|far", "top|picked", "top|bore"];
+                Ok(vec![("Body1".into(), names.map(|n| json!({ "name": n })).to_vec())])
+            }
+            fn faces(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                assert!(design["features"].as_array().unwrap().iter().all(|f| f["type"] != "delete_face"));
+                let flat = |index: u64, name: &str, z: f64| json!({ "index": index, "name": name, "plane_normal": [0.0, 0.0, 1.0], "point": [0.0, 0.0, z] });
+                let faces = vec![json!({ "index": 7, "name": "bore", "point": [0.0, 0.0, 9.0] }), flat(3, "picked", 1.0), flat(4, self.far, 2.0), flat(5, "top", 3.0)];
+                Ok(vec![("Body1".into(), faces)])
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Delete { name: "DeleteFace1".into(), body: None, faces: vec![[0.5, 0.5, 1.0]] });
+        let decided = |takes: &[f64], far, volume| {
+            let mut host = Notch { takes: takes.to_vec(), far, volume, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+            let told = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "delete-face-more").map(|l| l["count"].clone());
+            (got.about["reason"].clone(), told, host.asked)
+        };
+        // as the file picks it: nothing more is asked
+        assert_eq!(decided(&[1.0], "far", 8.0), (Value::Null, None, 1));
+        // with one flat face beside it, or both
+        assert_eq!(decided(&[1.0, 2.0], "far", 8.0), (Value::Null, Some(json!(1)), 3));
+        assert_eq!(decided(&[1.0, 2.0, 3.0], "far", 8.0), (Value::Null, Some(json!(2)), 5));
+        // the other solid is no history
+        assert_eq!(decided(&[1.0, 2.0], "far", 7.0).0, json!("history-differs"));
+        // no way builds, and a face with no edge to it is not tried
+        assert_eq!(decided(&[4.0], "far", 8.0).0, json!("history-rebuild"));
+        assert_eq!(decided(&[1.0, 2.0], "apart", 8.0).0, json!("history-rebuild"));
+        // refused by something else first, or for another reason
+        assert_eq!(deletion_refused(&h, &format!("DeleteFace1: {WHY}; Fillet1: too large")), Some(("DeleteFace1", 3)));
+        assert_eq!(deletion_refused(&h, &format!("Extrude1: too large; DeleteFace1: {WHY}")), None);
+        assert_eq!(deletion_refused(&h, "DeleteFace1: invalid input: no face at [0, 0, 1]"), None);
+    }
+
+    #[test]
     fn the_sets_of_a_refused_fillet_are_asked_for_as_one_feature() {
         /// Builds a fillet only as one feature with these radii; lists `edges` for its body.
         struct AsOne {
@@ -3511,6 +4015,141 @@ mod tests {
         // not as one either: it stays as the file has it
         let not = decided(json!("none"), edges);
         assert_eq!((not.0, not.1, not.2), (json!("history-rebuild"), false, false));
+    }
+
+    #[test]
+    fn a_hollow_edge_is_told_from_an_outer_one_by_the_faces_beside_it() {
+        let flat = |name: &str, normal: [f64; 3], at: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": at });
+        let edge = |name: &str, mid: [f64; 3]| json!({ "name": name, "mid": mid });
+        // a step: its floor meets the riser in a hollow edge, the riser the top in an outer one
+        let faces = [flat("floor", [0.0, 0.0, 1.0], [5.0, 0.0, 0.0]), flat("riser", [1.0, 0.0, 0.0], [0.0, 0.0, 2.0]), flat("top", [0.0, 0.0, 1.0], [-5.0, 0.0, 4.0]), json!({ "name": "bore" })];
+        let edges = [edge("floor|riser", [0.0; 3]), edge("riser|top", [0.0, 0.0, 4.0]), edge("top|bore", [-5.0, 1.0, 4.0])];
+        let picks = [[0.0; 3], [0.0, 0.0, 4.0], [-5.0, 1.0, 4.0], [9.0; 3]];
+        assert_eq!(hollow_edges(&faces, &edges, &picks), [[0.0; 3]]);
+    }
+
+    /// What a stand-in lists: the faces and the edges of its one body.
+    type Listed = (Vec<Value>, Vec<Value>);
+
+    /// Gives a body of 8 mm³ when its fillets and chamfers are the ones `wants`, by the x of
+    /// their edges, else one of 7.
+    struct Rounds {
+        wants: Vec<Vec<f64>>,
+        listed: Listed,
+    }
+
+    impl Host for Rounds {
+        fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+            let mut bytes = Vec::new();
+            design(&mut bytes).map_err(|e| e.to_string())?;
+            let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let blends = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "fillet" || f["type"] == "chamfer");
+            let got: Vec<Vec<f64>> = blends.map(|f| f["edges"].as_array().unwrap().iter().map(|e| e[0].as_f64().unwrap()).collect()).collect();
+            let volume = if got == self.wants { 8.0 } else { 7.0 };
+            Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+        }
+        fn edges(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+            Ok(vec![("Body 1".into(), self.listed.1.clone())])
+        }
+        fn faces(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+            Ok(vec![("Body 1".into(), self.listed.0.clone())])
+        }
+    }
+
+    #[test]
+    fn a_fillet_that_gives_another_solid_is_asked_for_with_its_hollow_edges_first() {
+        let flat = |name: &str, normal: [f64; 3], at: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": at });
+        let edge = |name: &str, x: f64| json!({ "name": name, "start": [x, -1.0, 0.0], "mid": [x, 0.0, 0.0], "end": [x, 1.0, 0.0], "length": 2.0 });
+        let faces = vec![flat("a", [0.0, 0.0, 1.0], [5.0, 0.0, 0.0]), flat("b", [1.0, 0.0, 0.0], [1.0, 0.0, 2.0]), flat("c", [1.0, 0.0, 0.0], [8.0, 0.0, -2.0])];
+        let edges = vec![edge("a|b", 1.0), edge("a|c", 8.0), edge("c|a", 9.0)];
+        let mut h = a_history();
+        for (name, at) in [("Fillet1", vec![8.0]), ("Fillet1 (2)", vec![1.0, 9.0])] {
+            h.features.push(Feature::Fillet { name: name.into(), edges: at.into_iter().map(|x| [x, 0.0, 0.0]).collect(), radius: "1 mm".into(), body: None });
+        }
+        h.one_radius = vec![vec!["Fillet1".into(), "Fillet1 (2)".into()]];
+        let decided = |wants: Vec<Vec<f64>>| {
+            let mut host = Rounds { wants, listed: (faces.clone(), edges.clone()) };
+            decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true).about["reason"].clone()
+        };
+        assert_eq!(decided(vec![vec![8.0], vec![1.0, 9.0]]), Value::Null);
+        assert_eq!(decided(vec![vec![1.0], vec![8.0, 9.0]]), Value::Null);
+        assert_eq!(decided(vec![vec![8.0, 9.0], vec![1.0]]), json!("history-differs"));
+        // and in one set
+        let mut h = a_history();
+        h.features.push(Feature::Fillet { name: "Fillet1".into(), edges: [8.0, 1.0, 9.0].map(|x| [x, 0.0, 0.0]).to_vec(), radius: "1 mm".into(), body: None });
+        h.one_radius = vec![vec!["Fillet1".into()]];
+        let mut host = Rounds { wants: vec![vec![1.0], vec![8.0, 9.0]], listed: (faces.clone(), edges.clone()) };
+        let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+        assert_eq!(got.about["reason"], Value::Null);
+        assert!(got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "hollow-edges-first"));
+    }
+
+    #[test]
+    fn a_blend_of_a_picked_face_takes_the_edges_the_face_has_as_built() {
+        let flat = |name: &str, normal: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": [0.0, 0.0, 0.0] });
+        let edge = |name: &str, x: f64| json!({ "name": name, "mid": [x, 0.0, 0.0] });
+        let faces = vec![flat("top", [0.0, 0.0, 1.0]), flat("side", [1.0, 0.0, 0.0])];
+        // the edge at 5 was one, and is two by now
+        let edges = vec![edge("top|side", 1.0), edge("x|top", 4.0), edge("x|top", 6.0), edge("side|x", 9.0)];
+        let mut h = a_history();
+        h.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[1.0, 0.0, 0.0], [5.0, 0.0, 0.0]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        let mut decided = |bordered: bool, wants: &[f64]| {
+            h.bordered = bordered.then(|| "Chamfer1".to_string()).into_iter().collect();
+            let mut host = Rounds { wants: vec![wants.to_vec()], listed: (faces.clone(), edges.clone()) };
+            decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true).about["reason"].clone()
+        };
+        assert_eq!(decided(true, &[1.0, 5.0]), Value::Null);
+        assert_eq!(decided(true, &[1.0, 4.0, 6.0]), Value::Null);
+        assert_eq!(decided(true, &[1.0, 4.0]), json!("history-differs"));
+        // edges picked one by one stay as they are
+        assert_eq!(decided(false, &[1.0, 4.0, 6.0]), json!("history-differs"));
+    }
+
+    #[test]
+    fn a_chamfers_corner_is_asked_for_as_the_file_says_and_then_the_other_way() {
+        /// Gives the stored body for the corner `wants`, another for the other one; `refuses` the
+        /// key with SolidCraft's words.
+        struct Cornered {
+            wants: Option<&'static str>,
+            refuses: bool,
+            asked: usize,
+        }
+        impl Host for Cornered {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let corner = design["features"].as_array().unwrap().iter().find(|f| f["name"] == "Chamfer1").and_then(|f| f["corner"].as_str().map(String::from));
+                if self.refuses && corner.is_some() {
+                    return Err("Chamfer1: the corner is refused".into());
+                }
+                let volume = if corner.as_deref() == self.wants { 8.0 } else { 7.0 };
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[1.0; 3], [2.0; 3], [3.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        let named = || std::collections::BTreeSet::from(["Chamfer1".to_string()]);
+        let flat = History { flat_corners: named(), ..h.clone() };
+        let untold = History { untold_corners: named(), ..h.clone() };
+        let decided = |h: &History, wants, refuses| {
+            let mut host = Cornered { wants, refuses, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            let codes: Vec<String> = got.about["loss"].as_array().unwrap().iter().map(|l| l["code"].as_str().unwrap().to_string()).filter(|c| c.starts_with("chamfer-corner")).collect();
+            (got.about["reason"].clone(), codes.join(" "), host.asked)
+        };
+        assert_eq!(decided(&flat, Some("chamfer"), false), (Value::Null, String::new(), 1));
+        // the mitre where the flat face gives another solid, or is refused
+        let mitred = "chamfer-corner-mitred".to_string();
+        assert_eq!((decided(&flat, None, false).0, decided(&flat, None, false).1), (Value::Null, mitred.clone()));
+        assert_eq!((decided(&flat, None, true).0, decided(&flat, None, true).1), (Value::Null, mitred));
+        // the file does not say it: the mitre first
+        assert_eq!(decided(&untold, None, false), (Value::Null, String::new(), 1));
+        let (reason, code, _) = decided(&untold, Some("chamfer"), false);
+        assert_eq!((reason, code.as_str()), (Value::Null, "chamfer-corner-assumed"));
+        // neither gives the stored solid
+        assert_eq!(decided(&flat, Some("blend"), false).0, json!("history-differs"));
     }
 
     #[test]
@@ -3627,6 +4266,56 @@ mod tests {
         assert_eq!(by(&h, f64::NAN, 8.0, ("Extrude1", "no body to cut")), (json!("solids"), json!("history-rebuild"), false, 1));
         // neither: the first answer stands
         assert_eq!(decided(&h, 9.0, 7.0), (json!("solids"), json!("history-differs"), false, 2));
+    }
+
+    #[test]
+    fn extrudes_of_a_sketch_with_a_curve_twice_are_drawn_when_that_alone_gives_the_solids() {
+        /// Builds the stored solid when the extrudes `needs` stand on a drawn outline.
+        struct Regions {
+            needs: Vec<&'static str>,
+            designs: Vec<Value>,
+        }
+        impl Host for Regions {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let features = design["features"].as_array().unwrap();
+                let named = |name: &str| features.iter().position(|f| f["name"] == name);
+                let right = self.needs.iter().all(|e| {
+                    let (Some(at), Some(profile)) = (named(e), named(&format!("{e} (profile)"))) else { return false };
+                    profile + 1 == at && features[at]["sketch"] == features[profile]["id"] && features[at]["profiles"]["points"] == json!([[3.0, 3.0]])
+                });
+                self.designs.push(design);
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(if right { 8.0 } else { 9.0 }, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        let mut second = h.features[1].clone();
+        let Feature::Extrude { name, .. } = &mut second else { unreachable!() };
+        *name = "Extrude2".into();
+        h.features.push(second);
+        let drawn = |e| crate::history::Profiled::of(e, json!({ "points": [], "curves": [], "constraints": [] }), vec![[3.0, 3.0]]);
+        let ask = |h: &History, needs: &[&'static str]| {
+            let mut host = Regions { needs: needs.to_vec(), designs: vec![] };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            let said = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "doubled-outlines").map(|l| l["count"].clone());
+            let names = got.history.map(|h| h.features.iter().filter_map(|f| match f { Feature::Sketch { name, .. } => Some(name.clone()), _ => None }).collect::<Vec<_>>());
+            (got.about["outcome"].clone(), said, names.unwrap_or_default(), host.designs.len())
+        };
+        // no curve twice: one question
+        assert_eq!(ask(&h, &["Extrude1"]).3, 1);
+        h.profiled = vec![drawn("Extrude1"), drawn("Extrude2")];
+        // built as read: nothing drawn
+        assert_eq!(ask(&h, &[]), (json!("history"), None, vec!["Sketch1".to_string()], 1));
+        // the one that needs it, or both; the file's sketch stays. With none drawn it is not asked again
+        let names = |x: &[&str]| x.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(ask(&h, &["Extrude1"]), (json!("history"), Some(json!(1)), names(&["Sketch1", "Extrude1 (profile)"]), 4));
+        assert_eq!(ask(&h, &["Extrude2"]), (json!("history"), Some(json!(1)), names(&["Sketch1", "Extrude2 (profile)"]), 3));
+        assert_eq!(ask(&h, &["Extrude1", "Extrude2"]), (json!("history"), Some(json!(2)), names(&["Sketch1", "Extrude1 (profile)", "Extrude2 (profile)"]), 4));
+        // it does not help: the first answer stands
+        let got = ask(&h, &["Extrude3"]);
+        assert_eq!((got.0, got.1, got.3), (json!("solids"), None, 2));
     }
 
     #[test]
