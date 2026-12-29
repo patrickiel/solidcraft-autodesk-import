@@ -39,6 +39,16 @@ pub const ARC_3D: &str = "9e43716a";
 /// A line of a 3D sketch that names the point at its middle too (the segments of a route).
 pub const LINE_3D_MIDDLE: &str = "c1a45d98";
 pub const ENTITY_ATTRIBUTE: &str = "90874d15";
+/// A sketch block, one placed in a sketch or a block, and the numbers a sketch gives the
+/// entities of its placed blocks.
+pub const BLOCK: &str = "86a4aac4";
+pub const PLACED_BLOCK: &str = "4cf1124c";
+pub const BLOCK_NUMBERS: &str = "dbdd00e3";
+pub const BLOCK_NUMBER: &str = "aca8c0a4";
+/// An entity of a placed block, as the constraints of the sketch name it, and what holds the
+/// entities of a placed block together.
+pub const BLOCK_ENTITY: &str = "18a9717e";
+pub const BLOCK_HOLD: &str = "f2568dcf";
 pub const PROJECTION_LINK: &str = "64de16f3";
 pub const LABEL: &str = "2b48a42b";
 pub const FEATURE: &str = "90874d91";
@@ -375,6 +385,30 @@ pub enum Body {
     EntityAttribute {
         owner: u32,
         entity_number: u32,
+    },
+    /// A sketch block: what is drawn in it.
+    Block {
+        entities: Vec<u32>,
+    },
+    /// The sketch block `block`, placed: `matrix` takes its points (cm) to where they are.
+    PlacedBlock {
+        block: u32,
+        matrix: [[f64; 3]; 3],
+    },
+    /// `entries`: a `BLOCK_NUMBER` and the number the sketch gives that entity.
+    BlockNumbers {
+        sketch: u32,
+        entries: Vec<(u32, u32)>,
+    },
+    /// The numbers of the placed blocks an entity is in, the outermost first, then its own
+    /// number in the innermost.
+    BlockNumber {
+        path: Vec<u32>,
+    },
+    /// The entity `entity` of a block, in the placed blocks `placed`, the outermost first.
+    BlockEntity {
+        placed: Vec<u32>,
+        entity: u32,
     },
     ProjectionLink {
         curve: u32,
@@ -1146,6 +1180,61 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 entity_number: r.at_end(8)?.u32()?,
             }
         }
+        BLOCK => {
+            r.head_as()?;
+            r.u32()?;
+            Body::Block { entities: r.refs(8)? }
+        }
+        PLACED_BLOCK => {
+            r.head_bf()?;
+            r.reference()?;
+            let block = r.reference()?;
+            r.reference()?;
+            let (m1, m2) = (r.c.u16()?, r.c.u16()?);
+            let mut matrix = [[0.0; 3]; 3];
+            for j in 0..9 {
+                matrix[j / 3][j % 3] = match (m1 >> j & 1, m2 >> j & 1) {
+                    (1, 0) => 1.0,
+                    (0, 0) => r.f64()?,
+                    (1, _) => -1.0,
+                    _ => 0.0,
+                };
+            }
+            Body::PlacedBlock { block, matrix }
+        }
+        BLOCK_ENTITY => {
+            r.head_bf()?;
+            r.reference()?;
+            Body::BlockEntity {
+                placed: r.refs(2)?,
+                entity: r.reference()?,
+            }
+        }
+        BLOCK_NUMBERS => {
+            r.skip(14)?;
+            let sketch = r.reference()?;
+            let count = r.u32()?;
+            let mut entries = Vec::new();
+            for _ in 0..count {
+                let entry = r.reference()?;
+                r.skip(4)?;
+                entries.push((entry, r.u32()?));
+                r.skip(4)?;
+            }
+            Body::BlockNumbers { sketch, entries }
+        }
+        BLOCK_NUMBER => {
+            r.skip(14)?;
+            let number = r.u32()?;
+            r.skip(4)?;
+            let count = r.u32()?;
+            let mut path = Vec::new();
+            for _ in 0..count {
+                path.push(r.u32()?);
+            }
+            path.push(number);
+            Body::BlockNumber { path }
+        }
         PROJECTION_LINK => {
             r.head_a()?;
             r.skip(4)?;
@@ -1861,6 +1950,8 @@ pub struct Model<'a> {
     /// node number -> message
     pub failed: BTreeMap<u32, String>,
     unnamed: BTreeSet<String>,
+    /// Placed block of a sketch -> its curves, as curves of that sketch.
+    block_curves: BTreeMap<u32, Vec<u32>>,
 }
 
 impl<'a> Model<'a> {
@@ -1976,11 +2067,41 @@ impl<'a> Model<'a> {
             records,
             failed,
             unnamed,
+            block_curves: BTreeMap::new(),
         };
         if !layout.bound_sketch {
             model.sketches_of_bounds();
         }
+        model.draw_blocks();
         model
+    }
+
+    /// Adds the entities of the placed sketch blocks to the sketches they are placed in, under
+    /// node numbers after the file's own.
+    fn draw_blocks(&mut self) {
+        let added = crate::blocks::added(self, self.raw.len() as u32 + 1);
+        for (sketch, new) in added.entities {
+            if let Some(Some(Record { body: Body::Sketch { entities, .. }, .. })) =
+                self.records.get_mut(sketch as usize - 1)
+            {
+                entities.extend(new);
+            }
+        }
+        for r in self.records.iter_mut().flatten() {
+            if let Body::Constraint { items, .. } = &mut r.body {
+                for item in items {
+                    *item = *added.named.get(item).unwrap_or(item);
+                }
+            }
+        }
+        self.block_curves = added.curves;
+        self.records.extend(added.records.into_iter().map(Some));
+    }
+
+    /// The curves of the sketch that a sketch block placed in it stands for; none when they are
+    /// not carried over.
+    pub fn block_curves(&self, placed: u32) -> Option<&[u32]> {
+        self.block_curves.get(&placed).map(Vec::as_slice)
     }
 
     /// The sketch of each bound that does not name it: the one its loops' pieces are in, when
@@ -2023,12 +2144,17 @@ impl<'a> Model<'a> {
     }
 
     pub fn type_of(&self, number: u32) -> Option<&'a str> {
-        Some(
-            self.raw
-                .get((number as usize).checked_sub(1)?)?
-                .type_id
-                .as_str(),
-        )
+        let i = (number as usize).checked_sub(1)?;
+        match self.raw.get(i) {
+            Some(n) => Some(n.type_id.as_str()),
+            // an entity of a placed sketch block
+            None => {
+                let id = self.records.get(i)?.as_ref()?.type_id.as_str();
+                [POINT, LINE, CIRCLE, ELLIPSE, FIT_SPLINE, CURVE, ENTITY_ATTRIBUTE]
+                    .into_iter()
+                    .find(|&t| t == id)
+            }
+        }
     }
 
     /// Whether a feature node is switched off: bit 0x4 of the flags of its header A
@@ -2193,7 +2319,12 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 93] = [
+        const KNOWN: [&str; 98] = [
+            BLOCK_ENTITY,
+            BLOCK,
+            PLACED_BLOCK,
+            BLOCK_NUMBERS,
+            BLOCK_NUMBER,
             FLANGE_STRETCHES,
             FLANGE_STRETCH,
             CONTOUR,

@@ -485,6 +485,17 @@ missing or differs. Loss `sketch-text`:
 In a profile an outline is an outer loop when its area has the sign of the sum of the areas of
 all its outlines, else a hole; each hole goes to the region it lies in, as with drawn loops.
 
+### Sketch blocks
+
+SolidCraft's sketches have no blocks. Each entity of a placed block (FORMAT.md "Sketch blocks"),
+nested ones too, is drawn as a curve of the sketch where the placements put it (`blocks`); a
+mirrored arc changes its ends. A curve that has a number in the sketch, which a profile can
+name, is no construction geometry. Each curve is held (`sketch.constraint.fix`), so the block
+keeps its shape and place. Constraints that name an entity of the block name the drawn curve or
+point. Loss `sketch-block` (degraded), once for each placed block of the sketch: its curves do
+not follow the block. A block with an entity that cannot be drawn is not drawn at all and stays
+a dropped entity, and a feature whose profile uses it is lost.
+
 ### Sketch visibility
 
 A sketch is hidden or shown as the file has it (FORMAT.md "Sketch", "Shown or hidden": bit

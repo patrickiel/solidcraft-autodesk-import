@@ -2963,6 +2963,24 @@ impl<'a> Converter<'a> {
         // 5. anything else that is geometry
         for e in others {
             let t = m.type_of(e).unwrap_or("?");
+            if let Some(curves) = m.block_curves(e) {
+                for id in curves.iter().filter_map(|c| st.ids.get(c)) {
+                    let curve = id.clone();
+                    self.items().push(Item::Fix { curve });
+                }
+                let block = self.labels.get(&e).cloned().unwrap_or_default();
+                self.lose(
+                    "degraded",
+                    &st.name,
+                    format!(
+                        "the sketch block {block} in sketch {} is drawn as single curves, held \
+                         where the file places them: they do not follow the block",
+                        st.name
+                    ),
+                    "sketch-block",
+                );
+                continue;
+            }
             self.lose(
                 "dropped",
                 &st.name,
@@ -2977,11 +2995,18 @@ impl<'a> Converter<'a> {
         // 6. constraints and dimensions
         let mut offsets = Vec::new();
         let mut distances: HashMap<(u32, u32), (String, f64)> = HashMap::new();
+        let blocks_drawn = entities
+            .iter()
+            .all(|&e| m.type_of(e) != Some(n::PLACED_BLOCK) || m.block_curves(e).is_some());
         let texts = constraints.iter().any(|&e| m.type_of(e) == Some(n::TEXT));
         for e in constraints {
             let t = m.type_of(e).unwrap_or("?");
             if let Some(Body::Text { words }) = m.get(e).map(|r| &r.body) {
                 self.text_said(st, e, words);
+                continue;
+            }
+            // a block that is drawn is held where it is
+            if [n::BLOCK_ENTITY, n::BLOCK_HOLD].contains(&t) && blocks_drawn {
                 continue;
             }
             // what places a text goes with its words, which are named above

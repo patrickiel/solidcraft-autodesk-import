@@ -549,6 +549,31 @@ switched off once the sketch or feature on it is done (Inventor does that by its
   work geometry at all (per occurrence, in the assembly's view entries of the text form
   `PmDCSegment::...`: not decoded).
 
+### Sketch blocks
+
+(2026-12-29; the 18 parts of the corpus whose loss list named a `4cf1124c`.) A block is a set of
+sketch entities drawn once and placed any number of times, in sketches and in other blocks.
+
+| Type | Content |
+|---|---|
+| `86a4aac4` block, labelled with its name | As a sketch: header AS; u32; a list (kind 8) of its entities; references to a transform `90874d18` and to `ce52df40`; ...; a list of its placed copies; its insertion point; a 16-byte id. Its entities name it as their `sketch`, and their attributes `90874d15` number them inside the block. |
+| `4cf1124c` placed block, labelled `NAME:1` | header BF; reference parent (the sketch, or the block it stands in); reference block; reference `f2568dcf`; the 3x3 matrix, row by row, stored as in `90874d18` (two u16 masks, an f64 only for a cell that is not 0, 1 or -1); u32 (1 to 4 seen: the N of `NAME:N`). Point in the parent = matrix x point in the block. Mirrored placements exist (`Window_Int_Frame_W_Left.ipt` `Cill_Block:2`, `Lower Seat Cushion_MIR.ipt`). Its attribute `90874d15` has kind 0x08000000 and its number in the parent. |
+| `dbdd00e3` one for each sketch | at 14, in every release: reference sketch, u32 count, then for each entry: reference `aca8c0a4`, u32 0, u32 `number`, u32 kind (1 point, 2 curve). Count 0 in a sketch without blocks. `number` is what the profile's `90874d13` use for that entity: the sketch's own numbers (`90874d15`) go on with it. |
+| `aca8c0a4` | at 14, in every release: u32 the entity's number in the innermost block, u32 kind, u32 depth, then that many u32: the numbers of the placed blocks, the outermost first. |
+| `18a9717e` an entity of a placed block, as constraints name it | header BF; reference parent; a list (kind 2) of the placed blocks, the outermost first; reference entity in the innermost block. |
+| `f2568dcf` | holds a placed block together: it names the placed block and its `18a9717e`. No constraint of the user's. |
+
+Evidence: `FAB-P0010 - Lower Floating Plate V3.ipt` `Sketch2`: `ThreeDowelSlots:1` holds
+`SpringDowelSlotProfile:1` to `:3`; the paths [2, 2], [2, 3], [2, 4] give the numbers 10 to 33,
+four points and four curves for each slot; the block's construction line has no entry.
+`Window_Int_Frame_W_Left.ipt` (an older release) shows that the two types at 14 do not have the
+extra word C of other nodes. With this reading the rebuilt solids of `Screen.ipt`, both
+`Window_Int_Frame_W_*.ipt`, `FAB-P0004 - Lower Plate_V4.ipt`, `FAB-P0010`,
+`UpperObjectiveMountAssembly.ipt` and `INV_nist_ctc_01_asme1_2021.ipt` equal the stored ones.
+
+Not read: a block with an offset curve or with a spline whose curve is not in its node
+(`Upper Seat Cover.ipt` `Sketch17`).
+
 ### 3D sketches
 
 (2026-12-03; the 460 parts of the corpus with a `3ae9d8da`, 1142 sketches, releases 2009 to

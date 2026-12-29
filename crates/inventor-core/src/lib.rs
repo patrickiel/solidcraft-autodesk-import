@@ -16,6 +16,7 @@ pub mod assembly_history;
 pub mod assembly_import;
 pub mod assembly_joints;
 pub mod blend;
+mod blocks;
 pub mod brep;
 pub mod budget;
 pub mod cfb;
