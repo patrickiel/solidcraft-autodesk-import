@@ -913,7 +913,11 @@ impl Step {
             | Step::Flange(_)
             | Step::Fold(_)
             | Step::Unfold(_) => Vec::new(),
-            Step::Split(s) => s.along.iter().map(|a| a.sketch.as_str()).collect(),
+            Step::Split(s) => match &s.along {
+                Some(Along::Curves { sketch, .. }) => vec![sketch],
+                Some(Along::Surface { surface, .. }) => vec![surface],
+                None => Vec::new(),
+            },
             Step::Contour(s) => vec![&s.sketch],
             Step::Emboss(s) => vec![&s.sketch],
         }
@@ -931,18 +935,22 @@ pub struct Split {
     pub normal: V3,
     /// The name of the piece on the other side.
     pub piece: String,
-    /// The curves it is divided along, in place of the plane.
+    /// What it is divided along in place of the plane.
     pub along: Option<Along>,
 }
 
-/// The curves of a sketch that divide a body, swept along the sketch's normal.
+/// What divides a body when it is no plane; `keeps` is a point (mm) on the piece that keeps
+/// the body's name.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Along {
-    pub sketch: String,
-    /// The curves, end to end.
-    pub curves: Vec<String>,
-    /// A point (mm) on the piece that keeps the body's name.
-    pub keeps: V3,
+pub enum Along {
+    /// The curves of a sketch, end to end, swept along the sketch's normal.
+    Curves {
+        sketch: String,
+        curves: Vec<String>,
+        keeps: V3,
+    },
+    /// The whole surface body that the import of this name brings in.
+    Surface { surface: String, keeps: V3 },
 }
 
 /// A copy of faces of a body as a surface body of the same name (MAPPING.md "Thicken").

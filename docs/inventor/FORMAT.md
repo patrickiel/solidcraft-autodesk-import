@@ -2393,7 +2393,12 @@ nothing but a Sculpt and its Surface (39 file names; releases 2016 to 2026), 202
   normal): what is behind the faces is removed. Rebuilt so, 32 of the 39 file names equal
   their stored solid.
 - The history kept with the stored solid has no step of these Sculpts.
-- `Layer1.ipt` to `Layer5.ipt`: one open spline face as the tool.
+- `Layer1.ipt` to `Layer5.ipt`: one open spline face as the tool; the side has the same
+  meaning (the way a spline face looks is its derivatives' cross product, turned when the face
+  is not forward). Divided so, the solid after the next feature, a fillet, has the volume the
+  file stores for that state: `Layer1` 7271554.54 mm³ to 7271554.39, `Layer2` 8770214.11 to
+  8770212.94. The five still get their exact solid: SolidCraft refuses their fillets, in
+  `Layer1` over a wall the surface leaves 0.37 mm high.
 - `CE-7.1.1_MB_SA-S-AP.ipt`: four Sculpts with closed surfaces on one body in three
   pieces, two of them webs 0.004 mm thick between its pockets; the bolt of Sculpt7 cuts
   through all three.

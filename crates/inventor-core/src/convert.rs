@@ -7052,7 +7052,7 @@ impl<'a> Converter<'a> {
             .filter(|(d, _)| *d > 1e-3)
             .ok_or("which side of its curves stays could not be told")?
             .1;
-        Ok(Along {
+        Ok(Along::Curves {
             sketch: self.sketches[slot].name.clone(),
             curves,
             keeps: vec3(keeps),
@@ -7524,7 +7524,22 @@ impl<'a> Converter<'a> {
             return Err("there is no body to sculpt yet".into());
         }
         let (solid, closed) = (self.surface_made)(index)?;
-        let tool = sculpt::tool(&solid, closed)?;
+        let mut tool = sculpt::tool(&solid, closed)?;
+        if tool == Tool::Open {
+            // as it is now, cut to the size it has, not as it came in
+            let now = (self.surface_now)(index).unwrap_or(solid.clone());
+            if pieces(&now) > 1 {
+                return Err("the surface it uses is in several pieces".into());
+            }
+            let keeps = self
+                .solid
+                .and_then(|end| sculpt::stays(&now, end, keeps_behind))
+                .ok_or("which piece stays at the surface it uses could not be told")?;
+            tool = Tool::Cuts {
+                surface: Box::new(now),
+                keeps,
+            };
+        }
         let Some(target) = self.names_known(&[on]).and_then(|mut n| n.pop()) else {
             return Err(
                 "the body it works on has no name here that SolidCraft knows it by: the \
@@ -7553,6 +7568,49 @@ impl<'a> Converter<'a> {
                     split: name.to_string(),
                 }));
                 built.more.push(remove);
+            }
+            Tool::Open => return Err("the surface it uses is open".into()),
+            Tool::Cuts { surface, keeps } => {
+                let mut tool = format!("{name} (tool)");
+                while !self.body_names_used.insert(tool.clone()) {
+                    tool.push_str(" (tool)");
+                }
+                let piece = format!("{name} (removed)");
+                let remove = format!("{name}_2");
+                // (counted first, as every import is: the number is the name of its file)
+                self.out.counts.import += 1;
+                let k = self.out.counts.import;
+                self.out.steps.push(Step::Import(Import {
+                    name: tool.clone(),
+                    file: format!("imported/{k}.step"),
+                    step: crate::step::write_open(&surface, &tool),
+                }));
+                self.out.steps.push(Step::Split(Split {
+                    name: name.to_string(),
+                    body: target,
+                    origin: [0.0; 3],
+                    normal: [0.0, 0.0, 1.0],
+                    piece: piece.clone(),
+                    along: Some(Along::Surface {
+                        surface: tool.clone(),
+                        keeps: vec3(keeps),
+                    }),
+                }));
+                self.out.steps.push(Step::Remove(Remove {
+                    name: remove.clone(),
+                    bodies: vec![piece, tool.clone()],
+                    split: name.to_string(),
+                }));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} works with a finished surface; it is carried over as that \
+                         surface ({tool}), as the file stores it"
+                    ),
+                    "body-import",
+                );
+                built.more.extend([remove, tool]);
             }
             Tool::Closed => {
                 let mut tool = format!("{name} (tool)");

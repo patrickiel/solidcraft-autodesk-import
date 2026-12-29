@@ -694,10 +694,19 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
             Step::Split(s) => {
                 let mut params = json!({ "body": s.body, "body_name": s.piece, "name": s.name });
                 match &s.along {
-                    Some(a) => {
-                        params["sketch"] = json!(a.sketch);
-                        params["curves"] = json!(a.curves);
-                        params["keep_name_at"] = json!(a.keeps);
+                    Some(Along::Curves {
+                        sketch,
+                        curves,
+                        keeps,
+                    }) => {
+                        params["sketch"] = json!(sketch);
+                        params["curves"] = json!(curves);
+                        params["keep_name_at"] = json!(keeps);
+                    }
+                    Some(Along::Surface { surface, keeps }) => {
+                        params["tool_body_features"] = json!([surface]);
+                        params["tool_sheet"] = json!("body");
+                        params["keep_name_at"] = json!(keeps);
                     }
                     None => params["plane"] = json!({ "origin": s.origin, "normal": s.normal }),
                 }

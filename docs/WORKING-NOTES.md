@@ -659,6 +659,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     The numbers of a script can be counted (289 saved designs, 2,574 sketches, none off):
     `component.create` takes 2, `file.insert_step` 3, `sketch.create` and each `solid.*`,
     `construct.*`, `face.*`, `edge.*` and `sheet.*` (not `sheet.manage_rules`) 1, all else 0.
+  - A whole surface body as the tool (0.72.1): `tool_body_features: [the step that made it]`
+    with `tool_sheet: "body"` and `keep_name_at`; `tool_bodies` (names) alone is refused ("needs
+    a face `tool` or `tool_body_features`"). An open surface from `file.insert_step` cuts. A
+    design document has the same words, the step by its id, and `plane` the origin plane XY.
   - Other tools of a split (0.68.0): `trim_planes` (several planes at once); `sketch` (the sketch
     feature's id) with `line` and `curves`, swept along the sketch's normal through the body;
     `tool: {body, point}` (a face; not tried). One body per split always.

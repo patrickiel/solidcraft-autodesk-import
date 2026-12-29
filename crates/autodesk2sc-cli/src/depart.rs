@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use inventor_core::model::{
+use inventor_core::model::{Along, 
     Direction, HoleEnd, HoleForm, MirrorPlane, Operation, Part, PatternKind, RevolveAxis, Step,
 };
 use inventor_core::oracle::{self, Measure, Tolerance, Verdict};
@@ -332,7 +332,10 @@ fn inputs(part: &Part, step: &Step) -> Value {
         }
         Step::Split(s) => {
             json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece,
-                    "along": s.along.as_ref().map(|a| json!({ "sketch": a.sketch, "curves": a.curves, "keeps": a.keeps })) })
+                    "along": s.along.as_ref().map(|a| match a {
+                        Along::Curves { sketch, curves, keeps } => json!({ "sketch": sketch, "curves": curves, "keeps": keeps }),
+                        Along::Surface { surface, keeps } => json!({ "surface": surface, "keeps": keeps }),
+                    }) })
         }
         Step::Remove(r) => json!({ "bodies": r.bodies }),
         Step::Move(s) => {

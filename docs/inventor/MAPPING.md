@@ -1943,11 +1943,17 @@ surface** that takes something off (boolean at 1 false).
   the surface is the file's finished one and does not follow the model.
 - **One plane face**: the two steps of a Split that trims (below). The normal points to the
   side that stays: the way the face looks for side 2, against it for side 1.
+- **Any other open surface** in one piece: the surface comes in as the file stores it now
+  (import feature `NAME (tool)`, `step::write_open`), the body is divided by it
+  (`Along::Surface`), and the piece that goes and the surface are removed. The piece that
+  stays is told by a point (`sculpt::stays`): the vertex of the part's stored solid farthest
+  from the surface among those straight off a face (cosine 0.999) on the side the file keeps.
+  With no such vertex the Sculpt is lost by name. Loss item `body-import` (degraded).
 - The `Surface` feature that brought the tool in is named and does not count as lost
   (`feature-aside`).
-- Lost by name (`feature-error`): several surfaces, a boolean true, a work plane, an open
-  surface that is no single plane face, a closed one that looks inwards or is not decided, a
-  body whose name is not known.
+- Lost by name (`feature-error`): several surfaces, a boolean true, a work plane, a
+  surface in several pieces, a closed one that looks inwards or is not decided, a body whose
+  name is not known.
 - A body in several pieces is several bodies in SolidCraft and the tool works on the first
   only: such a part differs and gets its exact solid (`CE-7.1.1_MB_SA-S-AP.ipt`).
 

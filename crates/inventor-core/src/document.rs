@@ -872,16 +872,27 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 let mut feature =
                     object(json!({ "type": "split", "body": s.body, "body_names": [s.piece] }));
                 let plane = match &s.along {
-                    Some(a) => {
-                        let id = ids.get(a.sketch.as_str()).copied().unwrap_or(0);
+                    Some(Along::Curves {
+                        sketch,
+                        curves,
+                        keeps,
+                    }) => {
+                        let id = ids.get(sketch.as_str()).copied().unwrap_or(0);
                         feature.insert("sketch".into(), json!(id));
-                        feature.insert("line".into(), json!(a.curves.first()));
-                        feature.insert("curves".into(), json!(a.curves.get(1..)));
+                        feature.insert("line".into(), json!(curves.first()));
+                        feature.insert("curves".into(), json!(curves.get(1..)));
                         feature.insert("whole_curves".into(), json!(true));
-                        feature.insert("keep_name_at".into(), json!(a.keeps));
+                        feature.insert("keep_name_at".into(), json!(keeps));
                         // the sketch's own plane
                         let drawn = features.iter().find(|f| f["id"] == json!(id));
                         json!(drawn.map(|f| &f["plane"]))
+                    }
+                    Some(Along::Surface { surface, keeps }) => {
+                        let id = ids.get(surface.as_str()).copied().unwrap_or(0);
+                        feature.insert("tool_body_features".into(), json!([id]));
+                        feature.insert("tool_sheet".into(), json!("body"));
+                        feature.insert("keep_name_at".into(), json!(keeps));
+                        json!({ "type": "origin", "name": "XY" })
                     }
                     None => json!(plane_from_normal(s.origin, s.normal)
                         .map(|p| json!({ "type": "custom", "plane": p }))),
@@ -2936,7 +2947,7 @@ pub(crate) mod tests {
             origin: [0.0; 3],
             normal: [0.0, 0.0, 1.0],
             piece: "Solid2".into(),
-            along: Some(Along {
+            along: Some(Along::Curves {
                 sketch,
                 curves: vec!["l1".into(), "l2".into()],
                 keeps: [2.0, 8.0, 3.0],
@@ -2950,6 +2961,38 @@ pub(crate) mod tests {
                     "line": "l1", "curves": ["l2"], "whole_curves": true,
                     "keep_name_at": [2.0, 8.0, 3.0], "plane": d["features"][0]["plane"],
                     "id": 4, "name": "Split1" })
+        );
+    }
+
+    #[test]
+    fn writes_a_split_with_a_surface() {
+        use crate::model::{Along, Import, Split};
+        let mut part = crate::model::tests::sample();
+        part.steps.push(Step::Import(Import {
+            name: "Sculpt1 (tool)".into(),
+            file: "imported/1.step".into(),
+            step: String::new(),
+        }));
+        part.steps.push(Step::Split(Split {
+            name: "Sculpt1".into(),
+            body: "Solid1".into(),
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            piece: "Sculpt1 (removed)".into(),
+            along: Some(Along::Surface {
+                surface: "Sculpt1 (tool)".into(),
+                keeps: [2.0, 8.0, 3.0],
+            }),
+        }));
+        assert_eq!(part.steps.last().unwrap().needs(), ["Sculpt1 (tool)"]);
+        let d = write(&part, "plate").json;
+        // as SolidCraft 0.72.1 saves solid.split_body with a surface body
+        assert_eq!(
+            d["features"][4],
+            json!({ "type": "split", "body": "Solid1", "body_names": ["Sculpt1 (removed)"],
+                    "tool_body_features": [4], "tool_sheet": "body",
+                    "keep_name_at": [2.0, 8.0, 3.0], "plane": { "type": "origin", "name": "XY" },
+                    "id": 5, "name": "Sculpt1" })
         );
     }
 
