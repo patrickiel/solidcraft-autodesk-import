@@ -367,6 +367,10 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "body": s.body, "faces": s.faces, "angle": s.angle, "origin": s.origin, "normal": s.normal, "pull": s.pull })
         }
         Step::CopyFaces(s) => json!({ "faces": s.faces }),
+        Step::Rib(s) => {
+            json!({ "sketch": s.sketch, "curves": s.curves, "thickness": v(&s.thickness),
+                    "normal": s.normal, "extend": s.extend, "draft": s.draft })
+        }
         Step::Thicken(s) => {
             json!({ "surface": s.faces, "thickness": v(&s.thickness), "operation": operation(s.operation) })
         }

@@ -784,6 +784,20 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 "surface.offset",
                 json!({ "faces": s.faces, "distance": "0", "body_name": s.name, "name": s.name }),
             )),
+            Step::Rib(s) => {
+                let mut params = object(json!({ "sketch": s.sketch, "curves": s.curves,
+                                                "thickness": s.thickness, "name": s.name }));
+                if s.normal {
+                    params.insert("direction".into(), json!("normal"));
+                }
+                if s.extend {
+                    params.insert("extend".into(), json!(true));
+                }
+                if let Some(draft) = &s.draft {
+                    params.insert("draft".into(), json!(draft));
+                }
+                out.push(command("solid.rib", Value::Object(params)));
+            }
             Step::Thicken(s) => {
                 let operation = match s.operation {
                     Operation::New => "new",
@@ -1774,6 +1788,27 @@ mod tests {
     }
 
     /// The copy of the faces is the body the thicken names (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_rib() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(crate::model::Step::Rib(crate::model::Rib {
+            name: "Rib1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "a2".into()],
+            thickness: "d9".into(),
+            normal: true,
+            extend: true,
+            draft: Some("d10".into()),
+        }));
+        assert_eq!(part.steps.last().unwrap().needs(), ["Sketch1"]);
+        assert_eq!(
+            super::write(&part, "p").pop().unwrap(),
+            json!({ "command": "solid.rib", "params": { "sketch": "Sketch1", "curves": ["l1", "a2"],
+                    "thickness": "d9", "name": "Rib1", "direction": "normal", "extend": true,
+                    "draft": "d10" } })
+        );
+    }
+
     #[test]
     fn writes_a_thicken() {
         use crate::model::{Operation, Step};

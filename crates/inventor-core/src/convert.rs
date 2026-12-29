@@ -428,6 +428,7 @@ enum Kind {
     MoveFaces,
     OffsetFaces,
     Thicken,
+    Rib,
     /// bodies joined, cut or intersected
     Combine,
     /// what lies on one side of a surface taken off a body
@@ -5628,6 +5629,8 @@ impl<'a> Converter<'a> {
             Some(Kind::OffsetFaces)
         } else if class == Some(n::CLASS_THICKEN) && properties.len() == 18 {
             Some(Kind::Thicken)
+        } else if class == Some(n::CLASS_RIB) && at(0) == Some(n::PATCH) && at(1) == Some(n::PATCH) {
+            Some(Kind::Rib)
         } else if class == Some(n::CLASS_COMBINE) && at(0) == Some(n::SPLIT_BODY) {
             Some(Kind::Combine)
         } else if at(0) == Some(n::SCULPT_TOOLS)
@@ -5741,7 +5744,7 @@ impl<'a> Converter<'a> {
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
-                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Thicken | Kind::Fold | Kind::BendPart)
+                        Some(Kind::Move | Kind::Scale | Kind::OffsetFaces | Kind::Thicken | Kind::Rib | Kind::Fold | Kind::BendPart)
                     ) =>
                 {
                     properties
@@ -5911,6 +5914,7 @@ impl<'a> Converter<'a> {
                 Kind::MoveFaces => "move face",
                 Kind::OffsetFaces => "direct edit, size",
                 Kind::Thicken => "thicken",
+                Kind::Rib => "rib",
                 Kind::Combine => "combine",
                 Kind::Sculpt => "sculpt",
                 Kind::Draft => "face draft",
@@ -6028,6 +6032,10 @@ impl<'a> Converter<'a> {
                     self.out.counts.thicken += 1;
                     self.thicken(f.number, properties, &name)
                 }
+                (Kind::Rib, Body::Feature { properties }) => {
+                    self.out.counts.rib += 1;
+                    self.rib(f.number, properties, &name)
+                }
                 (Kind::Draft, Body::Feature { properties }) => {
                     self.out.counts.draft += 1;
                     self.draft_faces(f.number, properties, &name)
@@ -6096,6 +6104,7 @@ impl<'a> Converter<'a> {
                         Step::OffsetFaces(x) => Some(x.name.clone()),
                         Step::CopyFaces(x) => Some(x.name.clone()),
                         Step::Thicken(x) => Some(x.name.clone()),
+                        Step::Rib(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
                         Step::Draft(x) => Some(x.name.clone()),
                         Step::Sheet(_) | Step::Unfold(_) => None,
@@ -7593,6 +7602,115 @@ impl<'a> Converter<'a> {
             ),
             "thicken-by-copy",
         );
+        Ok(())
+    }
+
+    /// A rib or a web: a wall between open curves of a sketch and the solid (FORMAT.md "Rib",
+    /// MAPPING.md the same).
+    fn rib(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let m = self.m;
+        let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
+            Some(&Body::Boolean { value }) => Ok(value),
+            _ => Err("its settings could not be read".to_string()),
+        };
+        let kind = match self.prop(properties, 4, n::EXTENT).map(|r| &r.body) {
+            Some(Body::Enum { value }) => *value,
+            _ => return Err("its settings could not be read".into()),
+        };
+        // 1: on one side of the sketch, 2: half on each side, 4: along the sketch's normal
+        let (against, normal, extend) = (flag(2)?, flag(5)?, flag(10)?);
+        if !matches!((kind, normal), (1 | 2, false) | (4, true)) || flag(12)? {
+            return Err("the way it grows is one no file seen explains".into());
+        }
+        let size = properties.get(if normal { 6 } else { 3 }).copied().unwrap_or(0);
+        let thick = self.parameter_value(size).unwrap_or(0.0) * 10.0;
+        if thick <= 0.0 {
+            return Err("its thickness is not above 0".into());
+        }
+        let thickness = self.typed(Amount::Given(0), &[size], " mm").0;
+        let slant = properties.get(11).copied().unwrap_or(0);
+        let draft = match self.parameter_value(slant) {
+            Some(v) if v != 0.0 => Some(self.typed(Amount::Given(0), &[slant], " rad").0),
+            None if slant != 0 => return Err("its draft could not be read".into()),
+            _ => None,
+        };
+        if draft.is_some() && !normal {
+            return Err("it has a draft across its sketch, which no file seen explains".into());
+        }
+        let patch = properties.get(1).copied().unwrap_or(0);
+        let (sketch, loops) = m
+            .open_curves(patch)
+            .ok_or("the curves it is drawn with were not found")?;
+        let [one] = loops[..] else {
+            return Err(format!(
+                "it is drawn with {} separate lines of curves, and SolidCraft's rib takes one",
+                loops.len()
+            ));
+        };
+        let Some(Body::Loop { items, .. }) = m.get_as(one, n::LOOP).map(|r| &r.body) else {
+            return Err("the curves it is drawn with could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        let frame = ps.frame();
+        let along = match self.prop(properties, 7, n::DIRECTION).map(|r| &r.body) {
+            Some(Body::Direction { along }) => *along,
+            _ => return Err("its direction could not be read".into()),
+        };
+        if dot(along, frame.normal).abs() < 1.0 - 1e-9 {
+            return Err("its direction is not that of its sketch".into());
+        }
+        let (source, curves) = if kind == 1 {
+            // SolidCraft's wall lies half on each side of its sketch
+            let (items, curves) = crate::closed::chain(&pieces)
+                .ok_or("it lies on one side of curves that are not lines and arcs")?;
+            let by = if against { -thick } else { thick } / 2.0;
+            let origin = [0, 1, 2].map(|k| frame.origin[k] + along[k] * by);
+            let source = format!("{name}_middle");
+            let step = Step::Sketch(Sketch {
+                name: source.clone(),
+                plane: SketchPlane::Free,
+                frame: Frame { origin, normal: cross(frame.x, frame.y), ..frame },
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            });
+            let drawn = ps.name.clone();
+            self.out.steps.push(step);
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} lies on one side of its sketch {drawn}, and SolidCraft's rib half on \
+                     each side; its curves are drawn again as fixed curves in sketch {source}, in \
+                     the middle of the wall, which follows neither {drawn} nor the thickness"
+                ),
+                "rib-one-side",
+            );
+            (source, curves)
+        } else {
+            (ps.name.clone(), self.whole_curves(ps, items, &pieces, "chain")?)
+        };
+        if let Some(index) = m.get(number).and_then(|r| r.index) {
+            if let Ok(around) = &*self.around_of(index) {
+                for p in around.after.iter().flat_map(|solid| &solid.points) {
+                    self.grow(*p);
+                }
+            }
+        }
+        self.out.steps.push(Step::Rib(Rib {
+            name: name.to_string(),
+            sketch: source,
+            curves,
+            thickness,
+            normal,
+            extend,
+            draft,
+        }));
+        let mut built = Built::new(name, Kind::Rib);
+        built.operation = Some(Operation::Join);
+        self.built.push((number, built));
         Ok(())
     }
 

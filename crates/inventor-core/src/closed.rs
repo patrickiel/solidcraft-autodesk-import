@@ -171,6 +171,46 @@ pub fn outline(
     Ok(out)
 }
 
+/// Lines and arcs that follow each other as curves of a sketch, each fixed where it is;
+/// `None` when one of them is neither.
+pub fn chain(pieces: &[Piece]) -> Option<(Vec<Item>, Vec<String>)> {
+    let (mut items, mut ids) = (Vec::new(), Vec::new());
+    for (k, piece) in pieces.iter().enumerate() {
+        let (a, b) = (piece.at(0.0), piece.at(1.0));
+        let id;
+        items.push(match piece {
+            Piece::Line(..) => {
+                id = format!("l{}", k + 1);
+                Item::Line {
+                    id: id.clone(),
+                    a: Place::At(a),
+                    b: Place::At(b),
+                    ends: [a, b],
+                    construction: false,
+                }
+            }
+            Piece::Arc { c, sweep, .. } if sweep.abs() < TAU - 1e-9 => {
+                id = format!("a{}", k + 1);
+                Item::Arc {
+                    id: id.clone(),
+                    center: Place::At(*c),
+                    start: Place::At(a),
+                    end: Place::At(b),
+                    center_at: *c,
+                    start_at: a,
+                    end_at: b,
+                    clockwise: *sweep < 0.0,
+                    construction: false,
+                }
+            }
+            _ => return None,
+        });
+        items.push(Item::Fix { curve: id.clone() });
+        ids.push(id);
+    }
+    Some((items, ids))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

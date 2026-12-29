@@ -73,6 +73,7 @@ pub struct Counts {
     pub moved_faces: usize,
     pub offset_faces: usize,
     pub thicken: usize,
+    pub rib: usize,
     pub combine: usize,
     pub sculpt: usize,
     pub draft: usize,
@@ -302,6 +303,7 @@ pub enum Step {
     OffsetFaces(OffsetFaces),
     CopyFaces(CopyFaces),
     Thicken(Thicken),
+    Rib(Rib),
     Combine(Combine),
     Draft(Draft),
     Sheet(Sheet),
@@ -853,6 +855,7 @@ impl Step {
             Step::OffsetFaces(s) => &s.name,
             Step::CopyFaces(s) => &s.name,
             Step::Thicken(s) => &s.name,
+            Step::Rib(s) => &s.name,
             Step::Combine(s) => &s.name,
             Step::Draft(s) => &s.name,
             Step::Sheet(s) => &s.name,
@@ -881,6 +884,7 @@ impl Step {
             Step::Pattern(s) => s.features.iter().map(String::as_str).collect(),
             Step::Remove(s) => vec![&s.split],
             Step::Thicken(s) => vec![&s.faces],
+            Step::Rib(s) => vec![&s.sketch],
             Step::Sketch(_)
             | Step::Fillet(_)
             | Step::Chamfer(_)
@@ -947,6 +951,23 @@ pub struct Thicken {
     /// An expression; negative against the normals of the faces.
     pub thickness: String,
     pub operation: Operation,
+}
+
+/// A wall grown from open curves to the solid (MAPPING.md "Rib").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rib {
+    pub name: String,
+    pub sketch: String,
+    /// The ids of the curves in their sketch, in the order of the chain.
+    pub curves: Vec<String>,
+    /// An expression; half of it on each side.
+    pub thickness: String,
+    /// Along the sketch's normal, the thickness across the curves; otherwise in the sketch's
+    /// plane, the thickness across that.
+    pub normal: bool,
+    /// The open ends run on to the solid.
+    pub extend: bool,
+    pub draft: Option<String>,
 }
 
 /// Bodies taken out of the part: the piece a split that trims a solid cuts off, the surface a

@@ -1701,6 +1701,36 @@ a layer of one thickness on faces, or faces moved. 18 properties laid out as tho
   with the faces moved, and 0.3 % and 1.1 % off with a layer added or taken. Where the walls
   beside the face stand square to it the two give the same (`MGN9 Rail 400mm.ipt`).
 
+**Rib** (`e0d168d9`, label `Rib`; 2026-12-29, 87 features of 46 differently named parts): a wall
+between open curves of a sketch and the solid. 18 properties:
+
+| Property | Type | Holds |
+|---|---|---|
+| 0 | `22947391` patch | the closed outline Inventor makes of the curves: their open ends run on, closed by a frame about the solid |
+| 1 | `22947391` patch | the drawn open curves; its bound is a `d61732c1` |
+| 2 | `90874d26` | the wall grows against the direction of property 7 (kinds 1 and 4) |
+| 3 | `90874d28` | thickness of a wall in the sketch's plane |
+| 4 | `92637d29` | 1: on one side of the sketch (27), 2: half on each side (40), 4: along the sketch's normal (20) |
+| 5 | `90874d26` | grown along the sketch's normal: true in every kind 4, false in the others |
+| 6 | `90874d28` | thickness with property 5, half on each side of the curves; otherwise not used |
+| 7 | `ce52df40` direction | the sketch's normal |
+| 8, 9 | | bodies, notes, as Size |
+| 10 | `90874d26` | the open ends run on to the solid (77 of 87) |
+| 11 | `90874d28` | draft, radians: the thickness holds at the sketch, the wall widens away from it (8 features, all kind 4) |
+| 12 | `90874d26` | false in all |
+| 13 to 15 | `90874d28` | 0 or the default length, not used; not worked out |
+| 16, 17 | | 0; a transform |
+
+- **Bound of open curves** `d61732c1`: header, three reference lists, 8 bytes, reference sketch, the
+  drawn patch, the closed patch. The first list holds one loop for each separate line of curves
+  (`M178-3502.ipt` 1, `Hard Drive.ipt` 6).
+- **Sides**, by the planes new after the step: `Cartridge Cover.ipt` `Rib5` (kind 1, property 2) sketch
+  at x = 7.5, planes 6.5 and 7.5; `Paper Holder.ipt` `Rib9` (kind 1, no property 2) grows along.
+- **Proof.** Built alone on the solid stored before it, SolidCraft's rib adds the stored volume to
+  0.05 mm³ in 38 of 68 ribs (`INV_nist_ftc_06` 104877.21 mm³, `M178-3502` 2170.96, one-sided
+  `Paper Holder.ipt` `Rib2` 150.25). In the others SolidCraft refuses the step or fills otherwise
+  (MAPPING.md "Rib").
+
 **Combine** (`336723c0`; 2026-12-25, the 94 features of the 54 differently named parts that have
 one, 2012 to 2027): one body joined with others, cut by them or intersected with them. Four
 properties, the same in all:

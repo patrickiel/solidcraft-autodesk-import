@@ -80,6 +80,8 @@ pub const CLASS_BASE: &str = "2d11a90c";
 pub const CLASS_COMBINE: &str = "336723c0";
 /// The direct edit `Size`.
 pub const CLASS_SIZE: &str = "99316e46";
+/// `Rib`.
+pub const CLASS_RIB: &str = "e0d168d9";
 /// `Thicken`.
 pub const CLASS_THICKEN: &str = "ecf48172";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
@@ -1904,6 +1906,28 @@ impl<'a> Model<'a> {
         let node = reader(body, crate::brep::BODY_NODE)?;
         let (_, _, id) = crate::layouts::body_descriptor(node.c.data)?;
         (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, id))
+    }
+
+    /// The sketch and the loops of the open curves a rib is drawn with; `patch`: its profile of
+    /// the curves as drawn (FORMAT.md "Rib").
+    pub fn open_curves(&self, patch: u32) -> Option<(u32, Vec<u32>)> {
+        let bound = |r: &mut Reader| -> Result<(u32, u32, Vec<u32>), Error> {
+            r.head_as()?;
+            let mut loops = Vec::new();
+            for _ in 0..3 {
+                loops.extend(r.refs(2)?);
+            }
+            r.skip(8)?;
+            Ok((r.reference()?, r.reference()?, loops))
+        };
+        let (sketch, _, mut loops) = self
+            .raw
+            .iter()
+            .filter(|n| n.type_id == OPEN_BOUND)
+            .filter_map(|n| bound(&mut Reader::new(&n.data, self.layout)).ok())
+            .find(|(_, drawn, _)| patch != 0 && *drawn == patch)?;
+        loops.retain(|&l| self.type_of(l) == Some(LOOP));
+        (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, loops))
     }
 
     pub fn new(raw: &'a [RawNode], layout: &'a Layout) -> Self {

@@ -1340,6 +1340,27 @@ With SolidCraft 0.72.1 exact with history on both routes: `Tread`, `AngleMount`,
 `RAMPSDrakon_Base`, `472-2921_RHALF`, `polea sesion 2`, `FAB-P0050 - Wedge Only Mt Lower`. SolidCraft
 refuses seven joined faces of `Aluminum Sheet.ipt` ("result is not a closed solid").
 
+**Rib** (FORMAT.md "Rib") → `solid.rib {sketch, curves, thickness, extend, direction, draft}`
+(document: `{"type": "rib", sketch, curves, thickness, "whole_curves": true, normal, extend, draft}`).
+`direction: "normal"` with property 5, `extend` by property 10. SolidCraft's wall always lies half on
+each side of its sketch: for a wall on one side (kind 1) the lines and arcs are drawn again, fixed,
+in a sketch `NAME_middle` in the middle of the wall (loss `rib-one-side`, degraded).
+
+Not carried over (`feature-error`): several separate lines of curves (SolidCraft: "the rib curves are
+not connected end to end"; one rib is not written as several), a one-sided wall along other
+curves, a draft across the sketch.
+
+With SolidCraft 0.72.1 exact with history on both routes: `M178-3502`, `Ch5_tut2`, `BUSS-BASE`. What
+SolidCraft makes differently, so that the part keeps its exact solid:
+
+- It fills to the first body it meets, and an end already on the solid does not run on: too
+  little in `Shock_Tower.ipt`, `front side plate r.ipt` `Rib2`, too much in the bore of `CE-1.4.2.ipt`.
+- It takes the side from which more of the curve faces a body, the nearer if equal: wrong in
+  `Cartridge Mounting Base.ipt` `Rib3` and `Rib4`, right there with `flip`, which it refuses elsewhere.
+- It refuses a line that ends along a face of the solid or along the fill in `IsometricTwo.ipt`
+  and `Cartridge Ink Pan.ipt` ("Face has Coincident Vertices"). Leaving such end lines out helps the
+  first and spoils `BUSS-BASE`, `Ch5_tut2` and others.
+
 **Face Draft** (FORMAT.md "Face Draft") → `solid.draft {faces, angle, neutral: {origin, normal},
 pull, body, name}` (document: `{"type": "draft", faces, angle, neutral: {"type": "custom", plane},
 pull, body}`). Faces, their points and the body's name as for moved faces.

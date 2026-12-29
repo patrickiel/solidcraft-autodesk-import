@@ -963,6 +963,20 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                             "body_names": [s.name], "requested_body_names": [s.name] }),
                 ),
             ),
+            Step::Rib(s) => {
+                let mut feature = object(json!({ "type": "rib",
+                    "sketch": ids.get(s.sketch.as_str()).copied().unwrap_or(0), "curves": s.curves,
+                    "thickness": s.thickness, "whole_curves": true }));
+                for (key, on) in [("normal", s.normal), ("extend", s.extend)] {
+                    if on {
+                        feature.insert(key.into(), json!(true));
+                    }
+                }
+                if let Some(draft) = &s.draft {
+                    feature.insert("draft".into(), json!(draft));
+                }
+                (&s.name, feature)
+            }
             Step::Thicken(s) => {
                 let operation = match s.operation {
                     Operation::New => "new_body",
@@ -2667,6 +2681,28 @@ pub(crate) mod tests {
 
     /// As SolidCraft saves solid.offset_face.
     /// As SolidCraft 0.72.1 saves the two commands of a thicken (MAPPING.md "Thicken").
+    #[test]
+    fn writes_a_rib() {
+        let mut part = crate::model::tests::sample();
+        part.steps.push(crate::model::Step::Rib(crate::model::Rib {
+            name: "Rib1".into(),
+            sketch: "Sketch1".into(),
+            curves: vec!["l1".into(), "a2".into()],
+            thickness: "d9".into(),
+            normal: true,
+            extend: true,
+            draft: Some("d10".into()),
+        }));
+        let d = write(&part, "plate").json;
+        let f = &d["features"][3];
+        assert_eq!((&f["type"], &f["name"]), (&json!("rib"), &json!("Rib1")));
+        assert_eq!(f["curves"], json!(["l1", "a2"]));
+        assert_eq!((&f["thickness"], &f["draft"]), (&json!("d9"), &json!("d10")));
+        for key in ["whole_curves", "normal", "extend"] {
+            assert_eq!(f[key], json!(true), "{key}");
+        }
+    }
+
     #[test]
     fn writes_a_thicken() {
         let mut part = crate::model::tests::sample();
