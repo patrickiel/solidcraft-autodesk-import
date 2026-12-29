@@ -423,6 +423,10 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
 - `RobotBody` of `Motor design v3.f3d`, EdgeFlange3 (117342.565 against 117492.865 mm³), SolidCraft's: where
   the new flange meets the two that stand, Fusion leaves those whole and makes the new one 197.2 mm wide,
   SolidCraft trims all three at the corner (198.08 mm; MAPPING.md, `sheet_flange`).
+- `base` of `sheet metal v1.f3d`, EdgeFlange3, the same: 28847.085 against 29180.908 mm³. The new
+  flange stands across the end of a bend. The file ends the standing sheet at y −47.0 and the new one
+  at z 3.0; SolidCraft mitres them to y −47.439 and z 2.561. Its Unfold, the cuts in the flat sheet and its
+  Refold build.
 - `IC4 Mount` of `bike mount v4.f3d`: equal up to Combine2. Fillet4 is ours: the file did not compute it
   (FORMAT.md "A feature's message"). Without it Fillet5 is the file's, and Fillet6 is SolidCraft's: 9 mm on
   three edges "is larger than the faces beside its edges allow" (it builds to 2.274 mm); the file's step has

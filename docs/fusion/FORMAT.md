@@ -680,7 +680,7 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `0D9CECE3` Web ("Web"),
   `6050B41C` the older base mesh feature ("Mesh"),
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
-  `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
+  `BE693D4C` MeshReduce, `99F375B3` unfold group ("Unfold and Refold"), `827B3935` a package's custom feature,
   `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
   `74479086` MoveBody ("Move").
 - **Within reach**: the feature list holds only Sketch and Extrude in 49 designs (all of
@@ -3148,6 +3148,11 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     `safety pin v2.f3d`: holder 501, eight selections, all of the sketch object 178
     (Sketch1), numbers 0x67, 0x77, 0x6b, 0x7b, 0x6f, 0x79, 0x73, 0x7d: four lines and four
     arcs that chain in that order from the profile's point to the pin's other end.
+  - **Several curves picked at once**: one selection `9FAA93B5`, laid out as `5A1BF548` but
+    for two places: its first reference leads to a list `E2B2D4F5` (`00 00`; a reference
+    back to the selection; u32 n; n references to picks `E2CEFD18`), and in place of the one
+    copy it has u32 n and n of them, in the picks' order. Two in the files up to 150 MB, both of
+    a ContourFlange: `Teaching+Wall+IND (1).f3z` 34815 (3 lines) and 34956 (2 lines).
   - **Edges of a body** (21 sweeps): selections `5662F619`, the class that selects faces
     for an extrude, each with a recipe `7ACC2A03` (327 to 506 bytes) and a copy `C46D3EEB`
     of 200 bytes, and a reference to the body record `D26351F0`. One selection in 12
@@ -3295,8 +3300,8 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
 
 #### ContourFlange
 
-`7AFA0A65` (`ContourFlange`), 84 objects in 3 files: `FlangeCutter.f3z` (issue 16's file),
-`sheet metal v1.f3d` and `Motor design v3.f3d`. Fusion's Flange command makes it in
+`7AFA0A65` (`ContourFlange`), 86 objects in 4 files: `FlangeCutter.f3z` (issue 16's file),
+`sheet metal v1.f3d`, `Motor design v3.f3d` and `Teaching+Wall+IND (1).f3z`. Fusion's Flange command makes it in
 three forms: a flat sheet from closed profiles, a bent sheet along an open profile, and flanges
 along the edges of a sheet. Class versions 4 (streams of version 5 and 7), 6 and 7 (stream
 version 8). From offset 19 (**new** = class versions 6 and 7 only):
@@ -3333,12 +3338,53 @@ version 8). From offset 19 (**new** = class versions 6 and 7 only):
   double value in cm): bend radius, relief width, relief depth, relief remnant; u32 0; the
   3-bend value; in newer files identifiers of nothing (three to five, each u32 36 and 36 ASCII
   bytes); u32 bend kind (6 with a K factor, 0 without); u32 5, 4 or 3 (not explained); the
-  corner relief; a double K factor for kind 6, u32 0 for kind 0; the rule's name; the gap; the
-  thickness. In every sample radius, relief width and 3-bend value are the thickness, the relief
+  corner relief; what the next table says; the rule's name; the gap; the thickness.
+
+  | Bend kind | Build in the rule's header | Behind the corner relief |
+  |---|---|---|
+  | 6 | all | the K factor, a double |
+  | 0 | `1700000040004c2a` (`FlangeCutter.f3z`) | u32 0, no K factor; behind the reference to `7A6A3D31` one more, to `B4439D38` (a lead: the K factor may be there) |
+  | 0 | `1400000040003c2a` (`KOEGlike__hackxpansion` `Main.f3z` 3225) | u32 0, the K factor 0.44 |
+  | 0 | `160000004000b828` (`Teaching+Wall+IND (1).f3z` 34809) | the K factor 0.44 |
+
+  All rules of kind 0 have class version 1, stream version 8 and five identifiers. Only one of
+  the three ways leaves a name, a gap and a thickness that read. In every sample radius, relief width and 3-bend value are the thickness, the relief
   depth half of it, the remnant twice, the corner relief four times it.
 - **Where two bends meet at a corner** the gap goes on as a slot through both bends, closed by
   one face where the sheet begins (read off the stored solid of `Angle_Adjustable_Support v11`:
   a slot 1.18745 mm wide, the rule's gap).
+- **An open profile picked as one chain**: its holder has one selection `9FAA93B5` ("Sweep", "The
+  path"). Both flanges of `Plinth Foot` in `Teaching+Wall+IND (1).f3z` (34811, 34952).
+
+#### Unfold and Refold
+
+One of each in the samples, in `sheet metal v1.f3d`: Unfold1 709, Refold1 1335 and the group 791
+round them. References are written with the class they lead to.
+
+**Unfold `EC187027`**, class version 0, from offset 19:
+
+| Bytes | Content |
+|---|---|
+| `00 00`, u8 1 | taken as "all bends": the holder that follows lists every one |
+| reference `2CA5A1CD` | the bends: 14 selections of faces, the inner and outer face of the 7 bends |
+| reference `E75C86D6` | holds the sheet metal rule `B42ED662` |
+| reference `2E3AC990` | |
+| reference `2CA5A1CD` | one selection: **the face that stays where it is** (713; copy 1417, number 159, a face of a whole body in the plane z = 1.5) |
+| the lists of bodies as an extrude's | nothing made, nothing used, one holder with one selection `9716F783` of the body |
+| s16 GUID, 3 bytes 0, u32 20, references, name, ... | as an extrude's; the last reference is the component's item list |
+
+**Refold `483D584F`**, class version 1, from offset 19: `00 00`; the holder `2CA5A1CD` of the body;
+the rule holder `E75C86D6`; the lists of bodies, whose holder is that same one; the rest as the
+Unfold's. It names no face.
+
+**The group `99F375B3`** (class version 0, 232 bytes) from offset 19: `00`, the property
+`UnfoldRefoldGroupMode`, u32 11 and a reference to each member (Unfold, three
+sketches, three extrudes, three mirrors, Refold: 709, 814, 890, 933, 980, 1038, 1115, 1162, 1245, 1288
+and 1335). It ends with a reference to `FA21074E`, which leads to the root component, not with
+an item list. In the feature list it stands in front of its members, which the list holds too.
+
+Checked by building it in SolidCraft: the flat sheet has the file's box (±94.7858, ±57.3929, 0 to
+1.5 mm) with K 0.44 and the picked face in its place, and the cuts made in it take the same volume.
 
 #### Pipe
 
@@ -4427,11 +4473,16 @@ tag, no text, the id 301; `single chanel pipette holder (spring).f3d` recipe 195
 two items, of 5 and of 7 ids. The ids are those of the entries' tags by the look; what
 the list says is not known. 74 of the 675 face selections of profiles counted below have
 one (59 one item, 15 two); their first entry finds the kept face as the others' does.
-Two forms of a profile's face are not read (`face not read`):
+Two forms of a profile's face are not read by their tags (`face not read`):
 - `FlangeCutter.f3z` (sheet metal) recipes 2041, 2309 and 540057: the u32 behind a tag's ids is
   not 0 but `0x04000022`, `0x04000042`, `0x04000102`, `0x04000200`, `0x04000222` or `0x04000242`.
   Read over it, the rest is laid out as ever, but the faces so named have no copy alone or
-  none at all; what the marks say is not known.
+  none at all; what the marks say is not known. The number of the selection's copy finds these
+  faces: `Y-AxisDragChainShelf` (extrudes 539366 and 539699) then gives exactly its stored solid. The faces of bends and of what an Unfold laid flat
+  carry them in the tag attribute of the model blob too (144 of the 194 tagged faces of the blob of
+  `sheet metal v1.f3d`). In a recipe whose first entry has none, marks in the entries behind it
+  (its neighbours) do not change which face it is: recipe 716 there, tag `2` [303] first, has
+  `0x04000200`, `0x04001002`, `0x04002020`, `0x04002040` and `0x04000222` behind it.
 - `HapCompass.f3z` Extrude3 (700, selection 260): recipe 263 is a `face_recipe_data` of one entry with
   a negative id (tag `74`, −300). The kept face with that tag is the ring from radius 6 to
   11.3665, and it is **not** what the extrude cut: the step removes 112.33 mm³, which are the four rings

@@ -593,7 +593,7 @@ component stays its solids):
   what else holds occurrences together (the design's loss `joints`, not said again for the
   component), decals (`decals`), conversions to
   sheet metal (the design's loss `sheet-metal-rules`, not said again), position snapshots (loss `position-snapshots`),
-  timeline groups (`timeline-groups`: their members are read in the list's order as if
+  timeline groups, an Unfold's among them (`timeline-groups`: their members are read in the list's order as if
   not grouped), work planes, axes and points (`work-geometry`; a sketch made on a work
   plane stands on the plane of its own placement), canvases (`canvases`), joint origins
   (`joint-origins`: a place for a joint, no body), what brings a mesh in or changes one
@@ -922,6 +922,10 @@ component stays its solids):
   (`flange-size`), a position and a height datum that are known and an angle that is not 0
   (`flange-place`), whole edges (`flange-edge` with `a width of its own` or the reason a fillet's
   edge has), one open profile or closed ones of one sketch (`flange-profile`, `profile-sketch`).
+- Every Unfold and Refold (FORMAT.md "Unfold and Refold") has the record that is read, a rule with
+  a K factor, one body that is found and, an Unfold, one face that stays and is found
+  (`unfold` with `record not read`, `K factor not read`, `body not found`, `face not read` or
+  the reason a profile's face has).
 - Every Pipe (FORMAT.md "Pipe") has the record that is read (`pipe-header` with its class
   version), the operation new body, join or cut (`pipe-operation`), a round section
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
@@ -1396,6 +1400,9 @@ component stays its solids):
     goes on as a slot through both bends, SolidCraft's bends meet in a point (46.3 mm³ more in
     `Angle_Adjustable_Support v11`; no `corner_relief_shape` gives it). Such parts keep their exact
     solids. It also refuses a cut across a bend (the enclosure of `FlangeCutter.f3z`).
+- **Unfold**, **Refold** → `sheet_unfold` of the body: an Unfold with `fixed`, a point inside the face
+  that stays, a Refold with `refold`. What stands between is read as it is anywhere else. The K
+  factor counts here, so SolidCraft's 0.44 never stands in for one that is not read.
 - **Sphere** → SolidCraft's `sphere`: `center` the origin of the file's frame, `radius`
   `(NAME) / 2` with the Diameter parameter's name.
 - **Torus** → SolidCraft's `torus`, `major` the ring's radius by FORMAT.md's table (`(D - d) / 2`

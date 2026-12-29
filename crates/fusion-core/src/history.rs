@@ -125,6 +125,9 @@ const CIRCULAR_DEFINITION: &str = "7493A99D";
 const DIRECTION: &str = HOLE_PLANE;
 const COUNT_ITEM: &str = "A085449A";
 const PLANE_SELECTION: &str = "5A1BF548";
+/// A selection of several curves of a sketch at once, and the list of its picks.
+const CHAIN_SELECTION: &str = "9FAA93B5";
+const CHAIN_PICKS: &str = "E2B2D4F5";
 /// A picked point of a sketch, and the copy of it a selection keeps.
 const POINT_PICK: &str = "D95DBAC0";
 const POINT_COPY: &str = "994C518A";
@@ -166,6 +169,14 @@ const ITEM_LIST: &str = "3A6D1E62";
 const OWNER: &str = "C3423E04";
 const COMPONENT: &str = "E03784ED";
 const GROUP: &str = "A917FE80";
+/// The group Fusion puts round an Unfold, its Refold and what stands between them.
+const UNFOLD_GROUP: &str = "99F375B3";
+const UNFOLD: &str = "EC187027";
+const REFOLD: &str = "483D584F";
+/// What holds the rule (`B42ED662`) a sheet metal feature follows.
+const RULE_HOLDER: &str = "E75C86D6";
+/// The occurrences a selection was made in.
+const OCCURRENCES: &str = "2E3AC990";
 const TIMELINE: &str = "B65B5682";
 /// The state of a timeline item.
 const STATE: &str = "6CCF41D5";
@@ -182,10 +193,11 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 37] = [
+const NEUTRAL: [(&str, &str); 38] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
+    (UNFOLD_GROUP, "timeline-groups"),
     ("D869265F", "work-geometry"),
     ("803DEC43", "work-geometry"),
     ("5F40832C", "work-geometry"),
@@ -276,7 +288,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 86] = [
+const KINDS: [(&str, &str); 89] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -336,6 +348,9 @@ const KINDS: [(&str, &str); 86] = [
     (TORUS, "Torus"),
     (COIL, "Coil"),
     (SHEET_METAL, "ConvertToSheetMetal"),
+    (UNFOLD, "Unfold"),
+    (REFOLD, "Refold"),
+    (UNFOLD_GROUP, "unfold group"),
     ("803DEC43", "WorkAxis"),
     ("5F40832C", "WorkPoint"),
     ("B1E5B971", "DerivedBaseFeature"),
@@ -505,8 +520,8 @@ pub struct SheetRule {
     pub gap: f64,
 }
 
-/// SolidCraft's own K factor, for a rule that has none. It counts for flat patterns alone,
-/// not for the solids.
+/// SolidCraft's own K factor, for a rule that has none. It counts for a sheet laid flat alone:
+/// an Unfold whose rule has none is refused.
 const K_FACTOR: f64 = 0.44;
 
 impl SheetRule {
@@ -571,6 +586,13 @@ pub enum Feature {
         datum: &'static str,
         flip: bool,
         rule: SheetRule,
+    },
+    /// An Unfold of all bends of a sheet, or the Refold that ends it.
+    Unfold {
+        name: String,
+        body: String,
+        /// A point on the face that stays where it is; none: a Refold.
+        fixed: Option<[f64; 3]>,
     },
     Sketch {
         name: String,
@@ -1043,7 +1065,7 @@ impl Feature {
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::SplitFace { body, .. } | Feature::Flange { body, .. } | Feature::Draft { body, .. } | Feature::Offset { body, .. } | Feature::Thread { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
-            Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Emboss { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
+            Feature::Remove { body, .. } | Feature::Unfold { body, .. } | Feature::MoveFace { body, .. } | Feature::Emboss { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
             Feature::Patch { of, body, .. } => vec![of, body],
@@ -2177,7 +2199,7 @@ impl History {
                     *angle = swapped(angle);
                 }
                 Feature::Scale { factors, .. } => factors.iter_mut().for_each(|f| *f = swapped(f)),
-                Feature::Patch { .. } | Feature::Sweep { .. } | Feature::Loft { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::MoveFace { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Sheet { .. } => {}
+                Feature::Patch { .. } | Feature::Sweep { .. } | Feature::Loft { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::MoveFace { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Sheet { .. } | Feature::Unfold { .. } => {}
             }
         }
         let mut first: Vec<(&String, &String)> = new.iter().collect();
@@ -2426,6 +2448,14 @@ impl History {
                     }
                     if let Some(body) = body {
                         feature["body"] = json!(body);
+                    }
+                    feature
+                }
+                Feature::Unfold { name, body, fixed } => {
+                    let mut feature = json!({ "type": "sheet_unfold", "id": id, "name": name, "body": body, "component": component });
+                    match fixed {
+                        Some(point) => feature["fixed"] = json!(point),
+                        None => feature["refold"] = json!(true),
                     }
                     feature
                 }
@@ -4866,6 +4896,39 @@ fn flange_record(design: &Design, id: u64) -> Option<FlangeRecord> {
     Some(FlangeRecord { flags, direction, distance, angle, height, position, datum, form, rule, sides, profiles, acts })
 }
 
+/// The record of an Unfold or a Refold (docs/fusion/FORMAT.md "Unfold and Refold").
+#[derive(Debug, PartialEq)]
+struct UnfoldRecord {
+    /// The holder of the face that stays where it is; none: a Refold.
+    fixed: Option<u64>,
+    /// The holder of the sheet metal rule.
+    rule: u64,
+    /// The holder of the body.
+    body: u64,
+}
+
+fn unfold_record(design: &Design, id: u64) -> Option<UnfoldRecord> {
+    let mut c = Cursor { d: design.bytes(id), p: 19 };
+    let next = |c: &mut Cursor, group: &str| design.reference(c)?.id().filter(|r| design.group(*r) == group);
+    let (fixed, rule, body) = match (design.group(id), design.class_version(id)) {
+        // the third byte is 1 in the one that lays every bend flat
+        (UNFOLD, 0) if c.take(3)? == [0, 0, 1] => {
+            next(&mut c, PROFILE)?;
+            let rule = next(&mut c, RULE_HOLDER)?;
+            next(&mut c, OCCURRENCES)?;
+            (Some(next(&mut c, PROFILE)?), rule, None)
+        }
+        (REFOLD, 1) if c.take(2)? == [0, 0] => {
+            let body = next(&mut c, PROFILE)?;
+            (None, next(&mut c, RULE_HOLDER)?, Some(body))
+        }
+        _ => return None,
+    };
+    let Acts { made, used, holders } = acts(design, &mut c)?;
+    let [holder] = holders[..] else { return None };
+    (made.is_empty() && used.is_empty() && body.is_none_or(|b| b == holder)).then_some(UnfoldRecord { fixed, rule, body: holder })
+}
+
 /// The sheet metal rule the holder `holder` names.
 fn sheet_rule(design: &Design, holder: u64) -> Option<SheetRule> {
     let [rule] = design.refs_of(holder, SHEET_RULE)[..] else { return None };
@@ -4890,13 +4953,25 @@ fn sheet_rule(design: &Design, holder: u64) -> Option<SheetRule> {
     let bends = c.u32()?;
     c.take(4)?;
     let corner = value(&mut c)?;
-    let k = match bends {
-        6 => Some(c.f64().filter(|k| (0.0..=1.0).contains(k))?),
-        0 if c.u32()? == 0 => None,
+    // the K factor, the name, the gap and the thickness, behind a u32 0 (`zero`) or not
+    let tail = |zero: bool, factor: bool| -> Option<(Option<f64>, String, f64, f64)> {
+        let mut c = Cursor { d: c.d, p: c.p };
+        if zero && c.u32()? != 0 {
+            return None;
+        }
+        let k = match factor {
+            true => Some(c.f64().filter(|k| (0.0..=1.0).contains(k))?),
+            false => None,
+        };
+        Some((k, c.s16()?, value(&mut c)?, value(&mut c)?))
+    };
+    // three builds write a rule of the kind 0 in three ways, and nothing in front says which
+    let ways: Vec<_> = match bends {
+        6 => vec![tail(false, true)?],
+        0 => [(true, false), (true, true), (false, true)].into_iter().filter_map(|(zero, factor)| tail(zero, factor)).collect(),
         _ => return None,
     };
-    let name = c.s16()?;
-    let (gap, thickness) = (value(&mut c)?, value(&mut c)?);
+    let Ok([(k, name, gap, thickness)]) = <[_; 1]>::try_from(ways) else { return None };
     (thickness > 1e-6).then_some(SheetRule { name, thickness, radius, relief: [width, depth], corner, k, gap })
 }
 
@@ -5329,13 +5404,15 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
     let list = held(design, holder).filter(|l| !l.is_empty()).ok_or(unread)?;
     let mut out = Vec::with_capacity(list.len());
     for selection in list {
-        match design.group(selection) {
-            PLANE_SELECTION => {}
+        let picked = match design.group(selection) {
+            PLANE_SELECTION => vec![line_selection(design, selection).ok_or(unread)?.0],
+            CHAIN_SELECTION => chain_selection(design, selection).ok_or(unread)?,
             FACES_PROFILE => return Err(("edges of a body", "runs along edges of a body")),
             _ => return Err(unread),
+        };
+        for pick in picked {
+            out.push(sketch_pick(design, pick).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
         }
-        let (picked, _) = line_selection(design, selection).ok_or(unread)?;
-        out.push(sketch_pick(design, picked).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
     }
     Ok(out)
 }
@@ -6013,6 +6090,34 @@ fn line_selection(design: &Design, id: u64) -> Option<(u64, Option<u64>)> {
     }
 }
 
+/// The picks of the selection `id` of class `9FAA93B5` (FORMAT.md "Sweep", "The path"): one for
+/// each curve, as many as it holds copies.
+fn chain_selection(design: &Design, id: u64) -> Option<Vec<u64>> {
+    let open = |id: u64| {
+        let d = design.bytes(id);
+        let mut c = Cursor { d, p: structure::header(d, id)?.1 };
+        (c.take(2)? == [0, 0]).then_some(c)
+    };
+    let mut c = open(id)?;
+    let list = design.reference(&mut c)?.id().filter(|l| design.group(*l) == CHAIN_PICKS)?;
+    if c.u32()? != 1 {
+        return None;
+    }
+    c.s16()?;
+    c.s16()?;
+    let (two, flag, copies) = (c.u32()?, c.u32()?, c.u32()? as usize);
+    if two != 2 || flag > 1 {
+        return None;
+    }
+    let mut c = open(list)?;
+    if design.reference(&mut c)?.id()? != id {
+        return None;
+    }
+    let n = c.count(11)?;
+    let picks: Vec<u64> = (0..n).map(|_| design.reference(&mut c)?.id()).collect::<Option<_>>()?;
+    (n > 0 && n == copies).then_some(picks)
+}
+
 /// The sketch object and the number of the curve in it that the pick `id` of class `E2CEFD18`
 /// names: the last two fields, after the attributes it may carry (FORMAT.md "Revolve", "The axis").
 fn sketch_pick(design: &Design, id: u64) -> Option<(u64, u64)> {
@@ -6415,7 +6520,7 @@ fn whole_face_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
 }
 
 fn recipe_tags(d: &[u8], p: usize) -> Option<Vec<(String, Vec<i32>)>> {
-    let (entries, name) = recipe_entries(d, p)?;
+    let (entries, name) = recipe_entries_by(d, p, true)?;
     entries.into_iter().next().filter(|f| name == "bounded_face_recipe_data" && !f.is_empty())
 }
 
@@ -6431,6 +6536,12 @@ type Tags = Vec<(String, Vec<i32>)>;
 
 /// The entries of the recipe whose content starts at `p` of `d`, and its name.
 fn recipe_entries(d: &[u8], p: usize) -> Option<(Vec<Tags>, String)> {
+    recipe_entries_by(d, p, false)
+}
+
+/// As [`recipe_entries`]; `marks`: the entries behind the first, the picked face's neighbours,
+/// may have tags with a mark, as those of a sheet's bends do.
+fn recipe_entries_by(d: &[u8], p: usize, marks: bool) -> Option<(Vec<Tags>, String)> {
     let mut c = Cursor { d, p };
     if c.take(2)? != [0, 0] {
         return None;
@@ -6438,7 +6549,7 @@ fn recipe_entries(d: &[u8], p: usize) -> Option<(Vec<Tags>, String)> {
     c.take(8)?;
     let count = c.count(4)?;
     let mut entries = Vec::with_capacity(count);
-    for _ in 0..count {
+    for k in 0..count {
         let mut entry = Vec::new();
         for _ in 0..c.count(16)? {
             let text = c.s8()?;
@@ -6448,7 +6559,7 @@ fn recipe_entries(d: &[u8], p: usize) -> Option<(Vec<Tags>, String)> {
             c.u32()?;
             let numbers = c.count(4)?;
             let numbers = (0..numbers).map(|_| c.u32().map(|n| n as i32)).collect::<Option<Vec<i32>>>()?;
-            if c.u32()? != 0 {
+            if c.u32()? != 0 && !(marks && k > 0) {
                 return None;
             }
             entry.push((text, numbers));
@@ -6640,10 +6751,10 @@ fn face_plane(at: [f64; 3], normal: [f64; 3]) -> [[f64; 3]; 3] {
     [at, x, cross(normal, x)]
 }
 
-/// A face picked as a profile: (a point inside it, its outward unit normal), mm.
+/// A face picked as a profile or as what stays: (a point inside it, its outward unit normal), mm.
 type Picked = ([f64; 3], [f64; 3]);
 
-/// The face the selection `selection` of a profile names: the one its copy's number leads
+/// The face the selection `selection` of a profile or an Unfold names: the one its copy's number leads
 /// to, else the one planar copy the design keeps alone under its tags (docs/fusion/FORMAT.md
 /// "A profile of faces"); else (what, the sentence's end).
 fn picked_face(design: &Design, shared: &Shared, component: u64, selection: u64) -> Result<Picked, (&'static str, &'static str)> {
@@ -13086,12 +13197,13 @@ fn split(design: &Design, list: &[u64]) -> Result<Split, Refusal> {
     for (k, &f) in list.iter().enumerate() {
         let group = design.group(f);
         // a group counts for the component of the first entry behind it that has one
-        let component = match group == GROUP {
+        let grouping = [GROUP, UNFOLD_GROUP].contains(&group);
+        let component = match grouping {
             true => components[k..].iter().flatten().next().copied(),
             false => components[k],
         };
         let Some(component) = component else {
-            if group == GROUP {
+            if grouping {
                 continue;
             }
             let kind = KINDS.iter().find(|k| k.0 == group).map_or(group, |k| k.1);
@@ -13903,9 +14015,9 @@ fn read_past(meta_stream: &[u8], bulk: &[u8], faces: &dyn Fn() -> Vec<StoredFace
 /// Whether features of the class `group` are read: a sketch, an extrude, a box, a cylinder, a sphere, a fillet, a chamfer,
 /// a hole, a Combine, a Move, a Scale, a Split, a Mirror, a rectangular or circular pattern, a thread, an
 /// OffsetFaces, a MoveFace, a Shell, a DeleteFace, a RemoveBody, a base feature, a Form, a Convert Mesh, or the drill holes of a board of
-/// a PCB layout, a Thicken, a Patch, a Stitch, an Emboss, a Rib, a Web, or a Coil.
+/// a PCB layout, a Thicken, a Patch, a Stitch, an Emboss, a Rib, a Web, a Coil, an Unfold or a Refold.
 fn is_read(group: &str) -> bool {
-    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, PATCH, STITCH, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, WEB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
+    [SKETCH_FEATURE, SKETCH, EXTRUDE, REVOLVE, SWEEP, PIPE, CONTOUR_FLANGE, UNFOLD, REFOLD, LOFT, BOX, CYLINDER, SPHERE, TORUS, COIL, FILLET, CHAMFER, HOLE, COMBINE, BASE_FEATURE, DERIVED, MOVE, MOVE_BODY, ALIGN, SCALE, MOVE_FACE, SPLIT, SPLIT_FACE, MIRROR, PATTERN, CIRCULAR, THREAD, OFFSET_FACES, REMOVE_BODY, SHELL, THICKEN, PATCH, STITCH, DELETE_FACE, REMOVE_FACES, DRAFT, EMBOSS, RIB, WEB, FORM, CONVERT_MESH, PCB_EXTRUDE, PCB_HOLE].contains(&group)
 }
 
 /// Whether the class `group` is a base feature's: a plain one or a derived one.
@@ -13917,7 +14029,7 @@ fn is_base(group: &str) -> bool {
 /// or a join or cut may stand before a body it does not name, for there is a base feature or
 /// more than one feature that makes a new body.
 fn finds_bodies(design: &Design, list: &[u64]) -> bool {
-    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER | PATCH | STITCH))
+    list.iter().any(|f| is_imported(design.group(*f)) || matches!(design.group(*f), COMBINE | CONTOUR_FLANGE | UNFOLD | REFOLD | MOVE | MOVE_BODY | ALIGN | SCALE | SPLIT | MIRROR | PATTERN | CIRCULAR | REMOVE_BODY | SHELL | DELETE_FACE | REMOVE_FACES | SPLIT_FACE | MOVE_FACE | DRAFT | EMBOSS | THREAD | FILLET | CHAMFER | PATCH | STITCH))
         || list.iter().filter(|f| matches!(sweep(design, **f), Some((4, _)))).count() > 1
 }
 
@@ -16998,6 +17110,32 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             continue;
         }
+        if [UNFOLD, REFOLD].contains(&design.group(f)) {
+            let word = if design.group(f) == UNFOLD { "Unfold" } else { "Refold" };
+            let me = |what: &str| format!("the {word} {} (object {f}) {what}", named(d, word, place));
+            let Some(record) = unfold_record(design, f) else {
+                return Err(refusal("unfold", "record not read", me("has a record that is not read")));
+            };
+            // how long a bend is when it is flat follows from the K factor
+            if sheet_rule(design, record.rule).is_none_or(|rule| rule.k.is_none()) {
+                return Err(refusal("unfold", "K factor not read", me("follows a sheet metal rule whose K factor is not read")));
+            }
+            let Some(held) = held_bodies(design, record.body).filter(|h| h.len() == 1) else {
+                return Err(refusal("unfold", "body not found", me("names a body that is not found")));
+            };
+            let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+            let body = known.named(design, &held, &mut out.features).map_err(|(what, why)| refusal("unfold", &what, me(&why)))?.remove(0);
+            let fixed = match record.fixed {
+                Some(holder) => {
+                    let list = listed(design, holder).filter(|l| l.len() == 1).ok_or_else(|| refusal("unfold", "face not read", me("has no single face that stays where it is")))?;
+                    let (point, _) = picked_face(design, shared, component, list[0]).map_err(|(what, why)| refusal("unfold", what, me(&format!("keeps in its place what {why}"))))?;
+                    Some(point.map(num))
+                }
+                None => None,
+            };
+            out.features.push(Feature::Unfold { name: unique(named(d, word, place)), body, fixed });
+            continue;
+        }
         if design.group(f) == CONTOUR_FLANGE {
             let me = |what: &str| format!("the flange {} (object {f}) {what}", named(d, "ContourFlange", place));
             let Some(header) = flange_record(&design, f) else {
@@ -18051,7 +18189,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
             Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } | Feature::Emboss { depth: distance, .. } => *distance = length,
-            Feature::Surface { .. } | Feature::Patch { .. } | Feature::Stitch { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
+            Feature::Surface { .. } | Feature::Patch { .. } | Feature::Stitch { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } | Feature::Unfold { .. } => {}
         }
     }
     for (k, was) in &resized {
@@ -18617,7 +18755,7 @@ fn stored_faces(data: &[u8], history: bool) -> Vec<StoredFace> {
             let borders = |of: &[usize]| along_loops(edges.borders(of.iter().copied()), &edges.senses(of.iter().copied()));
             let faces = with_edges(tagged, &top, &autodesk_core::brep::named(&parsed, &stream), &borders, &|of| edges.courses(of.iter().copied()));
             let name: Rc<str> = member.name.as_str().into();
-            out.extend(faces.into_iter().zip(records).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
+            out.extend(faces.into_iter().zip(records).filter(|(f, _)| !f.face.tags.is_empty()).map(|(f, r)| StoredFace { record: Some((name.clone(), r)), ..f }));
         }
     }
     out
@@ -18868,7 +19006,7 @@ mod tests {
         let class = |group: &str| format!("{group}-0000-0000-0000-000000000000");
         let ends = |list: u64| [vec![0, 0], plain(list, v)].concat();
         let owner = |list: u64, component: u64| [vec![0, 0], plain(list, v), plain(component, v)].concat();
-        let classes = [COMPONENT, ITEM_LIST, OWNER, "DD405BC2", "54F9ACE8", GROUP, "D869265F", "8DA771B7", "8EE00B00"].map(class);
+        let classes = [COMPONENT, ITEM_LIST, OWNER, "DD405BC2", "54F9ACE8", GROUP, "D869265F", "8DA771B7", "8EE00B00", UNFOLD_GROUP].map(class);
         let object = |c: usize, id: u64, fields: Vec<u8>| (classes[c].as_str(), id, "", fields);
         let objects = [
             object(0, 1, vec![0, 0]),
@@ -18885,6 +19023,7 @@ mod tests {
             object(6, 64, ends(32)),
             object(7, 65, ends(32)),
             object(8, 66, ends(31)),
+            object(9, 69, vec![0, 0]),
         ];
         let (meta, bulk) = streams(v, &objects, &[]);
         let meta = structure::meta(&meta).unwrap();
@@ -18896,6 +19035,8 @@ mod tests {
             split(&design, &[61, 62, 63, 64, 65, 66, 68]).unwrap(),
             vec![(1, vec![61], counted(&[("54F9ACE8", 1), ("8EE00B00", 1)])), (2, vec![65], counted(&[(GROUP, 1), ("D869265F", 1)]))]
         );
+        // the group round an Unfold and its Refold
+        assert_eq!(split(&design, &[69, 61]).unwrap(), vec![(1, vec![61], counted(&[(UNFOLD_GROUP, 1)]))]);
         // a feature that names no item list: no component is given the others
         assert_eq!(split(&design, &[61, 67]).unwrap_err().code, "feature-component");
     }
@@ -21303,6 +21444,12 @@ mod tests {
     /// `sides` (none: of the profile 14, open or closed as `form` says) by the rule 81, which
     /// has the K factor 0.4 or none.
     fn flange_streams(version: u32, form: u32, sides: &[&[u64]], flags: [u8; 9], k: bool) -> (Meta, Vec<u8>) {
+        let none = 0u32.to_le_bytes().to_vec();
+        flange_by(version, form, sides, flags, if k { (6, 0.4f64.to_le_bytes().to_vec()) } else { (0, none) })
+    }
+
+    /// As [`flange_streams`]; `bends`: the rule's bend kind and what stands in the place of its K factor.
+    fn flange_by(version: u32, form: u32, sides: &[&[u64]], flags: [u8; 9], bends: (u32, Vec<u8>)) -> (Meta, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let v = 8;
         let new = version > 4;
@@ -21358,10 +21505,10 @@ mod tests {
                 rule.extend(b"00000000-0000-0000-0000-000000000000");
             }
         }
-        rule.extend(word(if k { 6 } else { 0 }));
+        rule.extend(word(bends.0));
         rule.extend(word(5));
         rule.extend(value(8.0));
-        rule.extend(if k { 0.4f64.to_le_bytes().to_vec() } else { word(0) });
+        rule.extend(bends.1);
         rule.extend(s16("Steel"));
         rule.extend(value(0.5));
         rule.extend(value(2.0));
@@ -21413,6 +21560,49 @@ mod tests {
                 assert_eq!(rule.written()["k_factor"], if k { "0.4" } else { "0.44" });
             }
         }
+        // the bend kind 0 with a K factor, behind a u32 0 or not; what is neither is not read
+        let zero = |then: Vec<u8>| {
+            let (meta, bulk) = flange_by(6, 1, &[], [0; 9], (0, then));
+            sheet_rule(&Design::new(&meta, &bulk).unwrap(), 80).map(|r| (r.name, r.k, r.gap, r.thickness))
+        };
+        let k = |k: f64| k.to_le_bytes().to_vec();
+        let one = Some(("Steel".to_string(), Some(0.44), 0.5, 2.0));
+        assert_eq!(zero(k(0.44)), one);
+        assert_eq!(zero([vec![0; 4], k(0.44)].concat()), one);
+        assert_eq!(zero(k(1.5)), None);
+        assert_eq!(zero([vec![1, 0, 0, 0], k(0.44)].concat()), None);
+    }
+
+    #[test]
+    fn an_unfold_gives_the_face_that_stays_its_rule_and_its_body_and_a_refold_no_face() {
+        use crate::structure::tests::{plain, s16, streams};
+        let v = 8;
+        let lists = |holders: &[u64]| {
+            let mut d = vec![0; 12];
+            d.extend((holders.len() as u32).to_le_bytes());
+            holders.iter().for_each(|h| d.extend(plain(*h, v)));
+            d.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
+            d.extend([0; 12]);
+            d
+        };
+        let read = |class: &str, version: u32, refs: &[u64], first: &[u8], holders: &[u64]| {
+            let d = [first.to_vec(), refs.iter().flat_map(|r| plain(*r, v)).collect(), lists(holders)].concat();
+            let objects = [(class, 10, d), (PROFILE, 20, vec![0, 0]), (PROFILE, 21, vec![0, 0]), (PROFILE, 22, vec![0, 0]), (RULE_HOLDER, 80, vec![0, 0]), (OCCURRENCES, 81, vec![0, 0])];
+            let named = objects.map(|(c, id, d)| (format!("{c}-0000-0000-0000-000000000000"), id, d));
+            let (meta, bulk) = streams(v, &named.iter().map(|(c, id, d)| (c.as_str(), *id, "", d.clone())).collect::<Vec<_>>(), &[]);
+            let mut meta = structure::meta(&meta).unwrap();
+            meta.classes.iter_mut().for_each(|c| c.version = version);
+            unfold_record(&Design::new(&meta, &bulk).unwrap(), 10)
+        };
+        let bends = [20, 80, 81, 21];
+        assert_eq!(read(UNFOLD, 0, &bends, &[0, 0, 1], &[22]), Some(UnfoldRecord { fixed: Some(21), rule: 80, body: 22 }));
+        assert_eq!(read(REFOLD, 1, &[22, 80], &[0, 0], &[22]), Some(UnfoldRecord { fixed: None, rule: 80, body: 22 }));
+        // not known to lay every bend flat, other class versions, no body, a Refold of two bodies' holders
+        assert_eq!(read(UNFOLD, 0, &bends, &[0, 0, 0], &[22]), None);
+        assert_eq!(read(UNFOLD, 1, &bends, &[0, 0, 1], &[22]), None);
+        assert_eq!(read(REFOLD, 0, &[22, 80], &[0, 0], &[22]), None);
+        assert_eq!(read(UNFOLD, 0, &bends, &[0, 0, 1], &[]), None);
+        assert_eq!(read(REFOLD, 1, &[20, 80], &[0, 0], &[22]), None);
     }
 
     #[test]
@@ -24991,6 +25181,17 @@ mod tests {
         assert_eq!(whole(&[&[("6", &[331])]], "bounded_face_recipe_data"), None);
         assert_eq!(whole(&[], "face_recipe_data"), None);
         assert_eq!(recipe_tags(&d[..d.len() - 20], 0), None);
+        // a mark behind the ids of a tag: of a neighbour (the last tag) it is passed over, of the face itself not
+        let marked = |back: usize| {
+            let mut d = d.clone();
+            let at = d.len() - 8 - "bounded_face_recipe_data".len() - 8 - back;
+            d[at..at + 4].copy_from_slice(&0x0400_0222u32.to_le_bytes());
+            d
+        };
+        assert_eq!(recipe_tags(&marked(4), 0), recipe_tags(&d, 0));
+        assert_eq!(recipe_entries(&marked(4), 0), None);
+        // behind the neighbour's mark: the 17 bytes of its tag, the count of its entry, the mark of the face itself
+        assert_eq!(recipe_tags(&marked(4 + 17 + 4 + 4), 0), None);
     }
 
     #[test]
@@ -26674,16 +26875,25 @@ mod tests {
             selections.iter().for_each(|s| out.extend(plain(*s, version)));
             out
         };
-        let selection = |pick: u64| {
+        let chain = |pick: u64, copies: u32| {
             let mut out = vec![0, 0];
             out.extend(plain(pick, version));
             out.extend(1u32.to_le_bytes());
             out.extend(s16("$"));
             out.extend(s16("16807969-3cff-4d1e-9174-7c3197499133"));
-            for v in [2u32, 0, 1] {
+            for v in [2u32, 0, copies] {
                 out.extend(v.to_le_bytes());
             }
-            out.extend(plain(50, version));
+            (0..copies).for_each(|_| out.extend(plain(50, version)));
+            out
+        };
+        let selection = |pick: u64| chain(pick, 1);
+        // the picks 39 and 38 of the selection `of`
+        let picks = |of: u64| {
+            let mut out = vec![0, 0];
+            out.extend(plain(of, version));
+            out.extend(2u32.to_le_bytes());
+            [39, 38].into_iter().for_each(|p| out.extend(plain(p, version)));
             out
         };
         // a pick of 45 bytes, 19 of them its header
@@ -26701,6 +26911,12 @@ mod tests {
                 ("5A1BF548-0000-0000-0000-000000000000", 23, "", selection(39)),
                 ("5A1BF548-0000-0000-0000-000000000000", 24, "", selection(37)),
                 ("5662F619-0000-0000-0000-000000000000", 26, "", vec![0, 0]),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 17, "", holder(&[27])),
+                ("2CA5A1CD-0000-0000-0000-000000000000", 18, "", holder(&[29])),
+                ("9FAA93B5-0000-0000-0000-000000000000", 27, "", chain(28, 2)),
+                ("E2B2D4F5-0000-0000-0000-000000000000", 28, "", picks(27)),
+                ("9FAA93B5-0000-0000-0000-000000000000", 29, "", chain(30, 3)),
+                ("E2B2D4F5-0000-0000-0000-000000000000", 30, "", picks(29)),
                 ("E2CEFD18-0000-0000-0000-000000000000", 37, "", vec![0, 0]),
                 ("E2CEFD18-0000-0000-0000-000000000000", 38, "", pick(109)),
                 ("E2CEFD18-0000-0000-0000-000000000000", 39, "", pick(107)),
@@ -26749,6 +26965,9 @@ mod tests {
         let meta = structure::meta(&meta).unwrap();
         let design = Design::new(&meta, &bulk).unwrap();
         assert_eq!(path_picks(&design, 12), Ok(vec![(80, 109), (80, 107)]));
+        // one selection of two curves; with another number of copies than curves
+        assert_eq!(path_picks(&design, 17), Ok(vec![(80, 107), (80, 109)]));
+        assert_eq!(path_picks(&design, 18).map_err(|e| e.0), Err("path not read"));
         // edges of a body, a pick that is no curve of a sketch, an empty list
         assert_eq!(path_picks(&design, 15).map_err(|e| e.0), Err("edges of a body"));
         assert_eq!(path_picks(&design, 16).map_err(|e| e.0), Err("no sketch curve"));
@@ -26883,6 +27102,10 @@ mod tests {
             "type": "sheet_flange", "id": 6, "name": "EdgeFlange1", "edges": [[1.0, 0.0, 2.0]], "height": "d2", "angle": "d3", "position": "inside",
             "height_from": "outer", "rule": "Steel", "component": 2, "body": "Body 3", "flip": true,
         }));
+        let unfold = |fixed| Feature::Unfold { name: "Unfold1".into(), body: "Body 3".into(), fixed };
+        let flat = History { features: vec![unfold(Some([1.0, 0.0, 2.0])), unfold(None)], ..History::default() }.written(4, 2);
+        assert_eq!(flat[0], json!({ "type": "sheet_unfold", "id": 4, "name": "Unfold1", "body": "Body 3", "component": 2, "fixed": [1.0, 0.0, 2.0] }));
+        assert_eq!(flat[1], json!({ "type": "sheet_unfold", "id": 5, "name": "Unfold1", "body": "Body 3", "component": 2, "refold": true }));
         // its flange names the body: it keeps the name in a design of other bodies
         h.alone();
         assert_eq!(h.features[2].body_names(), ["Body 3"]);
