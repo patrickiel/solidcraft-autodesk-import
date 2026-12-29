@@ -1813,8 +1813,11 @@ the way:
 - a section taken from the model whose outline is not one flat closed loop of lines, circles
   and splines, and a section that is a point (`solid.loft` has an apex,
   `{sketch, point}`; which sketch point the file means is not decoded);
-- a condition other than free on a section (SolidCraft's `solid.loft` has no end
-  conditions). Condition 1 with the weight 0 was tried as free on the two parts where it is
+- a condition other than free on a section. SolidCraft's `leave` takes one angle
+  and strength for a whole section, at the two ends only; Inventor's wall at the free end
+  turns by another angle at each point (FORMAT.md section "Loft", `motor.ipt`: the loft is
+  15658.71 mm³, 15727.74 with the seam's angles at both ends, 14776.94 with the first end's
+  only, 18381.61 with `continuity` `g1`), so it does not give the file's solid. Condition 1 with the weight 0 was tried as free on the two parts where it is
   all that stands in the way and whose sketches are carried over: `Fishing Rod.ipt`
   `Loft1` then differs from the file's body after its step by 0.008 mm in the bounding box,
   `Economy Seat.ipt` `Loft1` by 0.0105 % in volume. Not equal, so it stays lost;

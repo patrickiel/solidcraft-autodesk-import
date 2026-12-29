@@ -2204,9 +2204,9 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
   is not decoded, its result is: **the section's own `cc0f7521` names a body of curves** in
   the store of sketch curves (the identifier at the place of every body descriptor, as for
   *Profiles closed at the solid*), whose wire is the outline in the part's coordinates.
-  Read so on 71 of 76 such sections of 32 parts, each one closed wire; the other 5
-  (`POWER_EXTERNAL_WIND_NACELLE.ipt`, `FrontFairing.ipt`, `472-3311.ipt`) name a body without
-  one, not looked at. `motor.ipt` `Loft1` is one circle, `PROBLEMA1.ipt` `Solevación3` a
+  Read so on 71 of 76 such sections of 32 parts, each one closed wire; the study tool
+  did not find the body of the other 5 (`POWER_EXTERNAL_WIND_NACELLE.ipt`, `FrontFairing.ipt`,
+  `472-3311.ipt`), not looked at. `motor.ipt` `Loft1` is one circle, `PROBLEMA1.ipt` `Solevación3` a
   rectangle with rounded corners, `Lenkteil_zum_Rad.ipt` `Erhebung1` a face with an edge in
   two pieces. Drawn so, the lofts of eleven parts give their stored solids exactly
   (`mk1.ipt`, `mk4whole.ipt`, `NeedleValveServoMount.ipt`, `Tower.ipt`, `belt tensioner
@@ -2215,6 +2215,14 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
 - **A section that is a point** (17) has no `4fd0dc2a`.
 - The children of the loft's label are the sketches (and the entries above) of its sections,
   rails and centre line.
+- **Condition 1 with the weight 1, in the stored wall** of `motor.ipt` `Loft1` (circle r 30 at
+  z 100, condition 1, to circle r 15 at z 107, free): cubic across, poles (r, z) at the seam
+  (30, 100), (30, 105.5176), (25, 104.6667), (15, 107). So the wall leaves the first section
+  square to its plane, and its derivative there is as long as the straight line between the
+  two outlines, √(15² + 7²) = 16.5529 (one weight only looked at: whether the length is the
+  weight times it is open). At the free end the derivative is (−30, 7) at the seam and
+  another one elsewhere: the third pole's r is 25, 24.632 and 24.359 at the first three knots
+  around, the other three poles go round in circles. Its rule was not found.
 - Of the 336 solid lofts 135 have every section drawn in a 2D sketch, all conditions free,
   no rails, no centre line, no mapped points and no closed loop (49 new body, 33 cut, 53
   join; 2 more are switched off); 19 more have that and a condition.

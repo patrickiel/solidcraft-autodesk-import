@@ -450,7 +450,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - `continuity: [first, last]`, `g0` to `g3`, `g1` square to the section's plane; only `g0` beside
     rails, a tip, a centre line or connectors.
   - `leave: [null | {angle, strength}, ...]`, angle to ±85, strength 0 to 3, measured from the loft
-    without it; a document needs both fields; not with rails, a tip, a centre line or a
+    without it: angle 0 is the straight line to the other section and changes nothing. Between
+    two circles (0.72.1) the wall is the cubic whose derivative at such an end is that line,
+    turned by the angle (positive outwards) and times the strength, and at the other end the
+    line itself (volumes equal to seven digits); a document needs both fields; not with rails, a tip, a centre line or a
     `continuity` other than `g0`.
   - In a document a point section needs `profiles` too: `{"sketch": id, "profiles": {"type":
     "all"}, "point": "p1"}`.
