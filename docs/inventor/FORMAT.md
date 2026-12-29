@@ -1744,6 +1744,19 @@ a layer of one thickness on faces, or faces moved. 18 properties laid out as tho
 - **Property 16.** `polea sesion 2.ipt` (two of 10 mm) and `FAB-P0050` are exactly the stored solid
   with the faces moved, and 0.3 % and 1.1 % off with a layer added or taken. Where the walls
   beside the face stand square to it the two give the same (`MGN9 Rail 400mm.ipt`).
+- **A surface thickened** has two forms. The whole surface: property 7 is 1, property 0 empty,
+  property 5 the surface body, the thickness in property 6 (`AL_Tube_01.ipt`, `CE-6.1.1.ipt`,
+  `LE-4.1.ipt`, `476-5580-1_VELCRO-LOOP.ipt`). Faces of it: a set in property 0 as on a solid, property
+  5 empty or the surface body (`CE-6.1.2.ipt`, `A4.1.1.ipt`); the ids are found in the names of the faces of
+  the surface bodies (kind byte 3) in the stored solid's stream, which stay there after the step.
+  The surface counts **as it is now**, not as its first feature made it: in `A4.1.1.ipt` that one is a
+  sheet turned all the way round without the name, trimmed by a Split and a Delete Face since.
+  Property 2 gives the side here too (surface's normal; 1 against it): the solid equals the stored one in
+  `Drive Gear Offset Spacer A.ipt` and `B`, `Lcavity500.ipt`, `ConcreteFormwork2.ipt`. The first
+  such feature of a part can say join (3) with no body before it: it makes the body.
+- **The far side of a thickened freeform surface is a fitted one** in the file, 0.004 to 0.011 mm
+  off the true offset in the parts measured, where the solid states a tolerance of 0.04 to 0.1 mm: the volume is up
+  to 0.65 % off (`plastic_case_3.1_TOP_1.ipt`) with the given side the same.
 
 **Rib** (`e0d168d9`, label `Rib`; 2026-12-29, 87 features of 46 differently named parts): a wall
 between open curves of a sketch and the solid. 18 properties:

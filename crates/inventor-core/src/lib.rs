@@ -334,6 +334,13 @@ impl Source {
                     )
                 })
         };
+        let surfaces: Vec<u32> = stored
+            .iter()
+            .filter(|n| n.type_id == brep::BODY_NODE)
+            .filter_map(|n| layouts::body_descriptor(&n.data))
+            .filter(|&(_, kind, id)| kind == layouts::BODY_KIND_SURFACE && id != -1)
+            .map(|(index, _, _)| index)
+            .collect();
         // a surface body, closed (as it came into the part) or open (as it is now)
         let surface_made = |index: u32| -> Result<(brep::Solid, bool), String> {
             let id = stored
@@ -363,6 +370,32 @@ impl Source {
                     reasons(&closed)
                 )
             })
+        };
+        // a surface body as it is now
+        let surface_now = |index: u32| -> Result<brep::Solid, String> {
+            let id = stored
+                .iter()
+                .filter(|n| n.type_id == brep::BODY_NODE)
+                .filter_map(|n| layouts::body_descriptor(&n.data))
+                .find(|&(i, _, id)| i == index && id != -1)
+                .map(|(_, _, id)| id)
+                .ok_or("the surface it uses is not stored in the file")?;
+            let (node, parsed) = history()?;
+            let parsed = parsed.map_err(reasons)?;
+            let (record, _) = brep::body_identifiers(parsed, node)
+                .into_iter()
+                .find(|&(_, own)| own == Some(id))
+                .ok_or("the surface it uses is not stored in the file")?;
+            brep::Parsed::of(node)
+                .map_err(|blocked| reasons(&blocked))?
+                .into_bodies()
+                .read_open(node, record)
+                .map_err(|blocked| {
+                    format!(
+                        "the surface it uses cannot be carried over ({})",
+                        reasons(&blocked)
+                    )
+                })
         };
         // the bodies as they were just before a shell feature hollowed one
         let before_shell = |index: u32| -> Result<Vec<brep::Solid>, String> {
@@ -412,6 +445,7 @@ impl Source {
                 inert,
             )
             .with_parameter_prefix(prefix)
+            .with_surfaces(&surfaces, &surface_now)
             .with_idle(idle)
             .run()
         };

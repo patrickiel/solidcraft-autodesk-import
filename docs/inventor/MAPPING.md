@@ -1385,12 +1385,24 @@ them (the solid is right without it).
   `surface.thicken {bodies: [NAME_faces], thickness, operation}`; `NAME_done`, `solid.remove` of
   the copy (loss `thicken-by-copy`, degraded). Document: `{"type": "surface_offset", …,
   "stays_surface": true}` and `{"type": "thicken", …}`, the bodies it works on under `targets`.
-- Not carried over (`feature-error`): a surface thickened (surfaces are not carried over),
-  property 3 or 4, an intersection, several sets of faces, a feature after one that is lost.
+- Not carried over (`feature-error`): property 3 or 4, an intersection, several sets of faces,
+  faces of a solid after a feature that is lost.
+- A surface (property 7, property 5 a surface body, or faces no solid had just before the step):
+  three steps. `NAME_faces`, `file.insert_step` of the surface as the file stores it now, only the
+  faces named, as an open shell (document: `import`); `NAME`, `surface.thicken` as above, a join
+  with no body before it a new body; `NAME_done`, `solid.remove`. Loss `body-import` (degraded): the
+  surface is finished and no longer follows the features that made it, which are losses of their
+  own. Not a cut with no body before it, and not for faces that do not hang together
+  (`fingertip.ipt`) or lie on a surface the file does not store readably (`forearm.ipt`).
 
 With SolidCraft 0.72.1 exact with history on both routes: `Tread`, `AngleMount`, `MGN9 Rail 400mm`,
 `RAMPSDrakon_Base`, `472-2921_RHALF`, `polea sesion 2`, `FAB-P0050 - Wedge Only Mt Lower`. SolidCraft
 refuses seven joined faces of `Aluminum Sheet.ipt` ("result is not a closed solid").
+Surfaces, on both routes: exact `Drive Gear Offset Spacer A`, `B`, `Lcavity500`, `ConcreteFormwork2`; within
+tolerance `AL_Tube_01`, `AL_Tube_01_CPY1`, `CE-6.1.2`, `LE-4.1`, `plastic_case_3.1_TOP_1`,
+`476-5580-1_VELCRO-LOOP`, `Velcro_patch_frt`. SolidCraft refuses `CE-6.1.1`, `KNOB`, `Spool Frame Ring -
+Back`, `474-5121-1` and its like ("result is not a closed solid"), and a wall below twice the
+surface's tolerance (`MB1-194-2B1003__COVER_101`, `finger_segment`: 0.001 mm).
 
 **Rib** (FORMAT.md "Rib") → `solid.rib {sketch, curves, thickness, extend, direction, draft}`
 (document: `{"type": "rib", sketch, curves, thickness, "whole_curves": true, normal, extend, draft}`).

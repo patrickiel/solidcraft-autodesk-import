@@ -662,6 +662,10 @@ pub(crate) struct Converter<'a> {
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
     /// the surface body the design knows by this `index`, and whether it is closed
     surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
+    /// the `index` of every surface body stored in the file
+    surfaces: &'a [u32],
+    /// a surface body as it is now
+    surface_now: &'a dyn Fn(u32) -> Result<Solid, String>,
     before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
     /// the edges that carried an edge id just before the fillet or chamfer with this `index`
     given_edges: &'a dyn Fn(u32) -> Result<Vec<GivenEdge>, String>,
@@ -1012,6 +1016,17 @@ impl<'a> Converter<'a> {
         self
     }
 
+    /// The `index` of every surface body stored in the file, and what reads one as it is now.
+    pub(crate) fn with_surfaces(
+        mut self,
+        surfaces: &'a [u32],
+        now: &'a dyn Fn(u32) -> Result<Solid, String>,
+    ) -> Self {
+        self.surfaces = surfaces;
+        self.surface_now = now;
+        self
+    }
+
     pub(crate) fn new(
         m: &'a Model<'a>,
         solid: Option<&'a Solid>,
@@ -1090,6 +1105,8 @@ impl<'a> Converter<'a> {
             as_made,
             before_shell,
             surface_made,
+            surfaces: &[],
+            surface_now: &|_| Err("the surface it uses is not stored in the file".into()),
             before_deleted,
             given_edges,
             edges_then,
@@ -7739,9 +7756,7 @@ impl<'a> Converter<'a> {
             _ => Err("its settings could not be read".to_string()),
         };
         let inward = flag(2)?;
-        if flag(7)? || properties.first() == Some(&0) {
-            return Err("it thickens a surface, and surfaces are not carried over".into());
-        }
+        let whole = flag(7)? || properties.first() == Some(&0);
         if flag(3)? || flag(4)? {
             return Err("the side it thickens to is one no file seen explains".into());
         }
@@ -7751,6 +7766,17 @@ impl<'a> Converter<'a> {
             Some(Body::Enum { value: 3 }) => Operation::Join,
             _ => return Err("what it does with the solid is not understood".into()),
         };
+        if whole {
+            // the body it names, by its own thickness: there is no set of faces
+            let index = properties
+                .get(5)
+                .filter(|&&body| m.type_of(body) == Some(n::BODY))
+                .and_then(|&body| m.index_of(body))
+                .ok_or("the surface it thickens could not be read")?;
+            let parameter = properties.get(6).copied().unwrap_or(0);
+            let surface = (self.surface_now)(index)?;
+            return self.thicken_surface(number, name, surface, parameter, inward, operation);
+        }
         // the faces themselves move, the ones beside them drawn along
         if flag(16)? {
             if operation != Operation::Join {
@@ -7778,13 +7804,6 @@ impl<'a> Converter<'a> {
         self.parameter_value(parameter)
             .filter(|v| *v > 0.0)
             .ok_or("its thickness could not be read")?;
-        if self.unfaithful {
-            return Err(
-                "an earlier feature is not carried over, so the faces it thickens cannot be \
-                 picked on the body"
-                    .into(),
-            );
-        }
         let ids = self.face_ids(items, "thickens")?;
         if ids.is_empty() {
             return Err("it names no face".into());
@@ -7794,11 +7813,31 @@ impl<'a> Converter<'a> {
             .and_then(|r| r.index)
             .ok_or("it could not be read")?;
         let around = self.around_of(index);
+        // the body it names, when that is a surface; else faces no solid had just before it
+        let on_surface = properties
+            .get(5)
+            .and_then(|&body| m.index_of(body))
+            .filter(|index| self.surfaces.contains(index));
+        let on_solids = (*around)
+            .as_ref()
+            .is_ok_and(|around| named_faces(&ids, &around.before, "thickens").is_ok());
+        if on_surface.is_some() || !on_solids {
+            if let Some(surface) = self.surface_with(&ids, on_surface)? {
+                return self.thicken_surface(number, name, surface, parameter, inward, operation);
+            }
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it thickens cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
         let around = (*around).as_ref().map_err(|why| {
             format!("the body it thickens faces of cannot be read from the file ({why})")
         })?;
         if around.before.is_empty() {
-            return Err("it thickens a surface, and surfaces are not carried over".into());
+            return Err("it thickens a surface the file does not store with those faces".into());
         }
         let found = named_faces(&ids, &around.before, "thickens")?;
         let faces: Vec<V3> = found.iter().map(|(_, _, p)| *p).collect();
@@ -7842,6 +7881,104 @@ impl<'a> Converter<'a> {
                  ({removed})"
             ),
             "thicken-by-copy",
+        );
+        Ok(())
+    }
+
+    /// The faces with these ids on a surface body of the file, the one `named` or whichever has
+    /// the first of them: that surface, with no other face. `None`: no surface body has them.
+    fn surface_with(&self, ids: &[u32], named: Option<u32>) -> R<Option<Solid>> {
+        let has = |f: &Face, id: u32| f.matched.iter().any(|&(face_id, _)| face_id == id);
+        let all = named.map_or_else(|| self.surfaces.to_vec(), |index| vec![index]);
+        for index in all {
+            let Ok(mut surface) = (self.surface_now)(index) else {
+                continue;
+            };
+            if !surface.faces.iter().any(|f| has(f, ids[0])) {
+                continue;
+            }
+            if let Some(id) = ids.iter().find(|&&id| !surface.faces.iter().any(|f| has(f, id))) {
+                return Err(format!(
+                    "the faces it thickens are not all on one surface (face {id})"
+                ));
+            }
+            let keep: Vec<usize> = (0..surface.faces.len())
+                .filter(|&i| ids.iter().any(|&id| has(&surface.faces[i], id)))
+                .collect();
+            if keep.len() < surface.faces.len() {
+                surface.solids = vec![(0..keep.len()).collect()];
+                surface.voids = vec![Vec::new()];
+                surface.faces = keep.iter().map(|&i| surface.faces[i].clone()).collect();
+            }
+            if pieces(&surface) > 1 {
+                return Err("the faces it thickens do not hang together".into());
+            }
+            return Ok(Some(surface));
+        }
+        Ok(None)
+    }
+
+    /// A surface given a thickness (MAPPING.md "Thicken"): the surface comes in as the file
+    /// stores it, is thickened and taken away.
+    fn thicken_surface(
+        &mut self,
+        number: u32,
+        name: &str,
+        surface: Solid,
+        parameter: u32,
+        inward: bool,
+        operation: Operation,
+    ) -> R<()> {
+        self.parameter_value(parameter)
+            .filter(|v| *v > 0.0)
+            .ok_or("its thickness could not be read")?;
+        if self.body.is_none() && operation == Operation::Cut {
+            return Err("there is no body for it to cut".into());
+        }
+        let thickness = self.typed(Amount::Given(0), &[parameter], " mm").0;
+        let removed = format!("{name}_done");
+        let mut tool = format!("{name}_faces");
+        while !self.body_names_used.insert(tool.clone()) {
+            tool.push_str(" (surface)");
+        }
+        for p in surface.reach() {
+            self.grow(p);
+        }
+        // (counted first, as every import is: the number is the name of its file)
+        self.out.counts.import += 1;
+        let k = self.out.counts.import;
+        self.out.steps.push(Step::Import(Import {
+            name: tool.clone(),
+            file: format!("imported/{k}.step"),
+            step: crate::step::write_open(&surface, &tool),
+        }));
+        self.out.steps.push(Step::Thicken(Thicken {
+            name: name.to_string(),
+            faces: tool.clone(),
+            thickness: if inward {
+                format!("-({thickness})")
+            } else {
+                thickness
+            },
+            operation,
+        }));
+        self.out.steps.push(Step::Remove(Remove {
+            name: removed.clone(),
+            bodies: vec![tool.clone()],
+            split: tool.clone(),
+        }));
+        let mut built = Built::new(name, Kind::Thicken);
+        built.operation = Some(operation);
+        self.built.push((number, built));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} thickens a surface; the surface is carried over finished ({tool}), as \
+                 the file stores it, without the features that made it, and taken away again \
+                 after the step ({removed})"
+            ),
+            "body-import",
         );
         Ok(())
     }
@@ -15607,6 +15744,30 @@ fn named_faces<'b>(
         }
     }
     Ok(faces)
+}
+
+/// How many pieces the faces of a body make that share no edge.
+fn pieces(body: &Solid) -> usize {
+    let mut of: Vec<usize> = (0..body.faces.len()).collect();
+    fn root(of: &[usize], mut i: usize) -> usize {
+        while of[i] != i {
+            i = of[i];
+        }
+        i
+    }
+    let mut first: HashMap<usize, usize> = HashMap::new();
+    for (i, face) in body.faces.iter().enumerate() {
+        for l in &face.loops {
+            if let brep::Loop::Edges(uses) = l {
+                for &(edge, _) in uses {
+                    let j = *first.entry(edge).or_insert(i);
+                    let (a, b) = (root(&of, i), root(&of, j));
+                    of[a] = b;
+                }
+            }
+        }
+    }
+    (0..of.len()).filter(|&i| of[i] == i).count()
 }
 
 /// How far `p` lies from the chain of points `drawn` and from the lines its two ends go on along.
