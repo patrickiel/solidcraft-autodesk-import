@@ -45,8 +45,9 @@ pub const MIRROR: &str = "fad9a9b5";
 /// Pattern features (FORMAT.md "Patterns").
 pub const RECTANGULAR_PATTERN: &str = "20673244";
 pub const CIRCULAR_PATTERN: &str = "06977131";
-/// A copy at each point of a sketch.
+/// A copy at each point of a sketch, and the list of those points.
 pub const SKETCH_PATTERN: &str = "a37b053c";
+pub const PATTERN_POINTS: &str = "cc90bcda";
 /// Entries that only hold features and do nothing beside them (FORMAT.md "History"): a derived
 /// part, a client feature, Face, Flange, Contour Flange, Unfold, Refold, Direct Edit, an
 /// imported file (two kinds) and the holder of its base feature.
@@ -434,6 +435,10 @@ pub enum Body {
     },
     EdgeCollection {
         items: Vec<u32>,
+    },
+    /// The points of a sketch at which a pattern puts its copies.
+    PatternPoints {
+        points: Vec<u32>,
     },
     /// The faces a shell removes: face items.
     FaceCollection {
@@ -1063,7 +1068,7 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 plane: r.at_end(4)?.reference()?,
             }
         }
-        RECTANGULAR_PATTERN | CIRCULAR_PATTERN => {
+        RECTANGULAR_PATTERN | CIRCULAR_PATTERN | SKETCH_PATTERN => {
             r.head_as()?;
             r.u32()?;
             r.refs(2)?;
@@ -1265,6 +1270,13 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             let (faces, parameter) = (r.reference()?, r.reference()?);
             match r.done() {
                 Ok(()) => Body::FaceSet { faces, parameter },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        PATTERN_POINTS => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(points) => Body::PatternPoints { points },
                 Err(_) => Body::Undecoded,
             }
         }
@@ -1889,7 +1901,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 79] = [
+        const KNOWN: [&str; 81] = [
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
@@ -1919,6 +1931,8 @@ impl<'a> Model<'a> {
             NOTES,
             RECTANGULAR_PATTERN,
             CIRCULAR_PATTERN,
+            SKETCH_PATTERN,
+            PATTERN_POINTS,
             INT_PARAMETER,
             INT_LINK,
             EDGE_DIRECTION,

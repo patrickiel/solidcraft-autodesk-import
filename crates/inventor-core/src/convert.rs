@@ -48,6 +48,56 @@ fn face_axes(normal: [i64; 3]) -> Option<(V3, V3)> {
     })
 }
 
+/// The one row or grid that the places `steps` make together with the original at (0, 0), which
+/// is its first corner: the step along each direction and how many stand along it, the original
+/// included. None when they are no such grid, or there is no copy.
+fn grid_of(steps: &[V2]) -> Option<Vec<(V2, u32)>> {
+    const NEAR: f64 = 1e-4;
+    let close = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]) < NEAR;
+    let mut places: Vec<V2> = vec![[0.0, 0.0]];
+    for &s in steps {
+        if !places.iter().any(|&p| close(p, s)) {
+            places.push(s);
+        }
+    }
+    let mut by_length = places[1..].to_vec();
+    by_length.sort_by(|a, b| hypot(a[0], a[1]).total_cmp(&hypot(b[0], b[1])));
+    let first = *by_length.first()?;
+    let long = hypot(first[0], first[1]);
+    let off = |p: V2| (first[0] * p[1] - first[1] * p[0]).abs() / long;
+    let second = by_length.iter().copied().find(|&p| off(p) > NEAR);
+    let mut rows = Vec::new();
+    for step in [Some(first), second].into_iter().flatten() {
+        // the last place on the line of this step says how many stand along it
+        let mut count = 1u32;
+        let mut last = step;
+        while let Some(&at) = places
+            .iter()
+            .find(|&&p| close(p, mul2(step, f64::from(count))))
+        {
+            last = at;
+            count += 1;
+        }
+        // the farthest place gives the step with the least rounding
+        rows.push((mul2(last, 1.0 / f64::from(count - 1)), count));
+    }
+    let along = |i: usize| rows.get(i).copied().unwrap_or(([0.0, 0.0], 1));
+    let ((a, m), (b, n)) = (along(0), along(1));
+    let whole = places.len() == (m as usize).checked_mul(n as usize)?
+        && (0..m).all(|i| {
+            (0..n).all(|j| {
+                let (i, j) = (f64::from(i), f64::from(j));
+                let at = [i * a[0] + j * b[0], i * a[1] + j * b[1]];
+                places.iter().any(|&p| close(p, at))
+            })
+        });
+    whole.then_some(rows)
+}
+
+fn mul2(v: V2, by: f64) -> V2 {
+    [v[0] * by, v[1] * by]
+}
+
 fn unit(a: V3) -> R<V3> {
     geom::unit(a).ok_or_else(|| "a direction of length zero".to_string())
 }
@@ -4619,11 +4669,12 @@ impl<'a> Converter<'a> {
     /// The entries, and how many of them the browser lists: those after them are features
     /// the history does not list, in node order.
     fn history(&self) -> (Vec<Entry>, usize) {
-        const FEATURES: [&str; 4] = [
+        const FEATURES: [&str; 5] = [
             n::FEATURE,
             n::MIRROR,
             n::RECTANGULAR_PATTERN,
             n::CIRCULAR_PATTERN,
+            n::SKETCH_PATTERN,
         ];
         let m = self.m;
         let is_feature = |k: u32| m.type_of(k).is_some_and(|t| FEATURES.contains(&t));
@@ -4713,8 +4764,7 @@ impl<'a> Converter<'a> {
                             }
                             // its features are entries themselves
                             _ if holds && n::HOLDERS.contains(&kind) => continue,
-                            // it works on the features it holds (a sketch driven pattern), or
-                            // is of a kind that is not known: a step of its own
+                            // it may work on the features it holds: a step of its own
                             _ if holds => {
                                 if ended {
                                     Entry::Aside(e, "it stands below the end-of-part marker")
@@ -5419,8 +5469,12 @@ impl<'a> Converter<'a> {
                     },
                 ) => {
                     self.out.counts.pattern += 1;
-                    let circular = f.type_id == n::CIRCULAR_PATTERN;
-                    self.pattern(f.number, circular, features, head, tail, &name)
+                    if f.type_id == n::SKETCH_PATTERN {
+                        self.sketch_pattern(f.number, features, head, tail, &name)
+                    } else {
+                        let circular = f.type_id == n::CIRCULAR_PATTERN;
+                        self.pattern(f.number, circular, features, head, tail, &name)
+                    }
                 }
                 _ => Ok(()),
             };
@@ -10124,6 +10178,170 @@ impl<'a> Converter<'a> {
         Ok(PatternSolids { bodies, join: !own })
     }
 
+    /// The steps a pattern repeats; a source that makes no geometry is named and left out.
+    fn pattern_sources(&mut self, features: &[u32], name: &str) -> R<Vec<String>> {
+        let mut sources = Vec::new();
+        let mut aside = Vec::new();
+        for &f in features {
+            match self.made.get(&f) {
+                Some(names) if !names.is_empty() => sources.extend(names.iter().cloned()),
+                // a source that makes no geometry leaves nothing to repeat (MAPPING.md *Mirror*)
+                _ if self.no_geometry(f).is_some() => aside.push(f),
+                _ => {
+                    let other = self.name_of(f, "feature ");
+                    return Err(format!("it repeats {other}, which is not carried over"));
+                }
+            }
+        }
+        if sources.is_empty() {
+            let other = self.name_of(features.first().copied().unwrap_or(0), "feature ");
+            return Err(format!("it repeats {other}, which is not carried over"));
+        }
+        for f in aside {
+            let (other, why) = (self.name_of(f, "feature "), self.no_geometry(f));
+            self.out.losses.push(source_left_out(
+                name,
+                &other,
+                why.as_deref(),
+                "pattern-source",
+            ));
+        }
+        Ok(sources)
+    }
+
+    /// A sketch driven pattern (FORMAT.md "Patterns", *A copy at each point of a sketch*;
+    /// MAPPING.md "Patterns"): its points as the rows of a rectangular pattern.
+    fn sketch_pattern(
+        &mut self,
+        number: u32,
+        features: &[u32],
+        head: &[u32],
+        tail: &[u32],
+        name: &str,
+    ) -> R<()> {
+        let m = self.m;
+        if features.is_empty() {
+            return Err("it repeats no feature".into());
+        }
+        let left_out = head.iter().any(|&r| {
+            matches!(m.get_as(r, n::LEFT_OUT_COPIES).map(|x| &x.body),
+                Some(Body::LeftOutCopies { copies }) if !copies.is_empty())
+        });
+        if left_out {
+            return Err("it leaves out some of its copies, and which ones is not known".into());
+        }
+        let set = |r: &&u32| {
+            matches!(
+                m.get_as(**r, n::BOOLEAN).map(|x| &x.body),
+                Some(Body::Boolean { value: true })
+            )
+        };
+        if tail.iter().any(|r| set(&r)) {
+            return Err("it has a setting that is not understood".into());
+        }
+        let points = tail.iter().find_map(|&r| match &m.get_as(r, n::PATTERN_POINTS)?.body {
+            Body::PatternPoints { points } if !points.is_empty() => Some(points),
+            _ => None,
+        });
+        let Some(points) = points else {
+            return Err("the points of its sketch could not be read".into());
+        };
+        let mut sketch = 0;
+        let mut places = Vec::new();
+        for &p in points {
+            let Some(Body::Point { sketch: of, x, y, .. }) = m.get_as(p, n::POINT).map(|r| &r.body)
+            else {
+                return Err("a point of its sketch could not be read".into());
+            };
+            if sketch != 0 && sketch != *of {
+                return Err("its points stand in several sketches".into());
+            }
+            sketch = *of;
+            places.push([10.0 * x, 10.0 * y]);
+        }
+        let Some(Body::Sketch { transform, .. }) = m.get_as(sketch, n::SKETCH).map(|r| &r.body)
+        else {
+            return Err("its sketch could not be read".into());
+        };
+        let Some(Body::Transform { matrix: t }) =
+            m.get_as(*transform, n::TRANSFORM).map(|r| &r.body)
+        else {
+            return Err("the placement of its sketch could not be read".into());
+        };
+        let col = |j: usize| [t[0][j], t[1][j], t[2][j]];
+        let (x, y) = (unit(col(0))?, unit(col(1))?);
+        // where the original stands: the base point, or the first point when none is stored
+        let origin = match tail.iter().find(|&&r| m.type_of(r) == Some(n::WORK_POINT)) {
+            Some(&base) => {
+                let Some(base) = m.work_point(base) else {
+                    return Err("its base point could not be read".into());
+                };
+                let from = mul(sub(base, col(3)), 10.0);
+                if dot(from, cross(x, y)).abs() > 1e-4 {
+                    return Err("its base point stands off the plane of its sketch".into());
+                }
+                [dot(from, x), dot(from, y)]
+            }
+            None => places[0],
+        };
+        let steps: Vec<V2> = places
+            .iter()
+            .map(|p| [p[0] - origin[0], p[1] - origin[1]])
+            .collect();
+        let Some(rows) = grid_of(&steps) else {
+            return Err("its points do not make one row or grid that starts at the original".into());
+        };
+        let sources = self.pattern_sources(features, name)?;
+        let along = |v: V2| add(mul(x, v[0]), mul(y, v[1]));
+        let mut offsets = vec![[0.0; 3]];
+        let mut made = Vec::new();
+        for (step, count) in rows {
+            let far = mul(along(step), f64::from(count - 1));
+            offsets.extend(offsets.clone().iter().map(|&o| add(o, far)));
+            made.push(PatternRow {
+                direction: vec3(unit(along(step))?),
+                count: count.to_string(),
+                spacing: format!("{} mm", text(hypot(step[0], step[1]))),
+                centred: false,
+            });
+        }
+        let reach: Vec<V3> = features
+            .iter()
+            .filter_map(|&f| self.built(f).and_then(|b| b.bbox))
+            .flat_map(|b| corners(&b))
+            .flat_map(|c| offsets.iter().map(move |&o| add(c, o)).collect::<Vec<_>>())
+            .collect();
+        let mut made = made.into_iter();
+        let Some(first) = made.next() else {
+            return Err("it makes no copy".into());
+        };
+        let second = made.next();
+        self.copies_join(&sources);
+        self.copies_named(name, &sources);
+        self.out.steps.push(Step::Pattern(Pattern {
+            name: name.to_string(),
+            features: sources,
+            solids: None,
+            kind: PatternKind::Rectangular { first, second },
+            skip: Vec::new(),
+        }));
+        self.built.push((number, Built::new(name, Kind::Pattern)));
+        let of = self.name_of(sketch, "its sketch ");
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is written as a rectangular pattern: its copies stand where the points \
+                 of sketch {of} have them, and no longer follow those points"
+            ),
+            "pattern-points",
+        );
+        for p in reach {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
     /// A rectangular or circular pattern (FORMAT.md "Patterns", MAPPING.md "Patterns").
     fn pattern(
         &mut self,
@@ -10140,32 +10358,10 @@ impl<'a> Converter<'a> {
         } else {
             None
         };
-        let mut sources = Vec::new();
-        let mut aside = Vec::new();
-        for &f in features {
-            match self.made.get(&f) {
-                Some(names) if !names.is_empty() => sources.extend(names.iter().cloned()),
-                // a source that makes no geometry leaves nothing to repeat (MAPPING.md *Mirror*)
-                _ if self.no_geometry(f).is_some() => aside.push(f),
-                _ => {
-                    let other = self.name_of(f, "feature ");
-                    return Err(format!("it repeats {other}, which is not carried over"));
-                }
-            }
-        }
-        if sources.is_empty() && solids.is_none() {
-            let other = self.name_of(features[0], "feature ");
-            return Err(format!("it repeats {other}, which is not carried over"));
-        }
-        for f in aside {
-            let (other, why) = (self.name_of(f, "feature "), self.no_geometry(f));
-            self.out.losses.push(source_left_out(
-                name,
-                &other,
-                why.as_deref(),
-                "pattern-source",
-            ));
-        }
+        let sources = match solids {
+            Some(_) => Vec::new(),
+            None => self.pattern_sources(features, name)?,
+        };
         // copies the pattern leaves out: (place along direction 2, along direction 1) from 1
         let left_out = head
             .iter()

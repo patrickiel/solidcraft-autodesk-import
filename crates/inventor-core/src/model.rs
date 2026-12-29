@@ -131,6 +131,7 @@ impl Loss {
             "feature-kind" => "Feature kind not carried over",
             "body-import" => "Body brought in whole, without its source",
             "profile-sliver" => "Thin region left out of a profile",
+            "pattern-points" => "Pattern no longer follows the points of its sketch",
             "pattern-count" => "Pattern count no longer follows its parameter",
             "coil-turns" => "A coil's number of turns no longer follows its parameter",
             "feature-aside" => "Entry without effect on the body not carried over",
