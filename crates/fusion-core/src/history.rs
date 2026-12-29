@@ -1118,6 +1118,12 @@ pub struct History {
     /// The edge sets of each fillet that do not stand in the file's order ([`largest_first`]):
     /// their names as they stand, each with its place in the file.
     pub reordered: Vec<Vec<(String, usize)>>,
+    /// The edge sets of one radius that stand one after the other in a fillet, or its one set of
+    /// several edges, by their names ([`History::sets_of_one_radius`]).
+    pub one_radius: Vec<Vec<String>>,
+    /// The fillets, and the chamfers of one distance, whose edges are those of picked faces alone
+    /// ([`History::bordering`]).
+    pub bordered: BTreeSet<String>,
 }
 
 /// Another way to ask SolidCraft for the same fillet or chamfer (docs/fusion/MAPPING.md "A
@@ -1138,10 +1144,22 @@ pub struct AsOne {
     /// The edges the picked ones run on into, each with its set's radius: a radius for each edge
     /// goes with the tangent chain off.
     beyond: Vec<([f64; 3], String)>,
+    /// The hollow edges among the picked ones, which a feature of their own rounds before the
+    /// others, with its name and radius ([`History::hollow_first`]).
+    hollow: Option<Hollow>,
+}
+
+/// The hollow edges of a fillet's sets, rounded before the others.
+#[derive(Debug, Clone, PartialEq)]
+struct Hollow {
+    name: String,
+    edges: Vec<[f64; 3]>,
+    radius: String,
 }
 
 impl AsOne {
-    /// Its edges, each once, with their radii: the picked ones of `sets` before the others.
+    /// Its edges but the hollow ones, each once, with their radii: the picked ones of `sets` before
+    /// the others.
     fn edges(&self, sets: &[Feature]) -> (Vec<[f64; 3]>, Vec<String>) {
         let picked = sets.iter().flat_map(|f| match f {
             Feature::Fillet { edges, radius, .. } => edges.iter().map(|e| (*e, radius.clone())).collect(),
@@ -1149,7 +1167,7 @@ impl AsOne {
         });
         let (mut edges, mut radii) = (Vec::<[f64; 3]>::new(), Vec::new());
         for (edge, radius) in picked.chain(self.beyond.iter().cloned()) {
-            if !edges.iter().any(|e| (0..3).all(|i| (e[i] - edge[i]).abs() < 1e-3)) {
+            if self.hollow.as_ref().is_none_or(|h| !h.edges.contains(&edge)) && !edges.iter().any(|e| (0..3).all(|i| (e[i] - edge[i]).abs() < 1e-3)) {
                 edges.push(edge);
                 radii.push(radius);
             }
@@ -1341,7 +1359,78 @@ impl History {
             }
         }
         if let Some(name) = first {
-            out.as_one.insert(name, AsOne { sets: sets.len(), beyond });
+            out.as_one.insert(name, AsOne { sets: sets.len(), beyond, hollow: None });
+        }
+        out
+    }
+
+    /// The first name and the places of the edge sets of one radius that stand one after the other
+    /// in a fillet for the same body.
+    pub fn sets_of_one_radius(&self) -> Vec<(String, std::ops::Range<usize>)> {
+        let runs = self.one_radius.iter().filter_map(|names| {
+            let set = |f: &Feature| match f {
+                Feature::Fillet { name, body, .. } => Some((name.clone(), body.clone())),
+                _ => None,
+            };
+            let at = self.features.iter().position(|f| set(f).is_some_and(|s| s.0 == names[0]))?;
+            let run: Option<Vec<_>> = self.features.get(at..at + names.len())?.iter().map(set).collect();
+            let run = run?;
+            run.iter().zip(names).all(|(s, n)| s.0 == *n && s.1 == run[0].1).then(|| (names[0].clone(), at..at + names.len()))
+        });
+        runs.collect()
+    }
+
+    /// The points of the edges the fillets at `sets` pick.
+    pub fn fillet_picks(&self, sets: std::ops::Range<usize>) -> Vec<[f64; 3]> {
+        self.features[sets].iter().flat_map(|f| if let Feature::Fillet { edges, .. } = f { &edges[..] } else { &[] }).copied().collect()
+    }
+
+    /// The history, whose sets from `first` on stand as one feature ([`History::sets_as_one`]),
+    /// with the edges at `hollow` rounded by a feature of their own before the others. It takes
+    /// the name of a set that no longer stands alone, or of the one set there is with a word more. `None`: none of the edges is hollow or
+    /// all are, or the hollow ones are of several sets.
+    pub fn hollow_first(&self, first: &str, hollow: &[[f64; 3]]) -> Option<History> {
+        let mut out = self.clone();
+        let one = out.as_one.get_mut(first)?;
+        let at = self.features.iter().position(|f| name_of_fillet(f) == first)?;
+        let sets = self.features.get(at..at + one.sets)?;
+        let mut with = sets.iter().filter_map(|f| match f {
+            Feature::Fillet { name, edges, radius, .. } => {
+                let edges: Vec<[f64; 3]> = edges.iter().filter(|e| hollow.contains(e)).copied().collect();
+                (!edges.is_empty()).then(|| (name, edges, radius))
+            }
+            _ => None,
+        });
+        let (name, edges, radius) = with.next()?;
+        if with.next().is_some() || one.edges(sets).0.iter().all(|e| edges.contains(e)) {
+            return None;
+        }
+        let name = match sets.get(1) {
+            Some(second) if name == first => name_of_fillet(second).to_string(),
+            None => format!("{name} hollow edges"),
+            _ => name.clone(),
+        };
+        one.hollow = Some(Hollow { name, edges, radius: radius.clone() });
+        Some(out)
+    }
+
+    /// The body and the edges of the fillet or chamfer `name`.
+    pub fn blend(&self, name: &str) -> Option<(Option<&str>, &[[f64; 3]])> {
+        self.features.iter().find_map(|f| match f {
+            Feature::Fillet { name: n, body, edges, .. } | Feature::Chamfer { name: n, body, edges, .. } if n == name => Some((body.as_deref(), &edges[..])),
+            _ => None,
+        })
+    }
+
+    /// The history with the fillet or chamfer `name` around `borders`, the edges its picked face
+    /// has in the body as built, in place of those of the copy the file keeps of the face.
+    pub fn bordering(&self, name: &str, borders: Vec<[f64; 3]>) -> History {
+        let mut out = self.clone();
+        for f in &mut out.features {
+            match f {
+                Feature::Fillet { name: n, edges, .. } | Feature::Chamfer { name: n, edges, .. } if n == name => *edges = borders.clone(),
+                _ => {}
+            }
         }
         out
     }
@@ -1381,6 +1470,19 @@ impl History {
             out.turns.entry(name.clone()).or_insert(AnotherWay::Picked);
         }
         (out.turns != self.turns).then_some(out)
+    }
+
+    /// The history with every fillet and chamfer asked for without its tangent chain, the
+    /// edges being those the file picks: they hold the whole chains Fusion followed. `None`:
+    /// there is none that is not yet, or none the file marks as with its chain.
+    pub fn picked_alone(&self) -> Option<History> {
+        let mut out = self.clone();
+        for f in &self.features {
+            if let Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } = f {
+                out.turns.entry(name.clone()).or_insert(AnotherWay::Picked);
+            }
+        }
+        out.turns.keys().any(|n| !self.turns.contains_key(n) && !self.unchained.contains(n)).then_some(out)
     }
 
     /// Whether it holds a cut that [`History::cuts_turned`] can turn.
@@ -1463,10 +1565,21 @@ impl History {
             l.count = l.count.saturating_sub(off);
         }
         self.losses.retain(|l| l.code != "tangent-chain-default" || l.count > 0);
+        let cut = self.turns.iter().filter(|(n, t)| **t == AnotherWay::Picked && !self.unchained.contains(*n)).count();
+        self.losses.retain(|l| l.code != "tangent-chain-off");
+        if cut > 0 {
+            let message = "a fillet or a chamfer names the edges of its tangent chains as the file has them, without a chain: SolidCraft's runs on over more edges, or is refused; a later change of the body does not add to them";
+            self.losses.push(Loss { code: "tangent-chain-off", count: cut, message: message.to_string() });
+        }
         let single = self.turns.iter().filter(|(_, t)| **t == AnotherWay::Each).count();
         if single > 0 {
             let message = "a fillet or a chamfer of several edges that SolidCraft does not build at once stands here as one feature for each edge";
             self.losses.push(Loss { code: "blend-by-edge", count: single, message: message.to_string() });
+        }
+        let hollow = self.as_one.values().filter(|o| o.hollow.is_some()).count();
+        if hollow > 0 {
+            let message = "a fillet stands here as two features, its hollow edges before the others: SolidCraft rounds them in another order in one";
+            self.losses.push(Loss { code: "hollow-edges-first", count: hollow, message: message.to_string() });
         }
         let spelt = self.as_one.values().filter(|o| !o.beyond.is_empty()).count();
         if spelt > 0 {
@@ -1484,6 +1597,7 @@ impl History {
     fn pieces(&self, f: &Feature) -> usize {
         match f {
             Feature::Fillet { name, edges, .. } | Feature::Chamfer { name, edges, .. } if self.turns.get(name) == Some(&AnotherWay::Each) => edges.len().max(1),
+            Feature::Fillet { name, .. } if self.as_one.get(name).is_some_and(|o| o.hollow.is_some()) => 2,
             _ => 1,
         }
     }
@@ -1516,6 +1630,14 @@ impl History {
             if let Some(one) = self.as_one.get(name_of_fillet(feature)) {
                 sets = one.sets - 1;
                 let (edges, radii) = one.edges(&self.features[at..at + one.sets]);
+                if let Some(hollow) = &one.hollow {
+                    let mut before = written.clone();
+                    (before["name"], before["id"]) = (json!(hollow.name), json!(next));
+                    (before["edges"], before["radius"]) = (json!(hollow.edges), json!(hollow.radius));
+                    added.entry(written["id"].as_u64().unwrap_or_default()).or_default().push(next);
+                    next += 1;
+                    all.push(before);
+                }
                 (written["edges"], written["edge_radii"], written["tangent_chain"]) = (json!(edges), json!(radii), json!(false));
                 all.push(written);
                 continue;
@@ -4327,10 +4449,33 @@ fn pipe_header(design: &Design, id: u64) -> Option<PipeHeader> {
     known.then_some(PipeHeader { operation, hollow, items, path, section, acts })
 }
 
+/// A flat sheet of the regions at `points`, on one side of its sketch, or half on each
+/// (`middle`): that one is an extrude (docs/fusion/MAPPING.md "ContourFlange").
+fn sheet_of_regions(name: String, sketch: usize, points: Vec<V2>, flip: bool, middle: bool, rule: SheetRule, bodies: Vec<String>) -> Feature {
+    if !middle {
+        return Feature::Sheet { name, sketch, from: SheetFrom::Points(points), flip, rule, bodies };
+    }
+    Feature::Extrude {
+        name,
+        sketch,
+        points,
+        distance: format!("{} mm", num(rule.thickness)),
+        positive: true,
+        operation: "new_body",
+        symmetric: Some(false),
+        all: false,
+        offset: None,
+        from: None,
+        bodies,
+        face: false,
+        more: Sides::default(),
+    }
+}
+
 /// The record of a ContourFlange (docs/fusion/FORMAT.md "ContourFlange").
 struct FlangeRecord {
     /// All 0 in most. At 5: an open one goes its distance to both sides of its sketch; at 7: its
-    /// thickness goes against `direction`; at 8: seen in one, and says nothing about the body.
+    /// thickness goes against `direction`; at 8: a flat one lies half on each side of its sketch.
     flags: [u8; 9],
     /// Which way the thickness goes, for one that makes a body.
     direction: [f64; 3],
@@ -11005,19 +11150,37 @@ fn thread_face(faces: &[StoredFace], tags: &[(String, Vec<i32>)], radius: f64, i
     // a bore's outward normal points to its axis
     let before = other.map(|r| (on(r), if inner { r - radius } else { radius - r }));
     if set.0 > set.1 {
-        // no copy has the thread's size: the ends of the others, moved along the cones there
-        let end = |h: f64| other.map_or(h, |r| cone_end(faces, base, along, (h, r), radius));
-        set = (end(low), end(high));
+        // no copy has the thread's size: the ends of the others
+        set = (low, high);
     }
+    // moved along the cones there: a copy of the thread's size can lack the chamfer too
+    let end = |h: f64, far: f64| other.map_or(h, |r| cone_end(faces, base, along, (h, r), far, radius));
+    set = (end(set.0, set.1), end(set.1, set.0));
     let turn = reference.filter(|_| agree && set.1 - set.0 > 1e-6).map(|major| ThreadTurn { start: add(base, along, set.0), axis: along, ahead: cross(along, major), length: set.1 - set.0 });
     let was = other.map(|r| Resized { base, along, ends: [low, high], radius: [r, radius] });
     Ok(ThreadFace { before, was, at: on(radius), turn, bodies: Vec::new(), maker: None })
 }
 
+impl ThreadTurn {
+    /// The groove's ends moved along the chamfers `faces` holds beside the face, which was as
+    /// `was` before the thread ([`cone_end`]): the cone meets the face as it was or as it is.
+    fn end_at_chamfers(&mut self, faces: &[StoredFace], was: &Resized) {
+        let low = dot([0, 1, 2].map(|k| self.start[k] - was.base[k]), self.axis);
+        let high = low + self.length;
+        let end = |h: f64, far: f64| was.radius.iter().map(|r| cone_end(faces, was.base, self.axis, (h, *r), far, was.radius[1])).find(|to| (to - h).abs() > 1e-6).unwrap_or(h);
+        let (from, to) = (end(low, high), end(high, low));
+        if to - from > 1e-6 {
+            self.start = [0, 1, 2].map(|k| self.start[k] + (from - low) * self.axis[k]);
+            self.length = to - from;
+        }
+    }
+}
+
 /// Where the end `at` (height along the axis through `base`, radius) of a cylinder is once the
 /// cylinder has the radius `radius`: a stored cone between two circles about the axis, one
 /// of them that end, is a chamfer the end moves along. Without one it stays.
-fn cone_end(faces: &[StoredFace], base: [f64; 3], along: [f64; 3], at: (f64, f64), radius: f64) -> f64 {
+fn cone_end(faces: &[StoredFace], base: [f64; 3], along: [f64; 3], at: (f64, f64), other: f64, radius: f64) -> f64 {
+    let inside = |h: f64| h - at.0.min(other) > 1e-6 && at.0.max(other) - h > 1e-6;
     let near = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6;
     for face in faces {
         if !matches!(&face.face.surface, Some(Surface::Cone { sine, .. }) if sine.abs() > 1e-9) {
@@ -11032,10 +11195,10 @@ fn cone_end(faces: &[StoredFace], base: [f64; 3], along: [f64; 3], at: (f64, f64
             }
             _ => None,
         }).collect();
-        if !circles.iter().any(|c| near(*c, at)) {
-            continue;
-        }
-        if let Some(far) = circles.iter().find(|c| (c.1 - at.1).abs() > 1e-6) {
+        // the copy may be the face before the chamfer: the cone's wide end is at the face's
+        let own = |c: &(f64, f64)| near(*c, at) || (inside(c.0) && (c.1 - at.1).abs() < 1e-3 && circles.iter().any(|f| (f.0 - at.0).abs() < 1e-6 && (f.1 - at.1).abs() > 1e-3));
+        let Some(at) = circles.iter().copied().find(own) else { continue };
+        if let Some(far) = circles.iter().find(|c| (c.1 - at.1).abs() > 1e-3) {
             return at.0 + (far.0 - at.0) * (radius - at.1) / (far.1 - at.1);
         }
     }
@@ -11142,6 +11305,15 @@ fn thread_faces(design: &Design, shared: &Shared, component: u64, only: Option<&
             },
         };
         let maker = pairs.as_ref().and_then(|pairs| made_by(pairs, list, &tags));
+        let mut face = face;
+        // a chamfer's cone that no feature names is kept by the bodies with a history alone; one
+        // made behind the thread cuts its groove off itself
+        if let (true, Some(was), Some(turn), Some(pairs)) = (t.modelled, &face.was, &mut face.turn, &pairs) {
+            let cone = |f: &&StoredFace| matches!(&f.face.surface, Some(Surface::Cone { sine, .. }) if sine.abs() > 1e-9);
+            let bodies = shared.bodies.get_or_init(|| (shared.body_faces)());
+            let before: Vec<StoredFace> = bodies.iter().filter(cone).filter(|f| made_by(pairs, list, &f.face.tags).is_some()).cloned().collect();
+            turn.end_at_chamfers(&before, was);
+        }
         out.push(ThreadFace { bodies: design.refs_of(selection, BODY_RECORD), maker, ..face });
     }
     Ok(out)
@@ -13217,6 +13389,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut mirrored: BTreeSet<u64> = BTreeSet::new();
     let mut joined: Vec<Joined> = Vec::new();
     let mut splits = 0;
+    let mut sheets_extruded = 0;
     // the Splits whose kept side or whose pieces' order is not proved, and the places of those
     // SolidCraft leaves the other piece the name of
     let mut split_sides = 0;
@@ -14091,6 +14264,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             };
             let filed: Vec<u64> = sets.iter().map(|s| s.0).collect();
             let mut placed: Vec<(String, usize)> = Vec::new();
+            let mut radii: Vec<(String, f64, usize)> = Vec::new();
             let sets = largest_first(sets, |(_, items, _)| {
                 items.iter().filter_map(|r| by_item.get(r)).find(|p| matches!(p.role.as_str(), "Radius" | "radius")).map(|p| p.value)
             });
@@ -14140,8 +14314,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     chains += 1;
                     out.unchained.insert(name.clone());
                 }
+                if picked.is_none() {
+                    out.bordered.insert(name.clone());
+                }
+                radii.push((name.clone(), radius.value, edges.len()));
                 placed.push((name.clone(), filed.iter().position(|s| *s == set).unwrap_or_default()));
                 out.features.push(Feature::Fillet { name, edges, radius: String::new(), body });
+            }
+            for run in radii.chunk_by(|a, b| (a.1 - b.1).abs() < 1e-9).filter(|run| run.iter().map(|r| r.2).sum::<usize>() > 1) {
+                out.one_radius.push(run.iter().map(|r| r.0.clone()).collect());
             }
             if !placed.is_sorted_by_key(|s| s.1) {
                 out.reordered.push(placed);
@@ -14232,6 +14413,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let name = unique(named(d, "Chamfer", place));
                     if no_chain {
                         out.unchained.insert(name.clone());
+                    }
+                    if set.edges.is_none() && second.is_none() {
+                        out.bordered.insert(name.clone());
                     }
                     out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
                 }
@@ -15736,7 +15920,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             makers.insert(f, out.features.len());
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            out.features.push(Feature::Sheet { name, sketch: sketch.place, from: SheetFrom::Points(points), flip: (side < 0.0) != (header.flags[7] == 1), rule, bodies });
+            // SolidCraft's flat sheet has one side: half on each is an extrude
+            if header.flags[8] == 1 {
+                sheets_extruded += 1;
+            }
+            out.features.push(sheet_of_regions(name, sketch.place, points, (side < 0.0) != (header.flags[7] == 1), header.flags[8] == 1, rule, bodies));
             continue;
         }
         if design.group(f) == LOFT {
@@ -16934,6 +17122,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("chamfers-made-again", chamfers_again, "a MoveFace that takes a chamfer along with its face stands here as the face moved past the chamfer, which removes it, and to its place, and the chamfer made there again");
     let without_k = out.features.iter().filter_map(Feature::rule).filter(|r| r.k.is_none()).count();
     lose("sheet-k-factor", without_k, "the sheet metal rule a flange follows has no K factor in the file: SolidCraft's own, 0.44, stands for it, which counts for the flat pattern only");
+    lose("sheet-as-extrude", sheets_extruded, "a flat sheet that lies half on each side of its sketch stands here as an extrude to both sides, of the rule's thickness as a number: SolidCraft's flat sheet lies on one side only, and the body is no sheet metal body");
     lose("split-fixed", splits, "a Split or a SplitFace by planes, faces or straight sketch lines cuts along planes as the file has them: it no longer follows the plane, the face or the line");
     lose("split-sides-assumed", split_sides, "which piece of a Split keeps the body's name, or the order of its new pieces, follows the rule seen in other files: nothing in this one shows it");
     lose("faces-repeated", faces_repeated, "a pattern or a Mirror of faces repeats the features that made the faces: it no longer names the faces themselves");
@@ -18365,8 +18554,10 @@ mod tests {
             alone: None,
             around: Some(vec![circle(7.7, 1.5), circle(8.0, 1.2)]),
         };
-        let end = |h: f64, base: [f64; 3]| cone_end(std::slice::from_ref(&cone), base, [0.0, 0.0, 1.0], (h, 1.5), 1.4635);
+        let end = |h: f64, base: [f64; 3]| cone_end(std::slice::from_ref(&cone), base, [0.0, 0.0, 1.0], (h, 1.5), 0.0, 1.4635);
         assert!((end(7.7, [1.0, 2.0, 0.0]) - 7.7365).abs() < 1e-9);
+        // also where the copy is the face before the chamfer
+        assert!((end(8.0, [1.0, 2.0, 0.0]) - 7.7365).abs() < 1e-9);
         // the other end has no chamfer, and a cone on another axis is none of this face's
         assert_eq!((end(0.0, [1.0, 2.0, 0.0]), end(7.7, [0.0; 3])), (0.0, 7.7));
     }
@@ -18948,6 +19139,33 @@ mod tests {
         let mut picked = h.sets_as_one(1..3, &[]);
         picked.tell_turns();
         assert!(picked.losses.is_empty());
+
+        // every chain off, told where the file has it on
+        let mut off = History { unchained: ["Fillet1".to_string()].into(), ..h.clone() }.picked_alone().unwrap();
+        off.tell_turns();
+        assert_eq!(off.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("tangent-chain-off", 3)]);
+        assert!(off.written(5, 2)[..4].iter().all(|f| f["tangent_chain"] == false));
+        assert_eq!(off.picked_alone(), None);
+
+        // the hollow edge of the second set before the others, and the mirror repeats both
+        assert_eq!(h.fillet_picks(1..3), [[5.0, 0.0, 0.0], [15.0, 0.0, 0.0], [40.0, 0.0, 0.0]]);
+        let apart = picked.hollow_first("Fillet2", &[[40.0, 0.0, 0.0]]).unwrap();
+        let written = apart.written(5, 2);
+        assert_eq!((&written[1]["name"], &written[1]["edges"], &written[1]["radius"]), (&json!("Fillet2 (2)"), &json!([[40.0, 0.0, 0.0]]), &json!("d3")));
+        assert_eq!((&written[2]["name"], &written[2]["edges"]), (&json!("Fillet2"), &json!([[5.0, 0.0, 0.0], [15.0, 0.0, 0.0]])));
+        assert_eq!((apart.count(), written.len(), written[4]["features"].as_array().unwrap().len()), (6, 5, 3));
+        // one set alone is parted too, and told
+        let mut parted = h.sets_as_one(2..3, &[]).hollow_first("Fillet2 (2)", &[[40.0, 0.0, 0.0]]).unwrap();
+        let written = parted.written(5, 2);
+        assert_eq!((&written[2]["name"], &written[2]["edges"]), (&json!("Fillet2 (2) hollow edges"), &json!([[40.0, 0.0, 0.0]])));
+        assert_eq!((&written[3]["name"], &written[3]["edges"]), (&json!("Fillet2 (2)"), &json!([[15.0, 0.0, 0.0]])));
+        parted.tell_turns();
+        assert!(parted.losses.iter().any(|l| (l.code, l.count) == ("hollow-edges-first", 1)));
+        // none hollow, all of them, or of both sets
+        for hollow in [&[][..], &[5.0, 15.0, 40.0], &[5.0, 40.0]] {
+            let at: Vec<[f64; 3]> = hollow.iter().map(|x| [*x, 0.0, 0.0]).collect();
+            assert_eq!(picked.hollow_first("Fillet2", &at), None);
+        }
     }
 
     #[test]
@@ -19922,6 +20140,15 @@ mod tests {
                 assert_eq!(rule.written()["k_factor"], if k { "0.4" } else { "0.44" });
             }
         }
+    }
+
+    #[test]
+    fn a_flat_sheet_on_both_sides_of_its_sketch_is_an_extrude() {
+        let rule = || SheetRule { name: "Steel".into(), thickness: 2.0, radius: 2.0, relief: [2.0, 1.0], corner: 8.0, k: None, gap: 0.5 };
+        let of = |middle| sheet_of_regions("Face1".into(), 0, vec![[1.0, 2.0]], true, middle, rule(), vec!["Body 3".into()]);
+        assert!(matches!(of(false), Feature::Sheet { flip: true, .. }));
+        let Feature::Extrude { distance, symmetric, operation, bodies, .. } = of(true) else { panic!() };
+        assert_eq!((distance.as_str(), symmetric, operation, bodies), ("2 mm", Some(false), "new_body", vec!["Body 3".to_string()]));
     }
 
     #[test]

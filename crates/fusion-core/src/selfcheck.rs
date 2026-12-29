@@ -1218,6 +1218,97 @@ fn sets_as_one(name: &str, h: &History, first: &str, sets: std::ops::Range<usize
     chained.into_iter().chain([picked]).find(|h| asked(host, &up_to_a_blend(name, h, first, false)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
 }
 
+/// Those of the points `picks` that lie on a hollow edge between two flat faces: `faces` and
+/// `edges` as SolidCraft lists them of the body.
+fn hollow_edges(faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let plane = |name: &str| {
+        let mut of = faces.iter().filter(|f| f["name"] == name);
+        let face = of.next().filter(|_| of.next().is_none())?;
+        Some((vector(&face["plane_normal"])?, vector(&face["point"])?))
+    };
+    let hollow = |pick: &[f64; 3]| {
+        let edge = edges.iter().find(|e| vector(&e["mid"]).is_some_and(|m| (0..3).all(|k| (m[k] - pick[k]).abs() < 1e-3)))?;
+        let (a, b) = edge["name"].as_str()?.split_once('|')?;
+        let ((normal, _), (_, point)) = (plane(a)?, plane(b)?);
+        Some((0..3).map(|k| normal[k] * (point[k] - pick[k])).sum::<f64>() > 1e-6)
+    };
+    picks.iter().filter(|p| hollow(p) == Some(true)).copied().collect()
+}
+
+/// The history `h` with the edge sets of one radius of its fillets as one feature each, their
+/// hollow edges rounded before the others by one of their own (docs/fusion/MAPPING.md
+/// "Fillet"): with the tangent chains of the edges spelt out, and with the picked edges alone.
+/// Empty: no fillet has both kinds of edges in such sets.
+fn hollow_first(name: &str, h: &History, host: &mut dyn Host) -> Vec<History> {
+    let (mut chained, mut picked) = (h.clone(), h.clone());
+    let mut found = false;
+    for (first, sets) in h.sets_of_one_radius() {
+        let mut before = up_to_a_blend(name, h, &first, false);
+        if let Some(features) = before["features"].as_array_mut() {
+            features.pop();
+        }
+        let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+        let (Ok(faces), Ok(edges)) = (host.faces(&mut write), host.edges(&mut write)) else { continue };
+        let picks = h.fillet_picks(sets.clone());
+        let hollow: Vec<[f64; 3]> = edges.iter().flat_map(|(body, edges)| faces.iter().filter(move |f| f.0 == *body).flat_map(|f| hollow_edges(&f.1, edges, &picks)).collect::<Vec<_>>()).collect();
+        let Some(alone) = picked.sets_as_one(sets.clone(), &[]).hollow_first(&first, &hollow) else { continue };
+        picked = alone;
+        chained = chained.sets_as_one(sets.clone(), &edges).hollow_first(&first, &hollow).unwrap_or(chained);
+        found = true;
+    }
+    let mut out = if found { vec![chained, picked] } else { Vec::new() };
+    out.dedup();
+    out.iter_mut().for_each(History::tell_turns);
+    out
+}
+
+/// The middles of the edges round the one flat face of a body that all the points `picks` lie on
+/// and that has one of them on an edge: `faces` and `edges` as SolidCraft lists them.
+/// `None`: there is no such face, or not one alone.
+fn borders_of_one(faces: &[Value], edges: &[Value], picks: &[[f64; 3]]) -> Option<Vec<[f64; 3]>> {
+    let vector = |v: &Value| serde_json::from_value::<[f64; 3]>(v.clone()).ok();
+    let mut found = faces.iter().filter_map(|f| {
+        let (normal, at, name) = (vector(&f["plane_normal"])?, vector(&f["point"])?, f["name"].as_str()?);
+        if faces.iter().filter(|g| g["name"] == name).count() > 1 || picks.iter().any(|p| (0..3).map(|k| normal[k] * (p[k] - at[k])).sum::<f64>().abs() > 1e-3) {
+            return None;
+        }
+        let round = edges.iter().filter(|e| e["name"].as_str().and_then(|n| n.split_once('|')).is_some_and(|(a, b)| a == name || b == name));
+        let round: Vec<[f64; 3]> = round.map(|e| vector(&e["mid"])).collect::<Option<_>>()?;
+        let met = round.iter().any(|m| picks.iter().any(|p| (0..3).all(|k| (m[k] - p[k]).abs() < 1e-3)));
+        met.then_some(round)
+    });
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// The history `h` with its fillets and chamfers of a picked face round the edges the face has in
+/// the body as built, where these are others than the file's copy of the face has
+/// (docs/fusion/MAPPING.md "A picked face"). `None`: there is none.
+fn bordered_as_built(name: &str, h: &History, host: &mut dyn Host) -> Option<History> {
+    let mut out = h.clone();
+    let blends = h.features.iter().filter_map(|f| match f {
+        Feature::Fillet { name, .. } | Feature::Chamfer { name, .. } if h.bordered.contains(name) => Some(name.as_str()),
+        _ => None,
+    });
+    for blend in blends {
+        let Some((body, picks)) = out.blend(blend) else { continue };
+        let mut before = up_to_a_blend(name, &out, blend, false);
+        if let Some(features) = before["features"].as_array_mut() {
+            features.pop();
+        }
+        let mut write = |out: &mut dyn Write| serde_json::to_writer(out, &before).map_err(std::io::Error::other);
+        let (Ok(faces), Ok(edges)) = (host.faces(&mut write), host.edges(&mut write)) else { continue };
+        let of = |b: &&(String, Vec<Value>)| body.is_none_or(|n| n == b.0);
+        let mut round = faces.iter().filter(of).filter_map(|(b, faces)| borders_of_one(faces, &edges.iter().find(|e| e.0 == *b)?.1, picks));
+        let Some(now) = round.next().filter(|_| round.next().is_none()) else { continue };
+        let near = |p: &[f64; 3], all: &[[f64; 3]]| all.iter().any(|q| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-3));
+        if !(now.len() == picks.len() && now.iter().all(|p| near(p, picks))) {
+            out = out.bordering(blend, now);
+        }
+    }
+    (out != *h).then_some(out)
+}
+
 /// The history `h` with each fillet, chamfer and DeleteFace SolidCraft refuses (`why`) asked for
 /// another way, and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
 /// feature. A DeleteFace is asked for with the flat faces beside it ([`deleting_beside`]), a fillet of several edge sets is asked for as one feature first. None: one is
@@ -1479,7 +1570,9 @@ impl Decided {
 /// ([`History::with_picked_faces`]): the body's face can have changed since. One that gives
 /// other solids is asked before that with the tangent chains off that the file marks with 0.
 /// One refused, or that gives other solids, is asked with the edge sets of its fillets in the
-/// file's order. One that gives other solids and has cuts through all that remove nothing is
+/// file's order; one that gives other solids then with the hollow edges of sets of one radius
+/// first ([`hollow_first`]), then with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
+/// ([`bordered_as_built`]). One that gives other solids and has cuts through all that remove nothing is
 /// asked first with these cuts to the other side ([`History::cuts_turned`]). Last, one refused or
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
@@ -1493,6 +1586,12 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
         import::Candidate { history: Ok(h), ..candidate.clone() }
     });
     let filed = candidate.history.as_ref().ok().and_then(History::sets_as_filed).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
+    let rounded = candidate.history.as_ref().is_ok_and(|h| !h.one_radius.is_empty()).then(|| candidate.clone());
+    let alone = candidate.history.as_ref().ok().and_then(History::picked_alone).map(|mut h| {
+        h.tell_turns();
+        import::Candidate { history: Ok(h), ..candidate.clone() }
+    });
+    let bordered = candidate.history.as_ref().is_ok_and(|h| !h.bordered.is_empty()).then(|| candidate.clone());
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
     let turnable = candidate.history.as_ref().is_ok_and(History::has_one_way_cut).then(|| candidate.clone());
@@ -1515,6 +1614,36 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
         let second = decide_as_read(filed, solids, host, false);
         if second.about["outcome"] == "history" {
             return second;
+        }
+    }
+    if let Some(rounded) = rounded.filter(|_| out.about["reason"] == "history-differs") {
+        let ways = match (&rounded.history, host.as_deref_mut()) {
+            (Ok(h), Some(host)) => hollow_first(&rounded.name, h, host),
+            _ => Vec::new(),
+        };
+        for h in ways {
+            let second = decide_as_read(import::Candidate { history: Ok(h), ..rounded.clone() }, solids, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
+        }
+    }
+    if let Some(alone) = alone.filter(|_| out.about["reason"] == "history-differs") {
+        let second = decide_as_read(alone, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
+        }
+    }
+    if let Some(bordered) = bordered.filter(|_| out.about["reason"] == "history-differs") {
+        let now = match (&bordered.history, host.as_deref_mut()) {
+            (Ok(h), Some(host)) => bordered_as_built(&bordered.name, h, host),
+            _ => None,
+        };
+        if let Some(h) = now {
+            let second = decide_as_read(import::Candidate { history: Ok(h), ..bordered }, solids, host, false);
+            if second.about["outcome"] == "history" {
+                return second;
+            }
         }
     }
     if let Some(again) = again.filter(|_| out.about["reason"] == "history-differs" || no_outline(&out.about)) {
@@ -2207,13 +2336,16 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "faces-cut-again" => ("Pattern or mirror of faces repeats a cut of the same hole", "pattern", "degraded"),
         "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
         "delete-face-more" => ("Face taken away with a picked one, picked too", "face", "degraded"),
+        "hollow-edges-first" => ("Fillet as two features, hollow edges first", "feature", "degraded"),
         "blend-by-edge" => ("Fillet or chamfer as one feature for each edge", "feature", "degraded"),
+        "tangent-chain-off" => ("Tangent chain off, its edges named one by one", "feature", "degraded"),
         "tangent-chain-default" => ("Tangent chain by default", "feature", "degraded"),
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
         "pipe-fixed" => ("Pipe along its whole path, without the parameters of its distances", "pipe", "degraded"),
         "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
+        "sheet-as-extrude" => ("flat sheet on both sides of its sketch as an extrude", "sheet metal", "degraded"),
         "sheet-k-factor" => ("sheet metal rule without a K factor", "sheet metal", "degraded"),
         "split-sides-assumed" => ("Split whose pieces' order is not shown", "split", "degraded"),
         "split-fixed" => ("Split at a fixed place", "split", "degraded"),
@@ -3645,6 +3777,94 @@ mod tests {
         // not as one either: it stays as the file has it
         let not = decided(json!("none"), edges);
         assert_eq!((not.0, not.1, not.2), (json!("history-rebuild"), false, false));
+    }
+
+    #[test]
+    fn a_hollow_edge_is_told_from_an_outer_one_by_the_faces_beside_it() {
+        let flat = |name: &str, normal: [f64; 3], at: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": at });
+        let edge = |name: &str, mid: [f64; 3]| json!({ "name": name, "mid": mid });
+        // a step: its floor meets the riser in a hollow edge, the riser the top in an outer one
+        let faces = [flat("floor", [0.0, 0.0, 1.0], [5.0, 0.0, 0.0]), flat("riser", [1.0, 0.0, 0.0], [0.0, 0.0, 2.0]), flat("top", [0.0, 0.0, 1.0], [-5.0, 0.0, 4.0]), json!({ "name": "bore" })];
+        let edges = [edge("floor|riser", [0.0; 3]), edge("riser|top", [0.0, 0.0, 4.0]), edge("top|bore", [-5.0, 1.0, 4.0])];
+        let picks = [[0.0; 3], [0.0, 0.0, 4.0], [-5.0, 1.0, 4.0], [9.0; 3]];
+        assert_eq!(hollow_edges(&faces, &edges, &picks), [[0.0; 3]]);
+    }
+
+    /// What a stand-in lists: the faces and the edges of its one body.
+    type Listed = (Vec<Value>, Vec<Value>);
+
+    /// Gives a body of 8 mm³ when its fillets and chamfers are the ones `wants`, by the x of
+    /// their edges, else one of 7.
+    struct Rounds {
+        wants: Vec<Vec<f64>>,
+        listed: Listed,
+    }
+
+    impl Host for Rounds {
+        fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+            let mut bytes = Vec::new();
+            design(&mut bytes).map_err(|e| e.to_string())?;
+            let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let blends = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "fillet" || f["type"] == "chamfer");
+            let got: Vec<Vec<f64>> = blends.map(|f| f["edges"].as_array().unwrap().iter().map(|e| e[0].as_f64().unwrap()).collect()).collect();
+            let volume = if got == self.wants { 8.0 } else { 7.0 };
+            Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+        }
+        fn edges(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+            Ok(vec![("Body 1".into(), self.listed.1.clone())])
+        }
+        fn faces(&mut self, _: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Vec<(String, Vec<Value>)>, String> {
+            Ok(vec![("Body 1".into(), self.listed.0.clone())])
+        }
+    }
+
+    #[test]
+    fn a_fillet_that_gives_another_solid_is_asked_for_with_its_hollow_edges_first() {
+        let flat = |name: &str, normal: [f64; 3], at: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": at });
+        let edge = |name: &str, x: f64| json!({ "name": name, "start": [x, -1.0, 0.0], "mid": [x, 0.0, 0.0], "end": [x, 1.0, 0.0], "length": 2.0 });
+        let faces = vec![flat("a", [0.0, 0.0, 1.0], [5.0, 0.0, 0.0]), flat("b", [1.0, 0.0, 0.0], [1.0, 0.0, 2.0]), flat("c", [1.0, 0.0, 0.0], [8.0, 0.0, -2.0])];
+        let edges = vec![edge("a|b", 1.0), edge("a|c", 8.0), edge("c|a", 9.0)];
+        let mut h = a_history();
+        for (name, at) in [("Fillet1", vec![8.0]), ("Fillet1 (2)", vec![1.0, 9.0])] {
+            h.features.push(Feature::Fillet { name: name.into(), edges: at.into_iter().map(|x| [x, 0.0, 0.0]).collect(), radius: "1 mm".into(), body: None });
+        }
+        h.one_radius = vec![vec!["Fillet1".into(), "Fillet1 (2)".into()]];
+        let decided = |wants: Vec<Vec<f64>>| {
+            let mut host = Rounds { wants, listed: (faces.clone(), edges.clone()) };
+            decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true).about["reason"].clone()
+        };
+        assert_eq!(decided(vec![vec![8.0], vec![1.0, 9.0]]), Value::Null);
+        assert_eq!(decided(vec![vec![1.0], vec![8.0, 9.0]]), Value::Null);
+        assert_eq!(decided(vec![vec![8.0, 9.0], vec![1.0]]), json!("history-differs"));
+        // and in one set
+        let mut h = a_history();
+        h.features.push(Feature::Fillet { name: "Fillet1".into(), edges: [8.0, 1.0, 9.0].map(|x| [x, 0.0, 0.0]).to_vec(), radius: "1 mm".into(), body: None });
+        h.one_radius = vec![vec!["Fillet1".into()]];
+        let mut host = Rounds { wants: vec![vec![1.0], vec![8.0, 9.0]], listed: (faces.clone(), edges.clone()) };
+        let got = decide(candidate(1, "Part", Ok(h)), &Value::Null, &mut Some(&mut host as &mut dyn Host), true);
+        assert_eq!(got.about["reason"], Value::Null);
+        assert!(got.about["loss"].as_array().unwrap().iter().any(|l| l["code"] == "hollow-edges-first"));
+    }
+
+    #[test]
+    fn a_blend_of_a_picked_face_takes_the_edges_the_face_has_as_built() {
+        let flat = |name: &str, normal: [f64; 3]| json!({ "name": name, "plane_normal": normal, "point": [0.0, 0.0, 0.0] });
+        let edge = |name: &str, x: f64| json!({ "name": name, "mid": [x, 0.0, 0.0] });
+        let faces = vec![flat("top", [0.0, 0.0, 1.0]), flat("side", [1.0, 0.0, 0.0])];
+        // the edge at 5 was one, and is two by now
+        let edges = vec![edge("top|side", 1.0), edge("x|top", 4.0), edge("x|top", 6.0), edge("side|x", 9.0)];
+        let mut h = a_history();
+        h.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[1.0, 0.0, 0.0], [5.0, 0.0, 0.0]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        let mut decided = |bordered: bool, wants: &[f64]| {
+            h.bordered = bordered.then(|| "Chamfer1".to_string()).into_iter().collect();
+            let mut host = Rounds { wants: vec![wants.to_vec()], listed: (faces.clone(), edges.clone()) };
+            decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), true).about["reason"].clone()
+        };
+        assert_eq!(decided(true, &[1.0, 5.0]), Value::Null);
+        assert_eq!(decided(true, &[1.0, 4.0, 6.0]), Value::Null);
+        assert_eq!(decided(true, &[1.0, 4.0]), json!("history-differs"));
+        // edges picked one by one stay as they are
+        assert_eq!(decided(false, &[1.0, 4.0, 6.0]), json!("history-differs"));
     }
 
     #[test]
