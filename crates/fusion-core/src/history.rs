@@ -182,7 +182,7 @@ const MOVER: &str = "56225BC7";
 /// Timeline entries that leave the solids of the component they stand in as they are
 /// (FORMAT.md "Entries that make no geometry"): (class, the code of the loss that says
 /// what is not carried over of it; empty: nothing).
-const NEUTRAL: [(&str, &str); 36] = [
+const NEUTRAL: [(&str, &str); 37] = [
     ("54F9ACE8", ""),
     ("8EE00B00", "position-snapshots"),
     (GROUP, "timeline-groups"),
@@ -219,6 +219,7 @@ const NEUTRAL: [(&str, &str); 36] = [
     // what brings a mesh in and what changes one (FORMAT.md "Mesh bodies"); the mesh bodies
     // themselves are the structure's to name. A Convert Mesh makes a solid: not here
     ("99F6967E", "meshes"),
+    ("6050B41C", "meshes"),
     ("548B7CBE", "meshes"),
     ("DDB7BC00", "meshes"),
     ("BE693D4C", "meshes"),
@@ -275,7 +276,7 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 85] = [
+const KINDS: [(&str, &str); 86] = [
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -313,6 +314,7 @@ const KINDS: [(&str, &str); 85] = [
     (SHELL, "Shell"),
     ("FCBB1707", "Sweep"),
     ("99F6967E", "base mesh feature"),
+    ("6050B41C", "Mesh"),
     ("548B7CBE", "Scale of a mesh"),
     ("DDB7BC00", "Modify of a mesh"),
     ("BE693D4C", "MeshReduce"),

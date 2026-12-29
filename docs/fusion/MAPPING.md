@@ -1051,7 +1051,7 @@ component stays its solids):
     at each end (WORKING-NOTES.md); its loft already differs (REFUSALS.md). With the file's own surface as an import it builds that
     one and not the next fillet, of 1 mm, so an import would gain nothing.
   - A revolve that makes a surface is not written: the three there are gain no component
-    (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
+    (that of `TheHelmet.f3z` was not looked at again since its Mesh is passed over, the two of `entire assembly v5.f3z` are not
     thickened).
 - Every Box, Cylinder, Sphere and Torus (FORMAT.md "Box and Cylinder", "Sphere", "Torus") has the record that is read
   (`box-record`, `cylinder-record`, `sphere-record`, `torus-record` with its class version; `position not known`), the operation new body, join or
