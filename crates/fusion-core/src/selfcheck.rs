@@ -2391,6 +2391,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "revolve-axis-fixed" => ("Revolve about a line at a fixed place", "revolve", "degraded"),
         "sweep-along-edge" => ("Sweep along an edge of a body as an arc at a fixed place", "sweep", "degraded"),
         "pipe-fixed" => ("Pipe along its whole path, without the parameters of its distances", "pipe", "degraded"),
+        "pipe-path-drawn" => ("Path of a pipe in space in a 3D sketch of its own", "pipe", "degraded"),
+        "pipe-past-end" => ("Straight piece of a pipe past the end of its path", "pipe", "degraded"),
         "pipe-bore" => ("Tube in a tight bend as a bar and the cut of its bore", "pipe", "degraded"),
         "sweep-fixed" => ("Sweep along its whole path, without its parameters", "sweep", "degraded"),
         "sheet-as-extrude" => ("flat sheet on both sides of its sketch as an extrude", "sheet metal", "degraded"),

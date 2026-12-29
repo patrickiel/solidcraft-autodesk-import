@@ -5003,6 +5003,9 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
     Ok(out)
 }
 
+/// What a path with a curve in no plane parallel to its sketch's is refused with.
+const SPACE: &str = "curve not in its sketch's plane";
+
 /// A path of sketch curves as the written design names it.
 struct SketchPath {
     /// The sketch feature, by its place among the features.
@@ -5031,7 +5034,7 @@ fn sketch_path(design: &Design, shared: &Shared, component: u64, sketches: &Hash
     };
     let levels: Vec<&Sketch> = std::iter::once(sketch).chain(&sketch.others).collect();
     let Some(sketch) = levels.iter().copied().find(|s| picks.iter().all(|x| s.holds(x.1))) else {
-        let what = if levels.iter().any(|s| picks.iter().any(|x| s.holds(x.1))) { "at several heights of its sketch" } else { "curve not in its sketch's plane" };
+        let what = if levels.iter().any(|s| picks.iter().any(|x| s.holds(x.1))) { "at several heights of its sketch" } else { SPACE };
         return no(what, "has a path that does not lie in one plane parallel to its sketch's");
     };
     let ids = curve_ids(&features[sketch.place]);
@@ -5061,6 +5064,99 @@ fn sketch_path(design: &Design, shared: &Shared, component: u64, sketches: &Hash
         ends: open_ends(&run).into_iter().map(spot).collect(),
         bend: radii.min_by(f64::total_cmp),
     })
+}
+
+/// A pipe's path in space, drawn in a 3D sketch of its own.
+#[derive(Debug, PartialEq)]
+struct SpacePath {
+    /// The sketch's tables.
+    sketch: Value,
+    /// The ids of its curves, from the path's start to its end.
+    ids: Vec<String>,
+    /// The curve of the file's sketch.
+    object: u64,
+}
+
+/// The path `picks` (sketch, number) of a pipe that runs `along` times its length from its
+/// start, when it is one spline in space (FORMAT.md "Pipe", "A path in space"). The refusal
+/// is (what, the sentence's end).
+fn space_path(design: &Design, picks: &[(u64, u64)], along: f64) -> Result<SpacePath, (&'static str, &'static str)> {
+    const UNREAD: (&str, &str) = ("curve in space not read", "has a path in space that is not read");
+    let &[(sketch, number)] = picks else {
+        return Err(("several curves in space", "has a path of several curves that lie in no plane parallel to their sketch's"));
+    };
+    let frame = sketch_frame(design, sketch).ok_or(UNREAD)?;
+    let own = |id: &u64| design.owner(*id) == Some(sketch) && attribute(design.bytes(*id), b"crv_primary_id") == Some(number);
+    let named: Vec<u64> = SKETCH_CURVES.into_iter().flat_map(|group| design.of(group)).filter(own).collect();
+    let [object] = named[..] else { return Err(UNREAD) };
+    if ![SPLINE, PLAIN_SPLINE].contains(&design.group(object)) {
+        return Err(("a curve in space that is no spline", "has a path in space that is no spline"));
+    }
+    let d = design.bytes(object);
+    let mut c = Cursor { d, p: fields(d).ok_or(UNREAD)? };
+    let (curve, heights) = spline(design, object, &mut c).ok_or(UNREAD)?;
+    if curve.refused().is_some() {
+        return Err(UNREAD);
+    }
+    let points: Vec<[f64; 3]> = curve.points.iter().zip(&heights).map(|(p, z)| carried(&frame, [p[0], p[1], *z]).map(|v| v * MM)).collect();
+    let (sketch, ids) = space_sketch(&curve, &points, along)?;
+    Ok(SpacePath { sketch, ids, object })
+}
+
+/// The tables of a 3D sketch with the spline of the degree and knots of `curve` through the
+/// control points `points`, mm, and, for a share `along` above 1, the straight piece a pipe
+/// runs on past its end; and the ids of its curves. SolidCraft's spline in space has neither
+/// weights nor knots: it is the one whose knots are even (docs/WORKING-NOTES.md "A 3D sketch").
+fn space_sketch(curve: &Nurbs, points: &[[f64; 3]], along: f64) -> Result<(Value, Vec<String>), (&'static str, &'static str)> {
+    const STEPS: usize = 24;
+    let (degree, knots) = (curve.degree, &curve.knots);
+    let spans = points.len() - degree;
+    let (low, high) = (knots[degree], knots[points.len()]);
+    let even = |k: usize| low + (high - low) * (k.clamp(degree, points.len()) - degree) as f64 / spans as f64;
+    if !curve.weights.is_empty() || (0..knots.len()).any(|k| (knots[k] - even(k)).abs() > 1e-9 * (high - low)) {
+        return Err(("a spline in space with weights or uneven knots", "has a path in space with weights or uneven knots, which SolidCraft's spline in space has not"));
+    }
+    let slopes: Vec<[f64; 3]> = (0..points.len() - 1)
+        .map(|i| [0, 1, 2].map(|k| degree as f64 * (points[i + 1][k] - points[i][k]) / (knots[i + degree + 1] - knots[i + 1])))
+        .collect();
+    let at = |k: usize| low + (high - low) * k as f64 / (spans * STEPS) as f64;
+    let rounded = |p: [f64; 3]| p.map(num);
+    let drawn: Vec<[f64; 3]> = (0..=spans * STEPS).map(|k| rounded(on_spline(degree, knots, points, at(k)))).collect();
+    let fit: Vec<[f64; 3]> = points.iter().copied().map(rounded).collect();
+    let mut wires = vec![json!({ "id": "w1", "pts": drawn, "space": "component", "fit": fit, "control": { "degree": degree } })];
+    if along > 1.0 + 1e-9 {
+        let speed = |k: usize| {
+            let v = on_spline(degree - 1, &knots[1..knots.len() - 1], &slopes, at(k));
+            (v, dot(v, v).sqrt())
+        };
+        // its length, by Simpson's rule
+        let n = spans * STEPS;
+        let sum: f64 = (0..=n).map(|k| speed(k).1 * if k == 0 || k == n { 1.0 } else if k % 2 == 1 { 4.0 } else { 2.0 }).sum();
+        let past = (along - 1.0) * sum * (high - low) / (3 * n) as f64;
+        let ((v, long), end) = (speed(n), points[points.len() - 1]);
+        if long < 1e-9 {
+            return Err(("a spline in space without a direction at its end", "runs past the end of a path that has no direction there"));
+        }
+        let piece = [rounded(end), rounded([0, 1, 2].map(|k| end[k] + v[k] / long * past))];
+        wires.push(json!({ "id": "w2", "pts": piece, "space": "component", "fit": piece }));
+    }
+    let ids = wires.iter().filter_map(|w| w["id"].as_str().map(String::from)).collect();
+    let origin = json!({ "id": "origin", "pos": [0.0, 0.0], "fixed": true });
+    Ok((json!({ "points": [origin], "curves": [], "constraints": [], "view": { "three_d": true }, "wires": wires }), ids))
+}
+
+/// The point at `t` of the spline without weights of these control points.
+fn on_spline(degree: usize, knots: &[f64], points: &[[f64; 3]], t: f64) -> [f64; 3] {
+    let span = (degree..points.len()).rev().find(|k| knots[*k] <= t && knots[*k] < knots[*k + 1]).unwrap_or(degree);
+    let mut d: Vec<[f64; 3]> = points[span - degree..=span].to_vec();
+    for r in 1..=degree {
+        for j in (r..=degree).rev() {
+            let (a, b) = (knots[j + span - degree], knots[j + 1 + span - r]);
+            let share = (t - a) / (b - a);
+            d[j] = [0, 1, 2].map(|k| (1.0 - share) * d[j - 1][k] + share * d[j][k]);
+        }
+    }
+    d[degree]
 }
 
 /// What a design's model blobs keep besides faces, under (the blob, the number of the
@@ -13542,6 +13638,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut sheets: Vec<(u64, Option<([f64; 3], [f64; 3])>)> = Vec::new();
     // the rails that stand in sketches of their own, and their curves
     let (mut own_rails, mut rails_drawn): (usize, BTreeSet<u64>) = (0, BTreeSet::new());
+    let (mut pipes_in_space, mut pipes_past, mut paths_drawn): (usize, usize, BTreeSet<u64>) = (0, 0, BTreeSet::new());
     // the bodies a Combine used up or a RemoveBody removed
     let mut gone: BTreeSet<u64> = BTreeSet::new();
     // the second piece of each body a Combine cut in two, by the name SolidCraft gives it
@@ -15999,9 +16096,27 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if transform(design, path).is_some_and(|t| !alike(&t, &IDENTITY)) {
                 return Err(refusal("pipe-path", "of a component that stood elsewhere", me("has a path of a component that stood elsewhere")));
             }
-            let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("pipe-path", what, me(&why)))?;
-            // it starts at an end of its path
-            whole_path(against, along, run.ends.is_empty(), true, false).map_err(|what| refusal("pipe-extent", what, me("runs its path in a way that is not read")))?;
+            let own = named(d, "Pipe", place);
+            let extent = |along: f64, closed: bool| whole_path(against, along, closed, true, false).map_err(|what| refusal("pipe-extent", what, me("runs its path in a way that is not read")));
+            let run = match sketch_path(design, shared, component, &sketches, &out.features, path) {
+                Ok(run) => {
+                    // it starts at an end of its path
+                    extent(along, run.ends.is_empty())?;
+                    run
+                }
+                Err((SPACE, _)) => {
+                    // past the end of its path it goes on straight
+                    let past = against.abs() <= 1e-9 && along > 1.0 + 1e-9;
+                    extent(if past { 1.0 } else { along }, false)?;
+                    let drawn = path_picks(design, path).and_then(|picks| space_path(design, &picks, along)).map_err(|(what, why)| refusal("pipe-path", what, me(why)))?;
+                    paths_drawn.insert(drawn.object);
+                    pipes_in_space += 1;
+                    pipes_past += usize::from(past);
+                    out.features.push(Feature::Sketch { name: unique(format!("{own} (path)")), plane: None, sketch: drawn.sketch });
+                    SketchPath { place: out.features.len() - 1, ids: drawn.ids, ends: Vec::new(), bend: None }
+                }
+                Err((what, why)) => return Err(refusal("pipe-path", what, me(&why))),
+            };
             // the two distances, and the thickness of a bar, which the file keeps for nothing
             sweep_parameters += header.items.iter().flatten().filter(|i| by_item.contains_key(i)).count() - if wall.is_some() { 2 } else { 1 };
             for p in std::iter::once(size).chain(wall) {
@@ -16015,7 +16130,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            let own = named(d, "Pipe", place);
             let pipe = |name, operation, bodies| Feature::Pipe { name, sketch: run.place, path: run.ids.clone(), diameter: String::new(), wall: None, operation, bodies };
             // a tube in a bend tighter than itself is the bar less its bore: SolidCraft's own
             // wall keeps more there
@@ -17323,6 +17437,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
     lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("pipe-fixed", piped, "a pipe runs the whole of its path, as the file has it: its distances along the path are no longer parameters");
+    lose("pipe-path-drawn", pipes_in_space, "a pipe's path that lies in no plane parallel to its sketch's stands in a 3D sketch of its own: it no longer follows the first one");
+    lose("pipe-past-end", pipes_past, "a pipe the file runs past the end of its path has the straight piece behind it in its path's sketch: it no longer follows the path's length");
     lose("pipe-bore", bored, "a tube with a bend tighter than its own radius stands as the bar and, behind it, the cut of its bore: SolidCraft's own tube keeps more material there");
     lose("edges-of-faces", by_faces, "a fillet or a chamfer of a picked face is on that face's edges as the file has them: it no longer follows the face");
     lose("full-round-fixed", rounds, "a full round is a fillet of the two edges beside the face it takes away, with the radius that touches both sides: the radius no longer follows the faces");
@@ -17368,7 +17484,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
     lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");
     lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");
-    let tilted = tilted.saturating_sub(rails_drawn.iter().filter(|id| matches!(curve(design, **id), Err(Unread::Tilted))).count());
+    let tilted = tilted.saturating_sub(rails_drawn.union(&paths_drawn).filter(|id| matches!(curve(design, **id), Err(Unread::Tilted))).count());
     lose("sketch-curves-off-plane", tilted, "sketch curves that run in no plane parallel to their sketch's are left out; no profile names one");
     lose("sketch-heights", raised, "sketch curves above or below their sketch's plane stand in a sketch of their own, on the parallel plane at their height");
     lose("sketch-conics", conics, "a conic is drawn as the same curve, a spline with weights: SolidCraft's sketch has no conic");
@@ -25549,6 +25665,28 @@ mod tests {
         // its flange names the body: it keeps the name in a design of other bodies
         h.alone();
         assert_eq!(h.features[2].body_names(), ["Body 3"]);
+    }
+
+    #[test]
+    fn a_path_in_space_is_a_spline_with_even_knots_and_the_straight_piece_past_its_end() {
+        let spline = |knots: &[f64], weights: &[f64], degree: usize| Nurbs { degree, knots: knots.to_vec(), weights: weights.to_vec(), points: Vec::new() };
+        let points = [[0.0, 0.0, 0.0], [1.0, 2.0, 0.0], [3.0, 2.0, 1.0], [4.0, 0.0, 5.0]];
+        let even = spline(&[0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0], &[], 2);
+        let (sketch, ids) = space_sketch(&even, &points, 1.0).unwrap();
+        let wire = &sketch["wires"][0];
+        assert_eq!((ids, &sketch["view"]["three_d"], &wire["fit"], &wire["control"]), (vec!["w1".to_string()], &json!(true), &json!(points), &json!({ "degree": 2 })));
+        // two spans of 24 steps; they meet halfway between the two inner control points
+        assert_eq!((wire["pts"].as_array().unwrap().len(), &wire["pts"][24], &wire["pts"][48]), (49, &json!([2.0, 2.0, 0.5]), &json!([4.0, 0.0, 5.0])));
+        // a line as a spline, 6 mm long, by 1.5 of its length
+        let line = [[1.0, 1.0, 0.0], [1.0, 1.0, 2.0], [1.0, 1.0, 4.0], [1.0, 1.0, 6.0]];
+        let (sketch, ids) = space_sketch(&even, &line, 1.5).unwrap();
+        assert_eq!(ids, ["w1", "w2"]);
+        let past: Vec<f64> = sketch["wires"][1]["pts"][1].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert!((past[0] - 1.0).abs() + (past[1] - 1.0).abs() + (past[2] - 9.0).abs() < 1e-6, "{past:?}");
+        // what SolidCraft's spline in space does not have
+        for other in [spline(&[0.0, 0.0, 0.0, 0.4, 1.0, 1.0, 1.0], &[], 2), spline(&[0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0], &[1.0, 2.0, 1.0, 1.0], 2)] {
+            assert_eq!(space_sketch(&other, &points, 1.0).unwrap_err().0, "a spline in space with weights or uneven knots");
+        }
     }
 
     #[test]

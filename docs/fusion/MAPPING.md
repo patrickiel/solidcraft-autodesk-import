@@ -919,7 +919,12 @@ component stays its solids):
   version), the operation new body, join or cut (`pipe-operation`), a round section
   (`pipe-section` with `square` or the kind), its size and, of a tube, its wall as parameters
   that make one (`pipe-size`), and a path as a sweep's (`pipe-path` with the sweep's reasons)
-  that it runs whole from one end (`pipe-extent` with the sweep's reasons).
+  that it runs whole from one end (`pipe-extent` with the sweep's reasons). A path with a
+  curve in no plane parallel to its sketch's is taken when it is one spline without weights whose
+  knots are even (`history::space_path`; `pipe-path` with `several curves in space`, `a curve in
+  space that is no spline`, `a spline in space with weights or uneven knots`, `curve in space not
+  read`); there AlongDistance may be above 1 with AgainstDistance 0. A sweep has no such path
+  (`sweep-path` with `curve not in its sketch's plane`).
 - Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
@@ -1298,6 +1303,10 @@ component stays its solids):
   `diameter` the parameter SectionSize, `wall` the parameter SectionThickness for a tube and
   nothing for a bar, the operation and the bodies as a sweep's. Loss `pipe-fixed` (degraded),
   counted by pipes: its distances along the path, and the thickness a bar keeps for nothing.
+  **A path in space** is a 3D sketch `NAME (path)` in front of the pipe (WORKING-NOTES.md "A 3D
+  sketch"): the spline by its control points and degree, in the component's coordinates, and for
+  a share above 1 the straight piece past its end as a second curve. Losses `pipe-path-drawn`
+  and `pipe-past-end` (degraded), counted by pipes.
   **A tube that is a new body and whose path has an arc tighter than the tube's radius** is the
   bar and, behind it, a pipe `NAME bore` that cuts `size - 2 * wall` out of it: SolidCraft's
   own wall keeps more in such a bend. Loss `pipe-bore` (degraded).

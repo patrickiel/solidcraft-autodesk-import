@@ -117,7 +117,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `value`, `error`), inside an importer too; the `value` of a `deg` parameter is in radians.
 - **A 3D sketch** is `sketch.create3d {name}`, then `sketch.line3d {points: [[x,y,z], ...]}`
   (2 to 500 points, one line a segment), `sketch.arc3d {start, through, end}`,
-  `sketch.spline3d {points}` (through fit points; `sketch.spline3d.control_point` was not tried),
+  `sketch.spline3d {points}` (through fit points), `sketch.spline3d.control_point`,
   `sketch.point3d {point}`, `sketch.finish`; world points in mm. There is no full circle. In a
   document it is a sketch on the XY origin plane whose `sketch` has `"view": {"three_d":
   true}` and `wires`:
@@ -131,6 +131,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `fit` points as `pts` stays a corner of two segments through save and edit. `sketch.arc3d`
   writes points a step of 2·acos(1 − 0.001 mm / radius) apart (50 segments for half a turn of
   radius 2 mm, 497 of radius 200 mm); the importer writes the same.
+- **A spline by control points in space** is a wire with `fit` = its control points and
+  `"control": {"degree": 5}`: the B-spline through its first and last point whose inner knots are
+  even, without weights. A `knots` list in `control` is ignored without a message, so a spline
+  with other knots or weights cannot be written. `solid.pipe` along it follows the control
+  points, not `pts`: bars along two such splines (degree 5, ten points) have the volume of the
+  section times the length to 1e-6 mm³. A line's wire may follow it in the same `path`.
 - **Ends that meet are tied in a script, not in a document**: `sketch.line3d` commands of
   two points each leave the issue-2 sketch (214 lines, 3 arcs) with 627 degrees of freedom,
   the same curves as `wires` of a document with 1311 and no `wire_constraints`.
