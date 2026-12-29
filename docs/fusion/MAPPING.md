@@ -1102,7 +1102,9 @@ component stays its solids):
   lie at its start and its end"); the offset is in it already. In several planes, on other
   surfaces or without such a face the refusal stays, but that the end of one side may be one
   slanted plane (`made_plane`, `slanted_end`), when all of the profile's points lie before it:
-  `to` with that plane as `to_ref`. An end on a face that is not flat goes by the next rule first. A start whose object is gone is the profile's plane.
+  `to` with that plane as `to_ref`. An end on a face that is not flat goes by the next rule
+  first. A start whose object is gone is the profile's plane; the first of two sides whose object is
+  gone ends in the plane of the end faces with the first of the extrude's operations.
 - **An end on a curved or slanted face** (`Sides::onto`): an extrude of one side ends on the
   face itself, `to` a point of it, with `extend_to_face` when it has no taper (SolidCraft takes
   not both). SolidCraft ends where the point is, so the point is one the extrude meets: on a

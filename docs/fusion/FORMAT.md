@@ -2431,6 +2431,12 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     up with 0.4, against −1.5: planes at −4.715 and 1.5. Of 34 such extrudes 16 have both
     ends on stored planes, 5 of them with P = 1, which so changes nothing. To an object with
     the other side through all: none seen.
+  - **The first of two sides whose object is gone** (its reference null) ends where its faces are.
+    `deck_panel_rear_right_silverpsu-meanwellpsu v9` of `Prusawire.2026.R1_Modeled_Belts.f3z`
+    Extrude1 (873), from the face in z = 34.5, the second side to the face in z = 37.5: the end faces
+    with its first operation (2 [17400]) lie in z = 34.5, those with its second (2 [17401]) in z = 37.5.
+    So each side has an operation of its own here, in order, and this first side adds nothing;
+    written so the extrude is the file's step 3. Seen in this one sample.
   - **An object that is a plane**: the selection `5A1BF548` with a frame `CC54ECAD`, as a
     Mirror's ("Mirror", "The plane"): an origin plane `8D424E29` or a construction plane. The
     extrude's stored plane lies in it in 5 of 5 (`the-circuit-graver-ii v42.f3z` 120285,

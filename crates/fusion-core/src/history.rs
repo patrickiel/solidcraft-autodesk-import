@@ -17588,10 +17588,13 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         // the offset already
         let shown = |goal: Result<Goal, (&'static str, &'static str)>, item: Option<u64>, code: &str| {
             let offset = item.and_then(|i| by_item.get(&i)).is_some_and(|p| p.value.abs() * MM > 1e-7);
+            // the first of two sides whose object is gone ends where the faces it made do, those of
+            // the first of the extrude's operations
+            let first_gone = code == "2" && header.sides == 2 && header.to_object.is_none();
             match goal {
                 Ok(goal) if goal.outward() || !offset => Ok((goal, false)),
-                goal if header.sides != 1 => goal.map(|g| (g, false)),
-                goal => match operations(design, f).and_then(|made| shown_plane(shared.stored.get_or_init(|| (shared.faces)()), &made, header.direction, code)) {
+                goal if header.sides != 1 && !first_gone => goal.map(|g| (g, false)),
+                goal => match operations(design, f).map(|made| if first_gone { made.into_iter().take(1).collect() } else { made }).and_then(|made| shown_plane(shared.stored.get_or_init(|| (shared.faces)()), &made, header.direction, code)) {
                     Some(plane) => Ok((Goal::Plane(plane), true)),
                     None => goal.map(|g| (g, false)),
                 },
@@ -25574,6 +25577,10 @@ mod tests {
             assert_eq!(height(&faces, "2"), None);
             faces.pop();
         }
+        // of two sides each end has an operation of its own, the first side's the first
+        let sides = [face("2", 7, 5.0, up), face("2", 8, 8.0, up)];
+        assert!(shown_plane(&sides, &[7, 8].into(), up, "2").is_none());
+        assert_eq!([7u64, 8].map(|n| shown_plane(&sides, &[n].into(), up, "2").map(|p| p.point[2])), [Some(5.0), Some(8.0)]);
         // an end at a slant: the extrude ends in it where all of its profile lies before it
         let slant = [face("2", 7, 5.0, [0.6, 0.0, 0.8]), face("2", 7, 5.0, [-0.6, 0.0, -0.8])];
         let plane = made_plane(&slant, &made, "2").unwrap();

@@ -412,6 +412,8 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   extend to meet it has no certified bound"; its Extrude1 is the file's step (16148.745 mm³).
 - `Mount` of `EnderWire-Open-Initial.f3z`: every extrude is the file's; Fillet5 (3) fails at a corner (SMLib,
   1001) and Chamfer1 at walls that touch along a line ("at most 1.326 mm").
+- `deck_panel_rear_right_silverpsu-meanwellpsu v9` of `Prusawire.2026.R1_Modeled_Belts.f3z`, MoveFace1
+  ("the face can't be moved by this amount"): the file's steps up to it (30532.4925 mm³), after it 30260.9325.
 - `CW2 Chain Anchor 3 Hole SW Short v0` of the same file: its three DeleteFace and its OffsetFaces on the
   body of the base feature ("no neighbouring plane extends across it").
 
