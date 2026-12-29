@@ -411,7 +411,8 @@ impl Source {
         // a split that is carried over although the history kept with the stored solid proves
         // that it left the solid as it was: SolidCraft would refuse it (its tool cuts nothing
         // off), so the part is converted again without it (MAPPING.md "Split"); so it is with
-        // a fillet or chamfer of a surface that is not carried over
+        // a fillet or chamfer of a surface that is not carried over; and what is lost with that proof
+        // leaves the body known to the features after it
         let inert = self.solid_effects(&mut out);
         if !inert.is_empty() {
             out = convert(&inert);
@@ -531,7 +532,8 @@ impl Source {
     /// solid says it did to the solids of the part
     /// (`FeatureNote::solid`), and says so in the feature's loss. The same is asked of
     /// every split that is carried over, and of every fillet and chamfer when a feature that
-    /// makes a surface is lost; the result is the `index` of each of those that
+    /// makes a surface is lost; the result is the `index` of each of those, and of each lost
+    /// feature of a kind that is not carried over, that
     /// the history proves to have left the solids as they were.
     fn solid_effects(&self, out: &mut convert::Output) -> std::collections::HashSet<u32> {
         let (features, unlisted) = (&mut out.features, &out.unlisted);

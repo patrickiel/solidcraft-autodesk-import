@@ -817,6 +817,7 @@ or nothing (71 of 631).
 ### Patterns
 
 `20673244` rectangular pattern, `06977131` circular pattern: features of their own node types.
+The sketch driven pattern `a37b053c` has the same shape (*A copy at each point of a sketch*, below).
 
 Header AS; u32; list (kind 2, empty); u32 0; list (kind 2) of references `features`: the
 repeated entries (features, also mirrors, other patterns, work planes and work points; empty
@@ -838,6 +839,25 @@ stands in `head` after the second (`ring-oill.ipt`, `bore.ipt`, `crank.ipt`: cir
 | `bb1dd5df` whole number | header B; text16 name; u32 0; u32 value; u32 value again |
 | `17b3e814` | header A; u32 0xFFFFFFFF; reference to a parameter `90874d26`; reference to the whole number it gives. 363 of 689 pattern counts have one |
 | `a244457b` direction along an edge | header AS; reference to a boolean `reversed`; reference (`ce52df3e`); 10 bytes; 3 × f64 point; 3 × f64 `vector`; 3 × f64 point; u8 1; reference to the edge item `375c6982`; reference `509fb5cc`. So `vector` is at −57 from the end |
+
+*A copy at each point of a sketch* (sketch driven pattern `a37b053c`, 69 in 43 parts; the `Alu …`
+channels and angles of a VEX library, and `connector.ipt`). `features` and `head` as above. `tail`:
+two booleans, `1a26ff54` (only when surfaces are copied too), the bodies `0e6870ae`, a boolean (all
+false in every sample), then side by side the base point or none and the points; at the end a
+collection of faces `24bcb2f1` or none.
+
+- The points: `cc90bcda`, header B and a list (kind 2) of sketch points `ce52df35`, all of one
+  sketch. The base point: a work point `ce52df3e` (in the part, cm) right before it. `tail` also
+  holds counts, and one can be the number of a node: `Alu Angle 1x1x17.ipt` has the count 17 and a
+  work point as its node 17, so only the reference right before the points is the base.
+- The original stands at the base point, or at the first point when there is none (`Alu Angle
+  1x1x2.ipt`, exact with it); a copy at each other point. In all 69 the points make one
+  row or grid with the original in a corner.
+- The faces (26 patterns, two faces in each, always with a base point): a copy is turned to the
+  face it stands on. `Alu C 1x2x1x3.ipt`: a cut one sheet deep in one wall, and the copies on
+  the opposite wall, 25.4 mm away, are in the stored solid; moved without a turn they would
+  start on that wall's outer side and go away from it. Where all copies stay in the plane of the
+  original's sketch nothing is turned (`Alu C Half Thick 1x3x1x3.ipt`, exact).
 
 What the fields mean, from the places of the copies in the stored solid (a face made by copy
 k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):

@@ -634,9 +634,9 @@ before that entry (it acts where its parent stands). Every entry ends as one of:
   (no step of the history: "Work planes, axes and points" carries them over or names
   them), and the annotations folder: it makes no geometry (FORMAT.md) and is not reported,
   a known gap in "nothing is dropped silently".
-- Any other entry that holds features is itself lost by name, `feature-kind`, beside them: the
-  sketch driven pattern (it repeats what it holds), a derived assembly (`forearm.ipt`) and any
-  kind not seen yet.
+- Any other entry that holds features is itself lost by name, `feature-kind`, beside them: a
+  derived assembly (`forearm.ipt`) and any kind not seen yet. The sketch driven pattern holds
+  what it repeats and is a feature ("Patterns").
 - Feature nodes that the tree of the first root does not reach (a part without a labelled
   root; the flat pattern under a second root) follow in node order and are treated as
   features.
@@ -1843,6 +1843,15 @@ divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body w
   exactly. Loss `pattern-skipped` (degraded), the pattern written whole, where a pair cannot
   be placed: in a pattern with copies on both sides (no sample says how they are numbered) or
   outside the counts.
+- **A copy at each point of a sketch** (sketch driven pattern): SolidCraft has no pattern by points, so
+  it is one `solid.pattern.rectangular` with the steps and counts of the row or grid the points
+  make, as numbers; loss `pattern-points` (degraded): the copies no longer follow the points.
+  Lost by name instead (`feature-error`): points that make no such grid with the original in a
+  corner (no sample), left-out copies, a boolean that is set, and a pattern with faces that has a
+  copy off the plane of the original's sketch (it is turned to another face: the 6 full `Alu C`
+  channels).
+- A source that makes a surface (operation 5) is left out of any pattern or mirror with the loss
+  `pattern-source` or `mirror-source`: there is no solid of it to repeat.
 - **A pattern of whole solids** (FORMAT.md "Patterns"): `bodies: [names]` in place of
   `features` (in the document beside `"features": []`), and `join: true` when the copies join
   the solid; without it each is a body of its own. SolidCraft wants the bodies' names (`"*"`
@@ -2462,6 +2471,12 @@ the answer is `FeatureNote::solid`, a `SolidEffect`):
 | `faces divided only` | `unchanged` | no | a step changed records of a solid of the part, and the solid has the same outlines before and after it |
 | `changed the solid` | `changed` | yes | a step made a solid of the part, or the solid has other outlines after it (also when a later feature undid it) |
 | `not known` | `not known` | yes | the file keeps no history of its solid or it cannot be read, a solid of the part cannot be read before or after the step (an open body), the feature's node gave no `index`, or its neighbours' steps stand the other way round |
+
+What is lost with the answer `unchanged` leaves the body the one the file had, also a feature or
+entry of a kind that is not carried over (`ExtrusionSrf…`): the part is converted again with
+that known, so that edges and faces of later features are looked for on the body
+(`Converter::left_the_solids`; without it they were refused with "an earlier feature is not
+carried over").
 
 *Which steps are a feature's.* The features named as makers (at any place of the list) by the
 names made in a step are the step's features; the oldest step that names a feature is its
