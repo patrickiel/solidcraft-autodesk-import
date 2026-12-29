@@ -150,7 +150,8 @@ def main():
     document = json.loads(history.read_text())
     files = {}
     for path in work.glob("steps-*.json"):
-        files.setdefault(json.loads(path.read_text())["component"], []).append(path)
+        # one without a name is `Component` in the report
+        files.setdefault(json.loads(path.read_text())["component"] or "Component", []).append(path)
     for one in report["history"]["components"]:
         if args.component and one["name"] != args.component:
             continue
