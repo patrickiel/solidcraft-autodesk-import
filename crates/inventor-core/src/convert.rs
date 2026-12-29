@@ -688,6 +688,11 @@ pub(crate) struct Converter<'a> {
     sheets: HashMap<u32, Option<(V3, V3)>>,
     /// Those of them whose inner face keeps its length in a bend (Bend Part).
     inner_length: HashSet<u32>,
+    /// The feature each sheet was made with, and whether that is the solid after it (or before).
+    sheet_from: HashMap<u32, (u32, bool)>,
+    /// The cuts made across the bends and what repeats them: the cut, its sheet and the plane
+    /// it is drawn in.
+    across: HashMap<String, (u32, u32, Frame)>,
     /// The 3D sketches that are carried over, in the order of the history: they go after
     /// every other step (MAPPING.md "3D sketches").
     sketches_3d: Vec<Sketch>,
@@ -1009,6 +1014,8 @@ impl<'a> Converter<'a> {
             flange_ties: HashMap::new(),
             sheets: HashMap::new(),
             inner_length: HashSet::new(),
+            sheet_from: HashMap::new(),
+            across: HashMap::new(),
             bodies_seen: HashSet::new(),
             bodies_made: HashSet::new(),
             worked_on: HashMap::new(),
@@ -5999,6 +6006,9 @@ impl<'a> Converter<'a> {
                 }
                 _ => Ok(()),
             };
+            if result.is_ok() && matches!(f.body, Body::Mirror { .. } | Body::Pattern { .. }) {
+                result = self.repeat_unfolded(mark, &name);
+            }
             // tried all the same: its sketches are placed where the feature stands
             if let (Ok(()), Some(why)) = (&result, f.index.and_then(|i| self.idle.get(&i))) {
                 result = Err(why.clone());
@@ -6030,7 +6040,7 @@ impl<'a> Converter<'a> {
                         Step::OffsetFaces(x) => Some(x.name.clone()),
                         Step::Combine(x) => Some(x.name.clone()),
                         Step::Draft(x) => Some(x.name.clone()),
-                        Step::Sheet(_) => None,
+                        Step::Sheet(_) | Step::Unfold(_) => None,
                         Step::Flange(x) => Some(x.name.clone()),
                         Step::Fold(x) => Some(x.name.clone()),
                         Step::Emboss(x) => Some(x.name.clone()),
@@ -8652,6 +8662,7 @@ impl<'a> Converter<'a> {
         }
         if let Some([body]) = self.bodies_named(properties).as_deref() {
             self.sheets.insert(*body, None);
+            self.sheet_from.insert(*body, (number, true));
         }
         self.lose_k_factor(name, name);
         self.tie_bends(properties, name);
@@ -9091,7 +9102,7 @@ impl<'a> Converter<'a> {
             Some([one]) => one.clone(),
             _ => return Err("the body it stands on is not known by a name".into()),
         };
-        self.make_sheet(body, &called, name, thickness, &radius, None, None)?;
+        self.make_sheet(number, body, &called, name, thickness, &radius, None, None)?;
         self.out.steps.push(Step::Flange(Flange {
             name: name.to_string(),
             body: called,
@@ -9114,6 +9125,7 @@ impl<'a> Converter<'a> {
     /// Makes the body a sheet with a rule of its own, before the first feature that bends it.
     fn make_sheet(
         &mut self,
+        number: u32,
         body: u32,
         called: &str,
         name: &str,
@@ -9131,6 +9143,7 @@ impl<'a> Converter<'a> {
             };
         }
         self.sheets.insert(body, None);
+        self.sheet_from.insert(body, (number, false));
         if k_factor.is_some() {
             self.inner_length.insert(body);
         } else {
@@ -9464,7 +9477,7 @@ impl<'a> Converter<'a> {
         let st = &self.sketches[slot];
         let line = st.ids.get(&entity).map(|id| (st.name.clone(), id.clone()));
         let thickness = format!("{} mm", num(side.thick));
-        self.make_sheet(body, &called, name, thickness, &radius, side.point, Some("0"))?;
+        self.make_sheet(number, body, &called, name, thickness, &radius, side.point, Some("0"))?;
         self.out.steps.push(Step::Fold(Fold {
             name: name.to_string(),
             body: called.clone(),
@@ -9594,7 +9607,7 @@ impl<'a> Converter<'a> {
             Some([one]) => one.clone(),
             _ => return Err("the body it bends is not known by a name".into()),
         };
-        self.make_sheet(body, &called, name, thickness, &radius, side.point, None)?;
+        self.make_sheet(number, body, &called, name, thickness, &radius, side.point, None)?;
         self.sheets.insert(body, side.known);
         self.out.steps.push(Step::Fold(Fold {
             name: name.to_string(),
@@ -9757,6 +9770,205 @@ impl<'a> Converter<'a> {
         matches!(set.map(|r| &r.body), Some(Body::Boolean { value: true }))
     }
 
+    /// The sheet a cut across its bends is made in, its name, and how it is unfolded.
+    fn unfolded_cut(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        frame: &Frame,
+    ) -> R<(u32, String, crate::unfold::Unfolding)> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so its plates cannot be told".into());
+        }
+        let named = self.bodies_named(properties).unwrap_or_default();
+        let body = match named[..] {
+            [one] => one,
+            _ => match self.sheets.keys().copied().collect::<Vec<_>>()[..] {
+                [one] => one,
+                _ => return Err("the sheet it cuts could not be read".into()),
+            },
+        };
+        let (called, unfolding) = self.unfolded_for(number, body, frame)?;
+        Ok((body, called, unfolding))
+    }
+
+    /// The name of a sheet and how it is unfolded with a plate for the feature `number`: the
+    /// plate in the plane of `frame`.
+    fn unfolded_for(
+        &mut self,
+        number: u32,
+        body: u32,
+        frame: &Frame,
+    ) -> R<(String, crate::unfold::Unfolding)> {
+        let &(maker, after) = self
+            .sheet_from
+            .get(&body)
+            .ok_or("the body it cuts was not made as a sheet")?;
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it cuts is not known by a name".into()),
+        };
+        let solid = |feature: u32, after: bool| -> R<Solid> {
+            let index = self.m.index_of(feature).ok_or("the sheet could not be read")?;
+            let around = self.around_of(index);
+            let around = (*around)
+                .as_ref()
+                .map_err(|why| format!("the sheet cannot be read from the file ({why})"))?;
+            match if after { &around.after[..] } else { &around.before[..] } {
+                [one] => Ok(one.clone()),
+                _ => Err("the part has more than one body there".into()),
+            }
+        };
+        let held = crate::unfold::held(&solid(maker, after)?)
+            .ok_or("the plate that can be held still was not found")?;
+        let k_factor = match self.inner_length.contains(&body) {
+            true => 0.0,
+            false => crate::unfold::K_FACTOR,
+        };
+        let unfolding = crate::unfold::unfolding(&solid(number, false)?, &held, k_factor, frame)?;
+        Ok((called, unfolding))
+    }
+
+    /// A pattern or mirror that repeats a cut made across the bends does so in the unfolded
+    /// sheet too. `mark`: the first step of the feature `name`.
+    fn repeat_unfolded(&mut self, mark: usize, name: &str) -> R<()> {
+        let mut at = mark;
+        while at < self.out.steps.len() {
+            let (features, called) = match &self.out.steps[at] {
+                Step::Mirror(s) => (s.features.clone(), s.name.clone()),
+                Step::Pattern(s) => (s.features.clone(), s.name.clone()),
+                _ => {
+                    at += 1;
+                    continue;
+                }
+            };
+            let Some(&(cut, sheet, frame)) = features.iter().find_map(|f| self.across.get(f)) else {
+                at += 1;
+                continue;
+            };
+            let why = |why: String| {
+                format!("it repeats a cut across the bends, in the unfolded sheet, and {why}")
+            };
+            let (body, unfolding) = self.unfolded_for(cut, sheet, &frame).map_err(why)?;
+            // the others are repeated as they are, so they have to be on the plate that stays
+            for (_, b) in self.built.iter().filter(|(_, b)| features.contains(&b.name)) {
+                let stays = b.frame.as_ref().is_none_or(|f| {
+                    let off = dot(sub(f.origin, unfolding.fixed), unfolding.out);
+                    dot(f.normal, unfolding.out).abs() > 1.0 - 1e-8 && off.abs() < unfolding.thick + 1e-4
+                });
+                if !stays && !self.across.contains_key(&b.name) {
+                    return Err(why(format!("{} is on a plate that moves", b.name)));
+                }
+            }
+            let mut flat = None;
+            match &self.out.steps[at] {
+                Step::Pattern(s) => {
+                    let ways: Vec<V3> = match &s.kind {
+                        PatternKind::Rectangular { first, second } => {
+                            std::iter::once(first).chain(second).map(|r| r.direction).collect()
+                        }
+                        PatternKind::Circular { .. } => {
+                            return Err(why("its copies are turned about an axis".into()))
+                        }
+                    };
+                    if !ways.iter().all(|&d| unfolding.keeps(d)) {
+                        return Err(why("its copies do not go along the bends".into()));
+                    }
+                }
+                Step::Mirror(s) => {
+                    let (origin, normal) = match s.plane {
+                        MirrorPlane::Origin("XY") => ([0.0; 3], [0.0, 0.0, 1.0]),
+                        MirrorPlane::Origin("XZ") => ([0.0; 3], [0.0, 1.0, 0.0]),
+                        MirrorPlane::Origin(_) => ([0.0; 3], [1.0, 0.0, 0.0]),
+                        MirrorPlane::Free { origin, normal } => (origin, unit(normal)?),
+                    };
+                    let beyond = unfolding.mirrored(origin, normal);
+                    let (_, other) = self.unfolded_for(cut, sheet, &beyond).map_err(why)?;
+                    let plane = crate::unfold::flat_mirror(&unfolding, &beyond, &other)
+                        .ok_or_else(|| why("its mirror plane is none there".into()))?;
+                    flat = Some(plane);
+                }
+                _ => {}
+            }
+            if let (Some((origin, normal)), Step::Mirror(s)) = (flat, &mut self.out.steps[at]) {
+                s.plane = MirrorPlane::Free {
+                    origin: vec3(origin),
+                    normal: vec3(normal),
+                };
+            }
+            let step = |ending: &str, fixed: Option<V3>| {
+                Step::Unfold(Unfold {
+                    name: format!("{called}_{ending}"),
+                    body: body.clone(),
+                    fixed,
+                })
+            };
+            self.out.steps.insert(at, step("unfold", Some(unfolding.fixed)));
+            self.out.steps.insert(at + 2, step("refold", None));
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{called} repeats a cut across the bends; here it is three steps: the sheet is \
+                     unfolded ({called}_unfold), the cut repeated, and the sheet folded back \
+                     ({called}_refold){}",
+                    match flat {
+                        Some(_) => "; its mirror plane is the one of the flat sheet",
+                        None => "",
+                    }
+                ),
+                "cut-across-bends",
+            );
+            self.across.insert(called, (cut, sheet, frame));
+            at += 3;
+        }
+        Ok(())
+    }
+
+    /// Unfolds the sheet for the cut `name`; the name of the sketch it is cut with there.
+    fn unfold(
+        &mut self,
+        name: &str,
+        body: &str,
+        unfolding: &crate::unfold::Unfolding,
+        sketch: String,
+    ) -> R<String> {
+        let mut used = sketch.clone();
+        let mut how = String::new();
+        let mut moved = None;
+        if let Some(motion) = &unfolding.motion {
+            let drawn = self.out.steps.iter().rev().find_map(|s| match s {
+                Step::Sketch(s) if s.name == sketch => Some(s),
+                _ => None,
+            });
+            let drawn = drawn.ok_or("its sketch was not made")?;
+            used = format!("{name}_unfolded");
+            let (copy, fixed) = crate::unfold::moved_sketch(drawn, motion, used.clone());
+            how = format!(
+                "; its sketch is on a plate that moves, so the cut has a copy of it, {used}, where \
+                 the plate then lies{}",
+                if fixed { ", of fixed curves" } else { "" }
+            );
+            moved = Some(copy);
+        }
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: format!("{name}_unfold"),
+            body: body.to_string(),
+            fixed: Some(unfolding.fixed),
+        }));
+        self.out.steps.extend(moved.map(Step::Sketch));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is one cut across the bends in the file; here it is three steps: the sheet \
+                 is unfolded ({name}_unfold), cut, and folded back ({name}_refold){how}"
+            ),
+            "cut-across-bends",
+        );
+        Ok(used)
+    }
+
     fn extrude_on(
         &mut self,
         st: &SketchState,
@@ -9782,6 +9994,12 @@ impl<'a> Converter<'a> {
             );
         }
         let operation = self.operation(properties, 0)?;
+        let unfolded = match self.across_bends(properties) {
+            true => Some(self.unfolded_cut(number, properties, &frame).map_err(|why| {
+                format!("it is cut across the bends, in the unfolded sheet, and {why}")
+            })?),
+            false => None,
+        };
         b.operation = Some(operation);
 
         let enum_value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
@@ -9794,14 +10012,16 @@ impl<'a> Converter<'a> {
                 Some(Body::Boolean { value: true })
             )
         };
-        if self.across_bends(properties) {
-            return Err(
-                "it is cut across the bends, in the unfolded sheet, and folded back with it".into(),
-            );
-        }
         let symmetric = flag(7);
         b.sign = if flag(3) { -1 } else { 1 };
         let extent = enum_value(6, n::EXTENT);
+        if let Some((.., unfolding)) = &unfolded {
+            if operation != Operation::Cut || extent != Some(1) || symmetric {
+                return Err("it is made across the bends in a way that is not understood".into());
+            }
+            // the side the sheet lies on, not the one the file names
+            b.sign = if dot(unfolding.into, frame.normal) < 0.0 { -1 } else { 1 };
+        }
         let direction = if symmetric {
             Direction::Symmetric
         } else if (b.sign < 0) != st.flip {
@@ -10080,9 +10300,13 @@ impl<'a> Converter<'a> {
                 }
             }
         };
+        let mut sketch = st.name.clone();
+        if let Some((_, body, unfolding)) = &unfolded {
+            sketch = self.unfold(name, body, unfolding, sketch)?;
+        }
         self.out.steps.push(Step::Extrude(Extrude {
             name: name.to_string(),
-            sketch: st.name.clone(),
+            sketch,
             profiles,
             operation,
             direction,
@@ -10092,6 +10316,14 @@ impl<'a> Converter<'a> {
             from,
             taper,
         }));
+        if let Some((sheet, body, _)) = unfolded {
+            self.across.insert(name.to_string(), (number, sheet, frame));
+            self.out.steps.push(Step::Unfold(Unfold {
+                name: format!("{name}_refold"),
+                body,
+                fixed: None,
+            }));
+        }
         self.keep_extrude(number, b, &frame, operation);
         Ok(())
     }

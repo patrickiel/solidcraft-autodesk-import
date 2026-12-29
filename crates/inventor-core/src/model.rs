@@ -304,6 +304,7 @@ pub enum Step {
     Sheet(Sheet),
     Flange(Flange),
     Fold(Fold),
+    Unfold(Unfold),
     Contour(Contour),
 }
 
@@ -852,6 +853,7 @@ impl Step {
             Step::Sheet(s) => &s.name,
             Step::Flange(s) => &s.name,
             Step::Fold(s) => &s.name,
+            Step::Unfold(s) => &s.name,
             Step::Contour(s) => &s.name,
         }
     }
@@ -888,7 +890,8 @@ impl Step {
             | Step::Draft(_)
             | Step::Sheet(_)
             | Step::Flange(_)
-            | Step::Fold(_) => Vec::new(),
+            | Step::Fold(_)
+            | Step::Unfold(_) => Vec::new(),
             Step::Contour(s) => vec![&s.sketch],
             Step::Emboss(s) => vec![&s.sketch],
         }
@@ -1098,6 +1101,16 @@ impl Wall {
         });
         found.next().filter(|_| found.next().is_none())
     }
+}
+
+/// A sheet unfolded, or folded back (MAPPING.md "Cut across the bends").
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unfold {
+    pub name: String,
+    /// The name of the body.
+    pub body: String,
+    /// A point on the plate that stays where it is; none: the sheet is folded back.
+    pub fixed: Option<V3>,
 }
 
 /// A sheet bent at a line drawn on it (MAPPING.md "Sheet metal fold").
@@ -1517,6 +1530,19 @@ pub(crate) mod tests {
             symmetric: false,
             rule: rule(),
         }));
+        part
+    }
+
+    /// The sheet of [`flanged`], unfolded and folded back.
+    pub(crate) fn unfolded() -> Part {
+        let mut part = flanged();
+        for (name, fixed) in [("Cut1_unfold", Some([1.0, 2.0, 3.0])), ("Cut1_refold", None)] {
+            part.steps.push(Step::Unfold(Unfold {
+                name: name.into(),
+                body: "Solid1".into(),
+                fixed,
+            }));
+        }
         part
     }
 

@@ -916,6 +916,14 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 }
                 (&s.name, feature)
             }
+            Step::Unfold(s) => {
+                let mut feature = object(json!({ "type": "sheet_unfold", "body": s.body }));
+                match s.fixed {
+                    Some(at) => feature.insert("fixed".into(), json!(vec3(at))),
+                    None => feature.insert("refold".into(), json!(true)),
+                };
+                (&s.name, feature)
+            }
             Step::Fold(s) => {
                 let mut feature = object(json!({ "type": "sheet_fold", "body": s.body,
                     "a": vec3(s.ends[0]), "b": vec3(s.ends[1]), "angle": s.angle, "radius": s.radius,
@@ -2402,6 +2410,18 @@ pub(crate) mod tests {
         assert_eq!((&flange["curves"], &flange["symmetric"]), (&json!(["l1", "l2"]), &json!(null)));
         assert!(flange["sketch"].is_number());
         assert_eq!(d["sheet"]["rules"][0]["thickness"], "Thickness");
+    }
+
+    #[test]
+    fn writes_the_steps_of_a_cut_across_a_bend() {
+        let d = write(&crate::model::tests::unfolded(), "plate").json;
+        let [.., unfold, refold] = &d["features"].as_array().unwrap()[..] else {
+            panic!("two features")
+        };
+        assert_eq!((&unfold["type"], &refold["type"]), (&json!("sheet_unfold"), &json!("sheet_unfold")));
+        assert_eq!((&unfold["fixed"], &unfold["refold"]), (&json!([1.0, 2.0, 3.0]), &json!(null)));
+        assert_eq!((&refold["fixed"], &refold["refold"]), (&json!(null), &json!(true)));
+        assert_eq!(unfold["body"], refold["body"]);
     }
 
     #[test]

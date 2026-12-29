@@ -1087,6 +1087,8 @@ positions 8 to 18.
   stored history takes 11.82 mm³ and leaves corners on the bend's arc; the same profile cut in the
   sheet unfolded by SolidCraft and folded back gives the stored 2152.09 mm³. *reversed* (3) then
   does not say which side the sheet lies on: here it points out of it.
+  A pattern (`Notch Pattern`) and a mirror (`Everything Mirrored`) of such a cut work in the
+  unfolded sheet too: made there, both give the stored solid (`Alu Angle 1x1x11.ipt`).
   Open: how the older list (20 entries) says it. `Channel - Spring Clip.ipt` `Cut1` is such a cut:
   its sketch holds the outline of the flat sheet, 18.675 mm long past the bend, and its step
   takes 4.96 mm³ on both sides of the bend, the straight cut 2.50. Of its cuts the boolean at 16 is true

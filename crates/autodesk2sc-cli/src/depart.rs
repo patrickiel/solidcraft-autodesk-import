@@ -351,6 +351,9 @@ fn inputs(part: &Part, step: &Step) -> Value {
                     "reverse": s.reverse, "symmetric": s.symmetric, "thickness": s.rule.thickness,
                     "bend_radius": s.rule.radius })
         }
+        Step::Unfold(s) => {
+            json!({ "body": s.body, "fixed": s.fixed })
+        }
         Step::Fold(s) => {
             json!({ "body": s.body, "line": s.line, "ends": s.ends, "angle": s.angle, "radius": s.radius,
                     "position": s.position, "stays": s.stays, "flip": s.flip })

@@ -718,6 +718,15 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 bodies(part, &s.name, &mut params);
                 out.push(command("sheet.flange", Value::Object(params)));
             }
+            Step::Unfold(s) => {
+                let mut params = json!({ "body": s.body, "name": s.name });
+                let mut called = "sheet.refold";
+                if let Some(at) = s.fixed {
+                    params["fixed"] = json!(vec3(at));
+                    called = "sheet.unfold";
+                }
+                out.push(command(called, params));
+            }
             Step::Fold(s) => {
                 let mut params = object(json!({ "body": s.body, "angle": s.angle, "radius": s.radius,
                     "position": s.position, "stays": s.stays, "flip": s.flip, "name": s.name }));
@@ -1433,6 +1442,18 @@ mod tests {
         let mut free = common;
         free["points"] = json!([[1.0, 2.0, 3.0], [1.0, 9.0, 3.0]]);
         assert_eq!(params(&part), free);
+    }
+
+    #[test]
+    fn writes_the_steps_of_a_cut_across_a_bend() {
+        let steps = super::write(&crate::model::tests::unfolded(), "p");
+        let [.., unfold, refold] = &steps[..] else {
+            panic!("two commands")
+        };
+        let flat = json!({ "body": "Solid1", "name": "Cut1_unfold", "fixed": [1.0, 2.0, 3.0] });
+        assert_eq!(unfold, &json!({ "command": "sheet.unfold", "params": flat }));
+        let back = json!({ "body": "Solid1", "name": "Cut1_refold" });
+        assert_eq!(refold, &json!({ "command": "sheet.refold", "params": back }));
     }
 
     #[test]

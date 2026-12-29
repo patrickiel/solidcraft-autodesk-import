@@ -48,6 +48,7 @@ pub mod sculpt;
 pub mod selfcheck;
 pub mod sketch3d;
 pub mod status_colors;
+pub mod unfold;
 mod step_planes;
 
 pub use autodesk_core::{curve, geom, helix, moved, regions, step, winding};

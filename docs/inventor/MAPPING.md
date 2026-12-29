@@ -1162,15 +1162,28 @@ bends a solid; so a plate only.
 - Given by its arc: the radius is `(arc) / ((angle) / 1 rad)`.
 - Not carried over (`feature-error`): a body that is no plate (a tube, a rod: the line lies on no
   flat face), a sketch on the outer face of the bend.
-- A cut across the bends (FORMAT.md, positions of an extrude, 31) is lost by name. SolidCraft makes
-  it from three steps, `sheet.unfold`, the cut, `sheet.refold` (`Alu Angle 1x1x5.ipt`: the stored volume);
-  a file has one, so three are steps the designer never made. `sheet.unfold` holds only the
-  recognized plate still, none added by a flange, so the sketch would also have to move.
 - SolidCraft (0.72.1) limits, where the self-check keeps the exact solid: `sheet.recognize` drops a
   fillet along the plate's edge without a word (`472-3413.ipt`, volume +4.2 %), refuses a hole that
   reaches into the bend (`2 x 3 bent for 169A rev5 hardstop.ipt`) and walls of two thicknesses
   (`472-3420-1 Formed.ipt`); a cut after a join to a folded body is refused (`End Gusset
   Fixed.ipt`).
+
+**Cut across the bends** (FORMAT.md, positions of an extrude, 31; `unfold.rs`) → three steps, a
+named loss (degraded, `cut-across-bends`: the file has one feature):
+
+- `NAME_unfold` (`sheet.unfold`), the cut, `NAME_refold` (`sheet.refold`). SolidCraft holds only a
+  plate still that the sheet was recognized with (or any of a contour flange), none a flange
+  added: the largest that is still there stays.
+- The sketch lies on another plate: the cut takes a copy, `NAME_unfolded`, where that plate lies
+  in the flat sheet, hidden. The motion over each bend is the bend's angle turned back and the
+  allowance `angle * (inner radius + K * thickness)`, K 0.44 as SolidCraft's rule has it. A sketch
+  with projected curves is copied as fixed curves, without its construction lines.
+- The cut goes into the sheet from the sketch's side, whatever *reversed* says.
+- A pattern or a mirror of such a cut has three steps too, with the same loss. Its copies have to
+  go along the bends; a mirror takes the plane that mirrors the flat sheet (between two plates:
+  the middle of the bend).
+- Not carried over (`feature-error`): any other operation or extent, a sketch on no plate, a
+  circular pattern, a pattern across the bends, a source beside the cut on a plate that moves.
 
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:
