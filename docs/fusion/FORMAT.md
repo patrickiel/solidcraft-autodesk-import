@@ -6696,7 +6696,9 @@ Printable_drag_chain/CAD/Parametric Cable Drag Chain.f3d`, object 22013 (below).
   **The picked face's kept copy gives the plane without the tags**: the selection's
   `C46D3EEB` names it as every face selection's does ("The roots: which kept face is a
   selection's"). In `Shifter Cover.f3d` (Mirror 29070) it is the plane x = 0.0002 mm, about
-  which the bodies the file keeps of the Mirror's step are symmetrical.
+  which the bodies the file keeps of the Mirror's step are symmetrical. In `UAV_V1.f3d` the copy gives a
+  plane too. In the 21 other Mirrors about a face of the files up to 30 MB whose plane was
+  asked for (15 files), the copy and the tagged stored faces lie in one plane.
   The plane is that of the faces as the file stores them: where the face stood when the
   Mirror was made is inferred to be the same, and the solids decide (below).
 - **The result map** `8DB90DAE`: two zero bytes; a u32 2 and two references to
