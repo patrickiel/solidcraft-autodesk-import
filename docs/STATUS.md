@@ -40,11 +40,10 @@ Taken, and can be undone:
   that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
 - Where SolidCraft builds a Fusion step's stored solid only from a slightly other wording of it, the step is
   written so and the report names it: a face taken away with a picked one is picked too
-  (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), a sketch
-  curve drawn twice is drawn once (`doubled-outlines`), an emboss round a cylinder has its profile in a
+  (`delete-face-more`), a pattern of faces takes the faces that close them (`pattern-faces-more`), an extrude
+  whose sketch has a curve twice takes its regions' outline as plain curves that no longer follow the sketch (`doubled-outlines`), an emboss round a cylinder has its profile in a
   copy of the sketch that touches the wall (`emboss-wrapped`). A step that changed nothing is left
-  out (`cut-of-nothing`, `split-face-nothing`), and cuts that take a whole body away are
-  written with the body gone (`bodies-cut-away`).
+  out (`cut-of-nothing`, `split-face-nothing`).
 
 ## Where it stands
 
