@@ -930,6 +930,10 @@ fn pair(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
+/// The place in an extrude's list of properties of the setting "Cut Across Bend" (a boolean; only
+/// the longer list of a sheet metal cut reaches this far).
+const CUT_ACROSS_BENDS: usize = 31;
+
 impl<'a> Converter<'a> {
     /// From now on every parameter is named with `prefix` in front (letters, digits and `_`,
     /// starting with a letter: `document::parameter_prefix`), in its own place and wherever
@@ -9039,6 +9043,12 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
+    /// Whether an extrude is a cut made in the unfolded sheet ("Cut Across Bend").
+    fn across_bends(&self, properties: &[u32]) -> bool {
+        let set = self.prop(properties, CUT_ACROSS_BENDS, n::BOOLEAN);
+        matches!(set.map(|r| &r.body), Some(Body::Boolean { value: true }))
+    }
+
     fn extrude_on(
         &mut self,
         st: &SketchState,
@@ -9076,6 +9086,11 @@ impl<'a> Converter<'a> {
                 Some(Body::Boolean { value: true })
             )
         };
+        if self.across_bends(properties) {
+            return Err(
+                "it is cut across the bends, in the unfolded sheet, and folded back with it".into(),
+            );
+        }
         let symmetric = flag(7);
         b.sign = if flag(3) { -1 } else { 1 };
         let extent = enum_value(6, n::EXTENT);
@@ -13473,6 +13488,40 @@ mod tests {
             let named = lost.iter().find(|l| l.1 == "Holder1");
             assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{kind}: {lost:?}");
         }
+    }
+
+    #[test]
+    fn a_cut_across_the_bends_is_told_by_its_setting() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2023);
+        let raw = nodes(vec![
+            (n::BOOLEAN, B::head(&l).zeros(20).u8(0)),
+            (n::BOOLEAN, B::head(&l).zeros(20).u8(1)),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let told = |at: usize, node: u32| {
+            let mut p = vec![0; 34];
+            p[at] = node;
+            Converter::new(
+                &m,
+                None,
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &[],
+                &[],
+                &Default::default(),
+            )
+            .across_bends(&p)
+        };
+        assert!(told(31, 2));
+        assert!(!told(31, 1));
+        assert!(!told(30, 2), "another setting");
     }
 
     /// A lost entry leaves the body unknown to what comes after it, unless the history proves

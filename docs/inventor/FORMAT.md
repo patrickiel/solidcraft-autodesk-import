@@ -1053,6 +1053,13 @@ positions 8 to 18.
   30 exists only with this extent: true in 2 (both start at a face and are not reversed),
   false in 10; meaning not known. Start caps are named with kind 1028.
 
+- **Cut across the bends** (a boolean at 31, only in the longer list of sheet metal; found
+  2026-12-29): the sheet is unfolded with the plate of the sketch held still, the profile cut, and
+  the sheet folded back. True in 48 cuts of 43 files (all operation 2, extent 1), false in 178.
+  `Alu Angle 1x1x5.ipt` `Notch`, a corner and a diamond in the middle of the bend: its step in the
+  stored history takes 11.82 mm³ and leaves corners on the bend's arc; the same profile cut in the
+  sheet unfolded by SolidCraft and folded back gives the stored 2152.09 mm³. *reversed* (3) then
+  does not say which side the sheet lies on: here it points out of it.
 - **A second side** (positions 27 to 29; the property list has 30 or 31 entries in all but
   624 of the 18980 extrude nodes, which have 18, 20 or 34). An extrude that goes to both sides
   of its sketch plane with a length of its own on each has, beside the properties above, 27

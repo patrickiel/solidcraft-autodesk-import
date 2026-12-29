@@ -1102,6 +1102,10 @@ bends a solid; so a plate only.
 - Given by its arc: the radius is `(arc) / ((angle) / 1 rad)`.
 - Not carried over (`feature-error`): a body that is no plate (a tube, a rod: the line lies on no
   flat face), a sketch on the outer face of the bend.
+- A cut across the bends (FORMAT.md, positions of an extrude, 31) is lost by name. SolidCraft makes
+  it from three steps, `sheet.unfold`, the cut, `sheet.refold` (`Alu Angle 1x1x5.ipt`: the stored volume);
+  a file has one, so three are steps the designer never made. `sheet.unfold` holds only the
+  recognized plate still, none added by a flange, so the sketch would also have to move.
 - SolidCraft (0.72.1) limits, where the self-check keeps the exact solid: `sheet.recognize` drops a
   fillet along the plate's edge without a word (`472-3413.ipt`, volume +4.2 %), refuses a hole that
   reaches into the bend (`2 x 3 bent for 169A rev5 hardstop.ipt`) and walls of two thicknesses
