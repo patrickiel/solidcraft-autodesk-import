@@ -17,6 +17,7 @@ pub const CIRCLE: &str = "ce52df3b";
 pub const ELLIPSE: &str = "4507d460";
 pub const FIT_SPLINE: &str = "f9372fd4";
 pub const CURVE: &str = "317b7346";
+pub const OFFSET_CURVE: &str = "3e55d947";
 pub const SKETCH: &str = "90874d11";
 pub const TRANSFORM: &str = "90874d18";
 pub const FACE_PLACEMENT: &str = "90874d23";
@@ -352,6 +353,16 @@ pub enum Body {
         construction: bool,
         reference: bool,
     },
+    /// The curve at the signed `distance` (cm) from the ellipse or spline `source`, or the
+    /// piece of it between the first two of `points`.
+    Offset {
+        sketch: u32,
+        points: Vec<u32>,
+        source: u32,
+        distance: f64,
+        construction: bool,
+        reference: bool,
+    },
     EntityAttribute {
         owner: u32,
         entity_number: u32,
@@ -664,6 +675,7 @@ impl Record {
             | Body::Circle { sketch, .. }
             | Body::Ellipse { sketch, .. }
             | Body::Spline { sketch, .. }
+            | Body::Offset { sketch, .. }
             | Body::Bound { sketch, .. }
             | Body::TextOutline { sketch, .. }
             | Body::EntityReference { sketch, .. } => Some(sketch),
@@ -1087,6 +1099,23 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 curve,
                 range,
                 stored,
+                construction,
+                reference,
+            }
+        }
+        OFFSET_CURVE => {
+            let (construction, reference) = r.head_bf()?;
+            let sketch = r.reference()?;
+            let points = r.refs(2)?;
+            r.after_curve_points()?;
+            let source = r.reference()?;
+            let distance = r.f64()?;
+            r.done()?;
+            Body::Offset {
+                sketch,
+                points,
+                source,
+                distance,
                 construction,
                 reference,
             }
@@ -2066,7 +2095,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 90] = [
+        const KNOWN: [&str; 91] = [
             CONTOUR,
             CONTOUR_CHAIN,
             CONTOUR_REACH,
@@ -2078,6 +2107,7 @@ impl<'a> Model<'a> {
             ELLIPSE,
             FIT_SPLINE,
             CURVE,
+            OFFSET_CURVE,
             LOFT_SECTIONS,
             LOFT_SECTION,
             LOFT_SECTION_PATCH,

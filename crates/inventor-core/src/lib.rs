@@ -37,6 +37,7 @@ pub mod lean;
 pub mod model;
 pub mod nodes;
 pub mod occurrences;
+pub mod offset;
 pub mod oracle;
 pub mod part_work;
 pub mod pick;

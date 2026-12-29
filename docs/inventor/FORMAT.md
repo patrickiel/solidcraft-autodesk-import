@@ -242,6 +242,7 @@ formulas come to the file's value only when the number is taken as it is stored.
 | `4507d460` ellipse or piece of one | header BF; reference `sketch`; list of references `points`; the *curve tail* (below); reference `center`; f64 dx; f64 dy: the unit direction of the first half-axis in the sketch; f64 `a`: the half-axis along it; f64 `b`: the other one (`b` > `a` occurs); u8 `closed`: 1 whole ellipse, 0 a piece. See "Ellipses and splines" |
 | `f9372fd4` spline with fit points | header BF; reference `sketch`; list of references `points`; the curve tail; two handles, each a reference and 10 bytes; a list (kind 2) of u32: the order of `points` along the curve; 8 bytes; a *spline block*: the curve; more follows (below) |
 | `317b7346` any other curve, as a spline | header BF; reference `sketch`; list of references `points`; the curve tail; u32 `kind`; u32 0; u32 `id`; when bit 0 of `kind` is clear: a spline block and an empty array, to the node's end |
+| `3e55d947` offset of an ellipse or a spline | header BF; reference `sketch`; list of references `points`; the curve tail; reference `source`; f64 `distance` (cm), to the node's end. See "Offset curves" |
 | `90874d15` entity attribute | at offset 14 + C: reference `owner`; from the end: u32 `number` at −8, u32 kind at −4 (1 point, 2 curve). `number` is the owner's number inside its sketch, used by profiles and by the name table. |
 | `64de16f3` projection link | header A; 4 bytes; reference `curve` (sketch curve: a line, an arc or a circle); reference; reference `edge_item` (the model edge it was projected from) |
 
@@ -338,6 +339,18 @@ the 7 nodes of 2008 and 2009 were not compared.
   runs across the spline's start. Not read: the store of the 2013 files looked at, which lacks the text
   `ASM BinaryFile4` at its start (40 curves); one store of 2019 with a tag byte `09`
   (`Lower Seat Cushion.ipt`); the definition `comp_int_cur` (10 curves).
+- *Offset curves* (`3e55d947`; 10 nodes in 7 parts looked at, sources: `4507d460` 8,
+  `f9372fd4` 2, in `chimney.ipt` and `472-1324 FORMED.ipt`). The curve is every point of `source`
+  moved by `distance` along its normal: to the **left** of the way its parameter rises where
+  `distance` is positive, to the right where it is negative (an ellipse runs
+  counter-clockwise, so negative is outside; in the 8 nodes measured the end
+  points lie on that side within 5e-10 mm, but for the one that goes on past its source, and
+  never on the other). The first two `points` are its ends, in no
+  fixed order. They need not be the offsets of the source's ends: the curve can be trimmed
+  (`chimney.ipt` node 407) or go on past them on the same ellipse
+  (`1P.01.05.04-HB-PlatformFinala.ipt` node 1721, 0.013 mm). With no points it is the whole
+  closed curve (`20_Cube_Insert_Syringepump_Micro_v3.ipt` node 760). A further point can be
+  in the list (the two `Mirrormount` parts). An offset of an offset was not seen.
 
 A reference arc (flag 0x40) without a projection link occurs where a drawn arc of another sketch
 of the part lies in exactly the same place (bar.ipt: three sketches each hold such a copy of an

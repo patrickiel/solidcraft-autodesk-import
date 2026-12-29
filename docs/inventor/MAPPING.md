@@ -223,6 +223,12 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
      parameter rises. Where the store keeps only a spline near the true curve (tolerance
      above 0, at most 0.01 mm) that spline is drawn and the loss (`sketch-entity`, or
      `projection` for a stand-in, degraded) names the tolerance.
+   - an offset curve (`3e55d947`) of one of these: it is no spline itself, so a cubic spline
+     is drawn that keeps the distance within 1e-6 mm, or 1e-5 or 1e-4 mm when that needs more
+     than 160 pieces (`offset.rs`); between its end points, on an ellipse also past the
+     source's ends. Loss `sketch-entity` (degraded) with that number: the distance and the tie
+     to the source are not kept. Where it turns back on itself or the source has a corner it
+     is not drawn.
    - one that is reference geometry or has a projection link is drawn as a **stand-in**
      (below): fixed, construction unless a profile uses it, loss `projection` (degraded).
      SolidCraft is not asked to project the edge.

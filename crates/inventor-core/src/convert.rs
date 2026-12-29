@@ -1350,6 +1350,32 @@ impl<'a> Converter<'a> {
         Some(curve.part(from, to))
     }
 
+    /// The piece of an ellipse of the node `number`, longer at both ends: by a quarter turn, or
+    /// by half of what is missing to the whole.
+    fn longer_ellipse(&self, number: u32) -> Option<Nurbs> {
+        let Body::Ellipse {
+            points,
+            center,
+            direction: d,
+            radii: [a, b],
+            closed: false,
+            ..
+        } = &self.m.get(number)?.body
+        else {
+            return None;
+        };
+        let c = self.point(*center)?;
+        let angle = |k: usize| {
+            let p = self.point(*points.get(k)?)?;
+            let (x, y) = (p.x - c.x, p.y - c.y);
+            Some(((y * d[0] - x * d[1]) / b).atan2((x * d[0] + y * d[1]) / a))
+        };
+        let (from, to) = (angle(0)?, angle(1)?);
+        let sweep = (to - from).rem_euclid(TAU);
+        let more = (0.5 * (TAU - sweep)).min(0.25 * TAU);
+        Some(Nurbs::ellipse([c.x, c.y], *d, *a, *b, from - more, sweep + 2.0 * more))
+    }
+
     fn free_curve(&self, number: u32, frame: Option<Frame>) -> Option<R<FreeCurve<'a>>> {
         let projected = self.links.contains_key(&number);
         match &self.m.get(number)?.body {
@@ -1505,6 +1531,69 @@ impl<'a> Converter<'a> {
                         format!("a spline in sketch {{}} is not carried over: {why}")
                     }),
                 )
+            }
+            Body::Offset {
+                points,
+                source,
+                distance,
+                construction,
+                reference,
+                ..
+            } => {
+                let read = || -> R<FreeCurve<'a>> {
+                    let known = matches!(
+                        self.m.type_of(*source),
+                        Some(n::ELLIPSE | n::FIT_SPLINE | n::CURVE)
+                    );
+                    let from = known
+                        .then(|| self.free_curve(*source, frame))
+                        .flatten()
+                        .ok_or("the curve it is offset from could not be read")??;
+                    let (mut curve, mut off) = crate::offset::beside(&from.curve, *distance)
+                        .ok_or("it turns back on itself or has a corner")?;
+                    let end = |k: usize| {
+                        let p = self.point(*points.get(k)?)?;
+                        Some([p.x, p.y])
+                    };
+                    if let Some((a, b)) = end(0).zip(end(1)) {
+                        let ends = [a, b];
+                        // a trimmed offset can go on past the ends of a piece of an ellipse
+                        let longer = || {
+                            let whole = self.longer_ellipse(*source)?;
+                            let (curve, off) = crate::offset::beside(&whole, *distance)?;
+                            Some((Self::piece_between(&curve, ends, off.max(1e-6))?, off))
+                        };
+                        (curve, off) = Self::piece_between(&curve, ends, off.max(1e-6))
+                            .map(|c| (c, off))
+                            .or_else(longer)
+                            .ok_or("its end points do not say which piece of it is meant")?;
+                        let last = curve.points.len() - 1;
+                        let far = |a: V2, b: V2| hypot(a[0] - b[0], a[1] - b[1]);
+                        let turned = far(curve.points[0], ends[0]) > far(curve.points[0], ends[1]);
+                        curve.points[0] = ends[turned as usize];
+                        curve.points[last] = ends[1 - turned as usize];
+                    }
+                    if let Some(why) = curve.refused() {
+                        return Err(format!("it is {why}"));
+                    }
+                    Ok(FreeCurve {
+                        points,
+                        ellipse: None,
+                        curve,
+                        what: "an offset curve",
+                        note: Some(format!(
+                            "it is drawn as a spline that keeps the distance within {} mm; the \
+                             distance and the curve it was offset from are not kept",
+                            num(10.0 * off)
+                        )),
+                        near: 0.0,
+                        construction: *construction,
+                        projected: projected || *reference,
+                    })
+                };
+                Some(read().map_err(|why| {
+                    format!("an offset curve in sketch {{}} is not carried over: {why}")
+                }))
             }
             _ => None,
         }
@@ -2312,7 +2401,7 @@ impl<'a> Converter<'a> {
             let t = m.type_of(e).unwrap_or("");
             if matches!(
                 t,
-                n::POINT | n::LINE | n::CIRCLE | n::ELLIPSE | n::FIT_SPLINE | n::CURVE
+                n::POINT | n::LINE | n::CIRCLE | n::ELLIPSE | n::FIT_SPLINE | n::CURVE | n::OFFSET_CURVE
             ) {
                 if m.get(e).is_none() {
                     others.push(e);
