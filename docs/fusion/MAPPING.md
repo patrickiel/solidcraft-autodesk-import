@@ -1783,6 +1783,9 @@ component stays its solids):
   - Other curves of one sketch → `sketch` with `loops`. SolidCraft takes every curve of the
     sketch that is no construction curve: when the file picks some, a copy of the sketch
     (`NAME (split)`) has the others as construction curves. Open curves only with "extend".
+  - One SolidCraft refuses because "the tool does not cross the selected faces", every feature
+    before it standing, divides nothing: it is left out with that copy of its sketch and the
+    history asked for again (loss `split-face-nothing`, dropped).
   - Refused (`split-face`): `record not read`, `face not read`, `tool not read`, `tool is a
     body`, `tool not extended`, `several tools`, `sketch curve not read`, and what a Split
     says of its plane and its curves. The self-check cannot see a wrong division (volume and

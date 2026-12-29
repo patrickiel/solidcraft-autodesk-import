@@ -341,9 +341,8 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed
   once). With Fillet2 and Fillet5 each as one feature every step up to Fillet5 is the file's; from
   Extrude6 (a cut) on 0.051 mm² are missing, then Fillet3 is built otherwise.
-- Departs before the refused feature, cause not found (command line, 0.72.1). `Watch Mount v1` alone
-  would make its file whole, the two of the drag chain together theirs:
-  - `Watch Mount v1.f3d`: equal to Extrude8, then Chamfer2 (4759.596 against 4761.681 mm³).
+- Departs before the refused feature, cause not found (command line, 0.72.1). The two of the drag
+  chain together would make their file whole:
   - `Parametric Cable Drag Chain.f3d`: `End Outer` is equal up to Extrude5; from the step of Extrude6
     (a join) the file keeps one body of 321.07 mm³ more, as large as one of the two halves the join connects, to
     the end. `Parametric Cable Chain v10` departs so at Combine1 (6 bodies kept), and

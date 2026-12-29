@@ -4539,7 +4539,10 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   it: its outward normal lies between those of the two faces, at an outer and at an inner corner
   (46928 of `Rover_Full`, 339893 of `ba_drive_units.f3d`, 157131 of `z_carriage_front.f3d`,
   310623 of `EnderWire-Open-Initial.f3z`, 9924 of `Main.f3z`, all with X = 0: read so, each agrees
-  with the rule).
+  with the rule). The copies can also agree and all have the wrong side out: those of the round
+  pocket's wall at Chamfer2 of `Watch Mount v1.f3d` (1 mm, 63.4°, a circle of radius 8), each kept
+  alone; the chamfer's stored cone fits only the other sign, and so read the chamfer takes the
+  52.280 mm³ the file's step takes.
 - **An edge's recipe** does not always begin with the edge's two faces: an entry `-1` stands in
   front of them in Chamfer1 of `Bearing Pin` (design 59 of `EnderWire-Open-Initial.f3z`),
   and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
@@ -6060,7 +6063,12 @@ solid stays as it is.
   side faces, whose lower halves an OffsetFaces then moves 10 mm inwards) rebuild to the stored
   solid, 60 faces as there. The division alone changes no volume and no area, so
   a wrong one shows only in what a later feature does with the pieces.
-- **Open**: the tools that are bodies or several faces; whether curves without "extend" that end
+- **Curves without "extend"** that make a loop divide the faces they cross: with the loops of four
+  lines of SplitFace4 and 5 of `Watch Mount v1.f3d` SolidCraft's body has the faces of the file's step.
+- **A division of nothing** stands in the timeline as any other: SplitFace6 there is a rectangle that
+  touches the picked face along its border only (y = 41.75), and the file's steps before and
+  behind it have the same faces.
+- **Open**: the tools that are bodies or several faces; whether open curves without "extend" that end
   inside a face divide it at all.
 - Smallest: `Vase.f3d` 830 (a plane); `Watch Mount v1.f3d` 2378 (a line).
 

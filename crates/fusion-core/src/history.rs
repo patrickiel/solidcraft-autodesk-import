@@ -1181,6 +1181,19 @@ impl AsOne {
     }
 }
 
+/// The places among the features that `f` names: its sketches, or the features it repeats.
+fn places_of(f: &mut Feature) -> Vec<&mut usize> {
+    match f {
+        Feature::Surface { sheet, .. } => sheet.places().into_iter().collect(),
+        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Rib { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => vec![sketch],
+        Feature::Sweep { sketches, .. } => sketches.iter_mut().collect(),
+        Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
+        Feature::Split { cut: Cut::Curves { sketch, .. }, .. } | Feature::SplitFace { by: FaceCut::Sketch(sketch), .. } => vec![sketch],
+        Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } => features.iter_mut().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The name of a fillet; empty for other features.
 fn name_of_fillet(f: &Feature) -> &str {
     match f {
@@ -1784,28 +1797,7 @@ impl History {
                 }
             }
             None => {
-                self.features.remove(at);
-                // the features behind it name their sketches, and patterns their features,
-                // by place
-                for f in &mut self.features {
-                    if let Feature::Surface { sheet, .. } = f {
-                        for place in sheet.places().into_iter().filter(|p| **p > at) {
-                            *place -= 1;
-                        }
-                    }
-                    let places = match f {
-                        Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Rib { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => std::slice::from_mut(sketch),
-                        Feature::Sweep { sketches, .. } => sketches.as_mut_slice(),
-                        Feature::Loft { sketches, .. } => sketches.as_mut_slice(),
-                        Feature::Split { cut: Cut::Curves { sketch, .. }, .. } => std::slice::from_mut(sketch),
-                        Feature::SplitFace { by: FaceCut::Sketch(sketch), .. } => std::slice::from_mut(sketch),
-                        Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } => features.as_mut_slice(),
-                        _ => continue,
-                    };
-                    for place in places.iter_mut().filter(|p| **p > at) {
-                        *place -= 1;
-                    }
-                }
+                self.take_out(at);
                 let (code, message) = match form {
                     true => ("form-no-solid", "bodies of Forms that are no solid bodies (surfaces) are left out"),
                     false => ("base-feature-no-solid", "bodies of base features that are no solid bodies (surfaces, wires, empty bodies) are left out"),
@@ -1823,6 +1815,41 @@ impl History {
                 }
             }
         }
+    }
+
+    /// Takes the feature at `at` out. Those behind it name their sketches, and patterns their
+    /// features, by place.
+    fn take_out(&mut self, at: usize) {
+        self.features.remove(at);
+        for place in self.features.iter_mut().flat_map(places_of).filter(|p| **p > at) {
+            *place -= 1;
+        }
+    }
+
+    /// The history without the SplitFace `name`, whose tool SolidCraft finds beside the faces it
+    /// picks: it divides none of them (a loss, `split-face-nothing`). `None`: a pattern or mirror
+    /// repeats it, or there is none of that name.
+    pub fn without_split(&self, name: &str) -> Option<History> {
+        let at = self.features.iter().position(|f| matches!(f, Feature::SplitFace { name: n, .. } if n == name))?;
+        let repeated = |f: &Feature| matches!(f, Feature::Circular { features, .. } | Feature::Pattern { features, .. } | Feature::Mirror { features, .. } if features.contains(&at));
+        if self.features.iter().any(repeated) {
+            return None;
+        }
+        let mut out = self.clone();
+        out.take_out(at);
+        // the copy of a sketch made for it alone
+        if let Feature::SplitFace { by: FaceCut::Sketch(sketch), .. } = self.features[at] {
+            let copy = matches!(&out.features[sketch], Feature::Sketch { name, .. } if name.contains(" (split)"));
+            if copy && !out.features.iter_mut().flat_map(places_of).any(|p| *p == sketch) {
+                out.take_out(sketch);
+            }
+        }
+        let message = "a SplitFace whose tool does not cross the faces it picks divides nothing and is left out: SolidCraft refuses such a feature";
+        match out.losses.iter_mut().find(|l| l.code == "split-face-nothing") {
+            Some(l) => l.count += 1,
+            None => out.losses.push(Loss { code: "split-face-nothing", count: 1, message: message.into() }),
+        }
+        Some(out)
     }
 
     /// Gives each parameter whose name is in `taken` (another component's) a name of its
@@ -10642,6 +10669,17 @@ fn signed_normals(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], first: f64, s
     }
 }
 
+/// The outward normals of the two faces at an edge and what [`first_face`] says with them:
+/// `n` where the stored faces have told the signs (`told`) and the chamfer's own face shows it,
+/// else as that face signs them ([`signed_normals`]), else `n` as told. The copies kept of picked
+/// faces, each alone, can all have the wrong side out.
+#[allow(clippy::too_many_arguments)]
+fn corner(at: [f64; 3], along: [f64; 3], n: [[f64; 3]; 2], told: bool, first: f64, second: Second, marked: bool, stored: &[&StoredFace]) -> Option<([[f64; 3]; 2], (usize, bool, bool))> {
+    let side = |n| Some((n, first_face(at, along, n, first, second, marked, stored)?));
+    let as_told = told.then_some(n).and_then(side);
+    as_told.filter(|(_, first)| first.2).or_else(|| signed_normals(at, along, n, first, second, stored).and_then(side)).or(as_told)
+}
+
 /// Which of the two faces with the outward normals `n` a chamfer's first distance is on: the
 /// one to the left of the edge as it runs along `along`, seen from outside, the other one in a
 /// `marked` set (FORMAT.md "Chamfer"), whether the corner points outwards, and whether the chamfer's own face shows both.
@@ -10769,10 +10807,8 @@ fn chamfer_asked(design: &Design, shared: &Shared, holder: Option<u64>, borders:
     }
     let (mut found, mut shown) = (Vec::with_capacity(edges.len()), true);
     for (at, along, pair) in edges {
-        let side = |n| Some((n, first_face(at, along, n, first, second, marked, &all)?));
         let Some((n, (f, outer, seen))) = pair.and_then(|(n, told)| {
-            let told = told.then_some(n).and_then(side);
-            told.or_else(|| signed_normals(at, along, n, first, second, &all).and_then(side))
+            corner(at, along, n, told, first, second, marked, &all)
         }) else {
             found.push((at, None));
             continue;
@@ -19032,6 +19068,11 @@ mod tests {
             assert_eq!(signed_normals([0.0; 3], on, told, 2.0, one, &[&cut(2.0, 1.0)]), Some([top, side]));
         }
         assert_eq!(signed_normals([0.0; 3], on, [top, side], 2.0, one, &[]), None);
+        // normals told with the wrong side out give way to the chamfer's own face, and stand without it
+        let turned = [top, [-1.0, 0.0, 0.0]];
+        assert_eq!(corner([0.0; 3], on, turned, true, 2.0, one, false, &[&cut(2.0, 1.0)]), Some(([top, side], (0, true, true))));
+        assert_eq!(corner([0.0; 3], on, turned, true, 2.0, one, false, &[]), Some((turned, (1, true, false))));
+        assert_eq!(corner([0.0; 3], on, turned, false, 2.0, one, false, &[]), None);
         // SolidCraft's own first face is the higher one, the other needs `flip`
         assert_eq!([0, 1].map(|f| asked([top, side], f, true)), [Some(Asked::Plain), Some(Asked::Flipped)]);
         // of two upright faces it is the one whose boundary runs downwards, the other takes the
@@ -22588,6 +22629,21 @@ mod tests {
         assert_eq!(plane["plane"], json!({ "type": "custom", "plane": { "origin": [0.0, 0.0, 9.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0] } }));
         let sketch = written(FaceCut::Sketch(3));
         assert_eq!((&sketch["sketch"], &sketch["loops"]), (&json!(7), &json!(true)));
+    }
+
+    #[test]
+    fn a_split_that_divides_nothing_leaves_with_the_copy_of_its_sketch() {
+        let sketch = |name: &str| Feature::Sketch { name: name.into(), plane: None, sketch: json!({}) };
+        let split = |name: &str, sketch| Feature::SplitFace { name: name.into(), body: None, faces: vec![[1.0, 2.0, 3.0]], by: FaceCut::Sketch(sketch) };
+        let h = History { features: vec![sketch("Sketch1"), sketch("Sketch1 (split)"), split("SplitFace1", 1), sketch("Sketch2"), split("SplitFace2", 3)], ..History::default() };
+        let left = h.without_split("SplitFace1").unwrap();
+        assert_eq!(left.features, [sketch("Sketch1"), sketch("Sketch2"), split("SplitFace2", 1)]);
+        assert_eq!(left.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("split-face-nothing", 1)]);
+        // a sketch of the file's own stays, and one another feature uses
+        assert_eq!(left.without_split("SplitFace2").unwrap().features, [sketch("Sketch1"), sketch("Sketch2")]);
+        let shared = History { features: vec![sketch("Sketch1 (split)"), split("SplitFace1", 0), split("SplitFace1 (2)", 0)], ..History::default() };
+        assert_eq!(shared.without_split("SplitFace1").unwrap().features, [sketch("Sketch1 (split)"), split("SplitFace1 (2)", 0)]);
+        assert!(h.without_split("SplitFace3").is_none());
     }
 
     #[test]

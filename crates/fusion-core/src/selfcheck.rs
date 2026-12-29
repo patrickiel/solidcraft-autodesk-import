@@ -1152,6 +1152,16 @@ fn asked(host: &mut dyn Host, document: &Value) -> Result<Value, String> {
     host.look(&mut |out| serde_json::to_writer(out, document).map_err(std::io::Error::other))
 }
 
+/// The SplitFace of `h` that `why` ([`refusals`]) is first against, when SolidCraft finds its tool
+/// beside the faces it picks: every feature before it stands, so it divides nothing.
+fn split_of_nothing<'a>(h: &'a History, why: &str) -> Option<&'a str> {
+    let words = why.split("; ").next()?;
+    h.features.iter().find_map(|f| match f {
+        Feature::SplitFace { name, .. } if words.strip_prefix(name.as_str()) == Some(": invalid input: the tool does not cross the selected faces") => Some(name.as_str()),
+        _ => None,
+    })
+}
+
 /// The DeleteFace of `h` that `why` ([`refusals`]) is first against, and the number of the flat
 /// face it names, when SolidCraft does not close the gap beside a curved face.
 fn deletion_refused<'a>(h: &'a History, why: &str) -> Option<(&'a str, u64)> {
@@ -1325,15 +1335,21 @@ fn bordered_as_built(name: &str, h: &History, host: &mut dyn Host) -> Option<His
 
 /// The history `h` with each fillet, chamfer and DeleteFace SolidCraft refuses (`why`) asked for
 /// another way, and SolidCraft's answer to it: for each in turn the first way it builds, asked up to that
-/// feature. A DeleteFace is asked for with the flat faces beside it ([`deleting_beside`]), a fillet of several edge sets is asked for as one feature first. None: one is
+/// feature. A SplitFace that divides nothing is left out ([`split_of_nothing`]), a DeleteFace is
+/// asked for with the flat faces beside it ([`deleting_beside`]), a fillet of several edge sets is asked for as one feature first. None: one is
 /// refused in every way, or something else is refused. The ways round the same edges by the
 /// same size or take faces off, and the bodies are compared all the same.
 fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) -> Option<(History, Value)> {
     let mut h = h.clone();
     let mut why = why.to_string();
     loop {
-        if let Some((deletion, number)) = deletion_refused(&h, &why) {
-            h = deleting_beside(name, &h, deletion, number, host)?;
+        let nothing = split_of_nothing(&h, &why).map(|split| h.without_split(split));
+        let deletion = deletion_refused(&h, &why).map(|(d, number)| (d.to_string(), number));
+        if nothing.is_some() || deletion.is_some() {
+            h = match (nothing, deletion) {
+                (Some(without), _) => without?,
+                (None, deletion) => deletion.and_then(|(d, number)| deleting_beside(name, &h, &d, number, host))?,
+            };
             let reply = asked(host, &alone_document(name, &h));
             why = refusals(&reply);
             if let (true, Ok(reply)) = (why.is_empty(), reply) {
@@ -2426,6 +2442,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "split-face-nothing" => ("SplitFace that divides nothing left out", "split_face", "dropped"),
         "faces-not-moved" => ("MoveFace that changes no face left out", "move_face", "dropped"),
         "faces-one-by-one" => ("MoveFace or OffsetFaces as one feature for each face", "move_face", "degraded"),
         "chamfers-made-again" => ("MoveFace with its chamfer made again", "move_face", "degraded"),
@@ -3700,6 +3717,38 @@ mod tests {
         assert_eq!(blend_refused(&h, "Fillet10: too large; Fillet1: too large"), Some("Fillet10"));
         assert_eq!(blend_refused(&h, "Fillet1 edge 2: too large"), Some("Fillet1"));
         assert_eq!(blend_refused(&h, "Extrude1: too large; Fillet1: too large"), None);
+    }
+
+    #[test]
+    fn a_split_of_faces_that_divides_nothing_is_left_out() {
+        /// Refuses every SplitFace, and says `first` of another feature before it.
+        struct Beside(&'static str);
+        impl Host for Beside {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let splits = design["features"].as_array().unwrap().iter().filter(|f| f["type"] == "split_face");
+                let said: Vec<String> = splits.map(|f| format!("{}{}: invalid input: the tool does not cross the selected faces", self.0, f["name"].as_str().unwrap())).collect();
+                match said.is_empty() {
+                    true => Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(8.0, [1.0; 3])] })),
+                    false => Err(said.join("; ")),
+                }
+            }
+        }
+        let mut h = a_history();
+        for name in ["SplitFace1", "SplitFace1 (2)"] {
+            let by = crate::history::FaceCut::Plane([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+            h.features.push(Feature::SplitFace { name: name.into(), body: None, faces: vec![[1.0; 3]], by });
+        }
+        let decided = |first| {
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut Beside(first) as &mut dyn Host), true);
+            let left = got.about["loss"].as_array().unwrap().iter().find(|l| l["code"] == "split-face-nothing").map(|l| l["count"].clone());
+            (got.about["reason"].clone(), left)
+        };
+        assert_eq!(decided(""), (Value::Null, Some(json!(2))));
+        // behind a feature that fails nothing says what the split would meet
+        assert_eq!(decided("Extrude1: too large; "), (json!("history-rebuild"), None));
     }
 
     #[test]
