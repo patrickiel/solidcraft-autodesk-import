@@ -677,7 +677,8 @@ the first group; the classes are of the modules `Fusion`, `MSketch` and `Geometr
   MotionLink 30/16. Rarer (26 and fewer), by their name text: `BCE0AD0E` Thicken ("Thicken"),
   `16722593` SurfaceStitch ("Stitch"), `BF77AE1A` SurfacePatch ("Patch"), `1589BC73` SurfaceOffset,
   `D2BCAE08` SurfaceExtend, `FF1741AE` SurfaceTrim, `BB4EDD5D` SurfaceRuled, `82824A10`
-  CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit,
+  CopyPasteMeshes, `1CF7B9E3` sheet-metal bend, `E9290048` SnapFit, `0D9CECE3` Web ("Web"),
+  `6050B41C` the older base mesh feature ("Mesh"),
   `49004167` BoundaryFill, `68691143` MeshRepair, `04CA8901` Lip,
   `BE693D4C` MeshReduce, `99F375B3` unfold group, `827B3935` a package's custom feature,
   `8DBAF917` (no name, 11). `7AFA0A65` ContourFlange is read ("ContourFlange"), so is
@@ -1003,7 +1004,7 @@ extrudes, fillets and chamfers).
   body record names one. Confirmed on the 31 boards of PCB designs that hold one
   beside sketches and extrudes: built without it, each board is exactly its stored
   solid in SolidCraft.
-- **Mesh features**: base mesh feature `99F6967E`, Scale of a mesh `548B7CBE`, Modify
+- **Mesh features**: base mesh feature `99F6967E` and its older form `6050B41C`, Scale of a mesh `548B7CBE`, Modify
   `DDB7BC00`, MeshReduce `BE693D4C`, MeshRepair `68691143`, GenerateFaceGroups `CA2AE956`
   and CopyPasteMeshes `82824A10` ("Mesh bodies"): within two references of each (143
   objects in the files up to 80 MB, CopyPasteMeshes up to 25) stands a mesh body, and of 142
@@ -6351,6 +6352,43 @@ wall under open sketch curves, filled to the body. After the header:
 - **Confirmed**: SolidCraft builds exactly the stored solids of `PLA-spacer 1 Y` (two ribs,
   106996.83 mm³) and `PLA-spacer 2 Y` (one, 94769.62 mm³) of the router from it.
 
+#### Web
+
+`0D9CECE3`, class version 2 (4 in the files up to 40 MB: `Box.f3d` 1749, component `Rejilla`; 12006 in
+`3D Label.f3d`, `3D Label_CAM.f3d` and `3D Label _ Challenge Exercise_CAM.f3d`, copies of one design):
+walls from open sketch curves along the sketch's normal, to the next face of the body. The record is a
+Rib's with these differences:
+
+- a u8 1 more behind the properties;
+- the list of sketch lines names one line (Box 1663 of its 7, Label 12003 of its 5);
+- the holders of curves are a list (u32 n, n references): Box 7 of one line each, Label 2, one of
+  4 joined lines and one of a single line. A holder is one run of curves;
+- F is 1 in Box and 0 in Label, not explained here either.
+
+Half the thickness (Box 4 mm, Label 0.1 in) lies on each side of the curves. DraftAngle and FilletRadius are
+0 in all, and no parameter holds a depth. **Confirmed** on Label: SolidCraft's web on the solid of the
+step before gives the stored step, 28739.698981 mm³ and 18699.499903 mm². In Box the stored walls run on
+into the round corners of the frame (REFUSALS.md "Builds, and is not the stored solid").
+
+#### SnapFit
+
+`E9290048`, class version 6, 8 in 3 files: `Dial Caliper Case.f3d` 5905 and 6080, 10496 and 10652;
+`Device Stand.f3d` and `Completed Device Stand.f3d` 8426 and 8570. Not built.
+
+- **A pair of features makes one connection**: hooks on one body, grooves in its mate. Both share a GUID;
+  the u8 behind the parameters is 1 in the hook's and 0 in the groove's.
+- The record holds one or two points (`CB4F4CC2` -> `D95DBAC0`), one place each; 39 parameter items for
+  all types at once (cantilever hook and groove, loop, L-shape), whichever is used; the placement
+  `7B6C3C2D`; transforms `69EE2FA7`; the holder of the body.
+- The values: entry and exit angle 50 deg, hook depth 0.5 mm (Case) or 0.03 in (Stand), beam length
+  2 mm or 0.1 in, tip length half the hook length, rotation 0 or 90 deg, root blend radius 0, corner
+  radius 0.1 mm or 0.
+- The stored steps of the Case: its bottom (`steps` 2 to 3) gains two hooks, 185.1296 mm³, 18 planes; 3 to 4
+  loses two grooves, 34.2440 mm³, 8 planes and 4 cylinders. Its top loses grooves of 50.332 mm³ and gains hooks of
+  101.365 mm³. A hook slopes on its entry and its exit side, has a flat tip 1 mm high between them, and
+  its base is sunk below the face.
+- Open: which of the 39 items belongs to which type, and the type's own field.
+
 #### Draft
 
 A feature `F4163A07` (class version 2 in stream versions 3 and 4, 5 in 4, 5 and 8) turns
@@ -7003,6 +7041,15 @@ designs hold `.paramesh` files, 122 of them, and 113 mesh bodies.
   `TinyEngineer`, `tangletron-3000` 1 each, `Arms_Body v1` 2).
 - **Base mesh feature** `99F6967E`: 93, of 1 mesh body (88), 2 (2), 3 (2) or 5 (1). A mesh
   body can stand without one (`decreasing_well_size_50-300 v5`, `ChamberSlideMould_v1 v1`).
+- **The older form** (stream version 4): the feature `6050B41C` ("Mesh", class version 1) names its mesh bodies
+  `A8D4060F-FDFA-4149-B877-5D651339221E` (none, one or two) and an `493A89BA`, which in both `Shifter_Cover`
+  files holds sketches and no mesh. The mesh body starts with its box (six f64), names its maker and has
+  its triangles in the stream itself (three bodies of 204519, 636013 and 1640235 bytes in `Orbiter Toolhead Sensor
+  Mount v3.f3d`, `kbd67-case-minimalist-v7.f3d` and `VehicleSuspension.f3d`); it stands in `CD57BC48`. The component's list is
+  `3978701C-58EC-401A-8D24-A6FF4103DC24`: header, u32 count, the references, last the component. The mesh of the Orbiter and of the
+  kbd67 stand in it; those of VehicleSuspension in none: deleted. The triangles are not decoded.
+  `TheHelmet.f3z` holds 20 more such bodies, not looked at. That the feature leaves the solids alone is not confirmed on
+  a component built without it: the root of the Orbiter, which it alone kept from being read, fails in SolidCraft.
 - **The file of a mesh** `A1BAA3F6-4B67-4A0D-BACC-75F38A2230F3` (160 bytes): the s16 name
   `ParaMeshGeometry.<guid>.paramesh`, a member of `ParaMeshGeometry.BlobParts`; 114 objects
   for the 122 files.

@@ -222,6 +222,8 @@ them, and whether our reading is right was not looked at; they are not ready for
   (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Unable to Make Topology", "Fillet Surface Computation
   Failure" (chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
   the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
+- The root of `Orbiter Toolhead Sensor Mount v3.f3d`, Extrude2 (a join): "the union deleted face 2865 and the solid it
+  bounded merged into the outside". It alone keeps the file from its whole history.
 - OffsetFaces of `Completed Filter Design.f3d`: `Nozzle (1)` OffsetFaces1 moves the four helical faces of a
   modelled thread (root r 26.5112, crest r 27.6311 and both flanks, 4.5 turns of pitch 2; the file's step takes
   288.32 mm³): "the face can't be moved by this amount". `Clamping Insert` OffsetFaces1: "a blend on a moved
@@ -273,6 +275,7 @@ the edges gave no feature here the file's solid.
 | `Design 16 v1.f3d`, Loft1, 4 line sections and 2 rails | 16736.022 / 16737.203 mm² | SolidCraft's surface runs over its sections and rails, y 0.0165 to -70.0165 and z ±35.0165, the file's ends on them (0 to -70, ±35); the same with every `rail_fit` and with each rail as one curve of degree 5; without rails 17544.137. Thickened: 167230.003 / 167170.636 mm³. Fillet1 after it, a full round of 35 mm, is refused ("Fillet Surface Computation Failure") |
 | `LM2596` of `FlangeCutter.f3z`, Fillet1, 0.4826 mm | 405.1992 / 405.2024 mm³, 360.1619 / 360.1866 mm² | the round at the pin's end: the file's body still reaches x -9.0678, SolidCraft's -9.0570 |
 | `wristBearingSupport` of `MOD_JOINT`, Hole1, countersunk, its place 3 mm below the body | each hole cuts 12.617 / 6.283 mm³ | the file's cone ends before it reaches the body, SolidCraft's begins where the axis enters the body. Plain holes would be the file's |
+| `Rejilla` of `Box.f3d`, Web1, 7 walls of 4 mm in a frame | without a depth 3623.389, with one of 2 mm 5673.798 / 5682.243 mm³; 8081.797, 9059.814 / 9045.441 mm² | without a depth the walls stop at the frame's step, at half its height; with one they end square at the line's end in the frame's round corners, where the file's run on to it. `extend`, `whole_curves: false`, `symmetric` and `flip` change nothing |
 
 **An extrude of a face with a hole that touches its outer edge at a corner fills every hole
 of the face** (0.72.1, 2026-12-25). `face-with-a-hole-at-its-edge`: a plate of 100 × 100 × 5
@@ -366,6 +369,12 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   after Fillet1 or after Extrude1. Repeating the extrude copies bodies (28). A cut of the gap's shape, added
   and patterned with Fillet1, gives 1510.431 mm³ and 975.705 mm² for `TimingPulleyMotor v9`, the
   file's step 4 1507.886 and 965.527: not the file's body either.
+
+- SnapFit of `Dial Caliper Case.f3d` and both `Device Stand` files (FORMAT.md "SnapFit"; refused as
+  `feature-kind: SnapFit`): `plastic.snap_fit` makes an arm with a catch whose back is square to the arm and whose
+  ramp ends in an edge. The file's hook slopes on both sides, with a flat tip and a sunk base, and no plastic command cuts
+  its groove. The stored solids would take a sketch and an extrude for the hooks and a cut for the
+  grooves, none of them the designer's.
 
 ## Looked at and ours
 
