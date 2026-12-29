@@ -5709,6 +5709,17 @@ pub fn lone_edges(parsed: &Parsed, node: &[u8]) -> HashMap<usize, LoneEdge> {
         .collect()
 }
 
+/// The wires of the body with the identifier `id` in `node` (split as `parsed`), a body that is
+/// curves alone: each wire's edges in the order and the direction its coedges run. None when
+/// there is no such body in the current model, it has none, or one of them does not read.
+pub fn wires(parsed: &Parsed, node: &[u8], id: i32) -> Option<Vec<Vec<LoneEdge>>> {
+    let mut reader = reader_of(parsed.stream(node), 0);
+    let found = body_records(parsed)
+        .into_iter()
+        .find(|&n| body_id(reader.stream.data, &reader.stream.records[n]) == Some(id))?;
+    reader.wires(found).filter(|wires| !wires.is_empty())
+}
+
 /// The vertices of `node` (split as `parsed`) by the numbers of their records, mm; one that
 /// does not read is left out. A model blob keeps the vertex a feature picked as it keeps an
 /// edge (docs/fusion/FORMAT.md "The point a selection names").
@@ -5743,7 +5754,88 @@ impl Reader<'_> {
             .then_some(found.reversed)
     }
 
+    fn wires(&mut self, body: usize) -> Option<Vec<Vec<LoneEdge>>> {
+        let limit = self.stream.records.len();
+        let (mut lump, transform) = self
+            .decode(body, "body", |f| {
+                let lump = f.reference()?;
+                f.reference()?;
+                Ok((lump, f.reference()?))
+            })
+            .ok()?;
+        if transform.is_some() {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut steps = 0;
+        let mut step = || {
+            steps += 1;
+            (steps <= limit).then_some(())
+        };
+        while let Some(l) = lump {
+            step()?;
+            let (next, mut shell) =
+                self
+                    .decode(l, "lump", |f| {
+                        let v = (f.reference()?, f.reference()?);
+                        f.at = f.end;
+                        Ok(v)
+                    })
+                    .ok()?;
+            lump = next;
+            while let Some(s) = shell {
+                step()?;
+                let (next, subshell, face, mut wire) = self
+                    .decode(s, "shell", |f| {
+                        let v = (f.reference()?, f.reference()?, f.reference()?, f.reference()?);
+                        f.at = f.end;
+                        Ok(v)
+                    })
+                    .ok()?;
+                if subshell.is_some() || face.is_some() {
+                    return None;
+                }
+                shell = next;
+                while let Some(w) = wire {
+                    step()?;
+                    let (next, first) = self
+                        .decode(w, "wire", |f| {
+                            let v = (f.reference()?, f.reference()?.ok_or(())?);
+                            f.at = f.end;
+                            Ok(v)
+                        })
+                        .ok()?;
+                    wire = next;
+                    let mut edges = Vec::new();
+                    let mut at = first;
+                    loop {
+                        step()?;
+                        let coedge = self.coedge(at).ok()?;
+                        let (_, mut edge) = self.edge_alone(coedge.edge)?;
+                        if coedge.reversed {
+                            edge.ends = (edge.ends.1, edge.ends.0);
+                            edge.range = edge.range.map(|(from, to)| (to, from));
+                        }
+                        edges.push(edge);
+                        if coedge.next == first || coedge.next == at {
+                            break;
+                        }
+                        at = coedge.next;
+                    }
+                    out.push(edges);
+                }
+            }
+        }
+        Some(out)
+    }
+
     fn lone_edge(&mut self, number: usize) -> Option<LoneEdge> {
+        let (coedge, edge) = self.edge_alone(number)?;
+        coedge.is_none().then_some(edge)
+    }
+
+    /// The edge record `number` with the coedge it names.
+    fn edge_alone(&mut self, number: usize) -> Option<(Option<usize>, LoneEdge)> {
         let (start, from, end, to, coedge, curve, reversed) = self
             .decode(number, "edge", |f| {
                 let start = f.reference()?.ok_or(())?;
@@ -5757,30 +5849,24 @@ impl Reader<'_> {
                 Ok((start, from, end, to, coedge, curve, reversed))
             })
             .ok()?;
-        if coedge.is_some() {
-            return None;
-        }
         let (a, b) = (self.vertex(start).ok()?, self.vertex(end).ok()?);
         let ends = (self.out.points[a], self.out.points[b]);
         let curve = self.curve(curve).ok()?;
         let curve = self.out.curves[curve].clone();
         if matches!(curve, Curve::Line { .. }) {
-            return Some(LoneEdge {
-                curve,
-                range: None,
-                ends,
-            });
+            let range = None;
+            return Some((coedge, LoneEdge { curve, range, ends }));
         }
         // as a border's: a curve that runs against the edge has the parameters negated
         let (from, to) = if reversed { (-from, -to) } else { (from, to) };
         let near = |t: f64, q: V3| {
             point_at(&curve, t).is_some_and(|p| dot(sub(p, q), sub(p, q)) < 1e-4)
         };
-        (near(from, ends.0) && near(to, ends.1)).then_some(LoneEdge {
-            curve,
-            range: Some((from, to)),
-            ends,
-        })
+        if !(near(from, ends.0) && near(to, ends.1)) {
+            return None;
+        }
+        let range = Some((from, to));
+        Some((coedge, LoneEdge { curve, range, ends }))
     }
 
     fn border(&mut self, number: usize) -> Option<Border> {

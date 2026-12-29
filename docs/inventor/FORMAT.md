@@ -957,7 +957,7 @@ k of a pattern has the makers (pattern, k), (feature, −1); k starts at 2):
 | `ce52df40` direction | from the end, 3 × f64 at −24 |
 | `8ef06c89` axis | a line in the part: from the end, 6 × f64 at −49: a point on it (cm) and its direction; then the last byte `from_sketch`. The origin axes (`X Axis`: point (−1, 0, 0), direction (2, 0, 0)) and work axes are nodes of this type, and every revolve has its own. Between the header and these fields lie references and lists that differ by kind of axis and by release; read from the end. |
 | `c7a06ac2` revolve side | header B; s16 (3); u16 value: 0 to 3, see *Revolve* |
-| `cefd3973` | header B; s16 (4); u16 value: 0 in all but two revolves of the corpus (1 there); meaning not known. Extrudes have one too (property 21). |
+| `cefd3973` | header B; s16 (4); u16 value: how an open profile was closed, 0 where the profile is closed itself, see *Profiles closed at the solid*. Extrudes have one too (property 21). |
 | `7daa0032` chamfer kind | header B; s16 (2); u16 value: 0 one distance, 1 distance and angle, 2 two distances, see *Chamfer* |
 | `20673244`, `06977131` | rectangular and circular pattern features, see *Patterns*. They are features of their own node types, not `90874d91`. |
 
@@ -1151,9 +1151,37 @@ a `90874d47` at position 8 and no `0e6870ae`; it is labelled `RevolutionSrf…` 
   equal to its stored solid. What tells 2 from 3 is not known. No part with side 0 or 1 and an
   angle below 2π rebuilds completely yet, so that rule rests on the vertices alone.
 - Boolean 16 is false in 40 revolves (e.g. `Kettle Lid`, `Rear Compression Bearing`, which
-  rebuilds equal with it). `cefd3973` is 1 in two revolves (`FLC-LCD-1600x1200-17`, where
-  boolean 10 is false too, and `Engine Case Rear` `Revolution3`); boolean 12 is false in all.
-  Their meanings are not known. Extents "to a face" or "between" were not found in the corpus.
+  rebuilds equal with it); its meaning is not known. `cefd3973` is 1 in two revolves
+  (`FLC-LCD-1600x1200-17`, where boolean 10 is false too, and `Engine Case Rear`
+  `Revolution3`): their profiles are open (*Profiles closed at the solid*). Boolean 12 is false
+  in all. Extents "to a face" or "between" were not found in the corpus.
+
+**Profiles closed at the solid.** A profile may be open in its sketch: Inventor then closes it
+at the faces of the solid. Such an extrude or revolve names as its profile (property 1) a patch
+`22947391` that no bound `f9884c43` refers to; the bound is a `d61732c1` instead (118 bytes in
+seven parts): header AS; a list of references with one loop
+`a3277869`; two empty lists of references; u32 1; u32 1; reference `sketch`; reference to the
+patch of the **open** curves (the extrude's property 23); reference to the patch of the
+**closed** profile (property 1); then other properties of the feature, and the feature.
+
+- The `cefd3973` of the feature is not 0 there, and 0 in every other extrude and revolve of the
+  same parts: 1 in `Spring Hinge Nylon Bushing` `Extrusion6`, `STAWPER 4.0` `Extrusion2`,
+  `472-2921_HALF` `Extrusion5`, `FLC-LCD-1600x1200-17` `Revolution1` and twice in `Engine Case
+  Rear` (`Extrusion42`, `Revolution3`); 3 in `worldsid shoe - derived` and `Jaguar main
+  enclosure` `Extrusion4`; 4 in `X-linear bearing shroud-A(original)` `Extrusion3`. What tells
+  1, 3 and 4 apart is not known.
+- **The outline is stored.** Each of the two patches has one path `a477243b`, which names a
+  `cc0f7521` of the features' segment. That is a body descriptor as in `PmBRepSegment`
+  ("Which bodies are the part"): kind 4, the store of sketch curves `f645595c`, and the
+  identifier of a `body` record there. The body has no faces: `body` → `lump` → `shell` →
+  `wire` → coedges → edges, in the part's own place. That of the closed patch is the whole
+  outline, one closed wire; that of the open patch the drawn curves, cut where the outline
+  leaves them. Examples (open → closed): `Spring Hinge` body 104, 2 lines → 105, 5 lines;
+  `STAWPER` 35, 1 arc → 36, 5 lines and 1 arc; `X-linear` 1658 → 1659, 8 lines and 1 arc both.
+- An open wire's last coedge names itself as the next one, and its first itself as the one
+  before.
+- `FLC-LCD`, `Spring Hinge`, `STAWPER` and `X-linear` rebuild equal to their stored solids with
+  the closed outline.
 
 **Coil** (labelled `Coil…`, `Spirale…`, `Hélicoïde…`, `Zwój…`; class `da1419b4`): a feature with
 20 properties, by position. Read on 259 coils in 163 parts.
@@ -2009,7 +2037,7 @@ the enumeration has in the release that made the feature (operation 5 with value
 
 | Type | Layout |
 |---|---|
-| `a477243b` path | header B; reference to a `cc0f7521` (23 bytes, not decoded); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
+| `a477243b` path | header B; reference to a `cc0f7521`, a body of curves (*Profiles closed at the solid*); u8 0. Its first attribute is a `54829655` (not decoded). 27 bytes up to 2018, 31 in 2019, 35 from 2021, 39 from 2024 |
 | `424eb7d7` path bound | laid out as a profile's bound `f9884c43`: header AS; list of references `loops`; from the end: reference `sketch` at −8 (not in 2011, "Release-dependent sizes"), reference `path` at −4. Exactly one refers to each path (505 of 505), and it has one loop |
 
 - **The path is always drawn in a 2D sketch**: the `sketch` of the path bound is a
@@ -2509,7 +2537,7 @@ stream of releases 2008 to 2013"):
 |---|---|
 | 0 | u32 (0 in nearly all), u16 |
 | 6 | u32: the `index` (header A) of the body's node `90874d47` in `PmDCSegment`; 2 on the solid of a single-solid part |
-| 10 | u8 **kind**: 0 or 3 |
+| 10 | u8 **kind**: 0 or 3 (4 in the features' segment: curves alone, "Profiles closed at the solid") |
 | 11 | reference to the node holding the solid (0 when the part has no body) |
 | 15 | s32: the body's **identifier** = the s32 among the common fields of its `body` record (−1 when the part has no body) |
 | 19 | u32 (40 to 44, rising with the release) |

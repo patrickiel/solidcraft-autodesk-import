@@ -1003,7 +1003,15 @@ operation, symmetric?}`)
   negative one → `angle: name`; otherwise `angle: "-name"`. Turned over when the sketch landed on
   a face with the opposite normal. Side 2 or 3 → `direction: "symmetric"` (document:
   `"symmetric": true`), the angle is the whole angle. Another side value: `feature-error`.
-- A revolve whose property 9, 10 or 12 has another value than in FORMAT.md is not carried over
+- **Profiles closed at the solid** (FORMAT.md): an extrude or a revolve whose profile is open in
+  its sketch gets a sketch of its own, `NAME_profile`, hidden, in the plane of the drawn one,
+  with the closed outline the file stores: lines, arcs, circles and splines, each fixed. The
+  whole outline is the profile. Always a loss (`open-profile`, degraded): it follows neither
+  the drawn sketch nor the solid. An outline that is not one closed loop in that plane, or has
+  a curve of another kind (an ellipse, a spline stored too far from the true curve), is not
+  carried over (`feature-error`). Properties 9 and 10 of such a revolve are part of how it was
+  closed and are not asked.
+- Any other revolve whose property 9, 10 or 12 has another value than in FORMAT.md is not carried over
   (`feature-error` "it has a setting … that is not understood"): what it changes is not known.
 - A revolve with operation 5 (a surface) is not carried over (`feature-error`, as for an
   extrude). A lost feature that makes a surface does not count as "an earlier feature was lost"

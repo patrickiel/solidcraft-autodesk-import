@@ -358,6 +358,8 @@ struct SketchState {
     reached: HashSet<String>,
     /// outline of a text (its node number) -> its curves end to end, in stored mm
     outlines: HashMap<u32, Vec<Piece>>,
+    /// The loops of the profile, in stored mm, where the sketch was made of them alone.
+    given: Vec<regions::Loop>,
 }
 
 impl SketchState {
@@ -1262,16 +1264,7 @@ impl<'a> Converter<'a> {
     /// that curve seen along the sketch's normal.
     fn curve_of_store(&self, id: u32, frame: Option<Frame>, drawn: bool) -> R<(Nurbs, f64)> {
         let unread = "its shape is not in the sketch but in the part's store of curves";
-        let Some(node) = self.m.bytes_of(crate::brep::SOLID_NODE) else {
-            return Err(format!("{unread}, which the file does not have"));
-        };
-        let parsed = self
-            .curve_store
-            .get_or_init(|| crate::brep::Parsed::of(node).map_err(|b| b.reasons.join("; ")));
-        let parsed = match parsed {
-            Ok(parsed) => parsed,
-            Err(why) => return Err(format!("{unread}, which could not be read ({why})")),
-        };
+        let (parsed, node) = self.store_of_curves().map_err(|why| format!("{unread}, {why}"))?;
         let Some(frame) = frame else {
             return Err(format!(
                 "{unread}, and where the sketch lies in the part is not known"
@@ -1283,6 +1276,26 @@ impl<'a> Converter<'a> {
                 b.reasons.join("; ")
             )
         })?;
+        Self::flat_spline(curve, frame, drawn).map_err(|why| format!("{unread}, {why}"))
+    }
+
+    /// The store of sketch curves, split into its records, and its bytes.
+    fn store_of_curves(&self) -> R<(&crate::brep::Parsed, &'a [u8])> {
+        let Some(node) = self.m.bytes_of(crate::brep::SOLID_NODE) else {
+            return Err("which the file does not have".into());
+        };
+        let parsed = self
+            .curve_store
+            .get_or_init(|| crate::brep::Parsed::of(node).map_err(|b| b.reasons.join("; ")));
+        match parsed {
+            Ok(parsed) => Ok((parsed, node)),
+            Err(why) => Err(format!("which could not be read ({why})")),
+        }
+    }
+
+    /// The spline `curve` of the part (mm) in the sketch with `frame` (cm), and how far (mm) it
+    /// may be from the true one; `drawn`: it must lie in the sketch's plane.
+    fn flat_spline(curve: Curve, frame: Frame, drawn: bool) -> R<(Nurbs, f64)> {
         let Curve::Spline {
             degree,
             knots,
@@ -1293,11 +1306,11 @@ impl<'a> Converter<'a> {
             ..
         } = curve
         else {
-            return Err(format!("{unread}, and is not a spline there"));
+            return Err("and is not a spline there".into());
         };
         if tolerance > NEAR_SPLINE {
             return Err(format!(
-                "{unread}, where only a spline near the true curve is kept (within {} mm), not the curve itself",
+                "where only a spline near the true curve is kept (within {} mm), not the curve itself",
                 num(tolerance)
             ));
         }
@@ -1305,9 +1318,7 @@ impl<'a> Converter<'a> {
         let size = local.iter().flatten().fold(1e-3f64, |s, v| s.max(v.abs()));
         let level = (1e-7 * size).max(tolerance);
         if drawn && local.iter().any(|p| p[2].abs() > level) {
-            return Err(format!(
-                "{unread}, and does not lie in the sketch's plane there"
-            ));
+            return Err("and does not lie in the sketch's plane there".into());
         }
         let curve = Nurbs {
             degree,
@@ -8285,6 +8296,11 @@ impl<'a> Converter<'a> {
             })
             .collect();
         let Some(&(sketch, _)) = bounds.first() else {
+            if let (Some((sketch, id)), Kind::Extrude | Kind::Revolve) =
+                (m.closed_from_open(patch), kind)
+            {
+                return self.closed_at_the_solid(number, properties, name, kind, sketch, id);
+            }
             return Err("its profile was not found".into());
         };
         let slot = self.need_sketch(sketch)?;
@@ -8298,6 +8314,84 @@ impl<'a> Converter<'a> {
         };
         self.sketches[slot] = st;
         result
+    }
+
+    /// An extrude or a revolve of the open curves of the sketch number `drawn`, which Inventor
+    /// closed at the faces of the solid: the closed outline is the body `id` of the store of
+    /// sketch curves, drawn into a sketch of its own (FORMAT.md, MAPPING.md "Profiles closed
+    /// at the solid").
+    fn closed_at_the_solid(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        name: &str,
+        kind: Kind,
+        drawn: u32,
+        id: i32,
+    ) -> R<()> {
+        let slot = self.need_sketch(drawn)?;
+        let (source, frame) = (self.sketches[slot].name.clone(), self.sketches[slot].frame());
+        let what = "its profile is open in the sketch and closed at the faces of the solid";
+        let (parsed, node) = self
+            .store_of_curves()
+            .map_err(|why| format!("{what}; its outline is in the part's store of curves, {why}"))?;
+        let wires = crate::brep::wires(parsed, node, id)
+            .ok_or_else(|| format!("{what}; its outline could not be read"))?;
+        let [wire] = wires.as_slice() else {
+            return Err(format!("{what}; its outline is not one loop"));
+        };
+        let normal = cross(frame.x, frame.y);
+        let mut st = SketchState {
+            number: drawn,
+            name: format!("{name}_profile"),
+            frame: Some(frame),
+            flip: dot(normal, frame.normal) < 0.0,
+            emitted: true,
+            ..SketchState::default()
+        };
+        let made = crate::closed::outline(wire, &frame, |curve| {
+            Self::flat_spline(curve, frame, true)
+        })
+        .map_err(|why| format!("{what}; {why}"))?;
+        for (id, piece) in &made.pieces {
+            st.set_shape(id, crate::closed::shape(piece));
+        }
+        let pieces = made.pieces.into_iter().map(|(_, piece)| piece).collect();
+        st.given = vec![regions::Loop { pieces, outer: true }];
+        let sketch = Step::Sketch(Sketch {
+            name: st.name.clone(),
+            plane: SketchPlane::Free,
+            frame: Frame { normal, ..frame },
+            items: made.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        });
+        let at = self.out.steps.len();
+        self.out.steps.push(sketch);
+        let result = match kind {
+            Kind::Revolve => self.revolve_on(&st, number, properties, name, &[]),
+            _ => self.extrude_on(&st, number, properties, name, &[]),
+        };
+        if result.is_err() {
+            self.out.steps.truncate(at);
+            return result;
+        }
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "the profile of {name} is open in sketch {source} and closed at the faces of the \
+                 solid; its closed outline is drawn as fixed curves in sketch {}, which does not \
+                 follow {source} or the solid{}",
+                st.name,
+                match made.off > 0.0 {
+                    true => format!(" (its splines are within {} mm of the true curves)", num(made.off)),
+                    false => String::new(),
+                }
+            ),
+            "open-profile",
+        );
+        Ok(())
     }
 
     /// A sheet metal plate: its profile, as thick as the sheet (FORMAT.md "Sheet metal
@@ -10067,15 +10161,17 @@ impl<'a> Converter<'a> {
             Some(Body::Enum { value }) => Some(*value),
             _ => None,
         };
-        // properties 9, 10 and 12 have one value in nearly every revolve; what another means
-        // is not known
+        // property 9 says how an open profile was closed, and 10 goes with it: the closed outline
+        // has both in it. What another value of 12, or of the two without that outline, means is
+        // not known
+        let closed = !st.given.is_empty();
         let flag = |i: usize| match self.prop(properties, i, n::BOOLEAN).map(|r| &r.body) {
             Some(Body::Boolean { value }) => Some(*value),
             _ => None,
         };
         let odd = [
-            (9, enum_value(9, n::REVOLVE_SETTING) != Some(0)),
-            (10, flag(10) != Some(true)),
+            (9, !closed && enum_value(9, n::REVOLVE_SETTING) != Some(0)),
+            (10, !closed && flag(10) != Some(true)),
             (12, flag(12) != Some(false)),
         ];
         if let Some((i, _)) = odd.iter().find(|(_, off)| *off) {
@@ -10414,6 +10510,10 @@ impl<'a> Converter<'a> {
     fn profiles(&self, st: &SketchState, bounds: &[(u32, &[u32])], b: &mut Built) -> R<Vec<V2>> {
         let m = self.m;
         let mut loops = Vec::new();
+        for l in &st.given {
+            b.outer.push(polygon(&l.pieces)?);
+            loops.push(l.clone());
+        }
         // each loop by the pieces of curves it runs along, whichever way round
         let mut seen: Vec<(Vec<(u32, u32, u32, bool)>, bool)> = Vec::new();
         for &(sketch, items) in bounds {

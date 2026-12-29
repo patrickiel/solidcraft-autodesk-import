@@ -117,6 +117,8 @@ const OUTLINE_SPLINE: u32 = 0x2a;
 /// Sweep features (FORMAT.md "Sweep"): the path, the node that ties its loop and sketch to
 /// it (laid out as a profile's bound), and three settings.
 pub const PATH: &str = "a477243b";
+/// The bound of a profile whose curves are open: Inventor closed it at the faces of the solid.
+pub const OPEN_BOUND: &str = "d61732c1";
 pub const PATH_BOUND: &str = "424eb7d7";
 pub const SWEEP_KIND: &str = "a29c84b7";
 pub const SWEEP_ORIENTATION: &str = "31f02eed";
@@ -1842,6 +1844,42 @@ impl<'a> Model<'a> {
             .iter()
             .find(|n| n.type_id == type_id)
             .map(|n| n.data.as_slice())
+    }
+
+    /// The sketch of the open curves that the profile `patch` was closed from, and the
+    /// identifier of the body in the store of sketch curves that is the closed outline
+    /// (FORMAT.md "Profiles closed at the solid").
+    pub fn closed_from_open(&self, patch: u32) -> Option<(u32, i32)> {
+        let reader = |number: u32, type_id: &str| {
+            let node = self.raw.get((number as usize).checked_sub(1)?)?;
+            (node.type_id == type_id).then(|| Reader::new(&node.data, self.layout))
+        };
+        let bound = |r: &mut Reader| -> Result<(u32, [u32; 2]), Error> {
+            r.head_as()?;
+            for _ in 0..3 {
+                r.refs(2)?;
+            }
+            r.skip(8)?;
+            Ok((r.reference()?, [r.reference()?, r.reference()?]))
+        };
+        let (sketch, _) = self
+            .raw
+            .iter()
+            .filter(|n| n.type_id == OPEN_BOUND)
+            .filter_map(|n| bound(&mut Reader::new(&n.data, self.layout)).ok())
+            .find(|(_, patches)| patch != 0 && patches[1] == patch)?;
+        let Body::Patch { paths } = &self.get_as(patch, PATCH)?.body else {
+            return None;
+        };
+        let &[path] = paths.as_slice() else {
+            return None;
+        };
+        let mut r = reader(path, PATH)?;
+        r.head_b().ok()?;
+        let body = r.reference().ok()?;
+        let node = reader(body, crate::brep::BODY_NODE)?;
+        let (_, _, id) = crate::layouts::body_descriptor(node.c.data)?;
+        (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, id))
     }
 
     pub fn new(raw: &'a [RawNode], layout: &'a Layout) -> Self {

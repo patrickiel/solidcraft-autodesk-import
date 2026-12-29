@@ -29,6 +29,7 @@ pub mod formula;
 pub mod gear;
 pub mod iprops;
 pub mod chained;
+pub mod closed;
 pub mod joining;
 pub mod keyway;
 pub mod kinds;
