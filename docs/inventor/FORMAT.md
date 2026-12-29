@@ -1864,6 +1864,30 @@ Open: two fillets round an edge with the arc's centre on the edge itself, so the
 12.5 and 0.6 and takes 21.75 mm³ (6.00). What in the feature tells them from an ordinary
 round was not looked for; the booleans above and the long sets are the first places.
 
+**Face fillet** (`Face Fillet`, class `07939640`): a feature with 17 properties (the 63 read, in 19
+parts, all have the same form). By position: 0 and 1 empty; 2 to 5 booleans, true in all; 7
+`d83ef271`; 8 a boolean, false in all; 10 the two sides `d524c30a`; 11 the setting `78f28827`, 1 in
+all; 12 the radius parameter; 13 a boolean, false in 7 (`Zaokrąglenie powierzchni4` of
+`obudowa_wirnika-silnik.ipt` is one; no difference in what the step rounds was found); 14 empty in
+59, a reference in the 4 of `TITULEASA IOANA-ALEXANDRA_T3.ipt`, which run between surfaces; 15
+`0e6870ae`, the body, empty in those 4.
+
+- `d524c30a`: header; reference to side one; an empty reference; reference to side two.
+- `04d026d2`, a side: header; list (kind 2) of references to its faces, one in all 126; u8, 1 only
+  in 3 fillets between surfaces (which way the surface looks?); u32, 0 for side one and 2 for side
+  two.
+- `2801d6c6`, a face of a side: header; reference to the face item `509fb5cc`; list (kind 2) of one
+  reference to `831ebce9`, which holds a picked point on the face (`ce52df3e`), its two surface
+  parameters (`ccd87cba`) and the face item again.
+
+The step rounds every edge that a face of side one shares with a face of side two in the body before
+it, and goes on along edges that run on tangent, like an ordinary fillet. `obudowa_wirnika-silnik.ipt`
+`Zaokrąglenie powierzchni2` names one edge and rounds five (+980.73 mm³); the edge beside the last,
+which does not run on smoothly in the stored body, stays for `Zaokrąglenie powierzchni4` (+12.60 mm³).
+The round faces have no name of the kind an ordinary fillet gives (feature and edge key, "Names on
+faces"), only names with the feature as maker, by which its step is found. The round may take whole
+faces away: `Cubierta lateral.ipt` `Empalme de cara1`, 102.47 mm³ off 776.02.
+
 **Chamfer**: a feature with 12 or 13 properties whose property 0 is an edge collection
 (`90874d51`, as inside a fillet set) and property 4 a chamfer kind (`7daa0032`). By position:
 0 the edges, 1 nothing or a face collection `24bcb2f1` (the face of the first distance, see

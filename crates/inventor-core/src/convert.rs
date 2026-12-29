@@ -5790,7 +5790,9 @@ impl<'a> Converter<'a> {
             && at(5) == Some(n::COIL_KIND)
         {
             Some(Kind::Coil)
-        } else if at(0) == Some(n::FILLET_SETS) {
+        } else if at(0) == Some(n::FILLET_SETS)
+            || class == Some(n::CLASS_FACE_FILLET) && at(10) == Some(n::FACE_FILLET_SIDES)
+        {
             Some(Kind::Fillet)
         } else if at(0) == Some(n::EDGE_COLLECTION) && at(4) == Some(n::CHAMFER_KIND) {
             Some(Kind::Chamfer)
@@ -12100,8 +12102,125 @@ impl<'a> Converter<'a> {
         )
     }
 
+    /// A face fillet between two sides of a body: the edges that a face of the one side
+    /// shares with a face of the other on the file's body just before the feature, rounded
+    /// with its radius (MAPPING.md "Face fillet").
+    fn face_fillet(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let Some(Body::FaceFilletSides { sides }) = self
+            .prop(properties, 10, n::FACE_FILLET_SIDES)
+            .map(|r| &r.body)
+        else {
+            return Err("the two sides it runs between could not be read".into());
+        };
+        let radius = properties
+            .get(12)
+            .and_then(|&p| self.parameter(p))
+            .map(String::from)
+            .ok_or("it has no radius parameter")?;
+        let mut ids: Vec<Vec<u32>> = Vec::new();
+        for &side in sides {
+            let faces = match self.m.get_as(side, n::FACE_FILLET_SIDE).map(|r| &r.body) {
+                Some(Body::FaceFilletSide { faces }) if !faces.is_empty() => faces,
+                _ => return Err("the faces of one of its sides could not be read".into()),
+            };
+            let mut items = Vec::new();
+            for &face in faces {
+                match self.m.get_as(face, n::FACE_FILLET_FACE).map(|r| &r.body) {
+                    Some(Body::FaceFilletFace { item }) => items.push(*item),
+                    _ => return Err("a face of one of its sides could not be read".into()),
+                }
+            }
+            ids.push(self.face_ids(&items, "runs along")?);
+        }
+        if self.body.is_none() {
+            return Err("there is no body to round yet".into());
+        }
+        if self.unfaithful {
+            return Err(
+                "an earlier feature is not carried over, so the faces it runs along cannot be \
+                 picked on the body"
+                    .into(),
+            );
+        }
+        let feature = self
+            .m
+            .get(number)
+            .and_then(|r| r.index)
+            .ok_or("it could not be read")?;
+        let around = (self.around)(feature).map_err(|why| {
+            format!("the body it rounds cannot be read from the file ({why})")
+        })?;
+        for id in ids.iter().flatten() {
+            let there = |f: &Face| f.matched.iter().any(|m| m.0 == *id);
+            if !around.before.iter().flat_map(|s| &s.faces).any(there) {
+                return Err("a face it runs along is not on the body the file had before it".into());
+            }
+        }
+        let mut edges: Vec<V3> = Vec::new();
+        for solid in &around.before {
+            let of = |side: &[u32]| -> HashSet<usize> {
+                solid
+                    .faces
+                    .iter()
+                    .filter(|f| f.matched.iter().any(|m| side.contains(&m.0)))
+                    .flat_map(|f| &f.loops)
+                    .filter_map(|l| match l {
+                        brep::Loop::Edges(edges) => Some(edges.iter().map(|e| e.0)),
+                        brep::Loop::Vertex(_) => None,
+                    })
+                    .flatten()
+                    .collect()
+            };
+            let mut shared: Vec<usize> = of(&ids[0]).intersection(&of(&ids[1])).copied().collect();
+            shared.sort_unstable();
+            edges.extend(shared.iter().map(|&e| solid.inner[e][1]));
+        }
+        if edges.is_empty() {
+            return Err(
+                "its two sides share no edge, and SolidCraft rounds only faces that meet in one"
+                    .into(),
+            );
+        }
+        // every edge the round runs on along is named, because SolidCraft's own chain can
+        // reach further than the file's
+        let (chain, pieces) = self.chain_of(Some(feature), &edges, &[]);
+        edges.extend(pieces);
+        while chain {
+            let next: Vec<V3> = around
+                .before
+                .iter()
+                .flat_map(|solid| crate::blend::runs_on(solid, &edges))
+                .filter(|p| !edges.contains(p))
+                .collect();
+            if next.is_empty() {
+                break;
+            }
+            edges.extend(next);
+        }
+        let fillet = Fillet {
+            name: name.to_string(),
+            edges: edges.into_iter().map(vec3).collect(),
+            radius,
+            tangent_chain: false,
+            feature: Some(feature),
+        };
+        let way = self.fillet_ways.iter().find(|(n, _)| n == name).map(|w| w.1);
+        match way.and_then(|way| fillet.asked(way)) {
+            Some((each, said)) => {
+                self.lose("degraded", name, said, "fillet-way");
+                self.out.steps.extend(each.into_iter().map(Step::Fillet));
+            }
+            None => self.out.steps.push(Step::Fillet(fillet)),
+        }
+        self.built.push((number, Built::new(name, Kind::Fillet)));
+        Ok(())
+    }
+
     fn fillet(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
         let m = self.m;
+        if self.prop(properties, 10, n::FACE_FILLET_SIDES).is_some() {
+            return self.face_fillet(number, properties, name);
+        }
         let Some(Body::FilletSets { sets }) =
             self.prop(properties, 0, n::FILLET_SETS).map(|r| &r.body)
         else {

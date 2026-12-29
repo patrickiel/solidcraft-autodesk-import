@@ -1485,6 +1485,16 @@ names in the file: the M other edges whose rounds the final body has are rounded
 place"), dropped when none was. No part shows this rule alone yet: `Clutch Shoe - 2.ipt`
 and `bar.ipt` need an extrude "to a face" first.
 
+**Face fillet** (FORMAT.md "Face fillet") → `solid.fillet` with the edges that a face of the one
+side shares with a face of the other, on the file's body just before the feature, and
+`tangent_chain: false`: every edge the round runs on along is named, because SolidCraft's chain can
+reach further than the file's (`obudowa_wirnika-silnik.ipt` `Zaokrąglenie powierzchni2`: 12.6 mm³ too
+much, the edge the file rounds two features later). `feature-error` when a side or its radius is not
+read, when an earlier feature is lost, when a face is not on that body and when the two sides share
+no edge. A round that takes a whole face away is refused by SolidCraft (`Cubierta lateral.ipt`).
+Exact on both routes: 14 of the 19 parts that have one; in the other five something else stops
+them, except in `Cubierta lateral.ipt`.
+
 **Chamfer** → `solid.chamfer {edges: [[x, y, z], ...], distance, distance2? | angle?, flip?, name}`
 (document: `{"type": "chamfer", edges, distance, distance2?, angle?, flip?}`).
 

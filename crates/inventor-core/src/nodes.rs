@@ -90,6 +90,8 @@ pub const CLASS_BASE: &str = "2d11a90c";
 pub const CLASS_COMBINE: &str = "336723c0";
 /// The direct edit `Size`.
 pub const CLASS_SIZE: &str = "99316e46";
+/// `Face Fillet`.
+pub const CLASS_FACE_FILLET: &str = "07939640";
 /// `Rib`.
 pub const CLASS_RIB: &str = "e0d168d9";
 /// `Thicken`.
@@ -152,6 +154,10 @@ pub const LOOP: &str = "a3277869";
 pub const ENTITY_REFERENCE: &str = "90874d13";
 pub const FILLET_SETS: &str = "1b48e9da";
 pub const FILLET_SET: &str = "aad64116";
+/// The two sides of a face fillet, one side, and a face of a side.
+pub const FACE_FILLET_SIDES: &str = "d524c30a";
+pub const FACE_FILLET_SIDE: &str = "04d026d2";
+pub const FACE_FILLET_FACE: &str = "2801d6c6";
 pub const CHAMFER_KIND: &str = "7daa0032";
 /// Hole features (FORMAT.md "Hole"): the kind, the list of centre points, the placement of a
 /// hole without centre points, the note of a tapped hole, and that of a tapered pipe thread.
@@ -510,6 +516,18 @@ pub enum Body {
     FilletSet {
         edges: u32,
         radius: u32,
+    },
+    /// The two sides of a face fillet: [`Body::FaceFilletSide`]s.
+    FaceFilletSides {
+        sides: [u32; 2],
+    },
+    /// The faces of one side of a face fillet: [`Body::FaceFilletFace`]s.
+    FaceFilletSide {
+        faces: Vec<u32>,
+    },
+    /// A face of a side: its face item.
+    FaceFilletFace {
+        item: u32,
     },
     EdgeCollection {
         items: Vec<u32>,
@@ -1461,6 +1479,31 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
                 radius: r.reference()?,
             }
         }
+        FACE_FILLET_SIDES => {
+            r.head_b()?;
+            let first = r.reference()?;
+            let between = r.reference()?;
+            let second = r.reference()?;
+            match (between, r.done()) {
+                (0, Ok(())) => Body::FaceFilletSides {
+                    sides: [first, second],
+                },
+                _ => Body::Undecoded,
+            }
+        }
+        FACE_FILLET_SIDE => {
+            r.head_b()?;
+            match r.refs(2) {
+                Ok(faces) => Body::FaceFilletSide { faces },
+                Err(_) => Body::Undecoded,
+            }
+        }
+        FACE_FILLET_FACE => {
+            r.head_b()?;
+            Body::FaceFilletFace {
+                item: r.reference()?,
+            }
+        }
         EDGE_COLLECTION => {
             r.head_b()?;
             Body::EdgeCollection { items: r.refs(2)? }
@@ -2319,7 +2362,7 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 98] = [
+        const KNOWN: [&str; 101] = [
             BLOCK_ENTITY,
             BLOCK,
             PLACED_BLOCK,
@@ -2407,6 +2450,9 @@ impl<'a> Model<'a> {
             ENTITY_REFERENCE,
             FILLET_SETS,
             FILLET_SET,
+            FACE_FILLET_SIDES,
+            FACE_FILLET_SIDE,
+            FACE_FILLET_FACE,
             EDGE_COLLECTION,
             EDGE_ITEM,
             EDGE_ID,
