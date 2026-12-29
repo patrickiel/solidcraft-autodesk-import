@@ -18,7 +18,9 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-Nothing is open.
+- May one more SolidCraft limit be reported? It answers "unknown profile" for a region in the corner between two circles
+  and a conic; a small sketch of its own shows it, no third-party data. Example: Extrude11 of `Minolta 2006-3309-2 v9.f3d`.
+  Recommendation: yes, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
 
 Answered (owner, 2026-12-29), in force:
 
