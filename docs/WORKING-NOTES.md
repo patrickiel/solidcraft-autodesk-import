@@ -575,6 +575,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
   point alone fails: "selected emboss face has no persistent identity"; another name: "no
   longer exists as it was picked; reselect it". An extrude from a face takes the point.
+- **`sheet.recognize` drops a fillet along a plate's edge without a word** (0.72.1).
+  `472-3413.ipt`, a 3.2 mm plate: 16708.75 mm³ and 11677.77 mm² before it, 17402.90 and 12125.69
+  after it (+4.2 %), no error. The fold after it gives the same solid with and without the fillet's
+  step. The self-check finds it and the part keeps its exact solid.
 
 ### Bodies
 
