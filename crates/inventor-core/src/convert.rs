@@ -5106,7 +5106,11 @@ impl<'a> Converter<'a> {
     fn features(&mut self) {
         let m = self.m;
         for &number in m.failed.keys() {
-            if matches!(m.type_of(number), Some(n::FEATURE | n::MIRROR)) {
+            let feature = matches!(
+                m.type_of(number),
+                Some(n::FEATURE | n::MIRROR | n::RECTANGULAR_PATTERN | n::CIRCULAR_PATTERN)
+            );
+            if feature {
                 self.out.counts.unsupported += 1;
                 self.unfaithful = true;
                 let name = self.name_of(number, "Feature");
@@ -12066,6 +12070,15 @@ mod tests {
             assert_eq!(named.0, "feature-kind");
             assert!(named.2.contains(said), "{}", named.2);
             assert!(names(kind).contains(&"Inner1".to_string()));
+        }
+    }
+
+    #[test]
+    fn a_pattern_that_cannot_be_read_is_named() {
+        for kind in [n::RECTANGULAR_PATTERN, n::CIRCULAR_PATTERN, n::MIRROR] {
+            let lost = lost_of_a_holder(kind);
+            let named = lost.iter().find(|l| l.1 == "Holder1");
+            assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{kind}: {lost:?}");
         }
     }
 
