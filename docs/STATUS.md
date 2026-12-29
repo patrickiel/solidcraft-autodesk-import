@@ -153,10 +153,9 @@ What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open q
 below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep holds 40 / 24 / 1.
 
 What the first rounds left, by components that name the reason (alone or beside others):
-- `profile-curve` 175, the only kind of reason of 37: loop not closed by whole curves 136, no
-  curve of a loop left 50, loop closed the other way round 13. The pieces name curves the
-  sketch no longer holds, and no table from old to new ids is in the stream
-  (`docs/fusion/FORMAT.md`).
+- `profile-curve`, loop not closed by whole curves: 3 in 3 files, one alone (`DUAL Encoder.f3d`,
+  whose bodies hold it then); nothing to gain (`docs/fusion/FORMAT.md`, "A start face kept
+  beside others"). No table from old to new curve ids is in the stream.
 - OffsetFaces 11 in 10 files, none alone: a face not stored 8 (its copy stands under other ids,
   `docs/fusion/FORMAT.md` "OffsetFaces"), three others 1 each. Where it is read SolidCraft may
   still refuse the offset ("no certified bound", "a blend on a moved face could not be taken

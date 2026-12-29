@@ -1928,6 +1928,13 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       kept beside the body that took them in, as in `SINGLE Encoder.f3d`. SolidCraft also refuses
       Extrude42 (28434) as written ("has no closed profiles" of its face). So the rule was not
       made: `XY Cable Chain Bridge` speaks against kept faces alone, and no file gains by it.
+      Counted over the corpus (2026-12-29, by `--history-blockers`): "loop not closed by whole
+      curves" is left in 3 components of 3 files. Extrude29 is the only extrude, and the only one
+      nothing else in the reading holds; the others are revolves, which have no such start face,
+      each held by more: Revolve1 (238725) of `[a]_cover_bearing_x2` in `ba_drive_units.f3d`,
+      and Revolve7 (10856) of `FILTERFINAL v3` in `Original Filter_Challenge Research_CAD.f3d`.
+      Of the profiles refused as `profile-open` or `profile-pieces` only Extrude13 (63395) of
+      `Iteration 1.f3z` is held by nothing else (two components, the file has two more that are refused).
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check
