@@ -23,7 +23,9 @@ undo. An item leaves when it is answered.
   would do the same) give exactly the stored solid. Measured: three more files with their whole history, five
   more components (two PrintNC rails among them), no file more as exact solids, for they are that already.
   Recommendation: no, the history would no longer be the designer's. Until then these files open as their exact
-  solids; the code waits on the branch `chamfer-corner-pieces`.
+  solids; the code waits on the branch `chamfer-corner-pieces`. Likely needless now: SolidCraft 0.72.1 cuts that
+  corner itself (`corner: "chamfer"`), and `Soft Jaw.f3d` gives its stored solid so (`docs/WORKING-NOTES.md`
+  "Chamfers at a corner"); the other files are to be measured with it first.
 - May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
   ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
   text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
@@ -127,7 +129,7 @@ What reading alone holds is spread thin: no kind holds more than 3 files by itse
 left of each step (upper bounds are in the tool's output):
 
 - Profiles of faces, the rest: face not read (3 / 2 / 2: `HapCompass`, `FlangeCutter`; two forms of the recipe are in `docs/fusion/FORMAT.md`, not decoded), several faces with one not read (2 / 1 / 1), several copies of a face (1 / 1 / 1: `PrintNC-V3.0`), a revolve's (2 / 2 / 0), face not stored (1 / 1 / 0), a face of a component that stood elsewhere whose outline is not read (4 / 3: a weighted spline of degree 5, which a sketch of SolidCraft does not take).
-- Fillets, the rest: nothing more to gain on SolidCraft 0.68.0. A tangency weight (14 / 9 / 9) and a choice of chamfer corner (4 / 3 / 1) SolidCraft does not have; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read)
+- Fillets, the rest: nothing more to gain on SolidCraft 0.72.1. A tangency weight (14 / 9 / 10) and a chamfer corner that is a blend (header 2 or 3: 4 / 3 / 1) SolidCraft does not have; a chamfer's first face not told (6 / 6 / 0) and a level edge between faces of equal height (2 / 1 / 0) free no component, a full round of other faces (1 / 1 / 1) cannot be asked for; the variable radius (4 / 4 / 3, one component in three copies) lacks its law between the middle points; the two chord lengths also have a tangency weight (`docs/fusion/FORMAT.md`; the other forms are read)
 - Pattern of a DerivedBaseFeature (6 PrintNC files); the rest of the mirrors is held by something else as well (a Mirror or pattern of a Mirror or pattern is read, and one of a Thread with the size it sets: 5 components read)
 - Extents at an object, the rest: a start on a curved or slanted face and an end at a body with several faces there, which SolidCraft does not have; a face not stored, an object not read (ends on curved and slanted faces, of a face's extrude, of either side and at a face that runs along the extrude are read)
 - DeleteFace: a point on a face with a spline surface is read; the 5 components read by it stay exact solids, each by another DeleteFace SolidCraft refuses (planar neighbours, corner of a round, tangent chain)
@@ -171,7 +173,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
 - **A base-feature solid SolidCraft does not take** (SolidCraft's): 25 / 21, 8 files held by it alone
   (five Adafruit boards, `Voron2_Frame.f3d`, a McMaster screw, `6055 HSTX to DVI Adapter.f3d`).
 - **A chamfer 0.4 mm² off** where cylinders run into the chamfered edge: `Soft Jaw.f3d`, 3 files held by it alone;
-  the edges and the size are the file's, whose fault is not settled.
+  the edges and the size are the file's. SolidCraft's mitred corner is the cause, `corner: "chamfer"` the cure (measured, not written yet).
 - Histories on an imported body that "needs repair before it can be modelled": about 15 files, refused. Mostly the
   file's own vertex tolerances, which STEP cannot carry; not explained: the VEX angles and channels and others
   (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.

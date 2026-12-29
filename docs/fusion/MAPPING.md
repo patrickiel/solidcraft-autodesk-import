@@ -2777,12 +2777,13 @@ Still refused by name: a tangency weight other than 1, variable radius, chord le
 or a fillet that names no size (`no radius`, `fillet-header`), a full round of other faces, a
 chamfer whose header has 2 or 3 where the others have 1 (`chamfer-header`), a pick that keeps
 no edge (`edge not stored`).
-What SolidCraft 0.68.0 can take of them (own blocks and stadiums; how each is written:
+What SolidCraft 0.72.1 can take of them (own blocks and stadiums; how each is written:
 `docs/WORKING-NOTES.md` "Fillets"):
 
 - **A tangency weight: nothing.** No style of its fillet has another section than the circle's
   (or its ellipse), so the conic of FORMAT.md "Fillet" cannot be asked for. The most common of
-  these forms: 14 components of 9 files, 9 held back by it alone.
+  these forms: 14 components of 9 files, 10 held back by it alone; the three files that lack only one
+  component of these forms (`CUBIC TORCH v11`, `Toy Car with Animatiion`, `wheel_mesh`) all have it.
 - **A chord length** is SolidCraft's `chord`, the same measure; both samples have a tangency
   weight beside it, so neither can be built.
 - **A variable radius** is `variable`, or `spline` with radii and knots. On a closed loop the
@@ -2790,6 +2791,14 @@ What SolidCraft 0.68.0 can take of them (own blocks and stadiums; how each is wr
   varying edge alone. The law between two `MidParams` is not known, and the one component it alone
   holds back (`Flip Chip` of `Motorcycle Suspension Linkage.f3d`, three copies of the file) has a
   Split in front of it that SolidCraft does not make.
-- **A chamfer's header of 2 or 3:** `solid.chamfer` has no choice of corner. `Case` of
+- **A full round of other faces:** SolidCraft's `full_round` takes three flat faces with parallel
+  sides, so not 8870 of `Carriage` (FORMAT.md "Fillet"), the one component it holds back.
+- **A chamfer whose first face is not told** (6 components of 6 files) **or lies at a level edge between faces of
+  equal z** (2 of 1 file): none is held back by these alone. `Screaming Rubber Chicken Mod` of
+  `Prusawire.2026.R1_Modeled_Belts.f3z` has both and nothing else. Read by way of trial (the normal of an elliptical
+  cylinder, names matched without a later step's mark, FORMAT.md "Chamfer"; either face at the level
+  edge) its history is written whole, and SolidCraft refuses 11 of its fillets, from Fillet1 on, and Chamfer3.
+- **A chamfer's header of 2 or 3:** the choices of `solid.chamfer` are `mitre` and `chamfer`, the
+  flat face header 1 stands for (`docs/WORKING-NOTES.md` "Chamfers at a corner"); neither is a blend. `Case` of
   `EnderWire-Open-Initial.f3z` is the one component 3 alone holds back; its stored body has a
   surface that is not carried over, so nothing would confirm its history.

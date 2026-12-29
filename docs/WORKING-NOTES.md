@@ -312,7 +312,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     "start"}`; `type` beside the feature's own is refused. **A key it does not know is ignored
     without a word** (`rho`, `weight`, `tangency_weight`, `tension`, `conic`: the same volume).
     There is no tangency weight: on an edge of 90°, 10 mm, `constant`, `curvature` and `two_distance`
-    10/10 all take off 0.2146018 · R², the circle's.
+    10/10 all take off 0.2146018 · R², the circle's (the same on 0.72.1).
+  - `type: full_round` (0.72.1) takes three flat faces in order, the outer two parallel; no
+    cylinder and no slanted side.
   - A `variable` fillet of all edges of a closed tangent loop fails. The straight edges of a slot's outline
     first (constant, `tangent_chain: false`) and then one `variable` fillet for each arc
     builds; the arcs first and then the lines fails (`trim_leaks`).
@@ -381,8 +383,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   histories compares such a body by `check_assembly.history_limits`, not as the stored solid.
 - **Chamfers at a corner.** Where three chamfered edges meet SolidCraft lets the three planes
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
-  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. No option of `solid.chamfer` changes it (0.72.1). Repro:
-  `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`.
+  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. Repro:
+  `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`. **`corner: "chamfer"` cuts that
+  face** (0.72.1; `mitre` is the default; for equal distances only; it stands in the command's
+  schema, not in its parameter text, and in a design document as the feature's key `corner`):
+  own box of 20 mm, three edges at 2 mm, 7886.0 mm³ without and 7885.3333 with it, d³ / 12
+  less. The history of `Soft Jaw.f3d` with it on its Chamfer1 gives the stored solid: 182647.39936 mm³ and
+  27722.47129 mm² both, where the default gives 182647.48676 and 27722.87311. The importers do not write it yet.
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
@@ -423,6 +430,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     asked for with the two sizes swapped. It is the face whose boundary runs downwards along the
     edge: measured on the four upright edges of `solid.box` and of a rectangle extruded up and
     down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
+  - Equal z at a level edge (a box turned by 45° about a level axis; 0.72.1): `flip` does change the
+    face, but which one is first follows no direction: turned further about z by 0, 30, 90 to 270
+    and 330° it is one face of the ridge up to 270° and the other at 330°, at the upper and at the
+    lower edge alike. Likely the last digits of the two z decide; both ways would have to be tried.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
     from the seam. An extruded sketch circle starts on the sketch's x direction from its centre
     (XY and XZ have x = X, YZ has x = Y; free planes their `x_dir`). `solid.cylinder` and the

@@ -4612,6 +4612,11 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   and an entry's tags can be on no stored face (`y_bearing_retainer_x2` of
   `Prusawire.2026.R1_Modele`). A copy of a face kept alone can have the opposite sense of the
   same face of a larger body (the holes, tag `4` 795, of `[a]_heat_set_practice` there).
+  A body's face can carry a later step's mark in a tag the recipe has without it: at both edges of
+  Chamfer1 48347 of `Screaming Rubber Chicken Mod` (design 15 of `Prusawire.2026.R1_Modeled_Belts.f3z`; 1 and 1.9 mm,
+  copies that are ellipses, a flat face met by an elliptical cylinder) the recipe has `3` [519] and
+  `1` [519] with `1` [521], the body `3` [519, -565] and `1` [519], `1` [521]. Only the names less the negative
+  numbers find both faces with their outward side; without the names, other bodies' faces there have the opposite one.
 - **The distance** is the value of the item's parameter (cm): `d4` = `0.4 mm`, 0.04.
 - **A face at a corner.** Chamfer 1222 of `issue-18-plant-platform/Plant Platform.f3d`:
   one set of 20 edges, 0.4 mm, on a ring segment with a step at either end (8 arcs about
