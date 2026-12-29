@@ -2388,6 +2388,11 @@ that known, so that edges and faces of later features are looked for on the body
 carried over"). Not in a part that ends without a solid, where nothing checks the result.
 Such a feature stays out of the second conversion for its first reason, also when its edges or
 faces could be found then: SolidCraft refuses what changes nothing (`Fillet1` of `Fan Cover Mold`).
+Two limits hold after such a loss. A lost *derived solid* leaves the body unknown all the same: it
+is a body of its own, and later sketches project its edges (`circuitbase.ipt`). And a projected
+curve is no longer looked for on the final body, only by its name and on the file's body at the
+sketch's place: the final body can have the circle where the body then had a part of it
+(`FAB-P0003 - Support Bracket_V2_YL.ipt`).
 
 *Which steps are a feature's.* The features named as makers (at any place of the list) by the
 names made in a step are the step's features; the oldest step that names a feature is its

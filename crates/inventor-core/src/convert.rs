@@ -392,6 +392,8 @@ pub(crate) struct Converter<'a> {
     body: Option<[V3; 2]>,
     /// a feature that shapes the body was lost
     unfaithful: bool,
+    /// The body counts as the one the file had only by the proof that a lost feature left it so.
+    on_proof: bool,
     angle_params: HashSet<u32>,
     /// parameter node number -> emitted name
     param_names: HashMap<u32, String>,
@@ -780,6 +782,7 @@ impl<'a> Converter<'a> {
             made: HashMap::new(),
             body: None,
             unfaithful: false,
+            on_proof: false,
             angle_params: HashSet::new(),
             param_names: HashMap::new(),
             param_prefix: "",
@@ -2750,6 +2753,10 @@ impl<'a> Converter<'a> {
         match then {
             Then::At(at, _) => Ok(at),
             Then::Differs(then) => Err(format!("{name}; {then}")),
+            // the last look, at the final body, is a guess: not after a loss
+            Then::Unknown(then) if self.on_proof => {
+                Err(format!("{name}; {then}; and an earlier feature was lost"))
+            }
             Then::Unknown(then) => self
                 .source_edge(st, stored)
                 .map_err(|shape| format!("{name}; {then}; {shape}")),
@@ -5103,10 +5110,23 @@ impl<'a> Converter<'a> {
     }
 
     /// Whether the history kept with the stored solid proves that this entry left every solid
-    /// of the part as it was: when it is lost, the body is still the one the file had.
+    /// of the part as it was: when it is lost, the body is still the one the file had. Not so
+    /// what brings in a body of another part: its own edges are missing then.
     fn left_the_solids(&self, number: u32) -> bool {
+        if self.kind_in_words(number) == "derived solid" {
+            return false;
+        }
         let index = self.m.index_of(number);
         index.is_some_and(|i| self.inert.contains(&i) || self.idle.contains_key(&i))
+    }
+
+    /// Notes what a lost entry means for the body the later ones work on.
+    fn lost_entry(&mut self, number: u32) {
+        if self.left_the_solids(number) {
+            self.on_proof = true;
+        } else {
+            self.unfaithful = true;
+        }
     }
 
     fn features(&mut self) {
@@ -5236,7 +5256,7 @@ impl<'a> Converter<'a> {
                         index: m.index_of(number),
                         solid: None,
                     });
-                    self.unfaithful |= !self.left_the_solids(number);
+                    self.lost_entry(number);
                     continue;
                 }
             };
@@ -5266,7 +5286,7 @@ impl<'a> Converter<'a> {
                     index: m.index_of(f.number),
                     solid: None,
                 });
-                self.unfaithful |= !self.left_the_solids(f.number);
+                self.lost_entry(f.number);
                 continue;
             };
             if kind == Kind::Body {
@@ -5498,11 +5518,10 @@ impl<'a> Converter<'a> {
                 self.built.retain(|(number, _)| *number != f.number);
                 // a surface leaves the body as it was, and so does what the file's own history
                 // proves to have changed no solid
-                let inert = self.left_the_solids(f.number);
                 if self.makes_a_surface(f) {
                     self.out.surface_lost = true;
-                } else if !inert {
-                    self.unfaithful = true;
+                } else {
+                    self.lost_entry(f.number);
                 }
                 if let Some(note) = self.out.features.last_mut() {
                     note.lost = Some(reason.clone());
