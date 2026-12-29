@@ -1253,7 +1253,7 @@ flange).
 | `fc203f47` | the section: property 0 of the Plate |
 | `90874d28`, `ce52df40` | a boolean, the sketch's normal |
 | `299b2dce` or 0 | set when it is joined to a sheet |
-| `90874d26` or 0 | the bend radius, in some files |
+| `90874d26` or 0 | the bend radius; 0: the stored step has sharp corners |
 | `5e50b969` | the side of the thickness, seen against the sketch's normal and walking along the chain: 0 right, 1 left, 2 half on each side |
 
 - **`716090b3`**, how far it goes, tied to the chain by the same bound; its last 16 bytes: the
@@ -1263,8 +1263,15 @@ flange).
 - **Joined to a sheet there is no `716090b3`** (property 16 is 3, 12 is set): `Chassis Base L.ipt`,
   `Channel - Spring Clip.ipt`, `Drag Lever Spring Arm.ipt`, `Ch6_tut1.ipt`, `Mounting Bracket.ipt`,
   `Hard Drive Bracket.ipt`, `474-3315.ipt`. What says where such a one ends is open.
+- **Without a radius in the chain** the Plate's stored step has sharp corners and its first Bend
+  entry rounds them: `Case Top.ipt` 210240.00 mm³ after `Plate1`, 209930.97 after `Bend1`;
+  `CDROM Bracket 02.ipt` 8800.00 and 8714.16. The radius of `0455b440` gives the second solid.
+- **A Bend can also join two plates drawn apart** (open, not read): after the Plate the stored step
+  has the new plate as a body of its own, after the Bend one body (`Plate2` and `Bend2` of
+  `Case Top.ipt`, `Plate4` and `Bend4` of `CDROM Bracket 02.ipt`, `Plate2` with two lumps and
+  `Bend3` to `Bend6` of `Motherboard Support.ipt`).
 - The chain can hold a spline: alone (`472-3312.ipt` to `472-3372.ipt`), of class `3e55d947`
-  (`474-3321.ipt` to `474-3327.ipt`), or among other curves (`474-3311.ipt`).
+  (`474-3321.ipt` to `474-3327.ipt`), or otherwise (`474-3311.ipt`, `474-3312.ipt`).
 
 **Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
 layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.
