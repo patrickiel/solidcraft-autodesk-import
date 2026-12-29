@@ -2442,6 +2442,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "features-failed" => ("Feature with an error in Fusion left out", "feature", "dropped"),
         "align-fixed" => ("Align as a fixed move", "align", "degraded"),
         "move-fixed" => ("Move without its parameters", "move", "degraded"),
+        "cut-of-nothing" => ("Cut before the first body left out", "extrude", "dropped"),
         "split-face-nothing" => ("SplitFace that divides nothing left out", "split_face", "dropped"),
         "faces-not-moved" => ("MoveFace that changes no face left out", "move_face", "dropped"),
         "faces-one-by-one" => ("MoveFace or OffsetFaces as one feature for each face", "move_face", "degraded"),

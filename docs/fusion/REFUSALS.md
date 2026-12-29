@@ -265,6 +265,8 @@ the edges gave no feature here the file's solid.
 | `Design 19 v1.f3d` (there), Fillet1, 60 mm | 666484.682 / 677658.934 mm³, 61393.102 / 61394.318 mm² | the file's round has its full width to the end, SolidCraft's has not |
 | `sr42-keyboard` (`.f3d`), Fillet13, 2 mm on 6 edges | 74803.158 / 74803.813 mm³, 34141.317 / 34143.151 mm² | at the edge through (56.65, -38.6, 5.1) the file's round runs on below z 3.1 across a step: a cylinder of 16.128 against 12.566 mm² |
 | `Filter_Challenge Exercise_CAD.f3d` (`autodesk-learn-dts-design-a-water-filter-...`), `Clamping Insert`, Fillet1, 1 mm on the 12 edges of a window through a ring | 17064.911 / 17064.555 mm³, 7129.498 / 7129.653 mm² | the four corners on the ring's hollow side: the file has a torus piece of 3.458 mm², SolidCraft a spline face of 3.639 |
+| `End Outer` of `Parametric Cable Drag Chain.f3d`, Fillet1, 0.8 mm on three edges in one line (x 36, z -3.25), the sides between faces at 120°, the middle at 90° | 0.345 / 1.571 mm³ taken off | the file runs the sides' cylinder on through the middle, cut off by z -3.25 (one face of 7.7325 mm²); SolidCraft gives the middle a tangent round of its own (13.3204). Other than the file's too: the sides alone, the middle alone, each with and without the chain. The body of 321.07 mm³ the file keeps from Extrude6 on is the half that join took in |
+| `RobotDyn Expansion Board w/ encoder v5` of `SINGLE Encoder.f3d`, Fillet1, 3.5 mm on 16 edges, and Fillet3, 3.5 mm on both edges of a step 3.5 mm high | Fillet1 adds 239.591 / 145.107 mm³, Fillet3 +8.206 / -8.206 | a hollow and a full round that need more than the face between them: the file leaves the hollow one and moves the other to meet it (Fillet3: by 0.94 mm), SolidCraft the other way round. Hollow edges first as a fillet of their own: 258.693. All between is the file's. It also stores four bodies of features that are gone, which no history gives |
 | `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.54 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the ring beside the edge is 2.242 mm high and ends in a hollow edge: the file ends the round on that edge, its torus moved by 0.0175 mm so that it passes through it; SolidCraft rolls past it also with `overflow: "keep_edges"` |
 | `led strip` of `macro keyboard v2.f3z`, Chamfer3 | 2828.454 / 2828.787 mm³ | flat corner faces where the three edges are not at right angles |
 | `MotorPulleySup` of `MOD_JOINT`, Chamfer11, 2.5 mm | 2181.549 / 2179.299 mm³, 2349.755 / 2343.983 mm² | at (-7, ±17) the file's chamfer runs on up the step beside it, to z 10; SolidCraft's stops at the edge's end, z 1 |
@@ -345,14 +347,11 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed
   once). With Fillet2 and Fillet5 each as one feature every step up to Fillet5 is the file's; from
   Extrude6 (a cut) on 0.051 mm² are missing, then Fillet3 is built otherwise.
-- Departs before the refused feature, cause not found (command line, 0.72.1). The two of the drag
-  chain together would make their file whole:
-  - `Parametric Cable Drag Chain.f3d`: `End Outer` is equal up to Extrude5; from the step of Extrude6
-    (a join) the file keeps one body of 321.07 mm³ more, as large as one of the two halves the join connects, to
-    the end. `Parametric Cable Chain v10` departs so at Combine1 (6 bodies kept), and
-    `RemoveBody` then names a body that is not there.
+- Departs before the refused feature, cause not found (command line, 0.72.1):
   - `RobotBody` of `Motor design v3.f3d`: EdgeFlange3 (117342.565 against 117492.865 mm³).
   - `IC4 Mount` of `bike mount v4.f3d`: Extrude2, a join (15010.09 against 17283.89 mm³).
   - `BF12 Riser` of `BKHM12_BF12_Risers.f3d`: OffsetFaces2 (48842.262 against 48835.819 mm³).
   - `Minolta 2006-3309-2 v9.f3d`: its modelled Thread1; Extrude11 then has a point in no region of `Sketch16`.
-- `SINGLE Encoder.f3d`: Extrude7 to 9 cut before the component has a body.
+- `Parametric Cable Chain v10` of `Parametric Cable Drag Chain.f3d`: its Combines are the file's; `RemoveBody` names
+  `Body 15857`, the target of Combine2, which Extrude13 (a join that names no bodies, three become
+  one) took in under another name. The component keeps no body of its own; its file waits for `End Outer` too.

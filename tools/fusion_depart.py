@@ -84,10 +84,9 @@ def kept(file, work):
         answers, _ = measured(design, [design["features"][-1]["id"]], work)
         if not answers:
             return None, unread
-        for feature, body in zip(design["features"], answers[0]):
-            bodies.setdefault(int(feature["name"].split(".")[0]), []).append(body)
-        if len(design["features"]) != len(answers[0]):
-            return None, unread
+        # an import of several solids gives each a name of its own: "13.9", "13.9 (2)"
+        for body in answers[0]:
+            bodies.setdefault(int(body["name"].split(".")[0]), []).append(body)
     for step in range(1, steps["steps"] + 1):
         out.append(total(bodies.get(step, [])))
     return out, unread

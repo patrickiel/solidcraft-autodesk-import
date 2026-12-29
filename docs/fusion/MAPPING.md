@@ -1150,8 +1150,10 @@ component stays its solids):
   kept only nearly. Whole they are when they have an edge for each side face the extrude made,
   or for each number of one (an edge cut in two has two of one number); where a blob's start
   faces do not agree, those alone count whose straight edges all lie in its flat side faces.
+  Last, a blob's only start face, of straight edges that all lie in the extrude's own flat side
+  faces, counts though a side face is gone, when it has as many edges as the highest number asks for.
   Without such faces the rules above decide; start faces of which some are
-  gone are not used, as they do not say what is missing (FORMAT.md "Extrude", "A start face kept beside others").
+  gone are not used else, as they do not say what is missing (FORMAT.md "Extrude", "A start face kept beside others").
   The stored solids decide as for every history. `profile-sketch` says which case it is (FORMAT.md
   "Extrude", "Which sketch"): `a sketch text: ...`, `single sketch curves`, `no profile`,
   `of several sketches`, `sketch not named`, `sketch not in the file`, `no sketch
@@ -2565,7 +2567,9 @@ tried in SolidCraft.
    asks for it is `Crankcase body` of `3D Printable Radial Engine`. Not built.
    A joining extrude that made its bodies and whose selections name no body record
    (`history::joins_nothing`) is a `new_body`: a join would meet every body it touches, or have
-   none. Loss `join-new-body`, degraded; confirmed: `planet 4 v2` of `MGB_3.f3z`.
+   none. Loss `join-new-body`, degraded; confirmed: `planet 4 v2` of `MGB_3.f3z`. A cut that names
+   none and has only sketches in front of it (`history::cuts_nothing`) is left out: loss
+   `cut-of-nothing`, dropped.
    A Split needs names nearly always, for both pieces are there from then on: the
    next cut of `1 - 1x1 Angle (Regular 2-Wide).f3d` would take the piece its user kept.
    The several bodies of one feature are named (`history::Taken`, `made_one`, `name_made`) for a joining extrude of a

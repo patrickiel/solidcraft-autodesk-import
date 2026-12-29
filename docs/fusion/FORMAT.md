@@ -1894,7 +1894,11 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       `Main.f3z` Extrude8 (7794) 6 of 7, `PrintNC V4 Metalcutter V4.0.39-B2.f3d` 4567283 37
       of 65; `body.f3z` Extrude2 (1099) alone has them all (68 for 33). Tried on the kept faces
       alone, Extrude1 of `XY Cable Chain Bridge` (PrintNC) is 1126.4 mm³ short of the file's
-      step 2: not used. Lead: each side face left has material on one side, which names a
+      step 2. **Alone it does tell where its edges all lie in the extrude's own side faces**:
+      `SINGLE Encoder.f3d` Extrude16, 28 edges, the numbers 3 to 29 without 27. Its sketch was changed
+      under the profile (a strip of 27 by 2.5 mm between the outer line and the hole is open now)
+      and the records' loop closes round the outside, six regions for one; the face gives the
+      17135.159 mm³ of the file's step 12, and every step up to Extrude18 is the file's. Lead: each side face left has material on one side, which names a
       region of the sketch beside its edge; not tried. No whole file waits for it.
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
@@ -3626,8 +3630,8 @@ version 8 have either): the GUID, u32 36 and UTF-16, ends the lists. The last th
   join among them made a body of its own (above). A cut among them can stand in front of every
   body of its component (the first three cuts of `SINGLE Encoder.f3d` and `DUAL Encoder.f3d`,
   two revolves of a component without bodies in `MGB_3.f3z`): it changed nothing, and SolidCraft refuses a cut with no body.
-  Leaving it out was tried: `SINGLE Encoder` then stops at its Extrude27, a face SolidCraft
-  finds "on the nearest geometry", so the import does not do it.
+  The bodies it cut belong to features that are gone: the blob's steps 2 to 5 of `SINGLE Encoder`
+  keep nine of them (y -123.5 to 4.5, none a maker in the list), four of which the file still stores.
 - **A cut that parts a body** leaves one piece the body's record and makes a record for the
   other, with the cut as its maker (`Iteration 1.f3z` Extrude4: the hub and the ring of
   `1st stage planet carrier`). Which piece has which record is not read; a later cut that

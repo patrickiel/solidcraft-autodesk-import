@@ -9774,6 +9774,13 @@ fn joins_nothing(design: &Design, acts: &Acts) -> bool {
     !acts.made.is_empty() && acts.names_none(design)
 }
 
+/// Whether the cut whose lists `acts` are found no body: it names none, and only sketches,
+/// `before`, stand in front of it (docs/fusion/FORMAT.md "The bodies an extrude or a revolve
+/// acts on").
+fn cuts_nothing(design: &Design, acts: &Acts, before: &[Feature]) -> bool {
+    acts.made.is_empty() && acts.names_none(design) && before.iter().all(|f| matches!(f, Feature::Sketch { .. }))
+}
+
 /// The record of the body a joining extrude went into and the records of the bodies it
 /// took in whole (docs/fusion/FORMAT.md "The bodies an extrude or a revolve acts
 /// on": the participant that is not in list 2, and list 2), when it names exactly one
@@ -13460,6 +13467,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut empty_bases = 0;
     // the joins with nothing to join, which made a body
     let mut joins_of_none = 0;
+    let mut cuts_of_none = 0;
     // the Forms whose bodies are import features, and those that hold no body
     let (mut forms, mut empty_forms) = (0, 0);
     let mut derived = 0;
@@ -16147,6 +16155,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 "new_body"
             }
             1 => "join",
+            2 if header.acts.as_ref().is_some_and(|a| cuts_nothing(design, a, &out.features)) => {
+                cuts_of_none += 1;
+                continue;
+            }
             2 => "cut",
             3 => "intersect",
             _ => return Err(refusal("extrude-operation", "", me("has an operation that is not known"))),
@@ -17193,6 +17205,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("extrude-of-several-sketches", of_several, "an extrude whose profile is of several sketches stands here as one extrude for each sketch");
     lose("thin-outlines-drawn", outlines_drawn, "a thin extrude along the outline of regions its sketch's curves run on beyond stands on a sketch of that outline: it no longer follows its sketch");
     lose("extrude-of-faces-and-sketch", beside_sketches, "an extrude whose profile is faces of a body and regions of a sketch stands here as one extrude of the faces and one of the sketch");
+    lose("cut-of-nothing", cuts_of_none, "a cut that stands before the component has a body and names none changed nothing and is left out");
     lose("join-new-body", joins_of_none, "an extrude is a join in the file and found no body to join there: it makes a new body, as it did in Fusion, and stays one where a body is brought to it");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
@@ -21984,6 +21997,16 @@ mod tests {
         assert!(!nothing(&[&[34], &[], &[17, 15]]));
         assert!(!nothing(&[&[34], &[], &[15]]));
         assert!(!nothing(&[&[34], &[], &[]]));
+        // a cut of none changed nothing where only sketches stand in front of it
+        let cut = |lists: &[&[u64]], before: &[Feature]| {
+            let (meta, bulk) = sweeps(EXTRUDE, sweep(false, 2, lists, 0), &[], &[]);
+            let design = Design::new(&meta, &bulk).unwrap();
+            cuts_nothing(&design, &super::sweep(&design, 10).unwrap().1.unwrap(), before)
+        };
+        let sketch = Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: Value::Null };
+        assert!(cut(&[&[], &[], &[17]], std::slice::from_ref(&sketch)));
+        assert!(!cut(&[&[], &[], &[15]], std::slice::from_ref(&sketch)));
+        assert!(!cut(&[&[], &[], &[17]], &[sketch, Feature::Remove { name: "RemoveBody".into(), body: "Body".into() }]));
     }
 
     /// `tangletron-3000.f3z`, `Rotating Platform`: a join that keeps its tools and a cut both
