@@ -6573,7 +6573,11 @@ the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spaci
   `YFrame` (`PrintNC V4 Metalcutter V4.0.39-B1.f3d`, 14 along 60 mm steps) picks one of the holes
   of `Extrude4`, the one of radius 2.117 mm; the stored body has its 14 copies at y 123.5 to
   903.5, and the holes of radius 2.5175 mm of the same cut only where the sketch has them
-  (y 25, 105, 922, 939). Written so, the history gives the stored solid.
+  (y 25, 105, 922, 939). Written so, the history gives the stored solid. The same with faces
+  of other kinds: pattern 15187 of `Cable_Chain_Mounts_15mm.f3d` gives the stored solid with
+  the picked faces repeated (6677.88 mm³) and not with the features that made them. The
+  picks need not close the pocket: the one of `400x400umx400um_63.5_triangle_microwells v2.f3d`
+  leaves out the wells' tip, and the stored copies have it (943.22849 mm³).
 - Lead: `YRoller` there lacks 199.10 mm³ at y -62.5: `Extrude9`, a join behind `R-Pattern1`
   that fills two holes 3 mm deep, fills four in the stored body, the pattern's copies too;
   its profile is read with the two regions of the sketch only.

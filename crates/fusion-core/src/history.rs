@@ -1124,6 +1124,11 @@ pub struct History {
     /// The fillets, and the chamfers of one distance, whose edges are those of picked faces alone
     /// ([`History::bordering`]).
     pub bordered: BTreeSet<String>,
+    /// The patterns of faces that repeat the features that made the faces, by their names: a
+    /// point on each face the file picks ([`History::faces_repeated`]).
+    pub faced: BTreeMap<String, Vec<[f64; 3]>>,
+    /// Whether these patterns repeat the faces themselves.
+    pub by_faces: bool,
 }
 
 /// Another way to ask SolidCraft for the same fillet or chamfer (docs/fusion/MAPPING.md "A
@@ -1483,6 +1488,22 @@ impl History {
             }
         }
         out.turns.keys().any(|n| !self.turns.contains_key(n) && !self.unchained.contains(n)).then_some(out)
+    }
+
+    /// The history with its patterns of faces as patterns of the faces the file picks, not of
+    /// the features that made them (docs/fusion/MAPPING.md "RectangularPattern"). `None`: it has
+    /// none, or is so already.
+    pub fn faces_repeated(&self) -> Option<History> {
+        if self.by_faces || self.faced.is_empty() {
+            return None;
+        }
+        let mut out = self.clone();
+        out.by_faces = true;
+        for l in out.losses.iter_mut().filter(|l| l.code == "faces-repeated") {
+            l.count = l.count.saturating_sub(self.faced.len());
+        }
+        out.losses.retain(|l| l.code != "faces-repeated" || l.count > 0);
+        Some(out)
     }
 
     /// Whether it holds a cut that [`History::cuts_turned`] can turn.
@@ -2514,6 +2535,15 @@ impl History {
                     "pitch": pitch.to_string(), "turns": turns.to_string(), "section": "circular", "operation": "new_body", "body_names": [body], "component": component,
                 }),
             });
+        }
+        if self.by_faces {
+            for (feature, written) in self.features.iter().zip(&mut out) {
+                let (Feature::Pattern { name, .. } | Feature::Circular { name, .. }) = feature else { continue };
+                if let Some(points) = self.faced.get(name) {
+                    written["features"] = json!([]);
+                    written["faces"] = json!(points);
+                }
+            }
         }
         if self.turns.is_empty() && self.as_one.is_empty() {
             return out;
@@ -11978,6 +12008,13 @@ fn held_faces(design: &Design, shared: &Shared, component: u64, list: &[u64], ho
     }
 }
 
+/// A point on each face the holder `holder` of a pattern of the component `component` lists, as
+/// the model blob keeps it alone. None: a face is not found so.
+fn faces_held(design: &Design, shared: &Shared, component: u64, holder: Option<u64>) -> Option<Vec<[f64; 3]>> {
+    let list = listed(design, holder?).filter(|l| !l.is_empty())?;
+    selected_faces_by(design, shared, component, &list, deleted_point).ok()
+}
+
 /// Whether the feature at `at` cuts with more than one region of its sketch.
 fn cuts_several(features: &[Feature], at: usize) -> bool {
     matches!(features.get(at), Some(Feature::Extrude { points, operation: "cut", .. }) if points.len() > 1)
@@ -13926,6 +13963,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut held = Vec::new();
             // whether each copy of the features is one new body more
             let mut one_each = false;
+            let mut faced = None;
             let of_faces = p.kind == 0 && classes.iter().all(|c| matches!(*c, FACES_PROFILE | PLANE_SELECTION));
             if p.kind == 1 || of_faces {
                 let mut cuts = Vec::new();
@@ -13934,6 +13972,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                         .map_err(|why| refusal("pattern-kind", "of faces", me(&format!("is a pattern of faces and {why}"))))?;
                     faces_repeated += usize::from(!makers.is_empty());
                     holes_cut += bores.len();
+                    if bores.is_empty() {
+                        faced = faces_held(design, shared, component, p.objects);
+                    }
                     cuts = bores;
                     makers
                 } else {
@@ -14094,6 +14135,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 out.features.push(Feature::Pattern { name: unique(name), features, bodies, made, first, second, skip });
             };
             let left: Vec<[u32; 2]> = skip.clone();
+            // SolidCraft's pattern of faces leaves no instance out and makes no body
+            let faced = faced.filter(|_| skip.is_empty() && later.is_empty() && made.is_empty());
             if !features.is_empty() || !bodies.is_empty() {
                 write(name.clone(), features, bodies, made, skip);
             }
@@ -14101,6 +14144,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 let mut skip = [&left[..], &missing].concat();
                 skip.sort_unstable();
                 write(format!("{name} (size)"), features, Vec::new(), Vec::new(), skip);
+            }
+            // with points there is one pattern alone, the last feature
+            if let (Some(points), Some(Feature::Pattern { name, .. })) = (faced, out.features.last()) {
+                out.faced.insert(name.clone(), points);
             }
             continue;
         }
@@ -14134,6 +14181,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let mut bodies = Vec::new();
             // whether each copy of the features is one new body more
             let mut one_each = false;
+            let mut faced = None;
             match p.kind {
                 0 | 1 => {
                     let mut cuts = Vec::new();
@@ -14142,6 +14190,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                             Ok((makers, bores)) => {
                                 faces_repeated += usize::from(!makers.is_empty());
                                 holes_cut += bores.len();
+                                if bores.is_empty() && skip.is_empty() && p.made.is_empty() {
+                                    faced = faces_held(design, shared, component, p.objects);
+                                }
                                 cuts = bores;
                                 makers
                             }
@@ -14189,8 +14240,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             circulars += 1;
             circular_values.push((out.features.len(), count, angle));
+            let name = unique(named(d, "C-Pattern", place));
+            if let Some(points) = faced {
+                out.faced.insert(name.clone(), points);
+            }
             out.features.push(Feature::Circular {
-                name: unique(named(d, "C-Pattern", place)),
+                name,
                 features,
                 bodies,
                 made,
@@ -23026,6 +23081,28 @@ mod tests {
         );
         // the keys run along the diagonals: 1 the original, 3 and 2 one step on, 6, 5, 4 two
         assert_eq!([1, 3, 2, 6, 5, 4, 7, 0].map(instance), [Some([0, 0]), Some([1, 0]), Some([0, 1]), Some([2, 0]), Some([1, 1]), Some([0, 2]), Some([0, 3]), None]);
+    }
+
+    /// Asked again, a pattern of faces names the faces alone, once, and its loss goes; the other
+    /// patterns stay as they are (`Cable_Chain_Mounts_15mm.f3d`).
+    #[test]
+    fn a_pattern_of_faces_asked_again_repeats_the_faces_themselves() {
+        let along = || Along { direction: [1.0, 0.0, 0.0], count: "3".into(), distance: "5 mm".into(), extent: false, symmetric: false };
+        let pattern = |name: &str| Feature::Pattern { name: name.into(), features: vec![0], bodies: Vec::new(), made: Vec::new(), first: along(), second: None, skip: Vec::new() };
+        let loss = |count| Loss { code: "faces-repeated".into(), message: String::new(), count };
+        let mut h = History { features: vec![Feature::Sketch { name: "Sketch1".into(), plane: None, sketch: Value::Null }, pattern("R-Pattern1"), pattern("R-Pattern2")], losses: vec![loss(2)], ..History::default() };
+        assert!(h.faces_repeated().is_none());
+        h.faced.insert("R-Pattern2".into(), vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+        let again = h.faces_repeated().unwrap();
+        let (before, after) = (h.written(4, 2), again.written(4, 2));
+        assert_eq!(before[2].get("faces"), None);
+        assert_eq!(after[1], before[1]);
+        assert_eq!((&after[2]["features"], &after[2]["faces"]), (&json!([]), &json!([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])));
+        // the other pattern of faces still repeats the features
+        assert_eq!(again.losses.iter().map(|l| l.count).collect::<Vec<_>>(), [1]);
+        assert!(again.faces_repeated().is_none());
+        h.losses = vec![loss(1)];
+        assert!(h.faces_repeated().unwrap().losses.is_empty());
     }
 
     #[test]

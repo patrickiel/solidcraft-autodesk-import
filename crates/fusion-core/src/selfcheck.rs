@@ -978,6 +978,19 @@ fn hollows(note: &str) -> bool {
     note.starts_with("the cut leaves a closed cavity inside `")
 }
 
+/// What SolidCraft warns of a cut that takes whole bodies away, as pieces an earlier cut parted
+/// off: Fusion does so without a word (docs/fusion/MAPPING.md "Cuts that take a whole body").
+fn takes_whole(note: &str) -> bool {
+    note.starts_with("the cut removes all of `")
+}
+
+/// What SolidCraft warns of a pattern of faces whose picked faces alone do not close: it repeats
+/// the rest of their pocket or boss too (docs/fusion/MAPPING.md "RectangularPattern").
+fn closes_the_rest(note: &str) -> bool {
+    let after = note.strip_prefix("also copied ").map_or("", |n| n.trim_start_matches(|c: char| c.is_ascii_digit()));
+    [" more face of ", " more faces of "].iter().any(|w| after.starts_with(w)) && after.ends_with(" which the picked faces need to close")
+}
+
 /// What SolidCraft warns of a fillet or chamfer that names an edge its two faces already run
 /// smoothly over: it leaves that edge as it is and rounds the others, as Fusion does when a
 /// picked face has such an edge (docs/fusion/MAPPING.md "Edges with nothing to blend").
@@ -1009,8 +1022,9 @@ fn noted(reply: &Value, such: fn(&str) -> bool) -> Vec<String> {
 
 /// What SolidCraft says against the feature `f` of a timeline: its error, or its warning.
 /// That it removes nothing, repeats the copies of its source alone, joins a piece apart from
-/// its body, leaves a closed cavity, leaves an edge that is smooth already, or leaves sharp what
-/// the picked edges run on into, is not against it: the bodies are compared.
+/// its body, leaves a closed cavity, takes a whole body away, repeats faces beside the picked
+/// ones, leaves an edge that is smooth already, or leaves sharp what the picked edges run on
+/// into, is not against it: the bodies are compared.
 /// The warning of an import feature (a base feature of a history) is its solid's, not the
 /// history's, while everything it says leaves the solid as it was written ([`solid_stands`],
 /// all of its remarks: [`all_words`]), or say of it that it needs repair ([`needs_repair`]:
@@ -1026,7 +1040,7 @@ fn said(f: &Value) -> Option<&str> {
     }
     let warning = all_said(f)?;
     let solid = f["type"] == "BaseFeature" && (solid_stands(warning, false) || needs_repair(warning).is_some());
-    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || smooth_already(n) || chain_left_sharp(n));
+    let meant = notes(warning).iter().all(|n| removes_nothing(n) || copies_alone(n) || pieces_apart(n) || hollows(n) || takes_whole(n) || closes_the_rest(n) || smooth_already(n) || chain_left_sharp(n));
     (!solid && !meant).then_some(warning)
 }
 
@@ -1572,7 +1586,8 @@ impl Decided {
 /// One refused, or that gives other solids, is asked with the edge sets of its fillets in the
 /// file's order; one that gives other solids then with the hollow edges of sets of one radius
 /// first ([`hollow_first`]), then with every tangent chain off ([`History::picked_alone`]), then with the edges its picked faces have in the body as built
-/// ([`bordered_as_built`]). One that gives other solids and has cuts through all that remove nothing is
+/// ([`bordered_as_built`]). Before these ways, one refused or that gives other solids is asked
+/// with its patterns of faces repeating the faces themselves ([`History::faces_repeated`]). One that gives other solids and has cuts through all that remove nothing is
 /// asked first with these cuts to the other side ([`History::cuts_turned`]). Last, one refused or
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
@@ -1591,6 +1606,7 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
         h.tell_turns();
         import::Candidate { history: Ok(h), ..candidate.clone() }
     });
+    let faced = candidate.history.as_ref().ok().and_then(History::faces_repeated).map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let bordered = candidate.history.as_ref().is_ok_and(|h| !h.bordered.is_empty()).then(|| candidate.clone());
     let again = drawn.map(|h| import::Candidate { history: Ok(h), ..candidate.clone() });
     let renamed = candidate.history.as_ref().is_ok_and(|h| h.pieces_renamed().next().is_some()).then(|| candidate.clone());
@@ -1602,6 +1618,12 @@ fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut d
             if second.about["outcome"] == "history" {
                 return second;
             }
+        }
+    }
+    if let Some(faced) = faced.filter(|_| out.about["reason"] == "history-differs" || out.about["reason"] == "history-rebuild") {
+        let second = decide_as_read(faced, solids, host, false);
+        if second.about["outcome"] == "history" {
+            return second;
         }
     }
     if let Some(unchained) = unchained.filter(|_| out.about["reason"] == "history-differs") {
@@ -1828,6 +1850,16 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
     if let (false, Some(loss)) = (hollow.is_empty(), out.about["loss"].as_array_mut()) {
         loss.push(json!({ "code": "closed-cavities", "count": hollow.len(),
                           "message": format!("cuts leave a closed cavity inside a body, in the file as here: SolidCraft marks them with a warning ({})", hollow.join(", ")) }));
+    }
+    let whole = noted(&reply, takes_whole);
+    if let (false, Some(loss)) = (whole.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "bodies-cut-away", "count": whole.len(),
+                          "message": format!("cuts take whole bodies away, in the file as here: SolidCraft marks them with a warning ({})", whole.join(", ")) }));
+    }
+    let more = noted(&reply, closes_the_rest);
+    if let (false, Some(loss)) = (more.is_empty(), out.about["loss"].as_array_mut()) {
+        loss.push(json!({ "code": "pattern-faces-more", "count": more.len(),
+                          "message": format!("patterns of faces repeat faces beside the ones the file picks, those that close the same pocket or boss: SolidCraft marks them with a warning ({})", more.join(", ")) }));
     }
     let sharp = noted(&reply, chain_left_sharp);
     if let (false, Some(loss)) = (sharp.is_empty(), out.about["loss"].as_array_mut()) {
@@ -2359,6 +2391,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "joined-later" => ("Joins of a piece that a later feature connects to its body", "feature", "degraded"),
         "closed-cavities" => ("Cuts that leave a closed cavity", "feature", "degraded"),
         "cut-other-side" => ("Cut through all to the side that has material", "extrude", "degraded"),
+        "pattern-faces-more" => ("Patterns of faces with the faces that close them", "pattern", "degraded"),
+        "bodies-cut-away" => ("Cuts that take a whole body away", "feature", "degraded"),
         "cuts-without-effect" => ("Cuts and cut copies that remove nothing", "feature", "degraded"),
         "pattern-of-one" => ("Pattern of one instance left out", "pattern", "dropped"),
         "pcb-holes-empty" => ("Holes of a PCB layout that removed nothing", "hole", "dropped"),
@@ -3434,11 +3468,13 @@ mod tests {
     }
 
     #[test]
-    fn a_piece_joined_later_and_a_closed_cavity_stand_and_are_named() {
+    fn a_piece_joined_later_a_closed_cavity_and_a_body_cut_away_stand_and_are_named() {
         let feature = |warning: &str| json!({ "name": "Extrude1", "type": "ExtrudeFeature", "error": null, "warning": warning });
         let apart = "the joined piece doesn't touch `Body 5`, so `Body 5` is now in 2 separate pieces (New Body makes it a body of its own)";
         let cavity = "the cut leaves a closed cavity inside `Body 5` that opens on no face, taking 90.79 mm³ (extend the tool through the face to open it)";
-        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows)] {
+        let more = "also copied 1 more face of the same pocket or boss, which the picked faces need to close";
+        let gone = "the cut removes all of `Body1 (1)`, `Body1 (2)`";
+        for (words, such) in [(apart, pieces_apart as fn(&str) -> bool), (cavity, hollows), (gone, takes_whole), (more, closes_the_rest)] {
             assert_eq!(said(&feature(words)), None);
             assert_eq!(noted(&json!({ "timeline": [feature(words), feature("")] }), such), [format!("Extrude1: {words}")]);
             let other = format!("{words}; something else");

@@ -1868,11 +1868,21 @@ component stays its solids):
   repeated, as faces no feature made are, each with the size a thread set it to since
   (`history::held_faces`; R-Pattern3 of `YFrame`, `PrintNC V4 Metalcutter V4.0.39-B1.f3d`:
   one of the holes of `Extrude4`). With only some of another feature's faces the check
-  decides.
+  decides. **Asked again with the faces themselves**: when that history is refused or gives
+  other solids, each pattern of faces that has a point for every picked face from the model blob, no
+  hole cut again, no instance left out and no body of its own is written as SolidCraft's
+  pattern of faces, `"features": []` and `"faces"` the points (`History::faces_repeated`); it
+  then counts no longer in `faces-repeated`. SolidCraft repeats no faces across a Mirror, and a pattern of
+  faces cannot be repeated itself: a later feature that names it is refused and the first form's
+  reason stays. Where the picked faces do not close a pocket or boss SolidCraft takes the
+  faces that close it too and warns ("also copied 1 more face of the same pocket or boss,
+  which the picked faces need to close"): no refusal, the bodies are compared (loss
+  `pattern-faces-more`, degraded; `selfcheck::closes_the_rest`). `Component` of
+  `Cable_Chain_Mounts_15mm.f3d`, `400x400umx400um_63.5_triangle_microwells v2.f3d` (1369 wells).
   **Faces no feature made** (an imported body's; FORMAT.md "The faces of a pattern"), when they
   are the walls, steps and floors of round holes: a sketch and a revolved cut of the hole's
   shape at each (`history::bores`), which removes nothing there, and the pattern or Mirror of
-  those cuts; SolidCraft repeats features and bodies, not faces (loss `faces-cut-again`,
+  those cuts (loss `faces-cut-again`,
   degraded). Refused as `of faces` when a face is not stored alone, is no whole wall with its
   material outside, or the walls about an axis do not follow each other. `X-LinearRail` of
   `FlangeCutter.f3z` rebuilds exactly so. The option is not
@@ -1908,6 +1918,10 @@ component stays its solids):
   more, and where the file has no such cavity the volumes differ. The features are named (losses `joined-later`,
   `closed-cavities`; `selfcheck::pieces_apart`, `hollows`). Confirmed: `case bottom v6`
   (Extrude36, 38 and 39).
+- **Cuts that take a whole body**: a cut that takes away pieces an earlier cut parted off is
+  a warning in SolidCraft ("the cut removes all of `B`") and nothing in Fusion. It refuses
+  no history: a body the file keeps would be missing, and the bodies are compared (loss
+  `bodies-cut-away`, degraded; `selfcheck::takes_whole`). `Slider_bottom v6` of `Slider_bottom.f3d`.
 - **CircularPattern** of whole bodies or of features over a full turn, or of two instances over any angle → `pattern` (FORMAT.md
   "CircularPattern"), in its place, as SolidCraft saves `solid.pattern.circular`: `bodies` the
   names of the bodies its selections name (as for a rectangular pattern) and `body_names`, body
