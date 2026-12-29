@@ -6186,6 +6186,7 @@ impl<'a> Converter<'a> {
                 solid: None,
             });
             let (mark, lost) = (self.out.steps.len(), self.out.losses.len());
+            let named_before = self.body_names.clone();
             self.current = Some(f.number);
             self.drilling = matches!(kind, Kind::Hole);
             let mut result = match (kind, &f.body) {
@@ -6413,6 +6414,7 @@ impl<'a> Converter<'a> {
                 self.out.losses.truncate(lost);
                 self.out.losses.extend(kept);
                 self.built.retain(|(number, _)| *number != f.number);
+                self.names_back(&named_before);
                 // a surface leaves the body as it was, and so does what the file's own history
                 // proves to have changed no solid
                 if self.makes_a_surface(f) {
@@ -6433,6 +6435,15 @@ impl<'a> Converter<'a> {
         }
         self.current = None;
         self.drilling = false;
+    }
+
+    /// The bodies have the names of `before` again, for a feature that is taken back: a mirror
+    /// that puts its image in the place of a solid gave the body the image's name. A body named
+    /// since keeps its name.
+    fn names_back(&mut self, before: &HashMap<u32, String>) {
+        for (body, name) in before {
+            self.body_names.insert(*body, name.clone());
+        }
     }
 
     /// The body nodes a feature names in its list of bodies (the first such list among its
@@ -16156,6 +16167,40 @@ mod tests {
         .run();
         let lost = out.losses.into_iter();
         lost.map(|l| (l.code, l.subject, l.message)).collect()
+    }
+
+    /// A mirror proven to leave the solids as they were is taken back after it named its image:
+    /// the features after it work on the solid that is there.
+    #[test]
+    fn a_feature_taken_back_leaves_the_bodies_their_names() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let raw = nodes(vec![(n::ROOT, B::head(&l))]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let check = |mut c: Converter| {
+            c.body_names.insert(7, "Solid1".into());
+            let before = c.body_names.clone();
+            c.body_names.insert(7, "Solid1 (mirrored)".into());
+            c.body_names.insert(8, "Solid2".into());
+            c.names_back(&before);
+            assert_eq!(c.body_names[&7], "Solid1");
+            assert_eq!(c.body_names[&8], "Solid2");
+        };
+        check(Converter::new(
+            &m,
+            None,
+            &|_, _| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        ));
     }
 
     #[test]

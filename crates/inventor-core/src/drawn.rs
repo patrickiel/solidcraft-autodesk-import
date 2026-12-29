@@ -72,8 +72,9 @@ fn draw(sketch: &mut Sketch) -> usize {
         let own: &[&str] = match &item {
             Item::Projection {
                 source: ProjectionSource::Edge(_),
+                ends,
                 ..
-            } => &["start", "end"],
+            } if has_length(ends) => &["start", "end"],
             Item::ProjectedArc {
                 source: ArcSource::Edge(_),
                 ..
@@ -109,7 +110,7 @@ fn draw(sketch: &mut Sketch) -> usize {
                 ends,
                 construction,
                 ..
-            } => Item::Line {
+            } if has_length(&ends) => Item::Line {
                 id,
                 a: Place::At(ends[0]),
                 b: Place::At(ends[1]),
@@ -160,6 +161,12 @@ fn draw(sketch: &mut Sketch) -> usize {
     }
     sketch.items = items;
     drawn
+}
+
+/// An edge seen end on is one place in the sketch; drawn, SolidCraft would refuse the line.
+fn has_length(ends: &[[f64; 2]; 2]) -> bool {
+    let [a, b] = ends;
+    (a[0] - b[0]).hypot(a[1] - b[1]) >= 1e-9
 }
 
 fn curve_id(item: &Item) -> Option<&str> {
@@ -222,6 +229,24 @@ fn rename(item: &mut Item, names: &HashMap<String, String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_seen_end_on_stays_projected() {
+        for (end, drawn) in [([5.0, 5.0], false), ([5.0, 6.0], true)] {
+            let mut part = crate::model::tests::sample();
+            let Step::Sketch(s) = &mut part.steps[0] else {
+                panic!("the sample starts with a sketch")
+            };
+            s.items = vec![Item::Projection {
+                id: "l1".into(),
+                source: ProjectionSource::Edge([5.0, 5.0, 0.0]),
+                ends: [[5.0, 5.0], end],
+                construction: false,
+                body: None,
+            }];
+            assert_eq!(everywhere(&part).is_some(), drawn);
+        }
+    }
 
     #[test]
     fn drawn_edges_keep_their_ids_and_the_points_after_them_move_up() {
