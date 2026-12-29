@@ -117,7 +117,7 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `value`, `error`), inside an importer too; the `value` of a `deg` parameter is in radians.
 - **A 3D sketch** is `sketch.create3d {name}`, then `sketch.line3d {points: [[x,y,z], ...]}`
   (2 to 500 points, one line a segment), `sketch.arc3d {start, through, end}`,
-  `sketch.spline3d {points}` (through fit points; `sketch.spline3d.control_point` was not tried),
+  `sketch.spline3d {points}` (through fit points), `sketch.spline3d.control_point`,
   `sketch.point3d {point}`, `sketch.finish`; world points in mm. There is no full circle. In a
   document it is a sketch on the XY origin plane whose `sketch` has `"view": {"three_d":
   true}` and `wires`:
@@ -131,6 +131,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `fit` points as `pts` stays a corner of two segments through save and edit. `sketch.arc3d`
   writes points a step of 2·acos(1 − 0.001 mm / radius) apart (50 segments for half a turn of
   radius 2 mm, 497 of radius 200 mm); the importer writes the same.
+- **A spline by control points in space** is a wire with `fit` = its control points and
+  `"control": {"degree": 5}`: the B-spline through its first and last point whose inner knots are
+  even, without weights. A `knots` list in `control` is ignored without a message, so a spline
+  with other knots or weights cannot be written. `solid.pipe` along it follows the control
+  points, not `pts`: bars along two such splines (degree 5, ten points) have the volume of the
+  section times the length to 1e-6 mm³. A line's wire may follow it in the same `path`.
 - **Ends that meet are tied in a script, not in a document**: `sketch.line3d` commands of
   two points each leave the issue-2 sketch (214 lines, 3 arcs) with 627 degrees of freedom,
   the same curves as `wires` of a document with 1311 and no `wire_constraints`.
@@ -187,7 +193,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
   its edges, so a profile wider than the face ends on it; without it "the To face does not lie
   over the whole profile". The volume is the same where the face covers the profile. Refused
-  with a taper ("extending the To face with a taper"); a taper with `to` alone is built.
+  with a taper ("extending the To face with a taper"); a taper with `to` alone is built. With no
+  body at the `to` point it ends flat at the point's height, without a word (0.72.1): an extrude
+  tried alone needs the body whose face it ends on.
 - `to2`, the second side's, takes no curved face and none that is not parallel to the sketch
   ("the second side's To Object on a curved face or a face not parallel to the sketch").
 - `to` a curved face with `extend_to_face` beside `distance2` (0.68.0): a positive `distance2` is
@@ -266,8 +274,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the stored solid's two bodies (MAPPING "One body in several pieces").
 - A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
-  side's); `through_all: true` with `distance: "0"` and `through_all_to_corner: true` (without it
-  a cut can end inside the body, and nothing says so); `start_offset` moves the start along the
+  side's); `through_all: true` with `distance: "0"`; for a join also `through_all_to_corner: true`
+  (without it the join ends elsewhere, and nothing says so: 14 of 15 on a box, at any slant; a cut, a new body
+  and an intersect are the same with and without it, 48 cuts on such boxes); `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
   A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
   length the document's second side through all is left out and nothing says so.
@@ -303,7 +312,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     "start"}`; `type` beside the feature's own is refused. **A key it does not know is ignored
     without a word** (`rho`, `weight`, `tangency_weight`, `tension`, `conic`: the same volume).
     There is no tangency weight: on an edge of 90°, 10 mm, `constant`, `curvature` and `two_distance`
-    10/10 all take off 0.2146018 · R², the circle's.
+    10/10 all take off 0.2146018 · R², the circle's (the same on 0.72.1).
+  - `type: full_round` (0.72.1) takes three flat faces in order, the outer two parallel; no
+    cylinder and no slanted side.
   - A `variable` fillet of all edges of a closed tangent loop fails. The straight edges of a slot's outline
     first (constant, `tangent_chain: false`) and then one `variable` fillet for each arc
     builds; the arcs first and then the lines fails (`trim_leaks`).
@@ -334,10 +345,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     (`Controlador-sonido.ipt` `Empalme2`, "SmBSplineCurve::Test #11 Bad SpeedPt"; own repro: a
     0.4 mm wall between two quadratic splines, r 0.5 where a boss meets it; report draft not
     sent).
-- A mirror of holes loses a copy, without a remark, when a body of another component was built
-  before it (`Storage Bin.f3d`: `Mirror1` of `Back` with `Front` imported before it, 5 of 6;
-  with `Front` after it all 6, but then the mirror of `Front` loses 2). `participants` or
-  `targets` on the holes or on the mirror change nothing. Not reported to SolidCraft.
+- A mirror of holes loses copies, without a remark, when another component has a body where the
+  copies land: each copy looks for its entry face among the bodies of all components, so of two
+  components that face each other the one built second loses them (`Storage Bin.f3d`, three files:
+  `Mirror1` of `Front` and `Back`; each component alone is exact, 32139.9088 and 74221.8891 mm³).
+  `measure_from`, `participants`, `targets` or the order change only which ones are lost. Not
+  reported to SolidCraft. The copies written as holes of their own would be exact, but
+  the design has a mirror there.
 - **A pattern of many joined copies can be refused after minutes** ("SMLib export: shell arrays",
   `resolution_test_plate_increasing_feature_size v6.f3d`: three patterns of ten extrudes, 19, 37
   and 74 instances). The refusal is not to be known from the file: the last pattern alone builds
@@ -369,8 +383,16 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   histories compares such a body by `check_assembly.history_limits`, not as the stored solid.
 - **Chamfers at a corner.** Where three chamfered edges meet SolidCraft lets the three planes
   meet in a point; Inventor adds a corner face and removes d³ / 12 more at a right corner
-  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. No option of `solid.chamfer` changes it (0.72.1). Repro:
-  `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`.
+  (`kloc.ipt`: -40.25 against -40.333 mm³), and Fusion does the same. Repro:
+  `differs-nothing-lost/chamfer-three-edges-at-a-corner.json`. **`corner: "chamfer"` cuts that
+  face** (0.72.1; `mitre` is the default; for equal distances only; it stands in the command's
+  schema, not in its parameter text, and in a design document as the feature's key `corner`):
+  own box of 20 mm, three edges at 2 mm, 7886.0 mm³ without and 7885.3333 with it, d³ / 12
+  less. The history of `Soft Jaw.f3d` with it on its Chamfer1 gives the stored solid: 182647.39936 mm³ and
+  27722.47129 mm² both, where the default gives 182647.48676 and 27722.87311. With fewer than three edges
+  it changes nothing. With `distance2` (an equal one too) or `angle` it builds the mitre and only warns. In a
+  design document any other value (`Chamfer`, `blend`) keeps the whole document from opening. The
+  Fusion importer writes it (`docs/fusion/MAPPING.md` "The corner of three chamfers"), Inventor's not yet.
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about
@@ -411,6 +433,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     asked for with the two sizes swapped. It is the face whose boundary runs downwards along the
     edge: measured on the four upright edges of `solid.box` and of a rectangle extruded up and
     down. `distance` takes an expression such as `2 mm * tan(60 deg)`.
+  - Equal z at a level edge (a box turned by 45° about a level axis; 0.72.1): `flip` does change the
+    face, but which one is first follows no direction: turned further about z by 0, 30, 90 to 270
+    and 330° it is one face of the ridge up to 270° and the other at 330°, at the upper and at the
+    lower edge alike. Likely the last digits of the two z decide; both ways would have to be tried.
   - A closed round edge starts at the seam of its cylinder, so its middle lies across the axis
     from the seam. An extruded sketch circle starts on the sketch's x direction from its centre
     (XY and XZ have x = X, YZ has x = Y; free planes their `x_dir`). `solid.cylinder` and the
@@ -431,8 +457,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   solid shows it. Other shells Inventor built are refused: "the offset is refused: ...
   step_gaps", "relating the operands' entities failed", "the walls would meet along a line",
   "an edge of its offset closes to nothing".
-- `solid.sweep` sweeps the whole path wherever the profile stands on it and in whatever order
-  the curves are given; a profile beside the path keeps its offset. Where the path leaves the
+- `solid.sweep` sweeps the whole path wherever the profile stands on it, but the first curve in
+  `path` has to be the one at the profile's end: with the profile at the last end it builds a wrong cut
+  without a word (`z_tensioner_bracket_a_x2.f3d` Sweep1); a profile beside the path keeps its offset. Where the path leaves the
   profile's plane at a slant it builds another body than Inventor (`Chip block.ipt`), so the
   importer carries such a sweep over on a straight path only. It refuses ("SMLib sweep: SMLib
   failed (status 1001)") a profile at a corner of its path with one leg in the profile's plane
@@ -440,18 +467,23 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `path_edges` takes whole edges: a part of an edge is swept along a curve drawn for it in a
   sketch, which gives exactly the body Fusion stores (`6-12 Example File.f3d`, an arc with
   the profile in its middle).
-- `solid.loft` (0.68.0): 2 to 50 sections: sketch profiles (`{sketch, profiles}`), a face (`{face:
+- `solid.loft` (0.72.1): 2 to 50 sections: sketch profiles (`{sketch, profiles}`), a face (`{face:
   [x, y, z], body}`) or, at an end, a point (`{sketch, point, tip}`). No closed loop. Beside them:
   - `rails`, 1 to 16, each `{sketch, curves}` from the first section to the last; not with
     holes. `rail_fit` `scale` or `stretch` acts with one or two; with three or more every
     section is warped through them all.
   - `centerline`: lines and tangent arcs only, not with rails, a tip or holes.
-  - `connectors`, up to 64: mapped points; not with holes, a tip or a centre line.
+  - `connectors`, up to 64: mapped points; not with holes, a tip, a centre line or a section that is
+    a face. A command takes a list of lists; a document `[{"points": [{"curve": "l1", "at": 0.5},
+    ...]}, ...]`, one point per section. `at` is the share of the curve: a line from its first
+    point, a circle from its x axis and an arc counter-clockwise, also an arc that is `reversed`.
   - `continuity: [first, last]`, `g0` to `g3`, `g1` square to the section's plane; only `g0` beside
     rails, a tip, a centre line or connectors.
   - `leave: [null | {angle, strength}, ...]`, angle to ±85, strength 0 to 3, measured from the loft
     without it; a document needs both fields; not with rails, a tip, a centre line or a
-    `continuity` other than `g0`.
+    `continuity` other than `g0`. Angle 0 changes nothing at any strength.
+  - `measured_spacing: true` is on every loft the command makes and absent in ours: no effect
+    with two sections, another surface through three or more, not Fusion's either.
   - In a document a point section needs `profiles` too: `{"sketch": id, "profiles": {"type":
     "all"}, "point": "p1"}`.
   - `profiles: [{point}]` takes exactly the region the point is in; two points in regions that
@@ -563,7 +595,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A spline face's offset is an approximation: the volume is within 0.13 % of Fusion's,
     whose own is one too; planes and cylinders agree to 2e-7.
 - **The front of a `surface_extrude`** is the curve's direction × the sketch's normal, the same
-  for `positive`, `negative` and `symmetric`; an arc counts counter-clockwise even when it is
+  for `positive`, `negative` and `symmetric`; of a `surface_revolve` the same where it crosses the
+  sketch's plane, whatever the angle's sign, the axis's direction, `symmetric` or `angle2`; an arc counts counter-clockwise even when it is
   `reversed`; of a run the first curve in `curves` says it for all. A taper on an open curve fails.
 - **`surface_loft`'s `rails`** must run from the first section to the last. Rails of a line, a
   spline and a line each give a face whose fillets fail ("Fillet Surface Computation Failure"),
@@ -575,6 +608,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
   point alone fails: "selected emboss face has no persistent identity"; another name: "no
   longer exists as it was picked; reselect it". An extrude from a face takes the point.
+- **An `emboss` round a cylinder is right only from a sketch plane that touches the wall**: then
+  sketch x is the arc length at the wall and the sides stand square to it. From a plane 18 or
+  48 mm off a wall of 50 mm the sides are not square and a profile of 10 mm covers 10.017 mm at
+  the wall and 9.10 at 55 mm (measured as arc at 50 mm).
 
 ### Bodies
 
@@ -2559,6 +2596,12 @@ loop".
   surface body, the feature's step the solid: the command alone on the one, measured
   against the other. `--history-steps` of a large `.f3z` writes every component's steps
   (`Prusawire`: 3.8 GB, 4 minutes): keep the one file needed.
+- **`surface.patch` and `surface.stitch`** (0.72.1). `continuity` (`g0` to `g4`) is asked for at every
+  edge and can be refused by the shape: "not supported yet: a patch on these edges within the
+  tolerances: normals within 0.0894°" (`g1` on the wider rim of `7-7 Example File.f3d`; the other
+  rim builds with `g1` and `g2`). A stitch that does not close gives an
+  open body without a word, with `allow_open` false too: look at the volume. The solid of a
+  stitch does not tell the continuity: `g0` and `g1` gave the same volume to 10⁻⁶ mm³.
 - **Where a part departs (2026-11-21).** `python3 tools/depart.py PART...` compares the
   rebuilt body after each feature with the body the file kept after that feature's step
   (MAPPING.md "Where a rebuild departs"). Traps met while building it:

@@ -118,8 +118,9 @@ fn look_once(folder: &Path, input: &str) -> (Value, bool) {
     )
 }
 
-/// The edges of each body of the design `input` in `folder`: `[[name, edges], ...]`.
-fn edges_once(folder: &Path, input: &str) -> (Value, bool) {
+/// What `command` lists under `key` for each body of the design `input` in `folder`:
+/// `[[name, list], ...]`.
+fn of_each_body(folder: &Path, input: &str, command: &str, key: &str) -> (Value, bool) {
     let names = json!([{ "command": "inspect.measure", "params": { "names_only": true } }]);
     let (named, ran) = answers(folder, input, &names);
     let bodies = match named {
@@ -130,9 +131,9 @@ fn edges_once(folder: &Path, input: &str) -> (Value, bool) {
     if names.is_empty() {
         return (json!({ "reply": [] }), ran);
     }
-    let commands = names.iter().map(|n| json!({ "command": "model.edges", "params": { "body": n } })).collect();
+    let commands = names.iter().map(|n| json!({ "command": command, "params": { "body": n } })).collect();
     match answers(folder, input, &commands) {
-        (Ok(mut r), ran) => (json!({ "reply": names.iter().zip(&mut r).map(|(n, r)| json!([n, r["edges"].take()])).collect::<Vec<_>>() }), ran),
+        (Ok(mut r), ran) => (json!({ "reply": names.iter().zip(&mut r).map(|(n, r)| json!([n, r[key].take()])).collect::<Vec<_>>() }), ran),
         (Err(e), ran) => (e, ran),
     }
 }
@@ -143,6 +144,30 @@ fn words_missing(answer: &Value) -> bool {
     let warns = |w: &str| w.ends_with(" more)") || w.contains("needs repair");
     let mut timeline = answer["reply"]["timeline"].as_array().into_iter().flatten();
     answer["reply"]["repair"].is_null() && timeline.any(|f| f["type"] == "BaseFeature" && f["warning"].as_str().is_some_and(warns))
+}
+
+impl CliHost<'_> {
+    /// What `command` lists under `key` for each body of `design`, kept as `kind`.
+    fn listed(
+        &mut self,
+        design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
+        kind: &str,
+        command: &str,
+        key: &str,
+    ) -> Result<Vec<(String, Vec<Value>)>, String> {
+        let mut bytes = Vec::new();
+        design(&mut bytes).map_err(|e| e.to_string())?;
+        let folder = self.folder;
+        std::fs::write(folder.join(STAGED), &bytes).map_err(|e| format!("{STAGED}: {e}"))?;
+        let started = Instant::now();
+        let mut answer = asked(self.cache, folder, kind, &bytes, || of_each_body(folder, STAGED, command, key));
+        self.seconds += started.elapsed().as_secs_f64();
+        let _ = std::fs::remove_file(folder.join(STAGED));
+        match answer["error"].as_str() {
+            Some(e) => Err(e.to_string()),
+            None => serde_json::from_value(answer["reply"].take()).map_err(|e| e.to_string()),
+        }
+    }
 }
 
 impl selfcheck::Host for CliHost<'_> {
@@ -175,18 +200,14 @@ impl selfcheck::Host for CliHost<'_> {
         &mut self,
         design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
     ) -> Result<Vec<(String, Vec<Value>)>, String> {
-        let mut bytes = Vec::new();
-        design(&mut bytes).map_err(|e| e.to_string())?;
-        let folder = self.folder;
-        std::fs::write(folder.join(STAGED), &bytes).map_err(|e| format!("{STAGED}: {e}"))?;
-        let started = Instant::now();
-        let mut answer = asked(self.cache, folder, "fusion body edges", &bytes, || edges_once(folder, STAGED));
-        self.seconds += started.elapsed().as_secs_f64();
-        let _ = std::fs::remove_file(folder.join(STAGED));
-        match answer["error"].as_str() {
-            Some(e) => Err(e.to_string()),
-            None => serde_json::from_value(answer["reply"].take()).map_err(|e| e.to_string()),
-        }
+        self.listed(design, "fusion body edges", "model.edges", "edges")
+    }
+
+    fn faces(
+        &mut self,
+        design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>,
+    ) -> Result<Vec<(String, Vec<Value>)>, String> {
+        self.listed(design, "fusion body faces", "model.faces", "faces")
     }
 }
 
