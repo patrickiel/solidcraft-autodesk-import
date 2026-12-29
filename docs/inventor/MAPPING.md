@@ -178,6 +178,10 @@ Then, in this order (ids are assigned by SolidCraft in creation order):
    SolidCraft's projected axis is a line of fixed length about the origin (−100 to 100 mm on
    0.44.1), which does not close a region the way the stored line does (`Datachable Deck1.ipt`,
    `StairKickPlate.ipt`).
+   A stand-in for a line without a projection link is drawn further than its own two points
+   where a loop runs along it beyond them (FORMAT.md, *The projection of an axis has no ends*):
+   up to the loops' outermost points on the line. A midpoint constraint on such a line becomes a
+   point on it (loss `constraint-kind`), as its middle is no longer the file's.
    A projection gets `construction: true` unless a profile uses it (it would cut regions otherwise).
 2. **Free points** that a constraint or dimension uses → `sketch.point {point, id: "q<node number>"}`.
    A reference point at (0, 0) is the id `origin` (not in a sketch on a face). Circle centres are not emitted here.
@@ -951,6 +955,9 @@ part whose features name more than one body (487 of 10711 corpus parts: 223 up t
   around a step and costs the plugin work). Where it cannot be read, the step is taken as
   leaving the body in one piece. Else the feature is written without `targets` (it works on
   every body it reaches) with the loss item `feature-bodies` (degraded).
+- A join right after a pattern or mirror, while the features so far name one body only, is
+  written without `targets` and without a loss: the copies of a cut can leave the body in loose
+  pieces (the teeth of a bevel gear, `22.10.2025-p3 -p3.ipt`), of which the name stands for one.
 - A mirror or pattern that copies a step making a new body together with a step limited to
   named bodies, where the new step cannot be written as a join (*Mirror*, the copy of the
   step that makes the body): SolidCraft makes the copy of the new piece a body of its own, which the copy

@@ -354,6 +354,8 @@ struct SketchState {
     free: HashMap<u32, Rc<Flat>>,
     /// ids of the origin axes projected into the sketch
     axis_ids: HashSet<String>,
+    /// Projected lines drawn further than their own two points (`reach`).
+    reached: HashSet<String>,
     /// outline of a text (its node number) -> its curves end to end, in stored mm
     outlines: HashMap<u32, Vec<Piece>>,
 }
@@ -623,6 +625,8 @@ pub(crate) struct Converter<'a> {
     param_prefix: &'a str,
     /// curve nodes that some profile loop uses
     profile_curves: HashSet<u32>,
+    /// The points between which the loops run along a curve, by the curve's node.
+    profile_ends: HashMap<u32, Vec<u32>>,
     /// sketch -> the outlines of its texts that a profile names
     outlines: HashMap<u32, Vec<u32>>,
     /// the texts those outlines belong to
@@ -1025,6 +1029,7 @@ impl<'a> Converter<'a> {
             param_names: HashMap::new(),
             param_prefix: "",
             profile_curves: HashSet::new(),
+            profile_ends: HashMap::new(),
             outlines: HashMap::new(),
             outlined: HashSet::new(),
             curve_store: std::cell::OnceCell::new(),
@@ -1053,9 +1058,19 @@ impl<'a> Converter<'a> {
         };
         c.index();
         for r in m.of_type(&[n::ENTITY_REFERENCE]) {
-            if let Body::EntityReference { entity, sketch, .. } = r.body {
+            if let Body::EntityReference {
+                entity,
+                sketch,
+                start,
+                end,
+                ..
+            } = r.body
+            {
                 if let Some(&node) = c.attributes.get(&(sketch, entity)) {
                     c.profile_curves.insert(node);
+                    let ends = [start, end].map(|e| c.attributes.get(&(sketch, e)).copied());
+                    let ends = ends.into_iter().flatten().filter(|&p| p != 0);
+                    c.profile_ends.entry(node).or_default().extend(ends);
                 }
             }
         }
@@ -1452,6 +1467,41 @@ impl<'a> Converter<'a> {
             self.point(*ln.points.first()?)?,
             self.point(*ln.points.get(1)?)?,
         ))
+    }
+
+    /// The points a projected line without a source edge is drawn between: its own ends, or
+    /// further out where a profile runs along it. The projection of an axis has no end in
+    /// Inventor; the two points the file stores for it can lie anywhere on it (FORMAT.md, *The projection of an axis has no ends*).
+    fn reach(&self, ln: &Line) -> (u32, u32) {
+        let own = (ln.points[0], ln.points[1]);
+        let (Some((p, q)), Some(used)) = (self.ends_of(ln), self.profile_ends.get(&ln.number))
+        else {
+            return own;
+        };
+        let d = [q.x - p.x, q.y - p.y];
+        let length = hypot(d[0], d[1]);
+        if length < 1e-9 {
+            return own;
+        }
+        let (mut low, mut high) = ((0.0, own.0), (length, own.1));
+        for &number in used {
+            let Some(at) = self.point(number) else {
+                continue;
+            };
+            let v = [at.x - p.x, at.y - p.y];
+            let along = (v[0] * d[0] + v[1] * d[1]) / length;
+            let off = (v[0] * d[1] - v[1] * d[0]) / length;
+            if off.abs() > 1e-6 {
+                continue;
+            }
+            if along < low.0 - 1e-6 {
+                low = (along, number);
+            }
+            if along > high.0 + 1e-6 {
+                high = (along, number);
+            }
+        }
+        (low.1, high.1)
     }
 
     // parameters --------------------------------------------------------------------------------
@@ -2326,7 +2376,10 @@ impl<'a> Converter<'a> {
             if ln.points.len() < 2 {
                 return Err("a line without end points".into());
             }
-            let (a, b) = (ln.points[0], ln.points[1]);
+            let (a, b) = match stand_in {
+                Some(_) if !self.links.contains_key(&ln.number) => self.reach(ln),
+                _ => (ln.points[0], ln.points[1]),
+            };
             let (pa, pb) = (point(self, a)?, point(self, b)?);
             if a == b || hypot(pa.x - pb.x, pa.y - pb.y) < 1e-9 {
                 self.lose(
@@ -2354,6 +2407,9 @@ impl<'a> Converter<'a> {
                 self.stands_in(st, "edge", &id, why);
             }
             st.ids.insert(ln.number, id.clone());
+            if (a, b) != (ln.points[0], ln.points[1]) {
+                st.reached.insert(id.clone());
+            }
             if !as_construction {
                 st.set_shape(&id, self.segment(pa, pb));
             }
@@ -3835,6 +3891,10 @@ impl<'a> Converter<'a> {
         match t {
             n::COINCIDENT => {
                 let (a, b) = two(&ids);
+                // a line drawn up to that very point has it as its end
+                if b.strip_prefix(&a).is_some_and(|end| end.starts_with('.')) {
+                    return;
+                }
                 self.push_constraint(Constraint::Coincident { a, b });
             }
             n::HORIZONTAL | n::VERTICAL => {
@@ -3868,20 +3928,19 @@ impl<'a> Converter<'a> {
                 // SolidCraft's projected origin axis is one line of fixed length about the
                 // origin's foot, not the file's piece of the axis: a point anywhere else is
                 // only on the line
-                if st.axis_ids.contains(&ids[0]) {
+                if st.axis_ids.contains(&ids[0]) || st.reached.contains(&ids[0]) {
                     let foot = st.frame().local([0.0; 3]);
                     let away = self
                         .point(items[1])
                         .is_some_and(|p| hypot(p.x * 10.0 - foot[0], p.y * 10.0 - foot[1]) > 1e-6);
-                    if away {
+                    if away || st.reached.contains(&ids[0]) {
                         self.lose(
                             "degraded",
                             name,
                             format!(
                                 "a midpoint constraint in sketch {name} on a piece of the projected \
-                                 origin axis {} becomes a point on that axis: SolidCraft projects \
-                                 the axis as one line about the origin, and the piece's middle is \
-                                 elsewhere",
+                                 axis {} becomes a point on that axis: the axis is drawn as one \
+                                 line of another length, and the piece's middle is elsewhere",
                                 ids[0]
                             ),
                             "constraint-kind",
@@ -6019,6 +6078,19 @@ impl<'a> Converter<'a> {
                     self.out.bodies.entry(step.clone()).or_default().makes = Some(given);
                 }
             }
+            return;
+        }
+        // copies of a cut can leave the part's only body in loose pieces, of which the name
+        // stands for one: a join right after them takes them all, as there is no other body
+        let copied = self.out.steps[..mark]
+            .iter()
+            .rev()
+            .find(|s| !matches!(s, Step::Sketch(_)))
+            .is_some_and(|s| matches!(s, Step::Pattern(_) | Step::Mirror(_)));
+        let only = matches!(named[..], [body] if self.bodies_seen.iter().all(|&b| b == body));
+        let joins = steps.iter().all(|(_, o)| *o == Operation::Join);
+        if copied && only && joins {
+            self.worked_on.extend(named.iter().map(|&b| (b, number)));
             return;
         }
         match self.names_known(&named) {

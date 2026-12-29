@@ -341,6 +341,15 @@ naming the source sketch or arc has been found; the importer finds it by positio
 
 A reference line (flag 0x40) without a projection link whose entity flags have bit 0x200000 set
 lies, in most cases seen, where an origin axis projects into the sketch.
+**The projection of an axis has no ends.** The two points the file stores for it (the first two
+of its list) can lie anywhere on it, away from the geometry that uses it: `Engrenagem cônica22.ipt`,
+sketch `Esboço de corpo`, has them at -35.04 and -19.53 mm on the Z axis, while the profile runs
+along the line from -4.76 to -3.40. The points the loops use (`start`, `end` of the entity
+reference) are further points of the line's list. Inventor's bevel gear generator makes such
+a sketch in every gear (14 distinct corpus parts): the feature after the pattern of the tooth
+gaps, named in the language of the program (`Fixar corpo`, `Ustal bryłę`), is a revolve that joins
+the core to the teeth, which the gaps have cut loose from each other. The generator's pitch
+diameter feature (`Diâmetro do flanco`) has an open loop and leaves the solid as it was.
 
 **Which reference curves come from the body.** A reference curve (flag 0x40) has a projection
 link exactly when it was projected from an edge of this part's body: its `edge_item` (a
