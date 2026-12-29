@@ -2780,7 +2780,8 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
      - b1 = 0 changes nothing the solids show: a full turn like any other in the 22 there
        are. In 20 of them (all of `MGB_3.f3z`) the axis does not lie in the plane the
        sketch's frame gives (the sketch has no placement, its frame is the identity and its
-       lines lie in another plane, which holds the axis); of the 320 with b1 = 1 where the
+       lines lie in another plane, which holds the axis: "A sketch in another plane than its
+       frame's" below); of the 320 with b1 = 1 where the
        two were compared none is so. The other two are `OneRing_v2.f3d` 30343 and 53802, with
        the axis in the plane. What it says is not known.
      - b0 = 1 only in full turns (`Ball Joint v0.f3d` 379 and 560, `Advance Design 1
@@ -2829,7 +2830,7 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
   `Prusawire.2026.R1_Modeled_Belts.f3z` 6207 (radius 16.75 mm): the 199 vertices of the body
   with that face reach the ball and none passes it, those of the body beside it do. A cut
   would have left no vertex inside, a join none either. The third, `rover_2020_wheel_flex.f3d`
-  7529, was not settled.
+  7529, was not settled by its solid; its axis is ("The axis of a face" below).
 - **So is an extrude's 3, and its list 3 names the bodies it keeps to**, as a cut's does. Sample:
   `Impeller` of `Powersports Water Pump Assembly.f3d` (`autodesk-learn-cam3x-…-pwp-base`), extrude
   18299 on the turned blade blank (record 18199, 3816 mm³) beside the base disc (18142, 1351 mm³).
@@ -2874,8 +2875,14 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
     (y 140 mm; a face of two tags), `Pen Cap Internal Threading.f3d` 428, `Chip Hook Handle
     Internal Threading.f3d` 438, `Chip Hook Handle Shape Change.f3d` 438 and 636; where the
     revolve made a sphere its centre is on the line: `TinyEngineer.f3d` 3343666,
-    `z_joint_upper_x4.f3d` 1758, `z_joint_upper_hall_effect.f3d` 1655. No stored face has the
-    tags of the eleventh, `rover_2020_wheel_flex.f3d` 7529. No cone or torus was picked.
+    `z_joint_upper_x4.f3d` 1758, `z_joint_upper_hall_effect.f3d` 1655. No cone or torus was
+    picked.
+  - **A face goes on taking in tags after it was picked.** No stored face has exactly the tags
+    of the eleventh, `rover_2020_wheel_flex.f3d` 7529 (recipe 7550, 25 tags: `5` [980, 990,
+    1014] to `5` [980, 1015]). Three have all 25 and five more (`5` [980, 990, 1020 to 1024,
+    1015]), which later instances of the pattern gave the bore: blob `aa754589…` faces 9 and
+    1040, `44dc9714…` face 254. All three are the cylinder of radius 48.5 mm about the line
+    through x −331.978, y −119.956 mm along z, the axis of 2707 of the same component.
 - **The copy of a line `50AEE8B4`, as an axis holds it**: `00 00`; 6 f64, **the start
   and the vector of the line, cm, in the component's coordinates** (`revolve tool v1`
   345: start (0, 0, 0), vector (0, 0, 5); `Rudder.f3d` 628: vector (0, 2.2, 0);
@@ -2893,7 +2900,28 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
 - **A profile of single curves** goes with b2 = 0, in all 3, and makes a surface body: the
   revolves 557 of design `a0435089…` and 15921 of `130cbe40…` of `entire assembly v5.f3z` (22
   curves), and 1010 of design `6b218f6c…` of `TheHelmet.f3z` (one curve). The stored faces
-  of 557 lie in a body whose 21 faces all have the flag `sides` of a surface body.
+  of 557 lie in a body whose 21 faces all have the flag `sides` of a surface body. No
+  Thicken names the bodies of 557 and 15921.
+  - **1010 is symmetric by AlongAngle to each side**, as a solid is: settings `00 00 01 00`,
+    16°, a circle of radius 135.865 mm (sketch 508). Thicken 1279 (−2 mm) makes a solid of
+    it: tori of the radii 71.136 and 135.865 or 133.865 mm, ending at ±16° from the sketch's
+    plane.
+  - **Its Thicken names the whole body** (`9716F783`), and the copy `C46D3EEB` of that
+    selection (1293, number 18) is the body's record in the model blob, not a face's: the blob
+    has the body's one face twice (records 136 and 139, tag `6` [336], the operation of 1010),
+    a torus of minor radius 135.865 mm.
+- **A sketch in another plane than its frame's**: in six components of `MGB_3.f3z` (sketch
+  512 of revolve 727; 543 of 758 in two designs; 261399, 262549 and 263594 of 261668, 262818
+  and 263863) the sketch has no placement, the identity as its frame
+  `F47A46FB` and four lines, all in y = 0. The axis is one of the lines, and its copy lies in
+  y = 0 too. Of 727 the stored faces its operation 420 made are the lines turned as they
+  stand: the planes square to the axis through (13.584, 0, 25.333) and (27.492, 0, 11.180) mm,
+  the ends of two lines, and the cone of the sine 0.8396, the slope of the third against the
+  fourth, the axis. So the coordinates of the lines are right as they stand, and only the plane z = 0
+  of the frame is not the sketch's. Which way the sketch's normal points no field was found to
+  tell; all are full turns, which do not need it. The two other revolves of each component
+  (1181 and 1230 of the first design) turn a second such sketch: 551 has ten lines in y = 0, of
+  which 571, on the x axis, lies in z = 0 as well and two run at other heights along x.
 - **Checked by the solids** (a component whose history holds a revolve and gives exactly
   its stored solids in SolidCraft, `tools/check_fusion.py`): `G2 Insert`, `Pen Tip` and
   `Pen Body` of `CAM Turning Pen Assembly.f3d`, `Single Piston - 1.05 x 0.625` of
@@ -2907,7 +2935,7 @@ tool/`), the four of `Design 10 v1.f3d` and object 267 of `Design 18 v1.f3d`
   - The settings b0 and b1 (above); a second sample of two angles, and one of a negative
     angle with b3 or b4; an extent to an object (no sample found); the tail. No end planes
     were compared for the symmetric 4946865, 4956479 and 5228924 of
-    `TinyEngineerHalloween.f3d` and 1010 of `TheHelmet.f3z`.
+    `TinyEngineerHalloween.f3d`.
   - **A hole, not the revolve, is why `Inner_fixture_3Dprint` of `OneRing_v2.f3d` differs**
     (revolve 53802, `00 00 01 00 00`, built as a plain full turn: 16617.81 mm³ against the
     stored 16606.72). The stored faces are the turned disc (radius 9.4, height 60 mm:
