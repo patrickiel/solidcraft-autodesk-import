@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::brep::{Curve, LoneEdge};
 use crate::curve::{Flat, Nurbs};
-use crate::geom::{dot, Frame, Shape, V2, V3};
+use crate::geom::{cross, dot, mul, sub, unit, Frame, Shape, V2, V3};
 use crate::model::{Item, Place};
 use crate::regions::Piece;
 
@@ -31,6 +31,52 @@ pub fn shape(piece: &Piece) -> Shape {
         }
         Piece::Free { c, .. } => Shape::Free(c.clone()),
     }
+}
+
+/// The plane a closed outline lies in, its origin the point of the plane nearest the part's.
+pub fn plane(wire: &[LoneEdge]) -> Option<Frame> {
+    let from = wire.first()?.ends.0;
+    let mut normal = None;
+    let mut widest = 1e-9;
+    let mut at: Vec<V3> = Vec::new();
+    for edge in wire {
+        match &edge.curve {
+            Curve::Ellipse { normal: n, .. } => normal = Some(*n),
+            Curve::Spline { points, .. } => at.extend(points),
+            Curve::Line { .. } => at.extend([edge.ends.0, edge.ends.1]),
+        }
+    }
+    if normal.is_none() {
+        // the two points that span the plane best with the first
+        let far = at.iter().map(|&p| sub(p, from));
+        let far = far.max_by(|a, b| dot(*a, *a).total_cmp(&dot(*b, *b)))?;
+        for &p in &at {
+            let n = cross(far, sub(p, from));
+            if dot(n, n) > widest {
+                widest = dot(n, n);
+                normal = unit(n);
+            }
+        }
+    }
+    let mut normal = unit(normal?)?;
+    // the side on which its largest part is positive, so that a plane of the part's own
+    // axes is drawn as SolidCraft draws them
+    let most = (0..3).max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs()))?;
+    if normal[most] < 0.0 {
+        normal = mul(normal, -1.0);
+    }
+    let along = if most == 0 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let x = unit(sub(along, mul(normal, dot(along, normal))))?;
+    Some(Frame {
+        origin: mul(normal, dot(from, normal)),
+        x,
+        y: cross(normal, x),
+        normal,
+    })
 }
 
 /// The curves of `wire` (mm, in the part) in the sketch with `frame`, each fixed where it is.
@@ -265,6 +311,17 @@ mod tests {
             assert_eq!(made.items.len(), 4);
             assert!((made.pieces[0].1.at(0.5)[1] - high).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn finds_the_plane_of_an_outline() {
+        let at = [[1.0, 5.0, 2.0], [3.0, 5.0, 2.0], [3.0, 5.0, 7.0]];
+        let wire = [line(at[0], at[1]), line(at[1], at[2]), line(at[2], at[0])];
+        let frame = plane(&wire).unwrap();
+        assert_eq!(frame.normal, [0.0, 1.0, 0.0]);
+        assert_eq!(frame.origin, [0.0, 5.0, 0.0]);
+        assert!(outline(&wire, &frame, none).is_ok());
+        assert!(plane(&wire[..1]).is_none());
     }
 
     #[test]

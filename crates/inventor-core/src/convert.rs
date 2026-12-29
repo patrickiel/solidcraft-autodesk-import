@@ -8296,8 +8296,8 @@ impl<'a> Converter<'a> {
             _ => not.push("whether it is a closed loop could not be read".into()),
         }
         // the sections: each the profile of a 2D sketch, with no condition
-        let mut patches: Vec<u32> = Vec::new();
-        let (mut points, mut model, mut conditions) = (0, 0, Vec::new());
+        let mut patches: Vec<(u32, Option<u32>)> = Vec::new();
+        let (mut points, mut conditions) = (0, Vec::new());
         for (place, &section) in sections.iter().enumerate() {
             let Some(Body::LoftSection {
                 condition, weight, ..
@@ -8333,11 +8333,7 @@ impl<'a> Converter<'a> {
                 } => *p == patch && m.type_of(*sketch) == Some(n::SKETCH),
                 _ => false,
             });
-            if drawn {
-                patches.push(patch);
-            } else {
-                model += 1;
-            }
+            patches.push((patch, (!drawn).then_some(section)));
         }
         if points > 0 {
             not.push(format!(
@@ -8347,12 +8343,6 @@ impl<'a> Converter<'a> {
                 } else {
                     format!("{points} of its sections are")
                 }
-            ));
-        }
-        if model > 0 {
-            not.push(format!(
-                "{} taken from the model (a face or edges of the body, or curves of a 3D sketch) and not from a profile of a 2D sketch",
-                if model == 1 { "one of its sections is".to_string() } else { format!("{model} of its sections are") }
             ));
         }
         if !conditions.is_empty() {
@@ -8377,7 +8367,8 @@ impl<'a> Converter<'a> {
         let mut bbox = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
         let mut holes: Option<usize> = None;
         let mut outlines: Vec<Vec<bool>> = Vec::new();
-        for (place, &patch) in patches.iter().enumerate() {
+        let mut drawn: Vec<(Step, usize, f64)> = Vec::new();
+        for (place, &(patch, model)) in patches.iter().enumerate() {
             let bounds: Vec<(u32, &[u32])> = m
                 .of_type(&[n::BOUND])
                 .filter_map(|r| match &r.body {
@@ -8390,14 +8381,23 @@ impl<'a> Converter<'a> {
                     _ => None,
                 })
                 .collect();
-            let Some(&(sketch, _)) = bounds.first() else {
-                return Err(format!(
-                    "the profile of its section {} was not found",
-                    place + 1
-                ));
+            let (slot, st) = match (model, bounds.first()) {
+                (Some(section), _) => {
+                    let (st, sketch, off) = self.section_of_the_model(section, name, place + 1)?;
+                    drawn.push((sketch, place + 1, off));
+                    (None, st)
+                }
+                (None, Some(&(sketch, _))) => {
+                    let slot = self.need_sketch(sketch)?;
+                    (Some(slot), std::mem::take(&mut self.sketches[slot]))
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "the profile of its section {} was not found",
+                        place + 1
+                    ))
+                }
             };
-            let slot = self.need_sketch(sketch)?;
-            let st = std::mem::take(&mut self.sketches[slot]);
             let mut b = Built::new(name, Kind::Loft);
             b.sketch = st.number;
             let frame = st.frame();
@@ -8405,51 +8405,50 @@ impl<'a> Converter<'a> {
             let profiles = self.profiles(&st, &bounds, &mut b);
             // the pieces of its outline, round or straight; pieces of one circle are one
             let mut round: Vec<bool> = Vec::new();
-            for &(_, loops) in &bounds {
-                for &l in loops {
-                    let Some(Body::Loop { items, outer: true }) =
-                        m.get_as(l, n::LOOP).map(|r| &r.body)
-                    else {
-                        continue;
+            let mut outer: Vec<Vec<Piece>> = st.given.iter().map(|l| l.pieces.clone()).collect();
+            for &l in bounds.iter().flat_map(|(_, loops)| *loops) {
+                if let Some(Body::Loop { items, outer: true }) =
+                    m.get_as(l, n::LOOP).map(|r| &r.body)
+                {
+                    let read = self.profile_loop(&st, items, &mut HashMap::new(), "profile");
+                    outer.extend(read.ok().map(|(pieces, _)| pieces));
+                }
+            }
+            for pieces in &outer {
+                let mut last: Option<(V2, f64)> = None;
+                for piece in pieces {
+                    let circle = match piece {
+                        Piece::Arc { c, r, .. } => Some((*c, *r)),
+                        Piece::Line(..) => None,
+                        // (a spline or an ellipse: round, and never one piece with its neighbour)
+                        Piece::Free { .. } => Some(([f64::NAN; 2], f64::NAN)),
                     };
-                    let Ok((pieces, _)) =
-                        self.profile_loop(&st, items, &mut HashMap::new(), "profile")
-                    else {
-                        continue;
+                    let same = |a: (V2, f64), b: (V2, f64)| {
+                        hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
+                            && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
                     };
-                    let mut last: Option<(V2, f64)> = None;
-                    for piece in &pieces {
-                        let circle = match piece {
-                            Piece::Arc { c, r, .. } => Some((*c, *r)),
-                            Piece::Line(..) => None,
-                            // (a spline or an ellipse: round, and never one piece with its neighbour)
-                            Piece::Free { .. } => Some(([f64::NAN; 2], f64::NAN)),
-                        };
-                        let same = |a: (V2, f64), b: (V2, f64)| {
-                            hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
-                                && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
-                        };
-                        if !matches!((circle, last), (Some(a), Some(b)) if same(a, b)) {
-                            round.push(circle.is_some());
-                        }
-                        last = circle;
+                    if !matches!((circle, last), (Some(a), Some(b)) if same(a, b)) {
+                        round.push(circle.is_some());
                     }
-                    // the outline is closed: its last piece may go on in its first
-                    if round.len() > 1 {
-                        if let (Some(Piece::Arc { c, r, .. }), Some(b)) = (pieces.first(), last) {
-                            let a = (*c, *r);
-                            if hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
-                                && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
-                            {
-                                round.pop();
-                            }
+                    last = circle;
+                }
+                // the outline is closed: its last piece may go on in its first
+                if round.len() > 1 {
+                    if let (Some(Piece::Arc { c, r, .. }), Some(b)) = (pieces.first(), last) {
+                        let a = (*c, *r);
+                        if hypot(a.0[0] - b.0[0], a.0[1] - b.0[1]) <= 1e-7 * a.1.max(1.0)
+                            && (a.1 - b.1).abs() <= 1e-7 * a.1.max(1.0)
+                        {
+                            round.pop();
                         }
                     }
                 }
             }
             outlines.push(round);
             let sketch_name = st.name.clone();
-            self.sketches[slot] = st;
+            if let Some(slot) = slot {
+                self.sketches[slot] = st;
+            }
             let profiles = profiles.map_err(|why| format!("{why} (section {})", place + 1))?;
             if b.slivers > 0 {
                 return Err(format!(
@@ -8525,12 +8524,78 @@ impl<'a> Converter<'a> {
                 self.grow(c);
             }
         }
+        for (sketch, place, off) in drawn {
+            let Step::Sketch(Sketch { name: own, .. }) = &sketch else {
+                continue;
+            };
+            let message = format!(
+                "section {place} of {name} is taken from the model (a face or edges of the body, \
+                 or curves of a 3D sketch); its outline is drawn as fixed curves in sketch {own}, \
+                 which does not follow the model{}",
+                match off > 0.0 {
+                    true => format!(" (its splines are within {} mm of the true curves)", num(off)),
+                    false => String::new(),
+                }
+            );
+            self.out.steps.push(sketch);
+            self.lose("degraded", name, message, "loft-section");
+        }
         self.out.steps.push(Step::Loft(Loft {
             name: name.to_string(),
             sections: out,
             operation,
         }));
         Ok(())
+    }
+
+    /// The section number `place` of the loft `name`, taken from the model: the outline the
+    /// store of sketch curves keeps of it, in a sketch of its own, and how far (mm) its splines
+    /// may be off (FORMAT.md, MAPPING.md "Loft").
+    fn section_of_the_model(
+        &self,
+        section: u32,
+        name: &str,
+        place: usize,
+    ) -> R<(SketchState, Step, f64)> {
+        let what = format!("its section {place} is taken from the model");
+        let id = self
+            .m
+            .section_outline(section)
+            .ok_or_else(|| format!("{what}, and the node of its outline could not be read"))?;
+        let (parsed, node) = self.store_of_curves().map_err(|why| {
+            format!("{what}; its outline is in the part's store of curves, {why}")
+        })?;
+        let wires = crate::brep::wires(parsed, node, id)
+            .ok_or_else(|| format!("{what}, and its outline could not be read"))?;
+        let [wire] = wires.as_slice() else {
+            return Err(format!("{what}, and its outline is not one loop"));
+        };
+        let frame = crate::closed::plane(wire)
+            .ok_or_else(|| format!("{what}, and its outline spans no plane"))?;
+        let made = crate::closed::outline(wire, &frame, |curve| {
+            Self::flat_spline(curve, frame, true)
+        })
+        .map_err(|why| format!("{what}; {why}"))?;
+        let mut st = SketchState {
+            name: format!("{name}_section{place}"),
+            frame: Some(frame),
+            emitted: true,
+            ..SketchState::default()
+        };
+        for (id, piece) in &made.pieces {
+            st.set_shape(id, crate::closed::shape(piece));
+        }
+        let pieces = made.pieces.into_iter().map(|(_, piece)| piece).collect();
+        st.given = vec![regions::Loop { pieces, outer: true }];
+        let sketch = Step::Sketch(Sketch {
+            name: st.name.clone(),
+            plane: SketchPlane::Free,
+            frame,
+            items: made.items,
+            wires: Vec::new(),
+            shown: Some(false),
+        });
+        Ok((st, sketch, made.off))
     }
 
     fn prop(&self, properties: &[u32], i: usize, type_id: &str) -> Option<&'a Record> {

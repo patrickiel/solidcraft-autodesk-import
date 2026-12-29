@@ -2188,7 +2188,7 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
 | Type | Layout |
 |---|---|
 | `312f9e50` list of sections | header B; a list of kind 2 of references to sections `4b3150e8`; nothing after it |
-| `4b3150e8` section (also a rail, a centre line) | header B; reference to a `cc0f7521`; u8 0; reference `condition` (`3c6c1c6c`); reference `weight` (a parameter); reference `angle` (a parameter, π/2 in all but one); u32 0; a list of kind 7, empty in all 738 sections of solid lofts; u32, 1 on every section drawn in a sketch and on a point, another number on the others; reference to a boolean (false in all; null on rails). 37 bytes after header B in every release. Its first attribute is a `54829655` |
+| `4b3150e8` section (also a rail, a centre line) | header B; reference to a `cc0f7521`, the outline (below); u8 0; reference `condition` (`3c6c1c6c`); reference `weight` (a parameter); reference `angle` (a parameter, π/2 in all but one); u32 0; a list of kind 7, empty in all 738 sections of solid lofts; u32, 1 on every section drawn in a sketch and on a point, another number on the others; reference to a boolean (false in all; null on rails). 37 bytes after header B in every release. Its first attribute is a `54829655` |
 | `3c6c1c6c` condition | header B; s16 2; u16 value: 0 free (642 of the 738 sections of solid lofts), 1 (90) or 2 (6): the faces leave the section in a given direction, with the `weight` (0.25 to 2; 0 in 67 of the 96). Which condition 1 and 2 are was not worked out. A free section has the weight 0 in 614 and another weight, presumably without effect, in 28 |
 | `4fd0dc2a` | header A; u32 0xFFFFFFFF; reference to a section; reference to the patch `22947391` that holds its profile |
 | `0c12cbf2` | header A; u32 0xFFFFFFFF; references to a section, its weight and its angle; u32 0. One for every section |
@@ -2200,7 +2200,18 @@ the 464 lofts of 263 corpus files (185 distinct file names), releases 2013 to 20
 - **A section taken from the model** (121 sections; 54 rails): the patch's list holds a
   `fc203f47` and the patch has no bound. The label of the loft then has an edge item
   `375c6982`, a `b382a87c` or a 3D sketch `3ae9d8da` among its children where a 2D sketch
-  stands otherwise: edges of the body, a face of it, curves of a 3D sketch. Not decoded.
+  stands otherwise: edges of the body, a face of it, curves of a 3D sketch. The pick itself
+  is not decoded, its result is: **the section's own `cc0f7521` names a body of curves** in
+  the store of sketch curves (the identifier at the place of every body descriptor, as for
+  *Profiles closed at the solid*), whose wire is the outline in the part's coordinates.
+  Read so on 71 of 76 such sections of 32 parts, each one closed wire; the other 5
+  (`POWER_EXTERNAL_WIND_NACELLE.ipt`, `FrontFairing.ipt`, `472-3311.ipt`) name a body without
+  one, not looked at. `motor.ipt` `Loft1` is one circle, `PROBLEMA1.ipt` `Solevación3` a
+  rectangle with rounded corners, `Lenkteil_zum_Rad.ipt` `Erhebung1` a face with an edge in
+  two pieces. Drawn so, the lofts of eleven parts give their stored solids exactly
+  (`mk1.ipt`, `mk4whole.ipt`, `NeedleValveServoMount.ipt`, `Tower.ipt`, `belt tensioner
+  base.ipt`, `Lenkteil_zum_Rad.ipt`, `IsometricOne.ipt`, `screenLeft.ipt`, `screenRight.ipt`,
+  `2Wednsday02-09-2026.ipt`, `Servo.ipt`).
 - **A section that is a point** (17) has no `4fd0dc2a`.
 - The children of the loft's label are the sketches (and the entries above) of its sections,
   rails and centre line.

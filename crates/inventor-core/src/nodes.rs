@@ -1908,6 +1908,18 @@ impl<'a> Model<'a> {
         (self.type_of(sketch) == Some(SKETCH)).then_some((sketch, id))
     }
 
+    /// The body of curves that is the outline of a loft's section (FORMAT.md "Loft").
+    pub fn section_outline(&self, section: u32) -> Option<i32> {
+        let reader = |number: u32, type_id: &str| {
+            let node = self.raw.get((number as usize).checked_sub(1)?)?;
+            (node.type_id == type_id).then(|| Reader::new(&node.data, self.layout))
+        };
+        let mut r = reader(section, LOFT_SECTION)?;
+        r.head_b().ok()?;
+        let node = reader(r.reference().ok()?, crate::brep::BODY_NODE)?;
+        Some(crate::layouts::body_descriptor(node.c.data)?.2)
+    }
+
     /// The sketch and the loops of the open curves a rib is drawn with; `patch`: its profile of
     /// the curves as drawn (FORMAT.md "Rib").
     pub fn open_curves(&self, patch: u32) -> Option<(u32, Vec<u32>)> {

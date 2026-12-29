@@ -1804,14 +1804,14 @@ not picked is a hole). New body, join, cut and intersect, the body names and `ta
 handled as for a sweep (`targets: ["*"]` in the script when a section's sketch lies on a face).
 
 Carried over is the loft that SolidCraft's command can be told in full: **every section the
-profile of a 2D sketch with one outline, every condition free, nothing else set**. All
+profile of a 2D sketch with one outline or an outline taken from the model, every condition
+free, nothing else set**. All
 other lofts are lost (`feature-error`), and the message names every setting that stands in
 the way:
 
 - operation 5: "it makes a surface" (128 lofts of the corpus);
-- a section taken from the model, a face or edges of the body or curves of a 3D sketch
-  (SolidCraft's sections are sketch profiles; drawing the face's outline in a sketch of the
-  importer's own is not done), and a section that is a point (`solid.loft` has an apex,
+- a section taken from the model whose outline is not one flat closed loop of lines, circles
+  and splines, and a section that is a point (`solid.loft` has an apex,
   `{sketch, point}`; which sketch point the file means is not decoded);
 - a condition other than free on a section (SolidCraft's `solid.loft` has no end
   conditions). Condition 1 with the weight 0 was tried as free on the two parts where it is
@@ -1835,6 +1835,13 @@ the way:
   60°: equal within the stored solid's tolerance).
 - two sections in one sketch, a section with more than one outline, sections with different
   numbers of holes, a region too thin to tell whether it belongs to a section.
+
+**A section taken from the model** (a face or edges of the body, curves of a 3D sketch) is the
+outline the file stores for it, drawn as fixed curves in a sketch of its own,
+`NAME_sectionN`, hidden, in the outline's plane (origin the point of the plane nearest the
+part's, `closed::plane`). It does not follow the model: `loft-section`, degraded. SolidCraft's
+own section `{face: [x, y, z]}`, which would follow it, is not used: whether the file's pick is
+a whole face is not decoded.
 
 What SolidCraft does with what it is given (WORKING-NOTES "solid.loft"): it refuses two
 rectangles in planes at a right angle ("SMLib loft: SMLib failed (status 1001)",
