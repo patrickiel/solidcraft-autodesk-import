@@ -562,7 +562,10 @@ impl Source {
             .filter(|n| n.type_id == brep::BODY_NODE)
             .map(|n| n.data.as_slice());
         let node = self.solid_node();
-        let effects = match (node, brep::solid_ids(descriptors)) {
+        let ids = brep::solid_ids(descriptors);
+        // without a solid at the end nothing could be left as it was, nor would a check follow
+        let keeps_solids = ids.as_ref().is_ok_and(|ids| !ids.is_empty());
+        let effects = match (node, ids) {
             _ if !self.proofs => {
                 let answer = |f: &brep::Placed| {
                     f.wanted
@@ -597,7 +600,8 @@ impl Source {
             }
             f.solid = effect;
             let Some(effect) = &f.solid else { continue };
-            if let (true, "other", Some(index)) = (effect.unchanged(), f.kind, f.index) {
+            let kept = keeps_solids && effect.unchanged();
+            if let (true, "other", Some(index)) = (kept, f.kind, f.index) {
                 inert.insert(index);
             }
             let own = losses.iter().enumerate().position(|(i, l)| {
