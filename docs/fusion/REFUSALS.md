@@ -28,12 +28,12 @@ asking builds (as read, without the chain, each edge alone, the sets in the othe
 | fillet: a contact line leaves the face it rolls on | 34 / 33 / 25 | 23: 19; the other 4 build on the file's own step (case 6) | `z_drive_main_a_x2.f3d` Fillet1, `handle_a_x2.f3d` Fillet2 (case 4) |
 | none, or only a size that builds | 20 / 19 / 10 | 8: 6; `Clamp` and one of `Robot Assembly.f3z` (below) | `finger shim v4.f3d` Fillet3 (case 2) |
 | the ball is as wide as a face it rolls on | 16 / 10 / 3 | 2: 2 | `chain_anchor_igus.f3d` Fillet4; `ElbowBracket.f3d` is ours (below) |
-| the blend runs off a face into the material | 10 / 9 / 3 | 5: 4; `z_mount_rear.f3d` Fillet5 builds edge by edge, as another solid | `prop plate.f3d` Fillet3 |
+| the blend runs off a face into the material | 10 / 9 / 3 | 5: 4; `z_mount_rear.f3d` Fillet5 builds the file's solid with its hollow edges first (below) | `prop plate.f3d` Fillet3 |
 | one blend runs inside the band another takes off | 7 / 6 / 4 | 3: 2 | `6-12 END File.f3d` Fillet1 |
 | the rolling ball does not fit | 6 / 6 / 5 | 4: 2; 2 build without the chain | `pin.f3d` Fillet1 (case 1) |
-| the blend would break through a wall | 4 / 4 / 1 | none | |
+| the blend would break through a wall | 4 / 4 / 1 | 1: 1 | `TinyEngineer.f3d` `LaptopCase` Fillet3 |
 | its corners take the whole edge, no corner at this size | 3 / 3 / 2 | 1: 1 | `Digital Level Holder v7.f3d` Fillet3 |
-| other words | 4 / 4 / 0 | none | |
+| other words | 4 / 4 / 0 | 2: 2 | `Air_Quality_Sensor_Assembly.f3z` `PKCell 1200mAh Battery v1` Fillet1 |
 | chamfer: its contact line leaves the face it runs along | 7 / 7 / 3 | 4: 4 | `single chanel end bit (spring).f3d` Chamfer1 (case 3) |
 | chamfer: none, or only a size | 12 / 9 / 3 | 3: 1; 2 build without the chain | `umbilical_mount_front.f3d` Chamfer1 |
 | chamfer: other words | 3 / 3 / 0 | 1: 1 | `ptfe_plate.f3d` Chamfer2 |
@@ -43,6 +43,36 @@ keep no step to compare with, or were not looked at. `pololu-wheel-32x7mm` of `R
 Assembly.f3z`, Fillet1: rounds that touch each other exactly; it builds the file's solid with
 the radius times 0.999999 and in no other way (the only one of 60 that does; not done, the
 radius would not be the file's).
+
+**The hollow edges first, and the chains off, of a refused blend** (FORMAT.md "Fillet"; the two ways
+that make some histories equal that build another solid). Asked of the first refused blend of 101
+components in 71 of the 79 files, on our body before it and, where the file keeps that step (70), on
+the file's own; the chains off for the blend and for the ones before it too, the hollow edges first
+where a fillet has both kinds (24 components). No component gets its history:
+- the hollow edges first build the file's next step in three: `[a]_Z_Cover_Rear` of `z_mount_rear.f3d`
+  Fillet5, `B_Stepper_Lower` and `B_Stepper_Upper` of `ba_drive_units.f3d` Fillet3. Later features of all
+  three stay refused (OffsetFaces2 and Chamfer5; Fillet8; Fillet10). In `[a]_Z_Cover_Right` of
+  `z_mounts_front.f3d` Fillet1 they build 11998.69 mm³ against the file's 11997.43;
+- the blend's own chain off builds the next step in two, as the importer asks already: `Cable_Chains_24mm_holes.f3d`
+  Chamfer1 (then MoveFace2 is refused), `side_skirt_a_300_x2.f3d` Fillet1 (then Fillet2);
+- the chains of the earlier blends off build `chain_anchor_igus.f3d` Fillet4 as 3797.84 mm³ against 3794.32,
+  and `A_Stepper_Lower` of `ba_drive_units.f3d` up to Chamfer7; with every chain off only its Chamfer6 is
+  refused.
+
+"Break through a wall": none of the ways builds any of the four (Fillet11 of `OpenEarable ExG
+Earplugs.f3d` and of `Head` in `TinyEngineerHalloween.f3d`, Fillet3 of `LaptopCase`, Fillet1 of `wristbase` in
+`MOD_JOINT.f3z`); only `LaptopCase` has a step to compare. "Other words": the same for `PKCell` and
+`ForearmLeft` of `TinyEngineer.f3d` Fillet2; two are held before that fillet, `XY_Left_Lower` of
+`xy_joints.f3d` by Fillet11 ("the blend failed", in every way) and `PulleyLarge2Sup` of `MOD_JOINT.f3z` by
+Extrude6.
+
+The picks are the edges the file's next step rounds in 62 of the 70 with a step. In the other 8 some
+or all picked edges are still there in it: 8 of the 18 of `Digital Level Holder v7.f3d` Fillet3 (without
+them it is refused in the same words); the rest not looked at (`Splad v25.f3z`, `Gripper v2` of
+`Robot Assemble.f3z`, `SUN GEAR 2.6.f3d`, `mira_propellers_guard.f3d`, `IC Bike SE v8.f3d`, `ForearmLeft`, `Spacer`
+of `Air_Quality_Sensor_Assembly.f3z`; the step may not be that fillet's alone).
+Two picks of `CableTunnel` in `TinyEngineerBellButton.f3d` Fillet1 and one of `Chair` in `TinyEngineer.f3d`
+Fillet3 lie on no edge of our body (not explained; neither file keeps the step).
 
 ## To see a case again
 

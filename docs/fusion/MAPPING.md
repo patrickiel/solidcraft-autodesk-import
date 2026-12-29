@@ -2675,7 +2675,8 @@ of the others stay free, and a pattern that repeats the sets repeats it once. Lo
 `tangent-chain-spelt-out` (degraded): the edges are fixed, a later change of the design adds none.
 `Clamp` of `TinyEngineerBellButton.f3d` is built so. A history that builds other solids with its sets one after the other
 is not asked for so but for its hollow edges (below): it gave the same solids in both components where it was measured
-(`z_chain_guide`, `110mm_Y_alignment_spacer_x2`).
+(`z_chain_guide`, `110mm_Y_alignment_spacer_x2`). A refused fillet is not asked for with its hollow edges
+first: that builds three of 101, whose later features stay refused (`REFUSALS.md`), for up to four more openings each.
 
 **A history that builds other solids** is asked again for its fillets and chamfers, each way for the
 whole history, until one equals the stored solids:

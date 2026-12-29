@@ -100,8 +100,9 @@ What the check holds, by the first message of a file (224 files `history-rebuild
 
 1. "The fillet is larger than the faces beside its edges allow" (58 files; the chamfer's like it 8):
    sampled on 0.72.1, nearly all SolidCraft's (`docs/fusion/REFUSALS.md`); the sets of a refused fillet
-   are asked for as one feature now, one more whole file. Not looked at: the words "wall" (4 files)
-   and "other" (4), full round and face fillets as substitutes.
+   are asked for as one feature now, one more whole file. The hollow edges first and the chains off, asked
+   of the refused blends of 71 files, free no component; the words "wall" and "other" are SolidCraft's too.
+   Not looked at: full round and face fillets as substitutes.
 2. A base solid that "needs repair": read since run 16 (10 of the 25 files looked at are whole
    histories now, 9 fully imported). Up to 81 more files may hold such a refusal behind another
    component's message; the next full run shows them. Left: a later feature SolidCraft refuses because
