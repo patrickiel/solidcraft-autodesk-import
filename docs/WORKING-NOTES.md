@@ -608,6 +608,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   (`F11:side`, `F51:bottom#[...]`, as `model.faces` gives it after the features before it). A
   point alone fails: "selected emboss face has no persistent identity"; another name: "no
   longer exists as it was picked; reselect it". An extrude from a face takes the point.
+- **An `emboss` round a cylinder is right only from a sketch plane that touches the wall**: then
+  sketch x is the arc length at the wall and the sides stand square to it. From a plane 18 or
+  48 mm off a wall of 50 mm the sides are not square and a profile of 10 mm covers 10.017 mm at
+  the wall and 9.10 at 55 mm (measured as arc at 50 mm).
 
 ### Bodies
 

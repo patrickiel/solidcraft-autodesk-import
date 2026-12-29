@@ -2558,6 +2558,7 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "text-outlines" => ("Extruded texts as plain curves", "text", "degraded"),
         "doubled-outlines" => ("Extrudes of a sketch with a curve twice, drawn", "feature", "degraded"),
         "profile-outlines" => ("Extrudes with their profile drawn from their own faces", "feature", "degraded"),
+        "emboss-wrapped" => ("Emboss round a cylinder from a copy of its sketch", "feature", "degraded"),
         "emboss-extruded" => ("Emboss on a flat face as an extrude from it", "feature", "degraded"),
         "sketch-curves-off-plane" => ("Sketch curves off the sketch's plane left out", "curve", "dropped"),
         "loft-rails-drawn" => ("Rails of lofts drawn in sketches of their own", "rail", "degraded"),
