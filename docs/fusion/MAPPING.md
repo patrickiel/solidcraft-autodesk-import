@@ -2674,7 +2674,7 @@ openings up to the feature at most, two when no chain runs on. The feature has t
 of the others stay free, and a pattern that repeats the sets repeats it once. Loss
 `tangent-chain-spelt-out` (degraded): the edges are fixed, a later change of the design adds none.
 `Clamp` of `TinyEngineerBellButton.f3d` is built so. A history that builds other solids with its sets one after the other
-is not asked for so: it gave the same solids in both components where it was measured
+is not asked for so but for its hollow edges (below): it gave the same solids in both components where it was measured
 (`z_chain_guide`, `110mm_Y_alignment_spacer_x2`).
 
 **A history that builds other solids** is asked again for its fillets and chamfers, each way for the
