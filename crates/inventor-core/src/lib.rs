@@ -28,6 +28,7 @@ pub mod finder;
 pub mod formula;
 pub mod gear;
 pub mod iprops;
+pub mod joining;
 pub mod keyway;
 pub mod kinds;
 pub mod layouts;

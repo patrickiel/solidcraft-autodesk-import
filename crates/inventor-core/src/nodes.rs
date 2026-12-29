@@ -486,6 +486,9 @@ pub enum Body {
         /// 0 a distance outward, 3 the new diameter; no other seen.
         measure: u8,
         parameter: u32,
+        /// The first two points of the drawing, cm: those of a radius are the centre and the
+        /// middle of the arc.
+        points: Option<[[f64; 3]; 2]>,
     },
     /// The bodies a feature works on: body nodes.
     Bodies {
@@ -1368,9 +1371,17 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
         // points of the drawn dimension, and at the end what it measures
         SIZE_NOTE => {
             let mut e = r.at_end(5)?;
+            let at = |i: usize| -> Option<f64> {
+                let from = 22 + 8 * i;
+                let bytes = r.c.data.get(from..from + 8)?;
+                let v = f64::from_le_bytes(bytes.try_into().ok()?);
+                (v.abs() < 1e6).then_some(v)
+            };
+            let point = |i: usize| Some([at(i)?, at(i + 1)?, at(i + 2)?]);
             Body::SizeNote {
                 measure: e.c.u8()?,
                 parameter: e.reference()?,
+                points: point(0).zip(point(3)).map(|(a, b)| [a, b]),
             }
         }
         LEFT_OUT_COPIES => {
@@ -2513,9 +2524,22 @@ mod tests {
         ] {
             assert_eq!(
                 body(SIZE_NOTE, hex),
-                Some(Body::SizeNote { measure, parameter })
+                Some(Body::SizeNote { measure, parameter, points: None })
             );
         }
+        // the radius of the bend that joins two plates, `Swing Arm - Right.ipt`
+        let bend = "00000000dcd702000030020000000200000000000010c4f5285c8fc2e53f989999999999c93f\
+                    9a9999999999c93fc4f5285c8fc2e53f8ea54ce15253d13f15e899708d8cc03f14826375c4f5\
+                    285c8fc2e53f989999999999c93f9a9999999999c93f0275010080";
+        let Some(Body::SizeNote { measure: 2, parameter: 373, points: Some([centre, middle]) }) =
+            body(SIZE_NOTE, bend)
+        else {
+            panic!("not read");
+        };
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        let half = 0.1 * std::f64::consts::FRAC_1_SQRT_2;
+        assert!(near(centre, [0.68, 0.2, 0.2]));
+        assert!(near(middle, [0.68, 0.2 + half, 0.2 - half]));
     }
 
     /// The list of sections, one section and the node that ties it to its patch, from

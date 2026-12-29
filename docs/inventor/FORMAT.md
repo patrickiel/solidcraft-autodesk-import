@@ -1297,12 +1297,39 @@ flange).
 - **Without a radius in the chain** the Plate's stored step has sharp corners and its first Bend
   entry rounds them: `Case Top.ipt` 210240.00 mm³ after `Plate1`, 209930.97 after `Bend1`;
   `CDROM Bracket 02.ipt` 8800.00 and 8714.16. The radius of `0455b440` gives the second solid.
-- **A Bend can also join two plates drawn apart** (open, not read): after the Plate the stored step
-  has the new plate as a body of its own, after the Bend one body (`Plate2` and `Bend2` of
-  `Case Top.ipt`, `Plate4` and `Bend4` of `CDROM Bracket 02.ipt`, `Plate2` with two lumps and
-  `Bend3` to `Bend6` of `Motherboard Support.ipt`).
 - The chain can hold a spline: alone (`472-3312.ipt` to `472-3372.ipt`), of class `3e55d947`
   (`474-3321.ipt` to `474-3327.ipt`), or otherwise (`474-3311.ipt`, `474-3312.ipt`).
+
+**Sheet metal bend that joins two plates** (class `f258f74c`, `Bend`): two plates drawn apart
+become one body. The Bend that belongs to a flange or a contour flange has the same class; it has
+no note in property 6.
+
+| Property | Meaning |
+|---|---|
+| 0 `90874d51` | the ends it joins; its two `3ba63938` hold only the number of a plate |
+| 1 `90874d26` | the **inner radius** |
+| 2 `90874d26` | the thickness |
+| 3 `a96b5992` | two directions, one along the bend; both zero in older files |
+| 6 `d83ef271` | the drawn dimension of the radius: one `797737b1` |
+| 9 `0e6870ae` | the bodies (`90874d47` at 5 in older files) |
+
+- **`797737b1`** of this Bend, one layout in all files read: u8 0x10 at byte 21, at 22 three f64,
+  the **centre** of the bend (cm, on its axis), at 46 three f64, the **middle of the inner arc**;
+  at the end u8 2 and the reference to the radius of property 1. `Swing Arm - Right.ipt`: centre
+  (6.8, 2, 2) mm, arc middle (6.8, 2.707, 1.293), radius 1.
+- **The stored step before the Bend already has both plates cut back or drawn out** to where the
+  bend starts, each still a body or lump of its own: `Plate1` of `Swing Arm - Right.ipt` 245.52 mm³
+  after its own step, 241.52 after `Plate2`; `Sheet Metal Reference.ipt` gains 1980 mm³ (120 x 3 x
+  5.5) with `Plate3`, for `Bend2`. The Bend's own step adds the two cylinders, coaxial, inner radius
+  r and r + thickness. In `Lower Mount.ipt` the step before has the plates as drawn.
+- A plate that runs on past the bend's start loses everything up to its end (27.2 mm of `Plate1` for
+  `Bend3` of `Sheet Metal Reference.ipt`), or up to the first cut across it (`Bend3` of `Channel -
+  Cover.ipt`: 2.92 mm, up to `Cut1`).
+- Open: a narrow bend on a wide plate gets **reliefs** (`Bend3` of `Channel - Cover.ipt`: 11.06 mm³
+  for the 14.89 of the bend alone; `Bend2` to `Bend4` of `Case Top.ipt`); plates of two widths
+  (`Bend5` of `endcapOptionLeft.ipt`); **two parallel plates** joined by an S of two bends (`Bend3`
+  to `Bend6` of `Motherboard Support.ipt`, four cylinders in one step); `Bend3` and `Bend4` of
+  `Lower Mount.ipt` leave 2.1 mm³ more each and a face that is no plane or cylinder.
 
 **Sheet metal fold** (class `e8ff374c`, `Fold`): a sheet bent at a drawn line, 15 properties, one
 layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the nodes.

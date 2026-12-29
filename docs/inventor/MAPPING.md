@@ -1032,8 +1032,8 @@ along it (the document and the command as for an extrude).
 **Sheet metal plate** (FORMAT.md "Sheet metal plate") → an extrude of its profile by the parameter
 of the thickness, to the side the file names or half to each side, new or join.
 
-- Not carried over (`feature-error`): a plate a bend joins to the one before it that is no flange;
-  a side other than the three; a direction that is not the sketch's normal.
+- Not carried over (`feature-error`): a side other than the three; a direction that is not the
+  sketch's normal.
 - The plate itself needs no sheet metal of SolidCraft: the extrude gives the file's solid. Its body
   becomes a sheet only when a flange follows.
 
@@ -1075,6 +1075,20 @@ is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
   line nor an arc, or with only a piece of a curve; a distance, thickness or radius of 0.
 - What follows on the sheet has the limits of a flange, and the part then keeps its exact solid:
   SolidCraft (0.72.1) refuses a chamfer on an edge across the thickness (`reference frame 01.01.ipt`).
+
+**Sheet metal bend that joins two plates** (FORMAT.md, the same name) → hidden sketches across the
+bend, each pulled over its width: cuts (`NAME_trim1`, ...) of what the plates have past the bend's
+start, then a join (`NAME`) of the ring between the two radii with what a plate lacks to reach it.
+
+- SolidCraft has no command that joins two plates: the bend does not follow the thickness, the
+  radius or the plates (`bend-as-extrude`, degraded, for each).
+- The plates' ends are looked for in the stored solid before the bend: two edges as far apart as
+  the thickness, the inner one at the radius from the centre, square to the middle of the arc on
+  both sides. How far a plate runs past the start or ends before it is taken from the extrudes as
+  built here: the end next to the bend's start on the side the plate covers, or the wall of a cut
+  before it. Where no end is found, the corner between the two outer sides is cut.
+- Not carried over (`feature-error`): an earlier feature lost; ends not found (two parallel plates);
+  plates not equally wide at the bend. Reliefs are not made: the comparison refuses such a part.
 
 **Sheet metal fold** (FORMAT.md "Sheet metal fold") → `sheet.fold` at the drawn line (`sketch` and
 `curve`; its two points where the line is projected), with the parameters of its angle and radius

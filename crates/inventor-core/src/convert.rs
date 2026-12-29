@@ -13,6 +13,7 @@ use crate::geom::{
     self, add, cross, dot, hypot, mul, near, num, sub, text, vec3, Frame, Shape, EPS, V2, V3,
 };
 use crate::gear::Teeth;
+use crate::joining;
 use crate::keyway;
 use crate::kinds;
 use crate::lean;
@@ -392,6 +393,8 @@ enum Kind {
     /// a sheet bent at a line drawn on it
     Fold,
     BendPart,
+    /// The bend that joins two plates drawn apart.
+    JoiningBend,
     Fillet,
     Chamfer,
     Mirror,
@@ -5258,6 +5261,9 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_bend_part) {
             return Some(Kind::BendPart);
         }
+        if class.is_some_and(kinds::is_bend_or_corner) && self.joining_arc(properties).is_some() {
+            return Some(Kind::JoiningBend);
+        }
         if class.is_some_and(kinds::is_plate) {
             return Some(Kind::Plate);
         }
@@ -5594,6 +5600,7 @@ impl<'a> Converter<'a> {
                 Kind::Plate => "plate",
                 Kind::Fold => "fold",
                 Kind::BendPart => "bend part",
+                Kind::JoiningBend => "bend",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -5650,6 +5657,10 @@ impl<'a> Converter<'a> {
                 (Kind::BendPart, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.bend_part(f.number, properties, &name)
+                }
+                (Kind::JoiningBend, Body::Feature { properties }) => {
+                    self.out.counts.extrude += 1;
+                    self.joining_bend(f.number, properties, &name)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -7054,6 +7065,7 @@ impl<'a> Converter<'a> {
             Some(&Body::SizeNote {
                 measure,
                 parameter: of,
+                ..
             }) if of == parameter => Some(measure),
             _ => None,
         });
@@ -8772,6 +8784,136 @@ impl<'a> Converter<'a> {
             point: crate::pick::face_point(solid, &solid.faces[face]),
             after: around.after.iter().flat_map(|s| s.points.iter().copied()).collect(),
         })
+    }
+
+    /// The centre and the middle of the arc drawn for the radius of a bend that joins two
+    /// plates, cm. The bend made with a flange has no such drawing.
+    fn joining_arc(&self, properties: &[u32]) -> Option<[V3; 2]> {
+        let radius = *properties.get(1)?;
+        let Some(Body::Notes { items }) = self.prop(properties, 6, n::NOTES).map(|r| &r.body) else {
+            return None;
+        };
+        items.iter().find_map(|&p| match self.m.get(p).map(|r| &r.body) {
+            Some(&Body::SizeNote { parameter, points, .. }) if parameter == radius => points,
+            _ => None,
+        })
+    }
+
+    /// The straight edges and the walls of the extrudes built so far, as they were drawn.
+    fn drawn(&self) -> joining::Drawn {
+        let mut out = joining::Drawn::default();
+        for (_, b) in &self.built {
+            let Some(frame) = &b.frame else { continue };
+            for points in &b.outer {
+                let next = points.iter().cycle().skip(1);
+                for (p, q) in points.iter().zip(next) {
+                    let at = |p: &V2, h: f64| frame.world(p[0], p[1], h);
+                    let [low, high] = [b.low, b.high].map(|h| [at(p, h), at(q, h)]);
+                    match b.operation {
+                        Some(Operation::New | Operation::Join) => {
+                            out.edges.extend([low, high, [low[0], high[0]]]);
+                        }
+                        Some(Operation::Cut) => out.walls.push([low, high]),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The bend that joins two plates drawn apart (FORMAT.md "Sheet metal bend that joins two
+    /// plates", MAPPING.md the same): the plates cut back to it, then its section pulled along
+    /// its axis.
+    fn joining_bend(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so the plates it joins cannot \
+                        be told"
+                .into());
+        }
+        let [centre, middle] = self.joining_arc(properties).ok_or("its arc could not be read")?;
+        let size = |i: usize| {
+            properties
+                .get(i)
+                .and_then(|&p| self.parameter_value(p))
+                .map(|v| v * 10.0)
+                .filter(|&v| v > 1e-6)
+        };
+        let radius = size(1).ok_or("its bend radius is not above 0")?;
+        let thick = size(2).ok_or("its thickness is not above 0")?;
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the plates before it cannot be read from the file ({why})"))?;
+        let joint = joining::joint(
+            &around.before,
+            &self.drawn(),
+            [mul(centre, 10.0), mul(middle, 10.0)],
+            radius,
+            thick,
+        )?;
+        let after: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
+        let frame = Frame {
+            origin: joint.origin,
+            x: joint.x,
+            y: joint.y,
+            normal: joint.normal,
+        };
+        // the file keeps the plates already cut back; the ones built here reach into the corner
+        let [lo, hi] = joint.corner_box;
+        let reached = self.built.iter().filter_map(|(_, b)| b.bbox).any(|[from, to]| {
+            (0..3).all(|i| from[i].max(lo[i]) + 1e-4 < to[i].min(hi[i]))
+        });
+        let mut cuts = joint.past;
+        if reached {
+            cuts.extend(joint.corner);
+        }
+        let mut b = Built::new(name, Kind::JoiningBend);
+        let mut pull = |own: &str, (items, inside): (Vec<Item>, V2), operation: Operation| {
+            let sketch = format!("{own}_sketch");
+            self.out.steps.push(Step::Sketch(Sketch {
+                name: sketch.clone(),
+                plane: SketchPlane::Free,
+                frame: frame.clone(),
+                items,
+                wires: Vec::new(),
+                shown: Some(false),
+            }));
+            self.out.steps.push(Step::Extrude(Extrude {
+                name: own.to_string(),
+                sketch,
+                profiles: vec![inside],
+                operation,
+                direction: Direction::Positive,
+                distance: Some(format!("{} mm", num(joint.length))),
+                distance2: None,
+                to: None,
+                from: None,
+                taper: None,
+            }));
+        };
+        for (i, past) in cuts.into_iter().enumerate() {
+            let own = format!("{name}_trim{}", i + 1);
+            pull(&own, past, Operation::Cut);
+            b.more.push(own);
+        }
+        pull(name, joint.bend, Operation::Join);
+        for p in after {
+            self.grow(p);
+        }
+        b.operation = Some(Operation::Join);
+        self.built.push((number, b));
+        self.lose(
+            "degraded",
+            name,
+            format!(
+                "{name} is carried over as an extrude of the bend's section: it does not follow \
+                 the sheet's thickness, its radius or the two plates"
+            ),
+            "bend-as-extrude",
+        );
+        Ok(())
     }
 
     /// A plate bent at a line drawn in a sketch on it (FORMAT.md "Bend part", MAPPING.md
