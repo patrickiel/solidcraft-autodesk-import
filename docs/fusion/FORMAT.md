@@ -6376,6 +6376,16 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
 - **Confirmed** as an extrude on the flat face, sunk by the depth: SolidCraft builds exactly the
   stored solids of `Top` and `Bottom` of `Wallet _ Challenge Exercise_CAD.f3d` and `…_CAM.f3d`, and
   of `Bottom` of `Minimalist Wallet.f3d`.
+- **Round a cylinder** (`DecorativePieces.f3d` 10470, the only sample: radius 50 mm, raised by 5,
+  the sketch's plane along the axis and 18 mm off the wall): the profile is wrapped at its true
+  size, not projected and not scaled for the plane's distance. A sketch point lies on the wall
+  at the arc length its distance from the axis has in the sketch, −35.6719 to 35.3198 mm, at its
+  own height along the axis (all 238 vertices of each cylinder within 1e-9 mm of SolidCraft's
+  wrap of the same sketch from the plane that touches the wall). The sides stand square to the
+  wall: the same angles on the top, a cylinder of 55 mm about the same axis. The volume added is
+  the region's area × (55² − 50²) / (2 · 50). Open: whether the arc counts from the line where
+  the plane would touch the wall or from the sketch's origin (here both lie at x = 0); a
+  profile sunk into such a wall, a bore, a cone.
 
 #### ReplaceFace
 

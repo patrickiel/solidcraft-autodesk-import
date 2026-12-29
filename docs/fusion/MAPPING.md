@@ -2280,19 +2280,26 @@ component stays its solids):
     above.
 - **Emboss** (FORMAT.md "Emboss") on a flat face along its sketch's plane → `extrude` that
   starts on that face, the same shape: a join out of the body, or a cut into it for a depth
-  below zero (Deboss), with the depth as a parameter. SolidCraft's own `emboss` is not
-  used: it finds its face only by SolidCraft's name for it (WORKING-NOTES.md). Loss
-  `emboss-extruded` (degraded).
+  below zero (Deboss), with the depth as a parameter. Loss `emboss-extruded` (degraded).
+  - **Round a cylinder** (`Feature::Emboss`) → SolidCraft's own `emboss`, `mode` `deboss` for a
+    depth below zero. It wraps as Fusion does only from a plane that touches the wall
+    (WORKING-NOTES.md), so the profile goes into a copy of the sketch, "`NAME (sketch)`", in the
+    sketch's plane moved along its normal until it touches (a text's outlines are moved
+    themselves; no copy where the plane touches already). Loss `emboss-wrapped` (degraded).
+    `emboss` finds its wall only by SolidCraft's name for it: `F<id>:side` of the one Cylinder
+    primitive about that axis that made the body.
   - **The face** (`history::embossed`): Fusion names all faces that go on smoothly from the
     picked one. The one named, or of several the only flat one along the sketch's plane with
     all of the profile over it.
   - **A sketch text** is drawn from the faces the Emboss made, as an extrude's (loss
     `text-outlines`; `history::text::embossed`). The numbers of its side walls run on through
     the body, so a text counts as whole only with a region for each character.
-  - Refused (`emboss`): `on a curved face` (`DecorativePieces.f3d`, a cylinder), `on a slanted
-    face`, `face not told` (none of several, or two, under the whole profile), `face not read`,
-    `face not stored`, `moved on its face` (a distance or an angle that is not 0: no sample),
-    `of several bodies`, `record not read`.
+  - Refused (`emboss`): `on a curved face` (any but the outer wall of a round cylinder), `wall
+    not named` (no such Cylinder: an extruded circle's wall is `F<id>:side:c<curve>`, not
+    written yet), `on a slanted face` (also a cylinder that does not lie along the sketch, or
+    that the sketch cuts through the axis), `face not told` (none of several, or two, under
+    the whole profile), `face not read`, `face not stored`, `moved on its face` (a distance or
+    an angle that is not 0: no sample), `of several bodies`, `record not read`.
 - **Rib** (FORMAT.md "Rib") → `rib`: the sketch, its `curves` in the file's order, the thickness
   as a parameter, `whole_curves`. SolidCraft too puts half to each side of the sketch and fills
   to the next face on the body's side; `flip` is not written.

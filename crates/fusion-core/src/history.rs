@@ -672,6 +672,23 @@ pub enum Feature {
         thickness: String,
         web: bool,
     },
+    /// A profile wrapped round the wall of a cylinder and raised from it or sunk into it, square
+    /// to the wall. Its sketch's plane touches the wall.
+    Emboss {
+        name: String,
+        /// The sketch feature, by its place among the features, and a point in each region.
+        sketch: usize,
+        points: Vec<V2>,
+        /// The primitive that made the wall, by its place among the features: SolidCraft finds
+        /// the wall by its own name for it.
+        cylinder: usize,
+        /// A point on the wall, where the sketch's plane touches it.
+        face: [f64; 3],
+        body: String,
+        /// An expression (a parameter's name or a length).
+        depth: String,
+        sunk: bool,
+    },
     /// A profile carried along the whole of a path of sketch curves.
     Sweep {
         name: String,
@@ -1026,7 +1043,7 @@ impl Feature {
             Feature::Combine { target, tools, .. } => std::iter::once(target).chain(tools).collect(),
             Feature::Fillet { body, .. } | Feature::Chamfer { body, .. } | Feature::Shell { body, .. } | Feature::Delete { body, .. } | Feature::SplitFace { body, .. } | Feature::Flange { body, .. } | Feature::Draft { body, .. } | Feature::Offset { body, .. } | Feature::Thread { body, .. } | Feature::Base { named: body, .. } => body.iter_mut().collect(),
             Feature::Mirror { bodies, made, .. } | Feature::Pattern { bodies, made, .. } | Feature::Circular { bodies, made, .. } => bodies.iter_mut().chain(made).collect(),
-            Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
+            Feature::Remove { body, .. } | Feature::MoveFace { body, .. } | Feature::Emboss { body, .. } | Feature::Coil { body, .. } | Feature::Tool { named: body, .. } => vec![body],
             Feature::Thicken { surface, body, .. } => vec![surface, body],
             Feature::Surface { body, .. } => vec![body],
             Feature::Patch { of, body, .. } => vec![of, body],
@@ -1045,6 +1062,7 @@ impl Feature {
         match self {
             Feature::MoveFace { moved, .. } if moved.angle == 0.0 => std::slice::from_mut(&mut moved.face),
             Feature::Shell { faces, .. } | Feature::Delete { faces, .. } | Feature::SplitFace { faces, .. } | Feature::Draft { faces, .. } => faces,
+            Feature::Emboss { face, .. } => std::slice::from_mut(face),
             _ => &mut [],
         }
     }
@@ -1252,6 +1270,7 @@ fn places_of(f: &mut Feature) -> Vec<&mut usize> {
     match f {
         Feature::Surface { sheet, .. } => sheet.places().into_iter().collect(),
         Feature::Extrude { sketch, .. } | Feature::Revolve { sketch, .. } | Feature::Pipe { sketch, .. } | Feature::Rib { sketch, .. } | Feature::Sheet { sketch, .. } | Feature::Coil { sketch, .. } => vec![sketch],
+        Feature::Emboss { sketch, cylinder, .. } => vec![sketch, cylinder],
         Feature::Sweep { sketches, .. } => sketches.iter_mut().collect(),
         Feature::Loft { sketches, .. } => sketches.iter_mut().collect(),
         Feature::Split { cut: Cut::Curves { sketch, .. }, .. } | Feature::SplitFace { by: FaceCut::Sketch(sketch), .. } => vec![sketch],
@@ -2137,7 +2156,7 @@ impl History {
                     *count = swapped(count);
                     *angle = swapped(angle);
                 }
-                Feature::Offset { distance, .. } => *distance = swapped(distance),
+                Feature::Offset { distance, .. } | Feature::Emboss { depth: distance, .. } => *distance = swapped(distance),
                 Feature::Shell { thickness, .. } | Feature::Thicken { thickness, .. } | Feature::Rib { thickness, .. } => *thickness = swapped(thickness),
                 Feature::Stitch { tolerance, .. } => *tolerance = swapped(tolerance),
                 Feature::Surface { sheet, .. } => {
@@ -2332,6 +2351,21 @@ impl History {
                     });
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
+                    }
+                    feature
+                }
+                Feature::Emboss { name, sketch, points, cylinder, face, body, depth, sunk } => {
+                    let mut feature = json!({
+                        "type": "emboss", "id": id, "name": name, "sketch": first + *sketch as u64,
+                        "profiles": { "type": "points", "points": points }, "depth": depth,
+                        "face": { "at": face, "body": body },
+                        // SolidCraft's own name of a cylinder's wall: by the point alone it
+                        // does not take it
+                        "face_names": [format!("F{}:side", first + *cylinder as u64)],
+                        "targets": [body], "component": component,
+                    });
+                    if *sunk {
+                        feature["mode"] = json!("deboss");
                     }
                     feature
                 }
@@ -7667,6 +7701,50 @@ fn embossed<'a>(copies: &[&'a StoredFace], normal: [f64; 3], points: &[[f64; 3]]
         (Some(_), _) => Err(("face not told", "names several faces its profile lies over")),
         _ => Err(("face not told", "names several faces, none of them flat and under its whole profile")),
     }
+}
+
+/// The outer wall of a round cylinder.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Wall {
+    centre: [f64; 3],
+    /// A unit vector.
+    axis: [f64; 3],
+    radius: f64,
+}
+
+/// The wall `face` is, material inside it; `None` for every other face.
+fn outer_wall(face: &StoredFace) -> Option<Wall> {
+    match face.face.surface {
+        Some(Surface::Cone { centre, axis, radius, ratio, sine, cosine, .. }) if sine.abs() < 1e-12 && (ratio - 1.0).abs() < 1e-9 && (cosine > 0.0) == face.forward => Some(Wall { centre, axis, radius }),
+        _ => None,
+    }
+}
+
+/// The sketch's plane (origin, x, y) moved along its normal until it touches the wall on the
+/// side it stands on, and the point of the line it touches along that is level with the middle of
+/// the profile's points `over`. `None`: the axis does not lie along the plane, or lies in it.
+fn touching([origin, x, y]: [[f64; 3]; 3], over: &[[f64; 3]], wall: &Wall) -> Option<([[f64; 3]; 3], [f64; 3])> {
+    let normal = cross(x, y);
+    let above = dot([0, 1, 2].map(|k| origin[k] - wall.centre[k]), normal);
+    if dot(normal, wall.axis).abs() > 1e-9 || above.abs() < 1e-6 || over.is_empty() {
+        return None;
+    }
+    let up = wall.radius * above.signum();
+    let along = over.iter().map(|p| dot([0, 1, 2].map(|k| p[k] - wall.centre[k]), wall.axis)).sum::<f64>() / over.len() as f64;
+    let moved = [0, 1, 2].map(|k| origin[k] + (up - above) * normal[k]);
+    Some(([moved, x, y], [0, 1, 2].map(|k| wall.centre[k] + up * normal[k] + along * wall.axis[k])))
+}
+
+/// The place among `features` of the one Cylinder about the wall's axis that made the body
+/// `body`: the wall carries its name.
+fn primitive_of(features: &[Feature], wall: &Wall, body: &str) -> Option<usize> {
+    let mut found = features.iter().enumerate().filter(|(_, f)| {
+        let Feature::Primitive { at, shape: PrimitiveShape::Cylinder(axis), bodies, .. } = f else { return false };
+        let [Some(a), Some(b), Some(c)] = [0, 1, 2].map(|k| at[k].as_f64()) else { return false };
+        let away = cross([a - wall.centre[0], b - wall.centre[1], c - wall.centre[2]], wall.axis);
+        bodies.iter().any(|b| b == body) && (dot(*axis, wall.axis).abs() - 1.0).abs() < 1e-9 && dot(away, away) < 1e-12
+    });
+    found.next().filter(|_| found.next().is_none()).map(|f| f.0)
 }
 
 /// A Draft's record (docs/fusion/FORMAT.md "Draft").
@@ -14198,6 +14276,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut texts_drawn = 0;
     let (mut profiles_drawn, mut faces_drawn) = (0, 0);
     let mut flat_embosses = 0;
+    let mut wrapped_embosses = 0;
     let mut beside_sketches = 0;
     let (mut chains, mut by_faces, mut either_face, mut assumed, mut assumed_corners) = (0, 0, 0, 0, 0);
     let (mut rounds, mut rules) = (0, 0);
@@ -15786,7 +15865,53 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // which way the sketch's normal runs of the face: out of the body or into it
             let out_of = match picked.face.surface {
                 Some(Surface::Plane { normal, .. }) => dot(normal, cross(x, y)) * if picked.forward { 1.0 } else { -1.0 },
-                _ => return Err(refusal("emboss", "on a curved face", me("wraps its profile round a face that is not flat: SolidCraft's Emboss wants its own name of that face, which no file tells"))),
+                _ => {
+                    let wall = outer_wall(picked).ok_or_else(|| refusal("emboss", "on a curved face", me("wraps its profile round a face that is not the outer wall of a cylinder, which is not read yet")))?;
+                    let Some((touching, face)) = touching(plane, &over, &wall) else {
+                        return Err(refusal("emboss", "on a slanted face", me("wraps its profile round a cylinder that does not lie along its sketch, or that its sketch cuts through the middle, which is not read yet")));
+                    };
+                    let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
+                    let names = known.named(design, body, &mut out.features).map_err(|(what, why)| refusal("emboss", &what, me(&why)))?;
+                    let [body] = &names[..] else {
+                        return Err(refusal("emboss", "of several bodies", me("acts on a body that is several here")));
+                    };
+                    let Some(cylinder) = primitive_of(&out.features, &wall, body) else {
+                        return Err(refusal("emboss", "wall not named", me("wraps its profile round a wall that no Cylinder of the history made: SolidCraft's Emboss wants its own name of the wall, which is told for those only")));
+                    };
+                    let mut sketch = sketch;
+                    if (0..3).any(|k| (touching[0][k] - origin[k]).abs() > 1e-9) {
+                        let mut own = out.features[sketch].clone();
+                        if let Feature::Sketch { name, plane, .. } = &mut own {
+                            *plane = Some(touching.map(|v| v.map(num)));
+                            // a text's outline is drawn for the emboss alone
+                            if lettering.is_empty() {
+                                *name = unique(format!("{} (sketch)", named(d, "Emboss", place)));
+                            }
+                        }
+                        if lettering.is_empty() {
+                            sketch = out.features.len();
+                            out.features.push(own);
+                            wrapped_embosses += 1;
+                        } else {
+                            out.features[sketch] = own;
+                        }
+                    }
+                    if !wanted.iter().any(|p| std::ptr::eq(*p, depth)) {
+                        wanted.push(depth);
+                    }
+                    distances.push((out.features.len(), depth));
+                    out.features.push(Feature::Emboss {
+                        name: unique(named(d, "Emboss", place)),
+                        sketch,
+                        points,
+                        cylinder,
+                        face: face.map(num),
+                        body: body.clone(),
+                        depth: String::new(),
+                        sunk: depth.value < 0.0,
+                    });
+                    continue;
+                }
             };
             if (out_of.abs() - 1.0).abs() > 1e-9 {
                 return Err(refusal("emboss", "on a slanted face", me("lays its profile on a face at a slant to its sketch, which is not read yet")));
@@ -17925,7 +18050,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             Feature::Extrude { distance, .. } => *distance = length,
             Feature::Fillet { radius, .. } => *radius = length,
             Feature::Chamfer { distance, .. } => *distance = length,
-            Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } => *distance = length,
+            Feature::Surface { sheet: Sheet::Extrude { distance, .. }, .. } | Feature::Emboss { depth: distance, .. } => *distance = length,
             Feature::Surface { .. } | Feature::Patch { .. } | Feature::Stitch { .. } | Feature::Sketch { .. } | Feature::Revolve { .. } | Feature::Sweep { .. } | Feature::Pipe { .. } | Feature::Rib { .. } | Feature::Loft { .. } | Feature::Primitive { .. } | Feature::Hole { .. } | Feature::Combine { .. } | Feature::Base { .. } | Feature::Tool { .. } | Feature::Move { .. } | Feature::Scale { .. } | Feature::Split { .. } | Feature::Mirror { .. } | Feature::Pattern { .. } | Feature::Circular { .. } | Feature::Offset { .. } | Feature::MoveFace { .. } | Feature::Shell { .. } | Feature::Thread { .. } | Feature::Coil { .. } | Feature::Remove { .. } | Feature::Delete { .. } | Feature::SplitFace { .. } | Feature::Draft { .. } | Feature::Thicken { .. } | Feature::Sheet { .. } | Feature::Flange { .. } => {}
         }
     }
@@ -18246,6 +18371,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("profile-outlines", profiles_drawn, "an extrude whose profile the file does not hold, or not as it is read, has it as plain curves, from the faces the extrude made: it follows no change of its sketch or of the face it was");
     lose("text-outlines", texts_drawn, "an extrude or emboss of a sketch text has the text's outline as plain curves, from the faces it made in the file: it is no text any more and follows no change of its words, font or size");
     lose("emboss-extruded", flat_embosses, "an emboss on a flat face is an extrude that starts on that face, the same shape: its depth stays a parameter");
+    lose("emboss-wrapped", wrapped_embosses, "an emboss round a cylinder has its profile in a copy of the sketch, in the plane that touches the wall, as SolidCraft lays it round the wall at its true size only from there: it follows no change of the first sketch or of the cylinder's size");
     lose("loft-rails-drawn", own_rails, "a rail of a loft that lies in no plane parallel to its sketch's stands in a sketch of its own, in the plane it lies in: it no longer follows the first one");
     let tilted = tilted.saturating_sub(rails_drawn.union(&paths_drawn).filter(|id| matches!(curve(design, **id), Err(Unread::Tilted))).count());
     lose("sketch-curves-off-plane", tilted, "sketch curves that run in no plane parallel to their sketch's are left out; no profile names one");
@@ -26182,6 +26308,50 @@ mod tests {
         assert_eq!(told(&[&left], &over), Ok(0.0));
         assert_eq!(told(&[&left, &right], &[over[0], [1.0, 1.0, 0.0]]), Err("names several faces, none of them flat and under its whole profile"));
         assert_eq!(told(&[&right, &right], &over), Err("names several faces its profile lies over"));
+    }
+
+    #[test]
+    fn an_emboss_round_a_cylinder_lies_in_the_plane_that_touches_the_wall() {
+        let stored = |ratio: f64, sine: f64, forward: bool| StoredFace {
+            face: TaggedFace { tags: Vec::new(), surface: Some(Surface::Cone { centre: [0.0, 152.0, 0.0], axis: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 50.0, ratio, sine, cosine: 1.0 }) },
+            forward,
+            alone: None,
+            around: None,
+            borders: None,
+            outline: None,
+            courses: None,
+            record: None,
+        };
+        let wall = outer_wall(&stored(1.0, 0.0, true)).unwrap();
+        assert_eq!(wall, Wall { centre: [0.0, 152.0, 0.0], axis: [0.0, 0.0, 1.0], radius: 50.0 });
+        // a bore, an ellipse, a cone
+        assert_eq!([stored(1.0, 0.0, false), stored(0.5, 0.0, true), stored(1.0, 0.1, true)].map(|f| outer_wall(&f)), [None; 3]);
+        // the sketch stands off the wall, on either side: it moves along its normal only
+        let (x, down) = ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+        let over = [[10.0, 220.0, 30.0], [20.0, 220.0, 50.0]];
+        assert_eq!(touching([[3.0, 220.0, 7.0], x, down], &over, &wall), Some(([[3.0, 202.0, 7.0], x, down], [0.0, 202.0, 40.0])));
+        assert_eq!(touching([[3.0, 90.0, 7.0], x, down], &over, &wall), Some(([[3.0, 102.0, 7.0], x, down], [0.0, 102.0, 40.0])));
+        // across the axis, and through it
+        assert_eq!(touching([[0.0, 220.0, 0.0], x, [0.0, 1.0, 0.0]], &over, &wall), None);
+        assert_eq!(touching([[0.0, 152.0, 0.0], x, down], &over, &wall), None);
+        // the one Cylinder about that axis that made the body
+        let made = |x: f64, body: &str| Feature::Primitive {
+            name: "Cylinder1".into(), at: [json!(x), json!(152.0), json!(-4.0)], shape: PrimitiveShape::Cylinder([0.0, 0.0, -1.0]),
+            sizes: Vec::new(), operation: "new_body", bodies: vec![body.into()],
+        };
+        let sketch = Feature::Sketch { name: "Emboss1 (sketch)".into(), plane: None, sketch: json!({}) };
+        let features = [sketch, made(1.0, "Body 1"), made(0.0, "Body 2"), made(0.0, "Body 1")];
+        assert_eq!(primitive_of(&features, &wall, "Body 1"), Some(3));
+        assert_eq!(primitive_of(&features, &wall, "Body 3"), None);
+        assert_eq!(primitive_of(&[made(0.0, "Body 1"), made(0.0, "Body 1")], &wall, "Body 1"), None);
+        // the wall by the number its Cylinder is written with
+        let emboss = |sunk| Feature::Emboss { name: "Emboss1".into(), sketch: 0, points: vec![[1.0, 2.0]], cylinder: 3, face: [0.0, 202.0, 40.0], body: "Body 1".into(), depth: "d21".into(), sunk };
+        let written = History { features: features.into_iter().chain([emboss(false), emboss(true)]).collect(), ..History::default() }.written(7, 2);
+        assert_eq!(written[4], json!({
+            "type": "emboss", "id": 11, "name": "Emboss1", "sketch": 7, "profiles": { "type": "points", "points": [[1.0, 2.0]] }, "depth": "d21",
+            "face": { "at": [0.0, 202.0, 40.0], "body": "Body 1" }, "face_names": ["F10:side"], "targets": ["Body 1"], "component": 2,
+        }));
+        assert_eq!(written[5]["mode"], json!("deboss"));
     }
 
     #[test]
