@@ -2381,6 +2381,12 @@ the answer is `FeatureNote::solid`, a `SolidEffect`):
 | `changed the solid` | `changed` | yes | a step made a solid of the part, or the solid has other outlines after it (also when a later feature undid it) |
 | `not known` | `not known` | yes | the file keeps no history of its solid or it cannot be read, a solid of the part cannot be read before or after the step (an open body), the feature's node gave no `index`, or its neighbours' steps stand the other way round |
 
+What is lost with the answer `unchanged` leaves the body the one the file had, also a feature or
+entry of a kind that is not carried over (`ExtrusionSrf…`): the part is converted again with
+that known, so that edges and faces of later features are looked for on the body
+(`Converter::left_the_solids`; without it they were refused with "an earlier feature is not
+carried over").
+
 *Which steps are a feature's.* The features named as makers (at any place of the list) by the
 names made in a step are the step's features; the oldest step that names a feature is its
 own. A lost feature answers for that step and for every newer step that names it and is no

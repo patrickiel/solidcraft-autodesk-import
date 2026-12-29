@@ -5091,6 +5091,13 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// Whether the history kept with the stored solid proves that this entry left every solid
+    /// of the part as it was: when it is lost, the body is still the one the file had.
+    fn left_the_solids(&self, number: u32) -> bool {
+        let index = self.m.index_of(number);
+        index.is_some_and(|i| self.inert.contains(&i))
+    }
+
     fn features(&mut self) {
         let m = self.m;
         for &number in m.failed.keys() {
@@ -5218,7 +5225,7 @@ impl<'a> Converter<'a> {
                         index: m.index_of(number),
                         solid: None,
                     });
-                    self.unfaithful = true;
+                    self.unfaithful |= !self.left_the_solids(number);
                     continue;
                 }
             };
@@ -5248,7 +5255,7 @@ impl<'a> Converter<'a> {
                     index: m.index_of(f.number),
                     solid: None,
                 });
-                self.unfaithful = true;
+                self.unfaithful |= !self.left_the_solids(f.number);
                 continue;
             };
             if kind == Kind::Body {
@@ -12002,6 +12009,49 @@ mod tests {
 
     /// A count that is only a reference to a parameter written as a length keeps its number: the
     /// reference would hand the length on. One to another count stays a reference.
+    /// A lost entry leaves the body unknown to what comes after it, unless the history proves
+    /// that it left the solids as they were.
+    #[test]
+    fn a_lost_entry_proven_to_leave_the_solids_keeps_the_body_known() {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let label = |owner: u32, name: &str, children: &[u32]| {
+            let b = B::default().zeros(14 + l.content_pad).r(owner).zeros(12);
+            b.list(2, children).text(name).zeros(4)
+        };
+        let raw = nodes(vec![
+            (n::ROOT, B::head(&l)),
+            (n::LABEL, label(1, "", &[3])),
+            ("0badf00d", B::head(&l)),
+            (n::LABEL, label(3, "Surface1", &[])),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let after = |mut c: Converter| {
+            c.features();
+            assert_eq!(c.out.losses.len(), 1);
+            c.unfaithful
+        };
+        let unknown_after = |inert: &HashSet<u32>| {
+            after(Converter::new(
+                &m,
+                None,
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &|_| none().map(|()| unreachable!()),
+                &[],
+                &[],
+                inert,
+            ))
+        };
+        assert!(unknown_after(&HashSet::new()));
+        assert!(!unknown_after(&HashSet::from([m.index_of(3).unwrap()])));
+    }
+
     #[test]
     fn a_reference_to_a_parameter_of_another_unit_keeps_the_value() {
         use crate::formula::tests::{nodes, B};
