@@ -500,6 +500,9 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                     (None, Some(p)) => params.insert("to".into(), json!(p)),
                     (None, None) => params.insert("through_all".into(), json!(true)),
                 };
+                if e.extend {
+                    params.insert("extend_to_face".into(), json!(true));
+                }
                 if let Some(d) = &e.distance2 {
                     params.insert("distance2".into(), json!(d));
                 }
@@ -1622,6 +1625,7 @@ mod tests {
         use crate::model::{Direction, Extrude, Operation, Step};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
+            extend: false,
             name: "axle".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],
@@ -1663,6 +1667,7 @@ mod tests {
         }));
         let extrude = |sketch: &str, operation| {
             Step::Extrude(Extrude {
+                extend: false,
                 name: "boss".into(),
                 sketch: sketch.into(),
                 profiles: vec![[1.0, 2.0]],
@@ -1727,6 +1732,7 @@ mod tests {
         use crate::model::{Direction, Extrude, Operation, Step};
         let mut part = crate::model::tests::sample();
         part.steps.push(Step::Extrude(Extrude {
+            extend: false,
             name: "rib".into(),
             sketch: "Sketch1".into(),
             profiles: vec![[1.0, 2.0]],

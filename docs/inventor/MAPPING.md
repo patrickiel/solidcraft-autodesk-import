@@ -861,14 +861,19 @@ The points are then converted into the frame of the SolidCraft sketch. No region
   extents 4 and 7). In the model after the extrude's own step, the walls are the faces named
   by the feature with a kind that has 16 in it. Their far end is the side *reversed* gives
   (extent 7: the side further from the sketch plane). The faces they end on are those that
-  share an edge with a wall, leaving out the edges at the walls' near end and faces that
+  share an edge with a wall, leaving out the edges at the walls' near end, those a wall runs
+    on from towards its far end (walls can begin on a curved or slanted face too) and faces that
   run along the sketch normal (planes, cylinders).
   - All of them planes parallel to the sketch at one height, which every wall reaches: the
     extrude ends in that plane.
   - All on one surface that is no such plane, and a face on that surface is in the model
     before the step: the extrude ends on that face. The point given to SolidCraft is where
     the line through the first profile point along the sketch normal meets the surface,
-    nearest to the walls' ends. Only when no earlier feature was lost, because the point is
+    nearest to the walls' ends (through a point halfway to those ends when the first lies on
+    the face's axis). A cone whose rim is wider after the step than before it, under a region
+    that lies over the cone, is taken past its rim (`extend_to_face`; `JIS 1176 M12x40.ipt`,
+    a hexagon over a drilled hole: without it SolidCraft cuts nothing and says nothing). Not
+    set elsewhere: a region wholly beside the face needs none. Only when no earlier feature was lost, because the point is
     picked on the rebuilt body, and only when SolidCraft will end there too: it ends a `to`
     extrude at the first place of the face along the sketch's own normal and looks the other
     way only when there is none (WORKING-NOTES.md). So that place must be the first one the
@@ -878,7 +883,8 @@ The points are then converted into the frame of the SolidCraft sketch. No region
     whose nearest point is not worked out (`blend::nearest`).
   - Otherwise nothing is taken from it: several faces, several heights, a feature without a
     step, a body the stored-solid reader stops at.
-- extent 4 (up to the next face of the body; SolidCraft has no such extent):
+- extent 4 (up to the next face of the body; SolidCraft's own `to_next` is not used, it refuses
+  most of these: WORKING-NOTES.md):
   - the walls end in one plane → `to` = that plane through a fixed point beside the body (as
     extent 7), loss `extrude-extent` (degraded), "NAME ends at the next face of the body (D
     mm from sketch S); it is given as the plane through a fixed point and no longer follows

@@ -627,6 +627,8 @@ pub struct Extrude {
     /// it ends on (SolidCraft's To Object); then `distance` is `None` and it does not go
     /// through all.
     pub to: Option<V3>,
+    /// The face at `to` is taken past its edges, for a profile that reaches beyond it.
+    pub extend: bool,
     /// A point (part mm) of the plane the extrude starts in instead of the sketch plane
     /// (SolidCraft's From Object), with `to` or with `distance` (which then counts from that
     /// plane, `distance2` the other way).
@@ -1521,6 +1523,7 @@ pub(crate) mod tests {
                     shown: None,
                 }),
                 Step::Extrude(Extrude {
+                    extend: false,
                     name: "Extrusion1".into(),
                     sketch: "Sketch1".into(),
                     profiles: vec![[20.0, 10.0]],

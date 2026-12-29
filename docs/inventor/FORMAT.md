@@ -3016,6 +3016,10 @@ built), 189 are in streams that are not read.
 - **Extent 7 without a readable plane** (surface that is no plane, 89; nothing at 11, 12
   and 18, 14; face item, 44): of the 89 with a non-planar surface the walls end on one cylinder (41), one cone (10),
   one torus (3) or one sphere (1) of the body, and on several faces in 34.
+  An edge does not say by itself which end it is: walls also *begin* on curved faces, told by the
+  side of the edge the wall lies on (23 corpus names had "several faces" counted with both ends;
+  17 of them end on one). A cone or slanted face is carried on past its rim when the profile is
+  wider: the hexagon of `JIS 1176 M12x40.ipt` over a drilled hole's bottom cone.
   The face is the one the extrude was told to end at, or, for a cut, the face where the
   material ends before it.
 - **Extents 4 and 12**: see *Extrude* in section 4.

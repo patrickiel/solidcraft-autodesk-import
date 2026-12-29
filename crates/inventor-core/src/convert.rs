@@ -783,8 +783,8 @@ enum StepEnd {
     Flat(f64),
     /// On one face of the body as it was before the step that is no such plane: a point of
     /// that face under the profile, the range of the walls along the sketch normal, and
-    /// whether they run along the normal.
-    Face(V3, (f64, f64), bool),
+    /// whether they run along the normal and whether the face was taken past its edges.
+    Face(V3, (f64, f64), bool, bool),
 }
 
 /// An edge found by its name: a point on it and, when a sketch circle or arc made it, that
@@ -4753,6 +4753,34 @@ impl<'a> Converter<'a> {
         if (far - start).abs() < NEAR {
             return Err("its step in the file made no wall".into());
         }
+        // the edges a wall begins at: it runs on from there towards its far end
+        let mut begins: Vec<HashSet<usize>> = Vec::new();
+        for s in &around.after {
+            let mut edges = HashSet::new();
+            for f in s.faces.iter().filter(|f| wall(f)) {
+                for l in &f.loops {
+                    let Loop::Edges(es) = l else { continue };
+                    for &(e, forward) in es {
+                        // the face lies on the left of its edge seen against its outward normal
+                        let on = on_edge(s, e);
+                        let away = (1..4).all(|i| {
+                            let t = geom::unit(sub(on[i + 1], on[i - 1]));
+                            let n = crate::blend::nearest(&s.surfaces[f.surface], on[i]);
+                            t.zip(n).is_some_and(|(t, (_, n))| {
+                                let side = dot(geom::cross(n, t), frame.normal);
+                                (if f.forward == forward { side } else { -side })
+                                    * (far - start).signum()
+                                    > 1e-6
+                            })
+                        });
+                        if away {
+                            edges.insert(e);
+                        }
+                    }
+                }
+            }
+            begins.push(edges);
+        }
         // the faces beside the walls at their far ends
         let along = |s: &Surface| match s {
             Surface::Plane { normal, .. } => {
@@ -4766,7 +4794,7 @@ impl<'a> Converter<'a> {
         };
         // (surface, points of the edges shared with walls)
         let mut ends: Vec<(&Surface, Vec<V3>)> = Vec::new();
-        for (s, edges) in around.after.iter().zip(&wall_edges) {
+        for ((s, edges), begins) in around.after.iter().zip(&wall_edges).zip(&begins) {
             for f in s.faces.iter().filter(|f| !wall(f)) {
                 let surface = &s.surfaces[f.surface];
                 let mut points = Vec::new();
@@ -4774,7 +4802,10 @@ impl<'a> Converter<'a> {
                     let Loop::Edges(es) = l else { continue };
                     for &(e, _) in es {
                         let on = on_edge(s, e);
-                        if !edges.contains(&e) || on.iter().all(|&p| (h(p) - start).abs() < NEAR) {
+                        if !edges.contains(&e)
+                            || begins.contains(&e)
+                            || on.iter().all(|&p| (h(p) - start).abs() < NEAR)
+                        {
                             continue;
                         }
                         points.extend(on);
@@ -4843,7 +4874,6 @@ impl<'a> Converter<'a> {
         let Some(pick) = picks.first() else {
             return Err("its profile has no region".into());
         };
-        let line = |t: f64| frame.world(pick[0], pick[1], t);
         // a surface whose nearest point is worked out: it is for the points on it
         if !ends[0].1.iter().any(|&p| off(surface, p).is_some()) {
             return Err(
@@ -4859,37 +4889,52 @@ impl<'a> Converter<'a> {
         }
         let margin = 1.0 + 0.01 * (to - from);
         const STEPS: usize = 1024;
-        let t_of = |i: usize| from - margin + (to - from + 2.0 * margin) * i as f64 / STEPS as f64;
-        let mut roots: Vec<f64> = Vec::new();
-        for i in 0..STEPS {
-            let (mut t0, mut t1) = (t_of(i), t_of(i + 1));
-            // no nearest point: beyond the tip of a cone, on an axis; the line does not
-            // meet the surface there
-            let (Some(d0), Some(d1)) = (off(surface, line(t0)), off(surface, line(t1))) else {
-                continue;
-            };
-            if d0 == 0.0 {
-                roots.push(t0);
-            } else if d1 != 0.0 && (d0 < 0.0) != (d1 < 0.0) {
-                let rising = d0 < 0.0;
-                for _ in 0..80 {
+        // through the region's own point; that can be the axis of the face, where no point of
+        // it is the nearest: then halfway to where the walls end
+        let mut at = vec![*pick];
+        at.extend(ends[0].1.iter().map(|&p| {
+            let q = frame.local(p);
+            [(pick[0] + q[0]) / 2.0, (pick[1] + q[1]) / 2.0]
+        }));
+        let mut met = None;
+        for pick in at {
+            let line = |t: f64| frame.world(pick[0], pick[1], t);
+            let t_of = |i: usize| from - margin + (to - from + 2.0 * margin) * i as f64 / STEPS as f64;
+            let mut roots: Vec<f64> = Vec::new();
+            for i in 0..STEPS {
+                let (mut t0, mut t1) = (t_of(i), t_of(i + 1));
+                // no nearest point: beyond the tip of a cone, on an axis; the line does not
+                // meet the surface there
+                let (Some(d0), Some(d1)) = (off(surface, line(t0)), off(surface, line(t1))) else {
+                    continue;
+                };
+                if d0 == 0.0 {
+                    roots.push(t0);
+                } else if d1 != 0.0 && (d0 < 0.0) != (d1 < 0.0) {
+                    let rising = d0 < 0.0;
+                    for _ in 0..80 {
+                        let t = (t0 + t1) / 2.0;
+                        match off(surface, line(t)) {
+                            Some(d) if (d < 0.0) == rising => t0 = t,
+                            Some(_) => t1 = t,
+                            None => break,
+                        }
+                    }
                     let t = (t0 + t1) / 2.0;
-                    match off(surface, line(t)) {
-                        Some(d) if (d < 0.0) == rising => t0 = t,
-                        Some(_) => t1 = t,
-                        None => break,
+                    if off(surface, line(t)).is_some_and(|d| d.abs() < 1e-7) {
+                        roots.push(t);
                     }
                 }
-                let t = (t0 + t1) / 2.0;
-                if off(surface, line(t)).is_some_and(|d| d.abs() < 1e-7) {
-                    roots.push(t);
-                }
+            }
+            if let Some(&best) = roots
+                .iter()
+                .min_by(|x, y| (*x - middle).abs().total_cmp(&(*y - middle).abs()))
+            {
+                met = Some((line(best), best, roots));
+                break;
             }
         }
-        let Some(&best) = roots
-            .iter()
-            .min_by(|x, y| (*x - middle).abs().total_cmp(&(*y - middle).abs()))
-        else {
+        let Some((at, best, roots)) = met else {
             return Err(
                 "the face its walls end on does not lie under the first region of its profile"
                     .into(),
@@ -4912,10 +4957,12 @@ impl<'a> Converter<'a> {
                     .into(),
             );
         }
-        let at = line(best);
         // the face was there before the step: only then can it be picked
         let same = |other: &Surface| {
-            std::mem::discriminant(other) == std::mem::discriminant(surface)
+            // an edge between two curved faces is stored near them only: the same surface is
+            // the same whatever its points say
+            other == surface
+                || std::mem::discriminant(other) == std::mem::discriminant(surface)
                 && match (other, surface) {
                     (Surface::Plane { normal: m, .. }, Surface::Plane { normal: n, .. }) => {
                         matches!((geom::unit(*m), geom::unit(*n)), (Some(m), Some(n)) if dot(m, n).abs() > 1.0 - 1e-9)
@@ -4935,7 +4982,64 @@ impl<'a> Converter<'a> {
         if !before {
             return Err("the face its walls end on is not a face of the body before it".into());
         }
-        Ok(StepEnd::Face(at, (lo, hi), up))
+        // a region that lies over a cone and reaches past its rim: the cone is wider after
+        // the step than before it. SolidCraft takes the face on for a region wholly
+        // beside it without being asked
+        let over = around.before.iter().any(|s| {
+            s.faces
+                .iter()
+                .filter(|f| same(&s.surfaces[f.surface]))
+                .any(|f| {
+                    // its outline in the sketch
+                    let sides: Vec<(V2, V2)> = f
+                        .loops
+                        .iter()
+                        .filter_map(|l| match l {
+                            Loop::Edges(es) => Some(es),
+                            _ => None,
+                        })
+                        .flatten()
+                        .flat_map(|&(e, _)| {
+                            let on = on_edge(s, e).map(|p| {
+                                let q = frame.local(p);
+                                [q[0], q[1]]
+                            });
+                            (0..4).map(move |i| (on[i], on[i + 1]))
+                        })
+                        .collect();
+                    picks.iter().any(|p| {
+                        let crossed = sides.iter().filter(|(a, b)| {
+                            (a[1] > p[1]) != (b[1] > p[1])
+                                && p[0] < a[0] + (p[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+                        });
+                        crossed.count() % 2 == 1
+                    })
+                })
+        });
+        let past = match surface {
+            Surface::Cone {
+                centre, axis, sine, ..
+            } if *sine != 0.0 && over => {
+                let rim = |solids: &[Solid]| {
+                    let mut out = 0.0f64;
+                    for s in solids {
+                        for f in s.faces.iter().filter(|f| same(&s.surfaces[f.surface])) {
+                            for l in &f.loops {
+                                let Loop::Edges(es) = l else { continue };
+                                for p in es.iter().flat_map(|&(e, _)| on_edge(s, e)) {
+                                    let c = geom::cross(sub(p, *centre), *axis);
+                                    out = out.max(dot(c, c).sqrt());
+                                }
+                            }
+                        }
+                    }
+                    out
+                };
+                rim(&around.after) > rim(&around.before) + 1e-3
+            }
+            _ => false,
+        };
+        Ok(StepEnd::Face(at, (lo, hi), up, past))
     }
 
     /// A sketch x (frame mm) beside everything the body can reach: a point there in a plane
@@ -8964,6 +9068,7 @@ impl<'a> Converter<'a> {
             _ => (0.0, d),
         };
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
             name: name.to_string(),
             sketch: st.name.clone(),
             profiles,
@@ -9246,6 +9351,7 @@ impl<'a> Converter<'a> {
             shown: Some(false),
         }));
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
             name: name.to_string(),
             sketch,
             profiles: vec![section.inside],
@@ -9926,6 +10032,7 @@ impl<'a> Converter<'a> {
                 shown: Some(false),
             }));
             self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -10267,6 +10374,7 @@ impl<'a> Converter<'a> {
         b.exact_range = true;
         (b.low, b.high) = if b.sign < 0 { (-d, 0.0) } else { (0.0, d) };
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: false,
             name: name.to_string(),
             sketch: st.name.clone(),
             profiles,
@@ -10663,6 +10771,11 @@ impl<'a> Converter<'a> {
         let mut distance2 = None;
         let mut extent_loss = None;
         let mut to: Option<V3> = None;
+        // the face at `to` is taken past its edges
+        let mut extend = false;
+        let taper_no = properties.get(5).copied().unwrap_or(0);
+        let tapered =
+            taper_no != 0 && self.parameter_value(taper_no).unwrap_or(0.0).abs() > 1e-12;
         let mut from: Option<V3> = None;
         let mut range: Option<(f64, f64)> = None;
         let mut direction = direction;
@@ -10766,8 +10879,9 @@ impl<'a> Converter<'a> {
                                 "a face that is not read from the feature, where its walls end in the file".to_string(),
                                 "that face",
                             ),
-                            Ok(StepEnd::Face(at, walls, up)) => {
+                            Ok(StepEnd::Face(at, walls, up, past)) => {
                                 on_face = Some((at, walls, up));
+                                extend = past;
                                 (0.0, String::new(), "")
                             }
                             Err(step) => return Err(format!("{why} ({step})")),
@@ -10853,7 +10967,8 @@ impl<'a> Converter<'a> {
                             st.name
                         ));
                     }
-                    (Ok(StepEnd::Face(at, walls, _)), _) => {
+                    (Ok(StepEnd::Face(at, walls, _, past)), _) => {
+                        extend = past;
                         measured = Some(walls);
                         to = Some(vec3(at));
                         extent_loss = Some(format!(
@@ -10889,7 +11004,6 @@ impl<'a> Converter<'a> {
         if let Some(message) = extent_loss {
             self.lose("degraded", name, message, "extrude-extent");
         }
-        let taper_no = properties.get(5).copied().unwrap_or(0);
         let taper = match self.parameter(taper_no) {
             Some(p)
                 if taper_no != 0 && self.parameter_value(taper_no).unwrap_or(0.0).abs() > 1e-12 =>
@@ -10932,6 +11046,7 @@ impl<'a> Converter<'a> {
             sketch = self.unfold(name, body, unfolding, sketch)?;
         }
         self.out.steps.push(Step::Extrude(Extrude {
+            extend: extend && !tapered,
             name: name.to_string(),
             sketch,
             profiles,
@@ -13713,6 +13828,7 @@ impl<'a> Converter<'a> {
                 shown: Some(false),
             }));
             self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -13874,6 +13990,7 @@ impl<'a> Converter<'a> {
                 shown: Some(false),
             }));
             self.out.steps.push(Step::Extrude(Extrude {
+                extend: false,
                 name: own.to_string(),
                 sketch,
                 profiles: vec![inside],
@@ -14493,6 +14610,7 @@ impl<'a> Converter<'a> {
         // the other way, through all
         let backwards = |name: String, sketch: &str, at: &[V2], flip: bool, ring: bool| {
             Step::Extrude(Extrude {
+                extend: false,
                 name,
                 sketch: sketch.to_string(),
                 profiles: at
@@ -14556,6 +14674,7 @@ impl<'a> Converter<'a> {
             if let Some((own, sketch, at, flip)) = cut {
                 let step = |name: String, profiles: Vec<V2>, distance, from, taper| {
                     Step::Extrude(Extrude {
+                        extend: false,
                         name,
                         sketch: sketch.clone(),
                         profiles,

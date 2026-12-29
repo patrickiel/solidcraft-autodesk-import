@@ -668,6 +668,9 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                     (Some(_), _) => {}
                     (None, Some(p)) => {
                         extent.insert("to".into(), json!(p));
+                        if e.extend {
+                            extent.insert("extend_to_face".into(), json!(true));
+                        }
                     }
                     (None, None) => {
                         extent.insert("through_all".into(), json!(true));
@@ -2572,6 +2575,7 @@ pub(crate) mod tests {
             _ => panic!("the sample starts with a sketch"),
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
+            extend: false,
             name: "axle".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],
@@ -2620,6 +2624,7 @@ pub(crate) mod tests {
             _ => unreachable!(),
         };
         part.steps.push(Step::Extrude(crate::model::Extrude {
+            extend: false,
             name: "rib".into(),
             sketch,
             profiles: vec![[1.0, 2.0]],

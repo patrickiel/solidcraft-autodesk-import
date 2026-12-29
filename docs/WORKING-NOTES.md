@@ -202,6 +202,13 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `extend_to_face` to the body's own outer cylinder where flutes cut into it takes out more than there
   is, with no error (`the-circuit-graver-ii v42.f3z` `leadscrew-knob` Extrude5: 106.46 of at most
   102.60 mm³). A `to` point in the air beside the face gives the right cut there by chance.
+- `to` a cone whose rim lies inside the profile, with the region over the cone's axis, cuts nothing
+  and gives no error; `extend_to_face` gives the right cut (`JIS 1176 M12x40.ipt`).
+- `to_next: true` (0.72.1; saved in `extent`) gives the exact solid for a boss over a blind hole
+  (each part runs to its own floor). It refuses a profile that "starts partly inside a body and
+  partly outside" and curved ends "not proved to face the profile all over": of 9 corpus parts
+  whose extrude to the next face ends on several faces it built 1 (`Generator.ipt`, exact) and
+  was refused in 8, 5 of them exact today as through all.
 - A `to` extrude that resolves to nothing can pass with no error and no change
   (`MotorFlexHub.ipt` `Extrusion3`). Its refusals when it does object: "the profile reaches past
   the To face" (without `extend_to_face`), "nothing lies between the profile and
