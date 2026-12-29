@@ -18,16 +18,28 @@ component and pasted into another comes in at both places: 158 bodies in 28 file
 Kept current at all times: what is open to the owner, and the choices taken that the owner may
 undo. An item leaves when it is answered.
 
-- May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
-  ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
-  text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
-  Recommendation: yes, with the STEP files attached. Until then five assemblies count as no longer exact.
+- May one more SolidCraft limit be reported? It answers "unknown profile" for a region in the corner between two circles
+  and a conic; a small sketch of its own shows it, no third-party data. Example: Extrude11 of `Minolta 2006-3309-2 v9.f3d`.
+  Recommendation: yes, once it is seen on the newest SolidCraft. Until then the file opens as its exact solid.
+
+Answered (owner, 2026-12-29), in force:
+
+- No features the designer never made (extra chamfers across a corner, a second pattern): the six
+  Alu C channels (VEX) stay exact solids; the three `Soft Jaw` files have SolidCraft's own flat corner now.
+- One Inventor feature may be written as the steps SolidCraft needs for it: "Cut Across Bend" as unfold, cut,
+  refold, with a loss item that names it. By hand on `Alu Angle 1x1x5` (VEX) that gives the stored volume after
+  the step, 2152.09 mm³; 43 of 296 sheet metal parts looked at hold one. To build, after 0.6.1.
+- The two stored solids SolidCraft no longer measures are reported, each as its one failing face: #43650
+  (`472-1111.ipt`, THOR) and #43651 (`2.75 Omni.ipt`, VEX). Until they are fixed five assemblies count as no longer exact.
 
 Taken, and can be undone:
 
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
   either. It can make that run up to about four hours longer.
+- After 0.6.1 (branch `history-leads`): one Fusion fillet with hollow and outer edges may be written as two
+  fillets, its own edges at its own radius, the hollow ones first, for SolidCraft builds the stored solid only in
+  that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
 
 ## Where it stands
 
