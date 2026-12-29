@@ -213,6 +213,81 @@ pub fn held(solid: &Solid) -> Option<Held> {
     Some(Held { planes, thick })
 }
 
+/// The plane of a sheet that is flat all over: every flat side of its thickness lies along the
+/// largest one. None when a bend is left in it.
+pub fn flat_plane(solid: &Solid) -> Option<Frame> {
+    let all = sides(solid);
+    let largest = all
+        .iter()
+        .max_by(|a, b| area_of(solid, a).total_cmp(&area_of(solid, b)))?;
+    let thick = depth(largest, &all)?;
+    let along = |s: &Side| {
+        let level = dot(sub(s.at, largest.at), largest.out);
+        dot(s.out, largest.out).abs() > 1.0 - ALONG
+            && (level.abs() < NEAR || (level + thick).abs() < NEAR)
+    };
+    let edge = |s: &Side| dot(s.out, largest.out).abs() < ALONG;
+    if !all.iter().all(|s| along(s) || edge(s)) {
+        return None;
+    }
+    let x = unit(cross(
+        largest.out,
+        if largest.out[0].abs() < 0.9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        },
+    ))?;
+    Some(Frame {
+        origin: largest.at,
+        x,
+        y: cross(largest.out, x),
+        normal: largest.out,
+    })
+}
+
+/// A point well inside the largest flat side of a sheet and the way out of it there.
+pub fn largest_side(solid: &Solid) -> Option<(V3, V3)> {
+    let all = sides(solid);
+    let largest = all
+        .iter()
+        .max_by(|a, b| area_of(solid, a).total_cmp(&area_of(solid, b)))?;
+    Some((inside(solid, largest)?, largest.out))
+}
+
+/// The way out of the front of a sheet at the plate with an edge whose middle is `at`, on
+/// either side of the plate. `front`: a point on the front of one plate and the way out there.
+pub fn front_at(solid: &Solid, front: (V3, V3), thick: f64, at: V3) -> Option<V3> {
+    let all = sides(solid);
+    let mut seen: Vec<bool> = all
+        .iter()
+        .map(|s| dot(s.out, front.1) > 1.0 - ALONG && dot(sub(front.0, s.at), s.out).abs() < NEAR)
+        .collect();
+    let mut waiting: VecDeque<usize> = (0..all.len()).filter(|&i| seen[i]).collect();
+    while let Some(i) = waiting.pop_front() {
+        let side = &all[i];
+        let holds = solid.faces[side.face].loops.iter().any(|l| match l {
+            Loop::Edges(edges) => edges.iter().any(|&(e, _)| {
+                let edge = &solid.edges[e];
+                let middle = mul(add(solid.points[edge.start], solid.points[edge.end]), 0.5);
+                geom::near(middle, at, NEAR)
+                    || geom::near(sub(middle, mul(side.out, thick)), at, NEAR)
+            }),
+            Loop::Vertex(_) => false,
+        });
+        if holds {
+            return Some(side.out);
+        }
+        for (to, _) in next(solid, &all, side, thick, K_FACTOR) {
+            if !seen[to] {
+                seen[to] = true;
+                waiting.push_back(to);
+            }
+        }
+    }
+    None
+}
+
 /// How far the flat plate beyond a bend by `angle` lies from the one before it. `radius` is the
 /// bend's inner one.
 fn allowance(angle: f64, radius: f64, thick: f64, k_factor: f64) -> f64 {

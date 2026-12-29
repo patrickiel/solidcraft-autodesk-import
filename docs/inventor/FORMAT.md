@@ -199,6 +199,13 @@ parameters' values are, so a tree worked out as it stands gives the parameter's 
   `tag_width` and whose right is the number 2 with a unit of the one factor `5f9d0023`; the
   unit of the `09` itself has `624120bc` over `5f9d0023`.
 
+**Parameters held twice** (2026-12-29). A sheet metal part can hold two owners `90874d63` with a
+`Thickness`, `BendRadius`, … each (87 of 250 parts looked at; `CE-3.1.2.ipt`: the second is #1263).
+The values are the same but in two parts, `CE-3.1.2.ipt` (`Thickness` #32 3.048 mm, #1775 0.5 mm) and
+`CE-4.1.3b.ipt` (#23 3.048, #692 0.5). There the later ones count: every parameter that is only a
+reference to the first `Thickness` has the value 0.5 mm, and the stored sheet of `CE-3.1.2.ipt` is
+0.5 mm thick.
+
 **Text parameters** (the same day and parts). A parameter whose value is a text is a node of
 its own type, `8367b125`, not a `90874d26`: 452 nodes in 52 parts (releases 2016, 2017, 2020 to
 2022, 2024 to 2026), every one read to its last byte by the layout above. The u32 between
@@ -1324,6 +1331,12 @@ nothing but these three kinds.
 - **Two flanges of one feature that meet at a corner** are both cut square, each half of the gap
   back from the diagonal (`CE-8.2.2-01-001.ipt`: 0.354 mm, 0.5 / √2). The gap is a parameter of
   `8677ce83`, not read.
+- **A flange with a width of its own**: the Plate's property 14 `53dcdf19` (header B, a list of
+  `8f2822f9`), each `8f2822f9` header B, a reference to the edge's item, six f64: the two ends (cm)
+  of the stretch the flange runs along. The definition's outline and its edge still have the whole
+  edge there. `CE-3.1.2.ipt`: Plate4 z 26.9 to 3.0 on an edge of 29.9 (its offsets of 30 mm are
+  parameters below the width's node `843a19fe`, which refers to the same `8f2822f9`), Plate6 x -5 to
+  -35; the stored steps agree. 19 lists in 8 of 250 sheet metal parts, each with one stretch.
 - Open: the angle 0 (`SMB_c.ipt`, `CE-3.1.1.ipt`), a bend radius of 0 (`uchannel.ipt`), the corner
   of a flange beside an earlier bend (`Gabinete.ipt`), the reliefs' own sizes
   (`BatteryBox.ipt`), a cut across the unfolded bend (`Sheet Metal Creation.ipt`).
@@ -1434,6 +1447,23 @@ layout in 2014 to 2026. Newer releases have one more word `ffffffff` in the node
 - The length a bend takes is that of K 0.44 in the twelve parts that rebuild exact.
 - Two folds at one line (`RT 01.01.02.ipt`, `472-2912_FORM.ipt`): the second line lies on the bend
   of the first. Open: `angleBracketB.ipt`, a file whose features name no body.
+
+**Unfold and refold** (classes `1a406611` `Unfold`, 40 in 31 parts, and `e9a3cc35` `Refold`, 36 in 27),
+seven properties each:
+
+| Property | Meaning |
+|---|---|
+| 0 `d5daaa83` | the body |
+| 1 `509fb5cc` | one face: presumably the plate held still |
+| 2 `24bcb2f1` | faces: presumably those of the bends (`CE-3.1.2.ipt` 12 and 14, `Spring Spacer.ipt` 8 and 8) |
+| 3 `90874d28` | 1 in the four looked at |
+| 4 `7e15aa39` | a list, empty in all looked at: presumably the sketches taken along |
+| 5, 6 | empty |
+
+- The stored step after an Unfold is the flat sheet, lying where the plate held still was; the
+  features up to the Refold are made in it (`CE-3.1.2.ipt`, `De  truc Y dan trai.ipt`: rebuilt so,
+  every number of the stored solid is met). Whether all bends are unfolded is read from that
+  step: all its flat sides then lie along the largest or square to it.
 
 **Bend part** (class `07bf96d3`, `Bend Part`): a body bent at a line of a sketch, also outside sheet
 metal; 10 properties (2014 to 2019).

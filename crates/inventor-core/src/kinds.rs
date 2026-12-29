@@ -10,6 +10,8 @@ pub fn is_surface(class: &str) -> bool {
 const PLATE: &str = "sheet metal plate";
 const FOLD: &str = "fold";
 const BEND_PART: &str = "bend part";
+const UNFOLD: &str = "unfold";
+const REFOLD: &str = "refold";
 const BEND: &str = "sheet metal bend";
 const CORNER: &str = "sheet metal corner";
 
@@ -20,8 +22,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("7f588068", CORNER),
     ("82df989f", CORNER),
     ("aaf21093", "flat pattern"),
-    ("1a406611", "unfold"),
-    ("e9a3cc35", "refold"),
+    ("1a406611", UNFOLD),
+    ("e9a3cc35", REFOLD),
     ("e8ff374c", FOLD),
     ("852f6bb0", "hem"),
     ("9fc54604", "rip"),
@@ -155,6 +157,15 @@ pub fn is_bend_part(class: &str) -> bool {
     look(CLASSES, class) == Some(BEND_PART)
 }
 
+/// Whether the class is that of a sheet unfolded (true) or folded back (false).
+pub fn unfolds(class: &str) -> Option<bool> {
+    match look(CLASSES, class) {
+        Some(UNFOLD) => Some(true),
+        Some(REFOLD) => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether the class is that of a sheet metal plate.
 pub fn is_plate(class: &str) -> bool {
     look(CLASSES, class) == Some(PLATE)
@@ -213,6 +224,13 @@ mod tests {
         assert_eq!(name(NONE, feature, &coil), "coil");
         assert_eq!(name(NONE, feature, &coil[..3]), "node type 90874d91");
         assert_eq!(name("0d87bd7b", feature, &coil), "class 0d87bd7b");
+    }
+
+    #[test]
+    fn a_sheet_is_unfolded_or_folded_back() {
+        assert_eq!(unfolds("1a406611"), Some(true));
+        assert_eq!(unfolds("e9a3cc35"), Some(false));
+        assert_eq!(unfolds("e8ff374c"), None);
     }
 
     #[test]

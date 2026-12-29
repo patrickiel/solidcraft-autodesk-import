@@ -68,6 +68,8 @@ One `parameters.add {name, expression}` per parameter node with a name.
   `pi` → `p_pi`, `_2`, `_3` to stay unique): loss `param-name` (degraded). Every reference to
   it (formulas, dimensions, feature fields) uses the new name. A file's `pi` is renamed even
   when it holds π: simple and always right.
+- A name the file holds twice (FORMAT.md "Parameters held twice"): the first counts; the later one
+  when it has another value and the plain references to the first have the later's value.
 - Formula is a reference to another named parameter → the expression is that name. Emit a
   parameter after the one it refers to, whatever their order in the file.
 - Formula is a number → `"<value> mm"` or `"<value> deg"` from the parameter's evaluated value.
@@ -1080,7 +1082,10 @@ parameters of its height, angle and bend radius. Its Bend and Corner are part of
 - An edge is given by its middle, on the side of the sheet the flange rises to: the side is told
   by the outline of the first edge's flange, the other edges are on the same side as the file's.
 - A flange over a part of its edge: `start_setback` and `end_setback`. The start is the end met
-  first walking round the sheet's face with the sheet on the left. SolidCraft measures from where
+  first walking round the front of the sheet with the sheet on the left, whichever side the edge
+  is picked on. The front is the side of the `face` given to `sheet.recognize`, else of the largest
+  face; a sheet with such a flange is recognized with that face, so that the front is known, and
+  it is followed over the bends to the edge's plate. SolidCraft measures from where
   the edge ended before a bend took its end, the file from the bend: the difference is added
   ((r + thickness) · tan(angle / 2)) when every flange so far starts its bend inside.
 - Not carried over (`feature-error`): an angle of 0; a bend radius of 0; a flange
@@ -1184,6 +1189,15 @@ named loss (degraded, `cut-across-bends`: the file has one feature):
   the middle of the bend).
 - Not carried over (`feature-error`): any other operation or extent, a sketch on no plate, a
   circular pattern, a pattern across the bends, a source beside the cut on a plate that moves.
+
+**Unfold and refold** (FORMAT.md, the same name) → `sheet.unfold` and `sheet.refold` under the file's
+names; a cut across the bends between them is made in the flat sheet as it stands.
+
+- Not carried over (`feature-error`): an Unfold that leaves a bend (SolidCraft unfolds them all),
+  one whose flat sheet lies in a plate SolidCraft cannot hold, one after a feature that was not
+  carried over; a Refold of a sheet that was not unfolded here.
+- SolidCraft (0.72.1) refuses a later cut when a plate was joined to the sheet by a plain extrude
+  after a flange (`De truc Z chan sat dan trai.ipt`): the exact solid.
 
 **Spur gear** (FORMAT.md "Spur gear") → one gap between two teeth, cut and repeated about the
 axis. The steps carry the feature's name:

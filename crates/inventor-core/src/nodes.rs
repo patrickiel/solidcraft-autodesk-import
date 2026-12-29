@@ -195,6 +195,9 @@ pub const BEND_SHAPE: &str = "a96b5992";
 pub const CORNER_TIE: &str = "299b2dce";
 /// One set of edges a flange stands on; the node at `CORNER_TIE` lists them.
 pub const FLANGE_EDGES: &str = "fa7c9c79";
+/// The stretches of its edges a flange with a width of its own runs along, and one of them.
+pub const FLANGE_STRETCHES: &str = "53dcdf19";
+pub const FLANGE_STRETCH: &str = "8f2822f9";
 /// The line a sheet metal fold bends at.
 pub const FOLD_LINES: &str = "833d1b91";
 /// Where the bend of a fold lies about its line.
@@ -559,6 +562,15 @@ pub enum Body {
     /// The lines `8ef06c89` a sheet metal fold bends at.
     FoldLines {
         lines: Vec<u32>,
+    },
+    /// The stretches a flange runs along.
+    FlangeStretches {
+        stretches: Vec<u32>,
+    },
+    /// One stretch: the item of its edge and its two ends (cm).
+    FlangeStretch {
+        edge: u32,
+        ends: [[f64; 3]; 2],
     },
     /// One set: its edges are the items of `edges`.
     FlangeSet {
@@ -1485,6 +1497,16 @@ fn decode(type_id: &str, r: &mut Reader) -> Result<Option<Body>, Error> {
             r.head_b()?;
             Body::FoldLines { lines: r.refs(2)? }
         }
+        FLANGE_STRETCHES => {
+            r.head_b()?;
+            Body::FlangeStretches { stretches: r.refs(2)? }
+        }
+        FLANGE_STRETCH => {
+            r.head_b()?;
+            let edge = r.reference()?;
+            let mut point = || Ok::<_, Error>([r.f64()?, r.f64()?, r.f64()?]);
+            Body::FlangeStretch { edge, ends: [point()?, point()?] }
+        }
         FLANGE_EDGES => {
             r.head_b()?;
             Body::FlangeSet {
@@ -2133,7 +2155,9 @@ impl<'a> Model<'a> {
 
     /// Whether a type has a decoder.
     pub fn known_type(type_id: &str) -> bool {
-        const KNOWN: [&str; 91] = [
+        const KNOWN: [&str; 93] = [
+            FLANGE_STRETCHES,
+            FLANGE_STRETCH,
             CONTOUR,
             CONTOUR_CHAIN,
             CONTOUR_REACH,
@@ -2830,6 +2854,17 @@ mod tests {
         assert_eq!(read(CORNER_TIE, sets), Body::FlangeSets { sets: vec![199] });
         let set = "00000000e30c00000000000000000000000003000080f7000000ffffffffbd0b0000c1000080";
         assert_eq!(read(FLANGE_EDGES, set), Body::FlangeSet { edges: 193 });
+        // `CE-3.1.2.ipt`, Plate4: 30 mm short of each end of an edge of 299 mm
+        let list = "00000000391900000000000000000000000003000080fd010000ffffffffbd0b0000020000300100\
+                    00000100000010000000bb010080";
+        assert_eq!(read(FLANGE_STRETCHES, list), Body::FlangeStretches { stretches: vec![443] });
+        let one = "00000000311900000000000200000000000003000080fa010000ffffffffbd0b0000810100800000\
+                   0000000000009a9999999999a93f6666666666e63a4000000000000000009a9999999999a93fffff\
+                   ffffffff0740";
+        let Body::FlangeStretch { edge: 385, ends } = read(FLANGE_STRETCH, one) else {
+            panic!("no stretch");
+        };
+        assert!((ends[0][2] - 26.9).abs() < 1e-9 && (ends[1][2] - 3.0).abs() < 1e-9, "{ends:?}");
         assert!(crate::kinds::is_bend_or_corner("f258f74c"));
         assert!(!crate::kinds::is_bend_or_corner("c65f5855"));
     }

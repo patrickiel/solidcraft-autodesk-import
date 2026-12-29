@@ -400,6 +400,8 @@ enum Kind {
     BendPart,
     /// The bend that joins two plates drawn apart.
     JoiningBend,
+    Unfold,
+    Refold,
     Fillet,
     Chamfer,
     Mirror,
@@ -690,6 +692,10 @@ pub(crate) struct Converter<'a> {
     inner_length: HashSet<u32>,
     /// The feature each sheet was made with, and whether that is the solid after it (or before).
     sheet_from: HashMap<u32, (u32, bool)>,
+    /// A point on the front of each sheet whose front had to be told, and the way out there.
+    fronts: HashMap<u32, (V3, V3)>,
+    /// The sheets that lie unfolded by a feature of their own.
+    flat: HashSet<u32>,
     /// The cuts made across the bends and what repeats them: the cut, its sheet and the plane
     /// it is drawn in.
     across: HashMap<String, (u32, u32, Frame)>,
@@ -1015,6 +1021,8 @@ impl<'a> Converter<'a> {
             sheets: HashMap::new(),
             inner_length: HashSet::new(),
             sheet_from: HashMap::new(),
+            fronts: HashMap::new(),
+            flat: HashSet::new(),
             across: HashMap::new(),
             bodies_seen: HashSet::new(),
             bodies_made: HashSet::new(),
@@ -1741,6 +1749,35 @@ impl<'a> Converter<'a> {
                 first.entry(p.name).or_insert(i);
                 self.param_names.insert(p.number, safe[p.name].clone());
             }
+        }
+        // a name held twice with two values: the later one counts when what refers to the first
+        // has the value of the later (FORMAT.md "Parameters held twice")
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(1.0);
+        let later: HashMap<&str, usize> = params
+            .iter()
+            .enumerate()
+            .filter(|(i, p)| first.get(p.name).is_some_and(|f| f != i))
+            .map(|(i, p)| (p.name, i))
+            .collect();
+        let mut of_later = 0;
+        let mut of_first = 0;
+        for p in params.iter().filter(|p| !later.contains_key(p.name)) {
+            let Some(Body::FormulaParameter { operand }) = m.get(p.formula).map(|f| &f.body) else {
+                continue;
+            };
+            let Some(old) = params.iter().find(|q| q.number == *operand) else {
+                continue;
+            };
+            let Some(new) = later.get(old.name).map(|&i| &params[i]) else {
+                continue;
+            };
+            if !near(old.value, new.value) {
+                of_later += usize::from(near(p.value, new.value));
+                of_first += usize::from(!near(p.value, new.value));
+            }
+        }
+        if of_later > 0 && of_first == 0 {
+            first.extend(later);
         }
         let angle_names: HashSet<&str> = params
             .iter()
@@ -5510,6 +5547,9 @@ impl<'a> Converter<'a> {
         if class.is_some_and(kinds::is_bend_or_corner) && self.joining_arc(properties).is_some() {
             return Some(Kind::JoiningBend);
         }
+        if let Some(open) = class.and_then(kinds::unfolds) {
+            return Some(if open { Kind::Unfold } else { Kind::Refold });
+        }
         if class.is_some_and(kinds::is_plate) {
             return Some(Kind::Plate);
         }
@@ -5847,6 +5887,8 @@ impl<'a> Converter<'a> {
                 Kind::Fold => "fold",
                 Kind::BendPart => "bend part",
                 Kind::JoiningBend => "bend",
+                Kind::Unfold => "unfold",
+                Kind::Refold => "refold",
                 Kind::Fillet => "fillet",
                 Kind::Chamfer => "chamfer",
                 Kind::Mirror => "mirror",
@@ -5907,6 +5949,12 @@ impl<'a> Converter<'a> {
                 (Kind::JoiningBend, Body::Feature { properties }) => {
                     self.out.counts.extrude += 1;
                     self.joining_bend(f.number, properties, &name)
+                }
+                (Kind::Unfold, Body::Feature { properties }) => {
+                    self.unfold_all(f.number, properties, &name)
+                }
+                (Kind::Refold, Body::Feature { properties }) => {
+                    self.refold_all(f.number, properties, &name)
                 }
                 (Kind::Coil, Body::Feature { properties }) => {
                     self.out.counts.coil += 1;
@@ -8610,6 +8658,25 @@ impl<'a> Converter<'a> {
         )
     }
 
+    /// The two ends (mm) of the stretch a flange with a width of its own runs along
+    /// (FORMAT.md "Sheet metal flange"); none: its outline has the width.
+    fn flange_stretch(&self, properties: &[u32]) -> R<Option<[V3; 2]>> {
+        let list = properties
+            .iter()
+            .find_map(|&p| match &self.m.get_as(p, n::FLANGE_STRETCHES)?.body {
+                Body::FlangeStretches { stretches } => Some(stretches.as_slice()),
+                _ => None,
+            });
+        match list {
+            None | Some([]) => Ok(None),
+            Some([one]) => match self.m.get_as(*one, n::FLANGE_STRETCH).map(|r| &r.body) {
+                Some(Body::FlangeStretch { ends, .. }) => Ok(Some(ends.map(|p| mul(p, 10.0)))),
+                _ => Err("how wide it is could not be read".into()),
+            },
+            Some(_) => Err("it runs along a part of its edges, which is not carried over".into()),
+        }
+    }
+
     /// The edges a flange stands on, one item for each.
     fn flange_edges(&self, properties: &[u32]) -> Vec<u32> {
         let sets = properties
@@ -9187,7 +9254,9 @@ impl<'a> Converter<'a> {
         }
         // where along the edge it runs
         let length = long(sub(on.end, on.start));
-        let spans: Vec<f64> = outline.iter().map(|&p| dot(sub(p, on.start), along)).collect();
+        let stretch = self.flange_stretch(properties)?.map(Vec::from);
+        let wide = stretch.as_ref().unwrap_or(&outline);
+        let spans: Vec<f64> = wide.iter().map(|&p| dot(sub(p, on.start), along)).collect();
         let from = spans.iter().copied().fold(f64::INFINITY, f64::min);
         let to = spans.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mut setback = [from, length - to];
@@ -9208,13 +9277,8 @@ impl<'a> Converter<'a> {
                     }
                 }
             }
-            if !along_the_sheet(&around.before, at[0], along, rise)
-                .ok_or("the face of the sheet at its edge was not found")?
-            {
-                setback.reverse();
-            }
         }
-        let setback = setback.map(|s| if s < 1e-4 { 0.0 } else { s });
+        let mut setback = setback.map(|s| if s < 1e-4 { 0.0 } else { s });
         let grown: Vec<V3> = around.after.iter().flat_map(|s| s.points.iter().copied()).collect();
         let body = match self.bodies_named(properties).as_deref() {
             Some([one]) => *one,
@@ -9225,6 +9289,26 @@ impl<'a> Converter<'a> {
             _ => return Err("the body it stands on is not known by a name".into()),
         };
         self.make_sheet(number, body, &called, name, thickness, &radius, None, None)?;
+        if setback[0] != setback[1] {
+            // SolidCraft goes round the front of the sheet, whichever side the edge is given on
+            let front = match self.front_of(body, &called) {
+                Some(front) => around
+                    .before
+                    .iter()
+                    .find_map(|s| crate::unfold::front_at(s, front, thick, at[0]))
+                    .ok_or("the front of the sheet at its edge was not found")?,
+                None => rise,
+            };
+            let on_it = match dot(front, rise) > 0.0 {
+                true => at[0],
+                false => sub(at[0], mul(rise, thick)),
+            };
+            if !along_the_sheet(&around.before, on_it, along, front)
+                .ok_or("the face of the sheet at its edge was not found")?
+            {
+                setback.reverse();
+            }
+        }
         self.out.steps.push(Step::Flange(Flange {
             name: name.to_string(),
             body: called,
@@ -9242,6 +9326,31 @@ impl<'a> Converter<'a> {
         self.tie_bends(properties, name);
         self.built.push((number, Built::new(name, Kind::Plate)));
         Ok(())
+    }
+
+    /// A point on the front of a sheet and the way out of it there. A sheet recognized without
+    /// a face gets one here, so that its front is told. None for a sheet made as one.
+    fn front_of(&mut self, body: u32, called: &str) -> Option<(V3, V3)> {
+        if let Some(Some(known)) = self.sheets.get(&body) {
+            return Some(*known);
+        }
+        if let Some(front) = self.fronts.get(&body) {
+            return Some(*front);
+        }
+        let &(maker, after) = self.sheet_from.get(&body)?;
+        let around = self.around_of(self.m.index_of(maker)?);
+        let around = (*around).as_ref().ok().filter(|_| !after)?;
+        let [solid] = &around.before[..] else {
+            return None;
+        };
+        let front = crate::unfold::largest_side(solid)?;
+        let sheet = self.out.steps.iter_mut().find_map(|s| match s {
+            Step::Sheet(s) if s.body == called && s.face.is_none() => Some(s),
+            _ => None,
+        })?;
+        sheet.face = Some(front.0);
+        self.fronts.insert(body, front);
+        Some(front)
     }
 
     /// Makes the body a sheet with a rule of its own, before the first feature that bends it.
@@ -9892,6 +10001,72 @@ impl<'a> Converter<'a> {
         matches!(set.map(|r| &r.body), Some(Body::Boolean { value: true }))
     }
 
+    /// All bends of a sheet unfolded (FORMAT.md "Unfold and refold", MAPPING.md the same). SolidCraft
+    /// unfolds every bend and holds only some plates still, so the flat sheet the file stores
+    /// has to be flat all over and lie in such a plate.
+    fn unfold_all(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        if self.unfaithful {
+            return Err("an earlier feature is not carried over, so its plates cannot be told".into());
+        }
+        let body = self.one_body(properties, 0).ok_or("the sheet it unfolds could not be read")?;
+        if self.flat.contains(&body) {
+            return Err("its sheet is unfolded in part already".into());
+        }
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the flat sheet cannot be read from the file ({why})"))?;
+        let [flat] = &around.after[..] else {
+            return Err("the part has more than one body there".into());
+        };
+        let plane = crate::unfold::flat_plane(flat)
+            .ok_or("it leaves some bends as they are, and SolidCraft unfolds them all")?;
+        let (called, unfolding) = self.unfolded_for(number, body, &plane)?;
+        if unfolding.motion.is_some() {
+            return Err("the plate it holds still is one SolidCraft cannot hold".into());
+        }
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: name.to_string(),
+            body: called,
+            fixed: Some(unfolding.fixed),
+        }));
+        self.flat.insert(body);
+        self.built.push((number, Built::new(name, Kind::Unfold)));
+        for &p in &flat.points {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
+    /// The sheet folded back at every bend an earlier feature unfolded.
+    fn refold_all(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
+        let body = self.one_body(properties, 0).ok_or("the sheet it folds could not be read")?;
+        if !self.flat.contains(&body) {
+            return Err("its sheet was not unfolded here".into());
+        }
+        let index = self.m.index_of(number).ok_or("it could not be read")?;
+        let around = self.around_of(index);
+        let around = (*around)
+            .as_ref()
+            .map_err(|why| format!("the folded sheet cannot be read from the file ({why})"))?;
+        let called = match self.names_known(&[body]).as_deref() {
+            Some([one]) => one.clone(),
+            _ => return Err("the body it folds is not known by a name".into()),
+        };
+        self.out.steps.push(Step::Unfold(Unfold {
+            name: name.to_string(),
+            body: called,
+            fixed: None,
+        }));
+        self.flat.remove(&body);
+        self.built.push((number, Built::new(name, Kind::Refold)));
+        for &p in around.after.iter().flat_map(|s| &s.points) {
+            self.grow(p);
+        }
+        Ok(())
+    }
+
     /// The sheet a cut across its bends is made in, its name, and how it is unfolded.
     fn unfolded_cut(
         &mut self,
@@ -10116,7 +10291,8 @@ impl<'a> Converter<'a> {
             );
         }
         let operation = self.operation(properties, 0)?;
-        let unfolded = match self.across_bends(properties) {
+        // in a sheet that lies unfolded already there is no bend to cut across
+        let unfolded = match self.across_bends(properties) && self.flat.is_empty() {
             true => Some(self.unfolded_cut(number, properties, &frame).map_err(|why| {
                 format!("it is cut across the bends, in the unfolded sheet, and {why}")
             })?),
