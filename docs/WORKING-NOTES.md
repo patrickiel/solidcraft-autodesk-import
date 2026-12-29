@@ -1423,6 +1423,8 @@ Found by testing on 2026-12-19: the installed package carries no release notes f
   rows in a summary mean the cap or `--jobs` is too tight, not that the files got worse. To
   see one headless: `systemd-run --user --scope -p MemoryMax=150M -p MemorySwapMax=0 -p
   OOMPolicy=continue python3 tools/check.py FILE --jobs 1 --out DIR`.
+  A run's own scope needs `-p OOMPolicy=continue` too: without it systemd ends the whole run,
+  not the one file, and the results since its last write are lost.
 - `tools/check.py` on an overloaded machine keeps files that are not slow: run on a machine
   that does nothing else, and take a new timeout of a busy run through `--only-timeouts`.
 - **A timeout is paid in full in every run unless it is marked.** An input `solidcraft-cli` ran
@@ -2460,6 +2462,10 @@ loop".
   axis; the profile is carried along the screw as drawn. A projected sketch line given as the
   axis runs whichever way SolidCraft made it. Turns that touch along a line without overlapping are
   refused ("the result would not be a solid"). No taper and no flat ends.
+- **A coil joined to a body or cut from it is SolidCraft's dearest feature** (0.72.1): one ball
+  screw's threads (`SFU1204` of `CNC-Router v34.f3z`) take minutes and over 7 GB, the 41 features
+  before the second coil 4 s and 0.4 GB. SolidCraft builds everything behind a feature it refused, so
+  a history that is lost early is to be asked for without them first.
 - **A stored bounding box is not the box of the stored solid's edge points** (2026-11-22):
   an assembly's box of a part equals the points on the part's edges in 4 of 5 parts only; a
   sphere, a torus or a spline face reaches beyond its edges, and some boxes include bodies
