@@ -6,7 +6,7 @@ a small design of our own in `docs/fusion/refusals/` (written by `make.py` there
 name or number of a third-party file) and one command that shows it. Third-party files are
 not attached.
 
-Every design below was run on 0.72.1 on 2026-12-25: SolidCraft refuses and builds each as
+Every design below was run on 0.72.1 on 2026-12-25 (the two `join-that` designs on 2026-12-29): SolidCraft refuses and builds each as
 0.68.0 did and in its words (a refusal no longer begins "not supported yet: ";
 `round-at-a-foot-onto-a-rounded-edge.both-pieces` adds that one pick lies on no edge of the
 body now and was carried to the nearest one), and the two `face-with-a-hole` designs give the
@@ -54,7 +54,9 @@ where a fillet has both kinds (24 components). No component gets its history:
   three stay refused (OffsetFaces2 and Chamfer5; Fillet8; Fillet10). In `[a]_Z_Cover_Right` of
   `z_mounts_front.f3d` Fillet1 they build 11998.69 mm³ against the file's 11997.43;
 - the blend's own chain off builds the next step in two, as the importer asks already: `Cable_Chains_24mm_holes.f3d`
-  Chamfer1 (then MoveFace2 is refused), `side_skirt_a_300_x2.f3d` Fillet1 (then Fillet2);
+  Chamfer1 (0.5 mm, 12 edges; as read "narrows to a point"; 28471.8807 against 28471.8743 mm³; then MoveFace2
+  is refused: "SMLib's check refuses the result", an edge 0.0083 mm off its faces, 0.005 allowed),
+  `side_skirt_a_300_x2.f3d` Fillet1 (then Fillet2);
 - the chains of the earlier blends off build `chain_anchor_igus.f3d` Fillet4 as 3797.84 mm³ against 3794.32,
   and `A_Stepper_Lower` of `ba_drive_units.f3d` up to Chamfer7; with every chain off only its Chamfer6 is
   refused.
@@ -180,15 +182,34 @@ design of our own yet.
   Fillet2, `6-12 END File` Fillet1, `hydrogel_seeding_mould_5mm` Fillet1, `ESP32_TouchDown_Case_with_Grid`
   Fillet3, `[a]_tensioner_left` Fillet2, `ptfe_plate` Fillet10; chamfers `umbilical_mount_front` Chamfer1,
   `end bit` of the four APP2 files Chamfer1.
-- On 0.68.0, not asked again: `Precision Machining Caliper INCH` Fillet2, `Design 16 v1` Fillet1, `Shifter_Cover` Fillet1, `z_carriage_front`.
-- A corner or a blend that fails: `Device Clip` Fillet4 (0.05 in), `Tweezers` Fillet1, `LcdCabinet`
-  (`DisplayCase`) Fillet1 (3.5 mm), both also at half the size; `Design 20 v1` Fillet2 (3 mm, "Corner
+- On 0.68.0, not asked again: `Precision Machining Caliper INCH` Fillet2, `z_carriage_front`.
+- A corner or a blend that fails: `LcdCabinet` (`DisplayCase`) Fillet1 (3.5 mm), also at half the size; `Design 20 v1` Fillet2 (3 mm, "Corner
   Geometry Computation Failure"; builds at 0.8 of it), `Gripper v2` of `Robot Assemble` Fillet2 (2.5 mm;
   builds at 1.58), `Jaw 1` of `Six Axial Cobot.f3d` Fillet1 (4 mm, one of its 14 edges, also at half the
   size), Fillet3 of `3D model Exercise.f3d` (42 edges: a convex and a concave round meet
   where the face between them narrows to nothing, at (-56.294, 128.289, 19); 10 of the edges refused
   alone); chamfers: `Connector_piece` Chamfer6, `ba_pulley_align_Tool` Chamfer5,
   `btt-hdmi-5-prusawire-mount` Chamfer1 (0.5 mm, 68 edges, also at half the size).
+- **Asked in divisions too**: hollow and outer edges as features of their own in both orders, each
+  edge alone, the chains off, on our body and on the file's own step. None gives the file's next step
+  but where it is said:
+  - `Device Clip` Fillet4 (0.05 in, 6 edges; 2 build alone), Fillet5 (14 edges, 8 hollow, "their contact
+    lines cross before the corner"; at most 6 build one after the other) and Fillet6 (16 edges, "its faces
+    turn only 5.84°"; 2 build). Stored: 12824.055 mm³ before them, then 12750.990, 12745.276, 12745.124.
+  - `Tweezers.f3d` Fillet1 (1.5 mm, one hollow edge, "not a closed solid"): the round is wider than the slanted
+    face of 1 mm beside its edge, which is gone in the file (1744.942, then 1745.943 mm³). Refused from
+    0.5 to 1.05 of the size, builds at 0.2; `fit: "reduce"` builds another solid.
+  - `Bottom_Half` of both `Shifter_Cover` files Fillet1 (0.75 mm on the rim of a bore of radius 1.5, "narrows to
+    a point, where the edge touches another edge of that face tangentially"): 819.051, then 818.018 mm³.
+  - `[a]_belt_tensioner_a_x2.f3d` Fillet1 ("matches none of the 48 edges"): three features (the outer edges that
+    meet the hollow ones, the hollow ones, the rest) build the file's step, 1787.572 mm³ and 1361.105 mm².
+    Fillet2 (0.6 mm, 12 edges) is then refused on the file's own step too: edges 7 to 11 in every division.
+  - `z_drive_retainer_a_x2.f3d` Fillet3 ("matches none of the 172 edges"): 19950.070 without the chain, 19951.523
+    and 19953.216 with the hollow edges first, against 19942.918 mm³.
+  - `Plant Platform` Chamfer1 (case 5 above): the divisions that build give 985.35 to 987.77 against 985.748 mm³.
+  - The same divisions of the fillet that alone holds its file, in some 40 further files: only `z_mount_rear`
+    Fillet5 builds the file's step (above). Not reached: `Jaw 1` of `Six Axial Cobot` (time), `Head` of
+    `TinyEngineerHalloween`, `ptfe_plate` Fillet10, `Wallet_Challenge` Fillet4, `z_mounts_front`.
 - **DeleteFace beside a cylinder**, every face of the feature picked: `Flip Chip Tabs.f3d` and
   `Engraved Flip Chip.f3d` (counterbores; the bore of radius 2.54 mm would have to run on;
   1077.98733 before, 1102.13779 mm³ after), `ARM` of `VehicleSuspension.f3d` DeleteFace1 and 2 (four
@@ -212,18 +233,13 @@ By components / files, the words without names and places. No design of our own 
 them, and whether our reading is right was not looked at; they are not ready for a report.
 
 - Corners: "a fillet corner where a convex and a concave round leave the vertex along one
-  tangent, so that their contact lines cross before the corner" 4 / 4, "SmBlendSetback: a
-  round must be one Bezier span across its rails" 3 / 3, a chamfer's corner 1
-  (`autodesk-learn-dts-design-a-device-stand-course-resources/Design a device stand course
-  resources/Datasets/Device Clip.f3d` has the three fillet kinds).
-- "a face beside its edge narrows to a point, where the edge touches another edge of that
-  face tangentially": fillet 1, chamfer 1.
-- SMLib's own failures, 1 file each: "SMLib's result is not a closed solid"
-  (`Exercises/Exercise1_Tweezers/Tweezers.f3d` of the repository named below), "Unable to Make Topology", "Fillet Surface Computation
-  Failure" (chamfer "no distance tried builds" 2 / 2), "the fillet edge matches none of the N edges of
-  the fillet B-rep", "trim_leaks", "SMLib's check refuses the result".
-- The root of `Orbiter Toolhead Sensor Mount v3.f3d`, Extrude2 (a join): "the union deleted face 2865 and the solid it
-  bounded merged into the outside". It alone keeps the file from its whole history.
+  tangent, so that their contact lines cross before the corner" and "SmBlendSetback: a round must
+  be one Bezier span across its rails", in other files than `Device Clip` (`z_motor_mount_a_x2` Fillet4,
+  52 edges); a chamfer's corner 1.
+- "narrows to a point": Chamfer6 of `Z_Stepper_Right` in `z_mounts_front.f3d`; our body leaves the file's
+  steps before it, at the refused Fillet2.
+- SMLib's own failures, 1 file each: "Unable to Make Topology", "trim_leaks", "SMLib's check refuses the
+  result" (of a blend).
 - OffsetFaces of `Completed Filter Design.f3d`: `Nozzle (1)` OffsetFaces1 moves the four helical faces of a
   modelled thread (root r 26.5112, crest r 27.6311 and both flanks, 4.5 turns of pitch 2; the file's step takes
   288.32 mm³): "the face can't be moved by this amount". `Clamping Insert` OffsetFaces1: "a blend on a moved
@@ -245,6 +261,20 @@ them, and whether our reading is right was not looked at; they are not ready for
   (Revolve1 of both `Filter_Challenge` components, Split1 of `Main body` of both `Assembly_2` files). Seam edges, edges off their faces and
   patches continued past their knot range leave the solid as written: volume, box and centre
   are those 0.68.0 measured (MAPPING.md "History", condition 3).
+
+## A join that leaves a gap open
+
+SolidCraft closes a gap between a join and the wall it runs up to when it is at most 0.00001 mm wide.
+`join-that-closes-a-gap`: a block with a slot filled again up to 0.000009 mm before the slot's wall, one solid
+without a slit (4952 mm²). `join-that-leaves-a-gap`: the same with 0.0000103 mm; it builds without a word and
+keeps the slit (5072 mm²). The words below have no design of our own.
+
+The sample: the root of `Orbiter Toolhead Sensor Mount v3.f3d`, Extrude2, 9.2 mm from a face picked, which alone
+keeps the file from its whole history. Fusion closes the gap. The body before it is the file's (16122.4443 mm³), the wall across
+the slot lies 0.0000103 mm beyond the join's end and leans by 10⁻⁶ rad. SolidCraft says "the union deleted
+face 2865 and the solid it bounded merged into the outside", on the file's own step too. The file's
+next step: 17079.676 mm³, 6689.269 mm². 9.20001 mm builds that volume with a slit (6822.635 mm²), 9.19 to
+9.1999 mm leave one at the end; neither is the file's number.
 
 ## Builds, and is not the stored solid
 
