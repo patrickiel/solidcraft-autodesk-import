@@ -861,11 +861,9 @@ component stays its solids):
   Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
   the profile is `profile-faces` with `a revolve's`.
 - Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
-  class version), the operation new body or join (`sweep-operation`; with `cut` for a cut,
-  which no stored solid has shown yet) and carries a region of one sketch the whole way
-  along curves of one sketch, or a part of the way along one edge of a body. Only what a
-  stored solid has proved is taken (FORMAT.md "Sweep", "Checked by the solids"). Asked in
-  this order:
+  class version), the operation new body, join or cut (`sweep-operation`) and carries a region of
+  one sketch the whole way along curves of one sketch or edges of a body, or a part of the
+  way along one edge (FORMAT.md "Sweep", "Checked by the solids"). Asked in this order:
   - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
     kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
     `parallel to itself` for 1, not proved, else with the number).
@@ -884,16 +882,18 @@ component stays its solids):
     with `a sweep's, of a component that stood elsewhere`): `carried_sketches` does not
     place a sketch for a sweep.
   - A path of edges of a body (every selection of the holder is one,
-    `history::path_edge`, `edge_run`): one edge (`sweep-path` with `several edges of a
-    body`) whose selection keeps one copy (`edge of a body not stored`, `edge of a body in
+    `history::path_edges`): each selection keeps one copy (`sweep-path` with `edge of a body not stored`, `edge of a body in
     several pieces`); the copy's number leads, in the list of the component's own model
     blob, to an edge that stands alone and reads (`edge of a body not read`,
-    `brep::lone_edges`), an arc of a circle (`an edge of a body that is no arc of a
-    circle`). It is open (`sweep-extent` with `along a closed edge of a body`), the plane
+    `brep::lone_edges`). One edge with two equal shares below 1 is run in part (`edge_run`): it is
+    an arc of a circle (`an edge of a body that is no arc of a circle`). It is open (`sweep-extent` with `along a closed edge of a body`), the plane
     of the profile's sketch crosses it once (`along an edge of a body the profile is not
     on`), in its middle (`along an edge of a body from a profile not in its middle`), and
     AgainstDistance and AlongDistance are the same share, above 0 and at most 1 (`along an
-    edge of a body, two shares`). The questions below are not asked of it.
+    edge of a body, two shares`). Every other path of edges is taken whole (`edges_drawn`,
+    then `whole_path` below): lines and arcs of circles (`edges of a body that are neither
+    lines nor arcs`) of one plane (`edges of a body not in one plane`), each starting where
+    the one before it stopped (`edges of a body that do not chain`).
   - Else the path: every selection of its holder picks a curve of a sketch (`sweep-path`
     with `no path`, `path not read`, `edges of a body` when edges stand among them, `no
     sketch curve`), all of one sketch
@@ -903,8 +903,8 @@ component stays its solids):
   - It runs the whole path (`history::whole_path`): of AgainstDistance and
     AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
     of the profile's sketch, or both are 1 on an open path whose ends that plane lies
-    between. `sweep-extent` with `distances not read`, `both ways` (both
-    1 otherwise), `a part of the path` (every other pair of values), `a closed path` or `one way
+    between; a closed path with any of the three. `sweep-extent` with `distances not read`,
+    `both ways` (both 1 otherwise), `a part of the path` (every other pair of values) or `one way
     from a profile that is at no end of the path`: none of them proved.
 
   A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
@@ -1286,10 +1286,11 @@ component stays its solids):
   (degraded), counted by revolves. Body names as for an extrude.
 - **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
   as an extrude's (the region's points, or the sketch `NAME (face)`), `path_sketch` the path's sketch and `path` the
-  ids its curves have there, in the file's order, `operation` `new_body` or `join`; the
-  profile square to the path is SolidCraft's default. SolidCraft carries the profile along the
-  whole path whatever the order of its curves and wherever on it the profile stands,
-  which is why only a sweep of its whole path is taken. Body names and the bodies a join
+  ids its curves have there, in the file's order, `operation` `new_body`, `join` or
+  `cut`; the profile square to the path is SolidCraft's default. SolidCraft carries the profile
+  along the whole path, which is why only a sweep of its whole path is taken. It starts at the
+  path's first curve: where only the last end lies in the profile's plane the ids are written in
+  reverse, for a pipe too. Body names and the bodies a join
   acts on as for an extrude. Its distances, taper and twist are not written: loss
   `sweep-fixed` (degraded), counted by sweeps; their parameters are part of that loss, not
   of `parameters-of-sketches`.
@@ -1304,13 +1305,14 @@ component stays its solids):
   `sketch` and `profiles` as an extrude's profile (the points of its regions; a section
   that is faces has a sketch `NAME (face)` in front of the loft with a link for each face,
   and `linked_faces`, as an extrude of faces), the operation and the bodies as a sweep's. Nothing of it is left out, so it has no loss.
-- **A sweep along an edge of a body** has no path SolidCraft could be given: `path_body`
-  and `path_edges` take whole edges, and the file runs a part of one. The importer draws
-  the part as an arc in a sketch of its own, `NAME (path)`, written in front of the sweep:
+- **A sweep along edges of a body**: the importer draws the path in a sketch of its own,
+  `NAME (path)`, written in front of the sweep; the edge as it was picked need not be on the
+  body any more. A whole path is drawn edge by edge in the plane the edges share. Of one edge
+  run in part the sketch holds that part as an arc:
   its plane the circle's (origin the centre, x the curve's major axis, y the normal × x),
   the arc about the origin from the edge's start + (1 − share) · half to its end − (1 −
   share) · half, half being half the edge's angle (FORMAT.md "Sweep", "The distances").
-  The sweep takes that sketch as `path_sketch` and the arc as `path`. The path no longer
+  The sweep takes that sketch as `path_sketch` and its curves as `path`. The path no longer
   follows the body: loss `sweep-along-edge` (degraded), counted by sweeps, beside
   `sweep-fixed`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was

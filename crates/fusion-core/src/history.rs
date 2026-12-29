@@ -5077,28 +5077,96 @@ fn path_of_edges(design: &Design, holder: u64) -> bool {
     held(design, holder).is_some_and(|l| !l.is_empty() && l.iter().all(|s| design.group(*s) == FACES_PROFILE))
 }
 
-/// The edge of a body the holder `holder` lists as a sweep's path, as the component's
-/// model blob keeps it (FORMAT.md "Sweep", "Edges of a body"): the selection's one copy has
-/// a number, the blob's list has that number at the place of the edge's record. The
-/// refusal is (what, the sentence's end).
-fn path_edge<'a>(design: &Design, shared: &'a Shared, component: u64, holder: u64) -> Result<&'a LoneEdge, (&'static str, &'static str)> {
+/// The edges of a body the holder `holder` lists as a sweep's path, in the file's order, as
+/// the component's model blob keeps them (FORMAT.md "Sweep", "Edges of a body"): each
+/// selection's one copy has a number, the blob's list has that number at the place of the
+/// edge's record. The refusal is (what, the sentence's end).
+fn path_edges<'a>(design: &Design, shared: &'a Shared, component: u64, holder: u64) -> Result<Vec<&'a LoneEdge>, (&'static str, &'static str)> {
     let unread = ("edge of a body not read", "runs along an edge of a body that is not read");
-    let [selection] = held(design, holder).ok_or(unread)?[..] else {
-        return Err(("several edges of a body", "runs along several edges of a body"));
+    let selections = held(design, holder).ok_or(unread)?;
+    let one = |selection: u64| {
+        let copy = match selection_copies(design, selection, true).ok_or(unread)?[..] {
+            [] => return Err(("edge of a body not stored", "runs along an edge of a body the file keeps no copy of")),
+            [copy] => copy,
+            _ => return Err(("edge of a body in several pieces", "runs along an edge of a body that is kept in several pieces")),
+        };
+        let d = design.bytes(copy);
+        let mut c = Cursor { d, p: structure::header(d, copy).ok_or(unread)?.1 };
+        if design.group(copy) != FACE_COPY || c.take(2) != Some(&[0, 0]) {
+            return Err(unread);
+        }
+        let number = c.u64().ok_or(unread)?;
+        let (blob, record) = shared.kept.get_or_init(|| kept_records(design)).get(&(component, number)).ok_or(unread)?;
+        shared.lone.get_or_init(|| (shared.alone)()).edges.get(&(blob.clone(), *record)).ok_or(unread)
     };
-    let copy = match selection_copies(design, selection, true).ok_or(unread)?[..] {
-        [] => return Err(("edge of a body not stored", "runs along an edge of a body the file keeps no copy of")),
-        [copy] => copy,
-        _ => return Err(("edge of a body in several pieces", "runs along an edge of a body that is kept in several pieces")),
-    };
-    let d = design.bytes(copy);
-    let mut c = Cursor { d, p: structure::header(d, copy).ok_or(unread)?.1 };
-    if design.group(copy) != FACE_COPY || c.take(2) != Some(&[0, 0]) {
-        return Err(unread);
+    selections.into_iter().map(one).collect()
+}
+
+/// A path drawn anew: its plane (origin, x, y), its curves there and the points of space
+/// where it ends, none for a closed one.
+struct DrawnPath {
+    plane: [[f64; 3]; 3],
+    curves: Vec<Curve>,
+    ends: Vec<[f64; 3]>,
+}
+
+/// The edges `edges` of a body as curves of one plane: straight ones and arcs of circles
+/// that chain to one open or closed path (FORMAT.md "Sweep", "A whole path of edges"). The
+/// refusal is (what, the sentence's end).
+fn edges_drawn(edges: &[&LoneEdge]) -> Result<DrawnPath, (&'static str, &'static str)> {
+    let less = |a: [f64; 3], b: [f64; 3]| [0, 1, 2].map(|k| a[k] - b[k]);
+    let form = ("edges of a body that are neither lines nor arcs", "runs along edges of a body that are neither straight nor arcs of a circle");
+    let origin = edges.first().ok_or(form)?.ends.0;
+    // the first direction, and whatever stands square to the plane with it
+    let mut directions: Vec<[f64; 3]> = Vec::new();
+    let mut axis: Option<[f64; 3]> = None;
+    for edge in edges {
+        let (a, b) = edge.ends;
+        match &edge.curve {
+            EdgeCurve::Line { .. } => {}
+            EdgeCurve::Ellipse { normal, ratio, radius, .. } if (ratio - 1.0).abs() <= 1e-12 && *radius > 1e-6 && edge.range.is_some() => axis = axis.or(Some(unit(*normal))),
+            _ => return Err(form),
+        }
+        directions.extend([less(a, origin), less(b, origin)].into_iter().filter(|v| dot(*v, *v).sqrt() > 1e-6).map(unit));
     }
-    let number = c.u64().ok_or(unread)?;
-    let (blob, record) = shared.kept.get_or_init(|| kept_records(design)).get(&(component, number)).ok_or(unread)?;
-    shared.lone.get_or_init(|| (shared.alone)()).edges.get(&(blob.clone(), *record)).ok_or(unread)
+    let x = match (directions.first(), axis) {
+        (Some(x), _) => *x,
+        (None, _) => return Err(form),
+    };
+    let found = axis.or_else(|| directions.iter().map(|d| cross(x, *d)).find(|n| dot(*n, *n).sqrt() > 1e-6).map(unit));
+    // edges in one line: any plane through it
+    let normal = found.unwrap_or_else(|| {
+        let least = (0..3).min_by(|a, b| x[*a].abs().total_cmp(&x[*b].abs())).unwrap_or(0);
+        unit(cross(x, [0, 1, 2].map(|k| f64::from(u8::from(k == least)))))
+    });
+    let y = cross(normal, x);
+    let flat = |p: [f64; 3]| dot(less(p, origin), normal).abs() <= 1e-6;
+    let on = |p: [f64; 3]| [dot(less(p, origin), x), dot(less(p, origin), y)];
+    let mut curves = Vec::with_capacity(edges.len());
+    for edge in edges {
+        let (a, b) = edge.ends;
+        let mut lies = flat(a) && flat(b);
+        let piece = match (&edge.curve, edge.range) {
+            (EdgeCurve::Ellipse { centre, normal: own, major, radius, .. }, Some((from, to))) => {
+                lies &= flat(*centre) && dot(cross(*own, normal), cross(*own, normal)).sqrt() <= 1e-9;
+                let turn = if dot(*own, normal) > 0.0 { 1.0 } else { -1.0 };
+                Piece::Arc { c: on(*centre), r: *radius, from: dot(*major, y).atan2(dot(*major, x)) + turn * from, sweep: turn * (to - from) }
+            }
+            _ => Piece::Line(on(a), on(b)),
+        };
+        if !lies {
+            return Err(("edges of a body not in one plane", "runs along edges of a body that lie in no one plane"));
+        }
+        curves.push(Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false });
+    }
+    // each curve goes on where the one before it stopped
+    let touch = |a: &Curve, b: &Curve| [0.0, 1.0].iter().any(|s| [0.0, 1.0].iter().any(|t| near(a.piece.at(*s), b.piece.at(*t), 1e-5)));
+    let ends = open_ends(&curves.iter().collect::<Vec<_>>());
+    if curves.windows(2).any(|w| !touch(&w[0], &w[1])) || !matches!(ends.len(), 0 | 2) {
+        return Err(("edges of a body that do not chain", "runs along edges of a body that do not follow each other"));
+    }
+    let ends = ends.into_iter().map(|p| [0, 1, 2].map(|k| origin[k] + x[k] * p[0] + y[k] * p[1])).collect();
+    Ok(DrawnPath { plane: [origin, x, y], curves, ends })
 }
 
 /// The part of the edge `edge` a sweep runs whose profile's sketch lies in the plane
@@ -5152,15 +5220,14 @@ fn whole_path(against: f64, along: f64, closed: bool, at_end: bool, between: boo
     let is = |v: f64, to: f64| (v - to).abs() <= 1e-9;
     match () {
         _ if is(against, 1.0) && is(along, 1.0) => {
-            if between {
+            if between || closed {
                 Ok(())
             } else {
                 Err("both ways")
             }
         }
         _ if !(is(against, 1.0) && is(along, 0.0) || is(against, 0.0) && is(along, 1.0)) => Err("a part of the path"),
-        _ if closed => Err("a closed path"),
-        _ if at_end => Ok(()),
+        _ if closed || at_end => Ok(()),
         _ => Err("one way from a profile that is at no end of the path"),
     }
 }
@@ -15745,8 +15812,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let operation = match header.operation {
                 4 => "new_body",
                 1 => "join",
-                // a cut: no stored solid has shown one yet
-                2 => return Err(refusal("sweep-operation", "cut", me("cuts, which is not read yet"))),
+                2 => "cut",
                 _ => return Err(refusal("sweep-operation", "", me("has an operation that is not known"))),
             };
             match (header.surface, header.rail, header.kind) {
@@ -15839,13 +15905,36 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
-            // its path: a part of one edge of a body, drawn as an arc in a sketch of its own
+            // how far each end of a path stands off the profile's plane says where the profile is
+            // on it; true: at its last end alone, and SolidCraft, which starts at the first curve,
+            // wants it the other way round
+            let runs_whole = |ends: &[[f64; 3]]| {
+                let off: Vec<f64> = ends.iter().map(|p| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal)).collect();
+                let (at_end, between) = (off.iter().any(|d| d.abs() <= 1e-6), matches!(off[..], [a, b] if a * b <= 0.0));
+                whole_path(against, along, ends.is_empty(), at_end, between).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
+                Ok(matches!(off[..], [a, b] if a.abs() > 1e-6 && b.abs() <= 1e-6))
+            };
+            // its path: edges of a body, drawn in a sketch of its own: the whole of them, or a part
+            // of one arc
             if path_of_edges(design, path) {
-                let edge = path_edge(design, shared, home, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
-                let ([centre, x, y], radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
+                let edges = path_edges(design, shared, home, path).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+                let part = match edges[..] {
+                    [edge] if (against - along).abs() <= 1e-9 && (against - 1.0).abs() > 1e-9 => Some(edge),
+                    _ => None,
+                };
+                let (plane, curves) = if let Some(edge) = part {
+                    let (plane, radius, from, turn) = edge_run(edge, sketch.origin, sketch.normal, against, along).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
+                    (plane, vec![Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0, construction: false }])
+                } else {
+                    let whole = edges_drawn(&edges).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
+                    let mut curves = whole.curves;
+                    if runs_whole(&whole.ends)? {
+                        curves.reverse();
+                    }
+                    (whole.plane, curves)
+                };
                 let name = unique(named(d, "Sweep", place));
-                let arc = Curve { object: 0, primary: None, secondary: None, piece: Piece::Arc { c: [0.0, 0.0], r: radius, from, sweep: turn }, ellipse: None, elliptic: false, height: 0.0, construction: false };
-                out.features.push(Feature::Sketch { name: unique(format!("{name} (path)")), plane: Some([centre, x, y].map(|v| v.map(num))), sketch: tables(&[arc]) });
+                out.features.push(Feature::Sketch { name: unique(format!("{name} (path)")), plane: Some(plane.map(|v| v.map(num))), sketch: tables(&curves) });
                 let drawn = out.features.len() - 1;
                 let ids = curve_ids(&out.features[drawn]);
                 sweep_edges += 1;
@@ -15859,9 +15948,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             }
             // its path: curves of one sketch, each named once
             let run = sketch_path(design, shared, component, &sketches, &out.features, path).map_err(|(what, why)| refusal("sweep-path", what, me(&why)))?;
-            let off: Vec<f64> = run.ends.iter().map(|p| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal)).collect();
-            let (at_end, between) = (off.iter().any(|d| d.abs() <= 1e-6), matches!(off[..], [a, b] if a * b <= 0.0));
-            whole_path(against, along, run.ends.is_empty(), at_end, between).map_err(|what| refusal("sweep-extent", what, me("runs its path in a way that is not read")))?;
+            let mut ids = run.ids;
+            if runs_whole(&run.ends)? {
+                ids.reverse();
+            }
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
@@ -15871,7 +15961,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 name: unique(named(d, "Sweep", place)),
                 sketches: [sketch.place, run.place],
                 points,
-                path: run.ids,
+                path: ids,
                 operation,
                 bodies,
             });
@@ -25341,10 +25431,12 @@ mod tests {
         assert_eq!(whole_path(0.0, 1.0, false, false, true), Err("one way from a profile that is at no end of the path"));
         // both ways, from a profile between the ends of an open path
         assert_eq!(whole_path(1.0, 1.0, false, false, true), Ok(()));
-        // the forms no stored solid has shown yet
+        // the whole of a closed path, either way or both
+        for (against, along) in [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            assert_eq!(whole_path(against, along, true, false, false), Ok(()));
+        }
+        // a form no stored solid has shown yet
         assert_eq!(whole_path(1.0, 1.0, false, false, false), Err("both ways"));
-        assert_eq!(whole_path(1.0, 1.0, true, false, false), Err("both ways"));
-        assert_eq!(whole_path(0.0, 1.0, true, false, false), Err("a closed path"));
         // a part of the path, whatever the path
         assert_eq!(whole_path(0.0, 0.5, true, true, true), Err("a part of the path"));
         assert_eq!(whole_path(0.75, 0.75, true, true, true), Err("a part of the path"));
@@ -25814,5 +25906,37 @@ mod tests {
         assert_eq!(what(&line, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
         let ellipse = LoneEdge { curve: circle(0.5), ..edge.clone() };
         assert_eq!(what(&ellipse, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
+    }
+
+    #[test]
+    fn a_path_of_edges_is_drawn_where_they_chain_in_one_plane() {
+        let line = |a: [f64; 3], b: [f64; 3]| LoneEdge { curve: EdgeCurve::Line { origin: a, direction: unit([0, 1, 2].map(|k| b[k] - a[k])) }, range: None, ends: (a, b) };
+        // a quarter of a circle in the plane y = 3, from (10, 3, 0) to (15, 3, 5) about (10, 3, 5)
+        let bend = LoneEdge {
+            curve: EdgeCurve::Ellipse { centre: [10.0, 3.0, 5.0], normal: [0.0, -1.0, 0.0], major: [0.0, 0.0, -1.0], radius: 5.0, ratio: 1.0 },
+            range: Some((0.0, PI / 2.0)),
+            ends: ([10.0, 3.0, 0.0], [15.0, 3.0, 5.0]),
+        };
+        let (first, last) = (line([0.0, 3.0, 0.0], [10.0, 3.0, 0.0]), line([15.0, 3.0, 12.0], [15.0, 3.0, 5.0]));
+        let whole = edges_drawn(&[&first, &bend, &last]).unwrap();
+        let space = |p: V2| [0, 1, 2].map(|k| whole.plane[0][k] + whole.plane[1][k] * p[0] + whole.plane[2][k] * p[1]);
+        assert_eq!(whole.curves.len(), 3);
+        for (curve, edge) in whole.curves.iter().zip([&first, &bend, &last]) {
+            for (at, end) in [(0.0, edge.ends.0), (1.0, edge.ends.1)] {
+                let p = space(curve.piece.at(at));
+                assert!((0..3).all(|k| (p[k] - end[k]).abs() < 1e-9), "{p:?} for {end:?}");
+            }
+        }
+        assert_eq!(whole.ends.len(), 2);
+        assert!([[0.0, 3.0, 0.0], [15.0, 3.0, 12.0]].iter().all(|w| whole.ends.iter().any(|p| (0..3).all(|k| (p[k] - w[k]).abs() < 1e-9))));
+        // a closed one has no end, and one straight edge is a path
+        let (a, b, c) = ([0.0; 3], [4.0, 0.0, 0.0], [0.0, 3.0, 0.0]);
+        assert!(edges_drawn(&[&line(a, b), &line(b, c), &line(c, a)]).is_ok_and(|p| p.ends.is_empty()));
+        assert!(edges_drawn(&[&line(a, b)]).is_ok_and(|p| p.ends.len() == 2));
+        let what = |edges: &[&LoneEdge]| edges_drawn(edges).err().map(|e| e.0);
+        assert_eq!(what(&[&line(a, b), &line(b, [4.0, 5.0, 0.0]), &line([4.0, 5.0, 0.0], [4.0, 5.0, 6.0])]), Some("edges of a body not in one plane"));
+        assert_eq!(what(&[&line(a, b), &line(c, [4.0, 3.0, 0.0])]), Some("edges of a body that do not chain"));
+        let oval = LoneEdge { curve: EdgeCurve::Ellipse { centre: a, normal: [0.0, 0.0, 1.0], major: [1.0, 0.0, 0.0], radius: 4.0, ratio: 0.5 }, range: Some((0.0, PI)), ends: (b, [-4.0, 0.0, 0.0]) };
+        assert_eq!(what(&[&oval]), Some("edges of a body that are neither lines nor arcs"));
     }
 }

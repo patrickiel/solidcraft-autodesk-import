@@ -434,8 +434,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   solid shows it. Other shells Inventor built are refused: "the offset is refused: ...
   step_gaps", "relating the operands' entities failed", "the walls would meet along a line",
   "an edge of its offset closes to nothing".
-- `solid.sweep` sweeps the whole path wherever the profile stands on it and in whatever order
-  the curves are given; a profile beside the path keeps its offset. Where the path leaves the
+- `solid.sweep` sweeps the whole path wherever the profile stands on it, but the first curve in
+  `path` has to be the one at the profile's end: with the profile at the last end it builds a wrong cut
+  without a word (`z_tensioner_bracket_a_x2.f3d` Sweep1); a profile beside the path keeps its offset. Where the path leaves the
   profile's plane at a slant it builds another body than Inventor (`Chip block.ipt`), so the
   importer carries such a sweep over on a straight path only. It refuses ("SMLib sweep: SMLib
   failed (status 1001)") a profile at a corner of its path with one leg in the profile's plane

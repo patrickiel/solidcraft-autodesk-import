@@ -3145,8 +3145,11 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
       with a rail), `Annelise.f3z` 31795 (a cut, 0.18 and 0.18, 28 edges) and 47769 (a cut,
       0 and 1, seven edges), `Halo Controller v137.f3d` 357142 (a new body, 0 and 1, ten
       edges, in a component other features hold back), `z_tensioner_bracket_a_x2.f3d` 3655
-      (a cut, 1 and 0). **No sweep of a whole path of edges is in a component that
-      could be checked**, and none of several edges that is no cut.
+      (a cut, 1 and 0).
+    - **A whole path of edges.** The edges are listed in the order they follow each other,
+      each drawn in its own sense. `z_tensioner_bracket_a_x2.f3d` 3655: nine lines and arcs of
+      one plane; the profile stands at the end of the last one. Sweep1 takes 70.1101 mm³ away,
+      as the file's own step does.
 - **The distances**: AgainstDistance and AlongDistance are parameter items `D91D429C`
   without a unit, **each the share of the path the profile is carried, against and along
   the path's direction, from where it stands.** Along 1 with Against 0 in 57, both 1 in
@@ -3186,10 +3189,10 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   (0.1 mm inside, its component's solids are not carried over) and `5906 Proto Doubler
   PiCowBell.f3d` 5785 (0.23 mm inside).
 
-  Not proved: both 1 on a closed path or from outside the path, a
-  closed path, a profile that stands at no end and not in the middle, two shares that
+  Not proved: both 1 from outside the path, a closed path (taken as the whole of it, which the
+  check of the solids decides: no sample with one opens whole), a profile that stands at no end and not in the middle, two shares that
   differ (the middle and equal shares do not tell "of the part on its side" from "of half
-  the path", nor which way is along), a whole path of edges. Not settled: which way along
+  the path", nor which way is along). Not settled: which way along
   the path "along" is. A lead: the two lone edges of the `.smbh` could give the path as
   run for any share and any curve, without the rule; which records belong to which sweep
   was not worked out (in both samples they follow the kept records of the top directly
@@ -3224,14 +3227,15 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   - **A face as the profile** (`5662F619`): the six links of `ArmBot v1.f3d`, each of the
     face at the end of the component before it (`base_link`, then the link before) and
     along a sketch of the root component: exact, all six.
-  - **No cut is checked**: the 29 are in components that other features hold back, or
-    have a path of edges (Tool_DCET0702V3L-SN v0 of `the-circuit-graver-ii v42.f3z`, held
-    back by that alone).
+  - **No cut is checked by a whole component**, only by what one takes away (`z_tensioner_bracket_a_x2.f3d`
+    Sweep1, above): the 29 are in components that other features hold back. Not measured:
+    `locker` and `Tool_DCET0702V3L-SN v0` of `the-circuit-graver-ii v42.f3z`, whose cuts along edges
+    were all that held them (the file takes more than 500 s).
 - **Open**: what a0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
   end of the path Along counts to; a share between 0 and 1 (no sample opens: all six
-  sweeps of `MGB_3.f3z` have a rail) but two equal ones from the middle of an arc; a path
-  of several edges, of an edge that is no arc of a circle, of a whole edge or a closed
-  one (no sample that could be checked); the copies of 240 bytes; the vector when
+  sweeps of `MGB_3.f3z` have a rail) but two equal ones from the middle of an arc; a share above
+  1 (Against 1.03, Along 0: `[a]_y_endstop_pod` of `ba_drive_units.f3d` 253531, a cut: whether it
+  runs on past the path's end); a path of edges that are splines or lie in no one plane; the copies of 240 bytes; the vector when
   it is not the sketch's normal; why `5906 Proto Doubler PiCowBell` 5785 is in no feature
   list. A lead that was compared and not used as a source: issue 20 of this project's
   repository describes the same header on a sample of its own (a u32 0 or 3 where K
@@ -3323,8 +3327,13 @@ triangular) section along sketch curves, without a profile sketch. The record fr
   approximation of it (one spline wall, tolerance 0.0059 mm, 6034.387 mm³), and equals it
   within that tolerance. `Canopy Hoop Grab Handle v0` of `OpenHornet Canopy Bow.f3z` (a pipe,
   then extrudes and fillets): exact, built alone.
-- **Open**: the flags `00 01`; how a square section is turned about its path; a closed path
-  (`3102 Mini Joystick.f3d`, the springs of `github/liangy10__APP2/`), a part of a path.
+- **Open**: the flags `00 01`; how a square section is turned about its path; a part of a path. A closed path is
+  taken as the whole of it (12 files, `3102 Mini Joystick.f3d` among them; none opens whole).
+- **A path in space**: Pipe1 (1901) of the spring in the three files of `github/liangy10__APP2/`
+  runs along one spline `2319971D` (1935, degree 5, ten control points) of a sketch, whose
+  points stand at heights from 1.5 to 1.0 mm off the sketch's plane. It needs a 3D sketch
+  (SolidCraft has `sketch.create3d` and `sketch.spline3d`; the Fusion route writes none yet). The
+  component is a Coil and four Pipes and waits for this pipe alone.
 
 #### Loft
 
