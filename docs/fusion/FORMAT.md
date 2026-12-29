@@ -4544,8 +4544,8 @@ holders `2CA5A1CD`; s16 GUID (36 characters, all zero in most); a list of parts;
 `Chamfer`, the number (the name as for an extrude), ...
 
 **Class versions 2 and 3**, from byte 19: u8 0, u8 flag, with the flag 1 a u32 0; u32
-(1; 2 in 4 and 3 in 3 chamfers; the rest is laid out as with 1; the kind of corner by the look, "A
-face at a corner" below; only 1 is read); only in version 3 one more
+the kind of corner (1 in 2416 chamfers, 2 in 4, 3 in 3; the rest is laid out as with 1; "A face at
+a corner" below; version 0 holds no such number); only in version 3 one more
 byte (0 in all 331); u8 B; u32 n and n picks of 10 bytes (u64 pick number, u16 the number
 of its set, from 1); u32 count and references to the sets `0D383DB2` (1 set in 2483
 chamfers, 2 in 78, 3 in 11, 4 in 2); u32 count and references to the holders (every
@@ -4626,18 +4626,28 @@ set version 0 and in part of version 2); two bytes (`00 00` or `01 00` up to str
   more. Three picked edges meet in 8 corners (4 at the top of the steps, 4 at their feet,
   where the foot's edge is concave and the other two are convex): inferred, one face stands
   at each. 
-  **With 1 in the header the corner of three chamfers is a flat triangle** across the ends of
-  the three: in `Mount` (1616 of design `a49ab831-...` in `EnderWire-Open-Initial.f3z`, 0.4 mm)
-  each chamfer's face is √2 · d² / 4 smaller at each such end than where the three planes meet
-  in a point; `Soft Jaw.f3d` and `XRail` lack the volume of such corners, d³ / 12 each
-  (REFUSALS.md "Builds, and is not the stored solid").
+  **The u32 of the header is the kind of corner. 1 is a flat triangle** across the ends of the
+  three chamfers: with distance d on edges of directions u1, u2, u3 at right angles that meet in P
+  its corners are P + d(ui + uj), where the three planes would meet in P + d/2 (u1 + u2 + u3). Of
+  all files 58 chamfers with 1 have a corner of three straight picked edges, in 13 files. Wherever the
+  stored solid tells, it has the triangle and not the point, in about 25 chamfers of 9 files:
+  `Soft Jaw.f3d` (8 of 8 corners), `deck_panel_rear_m3_countersunk` (4), `z_carriage_rear.f3d` (1),
+  `macro keyboard v2.f3z` (2 and 4), `the-circuit-graver-ii v42.f3z` (2), `Rover_Full.f3d` (4),
+  `EnderWire-Open-Initial.f3z` and `Prusawire.2026.R1_Modeled_Belts.f3z` (many); never the
+  point. The others are cut by a later feature, not at right angles or of two sizes (13365 and
+  13707 of `Z_Axis_Stepper_Mounts.f3d`). In `Mount` (1616 of design `a49ab831-...` in
+  `EnderWire-Open-Initial.f3z`, 0.4 mm) each chamfer's face is √2 · d² / 4 smaller at each such end
+  than with the point; the triangle takes d³ / 12 more.
   **3 is likely a blend**: 16469 of `Case` (design `3de4d23f-...` there, sets of 0.4, 0.2 and 3 mm) has it, the
-  design holds no fillet, and its stored body has a `VBL_SURF`, a surface that blends a corner,
+  design holds no fillet, two of its corners are neither the triangle nor the point, and its
+  stored body has a `VBL_SURF`, a surface that blends a corner,
   which the reader of stored solids does not carry over; bodies 1 and 2 of 67284's design in `Direct
-  Mount Mod v12.f3z` have it too; 19678 of `Raspberry Pi 5 Case.f3z` (1 mm) shows none. **2 is not told**
+  Mount Mod v12.f3z` have it too; 19678 of `Raspberry Pi 5 Case.f3z` (1 mm) shows none. **2 is not proved**
   (a mitre, the planes meeting in a point, is the guess): 65419 and 91980 of
   `y_motor_bracket_16T_Pulley` (designs `83e8e032-...` and `f402ba37-...` of
   `Prusawire.2026.R1_Modeled_Belts.f3z`) follow flat outlines, no corner of three edges.
+  **Version 0**: none of its 293 chamfers has a corner of three straight picked edges, so
+  what it makes there is not known.
 - **The second holder** names the faces picked (841 copies `C46D3EEB`; "A face picked for a
   fillet or a chamfer"). 113 sets have only it, 162 have both holders.
 - **B and L** are 1 in most: B is 0 in 70 of 2574 chamfers (27 designs, e.g. 9 of the
