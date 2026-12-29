@@ -556,7 +556,7 @@ component stays its solids):
   - **Another body beside it** (`Brought::beside`): the features can leave more bodies than the
     moved one, which the component does not have: the other piece of a Split or a cut, the source of a
     Mirror or a pattern and its other copies. Each is removed (SolidCraft's `remove`) behind the last
-    feature brought, in front of the component's own. Features that change only such a body do
+    feature brought (sketches lent between them counted: `history::behind`), in front of the component's own. Features that change only such a body do
     not come along. One without a name is refused: `another body beside it: ` and why
     (`one of an extrude's several bodies` where they are not told apart, ...). A body a
     Split made brings the Split and what made the body it cut.

@@ -13740,6 +13740,12 @@ fn counts(design: &Design, only: Option<&BTreeSet<u64>>, s: u64) -> bool {
 
 /// The features `list` of the component `component` with, in front of each extrude, revolve
 /// or sweep whose profile (a sweep's path too) is of a sketch of another component that stands before it in the
+/// The place in `list` behind the last of the features `theirs`: sketches may have been lent
+/// between them.
+fn behind(list: &[u64], theirs: &HashMap<u64, u64>) -> usize {
+    list.iter().rposition(|f| theirs.contains_key(f)).map_or(0, |k| k + 1)
+}
+
 /// first of the orders `order` that holds both, that sketch's feature, once (docs/fusion/MAPPING.md "History", "A sketch of
 /// another component"); a sketch drawn inside a base feature, of any component, is put in
 /// the same way, as the sketch object itself. And how many of each of the two were put in.
@@ -14573,8 +14579,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let mut ribs: Vec<(usize, &Parameter)> = Vec::new();
     let mut pipes: Vec<(usize, &Parameter, Option<&Parameter>, bool)> = Vec::new();
     let mut sweep_edges = 0;
-    // the bodies the features of other components leave beside the one they were brought for
-    let beside = brought.map(|b| (b.theirs.len(), &b.beside[..])).filter(|b| !b.1.is_empty());
+    // the bodies the features of other components leave beside the one they were brought for,
+    // removed behind the last of these features, whatever sketches were lent between them
+    let beside = brought.map(|b| (behind(list, &b.theirs), &b.beside[..])).filter(|b| !b.1.is_empty());
     macro_rules! remove_beside {
         ($place:expr) => {
             for record in beside.iter().filter(|b| b.0 == $place).flat_map(|b| b.1) {
@@ -22487,6 +22494,8 @@ mod tests {
         // changed before it moved: the base feature that holds it in front, of two bodies one
         let changed = chain(&[import, (FILLET, 63, 31, &[320]), MOVED_IT], &[(20, 62), (21, 62)]).unwrap();
         assert_eq!((changed.list, changed.theirs, changed.records), (vec![62, 63, 77], [(62, 1), (63, 1)].into(), [20].into()));
+        // behind them all, a sketch of a third component lent in front of one of them or not
+        assert_eq!([behind(&[60, 61, 77], &one.theirs), behind(&[60, 50, 61, 77], &one.theirs), behind(&[77], &HashMap::new())], [2, 3, 0]);
         // moved as it was: the component's own base feature holds that solid
         let alone = chain(&[import, MOVED_IT, (FILLET, 63, 31, &[320])], &[(20, 62)]).unwrap();
         assert_eq!((alone.list, alone.theirs.len()), (vec![74, 77], 0));

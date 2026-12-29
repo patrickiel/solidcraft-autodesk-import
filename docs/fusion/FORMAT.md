@@ -6751,6 +6751,10 @@ The circular pattern is another class (`11F1A5CE`, 327; below). Samples:
 the `Storage Bin` files (symmetric), `spool_holder` object 732 (a negative spacing).
 
 - **The record** is laid out as a Mirror's: a zero byte; the attributes; a reference to
+- A Mirror brought into a new component with the body it made (`O-ring-bottom` of
+  `HapCompass.f3z`: Mirror 132154 stands in the timeline in front of the ComponentFromBodies 31561
+  that takes its source away and of 50721 that takes its copy) copies the source as it was
+  then; the component equals its stored solid so.
   the **definition** `EA0E146E`; one to the result map `8DB90DAE`; in the newest layout
   a u32 0; a u32 count and the references to the **body records of the bodies it
   made**; eight zero bytes; an s16 GUID of zeros; the parts; the name; the common end.
