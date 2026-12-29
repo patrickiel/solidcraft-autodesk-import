@@ -5731,6 +5731,14 @@ impl<'a> Converter<'a> {
         {
             return Some(Kind::Body);
         }
+        // a stitch that made a solid of its surfaces (one that left every solid as it was
+        // only made a surface body)
+        if class == Some(n::CLASS_STITCH)
+            && self.one_body(properties, 1).is_some()
+            && !self.m.index_of(f.number).is_some_and(|i| self.inert.contains(&i))
+        {
+            return Some(Kind::Body);
+        }
         if class.is_some_and(kinds::is_spur_gear) {
             return Some(Kind::SpurGear);
         }
@@ -6083,7 +6091,7 @@ impl<'a> Converter<'a> {
                 // a second feature on a body that is in the part already changes nothing
                 let index = match &f.body {
                     Body::Feature { properties } => {
-                        properties.get(1).and_then(|&body| m.index_of(body))
+                        self.body_brought(properties).and_then(|body| m.index_of(body))
                     }
                     _ => None,
                 };
@@ -6737,10 +6745,17 @@ impl<'a> Converter<'a> {
         }
     }
 
+    /// The node of the body a feature brings in whole: property 1, for a stitch the one body
+    /// of the list there.
+    fn body_brought(&self, properties: &[u32]) -> Option<u32> {
+        self.one_body(properties, 1)
+            .or_else(|| properties.get(1).copied())
+    }
+
     /// A body that the feature `name` brought in whole, when a split that is carried over
     /// works on it: SolidCraft has it under the feature's name (MAPPING.md "Split").
     fn name_brought(&mut self, properties: &[u32], name: &str) {
-        let Some(&body) = properties.get(1) else {
+        let Some(body) = self.body_brought(properties) else {
             return;
         };
         if !self.split_bodies.contains(&body) || self.bodies_made.contains(&body) {
@@ -7031,10 +7046,17 @@ impl<'a> Converter<'a> {
     /// another part): the body as it was when it came in becomes an import of its own
     /// (MAPPING.md "Imported and derived bodies").
     fn brought_in(&mut self, number: u32, properties: &[u32], name: &str) -> R<()> {
-        let index = properties
-            .get(1)
-            .and_then(|&body| self.m.index_of(body))
+        let index = self
+            .body_brought(properties)
+            .and_then(|body| self.m.index_of(body))
             .ok_or("its body could not be read")?;
+        let stitched = self.one_body(properties, 1);
+        if let Some(body) = stitched {
+            // (see_bodies does not mark this one: the list it stands in is another)
+            if !self.bodies_seen.insert(body) {
+                return Err("it closes a body that is in the part already".into());
+            }
+        }
         let solid = (self.as_made)(index)?;
         self.brought.insert(index, name.to_string());
         let k = self.out.counts.import;
@@ -7049,10 +7071,17 @@ impl<'a> Converter<'a> {
         self.lose(
             "degraded",
             name,
-            format!(
-                "{name} brings in a finished body; it is carried over as that body, as the \
-                 file stores it, without the link to where it came from"
-            ),
+            if stitched.is_some() {
+                format!(
+                    "{name} stitches surfaces to a solid; it is carried over as that finished \
+                     solid, as the file stores it, without the surfaces"
+                )
+            } else {
+                format!(
+                    "{name} brings in a finished body; it is carried over as that body, as the \
+                     file stores it, without the link to where it came from"
+                )
+            },
             "body-import",
         );
         self.built.push((number, Built::new(name, Kind::Body)));

@@ -713,6 +713,12 @@ it was when it came into the part**, at the feature's place in the history:
   is tried.
 - Not carried over: imported and derived surfaces (`feature-kind`), except the one a Sculpt
   uses (*Sculpt*).
+- **A stitch that makes a solid** (`Stitch Surface`, FORMAT.md *A solid stitched from surfaces*) is
+  such a feature too: the solid it made comes in as an import under its name, and the features
+  after it keep their history. The loss `body-import` says that the surfaces are not carried
+  over. Two are not: one that left every solid as it was (`feature-kind`, as before), and one whose
+  body an earlier feature names (`feature-error`, "it closes a body that is in the part already":
+  the import would stand beside that body).
 
 A part whose solid features are all imports is **import only**: see "Checking a rebuild".
 

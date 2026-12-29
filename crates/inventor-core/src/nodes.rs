@@ -97,6 +97,8 @@ pub const CLASS_RIB: &str = "e0d168d9";
 /// `Thicken`.
 pub const CLASS_THICKEN: &str = "ecf48172";
 pub const CLASS_DERIVED_BODY: &str = "eecb298e";
+/// The class of a stitch, in the feature tree.
+pub const CLASS_STITCH: &str = "608ba39e";
 /// The history entry of an imported file and the holder of its base feature below it.
 pub const IMPORTED_FILE: &str = "fbc6c635";
 pub const BASE_HOLDER: &str = "c2ef1cc7";

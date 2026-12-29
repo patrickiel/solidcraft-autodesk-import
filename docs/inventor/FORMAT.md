@@ -873,6 +873,22 @@ or nothing (71 of 631).
   imported file is named only by the label of `fbc6c635`, the source of a derived part by
   the label of `255d7ed7` (its path stands in the stream `UFRxDoc`, not decoded).
 
+*A solid stitched from surfaces* (`Stitch Surface`, class `608ba39e`, 6 properties). A part whose
+source gave surfaces (`Composite…`, class `0843c7c2`) often starts with one that makes its first
+solid. Property 0: a list `0e6870ae` with the surface body taken (empty where the surfaces are
+those of a composite); 1: a list `d5daaa83` with the body made or closed; 2: 0; 3 and 5: booleans
+(false in the 7 looked at in 6 parts); 4: a parameter named `RdxVar…` (not looked into; perhaps
+the tolerance).
+
+- Property 1 names a body no feature before it names: the stitch made it. Its record in the
+  stored solid's history is found as for the features above (`474-4545-1 RAW ISCHIUM.ipt`,
+  `KurbelarmLinks.ipt`, `shoulder_spacer.ipt`).
+- An earlier feature names it already: the surface closes that body, which was open (a `Delete
+  Face` that left the gap open): `Spur Gear21.ipt` `Stitch Surface2`, surface `Srf13`, body
+  `Solid1`; also `472-5321.ipt`. The body record is then the one the first feature made.
+- A stitch that makes only a surface body changes no solid in the history
+  (`MB1-194-3E1002C__REAR-PANEL_105.ipt` `Stitch Surface1`).
+
 ### Patterns
 
 `20673244` rectangular pattern, `06977131` circular pattern: features of their own node types.
