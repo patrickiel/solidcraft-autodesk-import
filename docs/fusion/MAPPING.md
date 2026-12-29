@@ -869,15 +869,15 @@ component stays its solids):
   the profile is `profile-faces` with `a revolve's`.
 - Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
   class version), the operation new body, join or cut (`sweep-operation`) and carries a region of
-  one sketch the whole way along curves of one sketch or edges of a body, or a part of the
-  way along one edge (FORMAT.md "Sweep", "Checked by the solids"). Asked in this order:
+  one sketch the whole way along curves of one sketch or edges of a body, or a share of the
+  way along edges (FORMAT.md "Sweep", "Checked by the solids"). Asked in this order:
   - No guide: `sweep-guide` with `guide surface` or `guide rail` (the holder set, or the
-    kind 5 or 3); the kind is 2, the profile square to the path (`sweep-kind` with
-    `parallel to itself` for 1, not proved, else with the number).
+    kind 5 or 3); the kind is 2, the profile square to the path, or 1, parallel to itself
+    (`sweep-kind` with the number for another).
   - A solid with the flags every proved sweep has: b = `01 01 01` (`sweep-surface` for
-    `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00`
-    (`sweep-orientation` for `00 00 00`, which the bytes do not explain; `sweep-flags`
-    else). K is not asked.
+    `00 01 01`, `sweep-flags` with the bytes for another) and a = `01 00 00` or `00 00 00`
+    (`sweep-flags` else). Where b0 is 1 and b1 and b2 are above 1 the bytes were never set and
+    neither is asked. K is not asked.
   - No taper and no twist: each item null or 0 (`sweep-taper`, `sweep-twist`; with `not
     read` when the item is no such parameter).
   - The profile, as an extrude's regions, of one sketch that is written
@@ -898,16 +898,22 @@ component stays its solids):
     on`), in its middle (`along an edge of a body from a profile not in its middle`), and
     AgainstDistance and AlongDistance are the same share, above 0 and at most 1 (`along an
     edge of a body, two shares`). Every other path of edges is taken whole (`edges_drawn`,
-    then `whole_path` below): lines and arcs of circles (`edges of a body that are neither
+    then `whole_path` below, or, with one distance 0, the share the other gives:
+    `history::run_from`): lines and arcs of circles (`edges of a body that are neither
     lines nor arcs`) of one plane (`edges of a body not in one plane`), each starting where
-    the one before it stopped (`edges of a body that do not chain`).
-  - Else the path: every selection of its holder picks a curve of a sketch (`sweep-path`
+    the one before it stopped (`edges of a body that do not chain`). A share is run from the end
+    of an open path that lies in the profile's plane, or from the nearer end when the plane stands
+    in front of a line there: cut where the share ends, or the last line run on straight for a
+    share above 1. `sweep-extent` with `a part of the path` where the plane stands otherwise or an
+    arc would have to run on.
+  - Else the path: every selection of its holder picks a curve of a sketch, by its number or, in
+    an older file, by the curve's own object (`history::named_curve`) (`sweep-path`
     with `no path`, `path not read`, `edges of a body` when edges stand among them, `no
     sketch curve`), all of one sketch
     that is written (`of several sketches`, or what the sketch lacks), at one height of it
     (`at several heights of its sketch`, `curve not in its sketch's plane`), each the one
     curve with that number (`curve named twice`, `sketch not as written`).
-  - It runs the whole path (`history::whole_path`): of AgainstDistance and
+  - It runs the whole of a sketch's path (`history::whole_path`): of AgainstDistance and
     AlongDistance one is 1 and the other 0, on an open path that has an end in the plane
     of the profile's sketch, or both are 1 on an open path whose ends that plane lies
     between; a closed path with any of the three. `sweep-extent` with `distances not read`,
@@ -1332,8 +1338,9 @@ component stays its solids):
 - **Sweep** → `solid.sweep` as SolidCraft saves it: `sketch` and `profiles` the profile
   as an extrude's (the region's points, or the sketch `NAME (face)`), `path_sketch` the path's sketch and `path` the
   ids its curves have there, in the file's order, `operation` `new_body`, `join` or
-  `cut`; the profile square to the path is SolidCraft's default. SolidCraft carries the profile
-  along the whole path, which is why only a sweep of its whole path is taken. It starts at the
+  `cut`; the profile square to the path is SolidCraft's default, and `"orientation": "parallel"` stands for
+  the kind 1. SolidCraft carries the profile
+  along the whole path, which is why a share of a sketch's path is not taken. It starts at the
   path's first curve: where only the last end lies in the profile's plane the ids are written in
   reverse, for a pipe too. Body names and the bodies a join
   acts on as for an extrude. Its distances, taper and twist are not written: loss
@@ -1362,7 +1369,9 @@ component stays its solids):
   the arc about the origin from the edge's start + (1 − share) · half to its end − (1 −
   share) · half, half being half the edge's angle (FORMAT.md "Sweep", "The distances").
   The sweep takes that sketch as `path_sketch` and its curves as `path`. The path no longer
-  follows the body: loss `sweep-along-edge` (degraded), counted by sweeps, beside
+  follows the body. Of a chain run for a share the sketch holds the lines and arcs that share
+  covers (`run_from`), from the path's own end, also where the profile stands in front of it. Loss
+  `sweep-along-edge` (degraded), counted by sweeps, beside
   `sweep-fixed`.
 - **The frame of a Box or Cylinder** is X·P·M (FORMAT.md "Box and Cylinder"): the plane it was
   drawn on may be another component's, and X carries it as it stood then, never the

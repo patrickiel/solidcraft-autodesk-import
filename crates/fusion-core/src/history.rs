@@ -721,6 +721,8 @@ pub enum Feature {
         points: Vec<V2>,
         /// The ids the path's curves have in its sketch, in the file's order.
         path: Vec<String>,
+        /// The profile moves along the path without turning; else it stays square to it.
+        parallel: bool,
         operation: &'static str,
         /// The names of the bodies it makes or acts on, when a later feature names one.
         bodies: Vec<String>,
@@ -2364,13 +2366,16 @@ impl History {
                     feature
                 }
                 // the whole path, the profile square to it: SolidCraft's defaults
-                Feature::Sweep { name, sketches, points, path, operation, bodies } => {
+                Feature::Sweep { name, sketches, points, path, parallel, operation, bodies } => {
                     let mut feature = json!({
                         "type": "sweep", "id": id, "name": name, "sketch": first + sketches[0] as u64,
                         "profiles": self.regions(sketches[0], points),
                         "path_sketch": first + sketches[1] as u64, "path": path,
                         "operation": operation, "component": component,
                     });
+                    if *parallel {
+                        feature["orientation"] = json!("parallel");
+                    }
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
                     }
@@ -5411,7 +5416,7 @@ fn path_picks(design: &Design, holder: u64) -> Result<Vec<(u64, u64)>, (&'static
             _ => return Err(unread),
         };
         for pick in picked {
-            out.push(sketch_pick(design, pick).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
+            out.push(sketch_pick(design, pick).or_else(|| named_curve(design, pick)).ok_or(("no sketch curve", "has a path that is no curve of a sketch"))?);
         }
     }
     Ok(out)
@@ -5719,6 +5724,65 @@ fn edge_run(edge: &LoneEdge, origin: [f64; 3], normal: [f64; 3], against: f64, a
     }
     let half = turn / 2.0;
     Ok(([*centre, *major, minor], *radius, from + half * (1.0 - against), half * (against + along)))
+}
+
+/// The open chain `curves` run for the share `share` of its length by a profile whose plane
+/// a point lies `off` from: from the end of the chain in that plane, or the nearer end of one
+/// the plane stands before (the path carries the profile from where it is); cut where the
+/// share ends, or its last line run on straight (FORMAT.md "Sweep", "The distances"). The
+/// curves come in that order. None: the profile stands otherwise, or the way leads past the
+/// end of an arc.
+fn run_from(mut curves: Vec<Curve>, off: impl Fn(V2) -> f64, share: f64) -> Option<Vec<Curve>> {
+    let at = |c: &Curve, p: V2| [0.0, 1.0].into_iter().find(|t| near(c.piece.at(*t), p, 1e-5));
+    let [a, b] = open_ends(&curves.iter().collect::<Vec<_>>())[..] else { return None };
+    let start = if off(a).abs() <= off(b).abs() { a } else { b };
+    if off(a).abs().max(off(b).abs()) <= 1e-6 {
+        return None;
+    }
+    if curves.len() > 1 && at(&curves[0], start).is_none() {
+        curves.reverse();
+    }
+    let long = |c: &Curve| match &c.piece {
+        Piece::Line(a, b) => Some((b[0] - a[0]).hypot(b[1] - a[1])),
+        Piece::Arc { r, sweep, .. } => Some(r * sweep.abs()),
+        Piece::Free { .. } => None,
+    };
+    let lengths = curves.iter().map(long).collect::<Option<Vec<f64>>>()?;
+    let mut left = share * lengths.iter().sum::<f64>();
+    if off(start).abs() > 1e-6 {
+        let Piece::Line(p, q) = curves[0].piece else { return None };
+        let (s, e) = if near(p, start, 1e-5) { (p, q) } else { (q, p) };
+        // the plane stands before the line, not across it
+        let apart = off(s) / (off(e) - off(s));
+        if !(apart.is_finite() && apart > 0.0) {
+            return None;
+        }
+    }
+    let (last, mut p, mut out) = (curves.len() - 1, start, Vec::new());
+    for (k, (mut curve, length)) in curves.into_iter().zip(lengths).enumerate() {
+        let backwards = at(&curve, p)? > 0.5;
+        // the curve as the sweep runs it
+        curve.piece = match curve.piece {
+            Piece::Line(a, b) if backwards => Piece::Line(b, a),
+            Piece::Arc { c, r, from, sweep } if backwards => Piece::Arc { c, r, from: from + sweep, sweep: -sweep },
+            piece => piece,
+        };
+        p = curve.piece.at(1.0);
+        if left < length - 1e-9 || k == last && left > length + 1e-9 {
+            let part = left / length;
+            curve.piece = match curve.piece {
+                Piece::Line(a, b) => Piece::Line(a, [0, 1].map(|k| a[k] + part * (b[k] - a[k]))),
+                Piece::Arc { c, r, from, sweep } if part < 1.0 => Piece::Arc { c, r, from, sweep: part * sweep },
+                _ => return None,
+            };
+        }
+        out.push(curve);
+        left -= length;
+        if left <= 1e-9 {
+            break;
+        }
+    }
+    Some(out)
 }
 
 /// How far a sweep runs, from the shares of its path it goes against and along it: the
@@ -6141,6 +6205,15 @@ fn sketch_pick(design: &Design, id: u64) -> Option<(u64, u64)> {
     c.u64()?;
     let named = (c.u64()?, c.u64()?);
     (c.p == d.len()).then_some(named)
+}
+
+/// The sketch object and the number of the curve that the name object `id` (`90055C05`) gives
+/// by the curve's own object, as older files pick one (FORMAT.md "Sweep", "The path").
+fn named_curve(design: &Design, id: u64) -> Option<(u64, u64)> {
+    let d = design.bytes(id);
+    let curve = (design.group(id) == PLANE_NAME).then(|| Cursor { d, p: 21 }.u64())??;
+    SKETCH_CURVES.contains(&design.group(curve)).then_some(())?;
+    Some((design.owner(curve)?, attribute(design.bytes(curve), b"crv_primary_id")?))
 }
 
 /// The line of a sketch the pick `id` of class `E2CEFD18` names, through the sketch's frame:
@@ -16880,19 +16953,21 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             match (header.surface, header.rail, header.kind) {
                 (Some(_), ..) | (.., 5) => return Err(refusal("sweep-guide", "guide surface", me("follows a guide surface"))),
                 (_, Some(_), _) | (.., 3) => return Err(refusal("sweep-guide", "guide rail", me("follows a guide rail"))),
-                (.., 2) => {}
-                (.., 1) => return Err(refusal("sweep-kind", "parallel to itself", me("holds its profile parallel to itself, which is not read yet"))),
+                (.., 1 | 2) => {}
                 (.., kind) => return Err(refusal("sweep-kind", &format!("kind {kind}"), me("is of a kind that is not read"))),
             }
             let bytes = |b: [u8; 3]| format!("{:02x} {:02x} {:02x}", b[0], b[1], b[2]);
+            // an old file's bytes that were never set say nothing, those in front of them neither
+            let unset = matches!(header.solid, [1, b, c] if b > 1 && c > 1);
             match header.solid {
                 [1, 1, 1] => {}
+                _ if unset => {}
                 [0, 1, 1] => return Err(refusal("sweep-surface", "", me("makes a surface"))),
                 b => return Err(refusal("sweep-flags", &bytes(b), me("has flags that are not read"))),
             }
             match header.flags {
-                [1, 0, 0] => {}
-                [0, 0, 0] => return Err(refusal("sweep-orientation", "", me("holds its profile in a way that is not read"))),
+                [0 | 1, 0, 0] => {}
+                _ if unset => {}
                 b => return Err(refusal("sweep-flags", &bytes(b), me("has flags that are not read"))),
             }
             // its numbers: none may turn or narrow the profile, and it runs the whole path
@@ -16908,7 +16983,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     Err(()) => return Err(refusal(code, "not read", me(&format!("{what} that is not read")))),
                 }
             }
-            let (Ok(Some(against)), Ok(Some(along))) = (value(header.against, "AgainstDistance"), value(header.along, "AlongDistance")) else {
+            // some files hold the two in each other's place: the roles tell them apart
+            let of_role = |role: &str| [header.against, header.along].into_iter().find_map(|item| value(item, role).ok().flatten());
+            let (Some(against), Some(along)) = (of_role("AgainstDistance"), of_role("AlongDistance")) else {
                 return Err(refusal("sweep-extent", "distances not read", me("has distances along its path that are not read")));
             };
             sweep_parameters += header.against.iter().chain(&header.along).chain(header.others.iter().flatten()).filter(|i| by_item.contains_key(i)).count();
@@ -16990,7 +17067,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 } else {
                     let whole = edges_drawn(&edges).map_err(|(what, why)| refusal("sweep-path", what, me(why)))?;
                     let mut curves = whole.curves;
-                    if runs_whole(&whole.ends)? {
+                    // one way from the profile, not just from one end to the other
+                    let share = against + along;
+                    let off = |p: [f64; 3]| dot([0, 1, 2].map(|k| p[k] - sketch.origin[k]), sketch.normal);
+                    let whole_way = (share - 1.0).abs() <= 1e-9 && whole.ends.iter().any(|p| off(*p).abs() <= 1e-6);
+                    if against.min(along).abs() <= 1e-9 && share > 1e-9 && !whole_way && !whole.ends.is_empty() {
+                        let [o, x, y] = whole.plane;
+                        let flat = |p: V2| off([0, 1, 2].map(|k| o[k] + x[k] * p[0] + y[k] * p[1]));
+                        curves = run_from(curves, flat, share).ok_or_else(|| refusal("sweep-extent", "a part of the path", me("runs a share of its path from where its profile stands that is not read")))?;
+                    } else if runs_whole(&whole.ends)? {
                         curves.reverse();
                     }
                     (whole.plane, curves)
@@ -17005,7 +17090,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 }
                 let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
                 let bodies = known.acted(design, f, false, &mut out.features);
-                out.features.push(Feature::Sweep { name, sketches: [sketch.place, drawn], points, path: ids, operation, bodies });
+                out.features.push(Feature::Sweep { name, sketches: [sketch.place, drawn], points, path: ids, parallel: header.kind == 1, operation, bodies });
                 continue;
             }
             // its path: curves of one sketch, each named once
@@ -17024,6 +17109,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 sketches: [sketch.place, run.place],
                 points,
                 path: ids,
+                parallel: header.kind == 1,
                 operation,
                 bodies,
             });
@@ -18459,8 +18545,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("join-new-body", joins_of_none, "an extrude is a join in the file and found no body to join there: it makes a new body, as it did in Fusion, and stays one where a body is brought to it");
     lose("extrude-from-face", from_faces, "an extrude from a face starts where the file has that start, in the face's plane or at its offset from it: it no longer follows the face, nor the offset's parameter");
     lose("revolve-axis-fixed", revolves, "a revolve turns about its axis as a line where the file has it: it no longer follows the sketch line, the axis, the edge or the face it was picked as");
-    lose("sweep-along-edge", sweep_edges, "a sweep along an edge of a body runs along an arc drawn where the file has that edge, as far as the file's distances say: it no longer follows the body");
-    lose("sweep-fixed", sweeps, "a sweep runs the whole of its path with its profile square to it, as the file has it: its distances along the path, its taper and its twist are no longer parameters");
+    lose("sweep-along-edge", sweep_edges, "a sweep along edges of a body runs along lines and arcs drawn where the file has those edges, as far as the file's distances say: it no longer follows the body");
+    lose("sweep-fixed", sweeps, "a sweep runs the whole of its path and holds its profile to it as the file has it: its distances along the path, its taper and its twist are no longer parameters");
     lose("pipe-fixed", piped, "a pipe runs the whole of its path, as the file has it: its distances along the path are no longer parameters");
     lose("pipe-path-drawn", pipes_in_space, "a pipe's path that lies in no plane parallel to its sketch's stands in a 3D sketch of its own: it no longer follows the first one");
     lose("pipe-past-end", pipes_past, "a pipe the file runs past the end of its path has the straight piece behind it in its path's sketch: it no longer follows the path's length");
@@ -27156,7 +27242,7 @@ mod tests {
     #[test]
     fn a_sweep_is_written_with_its_two_sketches_and_its_path() {
         let sweep = |operation, bodies: Vec<String>| Feature::Sweep {
-            name: "Sweep1".into(), sketches: [1, 0], points: vec![[1.0, 2.0]], path: vec!["l2".into(), "a1".into()], operation, bodies,
+            name: "Sweep1".into(), sketches: [1, 0], points: vec![[1.0, 2.0]], path: vec!["l2".into(), "a1".into()], parallel: false, operation, bodies,
         };
         let h = History { features: vec![sweep("new_body", vec!["Body 3".into()]), sweep("join", vec!["Body 3".into()]), sweep("join", vec![])], ..History::default() };
         let written = h.written(4, 2);
@@ -27170,6 +27256,13 @@ mod tests {
         // the bodies a join acts on
         assert_eq!((&written[1]["participants"], written[1].get("body_names")), (&json!(["Body 3"]), None));
         assert_eq!(written[2].get("participants"), None);
+        // square to the path is SolidCraft's default; the kind 1 only moves the profile
+        let mut moved = sweep("cut", vec![]);
+        if let Feature::Sweep { parallel, .. } = &mut moved {
+            *parallel = true;
+        }
+        let moved = History { features: vec![moved], ..History::default() }.written(4, 2);
+        assert_eq!((written[0].get("orientation"), &moved[0]["orientation"]), (None, &json!("parallel")));
     }
 
     /// What a loft says of one end: `a`, the item of its angle, its kind, the item of its
@@ -27522,6 +27615,53 @@ mod tests {
         assert_eq!(what(&line, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
         let ellipse = LoneEdge { curve: circle(0.5), ..edge.clone() };
         assert_eq!(what(&ellipse, [0.0; 3], 0.75, 0.75), Some(("sweep-path", "an edge of a body that is no arc of a circle")));
+    }
+
+    #[test]
+    fn a_sweep_from_an_end_of_its_edges_runs_its_share_of_them() {
+        let curve = |piece| Curve { object: 0, primary: None, secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false };
+        // 10 up, a quarter of a circle of 2 to the right, 10 to the right; the last is stored backwards
+        let bend = Piece::Arc { c: [2.0, 10.0], r: 2.0, from: PI, sweep: -PI / 2.0 };
+        let path = || vec![curve(Piece::Line([0.0, 0.0], [0.0, 10.0])), curve(bend.clone()), curve(Piece::Line([12.0, 12.0], [2.0, 12.0]))];
+        let whole = 20.0 + PI;
+        let run = |off: &dyn Fn(V2) -> f64, share: f64| run_from(path(), off, share).map(|c| (c.len(), c[0].piece.at(0.0), c[c.len() - 1].piece.at(1.0)));
+        // the profile's plane at the one end, square to the path, and at the other
+        let ends = |start: V2, share: f64| run(&|p| if start[0] > 0.0 { p[0] - start[0] } else { p[1] - start[1] }, share);
+        let is = |found: Option<(usize, V2, V2)>, n: usize, a: V2, b: V2| found.is_some_and(|f| f.0 == n && near(f.1, a, 1e-9) && near(f.2, b, 1e-9));
+        assert!(is(ends([0.0, 0.0], 5.0 / whole), 1, [0.0, 0.0], [0.0, 5.0]));
+        // to the middle of the bend, from either end
+        let middle = [2.0 - 2.0 * (PI / 4.0).cos(), 10.0 + 2.0 * (PI / 4.0).sin()];
+        assert!(is(ends([0.0, 0.0], 0.5), 2, [0.0, 0.0], middle));
+        assert!(is(ends([12.0, 12.0], 0.5), 2, [12.0, 12.0], middle));
+        // 1.03 runs on straight past the last line's end
+        assert!(is(ends([0.0, 0.0], 1.03), 3, [0.0, 0.0], [12.0 + 0.03 * whole, 12.0]));
+        // `ba_drive_units.f3d`: the profile 0.4 in front of the path, which carries it from there
+        assert!(is(run(&|p| p[1] + 0.4, 1.03), 3, [0.0, 0.0], [12.0 + 0.03 * whole, 12.0]));
+        // a plane between the ends, and one along the path
+        assert!(run(&|p| p[1] - 3.0, 0.5).is_none() && run(&|p| p[0] + 1.0, 0.5).is_none());
+        // no more than is asked where a curve ends, and not on from an arc
+        assert!(is(ends([0.0, 0.0], 10.0 / whole), 1, [0.0, 0.0], [0.0, 10.0]));
+        assert!(run_from(vec![curve(bend.clone())], |p| p[1] - 10.0, 1.1).is_none());
+    }
+
+    #[test]
+    fn a_path_curve_is_named_by_its_own_object_in_older_files() {
+        use crate::structure::tests::{plain, streams};
+        let spline = [entity(124), plain(80, 8)].concat();
+        let name = |of: u64| [vec![0, 0], of.to_le_bytes().to_vec()].concat();
+        let (meta, bulk) = streams(
+            8,
+            &[
+                ("90055C05-0000-0000-0000-000000000000", 10, "", name(20)),
+                ("90055C05-0000-0000-0000-000000000000", 11, "", name(10)),
+                ("D82E012F-0000-0000-0000-000000000000", 20, "", spline),
+            ],
+            &[],
+        );
+        let meta = structure::meta(&meta).unwrap();
+        let design = Design::new(&meta, &bulk).unwrap();
+        // `3-8 Sample File.f3d` 9145; what names no curve is none
+        assert_eq!([10, 11, 20].map(|id| named_curve(&design, id)), [Some((80, 124)), None, None]);
     }
 
     #[test]
