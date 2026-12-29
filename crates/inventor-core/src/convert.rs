@@ -656,8 +656,9 @@ pub(crate) struct Converter<'a> {
     solid: Option<&'a Solid>,
     /// the surface bodies a Sculpt works with, each with the Sculpt's name
     sculpt_tools: HashMap<u32, String>,
-    /// the solid body the design knows by this `index`, as it was when it came into the part
-    as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
+    /// the solid body the design knows by this `index`, as it was when it came into the part,
+    /// or just before the first of the features with these `index`es changed the model
+    as_made: &'a dyn Fn(u32, Option<&[u32]>) -> Result<Solid, String>,
     /// the bodies as they were just before the shell feature with this `index`
     before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
     /// the surface body the design knows by this `index`, and whether it is closed
@@ -920,6 +921,18 @@ enum Entry {
     Unknown(u32),
 }
 
+impl Entry {
+    fn number(&self) -> u32 {
+        match *self {
+            Entry::Feature(n)
+            | Entry::Aside(n, _)
+            | Entry::Group(n)
+            | Entry::Sketch3d(n)
+            | Entry::Unknown(n) => n,
+        }
+    }
+}
+
 /// Why a suppressed feature is set aside (its loss has the code `suppressed`).
 /// The loss for a source `other` of the mirror or pattern `name` (`code` `mirror-source` or
 /// `pattern-source`) that is not carried over. `no_geometry`: why it leaves the body as it is
@@ -1030,7 +1043,7 @@ impl<'a> Converter<'a> {
     pub(crate) fn new(
         m: &'a Model<'a>,
         solid: Option<&'a Solid>,
-        as_made: &'a dyn Fn(u32) -> Result<Solid, String>,
+        as_made: &'a dyn Fn(u32, Option<&[u32]>) -> Result<Solid, String>,
         before_shell: &'a dyn Fn(u32) -> Result<Vec<Solid>, String>,
         surface_made: &'a dyn Fn(u32) -> Result<(Solid, bool), String>,
         before_deleted: &'a dyn Fn(&[u32]) -> Result<Vec<Solid>, String>,
@@ -5963,11 +5976,15 @@ impl<'a> Converter<'a> {
                 _ => None,
             })
             .collect();
-        // a pattern of a whole solid names it too, and so does a feature that moves or scales it
+        // a pattern or mirror of a whole solid names it too, and so does a feature that moves or scales it
         // or moves, offsets or drafts faces of it, or combines it with others
         for r in m.records() {
             let named = match &r.body {
-                Body::Pattern { features, tail, .. } if features.is_empty() => tail,
+                Body::Pattern { features, tail, .. } | Body::Mirror { features, tail, .. }
+                    if features.is_empty() =>
+                {
+                    tail
+                }
                 Body::Feature { properties }
                     if matches!(
                         self.kind_of(r),
@@ -6018,6 +6035,7 @@ impl<'a> Converter<'a> {
             self.split_bodies.extend(named);
         }
         let (history, listed) = self.history();
+        let order: Vec<u32> = history.iter().map(Entry::number).collect();
         for (place, entry) in history.into_iter().enumerate() {
             if place >= listed {
                 self.out.unlisted.push(self.out.features.len());
@@ -6047,6 +6065,10 @@ impl<'a> Converter<'a> {
                 Entry::Unknown(number) => {
                     let name = self.name_of(number, "Entry");
                     let kind = self.kind_in_words(number);
+                    if m.type_of(number) == Some(n::DERIVED_ASSEMBLY) {
+                        self.derived_assembly(number, &order[place + 1..], &name);
+                        continue;
+                    }
                     self.out.counts.unsupported += 1;
                     self.lose(
                         "dropped",
@@ -6285,9 +6307,16 @@ impl<'a> Converter<'a> {
                     self.out.counts.sculpt += 1;
                     self.sculpt(f.number, properties, &name)
                 }
-                (_, Body::Mirror { features, plane }) => {
+                (
+                    _,
+                    Body::Mirror {
+                        features,
+                        plane,
+                        tail,
+                    },
+                ) => {
                     self.out.counts.mirror += 1;
-                    self.mirror(f.number, features, *plane, &name)
+                    self.mirror(f.number, features, *plane, tail, &name)
                 }
                 (
                     _,
@@ -6775,10 +6804,16 @@ impl<'a> Converter<'a> {
         let Some(body) = self.body_brought(properties) else {
             return;
         };
-        if !self.split_bodies.contains(&body) || self.bodies_made.contains(&body) {
+        if self.split_bodies.contains(&body) {
+            self.name_body(body, name);
+        }
+    }
+
+    /// The body that the import `name` makes has the import's name.
+    fn name_body(&mut self, body: u32, name: &str) {
+        if !self.bodies_made.insert(body) {
             return;
         }
-        self.bodies_made.insert(body);
         if self.body_names_used.insert(name.to_string()) {
             self.body_names.insert(body, name.to_string());
             self.out.bodies.entry(name.to_string()).or_default().makes = Some(name.to_string());
@@ -7023,7 +7058,7 @@ impl<'a> Converter<'a> {
         let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
         let (stays, other) = match made {
             Some((first, second)) => {
-                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?)?.points) };
+                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?, None)?.points) };
                 (points(first)?, points(second)?)
             }
             None => {
@@ -7074,7 +7109,7 @@ impl<'a> Converter<'a> {
                 return Err("it closes a body that is in the part already".into());
             }
         }
-        let solid = (self.as_made)(index)?;
+        let solid = (self.as_made)(index, None)?;
         self.brought.insert(index, name.to_string());
         let k = self.out.counts.import;
         self.out.steps.push(Step::Import(Import {
@@ -7103,6 +7138,113 @@ impl<'a> Converter<'a> {
         );
         self.built.push((number, Built::new(name, Kind::Body)));
         Ok(())
+    }
+
+    /// An assembly the part is derived from (MAPPING.md "Imported and derived bodies"): each
+    /// body its solids went into, as it was before the first of the features `later` in the
+    /// history. The bodies that are no stored solid (surfaces) are counted in the loss.
+    fn derived_assembly(&mut self, number: u32, later: &[u32], name: &str) {
+        let m = self.m;
+        // the solids stand below the parts and sub-assemblies they are from
+        let (mut bodies, mut seen) = (Vec::new(), HashSet::from([number]));
+        let mut open = vec![number];
+        while let Some(e) = open.pop() {
+            if let Some(Body::DerivedSolid { body }) = m.get(e).map(|r| &r.body) {
+                if !bodies.contains(body) {
+                    bodies.push(*body);
+                }
+            }
+            let below = self.tree.get(&e).map_or(&[][..], |(_, kids)| kids);
+            open.extend(below.iter().rev().filter(|&&k| seen.insert(k)));
+        }
+        // a derived surface comes in with the assembly
+        let later: Vec<u32> = later
+            .iter()
+            .filter(|&&f| self.kind_in_words(f) != kinds::DERIVED_SURFACE)
+            .filter_map(|&f| m.index_of(f))
+            .collect();
+        let mut solids: Vec<(u32, Solid)> = Vec::new();
+        let mut without = Err("the solids it brought in could not be read".to_string());
+        for &body in &bodies {
+            let one = match m.index_of(body) {
+                _ if self.bodies_seen.contains(&body) => {
+                    Err("it adds to a body that features before it made".into())
+                }
+                Some(index) => (self.as_made)(index, Some(&later)),
+                None => Err("its body could not be read".into()),
+            };
+            match one {
+                Ok(solid) => solids.push((body, solid)),
+                Err(reason) => without = Err(reason),
+            }
+        }
+        let left_out = bodies.len() - solids.len();
+        let solids: R<Vec<(u32, Solid)>> = match solids.is_empty() {
+            true => without,
+            false => Ok(solids),
+        };
+        let index = m.index_of(number);
+        let lost = match solids {
+            Ok(solids) => {
+                let mut names = Vec::new();
+                for (k, (body, solid)) in solids.into_iter().enumerate() {
+                    let step = match k {
+                        0 => name.to_string(),
+                        _ => format!("{name}_{}", k + 1),
+                    };
+                    self.out.counts.import += 1;
+                    self.out.steps.push(Step::Import(Import {
+                        name: step.clone(),
+                        file: format!("imported/{}.step", self.out.counts.import),
+                        step: crate::step::write(&solid, &step),
+                    }));
+                    for p in solid.reach() {
+                        self.grow(p);
+                    }
+                    if self.several_bodies || self.split_bodies.contains(&body) {
+                        self.name_body(body, &step);
+                    }
+                    names.push(step);
+                }
+                self.bodies_seen.extend(&bodies);
+                self.made.insert(number, names);
+                self.built.push((number, Built::new(name, Kind::Body)));
+                self.lose(
+                    "degraded",
+                    name,
+                    format!(
+                        "{name} brings in the parts of an assembly; they are carried over as \
+                         the finished bodies the file stores, without the link to the assembly{}",
+                        match left_out {
+                            0 => String::new(),
+                            n => format!(
+                                "; {n} of the bodies it names are no solids the file stores"
+                            ),
+                        }
+                    ),
+                    "body-import",
+                );
+                None
+            }
+            Err(reason) => {
+                self.out.counts.unsupported += 1;
+                self.unfaithful = true;
+                self.lose(
+                    "dropped",
+                    name,
+                    format!("derived assembly {name} is not carried over: {reason}"),
+                    "feature-error",
+                );
+                Some(reason)
+            }
+        };
+        self.out.features.push(FeatureNote {
+            name: name.to_string(),
+            kind: if lost.is_none() { "import" } else { "other" },
+            lost,
+            index,
+            solid: None,
+        });
     }
 
     /// A shell (MAPPING.md "Shell"): the body hollowed out to a wall, open where the faces
@@ -13722,7 +13864,7 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// What a pattern without a list of features repeats: the bodies it names whole, when its
+    /// What a pattern or mirror without a list of features repeats: the bodies it names whole, when its
     /// flag says so (FORMAT.md "Patterns", *A pattern of whole solids*).
     fn pattern_solids(&mut self, tail: &[u32]) -> R<PatternSolids> {
         let flag = |i: usize| match self.m.get_as(tail[i], n::BOOLEAN).map(|r| &r.body) {
@@ -14768,7 +14910,29 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    fn mirror(&mut self, number: u32, features: &[u32], plane: u32, name: &str) -> R<()> {
+    fn mirror(
+        &mut self,
+        number: u32,
+        features: &[u32],
+        plane: u32,
+        tail: &[u32],
+        name: &str,
+    ) -> R<()> {
+        // the flag before the list of bodies: the image takes the place of the solid
+        let replaces = tail
+            .iter()
+            .position(|&r| self.m.type_of(r) == Some(n::BODIES))
+            .and_then(|k| tail[..k].get(1))
+            .and_then(|&r| self.m.get_as(r, n::BOOLEAN))
+            .is_some_and(|r| matches!(r.body, Body::Boolean { value: true }));
+        let mut solids = None;
+        if features.is_empty() {
+            let mut whole = self.pattern_solids(tail)?;
+            if replaces {
+                whole.join = false;
+            }
+            solids = Some(whole);
+        }
         let mut sources = Vec::new();
         for &f in features {
             match self.built(f).map(|b| b.name.clone()) {
@@ -14788,7 +14952,7 @@ impl<'a> Converter<'a> {
                 }
             }
         }
-        if sources.is_empty() {
+        if sources.is_empty() && solids.is_none() {
             return Err("none of the features it mirrors is carried over".into());
         }
         let Some(Body::Plane {
@@ -14819,12 +14983,57 @@ impl<'a> Converter<'a> {
         });
         self.copies_join(&sources);
         self.copies_named(name, &sources);
-        self.out.steps.push(Step::Mirror(Mirror {
-            name: name.to_string(),
-            features: sources,
-            plane,
-        }));
-        self.built.push((number, Built::new(name, Kind::Mirror)));
+        let mut built = Built::new(name, Kind::Mirror);
+        let named = self.bodies_named(tail).unwrap_or_default();
+        match solids {
+            // the image in the place of each solid: a mirror of it under a name of its own,
+            // then the solid taken out
+            Some(whole) if replaces => {
+                for (k, (body, node)) in whole.bodies.into_iter().zip(named).enumerate() {
+                    let mirror = match k {
+                        0 => name.to_string(),
+                        _ => format!("{name}_{}", 2 * k + 1),
+                    };
+                    let remove = format!("{name}_{}", 2 * k + 2);
+                    let mut image = format!("{body} (mirrored)");
+                    while !self.body_names_used.insert(image.clone()) {
+                        image.push_str(" (mirrored)");
+                    }
+                    self.out.bodies.entry(mirror.clone()).or_default().makes = Some(image.clone());
+                    self.body_names.insert(node, image);
+                    self.out.steps.push(Step::Mirror(Mirror {
+                        name: mirror.clone(),
+                        features: Vec::new(),
+                        solids: Some(PatternSolids {
+                            bodies: vec![body.clone()],
+                            join: false,
+                        }),
+                        plane: plane.clone(),
+                    }));
+                    self.out.steps.push(Step::Remove(Remove {
+                        name: remove.clone(),
+                        bodies: vec![body],
+                        split: mirror.clone(),
+                    }));
+                    if k > 0 {
+                        built.more.push(mirror);
+                    }
+                    built.more.push(remove);
+                }
+            }
+            _ => {
+                if solids.as_ref().is_some_and(|s| s.join) {
+                    self.worked_on.extend(named.iter().map(|&b| (b, number)));
+                }
+                self.out.steps.push(Step::Mirror(Mirror {
+                    name: name.to_string(),
+                    features: sources,
+                    solids,
+                    plane,
+                }));
+            }
+        }
+        self.built.push((number, built));
         // the body now reaches as far on the other side
         for corner in self.body_corners() {
             self.grow(sub(
@@ -15933,7 +16142,7 @@ mod tests {
         let out = Converter::new(
             &m,
             None,
-            &|_| none().map(|()| unreachable!()),
+            &|_, _| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
@@ -16009,7 +16218,7 @@ mod tests {
             Converter::new(
                 &m,
                 None,
-                &|_| none().map(|()| unreachable!()),
+                &|_, _| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
@@ -16054,7 +16263,7 @@ mod tests {
             after(Converter::new(
                 &m,
                 None,
-                &|_| none().map(|()| unreachable!()),
+                &|_, _| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
                 &|_| none().map(|()| unreachable!()),
@@ -16103,7 +16312,7 @@ mod tests {
         let out = Converter::new(
             &m,
             None,
-            &|_| none().map(|()| unreachable!()),
+            &|_, _| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),
             &|_| none().map(|()| unreachable!()),

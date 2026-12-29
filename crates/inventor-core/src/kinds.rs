@@ -37,8 +37,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("af008b80", "lofted surface"),
     ("9ef02ca8", "offset surface"),
     ("0b0f6588", "ruled surface"),
-    ("cd6c55f1", "derived surface"),
-    ("790289ff", "derived surface"),
+    ("cd6c55f1", DERIVED_SURFACE),
+    ("790289ff", DERIVED_SURFACE),
     ("8fbf948a", "boundary patch"),
     ("9f738eba", "boundary patch"),
     ("608ba39e", "stitch"),
@@ -95,6 +95,8 @@ const HUB_KEYWAY: &str = "hub keyway";
 const COIL: &str = "da1419b4";
 const FACE_DRAFT: &str = "0009faf4";
 const SPLIT: &str = "baa87183";
+/// Its steps in the history go with what it was derived from.
+pub const DERIVED_SURFACE: &str = "derived surface";
 /// The class of a label that holds none (older and converted files).
 const NONE: &str = "00000000";
 

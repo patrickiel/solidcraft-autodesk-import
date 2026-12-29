@@ -886,10 +886,20 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                         json!({ "origin": origin, "normal": normal })
                     }
                 };
-                out.push(command(
-                    "solid.mirror",
-                    json!({ "features": m.features, "plane": plane, "name": m.name }),
-                ));
+                let mut params = json!({ "plane": plane, "name": m.name });
+                match &m.solids {
+                    None => params["features"] = json!(m.features),
+                    Some(solids) => {
+                        params["bodies"] = json!(solids.bodies);
+                        if solids.join {
+                            params["combine"] = json!(true);
+                        }
+                    }
+                }
+                if let Some(body) = part.bodies.get(&m.name).and_then(|b| b.makes.as_ref()) {
+                    params["body_name"] = json!(body);
+                }
+                out.push(command("solid.mirror", params));
             }
             Step::Hole(h) => {
                 let mut params = Map::new();
@@ -1107,6 +1117,38 @@ mod tests {
             assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
             assert!(text.contains(r#""features":[]"#), "{text}");
             assert_eq!(text.contains(r#""join":true"#), join, "{text}");
+        }
+    }
+
+    /// A mirror of a whole solid names the body: its image joins it, or is a body of its own
+    /// with the name the part gives it.
+    #[test]
+    fn a_mirror_of_a_whole_solid_names_the_body() {
+        use crate::model::{Mirror, MirrorPlane, PatternSolids, Step};
+        for join in [true, false] {
+            let mut part = crate::document::tests::with_texts_and_3d_sketch();
+            part.steps.push(Step::Mirror(Mirror {
+                name: "Mirror1".into(),
+                features: vec![],
+                solids: Some(PatternSolids { bodies: vec!["Solid1".into()], join }),
+                plane: MirrorPlane::Origin("YZ"),
+            }));
+            if !join {
+                let image = part.bodies.entry("Mirror1".into()).or_default();
+                image.makes = Some("Solid1 (mirrored)".into());
+            }
+            let script = super::write(&part, "plate");
+            let made = script.iter().find(|c| c["command"] == "solid.mirror");
+            let params = &made.unwrap()["params"];
+            assert_eq!(params["bodies"], json!(["Solid1"]));
+            assert!(params.get("features").is_none());
+            assert_eq!(params.get("combine"), join.then_some(&json!(true)));
+            let name = json!("Solid1 (mirrored)");
+            assert_eq!(params.get("body_name"), (!join).then_some(&name));
+            let text = crate::document::write(&part, "plate").json.to_string();
+            assert!(text.contains(r#""bodies":["Solid1"]"#), "{text}");
+            assert_eq!(text.contains(r#""combine":true"#), join, "{text}");
+            assert_eq!(text.contains(r#""body_names":["Solid1 (mirrored)"]"#), !join, "{text}");
         }
     }
 
