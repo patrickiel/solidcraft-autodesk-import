@@ -252,6 +252,9 @@ them, and whether our reading is right was not looked at; they are not ready for
   v3.f3z`, where Fusion lets the face vanish); a thread:
   "its surface opens across its seam" 1 (since also `XGantry` of the B1 files; `XRoller Bottom` there and the two input links of `tangletron-3000.f3z` "no certified bound"), "an offset edge use's UV trim curve does not span
   its edge's interval" 1.
+- DeleteFace of `VZ330-AluZ-BedWago.f3d`: DeleteFace1 "borders face 14, a cylinder: to remove a tangent
+  chain of rounds, select all the round faces", DeleteFace3 to 5 "healing this selection requires planar
+  neighbours to close the gap". Its joined Mirror1 behind them makes the three bodies of the file's step.
 - Base-feature solids (the solid is the file's, not a history; 26 files looked at again on
   0.72.1): "needs repair before it can be modelled" alone holds one component
   (MAPPING.md "History", condition 3), on the plugin only: `90065A113` of `Case_Revision 1 v39.f3d`,

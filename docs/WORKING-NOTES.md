@@ -419,6 +419,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   SMLib's check refuses the result ... Face Near missing Seam" (`Bracket` of Fusion's
   `Roof+Mounted+Solar+Panel+Array+IND.f3d` behind `Front Rail`'s extrude; with `Bracket`
   first, or `Front Rail` imported behind it, it builds).
+- **`mirror` with `bodies` and `combine: true`** joins a copy to the body it touches; a copy that
+  touches none becomes a body of its own (`B (2)`), no refusal. `body_names` beside it names
+  those alone, in their order.
 - `solid.chamfer` with one distance does not always build Inventor's cut: where the file's cut
   measures 0.12695 and 0.127 mm along its faces for a 0.127 mm chamfer (`screw.ipt`), the body
   differs (volume -0.02 %); the importer keeps the loss "the cut in the file's body ... is not

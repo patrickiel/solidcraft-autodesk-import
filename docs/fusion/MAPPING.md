@@ -1885,7 +1885,8 @@ component stays its solids):
 - **Mirror** of whole bodies or of features about a plane → `mirror` (FORMAT.md
   "Mirror"), in its place. The `plane`: `{"type": "origin", "name"}` when the selection
   names an origin plane, else `{"type": "custom", "plane": {origin, x_dir, y_dir}}`: from
-  the selection's frame (cm × 10), or, about a face, the plane of the stored faces that
+  the selection's frame (cm × 10), or, about a face, the plane of the picked face's kept
+  copy, else (no copy, or none that is planar) that of the stored faces that
   carry the tags of the selection's recipe, with two directions across its normal (loss
   `mirror-fixed`, degraded: it no longer follows the construction plane or the face).
   Refused: `mirror-plane` with `plane not read` or `about a face: ...` and what an
@@ -1912,11 +1913,13 @@ component stays its solids):
   the bodies its selections' records name (named as for a Move). New bodies
   (the definition's byte 0, or none): `body_names`, one for each body, from the body
   records the Mirror lists, so that a later Combine, Move or Mirror finds the copies.
-  Join (the byte 1): `"combine": true`, each copy joined to its body. Refused: a record
+  Join (the byte 1): `"combine": true`, each copy joined to the body it touches; one that
+  touches none is a body of its own in both programs, and `body_names` then names those
+  alone, from the records the Mirror lists. Refused: a record
   that is not read, a Mirror of faces or of other selections (`mirror-kind`
   with `record not read`, `of faces`, `of selections that are not read`,
   `of a body that is not found`); another number of bodies made
-  than mirrored, and a body as a Move refuses it (`mirror-body`, with what).
+  than mirrored (joined: more), and a body as a Move refuses it (`mirror-body`, with what).
   MirrorComponent (class `71BBEDD5`) is its own task, refused by the kind's name as
   every unread kind. Which copy is which record when a Mirror copies several bodies is
   taken as the order of the selections, not proved; the check decides.
