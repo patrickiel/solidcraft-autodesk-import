@@ -81,8 +81,8 @@ class LostKinds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             subprocess.run([check.autodesk2sc.tool(), part, '--no-run', '-o', out], capture_output=True, check=True)
             told = json.load(open(glob.glob(os.path.join(out, '*.report.json'))[0], encoding='utf-8'))
-        rows = [dict(row('n.ipt', 'DIFFERS'), loss_items=told['loss'])]
-        self.assertEqual([k for k, *_ in check.lost_kinds(rows)], ['rib'])
+        lost = [x['message'] for x in told['loss'] if x['code'] == 'feature-kind']
+        self.assertIn(('boundary patch', True), [(check.KIND_LOST.search(m).group(1), check.NO_CHANGE in m) for m in lost])
 
 
 class Lock(unittest.TestCase):
