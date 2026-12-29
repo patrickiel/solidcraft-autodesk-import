@@ -162,7 +162,8 @@ tools (it is read by a plane, a planar face and sketch curves: 5 components read
 their history).
 
 What earlier steps left and where to go on is in `docs/fusion/FORMAT.md` "Open questions" and
-below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep holds 40 / 24 / 1.
+below. `Wheel-Assembly-W01` of `Top_Assembly_081426a.f3z`: one plugin build gave its history, every other the exact solid (SolidCraft's healing warning on the base solid); not explained. What is left of Sweep: guide rails (9 components), paths of splines or in space, twists; no component is known to wait for it alone.
+`3-8 Sample File.f3d`: the plugin at times confirms and places the stored solid of `Neck`, which the command line says SolidCraft cannot measure (PLUGIN DIFFERS or INCOMPLETE, from run to run, also before the sweeps); not explained.
 
 What the first rounds left, by components that name the reason (alone or beside others):
 - `profile-curve`, loop not closed by whole curves: 3 in 3 files, one alone (`DUAL Encoder.f3d`,

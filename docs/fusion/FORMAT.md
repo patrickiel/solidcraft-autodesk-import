@@ -3099,13 +3099,16 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
        whose vector, field 5, is not the normal of the profile's sketch: their dot is
        0.715; the path is an edge of a body), design `523b08ae…` of
        `CENTERSTAGE_Off_Season_Fusion360.f3z` 1937 (a twist of 58.2°) and `prop_v1.f3d`
-       49075. What it says is not known: how the profile is held to the path, by the look.
+       49075. **The profile is carried as with 1**: in component `locker-test` of the first file
+       both sweeps, a cut and a join square to an arc of 13 mm, give the file's own steps
+       (3980.24004 and 3994.15092 mm³). What it says besides is not known.
      - a1 = 1 only in design `97e49969…` of `body.f3z` 5926, the one with a guide surface.
      - K is 0 (7), 1 (1), 2 (11) or 3 (16), one value in each file but `prop_v1.f3d`: a
        mark of the release that wrote the object by the look; nothing of the body follows
        it.
      - `3-8 Sample File.f3d` 7805 has `00 00 61` here and `01 2c 22` in field 4, with every
-       optional reference null: bytes that were never set, by the look.
+       optional reference null: **bytes that were never set**. Its solid is an ordinary sweep's
+       ("Checked by the solids"), so where b1 and b2 are above 1 neither field says anything.
   4. Three bytes b0 b1 b2: `01 01 01` in 94. **b0 = 0: a surface body** in the 3 whose
      profile is single sketch curves (`WonderWomanTiara.f3d` 2466,
      `BiomecanichalLegProsthesisPrototype_Version2.f3d` 950 and 1031).
@@ -3127,12 +3130,12 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
         of `DECODE_Differential_Turret_Fusion360.f3z`, −4.6° to 6.5°; `Sideswipe_V3_Fusion360.f3z`
         12705, 3.5°). No taper but 0 is in the corpus.
   7. **u32 the kind: 2 (84) the profile square to the path; 3 (9) with a guide rail; 5 (1)
-     with a guide surface;** 1 (4). 3 and 5 stand exactly where the rail and the surface
-     are set; 2 is proved by the solids (below). 1: design `78e8bf9f…` and `cdacaee4…` of
-     `EnderWire-Open-Initial.f3z` 19344 (a cut) and the two surfaces of
-     `BiomecanichalLegProsthesisPrototype_Version2.f3d`. What 1 says is not proved: no
-     component with one has a history that is read to its end (the lead at the end of this
-     section calls it "parallel to itself").
+     with a guide surface;** **1 (4) the profile held parallel to itself**. 3 and 5
+     stand exactly where the rail and the surface are set; 2 is proved by the solids (below), 1
+     by a cut: `Y Idler` of the designs `78e8bf9f…` and `cdacaee4…` of
+     `EnderWire-Open-Initial.f3z` (19344), with the profile kept parallel the body after Sweep1
+     is the file's own step 17, and the nine steps after it are too. The other two are the
+     surfaces of `BiomecanichalLegProsthesisPrototype_Version2.f3d`.
   8. u32 count (1 in all) and **the holders `2CA5A1CD` of the profile**: regions of a
      sketch (`4BD53E5A`, as an extrude's) in 83, faces of a body (`5662F619`) in 12 (the six
      of `ArmBot v1.f3d`, `5360 Mag Connector (3-pin, Right Angle, Pads).f3d`, five of
@@ -3148,6 +3151,10 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     `safety pin v2.f3d`: holder 501, eight selections, all of the sketch object 178
     (Sketch1), numbers 0x67, 0x77, 0x6b, 0x7b, 0x6f, 0x79, 0x73, 0x7d: four lines and four
     arcs that chain in that order from the profile's point to the pin's other end.
+  - **In an older file the pick leads to a name `90055C05`** in place of `E2CEFD18`, as an axis's
+    does ("Revolve", "The axis"): its u64 at 21 is **the object id of the sketch's curve
+    itself**. `3-8 Sample File.f3d` 7805: pick 9143, name 9145, u64 7136 = the spline
+    `D82E012F` of the sketch.
   - **Several curves picked at once**: one selection `9FAA93B5`, laid out as `5A1BF548` but
     for two places: its first reference leads to a list `E2B2D4F5` (`00 00`; a reference
     back to the selection; u32 n; n references to picks `E2CEFD18`), and in place of the one
@@ -3210,7 +3217,7 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   12, Against 1 with Along 0 in 15; others: 0.75 and 0.75 (`8-2`, `8-3 Sample File.f3d`,
   `6-12 Example File.f3d`, `6-12 END File.f3d`: one open arc, the profile in its middle),
   0 and 0.5 (the six of
-  `MGB_3.f3z`), 0 and 1.03 (2), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
+  `MGB_3.f3z`), 0 and 1.03 (2, both of `ba_drive_units.f3d`), 0 and 0.688 (1), 0.18 and 0.18 (1). The two rail distances
   are 1 in every object that has them. **Proved by the stored solids for one form**
   ("Checked by the solids" below): with the profile at one end of an open path, 1 and 0
   as well as 0 and 1 give the whole path (`safety pin v2.f3d` has Against 1,
@@ -3243,7 +3250,24 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
   (0.1 mm inside, its component's solids are not carried over) and `5906 Proto Doubler
   PiCowBell.f3d` 5785 (0.23 mm inside).
 
-  Not proved: both 1 from outside the path, a closed path (taken as the whole of it, which the
+  **A share from one end of an open path of edges is of the path's own length, and above 1 the
+  path runs on straight**:
+  - `macro keyboard v2.f3z` 71537 (0 and 0.688, a straight edge, the profile at its end):
+    the component's stored solid, exactly.
+  - `[a]_y_endstop_pod` of `ba_drive_units.f3d` 253531 and 253688 (cuts, 0 and 1.03; a line, an
+    arc of 3 mm, a line, 13.885 mm in all). **The profile stands 0.4 mm in front of the path
+    and is carried from there as it stands to the path's end: always 0.4 mm behind.** The
+    solid shows it: the cut's round walls begin at z = 14.0514 where the path's arc begins at
+    14.4514, their end lies 0.4 mm before the arc's end, and the cut ends 0.0166 mm past the
+    path's end = 0.03 · 13.885 − 0.4. SolidCraft carries a profile the same way, so the path
+    is drawn from its own end and 0.4166 mm further than it goes: on the file's body of step 22
+    the two sweeps then give its steps 23 and 24 (6244.25293 and 6243.43202 mm³; the areas to
+    0.00001 mm²). A path run back to the profile's plane instead takes 0.0036 mm³ too much.
+
+  **Which of the two items stands first is not fixed**: `HapCompass.f3z` 93350 (Belt) has them
+  the other way round. The role each item names says which it is.
+
+  Not proved: a part of a sketch's path (no sample), both 1 from outside the path, a closed path (taken as the whole of it, which the
   check of the solids decides: no sample with one opens whole), a profile that stands at no end and not in the middle, two shares that
   differ (the middle and equal shares do not tell "of the part on its side" from "of half
   the path", nor which way is along). Not settled: which way along
@@ -3278,18 +3302,20 @@ and 158934 of design `7efdfef0…` of `the-circuit-graver-ii v42.f3z`.
     the fillets that follow (Fillet1 of six edges: "Unable to Process Rollover"), so the
     component stays its exact solid, as do `8-3 Sample File.f3d` (the same) and `6-12 END
     File.f3d` (its `Fillet1 (2)` and Fillet4 are not built).
+  - `3-8 Sample File.f3d` (Cord, 7805: a spline of a sketch, the bytes that were never set):
+    its stored solid within that solid's tolerance (0.0096 mm).
   - **A face as the profile** (`5662F619`): the six links of `ArmBot v1.f3d`, each of the
     face at the end of the component before it (`base_link`, then the link before) and
     along a sketch of the root component: exact, all six.
-  - **No cut is checked by a whole component**, only by what one takes away (`z_tensioner_bracket_a_x2.f3d`
-    Sweep1, above): the 29 are in components that other features hold back. Not measured:
-    `locker` and `Tool_DCET0702V3L-SN v0` of `the-circuit-graver-ii v42.f3z`, whose cuts along edges
-    were all that held them (the file takes more than 500 s).
-- **Open**: what a0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
-  end of the path Along counts to; a share between 0 and 1 (no sample opens: all six
-  sweeps of `MGB_3.f3z` have a rail) but two equal ones from the middle of an arc; a share above
-  1 (Against 1.03, Along 0: `[a]_y_endstop_pod` of `ba_drive_units.f3d` 253531, a cut: whether it
-  runs on past the path's end); a path of edges that are splines or lie in no one plane; the copies of 240 bytes; the vector when
+  - **Cuts**: `base` of `macro keyboard v2.f3z` whole (above); by the file's own steps
+    (`tools/fusion_depart.py`) `z_tensioner_bracket_a_x2.f3d`, `Y Idler`, `[a]_y_endstop_pod`
+    and `locker-test`, whose fillets and chamfers SolidCraft does not build (REFUSALS.md). Not
+    measured: `Tool_DCET0702V3L-SN v0` of `the-circuit-graver-ii v42.f3z`.
+- **Open**: what a0 = 0, K, b1 and b2 say; the object `B3E4AB56`; the rail distances; which
+  end of the path Along counts to; a share of a sketch's path (all six sweeps of `MGB_3.f3z`
+  have a rail) or of a closed one (`Annelise.f3z` 31795: 0.18 and 0.18 of 28 edges, splines
+  and ellipses of the ratio 0.996 among them); a path in space (`Rover_Full.f3d` Sweep7); a
+  twist; the copies of 240 bytes; the vector when
   it is not the sketch's normal; why `5906 Proto Doubler PiCowBell` 5785 is in no feature
   list. A lead that was compared and not used as a source: issue 20 of this project's
   repository describes the same header on a sample of its own (a u32 0 or 3 where K

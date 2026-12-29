@@ -359,6 +359,15 @@ the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md
   16529.0913 mm³ and 6350.673 mm² against 16529.0006 and 6350.780; Fillet3 "the fillet meets a
   corner of this kind at (-7.888, -1.800, 17.800), which SMLib's blends do not handle yet";
   Fillet4 "larger than the faces beside its edges allow" at (-13.556, -1.800, 6.800), builds at 0.89999 mm.
+- `[a]_y_endstop_pod` of `ba_drive_units.f3d`: Fillet4 "larger than the faces beside its edges allow"
+  at (44.048, 57.499, 7.694), builds at 0.252 mm; Fillet5 the same; Fillet8 status 1001, "a blend past
+  its faces lies on the body's boundary away from its creases". Its two sweeps are the file's steps.
+- `Y Idler` of `EnderWire-Open-Initial.f3z` (two designs), up to Loft4 as the file's steps: `Chamfer1
+  (3)` at (-20.000, -17.344, 4.967) fits up to 0.515156 mm, Chamfer5 at (-14.302, -40.000, 1.461) up to
+  0.0648 mm, Chamfer3 at (20.375, 0.000, 17.263) up to 0.305442 mm.
+- `locker-test` of `the-circuit-graver-ii v42.f3z`, up to Sweep2 as the file's steps; Fillet1 is not built.
+- **A sweep with a guide surface** (`body.f3z` 5926): `solid.sweep` has rails, no surface that
+  guides the profile (0.72.1).
 - `Housing` of `Powersports Water Pump Assembly.f3d` (8 copies): Fillet5 "Fillet Surface
   Computation Failure" (status 1001), and Fillet8.
 - `Z_Chain_Lower_2hole` of `z_chain_lower.f3d`: Fillet20, a corner at (-20.229, -21.000, 3.000) that is
