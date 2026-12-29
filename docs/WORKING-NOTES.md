@@ -405,7 +405,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `combine`, no `body_names`) replays each step about the plane: a cut cuts, a join joins, a
   new body is one more body. It took extrudes, revolves, holes, fillets, chamfers, a cylinder
   and another mirror (Fusion's `Cardan Joint v1.f3d` `Yoke`, `Advance Design 1 v1.f3d` `Base`,
-  both equal to their stored solids). **A mirror or pattern inside another** stands for its
+  both equal to their stored solids), and, as `features` of a rectangular pattern too, on designs
+  of our own with the volumes worked out by hand: a sweep, a pipe, a rib, a draft, an
+  offset face and a Combine (alone, or with the feature that made its tool: a joined tool is
+  joined again, a cutting tool made again cuts nothing and stays as one spare body for each
+  copy). **A mirror or pattern inside another** stands for its
   copies alone, not their source: six designs of a plate with holes, mirrors and patterns in
   each other, gave the volume and centre of mass worked out by hand. A document may hold it;
   the commands `solid.mirror` and `solid.pattern.*` refuse one in `features`. When the source

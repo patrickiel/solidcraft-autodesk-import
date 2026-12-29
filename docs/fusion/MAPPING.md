@@ -920,8 +920,7 @@ component stays its solids):
     `both ways` (both 1 otherwise), `a part of the path` (every other pair of values) or `one way
     from a profile that is at no end of the path`: none of them proved.
 
-  A sweep is not taken by a mirror or a pattern of features (`mirror-feature`,
-  `circular-feature` with `Sweep`). A sketch of another component, its profile's or its
+  A sketch of another component, its profile's or its
   path's, is lent to it as to an extrude, where neither component was moved.
 - Every ContourFlange (FORMAT.md "ContourFlange") has the record and the rule that are read
   (`flange-record` with its class version, `flange-rule`), its sizes as parameters
@@ -1895,12 +1894,13 @@ component stays its solids):
   Of features, as SolidCraft saves `solid.mirror {features}`: `features` the ids of
   the features written for those it selects (their sketches left out), `bodies` empty,
   no `combine`: SolidCraft replays each step, a cut cuts, a join
-  joins, a new body is one more body. Taken: extrudes, revolves, lofts, boxes and cylinders,
-  fillets, chamfers and holes, and a Mirror or pattern of features, which stands for its
+  joins, a new body is one more body. Taken: extrudes, revolves, sweeps, pipes, lofts, ribs,
+  webs, boxes, cylinders, spheres, tori and coils, fillets, chamfers, drafts, offset faces,
+  holes and Combines, and a Mirror or pattern of features, which stands for its
   copies alone (FORMAT.md "Mirror"). Refused: `mirror-feature` with `feature not
   found`, `of another component` (a feature that is not one before it in its component),
   `copies of whole bodies` (a Mirror or pattern of bodies: what its copies are is not
-  proved) or the kind of another feature (Thread, Draft, Sweep, Loft, OffsetFaces). The
+  proved) or the kind of another feature (a modelled Thread, Shell, SnapFit, ...). The
   body its copy of a new-body step is has a name (`body_names`) when the features it selects
   made one body between them, as a new body, and the Mirror lists one record
   (`Repeated::one_body_each`; a pattern the same, one record for each copy). Otherwise which
@@ -2360,8 +2360,7 @@ component stays its solids):
     cone`, `face told two ways` (a point on two picked faces that turn toward two
     directions), `face not found again`.
   - Not read: the tangent chain (FORMAT.md "Draft", the byte that is 0 once; SolidCraft's
-    draft has no chain, each face is picked), a Draft inside a Mirror or a pattern
-    (`mirror-feature: Draft`, `circular-feature: Draft`).
+    draft has no chain, each face is picked).
   - What SolidCraft builds differs nowhere it builds: it refuses a plane the pull is not
     along ("a drafted plane is not parallel to the pull"), a cylinder or cone across it ("a
     drafted cone or cylinder's axis is not along the pull"), a cone that would close ("a

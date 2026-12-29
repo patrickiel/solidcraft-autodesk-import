@@ -288,7 +288,8 @@ const SPLINE_EDGE: &str = "2319971D";
 /// spline's control polygon.
 const HELPER_LINES: [&str; 5] = ["AE42BAB6", "58751243", "16DEFC4D", "EA3B930A", "F279874A"];
 /// The feature kinds a refusal names (FORMAT.md "Kinds in the feature lists").
-const KINDS: [(&str, &str); 89] = [
+const KINDS: [(&str, &str); 90] = [
+    (PIPE, "Pipe"),
     (CONTOUR_FLANGE, "ContourFlange"),
     ("54F9ACE8", "component made or placed"),
     ("D7015B81", "BaseFeature"),
@@ -9728,7 +9729,7 @@ impl Repeated<'_> {
         let mut out = Vec::new();
         for &g in held {
             let kind = KINDS.iter().find(|k| k.0 == design.group(g)).map_or("a feature that is not read", |k| k.1);
-            if !matches!(design.group(g), EXTRUDE | REVOLVE | BOX | CYLINDER | SPHERE | TORUS | COIL | LOFT | FILLET | CHAMFER | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
+            if !matches!(design.group(g), EXTRUDE | REVOLVE | SWEEP | PIPE | RIB | WEB | BOX | CYLINDER | SPHERE | TORUS | COIL | LOFT | COMBINE | FILLET | CHAMFER | DRAFT | OFFSET_FACES | HOLE | THREAD | MIRROR | PATTERN | CIRCULAR) {
                 return Err((kind, format!("repeats the feature {g} ({kind}), which SolidCraft does not take in a mirror or pattern")));
             }
             let Some(k) = self.starts.iter().position(|s| s.0 == g).filter(|k| k + 1 < self.starts.len()) else {
@@ -24813,6 +24814,17 @@ mod tests {
     /// Asked again, a pattern of faces names the faces alone, once, and its loss goes; the other
     /// patterns stay as they are (`Cable_Chain_Mounts_15mm.f3d`).
     #[test]
+        // the kinds SolidCraft replays, and one it does not
+        let kind = |group: &str| {
+            let (meta, bulk) = streams(8, &[(&id(group), 50, "", vec![0, 0])], &[]);
+            let meta = structure::meta(&meta).unwrap();
+            let design = Design::new(&meta, &bulk).unwrap();
+            Repeated { list: &[50, 60], place: 1, starts: &[(50, 0), (60, 1)], past: false, sized: &[] }.places(&design, &[50], &[gone()]).map_err(|e| e.0)
+        };
+        for group in [SWEEP, PIPE, RIB, WEB, COMBINE, DRAFT, OFFSET_FACES] {
+            assert_eq!(kind(group), Ok(vec![0]), "{group}");
+        }
+        assert_eq!(kind(SHELL), Err("Shell"));
     fn a_pattern_of_faces_asked_again_repeats_the_faces_themselves() {
         let along = || Along { direction: [1.0, 0.0, 0.0], count: "3".into(), distance: "5 mm".into(), extent: false, symmetric: false };
         let pattern = |name: &str| Feature::Pattern { name: name.into(), features: vec![0], bodies: Vec::new(), made: Vec::new(), first: along(), second: None, skip: Vec::new() };
