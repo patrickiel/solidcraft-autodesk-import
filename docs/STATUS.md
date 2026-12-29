@@ -5,13 +5,11 @@ Replaced after every full corpus run, except its first section. The numbers of e
 [RESULTS.md](RESULTS.md)), the plan in `docs/roadmap.json` ([ROADMAP.md](ROADMAP.md)), lessons in
 [WORKING-NOTES.md](WORKING-NOTES.md); a new task starts from [TASK-BRIEF.md](TASK-BRIEF.md).
 
-Last update: 2026-12-28: Inventor's run 78 and Fusion's run 16 on SolidCraft 0.72.1 (design
-document `solidcraft/101`), one run each; the new timeouts of Inventor had their second start.
-**Known wrong**: 396 solids a join used up still come in beside the body that holds them, in
-71 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
-cut"); the import report names each one, and the check counts them apart. A body cut from one
-component and pasted into another comes in at both places: 158 bodies in 28 files up to 20 MB
-(cured since, not in 0.5.0).
+Last update: 2026-12-29: Inventor's run 80 and Fusion's run 17 on SolidCraft 0.72.1 (design
+document `solidcraft/101`), one run each, on the code of 0.6.1.
+**Known wrong**: 252 solids a join used up still come in beside the body that holds them, in
+62 files, and the check expects them too (`docs/fusion/MAPPING.md` "Bodies of a join or
+cut"); the import report names each one, and the check counts them apart.
 
 ## Waiting for the owner
 
@@ -45,15 +43,16 @@ Taken, and can be undone:
 
 | | Files | Result |
 |---|---|---|
-| Inventor parts (`.ipt`) | 17716 | 7415 exact, 73 within tolerance, 5158 import only, 3791 differ, 435 no reference, 768 no solid, 25 rebuild failed, 13 timeout, 38 error |
-| The plugin would give | | 7470 history, 5156 import only, 3833 exact body, 1200 history unchecked, 57 not known |
-| Inventor assemblies (`.iam`) | 8304 | 5926 exact, 1270 incomplete, 5 differ, 1034 no reference, 26 timeout, 43 error |
+| Inventor parts (`.ipt`) | 17716 | 8212 exact, 124 within tolerance, 5229 import only, 3187 differ, 135 no reference, 768 no solid, 3 rebuild failed, 20 timeout, 38 error |
+| The plugin would give | | 8338 history, 5224 import only, 3187 exact body, 901 history unchecked, 66 not known |
+| Inventor assemblies (`.iam`) | 8304 | 6163 exact, 1056 incomplete, 5 differ, 1009 no reference, 28 timeout, 43 error |
+| Of them with a solid to place | 7454 | 4539 fully imported, 1613 shape only, 1302 not yet |
 
-| Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2228 solids, 33 incomplete, 68 no reference, 98 no solid, 5 timeout, 1 error |
-| Fusion files opened as designs | 694 | 572 exact, 96 incomplete, 0 differ, 7 no reference, 7 no solid, 11 timeout, 1 error |
-| Fusion files through the plugin | 694 | 572 exact, 98 incomplete, 0 differ, 9 no reference, 7 no solid, 1 refused, 7 timeout |
-| Fusion files fully imported (plugin: exact, and every history the file holds) | 687 with a solid | 325 (47 %), before 238 (35 %) |
-| Fusion files with feature history | 694 | 236 as checked history, 152 with that of some components (2574 of 3604 components with a history to import hold it) |
+| Fusion designs (`.f3d`, `.f3z`) | 2433 in 694 files | 2278 solids, 14 incomplete, 49 no reference, 91 no solid, 1 error |
+| Fusion files opened as designs | 694 | 590 exact, 78 incomplete, 0 differ, 7 no reference, 7 no solid, 11 timeout, 1 error |
+| Fusion files through the plugin | 694 | 590 exact, 71 incomplete, 0 differ, 7 no reference, 7 no solid, 1 refused, 18 timeout |
+| Fusion files fully imported (plugin: exact, and every history the file holds) | 687 with a solid | 345 (50 %), before 325 (47 %) |
+| Fusion files with feature history | 694 | 250 as checked history, 145 with that of some components (2651 of 3567 components with a history to import hold it) |
 
 Fusion's run measures the solids the importer reads from each design as SolidCraft reads
 them, then each file written as one design on the command line (`autodesk2sc FILE.f3d -o DIR`)
@@ -61,7 +60,7 @@ and opened, then what the installed plugin gives for it (`docs/fusion/MAPPING.md
 design", "Checking a design", "Checking the plugin"). No file differs on either route. The
 plugin refuses one file, a broken archive; no file is refused for its size and no body left
 out for its work. The cost: a very large design runs many minutes and SolidCraft takes
-several GB (only Cancel ends it). The 7 files that give no result through the plugin in
+several GB (only Cancel ends it). The 18 files that give no result through the plugin in
 900 s are such designs; the check's limit is not the plugin's, which has none. Three files
 (copies of one design) are compared as the saved design holds them: SolidCraft had not healed
 two bodies yet when the importing process measured them (`docs/fusion/MAPPING.md` "Checking
@@ -91,17 +90,18 @@ as it is handed over.
 
 **`EnderWire-Open-Initial.f3z`** keeps 77 histories run alone, in 991 s with nothing cached (261 s the
 bodies alone, about 685 s the histories, of them 207 s `LED Carrier`, whose Chamfer2 SolidCraft refuses
-only after minutes). It is a TIMEOUT in a full run, as in run 16.
+only after minutes). It is a TIMEOUT in a full run.
 
 **Order of the history work, by whole files** (owner: a file should open with its whole
-history). Measured against run 16 (`tools/fusion_blockers.py --whole --report
-out/fusion/check-fusion.json`): 549 files hold a history, in 4037 components that can have one;
-**236 files are whole**, 2574 components hold their history. The other 313 are held by the check
-alone 170, the reading alone 43, both 37, bodies with no chain, alone or beside others, 59, not
-checked since 4. **At most 283 files are whole once the reading is complete, 490 were SolidCraft to
-keep every history read**: the check comes first now, the reading second.
+history). Measured on run 17 with the reading of the Fusion branches that are merged after 0.6.1
+(`tools/fusion_blockers.py --whole`): 548 files hold a history, in 4030 components that can have one;
+**250 files are whole**, 2646 components hold their history. The others are held by the check
+alone 160, the reading alone 35, both 35, bodies with no chain, alone or beside others, 54.
+**At most 299 files are whole once the reading is complete, 494 were SolidCraft to
+keep every history read**: the check comes first, the reading second, and a newer SolidCraft
+is the next chance for the check.
 
-What the check holds, by the first message of a file (224 files `history-rebuild`, 38
+What the check holds, by the first message of a file (counted on run 16: 224 files `history-rebuild`, 38
 `history-differs`):
 
 1. "The fillet is larger than the faces beside its edges allow" (58 files; the chamfer's like it 8):
@@ -120,7 +120,7 @@ What the check holds, by the first message of a file (224 files `history-rebuild
    (below); the other eight are SolidCraft's or cannot be had (`docs/fusion/REFUSALS.md`). Leads not
    solved, in files other things hold too: `Gusset (1)` (symmetric sheet), four `TimingPulley` (C-Pattern2),
    `Hat` (grouping rule), `Arm Steering left v26` and `right v15` (Extrude4 leaves an extra body).
-5. **Next**: the table of the next full run, by whole files; until then item 3.
+5. **Next**: item 3, and every refusal again on the next SolidCraft version.
 
 What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). What is
 left of each step (upper bounds are in the tool's output):
@@ -294,41 +294,29 @@ sketches on faces".
 
 ## What blocks the most
 
-Read the current lists at the top of `out/check-report.md`; Inventor's counts are run 78's:
+The current lists are at the top of `out/check-report.md` and `out/fusion/check-fusion.md`:
 
-- **Parts that are not exact** (loss codes by parts): `sketch-face` 2991, `projection` 2986,
-  `constraint-kind` 2881, `feature-kind` 2631 (sheet metal, surface features, loft kinds,
-  rib: stage 6; read since run 78: coils, emboss on flat faces, spur gears, shaft and hub keyways,
-  direct edits of bodies and faces, Delete Face, Combine, Face Draft; what is left of them is
-  `feature-error` or 32 face moves SolidCraft refuses in 14 parts), `feature-error`
-  2594, `feature-refused` 956
-  (SolidCraft's limits on fillets and chamfers), `constraint-mismatch` 931, `sketch-entity`
-  888, `extrude-extent` 859, `feature-aside` 758.
-- **No reference** (why the stored solid is not carried over): transform not identity 104;
-  solid body not in the stream 97; SolidCraft leaves faces out 64, reads it as an open body 35
-  or turns faces over 30 (looked at so far: "pcurves failed", sphere faces whose loops are all
-  holes, bands with no free ruling on a sphere or torus); spline surface kinds (`cyl_spl_sur`
-  31, `VBL_SURF` 21, edge off the surface 18); malformed tvertex 25; lump with several shells
-  16.
-  Since run 78 the shared reader carries most of these: 394 more parts have a stored solid; left by
-  the reader's own counts: transform 1, `cyl_spl_sur` 0, malformed tvertex 1, not in the stream 12, several
-  shells 3, off the surface 1. The next full run gives the new list, for Fusion too.
-- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 1022, `part-not-found`
-  524, part not measured by SolidCraft 110 (not compared), `occurrence-no-document` 89,
+- **Parts that are not exact** (loss codes by parts): `projection` 2476, `sketch-face` 2435,
+  `constraint-kind` 2307, `feature-error` 2145, `feature-kind` 1774 (sheet metal, surface features,
+  loft kinds, rib: stage 6), `feature-refused` 985 (SolidCraft's limits on fillets and
+  chamfers), `sketch-entity` 853, `constraint-mismatch` 768, `extrude-extent` 754,
+  `feature-aside` 707, `constraint-ref` 647.
+- **No reference** (why the stored solid is not carried over): SolidCraft leaves faces out 44,
+  reads it as an open body 16 or turns faces over 11 (looked at so far: "pcurves failed", sphere
+  faces whose loops are all holes, bands with no free ruling on a sphere or torus); `VBL_SURF` 22;
+  solid body not in the stream 12; `comp_int_cur` 7; edge shared by more than two faces 7.
+- **Assemblies** (occurrences left out, by assemblies): `part-no-solid` 738, `part-not-found`
+  524, `occurrence-no-document` 89, part not measured by SolidCraft 58 (not compared),
   `part-solid-refused` 13.
-- **Fusion files that do not open exact** (run 16, by files; the list is in
-  `out/fusion/check-fusion.md`): a body SolidCraft reads with faces left out 30 or as open 19
-  (not confirmed, left out); occurrences not read 25; the reader's refusals: lump with several
-  shells 19, edge 17 or vertex 14 off a spline surface, `VBL_SURF` 15, vertex off an intcurve
-  12, edge shared by more than two faces 11, body not closed 11, a left-handed `helix_spl_circ` 8.
-  The body reasons are Inventor's too: one fix in the shared reader moves both.
-- **Fusion histories** (run 16, files where it is a component's reason): a feature SolidCraft does
-  not build 224, feature kinds not read 47, a solid that differs 38, solids left out 22, Sweep 14,
-  Split 12, a Combine's body 12, a base feature's body not read 10.
-- **Time and memory**: no result in 300 s for 26 assemblies and 13 parts (run 78), 5 Fusion
-  designs, 11 files opened as designs and 7 through the plugin in 900 s (run 16). Assemblies and plugin stages run with `--jobs
-  4`, Fusion's plugin stage with 2. The 5 assemblies that differ are
-  designs larger than SolidCraft's 256 MB limit for a design file.
+- **Fusion designs whose solids do not all come over** (by designs): SolidCraft leaves faces
+  out 42, reads an open body 20; edge shared by more than two faces 10, body not closed 9,
+  vertex off an intcurve 5, "pcurves failed" 3, malformed coedge 3, `VBL_SURF` 2. Of the files
+  opened as designs, 25 hold occurrences that are not read. The body reasons are Inventor's
+  too: one fix in the shared reader moves both.
+- **Time and memory**: no result in 300 s for 28 assemblies and 20 parts, none in 900 s for 11
+  Fusion files opened as designs and 18 through the plugin. Assemblies and plugin stages run
+  with `--jobs 4`, Fusion's plugin stage with 2. The 5 assemblies that differ are designs larger
+  than SolidCraft's 256 MB limit for a design file.
 
 ## Waiting for SolidCraft
 
