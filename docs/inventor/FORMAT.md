@@ -3070,6 +3070,11 @@ and an equal rebuild; 108 file names, 1364 steps). Used by `brep::effects_on_sol
   that a lost entry answers for (988 entries), reading the bodies before and after it gives
   the same points, curves, edges, surfaces and faces. 750 of the 1364 steps make no name
   and change no solid of the part (sketches that project edges, the `TaggingFeature`).
+- A step that joins two bodies keeps one `body` record or makes a new one and removes the
+  other: the change list holds (old, none) for the removed `body` in the step that changes
+  the kept one. The removed body is in no descriptor at the end (`Swing Arm - Left.ipt`: the
+  bodies of `Plate1` and `Plate2`, 228.46 mm³ the first, one after `Bend1`; `M178-4003.ipt`:
+  four plates and three Bends).
 - A feature is named as a maker (at any place of a name's list) for the first time in its
   own step. Of the steps that make names, 609 are some feature's first and 3 are not (a
   later step of a feature that already has one; they changed the solid).
