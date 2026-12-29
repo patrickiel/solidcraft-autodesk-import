@@ -1078,6 +1078,10 @@ is a sheet from the start. Its Bend and Corner are part of it (`feature-aside`).
   Bend after it joins the two as "Sheet metal bend that joins two plates" says.
 - SolidCraft makes one face of the sheet and a plate that begins flush with it. A sketch curve
   projected from the edge the file keeps there is drawn (loss `projection`).
+- `Chassis Base L.ipt`, `Chassis Base R.ipt`: whether SolidCraft builds the later `Fillet3` across the
+  joint hangs on differences of 1e-9 mm between the walls of the sheet, the plate and the cut. The
+  command script builds it, the plugin's document does not ("a contact line leaves the face it
+  rolls on"), and the plugin gives the exact solid. Twelve decimals do not cure it.
 - Without a distance and with no sheet before it: the contour flange, over the width found the
   same way, when the sketch lies in the middle or at one end of it.
 - Not carried over (`feature-error`): one joined to a sheet after a lost feature; a chain with a curve that is neither a
