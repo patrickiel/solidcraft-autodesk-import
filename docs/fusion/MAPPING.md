@@ -1026,7 +1026,7 @@ component stays its solids):
   - `Turbine.f3d` has its history by it, within the tolerance (`tolerance_mm` 0.0093).
     `Design 16 v1.f3d` is read whole and stays its exact solid (`history-rebuild`): SolidCraft
     does not build its fillet of 35 mm on the four corners of a band 70 mm wide, a full round
-    at each end (WORKING-NOTES.md). With the file's own surface as an import it builds that
+    at each end (WORKING-NOTES.md); its loft already differs (REFUSALS.md). With the file's own surface as an import it builds that
     one and not the next fillet, of 1 mm, so an import would gain nothing.
   - A revolve that makes a surface is not written: the three there are gain no component
     (`TheHelmet.f3z` waits for `6050B41C` too, the two of `entire assembly v5.f3z` are not
@@ -1328,7 +1328,8 @@ component stays its solids):
   extrude of it by DistanceZ.
 - **ContourFlange** → SolidCraft's sheet metal, by its form:
   - closed profiles → `sheet_base`, a point in each region; `flip` when the record's direction,
-    turned round by its flag [7], goes against the sketch's normal;
+    turned round by its flag [7], goes against the sketch's normal; with flag [8] an extrude to
+    both sides by the rule's thickness, since `sheet_base` has one side only (loss `sheet-as-extrude`);
   - an open profile → `sheet_contour` with the curves and the distance, `symmetric` with flag [5],
     `flip` with flag [7];
   - edges → `sheet_flange`: a point on each edge, height and angle by their parameters, position
@@ -2267,7 +2268,8 @@ component stays its solids):
   names; their intersection (`NAME (ends)`), which gives the groove its flat ends; the cut,
   under the thread's name.
   The face's ends are those of a stored copy of the thread's size, else those before the
-  thread, each moved along a stored cone it borders on (a chamfer) to the new radius.
+  thread, each moved along a stored cone it borders on (a chamfer) to the new radius. A face kept from
+  before a chamfer ends at that chamfer's cone (`ThreadTurn::end_at_chamfers`).
   The section reaches a twentieth of the pitch out of the material. Numbers, no designation
   (loss `thread-groove`). The screws of `Prusawire.2026.R1_Modeled_Belts.f3z` hold alone, but
   the file's design is over SolidCraft's 256 MB limit and stays its solids. Not SolidCraft's
@@ -2674,6 +2676,21 @@ of the others stay free, and a pattern that repeats the sets repeats it once. Lo
 `Clamp` of `TinyEngineerBellButton.f3d` is built so. A history that builds other solids with its sets one after the other
 is not asked for so: it gave the same solids in both components where it was measured
 (`z_chain_guide`, `110mm_Y_alignment_spacer_x2`).
+
+**A history that builds other solids** is asked again for its fillets and chamfers, each way for the
+whole history, until one equals the stored solids:
+1. the hollow edges of one radius first (`selfcheck::hollow_first`; FORMAT.md "Fillet"): the
+   sets of a radius as one feature, before it one of their hollow edges between flat faces, with the chains
+   spelt out and then the picks alone. SolidCraft's faces and edges of the body before the fillet say
+   which are hollow. The feature takes the name of a set that no longer stands alone; a fillet
+   of one set is parted into `Fillet1 hollow edges` and `Fillet1`. Loss `hollow-edges-first`
+   (degraded). `Hat` of `TinyEngineer.f3d`, both `Arm Steering`;
+2. every chain off (`History::picked_alone`; loss `tangent-chain-off`, degraded): the picks hold the
+   file's whole chains. `AC_Power EMI Filter v1` of `FlangeCutter.f3z`;
+3. a picked face's edges as the body has them when it is built (`selfcheck::bordered_as_built`): the
+   kept copy can be older than a change of the face. `Chanfrein6` of `Component` in
+   `Closed_Exhaust_Plate_MM.f3d`. Only for a set of picked faces alone, all on one flat face.
+
 Loss `blend-by-edge` (degraded), counted by blends; one whose chain is off as in the file no longer counts in
 `tangent-chain-default`.
 

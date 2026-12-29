@@ -115,10 +115,12 @@ What the check holds, by the first message of a file (224 files `history-rebuild
 4. A history that builds and gives another solid (`history-differs`): volume, area and centre 24
    files, area alone 10; the only thing open in 13. All 13 looked at on 0.72.1: ours in two, read since
    run 16 (`resolution_test_plate`, `110mm_Y_alignment_spacer_x2`); the three `Soft Jaw` files wait for the owner's
-   answer above; the other eight are SolidCraft's or cannot be had (`docs/fusion/REFUSALS.md`). Leads not
-   solved, in files other things hold too: `Gusset (1)` (symmetric sheet), four `TimingPulley` (C-Pattern2),
-   `Hat` (grouping rule), `Arm Steering left v26` and `right v15` (Extrude4 leaves an extra body).
-5. **Next**: the table of the next full run, by whole files; until then the leads of items 1 and 4.
+   answer above; the other eight are SolidCraft's or cannot be had (`docs/fusion/REFUSALS.md`). The leads in
+   files other things hold too: `Gusset (1)`, `Hat`, both `Arm Steering`, `AC_Power EMI Filter v1` and the
+   `Component` of `Closed_Exhaust_Plate_MM` and (id 100) of `entire assembly v5` were ours and are read;
+   `Design 16 v1` and `Component` (id 102) of `entire assembly v5` are SolidCraft's; four `TimingPulley`
+   would need a cut the design does not have (`docs/fusion/REFUSALS.md`).
+5. **Next**: the table of the next full run, by whole files; until then the leads of item 1.
 
 What reading alone holds is spread thin: no kind holds more than 3 files by itself (Loft 3). What is
 left of each step (upper bounds are in the tool's output):
@@ -173,10 +175,7 @@ the check alone, feature by feature against the steps the file keeps (`tools/fus
   file's own vertex tolerances, which STEP cannot carry; not explained: the VEX angles and channels and others
   (`docs/fusion/FORMAT.md` "Open questions" 5). In about 6 Adafruit files no feature uses the faulty body.
   The plugin keeps a few such histories the command line refuses (`evaluate` does not say the words).
-- Files read whole whose history gives other solids, cause open: `Closed_Exhaust_Plate_MM` (`Component`):
-  its thread Filetage1 ends where a later chamfer's cone begins, which only the file's step bodies show, and
-  Chanfrein6 takes its edges from an older copy of the picked face (15.877 mm³ off, the file 24.555); it
-  waits for a face outline SolidCraft cannot be given besides. `z_chain_guide` Loft1 and `nozzle_probe` C-Pattern1 are
+- Files read whole whose history gives other solids: `z_chain_guide` Loft1 and `nozzle_probe` C-Pattern1 are
   SolidCraft's (`docs/fusion/REFUSALS.md`). Read since its last hole form is: `sr42-keyboard.f3d` departs at
   Fillet13 (0.65 mm³ of 74 804, then Fillet15, 36 and 38; every hole is the file's). The others are SolidCraft's or have no feature that departs (`OneRing_v2`).
 - Files read whole and held only by a blend SolidCraft refuses: about 30 (238 files of that kind checked on 2026-12-25).

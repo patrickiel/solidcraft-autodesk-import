@@ -234,7 +234,7 @@ the edges gave no feature here the file's solid.
 | `Handle` of `Chip Hook.f3d` (two courses, `autodesk-learn-cam-turning-projects-...`), Fillet2, 2.54 mm on a circular edge | 34989.046 / 34991.383 mm³, 11362.086 / 11362.443 mm² | the ring beside the edge is 2.242 mm high and ends in a hollow edge: the file ends the round on that edge, its torus moved by 0.0175 mm so that it passes through it; SolidCraft rolls past it also with `overflow: "keep_edges"` |
 | `led strip` of `macro keyboard v2.f3z`, Chamfer3 | 2828.454 / 2828.787 mm³ | flat corner faces where the three edges are not at right angles |
 | `MotorPulleySup` of `MOD_JOINT`, Chamfer11, 2.5 mm | 2181.549 / 2179.299 mm³, 2349.755 / 2343.983 mm² | at (-7, ±17) the file's chamfer runs on up the step beside it, to z 10; SolidCraft's stops at the edge's end, z 1 |
-| `AC_Power EMI Filter v1` of `FlangeCutter.f3z`, Fillet2, 3.175 mm on 8 edges | 97807.527 / 97809.455 mm³, 14930.755 / 14938.042 mm² | every feature before it is the file's; not looked at face by face |
+| `Design 16 v1.f3d`, Loft1, 4 line sections and 2 rails | 16736.022 / 16737.203 mm² | SolidCraft's surface runs over its sections and rails, y 0.0165 to -70.0165 and z ±35.0165, the file's ends on them (0 to -70, ±35); the same with every `rail_fit` and with each rail as one curve of degree 5; without rails 17544.137. Thickened: 167230.003 / 167170.636 mm³. Fillet1 after it, a full round of 35 mm, is refused ("Fillet Surface Computation Failure") |
 | `LM2596` of `FlangeCutter.f3z`, Fillet1, 0.4826 mm | 405.1992 / 405.2024 mm³, 360.1619 / 360.1866 mm² | the round at the pin's end: the file's body still reaches x -9.0678, SolidCraft's -9.0570 |
 | `wristBearingSupport` of `MOD_JOINT`, Hole1, countersunk, its place 3 mm below the body | each hole cuts 12.617 / 6.283 mm³ | the file's cone ends before it reaches the body, SolidCraft's begins where the axis enters the body. Plain holes would be the file's |
 
@@ -251,6 +251,8 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
 
 ## Looked at and not to be had from the history
 
+- `Component` (id 102) of `entire assembly v5.f3z`, Combine2: "SMLib's check refuses the result: 3 failed
+  tests" (an edge of `Body 1693` is 0.0066 mm off its faces, 0.005 allowed).
 - `Untitled` of `OneRing_v2.f3d`: every feature builds as the file's; the stored solid has besides
   a small engraved piece (three spline faces and one of the cylinder) whose operations 1572 to
   1574 belong to no feature of the file: most likely its feature was deleted.
@@ -275,21 +277,14 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
 - `SeatLeft` of `TinyEngineer`, Extrude2: the stored body is cut by a sliver region (0.455 mm³) that
   the profile's loops leave out.
 
-## Looked at and ours, not done
+## Would need a feature the design does not have
 
-- `Hat` of `TinyEngineer`, Fillet1 of four sets: exact when sets 1 and 3 are one fillet without
-  tangent chain, then set 2's hollow edge, then its outer edges, then set 4. No rule for the
-  grouping yet.
-- The four `TimingPulley...` of `MOD_JOINT`, C-Pattern2: a pattern of the faces of the gap that the first
-  extrude (a new body) and a fillet made. Repeating the extrude copies bodies; a cut of the gap's shape
-  would have to be written.
-- `Gusset (1)` of `FlangeCutter.f3z`, Face1 (a flat sheet of 3.556 mm): the stored sheet lies half on each
-  side of its sketch, ours on one side. Its flags are those of flat sheets that lie on one
-  side (`Base Swivel`, exact); nothing found in the record says so.
-- `Arm Steering left v26` and `Arm steering right v15` of `Full Kit Rev2 Assembly.f3z`, Extrude4
-  (a join): the file's step holds one more body, a copy in place of the disc before it (62.895
-  mm³), which stays to the end; ours joins the disc and has one body. What names the copy is not
-  found.
+- The four `TimingPulley...` of `MOD_JOINT.f3z`, C-Pattern2: a pattern of the faces of the gap that the first
+  extrude (a new body) and Fillet1 made. SolidCraft refuses the faces ("the picked faces do not close
+  into a pocket or a boss"): the five of the gap and its rounds after Fillet1, the three of the gap
+  after Fillet1 or after Extrude1. Repeating the extrude copies bodies (28). A cut of the gap's shape, added
+  and patterned with Fillet1, gives 1510.431 mm³ and 975.705 mm² for `TimingPulleyMotor v9`, the
+  file's step 4 1507.886 and 965.527: not the file's body either.
 
 ## Looked at and ours
 

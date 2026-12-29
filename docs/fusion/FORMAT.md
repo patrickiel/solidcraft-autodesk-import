@@ -1811,6 +1811,12 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
            line left, 181 on y = 5.0067; the rectangle 453-456 from (-1, 5) to (19, 9)
            is new; the line itself bounds nothing), the pipette holder's pieces 424
            (its one circle gone, one new circle).
+         - *A curve that closes alone is not the loop when a record has it in parts*: extrude
+           1483 of `Component` (id 100, design 5898a3a5) in `entire assembly v5.f3z`
+           (pieces 1497, sketch 1376): circle 152 is left, "1 of 2", the lines 156, 158 and
+           161 are gone and drawn again as 166, 172 and 174. The loop is the circle's larger
+           arc with the arm of the new lines (47241.1836 mm³, as stored; 28981.19 with
+           the circle alone).
          Built and equal: Casing (the one component of its design), Base of
          `TinyEngineerBellButton.f3d`, DeskTop and BottomCover of `TinyEngineer.f3d`
          (BottomCover's Extrude6: 30 of 38 curves gone), Plate of `Annelise.f3z`,
@@ -1918,9 +1924,7 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       242233, 375262 and 331784 of `pico_keyboard v102.f3z` (body; not looked at),
       the outline
       with no curve left of Enclosure Door (`DIY_Electronics_Cabinet_v68.f3d`, 2253) and
-      planet 4 (`MGB_3.f3z`, 62457). (j) Read by rule 5 and not the stored solid: Arm Steering
-      left of `Full Kit Rev2 Assembly.f3z` (the file stores a second small solid the
-      history does not build), Hexagon Socket Head Cap Screw of `FlangeCutter.f3z`
+      planet 4 (`MGB_3.f3z`, 62457). (j) Read by rule 5 and not the stored solid: Hexagon Socket Head Cap Screw of `FlangeCutter.f3z`
       (volume), Prusa MK4 Frame of `Prusawire.2026.R1_Modeled_Belts.f3z` (area). In the
       four `PrintNC V4` designs that read it (Drill Guide 10B, pieces 1572121) the loop is
       right where it was compared (B1): each corner of the stored solid that no fillet cut is
@@ -3232,7 +3236,7 @@ version 8). From offset 19 (**new** = class versions 6 and 7 only):
 | u8 1, u32 kind | 4 makes a body, 1 adds flanges along edges |
 | new: u32 1 | |
 | u32 n, n × (u64, u64) | tags and ids of what was picked; along edges only |
-| 9 bytes | flags, 0 in most. **[5] = 1**: an open profile goes its distance to both sides of its sketch (5 of the 6 open ones). **[7] = 1**: the thickness goes against the direction that follows (6 of 33 flat sheets: `Base Swivel`, the Monitor Swivels, `EnclosureCover`, `Gusset`). [8] = 1 in one flat sheet (`Y-AxisLimitSWFlag-HomeSide`), whose body is as if it were 0 |
+| 9 bytes | flags, 0 in most. **[5] = 1**: an open profile goes its distance to both sides of its sketch (5 of the 6 open ones). **[7] = 1**: the thickness goes against the direction that follows (6 of 33 flat sheets: `Base Swivel`, the Monitor Swivels, `EnclosureCover`, `Y-AxisLimitSWFlag-HomeSide`, object 452530). **[8] = 1**: the thickness lies half on each side of the sketch (one flat sheet, `Gusset (1)` of `FlangeCutter.f3z`, object 354532: 3.556 mm, the body the file keeps of that step has y 1821.84 to 1825.4, its sketch lies at 1823.62) |
 | 3 doubles | the direction of the thickness of a flat sheet |
 | u8 0, reference | item of the distance of an open profile |
 | u32 | bend position of a flange: 1 outside the edge's material, 2 inside, 3 the bend starts outside. 1 without edges |
@@ -3721,6 +3725,17 @@ sets.
   the other give the solid the file keeps of that step, 9497.268 mm³, with the 1 mm last, and
   9496.762 as listed; Fillet1 of `z_drive_retainer_a_x2.f3d` (7.1 and 1 mm) 35361.28 with the larger
   first, as the step, and 35314.49 the other way.
+- **Of edges of one radius the hollow ones are rounded first**, whatever sets they are in and in
+  whatever order they are listed. It shows where a hollow and an outer edge are nearer to each other
+  than the radius, so that their rounds overlap. Fillet1 of `Hat` (`TinyEngineer.f3d`, four sets):
+  6982.598 mm³ as the file's step 5 so, 6899 to 6961 in the other orders. Fillet1 of `Arm Steering
+  left v26` and `Arm steering right v15` (`Full Kit Rev2 Assembly.f3z`; object 1615 on the left: one
+  set, 1.25 mm, edges on steps of 2 and 3 mm): 1506.7717 and 1611.8686 mm³ as stored,
+  1505.3574 and 1601.6557 with the outer edges first or all in one feature of SolidCraft's.
+- **The chain does not always run on where the faces meet smoothly**: Fillet2 of `AC_Power EMI Filter
+  v1` (`FlangeCutter.f3z`, 3.175 mm, 8 edges, F = 1) ends at the foot of the box's four upright edges;
+  the 0.635 mm edges of the flange below, which run on from them, stay sharp in the file's step 29
+  (97809.4552 mm³). The picks hold the whole chain, so they tell it.
 - **An edge that a feature before the fillet parted** is listed once for each of its pieces,
   each time with the same copy, the whole edge as it was before it was parted. Proved by Chamfer5
   of `ptfe_holder.f3d` (a chamfer's selections are the same): four selections of two edges, one of them
@@ -5079,6 +5094,11 @@ axis, along -(axis × major) on a shaft and +(axis × major) in a bore, `major` 
 stored cylinder's reference direction. The start is that of the face as it is once it has the
 thread's size: at a chamfer the size moves its end (`M3x8 SHCS` below: from 7.7 to 7.7365 mm).
 Most files keep no copy of the face at that size, only the one before the thread.
+**The thread's face can be a copy from before a chamfer at its end**: Filetage1 of `Component` in
+`Closed_Exhaust_Plate_MM.f3d` keeps the cylinder in its full length, Chanfrein2 before it cut a
+cone at the end. The groove ends where that cone begins on the thread's size. The cone stands only
+in the steps of the `.smbh`, there already with the thread's radius. Built so the body is the
+file's at step 26 (29798.6602 mm³); run on past the cone the groove takes 1.39 mm³ too much.
 A thread over a part of the face covers `ThreadLength` at the end the u32 names: with 2
 `bolt` of `nut+bolt v1.f3d`, 0 to 30 of 70 mm; with 1 `Thread2` of `butane torch v2.f3z`
 (object 1955), 36 to 40 of 40 mm, and `M3x40 SHCS`. The groove's angle follows from the
