@@ -1878,7 +1878,7 @@ fn decide_as_read(candidate: import::Candidate, solids: &Value, host: &mut Optio
         return out;
     }
     let extrudes = h.features.iter().filter(|f| matches!(f, Feature::Extrude { .. })).count();
-    let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let revolves = h.features.iter().filter(|f| matches!(f, Feature::Revolve { .. } | Feature::Surface { sheet: crate::history::Sheet::Revolve { .. }, .. })).count();
     let sweeps = h.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
     let pipes = h.features.iter().filter(|f| matches!(f, Feature::Pipe { .. })).count();
     let lofts = h.features.iter().filter(|f| matches!(f, Feature::Loft { .. })).count();

@@ -595,7 +595,8 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   - A spline face's offset is an approximation: the volume is within 0.13 % of Fusion's,
     whose own is one too; planes and cylinders agree to 2e-7.
 - **The front of a `surface_extrude`** is the curve's direction × the sketch's normal, the same
-  for `positive`, `negative` and `symmetric`; an arc counts counter-clockwise even when it is
+  for `positive`, `negative` and `symmetric`; of a `surface_revolve` the same where it crosses the
+  sketch's plane, whatever the angle's sign, the axis's direction, `symmetric` or `angle2`; an arc counts counter-clockwise even when it is
   `reversed`; of a run the first curve in `curves` says it for all. A taper on an open curve fails.
 - **`surface_loft`'s `rails`** must run from the first section to the last. Rails of a line, a
   spline and a line each give a face whose fillets fail ("Fillet Surface Computation Failure"),

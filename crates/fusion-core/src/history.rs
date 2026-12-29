@@ -865,8 +865,8 @@ pub enum Feature {
         /// zeros for a solid ([`History::set_surface`]).
         surfaces: [usize; 2],
     },
-    /// A surface body a later Thicken thickens, from the sketch curves of the loft or the
-    /// extrude that made it.
+    /// A surface body a later Thicken thickens, from the sketch curves of the loft, the
+    /// revolve or the extrude that made it.
     Surface {
         name: String,
         /// The name of the body.
@@ -1072,6 +1072,17 @@ pub enum Sheet {
         /// Of a symmetric one: the distance is each side's, not the whole length.
         each: bool,
     },
+    /// The curves about a line in their sketch's plane, as a [`Feature::Revolve`] turns.
+    Revolve {
+        curves: Curves,
+        /// A point of the axis, mm.
+        origin: [f64; 3],
+        direction: [f64; 3],
+        /// Expressions, as those of a [`Feature::Revolve`].
+        angle: String,
+        symmetric: bool,
+        angle2: Option<String>,
+    },
 }
 
 impl Sheet {
@@ -1079,7 +1090,7 @@ impl Sheet {
     fn places(&mut self) -> Vec<&mut usize> {
         match self {
             Sheet::Loft { sections, rails } => sections.iter_mut().chain(rails).map(|c| &mut c.sketch).collect(),
-            Sheet::Extrude { curves, .. } => vec![&mut curves.sketch],
+            Sheet::Extrude { curves, .. } | Sheet::Revolve { curves, .. } => vec![&mut curves.sketch],
         }
     }
 
@@ -1087,7 +1098,7 @@ impl Sheet {
     fn faces(&self) -> usize {
         match self {
             Sheet::Loft { sections, .. } => sections.first().map_or(0, |s| s.ids.len()),
-            Sheet::Extrude { curves, .. } => curves.ids.len(),
+            Sheet::Extrude { curves, .. } | Sheet::Revolve { curves, .. } => curves.ids.len(),
         }
     }
 }
@@ -2076,7 +2087,7 @@ impl History {
                         *offset = swapped(offset);
                     }
                 }
-                Feature::Revolve { angle, angle2, .. } => {
+                Feature::Revolve { angle, angle2, .. } | Feature::Surface { sheet: Sheet::Revolve { angle, angle2, .. }, .. } => {
                     *angle = swapped(angle);
                     if let Some(angle2) = angle2 {
                         *angle2 = swapped(angle2);
@@ -2459,6 +2470,19 @@ impl History {
                             "type": "surface_extrude", "sketch": first + curves.sketch as u64, "curves": curves.ids, "whole_curves": true,
                             "extent": { "distance": distance, "direction": direction, "convention": if *each { "legacy_per_side" } else { "total_distance" } },
                         }),
+                        Sheet::Revolve { curves, origin, direction, angle, symmetric, angle2 } => {
+                            let mut feature = json!({
+                                "type": "surface_revolve", "sketch": first + curves.sketch as u64, "curves": curves.ids, "whole_curves": true,
+                                "axis": { "type": "line", "origin": origin, "dir": direction }, "angle": angle, "faced": true, "stays_surface": true,
+                            });
+                            if *symmetric {
+                                feature["symmetric"] = json!(true);
+                            }
+                            if let Some(angle2) = angle2 {
+                                feature["angle2"] = json!(angle2);
+                            }
+                            feature
+                        }
                     };
                     feature["id"] = json!(id);
                     feature["name"] = json!(name);
@@ -5158,6 +5182,63 @@ fn rail(design: &Design, picks: &[(u64, u64)]) -> Result<Rail, (&'static str, &'
     Ok(Rail { plane, curves: curves.collect() })
 }
 
+/// Whether `f` is a revolve that turns a profile of the sketch into a solid all the way round:
+/// the same solid whichever way the sketch's plane faces.
+fn turned_round(design: &Design, by_item: &HashMap<u64, &Parameter>, f: u64, sketch: u64) -> bool {
+    let Some(header) = Some(f).filter(|f| design.group(*f) == REVOLVE).and_then(|f| revolve_header(design, f)) else { return false };
+    let angle = |item: Option<u64>| item.and_then(|item| by_item.get(&item)).map(|p| p.value);
+    let Some(along) = angle(header.along) else { return false };
+    (along.abs() - TAU).abs() <= 1e-9
+        && matches!(turn(&header.settings, along, angle(header.against)), Ok(Turn::One))
+        && header.profiles.iter().flat_map(|p| design.refs_of(*p, SELECTION)).any(|s| selection_sketch(design.bytes(s)) == Some(sketch))
+}
+
+/// The sketch `sketch` whose curves are all lines and lie together in one plane, but in none
+/// parallel to its frame's: that plane, with axes along the component's where it has them, and
+/// its curves there (FORMAT.md "Revolve", "A sketch in another plane than its frame's"). Which
+/// way the plane faces the file does not tell. None: another sketch.
+fn sketch_apart(design: &Design, sketch: u64) -> Option<Rail> {
+    let frame = sketch_frame(design, sketch)?;
+    let ids: Vec<u64> = SKETCH_CURVES.into_iter().flat_map(|group| design.of(group)).filter(|id| design.owner(*id) == Some(sketch)).collect();
+    let mut lines: Vec<(u64, [[f64; 3]; 2], bool)> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if design.group(id) != LINE {
+            return None;
+        }
+        let d = design.bytes(id);
+        let mut c = Cursor { d, p: fields(d)? };
+        let v: [f64; 6] = f64s(&mut c)?;
+        c.take(if design.class_version(id) >= 2 { 48 } else { 24 })?;
+        for _ in 0..2 {
+            design.reference(&mut c)?;
+        }
+        let ends = [[v[0], v[1], v[2]], [v[0] + v[3], v[1] + v[4], v[2] + v[5]]];
+        lines.push((id, ends.map(|p| carried(&frame, p).map(|x| x * MM)), is_construction(design, id, c)));
+    }
+    let plane = neat_plane(&lines.iter().flat_map(|l| l.1).collect::<Vec<_>>())?;
+    let curves = lines.into_iter().map(|(object, ends, construction)| {
+        let [a, b] = ends.map(|p| [1, 2].map(|k| dot([0, 1, 2].map(|i| p[i] - plane[0][i]), plane[k])));
+        let id = |name: &[u8]| attribute(design.bytes(object), name);
+        Curve { object, primary: id(b"crv_primary_id"), secondary: id(b"crv_secondary_id"), piece: Piece::Line(a, b), elliptic: false, ellipse: None, height: 0.0, construction }
+    });
+    Some(Rail { plane, curves: curves.collect() })
+}
+
+/// The plane the points `points` lie in as [`plane_through`], with the foot of the origin as
+/// its point, its normal to the positive side of the axis it is nearest to, and its first
+/// direction as near an axis as it goes.
+fn neat_plane(points: &[[f64; 3]]) -> Option<[[f64; 3]; 3]> {
+    let unit = |v: [f64; 3]| v.map(|c| c / dot(v, v).sqrt());
+    let [o, x, y] = plane_through(points)?;
+    let across = unit(cross(x, y));
+    let nearest = across.iter().copied().max_by(|a, b| a.abs().total_cmp(&b.abs()))?;
+    let normal = across.map(|c| if nearest < 0.0 { -c } else { c });
+    let least = (0..3).min_by(|a, b| normal[*a].abs().total_cmp(&normal[*b].abs()))?;
+    let x = unit([0, 1, 2].map(|k| f64::from(u8::from(k == least)) - normal[least] * normal[k]));
+    let high = dot(o, normal);
+    Some([normal.map(|c| c * high), x, cross(normal, x)])
+}
+
 /// The plane the points `points` lie in, within [`FLAT`]: a point of it and two directions;
 /// of points on one line any plane through it.
 fn plane_through(points: &[[f64; 3]]) -> Option<[[f64; 3]; 3]> {
@@ -5824,7 +5905,7 @@ fn turn(settings: &[u8], along: f64, against: Option<f64>) -> Result<Turn, (&'st
     let unknown = ("revolve-kind", "a setting not known", "has a setting that is not understood");
     let sides = match settings {
         [0, 1, 1, 0, 0] | [1, 1, 1, 0, 0] | [0, 0, 1, 0, 0] | [0, 1, 0, 0] => Turn::One,
-        [0, 1, 1, 1, 0] => Turn::Symmetric,
+        [0, 1, 1, 1, 0] | [0, 1, 1, 0] => Turn::Symmetric,
         [0, 1, 1, 0, 1] => Turn::Two,
         [_, _, 0, _, _] | [_, 0, _, _] => return Err(("revolve-kind", "a surface body", "has the setting of a surface body")),
         _ => return Err(unknown),
@@ -5853,6 +5934,23 @@ fn turn(settings: &[u8], along: f64, against: Option<f64>) -> Result<Turn, (&'st
         (_, Some(against)) if along + against > TAU + 1e-9 => Err(("revolve-extent", "more than a full turn", "turns to both sides by more than a full turn")),
         (sides, _) => Ok(sides),
     }
+}
+
+/// The settings of a revolve with the byte that makes a surface body (b2, the third from the
+/// end) as a solid's.
+fn turned_solid(settings: &[u8]) -> Vec<u8> {
+    let mut solid = settings.to_vec();
+    if let Some(b2) = solid.iter_mut().rev().nth(2) {
+        *b2 = 1;
+    }
+    solid
+}
+
+/// Whether the line through `start` (cm) along the unit vector `direction` lies in the plane of
+/// the sketch `sketch`.
+fn in_plane(sketch: &Sketch, start: [f64; 3], direction: [f64; 3]) -> bool {
+    let from = [0, 1, 2].map(|k| start[k] * MM - sketch.origin[k]);
+    dot(direction, sketch.normal).abs() <= 1e-7 && dot(from, sketch.normal).abs() <= 1e-6
 }
 
 /// What the selection `id` of class `5A1BF548` picks and its copy of that line (FORMAT.md
@@ -6407,12 +6505,17 @@ fn sides_reach(faces: &[StoredFace], made: &BTreeSet<u64>, start: [f64; 3], way:
     found
 }
 
-/// The axis of the stored cylinders that carry exactly the tags `tags`, as (a point in cm,
-/// the unit direction), or (what, the sentence's end) when they do not give one line.
+/// The axis of the stored cylinders that carry exactly the tags `tags`, or, where none does,
+/// all of them among others (a face goes on taking in tags after it was picked), as (a point
+/// in cm, the unit direction), or (what, the sentence's end) when they do not give one line.
 fn tagged_axis(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f64; 3], [f64; 3]), (&'static str, &'static str)> {
-    let same = |own: &[(String, Vec<i32>)]| own.len() == tags.len() && tags.iter().all(|t| own.contains(t));
+    let within = |f: &&StoredFace| tags.iter().all(|t| f.face.tags.contains(t));
+    let mut named: Vec<&StoredFace> = faces.iter().filter(within).collect();
+    if named.iter().any(|f| f.face.tags.len() == tags.len()) {
+        named.retain(|f| f.face.tags.len() == tags.len());
+    }
     let mut found: Option<([f64; 3], [f64; 3])> = None;
-    for face in faces.iter().filter(|f| same(&f.face.tags)) {
+    for face in named {
         let (centre, axis) = match &face.face.surface {
             Some(Surface::Cone { centre, axis, ratio, sine, .. }) if *sine == 0.0 && *ratio == 1.0 => (*centre, *axis),
             _ => return Err(("the axis of a face: no cylinder", "turns about the axis of a face that is no cylinder")),
@@ -6753,6 +6856,20 @@ fn numbered_faces<'a>(faces: &'a [StoredFace], kept: &Kept, component: u64, numb
         faces.iter().find(|f| f.record.as_ref().is_some_and(|(b, r)| r == record && **b == **blob))
     };
     numbers.iter().map(face).collect()
+}
+
+/// The numbers of the copies the selections of whole bodies among `picks` keep.
+fn body_copies(design: &Design, picks: &[u64]) -> Vec<u64> {
+    let copies = picks.iter().filter(|s| design.group(**s) == BODY_SELECTION).flat_map(|s| design.refs_of(*s, FACE_COPY));
+    copies.filter_map(|c| copy_number(design, c)).collect()
+}
+
+/// The faces the operations `made` made, in the blobs that keep the copies `numbers` of a
+/// body: of a body as one feature made it, all of its own.
+fn body_faces<'a>(faces: &'a [StoredFace], kept: &Kept, component: u64, numbers: &[u64], made: &BTreeSet<u64>) -> Vec<&'a StoredFace> {
+    let blobs: Vec<&str> = numbers.iter().filter_map(|n| kept.get(&(component, *n))).map(|(blob, _)| blob.as_str()).collect();
+    let own = |t: &(String, Vec<i32>)| matches!(t.1[..], [n] if u64::try_from(n).is_ok_and(|n| made.contains(&n)));
+    faces.iter().filter(|f| f.record.as_ref().is_some_and(|(b, _)| blobs.contains(&&**b)) && f.face.tags.iter().any(own)).collect()
 }
 
 /// The faces the copies of a holder's selections keep, each as it was when it was picked:
@@ -7290,7 +7407,7 @@ fn thickened(design: &Design, record: &ThickenRecord, thickness: bool, sheets: &
         (false, _) => "and joins it to a body",
         (true, _) => "to both sides and joins it to a body",
     };
-    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds surface bodies of Forms, and of lofts and extrudes it writes as surfaces, only"))
+    no("thicken-surface", &format!("body made by {kind}"), &format!("thickens a surface body made by {kind} {how}: a history holds surface bodies of Forms, and of lofts, extrudes and revolves it writes as surfaces, only"))
 }
 
 /// The record of the surface body the feature `f` made, when one of the features `later`
@@ -7317,6 +7434,43 @@ fn sheet_front(sketch: &Feature, piece: &Piece) -> ([f64; 3], [f64; 3]) {
     // direction × normal, in the sketch: turned to the right
     let right = [along[1] / long, -along[0] / long];
     ([0, 1, 2].map(|k| o[k] + x[k] * middle[0] + y[k] * middle[1]), [0, 1, 2].map(|k| x[k] * right[0] + y[k] * right[1]))
+}
+
+/// The point `at` and the normal `normal` of [`sheet_front`] turned by `angle` about the axis
+/// through `start` along the unit vector `axis` in the plane of the sketch, to the side the
+/// sketch's normal `up` points to. None: the point lies on the axis.
+fn front_turned((at, normal): ([f64; 3], [f64; 3]), (start, axis): ([f64; 3], [f64; 3]), up: [f64; 3], angle: f64) -> Option<([f64; 3], [f64; 3])> {
+    let split = |v: [f64; 3]| {
+        let along = dot(v, axis);
+        (axis.map(|c| along * c), [0, 1, 2].map(|k| v[k] - along * axis[k]))
+    };
+    let (rise, out) = split([0, 1, 2].map(|k| at[k] - start[k]));
+    let far = dot(out, out).sqrt();
+    if far < 1e-6 {
+        return None;
+    }
+    let side = out.map(|c| c / far);
+    let turned = [0, 1, 2].map(|k| side[k] * angle.cos() + up[k] * angle.sin());
+    let (level, across) = split(normal);
+    let across = dot(across, side);
+    Some(([0, 1, 2].map(|k| start[k] + rise[k] + far * turned[k]), [0, 1, 2].map(|k| level[k] + across * turned[k])))
+}
+
+/// The curves `chains` (the numbers of the file's curves) in the one of `sketch` and its other
+/// heights that holds them: that sketch, their places in it and the ids of all its curves in
+/// the written `features`. None: one is not there or not told from another.
+fn sheet_run<'a>(sketch: &'a Sketch, features: &[Feature], chains: &[Vec<u64>]) -> Option<(&'a Sketch, Vec<usize>, Vec<String>)> {
+    let sketch = std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n)))?;
+    let written = curve_ids(&features[sketch.place]);
+    if written.len() != sketch.curves.len() {
+        return None;
+    }
+    let mut run: Vec<usize> = Vec::new();
+    for number in chains.iter().flatten() {
+        let mut named = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number));
+        run.push(named.next().filter(|_| named.next().is_none())?);
+    }
+    (!run.is_empty()).then_some((sketch, run, written))
 }
 
 /// The outward unit normal at the point `at` (mm) of the one of `faces` that passes through
@@ -14962,6 +15116,16 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if levels.is_empty() {
                 levels.push((0.0, Vec::new()));
             }
+            // a sketch whose curves lie together in another plane, turned all the way round: one
+            // sketch in that plane, the curves on the line the two planes share among them
+            let apart = !tilted.is_empty() && moved.is_none() && inside.is_none() && list[place..].iter().any(|g| turned_round(design, &by_item, *g, object));
+            if let Some(Rail { plane, curves }) = Some(object).filter(|_| apart).and_then(|o| sketch_apart(design, o)) {
+                out.features.push(Feature::Sketch { name: unique(named(d, "Sketch", place)), plane: Some(plane.map(|v| v.map(num))), sketch: tables(&curves) });
+                paths_drawn.extend(curves.iter().map(|c| c.object));
+                let normal = cross(plane[1], plane[2]);
+                sketches.insert(object, Sketch { place: out.features.len() - 1, origin: plane[0], normal, curves, away: Vec::new(), others: Vec::new() });
+                continue;
+            }
             // the curves of each height a sketch of their own, on the parallel plane there
             let mut read: Vec<Sketch> = Vec::with_capacity(levels.len());
             for (height, own) in levels {
@@ -15308,18 +15472,22 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             // SolidCraft's own surface has a front of its own, the file's sign counts along its
             let sheet = body_record(design, surface).and_then(|b| sheets.iter().find(|s| s.0 == b.1));
             let turned = match sheet {
-                Some((_, front)) if !record.symmetric => {
+                Some((maker, front)) if !record.symmetric => {
                     let no = |what: &str, why: &str| refusal("thicken-side", what, me(why));
                     let Some((at, normal)) = front else {
                         return Err(no("of a loft", "thickens a loft's surface to one side: which one is not told"));
                     };
-                    let picks = record.holders.iter().filter_map(|h| held(design, *h)).flatten();
-                    let numbers: Vec<u64> = picks.filter_map(|s| face_copies(design, s)).flatten().collect();
+                    let picks: Vec<u64> = record.holders.iter().filter_map(|h| held(design, *h)).flatten().collect();
+                    let numbers: Vec<u64> = picks.iter().filter_map(|s| face_copies(design, *s)).flatten().collect();
                     let stored = shared.stored.get_or_init(|| (shared.faces)());
                     let kept = shared.kept.get_or_init(|| kept_records(design));
                     let faces = numbered_faces(stored, kept, component, &numbers);
-                    let Some(outward) = facing(&faces.into_iter().flatten().collect::<Vec<_>>(), *at) else {
-                        return Err(no("face not kept", "thickens an extrude's surface to one side: the file keeps no copy of its face that tells which one"));
+                    let mut faces: Vec<&StoredFace> = faces.into_iter().flatten().collect();
+                    if numbers.is_empty() {
+                        faces = body_faces(stored, kept, component, &body_copies(design, &picks), &operations(design, *maker).unwrap_or_default());
+                    }
+                    let Some(outward) = facing(&faces, *at) else {
+                        return Err(no("face not kept", "thickens an extrude's or a revolve's surface to one side: the file keeps no copy of its face that tells which one"));
                     };
                     dot(outward, *normal) < 0.0
                 }
@@ -16336,7 +16504,10 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             if header.against.is_some() && against.is_none() {
                 return Err(not_read());
             }
-            let turn = turn(&header.settings, angle.value, against.map(|p| p.value)).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
+            // a surface a later Thicken makes a solid of turns as a solid does
+            let sheet = Some(turned_solid(&header.settings)).filter(|s| *s != header.settings && operation == "new_body").and_then(|s| Some((s, sheet_of(design, f, &list[place..])?)));
+            let settings = sheet.as_ref().map_or(&header.settings, |s| &s.0);
+            let turn = turn(settings, angle.value, against.map(|p| p.value)).map_err(|(code, what, why)| refusal(code, what, me(why)))?;
             // the second side's angle, where it says more than the first's
             let against = against.filter(|_| turn == Turn::Two);
             let Some(axis) = header.axis else {
@@ -16351,6 +16522,47 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("revolve-axis", "axis without length", me("has an axis without length")));
             }
             let direction = vector.map(|c| c / length);
+            if let Some((_, body)) = sheet {
+                let no = |what: &str, why: &str| refusal("revolve-surface", what, me(&format!("makes a surface and {why}")));
+                let (object, chains) = thin_curves(design, &header.profiles, false).map_err(|(what, why)| no(what, why))?;
+                let Some(sketch) = sketches.get(&object) else {
+                    let (what, why) = sketch_missing(design, shared, component, object);
+                    return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
+                };
+                let Some((sketch, run, written)) = sheet_run(sketch, &out.features, &chains) else {
+                    return Err(no("sketch curve not read", "is of a sketch curve that is not found in one plane of its sketch"));
+                };
+                if !in_plane(sketch, start, direction) {
+                    return Err(refusal("revolve-axis", "not in the sketch's plane", me("has an axis that does not lie in its sketch's plane")));
+                }
+                // half way round: on the surface whatever its side; both sides hold the sketch
+                let half = if turn == Turn::One { angle.value / 2.0 } else { 0.0 };
+                let front = sheet_front(&out.features[sketch.place], &sketch.curves[run[0]].piece);
+                let Some(front) = front_turned(front, (start.map(|c| c * MM), direction), sketch.normal, half) else {
+                    return Err(no("curve on its axis", "has a curve on its axis"));
+                };
+                for p in std::iter::once(angle).chain(against) {
+                    if !wanted.iter().any(|w| std::ptr::eq(*w, p)) {
+                        wanted.push(p);
+                    }
+                }
+                angles.push((out.features.len(), angle, against));
+                makers.insert(f, out.features.len());
+                sheets.push((f, Some(front)));
+                out.features.push(Feature::Surface {
+                    name: unique(named(d, "Revolve", place)),
+                    body: format!("Body {body}"),
+                    sheet: Sheet::Revolve {
+                        curves: Curves { sketch: sketch.place, ids: run.iter().map(|k| written[*k].clone()).collect() },
+                        origin: start.map(|c| num(c * MM)),
+                        direction: direction.map(num),
+                        angle: String::new(),
+                        symmetric: turn == Turn::Symmetric,
+                        angle2: None,
+                    },
+                });
+                continue;
+            }
             // its profile: holder -> selection -> pieces, of one sketch earlier in the list
             let mut found: Vec<(u64, u64)> = Vec::new();
             for s in header.profiles.iter().flat_map(|p| design.refs_of(*p, SELECTION)) {
@@ -16377,8 +16589,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
             };
             // SolidCraft takes an axis in the sketch's plane
-            let from = [0, 1, 2].map(|k| start[k] * MM - sketch.origin[k]);
-            if dot(direction, sketch.normal).abs() > 1e-7 || dot(from, sketch.normal).abs() > 1e-6 {
+            if !in_plane(sketch, start, direction) {
                 return Err(refusal("revolve-axis", "not in the sketch's plane", me("has an axis that does not lie in its sketch's plane")));
             }
             let mut points: Vec<V2> = Vec::new();
@@ -17313,16 +17524,9 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     let (what, why) = sketch_missing(design, shared, component, object);
                     return Err(refusal("profile-sketch", what, me(&format!("has a profile of the sketch {object}, which {why}"))));
                 };
-                let sketch = std::iter::once(sketch).chain(&sketch.others).find(|s| chains.iter().flatten().all(|n| s.holds(*n))).unwrap_or(sketch);
-                let written = curve_ids(&out.features[sketch.place]);
-                let mut run: Vec<usize> = Vec::new();
-                for number in chains.iter().flatten() {
-                    let named: Vec<usize> = (0..sketch.curves.len()).filter(|k| sketch.curves[*k].primary == Some(*number)).collect();
-                    match named[..] {
-                        [k] if written.len() == sketch.curves.len() => run.push(k),
-                        _ => return Err(no("sketch curve not read", "is of a sketch curve that is not found in one plane of its sketch")),
-                    }
-                }
+                let Some((sketch, run, written)) = sheet_run(sketch, &out.features, &chains) else {
+                    return Err(no("sketch curve not read", "is of a sketch curve that is not found in one plane of its sketch"));
+                };
                 let front = sheet_front(&out.features[sketch.place], &sketch.curves[run[0]].piece);
                 // half way along: on the surface whatever its side
                 let length = distance.value * MM * if symmetric.is_some() { 0.0 } else { 0.5 };
@@ -17806,7 +18010,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     for (k, along, against) in angles {
         // the file's angle is positive to the side the sketch's normal points to, as SolidCraft's
         let value = |p: &Parameter| if written.contains(p.name.as_str()) { p.name.clone() } else { value_of(p).0 };
-        if let Feature::Revolve { angle, symmetric, angle2, .. } = &mut out.features[k] {
+        if let Feature::Revolve { angle, symmetric, angle2, .. } | Feature::Surface { sheet: Sheet::Revolve { angle, symmetric, angle2, .. }, .. } = &mut out.features[k] {
             // the file's symmetric angle is the one to each side, SolidCraft's the whole turn
             *angle = if *symmetric { format!("2 * ({})", value(along)) } else { value(along) };
             *angle2 = against.map(value);
@@ -17969,7 +18173,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let sketches = out.sketches();
     let own = all.iter().filter(|p| p.item.is_some_and(|i| shared.item_components.get(&i) == Some(&component))).count();
     let unread_parameters = if rest.is_some() { shared.unread_parameters } else { 0 };
-    let revolves = out.features.iter().filter(|f| matches!(f, Feature::Revolve { .. })).count();
+    let revolves = out.features.iter().filter(|f| matches!(f, Feature::Revolve { .. } | Feature::Surface { sheet: Sheet::Revolve { .. }, .. })).count();
     let sweeps = out.features.iter().filter(|f| matches!(f, Feature::Sweep { .. })).count();
     let converted = out.converted.len();
     let mut lose = |code: &'static str, count: usize, message: &str| {
@@ -20814,7 +21018,12 @@ mod tests {
         let one = [other.clone(), cylinder(331, [10.0, 20.0, 5.0], z, 0.0), cylinder(331, [10.0, 20.0, 40.0], [0.0, 0.0, -1.0], 0.0)];
         assert_eq!(line(16, &one), Ok(([1.0, 2.0, 0.5], z)));
         let refused = |faces: &[StoredFace]| line(16, faces).unwrap_err().0;
-        assert_eq!(refused(&[other]), "the axis of a face: face not stored");
+        assert_eq!(refused(std::slice::from_ref(&other)), "the axis of a face: face not stored");
+        // of one that took in tags since, where none has just these; the line of one that has
+        let grown = |centre| StoredFace { face: TaggedFace { tags: vec![("6".into(), vec![331]), ("6".into(), vec![332])], ..cylinder(0, centre, z, 0.0).face }, ..other.clone() };
+        assert_eq!(line(16, &[other.clone(), grown([10.0, 20.0, 5.0])]), Ok(([1.0, 2.0, 0.5], z)));
+        assert_eq!(line(16, &[one[1].clone(), grown([70.0, 20.0, 5.0])]), Ok(([1.0, 2.0, 0.5], z)));
+        assert_eq!(refused(&[grown([10.0, 20.0, 5.0]), grown([70.0, 20.0, 5.0])]), "the axis of a face: stored in several places");
         assert_eq!(refused(&[cylinder(331, [0.0; 3], z, 0.5)]), "the axis of a face: no cylinder");
         assert_eq!(refused(&[one[1].clone(), cylinder(331, [10.0, 21.0, 5.0], z, 0.0)]), "the axis of a face: stored in several places");
         assert_eq!(refused(&[one[1].clone(), cylinder(331, [10.0, 20.0, 5.0], [0.0, 1.0, 0.0], 0.0)]), "the axis of a face: stored in several places");
@@ -20838,6 +21047,10 @@ mod tests {
         }
         assert_eq!(read(&symmetric, 30.0, Some(30.0)), Ok(Turn::Symmetric));
         assert_eq!(read(&symmetric, 180.0, Some(180.0)), Ok(Turn::Symmetric));
+        // class version 1 has no second byte; of a surface the third from the end is 0
+        assert_eq!(read(&[0, 1, 1, 0], 16.0, Some(16.0)), Ok(Turn::Symmetric));
+        assert_eq!(why(&[0, 0, 1, 0], 16.0, Some(16.0)), "a surface body");
+        assert_eq!((turned_solid(&[0, 0, 1, 0]), turned_solid(&[0, 1, 0, 0, 0])), (vec![0, 1, 1, 0], vec![0, 1, 1, 0, 0]));
         assert_eq!(read(&symmetric, 360.0, Some(360.0)), Ok(Turn::One));
         assert_eq!(why(&symmetric, 200.0, Some(200.0)), "more than a full turn");
         assert_eq!(why(&symmetric, 30.0, Some(20.0)), "symmetric, two angles");
@@ -22436,7 +22649,7 @@ mod tests {
         assert_eq!(said(4, &[43], [0, 1], true), no("thicken-surface", "body made by SurfaceStitch"));
         assert_eq!(said(4, &[45], [0, 1], true), no("thicken-surface", "body made by Extrude"));
         assert_eq!(said(4, &[46], [0, 1], true), no("thicken-surface", "body made by a feature that is not read"));
-        assert!(refused(4, &[45], [0, 1], true).2.ends_with("made by Extrude into a new body: a history holds surface bodies of Forms, and of lofts and extrudes it writes as surfaces, only"));
+        assert!(refused(4, &[45], [0, 1], true).2.ends_with("made by Extrude into a new body: a history holds surface bodies of Forms, and of lofts, extrudes and revolves it writes as surfaces, only"));
         // unless that extrude (72) is written as a surface
         let sheets = |sheets: &[u64]| thicken(1, 4, 30, &[45], [0, 1], 20, &[62], |design| thickened(design, &thicken_record(design, 10).unwrap(), true, sheets).ok());
         assert_eq!((sheets(&[72]), sheets(&[71])), (Some(63), None));
@@ -22650,6 +22863,19 @@ mod tests {
                 "sketch": 5, "curves": ["s1", "l1"], "whole_curves": true, "extent": { "distance": "d1", "direction": "negative", "convention": "total_distance" } })
         );
         assert_eq!(write(extrude(true)).1["extent"]["convention"], json!("legacy_per_side"));
+        let revolve = |symmetric, angle2: Option<&str>| Sheet::Revolve {
+            curves: curves(1, &["a1"]), origin: [1.0, 0.0, 0.0], direction: [0.0, 1.0, 0.0], angle: "d3".into(), symmetric, angle2: angle2.map(String::from),
+        };
+        let (count, one) = write(revolve(false, None));
+        assert_eq!(count, [1, 1]);
+        assert_eq!(
+            one,
+            json!({ "type": "surface_revolve", "id": 4, "name": "Loft1", "component": 2, "body_names": ["Body 7"], "requested_body_names": ["Body 7"],
+                "sketch": 5, "curves": ["a1"], "whole_curves": true, "axis": { "type": "line", "origin": [1.0, 0.0, 0.0], "dir": [0.0, 1.0, 0.0] }, "angle": "d3",
+                "faced": true, "stays_surface": true })
+        );
+        assert_eq!(write(revolve(true, None)).1["symmetric"], json!(true));
+        assert_eq!(write(revolve(false, Some("d4"))).1["angle2"], json!("d4"));
     }
 
     #[test]
@@ -22666,6 +22892,38 @@ mod tests {
         let arc = |from, sweep| front(Piece::Arc { c: [0.0, 0.0], r: 2.0, from, sweep });
         assert_eq!(arc(0.0, std::f64::consts::PI), ([5.0, 0.0, 2.0], [0.0, 0.0, 1.0]));
         assert_eq!(arc(std::f64::consts::PI, -std::f64::consts::PI), ([5.0, 0.0, 2.0], [0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn the_front_of_a_turned_curve_turns_with_it() {
+        // a point 2 beside an axis along y through x = 1, in a sketch in the plane z = 0
+        let axis = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        let front = |point, normal, angle: f64| {
+            let round = |v: [f64; 3]| v.map(|c| (c * 1e6).round() / 1e6 + 0.0);
+            front_turned((point, normal), axis, [0.0, 0.0, 1.0], angle.to_radians()).map(|(p, n)| (round(p), round(n)))
+        };
+        let (point, out, up) = ([3.0, 5.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert_eq!(front(point, out, 0.0), Some((point, out)));
+        assert_eq!(front(point, out, 90.0), Some(([1.0, 5.0, 2.0], [0.0, 0.0, 1.0])));
+        assert_eq!(front(point, out, -90.0), Some(([1.0, 5.0, -2.0], [0.0, 0.0, -1.0])));
+        assert_eq!(front(point, up, 90.0), Some(([1.0, 5.0, 2.0], up)));
+        // on the axis's other side; on the axis
+        assert_eq!(front([-1.0, 5.0, 0.0], out, 90.0), Some(([1.0, 5.0, 2.0], [0.0, 0.0, -1.0])));
+        assert_eq!(front([1.0, 5.0, 0.0], out, 90.0), None);
+    }
+
+    #[test]
+    fn curves_in_another_plane_get_axes_along_the_components() {
+        // in y = 0 and in y = 5, whichever way the points go round
+        let plane = |points: &[[f64; 3]]| neat_plane(points).unwrap().map(|v| v.map(|c| c + 0.0));
+        assert_eq!(plane(&[[0.0; 3], [0.0, 0.0, 9.0], [4.0, 0.0, 9.0]]), [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]);
+        assert_eq!(plane(&[[4.0, 5.0, 9.0], [0.0, 5.0, 9.0], [0.0, 5.0, 1.0]]), [[0.0, 5.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]]);
+        // a tilted one: right-angled, and the points lie in it
+        let points = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let [o, x, y] = neat_plane(&points).unwrap();
+        assert!(dot(x, y).abs() < 1e-12 && (dot(x, x) - 1.0).abs() < 1e-12 && (dot(y, y) - 1.0).abs() < 1e-12);
+        assert!(points.iter().all(|p| dot([0, 1, 2].map(|k| p[k] - o[k]), cross(x, y)).abs() < 1e-12));
+        assert_eq!(neat_plane(&[[0.0; 3], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [1.0, 1.0, 1.0]]), None);
     }
 
     #[test]

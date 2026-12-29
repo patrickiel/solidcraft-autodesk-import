@@ -835,14 +835,16 @@ component stays its solids):
 - Every revolve (FORMAT.md "Revolve") has the header that is read (`revolve-header` with
   its class version) and the operation new body, join, cut or intersect
   (`revolve-operation`). Its settings say how it turns (`turn`):
-  - One angle: the five bytes `00 01 01 00 00`, the four `00 01 00 00` of class version 1,
-    and with a full turn only `01 01 01 00 00` and `00 00 01 00 00`.
+  - One angle: the five bytes `00 01 01 00 00`, and with a full turn only `01 01 01 00 00`
+    and `00 00 01 00 00`.
   - Symmetric, `00 01 01 01 00`: AgainstAngle equals AlongAngle, and the two make no more
     than a full turn, or each is one.
   - Two angles, `00 01 01 00 01`: neither is zero, and the two make no more than a full turn.
 
-  Refused: `revolve-kind` with `a surface body` (b2 = 0) or `a setting not known` (every
-  other, those of class version 1 too, which no solid shows); `revolve-extent` with `to an
+  Class version 1 has four bytes, the same without the second. Refused: `revolve-kind` with
+  `a surface body` (b2 = 0, unless a later Thicken thickens the
+  body: "Surfaces a Thicken thickens" below) or `a setting not known` (every
+  other; of class version 1 only one angle and symmetric are known); `revolve-extent` with `to an
   object` (one of the references every revolve seen leaves null is set), `angle not read`,
   `no angle` (0 or more than a full turn), `more than a full turn` (the two sides), `a
   negative angle with a second side` (no sample), `symmetric, two angles`, `a second angle
@@ -854,11 +856,16 @@ component stays its solids):
   - a sketch line picked without a copy: the one line of that sketch with that number,
     through the sketch's frame (`sketch line not found`);
   - a face: the one line on which all stored cylinders with exactly the tags of the recipe's
-    one entry have their axis. The copies `C46D3EEB` are not asked, nor their number (`the
+    one entry have their axis; where no face has just them, all that have them among others
+    (FORMAT.md "A face goes on taking in tags after it was picked"). The copies `C46D3EEB` are not asked, nor their number (`the
     axis of a face:` with `face not read`, `face not stored`, `no cylinder`, `stored in
     several places`).
 
-  Each is moved by the holder's transform. The profile is asked as an extrude's; a face as
+  Each is moved by the holder's transform. A sketch of lines that lie together in another plane
+  than its frame's (FORMAT.md, the same words) is written as one sketch in that plane when a
+  full turn of a profile of it makes a solid (`history::sketch_apart`): which way the plane
+  faces is not known, and a full turn is the same either way. For any other turn it stays as
+  the frame has it, and the profile is refused. The profile is asked as an extrude's; a face as
   the profile is `profile-faces` with `a revolve's`.
 - Every sweep (FORMAT.md "Sweep") has the header that is read (`sweep-header` with its
   class version), the operation new body, join or cut (`sweep-operation`) and carries a region of
@@ -992,8 +999,8 @@ component stays its solids):
   of the volume, `tolerance_mm` 0.01935). No file reaches the check with a join yet.
 
   Every other surface but those of the next item is refused by the feature that made it
-  (`thicken-surface` with `body made by KIND`: SurfaceOffset 11, Extrude 2, Revolve and
-  SurfaceStitch 1 each), so
+  (`thicken-surface` with `body made by KIND`: SurfaceOffset 11, Extrude 2,
+  SurfaceStitch 1), so
   that the list of blockers counts it as following where that feature is not read. In front
   of it, each by its own name: a record that is not read (`thicken-header` with its class
   version), an operation other than new body and join (`thicken-operation` with `cut` or
@@ -1023,11 +1030,11 @@ component stays its solids):
   - Histories by it, on both routes: `2-17 Surface Modeling Example File.f3d` exactly (its Patch
     unused); `7-7 Example File.f3d` and `7-7 End File.f3d` within the tolerance (`tolerance_mm` 0.01935,
     from their Thicken).
-- **Surfaces a Thicken thickens.** A Loft or an extrude that makes a surface body is
-  SolidCraft's own surface feature (`Feature::Surface`: `surface_loft`, `surface_extrude`)
+- **Surfaces a Thicken thickens.** A Loft, an extrude or a revolve that makes a surface body is
+  SolidCraft's own surface feature (`Feature::Surface`: `surface_loft`, `surface_extrude`, `surface_revolve`)
   when a later Thicken of the component thickens that body (`history::sheet_of`): then the
   stored solids prove it. Any other keeps its refusal (`loft-surface`, `profile-sketch` with
-  `single sketch curves`), as nothing would show it wrong. Such a body is counted and guarded
+  `single sketch curves`, `revolve-kind` with `a surface body`), as nothing would show it wrong. Such a body is counted and guarded
   as a Form's surface (above); a feature other than those a Form's surface may have that names it
   refuses the component (`surface-reshaped`).
   - A Loft: a new body, two sections of single sketch curves, or more with rails, nothing
@@ -1039,20 +1046,27 @@ component stays its solids):
     read`).
   - An extrude: a new body from its sketch's plane by a distance, one way or symmetric,
     without a taper, of single curves of one sketch (`extrude-surface` with the reason).
+  - A revolve: a new body from single curves of one sketch, its turn and its axis as a
+    solid's (`revolve-surface` with `sketch curve not read`, `curve on its axis` or what the
+    curves are not).
   - The Thicken's sign counts along the stored normal, SolidCraft's along its own surface's:
-    a curve's direction × the sketch's normal, whichever way it is extruded, an arc always
+    a curve's direction × the sketch's normal, whichever way it is extruded or turned (of a revolve turned about its axis with the
+    curve), an arc always
     counter-clockwise, of a run the first curve listed. The stored copy of the picked face
     says whether the two agree at a point; if not, the sign is turned (`thicken-side` with
-    `face not kept`). A loft's front is not told, so one side of it is refused (`thicken-side`
+    `face not kept`). A Thicken that picks the whole body has no copy of a face: the body's
+    copy names its record, and its faces with a tag of the feature that made the surface are
+    asked. A loft's front is not told, so one side of it is refused (`thicken-side`
     with `of a loft`). To both sides it is one `symmetric` Thicken of `2 * NAME`.
   - `Turbine.f3d` has its history by it, within the tolerance (`tolerance_mm` 0.0093).
     `Design 16 v1.f3d` is read whole and stays its exact solid (`history-rebuild`): SolidCraft
     does not build its fillet of 35 mm on the four corners of a band 70 mm wide, a full round
     at each end (WORKING-NOTES.md); its loft already differs (REFUSALS.md). With the file's own surface as an import it builds that
     one and not the next fillet, of 1 mm, so an import would gain nothing.
-  - A revolve that makes a surface is not written: the three there are gain no component
-    (that of `TheHelmet.f3z` was not looked at again since its Mesh is passed over, the two of `entire assembly v5.f3z` are not
-    thickened).
+  - The component `TheHelmet v25` of `TheHelmet.f3z` has its history by its surface revolve,
+    within the tolerance (`tolerance_mm` 0.04995), checked alone: the whole file is over the
+    check's memory and time.
+  - Not thickened, so refused: the two surface revolves of `entire assembly v5.f3z`.
 - Every Box, Cylinder, Sphere and Torus (FORMAT.md "Box and Cylinder", "Sphere", "Torus") has the record that is read
   (`box-record`, `cylinder-record`, `sphere-record`, `torus-record` with its class version; `position not known`), the operation new body, join or
   cut (`primitive-operation`), a right-handed frame of unit axes (`primitive-place` with `no
