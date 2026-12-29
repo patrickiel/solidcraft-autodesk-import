@@ -96,7 +96,7 @@ const ENTRIES: &[(&str, &str)] = &[
     ("27ecb60f", "derived assembly"),
     ("ec2d4c66", "imported mesh"),
     ("c098d3cf", "iFeature"),
-    ("a37b053c", "sketch driven pattern"),
+    (crate::nodes::SKETCH_PATTERN, "sketch driven pattern"),
     ("39ddc933", "finishes"),
     ("cadc79f0", "A-side definition"),
     ("220226d5", "sketch blocks"),

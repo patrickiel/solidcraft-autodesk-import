@@ -595,7 +595,11 @@ The history of a part is a tree of labels. Checked on the 1110 distinct parts of
   feature nodes are nested, e.g. `Plate1` under a Face `c4c14b90`, surfaces under Sculpt and
   Stitch, the `TaggingFeature` and `Solid1::x.ipt` under a derived part `255d7ed7`, features
   under client features `4ef32ef0`, Flange `c3dddc08`, Contour Flange `a03874b0`, Direct Edit
-  `1f6d59f6`. A nested feature acts where its parent stands. The document node `90874d63`
+  `1f6d59f6`, Unfold `f3dba9d8`, Refold `3902e4d1`, imported files `fbc6c635` and `9c9e3cb3`
+  (the holder of the base feature `c2ef1cc7`). These entries only hold: what they do is in
+  the features below them. The sketch driven pattern `a37b053c` is not one of them: it lists
+  the features it repeats and makes the copies itself. A nested feature acts where its parent
+  stands. The document node `90874d63`
   also lists nodes, in creation order: not the history.
 - Every feature node of every part is in some label's `children`: there are no features
   outside the tree.
@@ -769,7 +773,7 @@ names are in `crates/inventor-core/src/kinds.rs`.
   parts, named after the `.iam`; it makes the solid itself), iFeature `c098d3cf` (105),
   client feature `4ef32ef0`, imported file `fbc6c635`, `Finishes` `39ddc933` (29, never
   changes a solid), `A-Side Definition` `cadc79f0` (11, never), `Blocks` `220226d5` (the folder
-  of the sketch blocks, 23, never), `Sketch Driven Pattern` `a37b053c` (1), and an imported
+  of the sketch blocks, 23, never), `Sketch Driven Pattern` `a37b053c` (69 in 43 parts), and an imported
   mesh `ec2d4c66` (27 parts, class zero or `236f3f27`: labelled by the name of an `.stl` file whose path stands in the
   part, with a translation report that lists `Meshes`; 20 of the 27 hold no solid).
 

@@ -630,10 +630,13 @@ before that entry (it acts where its parent stands). Every entry ends as one of:
   it under "Lost features by kind";
 - nothing: the folders `Solid Bodies` / `Surface Bodies`, the origin, the end marker, 2D
   sketches (converted with the feature that uses them), entries that only hold nested
-  features (those are reported one by one), work planes, work axes, work points and UCS
+  features (`nodes::HOLDERS`; those are reported one by one), work planes, work axes, work points and UCS
   (no step of the history: "Work planes, axes and points" carries them over or names
   them), and the annotations folder: it makes no geometry (FORMAT.md) and is not reported,
   a known gap in "nothing is dropped silently".
+- Any other entry that holds features is itself lost by name, `feature-kind`, beside them: the
+  sketch driven pattern (it repeats what it holds), a derived assembly (`forearm.ipt`) and any
+  kind not seen yet.
 - Feature nodes that the tree of the first root does not reach (a part without a labelled
   root; the flat pattern under a second root) follow in node order and are treated as
   features.

@@ -45,6 +45,15 @@ pub const MIRROR: &str = "fad9a9b5";
 /// Pattern features (FORMAT.md "Patterns").
 pub const RECTANGULAR_PATTERN: &str = "20673244";
 pub const CIRCULAR_PATTERN: &str = "06977131";
+/// A copy at each point of a sketch.
+pub const SKETCH_PATTERN: &str = "a37b053c";
+/// Entries that only hold features and do nothing beside them (FORMAT.md "History"): a derived
+/// part, a client feature, Face, Flange, Contour Flange, Unfold, Refold, Direct Edit, an
+/// imported file (two kinds) and the holder of its base feature.
+pub const HOLDERS: [&str; 11] = [
+    "255d7ed7", CLIENT_FEATURE, "c4c14b90", "c3dddc08", "a03874b0", "f3dba9d8", "3902e4d1",
+    "1f6d59f6", IMPORTED_FILE, "9c9e3cb3", BASE_HOLDER,
+];
 /// The part itself; its label lists the history (FORMAT.md "History").
 pub const ROOT: &str = "90874d16";
 /// The end-of-part marker in the history.

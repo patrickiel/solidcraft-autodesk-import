@@ -4663,6 +4663,7 @@ impl<'a> Converter<'a> {
                     }
                     let kind = m.type_of(e).unwrap_or("");
                     let class = self.tree.get(&e).map(|(c, _)| c.as_str()).unwrap_or("");
+                    let holds = held.iter().any(|&h| is_feature(h));
                     out.push(if is_feature(e) {
                         if ended {
                             Entry::Aside(e, "it stands below the end-of-part marker")
@@ -4711,7 +4712,18 @@ impl<'a> Converter<'a> {
                                 Entry::Group(e)
                             }
                             // its features are entries themselves
-                            _ if held.iter().any(|&h| is_feature(h)) => continue,
+                            _ if holds && n::HOLDERS.contains(&kind) => continue,
+                            // it works on the features it holds (a sketch driven pattern), or
+                            // is of a kind that is not known: a step of its own
+                            _ if holds => {
+                                if ended {
+                                    Entry::Aside(e, "it stands below the end-of-part marker")
+                                } else if m.switched_off(e) {
+                                    Entry::Aside(e, SUPPRESSED)
+                                } else {
+                                    Entry::Unknown(e)
+                                }
+                            }
                             // an imported file: the base feature in its holder is the entry
                             n::IMPORTED_FILE
                                 if !held.is_empty()
@@ -12002,6 +12014,61 @@ mod tests {
 
     /// A count that is only a reference to a parameter written as a length keeps its number: the
     /// reference would hand the length on. One to another count stays a reference.
+    /// What is lost of a part whose history is one entry of a type that holds a feature.
+    fn lost_of_a_holder(kind: &str) -> Vec<(&'static str, String, String)> {
+        use crate::formula::tests::{nodes, B};
+        let l = crate::layouts::Layout::for_year(2016);
+        let label = |owner: u32, name: &str, children: &[u32]| {
+            let b = B::default().zeros(14 + l.content_pad).r(owner).zeros(12);
+            b.list(2, children).text(name).zeros(4)
+        };
+        let raw = nodes(vec![
+            (n::ROOT, B::head(&l)),
+            (n::LABEL, label(1, "", &[3])),
+            (kind, B::head(&l).zeros(20)),
+            (n::LABEL, label(3, "Holder1", &[5])),
+            (n::FEATURE, B::head(&l).u32(0).list(2, &[])),
+            (n::LABEL, label(5, "Inner1", &[])),
+        ]);
+        let m = Model::new(&raw, &l);
+        let none = || Err(String::new());
+        let out = Converter::new(
+            &m,
+            None,
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &|_| none().map(|()| unreachable!()),
+            &[],
+            &[],
+            &Default::default(),
+        )
+        .run();
+        let lost = out.losses.into_iter();
+        lost.map(|l| (l.code, l.subject, l.message)).collect()
+    }
+
+    #[test]
+    fn an_entry_that_holds_features_is_named_unless_it_only_holds_them() {
+        let names = |kind: &str| -> Vec<String> {
+            lost_of_a_holder(kind).into_iter().map(|l| l.1).collect()
+        };
+        for kind in n::HOLDERS {
+            assert!(!names(kind).contains(&"Holder1".to_string()), "{kind}");
+            assert!(names(kind).contains(&"Inner1".to_string()), "{kind}");
+        }
+        for (kind, said) in [(n::SKETCH_PATTERN, "sketch driven pattern"), ("0badf00d", "")] {
+            let lost = lost_of_a_holder(kind);
+            let named = lost.iter().find(|l| l.1 == "Holder1").expect(kind);
+            assert_eq!(named.0, "feature-kind");
+            assert!(named.2.contains(said), "{}", named.2);
+            assert!(names(kind).contains(&"Inner1".to_string()));
+        }
+    }
+
     #[test]
     fn a_reference_to_a_parameter_of_another_unit_keeps_the_value() {
         use crate::formula::tests::{nodes, B};
