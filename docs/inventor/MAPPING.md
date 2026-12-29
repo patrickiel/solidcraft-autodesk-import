@@ -726,7 +726,10 @@ gets that are not construction geometry, in the stored coordinates:
    without crossing touch in one point (a line tangent to an arc). A curve drawn twice in the
    same place counts once, and so do two pieces between the same two points whose middles
    lie within 1e-6 of the size (an arc that starts on a line and runs beside it to the
-   line's end: Fusion's `single chanel pipette holder (spring).f3d`, Sketch3). Curves outside the box of the profile's loops are left out.
+   line's end: Fusion's `single chanel pipette holder (spring).f3d`, Sketch3). A line drawn
+   on another within 1e-7 of the size is not cut where the two cross, only at the ends: the
+   crossing is rounding, and with a third line there a region was lost (`BF12 Riser` of
+   Fusion's `BKHM12_BF12_Risers.f3d`, Sketch4). Curves outside the box of the profile's loops are left out.
 2. The pieces around each point are sorted by the direction in which they leave it (pieces that
    leave in the same direction, such as a line and an arc tangent to it, by how they bend). Going
    along a piece and taking the next piece clockwise at its end, again and again, walks around

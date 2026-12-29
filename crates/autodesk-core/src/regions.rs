@@ -409,6 +409,12 @@ fn meet(p: &Piece, q: &Piece, touch: f64) -> Vec<V2> {
             if den.abs() <= 1e-12 * hypot(e[0], e[1]) * hypot(f[0], f[1]) {
                 return Vec::new();
             }
+            // one drawn on the other, off by less than two points are told apart: their ends cut
+            // them; where they cross is rounding, and a third line there does not cross so
+            let on = |x: V2, line: &Piece| dist(line.at(line.along(x)), x) <= 0.1 * touch;
+            if on(a, q) && on(b, q) || on(c, p) && on(d, p) {
+                return Vec::new();
+            }
             let w = sub(c, a);
             let t = (w[0] * f[1] - w[1] * f[0]) / den;
             vec![[a[0] + e[0] * t, a[1] + e[1] * t]]
@@ -879,6 +885,24 @@ mod tests {
         assert_eq!(slivers, 0);
         let [p] = picks[..] else { panic!("{picks:?}") };
         assert!((p[0] - 15.0).abs() < 0.4 && (p[1] - 10.5).abs() < 0.4, "{p:?}");
+    }
+
+    /// Three lines on one side of a rectangle, two of them askew by some nanometres and so
+    /// crossing there: the rectangle is one region (`BKHM12_BF12_Risers.f3d`, Sketch4 of
+    /// `BF12 Riser`).
+    #[test]
+    fn lines_drawn_on_each_other_askew() {
+        let left = -165.679922104685;
+        let mut curves = square(left, 324.525230407656, -135.679922104799, 360.025230407656);
+        curves.extend([
+            Shape::Segment([left, 359.025230404347], [-135.679922104799, 359.025230407656]),
+            Shape::Segment([-165.679922104912, 359.025230404347], [-165.679922102851, 339.025230404347]),
+            Shape::Segment([-165.679922102851, 339.025230404347], [-135.679922104799, 339.02523041053]),
+            Shape::Segment([-165.679922102892, 340.025230404347], [-165.679922104685, 358.025230404347]),
+        ]);
+        let (points, slivers) = picks_with_strips(&curves, &[ring(&curves[..4], true)]).unwrap();
+        assert_eq!((points.len(), slivers), (3, 0), "{points:?}");
+        assert!(points.iter().any(|p| p[1] > 340.0 && p[1] < 358.0), "{points:?}");
     }
 
     #[test]
