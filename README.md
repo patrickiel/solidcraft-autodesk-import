@@ -10,11 +10,11 @@
 
 <!-- overview: written by tools/record_run.py from the recorded runs and docs/readers.json -->
 <p align="center">
-  <img src="docs/img/overview.svg" alt="Fusion designs: 47 % fully imported, 36 % shape only, 17 % not yet; Inventor parts: 74 % fully imported, 23 % shape only, 3 % not yet (fully imported by other readers: Dutchman Convert 40 %, cadmpeg 28 %)" width="760">
+  <img src="docs/img/overview.svg" alt="Fusion designs: 47 % fully imported, 36 % shape only, 17 % not yet; Inventor parts: 80 % fully imported, 19 % shape only, 1 % not yet (fully imported by other readers: Dutchman Convert 40 %, cadmpeg 28 %)" width="760">
 </p>
 
-Measured on 687 real Fusion designs (run of 28 December 2026) and 16,948 real Inventor parts (run of 27 December 2026) that hold a solid.
-Of 8,304 real Inventor assemblies, 71 % open with every part in its place; of the 7,437 that hold a solid, 57 % are fully imported, every part included.
+Measured on 687 real Fusion designs (run of 28 December 2026) and 16,948 real Inventor parts (run of 29 December 2026) that hold a solid.
+Of 8,304 real Inventor assemblies, 74 % open with every part in its place; of the 7,454 that hold a solid, 61 % are fully imported, every part included.
 Other Inventor readers, by version and day of the test: Dutchman Convert 0.3.0 (28 November 2026), cadmpeg 0.6.12 (28 November 2026).
 [All test runs](docs/RESULTS.md)
 <!-- /overview -->

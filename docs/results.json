@@ -4361,5 +4361,135 @@
     }
    ]
   }
+ },
+ {
+  "run": 79,
+  "date": "2026-12-29",
+  "time": "10:54",
+  "commit": "8dfbc47",
+  "change": "SolidCraft 0.72.1: more sketches, patterns, revolves and moved stored solids read",
+  "parts": 17716,
+  "exact": 8212,
+  "within_tolerance": 124,
+  "import_only": 5229,
+  "differs": 3187,
+  "no_reference": 135,
+  "no_solid": 768,
+  "other": 61,
+  "distinct_parts": 11978,
+  "distinct_exact": 5174,
+  "percent": {
+   "exact": 46.35,
+   "within_tolerance": 0.7,
+   "import_only": 29.52,
+   "differs": 17.99,
+   "no_reference": 0.76,
+   "no_solid": 4.34,
+   "other": 0.34,
+   "distinct_exact": 43.2,
+   "plugin_history": 47.06
+  },
+  "plugin": {
+   "history": 8338,
+   "import_only": 5224,
+   "exact_body": 3187,
+   "history_unchecked": 901,
+   "not_known": 66,
+   "exact_but_exact_body": 21
+  },
+  "seconds": 8082,
+  "new_timeouts": [
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Engine Case Side.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "enclosure.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "COMPASS_Baseplate_base.ipt",
+    "before": "DIFFERS"
+   },
+   {
+    "file": "Zapdos Pokemon Card.ipt",
+    "before": "NO REFERENCE"
+   },
+   {
+    "file": "NEMA17.ipt",
+    "before": "NO REFERENCE"
+   }
+  ],
+  "solidcraft": "0.72.1",
+  "assemblies": {
+   "assemblies": 8304,
+   "exact": 6163,
+   "incomplete": 1056,
+   "differs": 5,
+   "no_reference": 1009,
+   "timeout": 28,
+   "error": 43,
+   "percent": {
+    "exact": 74.22,
+    "incomplete": 12.72,
+    "differs": 0.06,
+    "no_reference": 12.15,
+    "timeout": 0.34,
+    "error": 0.52
+   },
+   "occurrences": {
+    "read": 243102,
+    "placed": 217341,
+    "suppressed": 146,
+    "left_out": 25187,
+    "left_out_by_reason": {
+     "part-no-solid": 13061,
+     "part-not-found": 9682,
+     "occurrence-no-document": 2346,
+     "part-solid-refused": 40,
+     "document-inside": 25,
+     "occurrence-no-placement": 18,
+     "weld-beads-not-placed": 15
+    }
+   },
+   "bodies": {
+    "expected": 338106,
+    "measured": 282200,
+    "placement_only": 55479,
+    "not_compared": 429
+   },
+   "constraints": {
+    "read": 232825,
+    "written": 71636,
+    "refused": 6210,
+    "not_imported": 154979
+   },
+   "imported": {
+    "full": 4539,
+    "shape": 1613,
+    "not_yet": 1302,
+    "unknown": 11,
+    "nothing_to_place": 850
+   },
+   "seconds": 9333,
+   "new_timeouts": [
+    {
+     "file": "Haxagonal_Hive.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    },
+    {
+     "file": "benchtop-mesoSPIM_latest.iam",
+     "before": "ASSEMBLY INCOMPLETE"
+    }
+   ]
+  }
  }
 ]
