@@ -13,6 +13,7 @@
 use serde_json::{json, Value};
 
 use crate::document;
+use crate::drawn;
 use crate::model::{Fillet, FilletWay, Loss, Part, SketchPlane, Step};
 use crate::oracle::{self, Measure, Tolerance, Verdict};
 use crate::Reference;
@@ -708,6 +709,33 @@ fn off_faces(
     }
 }
 
+/// Such a history with the edges its sketches project drawn where the file has them: the edge
+/// SolidCraft finds can be another or a part of the file's, without a word on the sketch. Kept
+/// only when the bodies equal the stored solid.
+fn edges_drawn(
+    run: &mut Run<'_>,
+    written: Written,
+    reply: Value,
+    want: &Measure,
+    tolerance: &Tolerance,
+    checked: &Checked,
+) -> (Written, Value) {
+    if !whole_but_other(&written, &reply, want, tolerance, checked) {
+        return (written, reply);
+    }
+    let Some(part) = drawn::everywhere(&written.part) else {
+        return (written, reply);
+    };
+    if !run.goes_on("the projected edges of its sketches were not tried drawn") {
+        return (written, reply);
+    }
+    let other = Written::new(part, run.name);
+    match run.open(&other, None) {
+        Ok(end) if equal(want, &end, tolerance) => (other, end),
+        _ => (written, reply),
+    }
+}
+
 /// A history SolidCraft builds whole whose bodies are not the stored solid (`want`), although
 /// no lost feature counts: its fillets of several edges are asked edge by edge where the
 /// bodies depart from the file's, and that is kept only when the bodies at the end equal
@@ -894,6 +922,35 @@ fn helped(
                 continue;
             }
         }
+        // an extrude in whose sketch SolidCraft finds no profile: the edges the sketch projects
+        // are drawn as the file has them, kept when the extrude is built from them
+        let mut found = None;
+        for (at, why) in &out {
+            let name = written.part.steps[*at].name().to_string();
+            let Why::Refused(error) = why else { continue };
+            if !drawn::no_profile(error) || asked.contains(&name) {
+                continue;
+            }
+            asked.push(name.clone());
+            let Some((part, _)) = drawn::for_feature(&written.part, &name) else {
+                continue;
+            };
+            if !run.goes_on("the projected edges of its sketch were not tried drawn") {
+                break;
+            }
+            let other = Written::new(part, run.name);
+            if let Ok(end) = run.open(&other, None) {
+                if !failed_features(&end).iter().any(|(_, n, _)| *n == name) {
+                    found = Some((other, end));
+                    break;
+                }
+            }
+        }
+        if let Some((other, end)) = found {
+            written = other;
+            reply = end;
+            continue;
+        }
         // left out, with what is built from it
         let (part, left) = without(&written.part, &out);
         let other = Written::new(part, run.name);
@@ -1031,6 +1088,8 @@ pub fn check(
                 by_edges(&mut run, written, reply, &want, &r.tolerance, &mut checked);
             (written, reply) =
                 off_faces(&mut run, written, reply, &want, &r.tolerance, &mut checked);
+            (written, reply) =
+                edges_drawn(&mut run, written, reply, &want, &r.tolerance, &checked);
         }
     }
     checked.spent = run.spent;
@@ -1531,6 +1590,70 @@ mod tests {
             assert_eq!(checked.given() == oracle::Given::HistoryExact, kept);
             assert_eq!(!checked.freed.is_empty(), kept);
             assert_eq!(checked.losses.iter().any(|l| l.code == "sketch-face"), kept);
+        }
+    }
+
+    /// A sketch that projects a round body edge: the plate, with such a circle in its sketch.
+    fn projects_an_edge() -> Part {
+        let mut part = sample(None, 1);
+        for step in &mut part.steps {
+            if let Step::Sketch(s) = step {
+                s.items.push(crate::model::Item::ProjectedCircle {
+                    id: "c1".into(),
+                    at: [11.0, 10.0, 0.0],
+                    center_at: [10.0, 10.0],
+                    radius: 1.0,
+                    construction: false,
+                    body: None,
+                });
+            }
+        }
+        part
+    }
+
+    fn drawn_in(d: &Value) -> bool {
+        // a projected curve is a link to its edge
+        let mut features = d["features"].as_array().unwrap().iter();
+        !features.any(|f| {
+            let links = f["sketch"]["links"].as_array();
+            links.is_some_and(|l| l.iter().any(|l| l["source"]["type"] == "edge"))
+        })
+    }
+
+    /// The extrude is refused while its sketch projects the edge; drawn, it is built. Where it
+    /// is refused all the same it is left out and the edge stays projected.
+    #[test]
+    fn an_edge_is_drawn_when_the_profile_is_not_found() {
+        for helps in [true, false] {
+            let says = |d: &Value, after: Option<u64>| {
+                let refused = !(helps && drawn_in(d));
+                let timeline = timeline(d, after, |f| {
+                    (refused && f["type"] == "extrude").then_some("unknown profile at [1, 2]")
+                });
+                Ok(json!({ "bodies": [body(100.0)], "timeline": timeline }))
+            };
+            let (checked, _) = run(projects_an_edge(), says, Ok(100));
+            assert_eq!(checked.given() == oracle::Given::HistoryExact, helps);
+            assert_eq!(checked.left_out.is_empty(), helps);
+            assert_eq!(drawn_in(&checked.document), helps);
+            let named = checked.all_losses().filter(|l| l.code == "projection");
+            assert_eq!(named.count(), usize::from(helps));
+        }
+    }
+
+    /// Nothing is refused and the history is another solid: the edges are drawn only when
+    /// that builds the file's.
+    #[test]
+    fn edges_are_drawn_only_for_the_files_solid() {
+        for (drawn, kept) in [(100.0, true), (95.0, false)] {
+            let says = |d: &Value, after: Option<u64>| {
+                let volume = if drawn_in(d) { drawn } else { 90.0 };
+                let timeline = timeline(d, after, |_| None);
+                Ok(json!({ "bodies": [body(volume)], "timeline": timeline }))
+            };
+            let (checked, _) = run(projects_an_edge(), says, Ok(100));
+            assert_eq!(checked.given() == oracle::Given::HistoryExact, kept);
+            assert_eq!(checked.all_losses().any(|l| l.code == "projection"), kept);
         }
     }
 

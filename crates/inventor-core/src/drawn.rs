@@ -1,0 +1,276 @@
+//! A sketch with its projected body edges drawn where the file has them, for an extrude in
+//! whose sketch SolidCraft finds no profile (docs/inventor/MAPPING.md "A profile SolidCraft
+//! does not find").
+
+use std::collections::HashMap;
+
+use crate::model::{
+    ArcSource, Constraint, Item, Loss, Part, Place, ProjectionSource, Sketch, Step,
+};
+
+/// Whether `error` is SolidCraft's word for a profile point in no region of the sketch.
+pub fn no_profile(error: &str) -> bool {
+    error.contains("unknown profile at")
+}
+
+/// The part with the body edges the sketch of the feature `name` projects drawn and fixed
+/// where the file has them, and that sketch's name; `None` when the feature is no extrude or
+/// revolve or its sketch projects no edge. The loss stands last.
+pub fn for_feature(part: &Part, name: &str) -> Option<(Part, String)> {
+    let sketch = part.steps.iter().find_map(|s| match s {
+        Step::Extrude(e) if e.name == name => Some(e.sketch.clone()),
+        Step::Revolve(r) if r.name == name => Some(r.sketch.clone()),
+        _ => None,
+    })?;
+    Some((in_sketch(part, &sketch)?, sketch))
+}
+
+/// The part with the body edges `sketch` projects drawn because SolidCraft finds no profile;
+/// `None` when it projects none.
+pub fn in_sketch(part: &Part, sketch: &str) -> Option<Part> {
+    let why = "SolidCraft finds no closed profile with the edges as it projects them";
+    drawn(part, |s| s.name == sketch, why)
+}
+
+/// The part with the body edges of every sketch drawn because the history builds another
+/// solid; `None` when no sketch projects one.
+pub fn everywhere(part: &Part) -> Option<Part> {
+    let why = "with the edges as SolidCraft projects them the history builds another solid";
+    drawn(part, |_| true, why)
+}
+
+fn drawn(part: &Part, which: impl Fn(&Sketch) -> bool, why: &str) -> Option<Part> {
+    let mut part = part.clone();
+    let before = part.losses.len();
+    for step in &mut part.steps {
+        let Step::Sketch(s) = step else { continue };
+        let drawn = if which(s) { draw(s) } else { 0 };
+        if drawn > 0 {
+            part.losses.push(Loss {
+                severity: "degraded",
+                subject: s.name.clone(),
+                message: format!(
+                    "the {drawn} projected edge(s) in sketch {} are drawn where the file has them and no longer follow the model ({why})",
+                    s.name
+                ),
+                code: "projection",
+            });
+        }
+    }
+    (part.losses.len() > before).then_some(part)
+}
+
+/// Draws the projected edges of `sketch` and gives their number. The curves keep their ids.
+/// SolidCraft numbers the points of projections, ellipses and splines `p1`, `p2`, ... through
+/// the sketch: those of a drawn curve get its own names, the others move up.
+fn draw(sketch: &mut Sketch) -> usize {
+    let (mut old, mut new, mut drawn) = (0, 0, 0);
+    let mut names: HashMap<String, String> = HashMap::new();
+    let mut items = Vec::with_capacity(sketch.items.len());
+    for mut item in std::mem::take(&mut sketch.items) {
+        rename(&mut item, &names);
+        let own: &[&str] = match &item {
+            Item::Projection {
+                source: ProjectionSource::Edge(_),
+                ..
+            } => &["start", "end"],
+            Item::ProjectedArc {
+                source: ArcSource::Edge(_),
+                ..
+            } => &["center", "start", "end"],
+            Item::ProjectedCircle { .. } => &["center"],
+            _ => &[],
+        };
+        let numbered = match &item {
+            Item::Projection { .. } | Item::Ellipse { .. } => 2,
+            Item::ProjectedArc { .. } => 3,
+            Item::ProjectedCircle { .. } => 1,
+            Item::Spline { points, .. } => points
+                .iter()
+                .filter(|(p, _)| matches!(p, Place::At(_)))
+                .count(),
+            _ => 0,
+        };
+        for k in 0..numbered {
+            old += 1;
+            let name = match (own.get(k), curve_id(&item)) {
+                (Some(end), Some(id)) => format!("{id}.{end}"),
+                _ => {
+                    new += 1;
+                    format!("p{new}")
+                }
+            };
+            names.insert(format!("p{old}"), name);
+        }
+        let item = match item {
+            Item::Projection {
+                id,
+                source: ProjectionSource::Edge(_),
+                ends,
+                construction,
+                ..
+            } => Item::Line {
+                id,
+                a: Place::At(ends[0]),
+                b: Place::At(ends[1]),
+                ends,
+                construction,
+            },
+            Item::ProjectedArc {
+                id,
+                source: ArcSource::Edge(_),
+                center_at,
+                start_at,
+                end_at,
+                construction,
+                ..
+            } => Item::Arc {
+                id,
+                center: Place::At(center_at),
+                start: Place::At(start_at),
+                end: Place::At(end_at),
+                center_at,
+                start_at,
+                end_at,
+                clockwise: false,
+                construction,
+            },
+            Item::ProjectedCircle {
+                id,
+                center_at,
+                radius,
+                construction,
+                ..
+            } => Item::Circle {
+                id,
+                center: Place::At(center_at),
+                center_at,
+                radius,
+                construction,
+            },
+            other => {
+                items.push(other);
+                continue;
+            }
+        };
+        let curve = curve_id(&item).unwrap_or_default().to_string();
+        items.push(item);
+        items.push(Item::Fix { curve });
+        drawn += 1;
+    }
+    sketch.items = items;
+    drawn
+}
+
+fn curve_id(item: &Item) -> Option<&str> {
+    match item {
+        Item::Line { id, .. }
+        | Item::Projection { id, .. }
+        | Item::Circle { id, .. }
+        | Item::Arc { id, .. }
+        | Item::ProjectedArc { id, .. }
+        | Item::ProjectedCircle { id, .. } => Some(id),
+        _ => None,
+    }
+}
+
+/// The points `item` names, by their new names.
+fn rename(item: &mut Item, names: &HashMap<String, String>) {
+    let id = |s: &mut String| {
+        if let Some(name) = names.get(s.as_str()) {
+            *s = name.clone();
+        }
+    };
+    let place = |p: &mut Place| {
+        if let Place::Id(s) = p {
+            id(s);
+        }
+    };
+    match item {
+        Item::Line { a, b, .. } => [a, b].into_iter().for_each(place),
+        Item::Circle { center, .. } => place(center),
+        Item::Arc {
+            center, start, end, ..
+        } => [center, start, end].into_iter().for_each(place),
+        Item::Spline { points, .. } => points.iter_mut().for_each(|(p, _)| place(p)),
+        Item::Constraint(c) => match c {
+            Constraint::Coincident { a, b }
+            | Constraint::PointsAligned { a, b, .. }
+            | Constraint::Parallel { a, b }
+            | Constraint::Perpendicular { a, b }
+            | Constraint::Equal { a, b }
+            | Constraint::Tangent { a, b }
+            | Constraint::Concentric { a, b }
+            | Constraint::Symmetric { a, b, .. } => [a, b].into_iter().for_each(id),
+            Constraint::SymmetricCurves { points, .. } => points.iter_mut().for_each(|(a, b)| {
+                id(a);
+                id(b);
+            }),
+            Constraint::Midpoint { point, .. } => id(point),
+            Constraint::Dimension { entities, .. } => entities.iter_mut().for_each(id),
+            Constraint::LineDirection { .. } => {}
+        },
+        Item::Projection { .. }
+        | Item::ProjectedArc { .. }
+        | Item::ProjectedCircle { .. }
+        | Item::Point { .. }
+        | Item::Ellipse { .. }
+        | Item::Fix { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drawn_edges_keep_their_ids_and_the_points_after_them_move_up() {
+        let circle = Item::ProjectedCircle {
+            id: "c1".into(),
+            at: [1.0, 0.0, 0.0],
+            center_at: [0.0, 0.0],
+            radius: 1.0,
+            construction: false,
+            body: None,
+        };
+        let axis = Item::Projection {
+            id: "l1".into(),
+            source: ProjectionSource::Axis("X"),
+            ends: [[-100.0, 0.0], [100.0, 0.0]],
+            construction: true,
+            body: None,
+        };
+        let on = |a: &str, b: &str| {
+            Item::Constraint(Constraint::Coincident {
+                a: a.into(),
+                b: b.into(),
+            })
+        };
+        let mut part = crate::model::tests::sample();
+        let name = match &mut part.steps[0] {
+            Step::Sketch(s) => {
+                s.items = vec![circle, axis.clone(), on("p1", "p3")];
+                s.name.clone()
+            }
+            _ => panic!("the sample starts with a sketch"),
+        };
+        let losses = part.losses.len();
+        let out = in_sketch(&part, &name).unwrap();
+        assert_eq!(out.losses.len(), losses + 1);
+        let Step::Sketch(s) = &out.steps[0] else {
+            panic!("the sketch stays")
+        };
+        let drawn = Item::Circle {
+            id: "c1".into(),
+            center: Place::At([0.0, 0.0]),
+            center_at: [0.0, 0.0],
+            radius: 1.0,
+            construction: false,
+        };
+        let fix = Item::Fix { curve: "c1".into() };
+        assert_eq!(s.items, vec![drawn, fix, axis, on("c1.center", "p2")]);
+        // nothing left to draw
+        assert_eq!(in_sketch(&out, &name), None);
+        assert_eq!(everywhere(&out), None);
+    }
+}
