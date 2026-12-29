@@ -272,8 +272,9 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   the stored solid's two bodies (MAPPING "One body in several pieces").
 - A document extrude's `extent`: `direction` `positive`, `negative` or `symmetric`;
   `convention` `total_distance` (symmetric: the whole length) or `legacy_per_side` (each
-  side's); `through_all: true` with `distance: "0"` and `through_all_to_corner: true` (without it
-  a cut can end inside the body, and nothing says so); `start_offset` moves the start along the
+  side's); `through_all: true` with `distance: "0"`; for a join also `through_all_to_corner: true`
+  (without it the join ends elsewhere, and nothing says so: 14 of 15 on a box, at any slant; a cut, a new body
+  and an intersect are the same with and without it, 48 cuts on such boxes); `start_offset` moves the start along the
   sketch's normal whatever the direction, and a symmetric extent is centred on the moved plane.
   A second side: `distance2`, or `through_all2: true` with `distance2: "0"`; without that
   length the document's second side through all is left out and nothing says so.

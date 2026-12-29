@@ -1421,7 +1421,9 @@ component stays its solids):
   - through all: `through_all` with the distance `0`; one side: the way from
     the start faces it made to its end faces, where a blob keeps both; else `positive`, or
     `negative` when the header's byte P is 1;
-    symmetric: `symmetric`;
+    symmetric: `symmetric`; without
+    `through_all_to_corner`, which changes joins alone (docs/WORKING-NOTES.md): all 180 such extrudes in the
+    histories read from the corpus's files up to 12 MB are cuts;
   - Two sides: the first side as one side is, the second as `distance2`, a length against
     the first side's direction as in the file; or `through_all2` with `distance2` `0`
     (without that length SolidCraft leaves the second side out and says nothing). Both are
