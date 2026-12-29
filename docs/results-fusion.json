@@ -785,5 +785,69 @@
    }
   },
   "seconds": 44246
+ },
+ {
+  "run": 17,
+  "date": "2026-12-29",
+  "time": "18:29",
+  "commit": "6a2eadf",
+  "change": "SolidCraft 0.72.1: a base solid that needs repair and two threads in one history, and a first import keeps such a history",
+  "designs": 2433,
+  "files": 694,
+  "solids": 2278,
+  "incomplete": 14,
+  "no_reference": 49,
+  "no_solid": 91,
+  "timeout": 0,
+  "error": 1,
+  "bodies": 50800,
+  "not_solids": 2966,
+  "solidcraft": "0.72.1-349696-1798206944",
+  "opened": {
+   "files": 694,
+   "exact": 590,
+   "incomplete": 78,
+   "differs": 0,
+   "no_reference": 7,
+   "no_solid": 7,
+   "timeout": 11,
+   "error": 1,
+   "bodies": {
+    "distinct": 30770,
+    "places": 52671
+   },
+   "occurrences": {
+    "read": 30197,
+    "placed": 29404
+   }
+  },
+  "history": {
+   "whole": 250,
+   "partly": 145,
+   "components": 3567,
+   "kept": 2651,
+   "base_only": 3626,
+   "no_history": 3554,
+   "within_tolerance": 8
+  },
+  "plugin": {
+   "files": 694,
+   "exact": 590,
+   "incomplete": 71,
+   "unchecked": 0,
+   "differs": 0,
+   "no_reference": 7,
+   "no_solid": 7,
+   "refused": 1,
+   "timeout": 18,
+   "error": 0,
+   "exact_by_history": {
+    "whole": 243,
+    "no_history": 102,
+    "partly": 106,
+    "solids": 139
+   }
+  },
+  "seconds": 8924
  }
 ]
