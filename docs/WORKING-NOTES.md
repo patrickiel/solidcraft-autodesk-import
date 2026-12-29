@@ -389,7 +389,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   schema, not in its parameter text, and in a design document as the feature's key `corner`):
   own box of 20 mm, three edges at 2 mm, 7886.0 mm³ without and 7885.3333 with it, d³ / 12
   less. The history of `Soft Jaw.f3d` with it on its Chamfer1 gives the stored solid: 182647.39936 mm³ and
-  27722.47129 mm² both, where the default gives 182647.48676 and 27722.87311. The importers do not write it yet.
+  27722.47129 mm² both, where the default gives 182647.48676 and 27722.87311. With fewer than three edges
+  it changes nothing. With `distance2` (an equal one too) or `angle` it builds the mitre and only warns. In a
+  design document any other value (`Chamfer`, `blend`) keeps the whole document from opening. The
+  Fusion importer writes it (`docs/fusion/MAPPING.md` "The corner of three chamfers"), Inventor's not yet.
 - **Patterns can leave copies out** since 0.62.0: `solid.pattern.circular {skip: [k]}`, k from 1,
   the original. Saved, a circular pattern holds `"skip": [[[0, k - 1, 0]], ...]` and, for
   bodies, an empty `body_names` entry for each copy left out. It turns in the positive sense about

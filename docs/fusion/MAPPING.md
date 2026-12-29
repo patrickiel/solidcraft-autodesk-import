@@ -1692,6 +1692,19 @@ component stays its solids):
     between others: refused, `faces of equal height`.
   - A set whose edges need different ones is several chamfers, one for each way, with the same
     parameters (`Chamfer1`, `Chamfer1_2`).
+  - **The corner of three chamfers.** `corner: "chamfer"`, the flat face, is written for a chamfer of
+    one distance and three edges or more whose header says 1 (FORMAT.md "A face at a corner");
+    with fewer edges no corner exists and the key is left out. SolidCraft has the flat face for one
+    distance only: with two, or an angle, it meets in its mitre, and a history with such a
+    corner is not the stored solid. Version 0 and header 2 do not tell the corner: with one distance
+    they are asked for with the mitre, and with the flat face when that gives another solid; loss
+    `chamfer-corner-assumed` (degraded; with 2 always).
+    - The key never costs a history: where SolidCraft refuses a chamfer with it, that chamfer is asked
+      for without, before it is asked for another way (the way the mitre builds with is then tried
+      with the key); and a history that does not give the stored solids with it is asked for once
+      more with the mitre throughout. Loss `chamfer-corner-mitred`.
+    - A corner where edges of different sets meet is not cut flat: each set is a feature of its
+      own, and SolidCraft's corner is one feature's.
 - **Combine** → `combine` (FORMAT.md "Combine"), in its place: operation 0 `join`, 1 `cut`;
   `target` and `tools` the names of the bodies their records' extrudes gave; `keep_tools`.
   A **tool no earlier feature of the component made** (its record's maker is of another
@@ -2798,7 +2811,7 @@ What SolidCraft 0.72.1 can take of them (own blocks and stadiums; how each is wr
   `Prusawire.2026.R1_Modeled_Belts.f3z` has both and nothing else. Read by way of trial (the normal of an elliptical
   cylinder, names matched without a later step's mark, FORMAT.md "Chamfer"; either face at the level
   edge) its history is written whole, and SolidCraft refuses 11 of its fillets, from Fillet1 on, and Chamfer3.
-- **A chamfer's header of 2 or 3:** the choices of `solid.chamfer` are `mitre` and `chamfer`, the
+- **A chamfer's header of 3:** the choices of `solid.chamfer` are `mitre` and `chamfer`, the
   flat face header 1 stands for (`docs/WORKING-NOTES.md` "Chamfers at a corner"); neither is a blend. `Case` of
   `EnderWire-Open-Initial.f3z` is the one component 3 alone holds back; its stored body has a
   surface that is not carried over, so nothing would confirm its history.

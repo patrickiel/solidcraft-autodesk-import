@@ -1374,10 +1374,23 @@ fn asked_another_way(name: &str, h: &History, why: &str, host: &mut dyn Host) ->
             let single = h.count() > h.features.len();
             [false, true].iter().filter(|whole| **whole || single).all(|whole| ask(&up_to_a_blend(name, h, &blend, *whole)).is_ok_and(|r| refusals(&Ok(r)).is_empty()))
         };
-        let sets = h.sets_asked_again(&blend);
         h = match one {
             Some(one) => one,
-            None => h.turns_of(&blend).into_iter().map(|t| h.asked_again(&blend, t)).chain(sets).find(|h| builds(h, ask))?,
+            None => {
+                // a chamfer's flat corner is given up before anything else is; a turn the mitre
+                // builds with is asked for with the flat corner too
+                let mitred = h.corners_mitred(Some(&blend));
+                let plain = mitred.as_ref().unwrap_or(&h);
+                if mitred.is_some() && builds(plain, ask) {
+                    plain.clone()
+                } else if let Some((turn, turned)) = plain.turns_of(&blend).into_iter().map(|t| (t, plain.asked_again(&blend, t))).find(|(_, h)| builds(h, ask)) {
+                    let flat = h.asked_again(&blend, turn);
+                    if mitred.is_some() && !matches!(turn, crate::history::AnotherWay::Each) && builds(&flat, ask) { flat } else { turned }
+                } else {
+                    let every = h.corners_mitred(None);
+                    every.as_ref().unwrap_or(&h).sets_asked_again(&blend).filter(|h| builds(h, ask))?
+                }
+            }
         };
         let reply = ask(&alone_document(name, &h));
         why = refusals(&reply);
@@ -1608,9 +1621,52 @@ impl Decided {
 /// that gives other solids is asked with the new pieces of its Splits named in another order
 /// ([`History::pieces_renamed`]).
 ///
+/// One that fails in all these ways goes through them again with its chamfers' other corner
+/// ([`History::corners_mitred`], [`History::corners_cut`]), when SolidCraft's answer to it is
+/// another so.
+///
 /// `solids`: the design's document of exact solids, for a history with a base feature whose
 /// solid needs repair.
 fn decide(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
+    let ways = candidate.history.as_ref().map_or([None, None], |h| [h.corners_mitred(None), h.corners_cut()]);
+    let others: Vec<import::Candidate> = ways.into_iter().flatten().map(|h| import::Candidate { history: Ok(h), ..candidate.clone() }).collect();
+    // what SolidCraft refuses up to the first of them has nothing to do with a corner before it
+    let mut up_to_first = Vec::new();
+    if let Ok(h) = &candidate.history {
+        for f in h.written(1, 1) {
+            let name = f["name"].as_str().unwrap_or_default().to_string();
+            let cornered = h.flat_corners.contains(&name) || h.untold_corners.contains(&name);
+            up_to_first.push(name);
+            if cornered {
+                break;
+            }
+        }
+    }
+    let names = |message: &Value, name: &str| message.as_str().is_some_and(|m| m.contains(&format!("({name}: ")) || m.contains(&format!("({name} edge ")));
+    let mut out = decide_with_its_corners(candidate, solids, host, keep);
+    for other in others {
+        let refused = out.about["reason"] == "history-rebuild";
+        if out.about["reason"] != "history-differs" && (!refused || up_to_first.iter().any(|name| names(&out.about["message"], name))) {
+            break;
+        }
+        let as_read = decide_as_read(other.clone(), solids, host, false);
+        if as_read.about["reason"].is_null() {
+            return as_read;
+        }
+        if as_read.about["message"] == out.about["message"] && as_read.built == out.built {
+            continue;
+        }
+        let second = decide_with_its_corners(other, solids, host, keep);
+        // of two that fail the one SolidCraft builds is the one to report, and to keep
+        if second.about["reason"].is_null() || (out.about["reason"] == "history-rebuild" && second.about["reason"] == "history-differs") {
+            out = second;
+        }
+    }
+    out
+}
+
+/// [`decide`] for the corners the history's chamfers have.
+fn decide_with_its_corners(candidate: import::Candidate, solids: &Value, host: &mut Option<&mut dyn Host>, keep: bool) -> Decided {
     let drawn = candidate.history.as_ref().ok().and_then(History::with_picked_faces);
     let unchained = candidate.history.as_ref().ok().and_then(History::without_chains).map(|mut h| {
         h.tell_turns();
@@ -2408,6 +2464,8 @@ fn history_title(code: &str) -> (&'static str, &'static str, &'static str) {
         "full-round-fixed" => ("Full round with a fixed radius", "feature", "degraded"),
         "rule-fillet-edges" => ("Rule fillet on fixed edges", "feature", "degraded"),
         "chamfer-either-face" => ("Chamfer the same on either face", "feature", "degraded"),
+        "chamfer-corner-mitred" => ("Flat corner of a chamfer as SolidCraft's mitre", "feature", "degraded"),
+        "chamfer-corner-assumed" => ("Corner of a chamfer not told by the file", "feature", "degraded"),
         "chamfer-face-assumed" => ("Chamfer whose first face is not shown", "feature", "degraded"),
         "faces-cut-again" => ("Pattern or mirror of faces repeats a cut of the same hole", "pattern", "degraded"),
         "faces-repeated" => ("Pattern or mirror of faces repeats the features that made them", "pattern", "degraded"),
@@ -3985,6 +4043,53 @@ mod tests {
         assert_eq!(decided(true, &[1.0, 4.0]), json!("history-differs"));
         // edges picked one by one stay as they are
         assert_eq!(decided(false, &[1.0, 4.0, 6.0]), json!("history-differs"));
+    }
+
+    #[test]
+    fn a_chamfers_corner_is_asked_for_as_the_file_says_and_then_the_other_way() {
+        /// Gives the stored body for the corner `wants`, another for the other one; `refuses` the
+        /// key with SolidCraft's words.
+        struct Cornered {
+            wants: Option<&'static str>,
+            refuses: bool,
+            asked: usize,
+        }
+        impl Host for Cornered {
+            fn look(&mut self, design: &mut dyn FnMut(&mut dyn Write) -> std::io::Result<()>) -> Result<Value, String> {
+                let mut bytes = Vec::new();
+                design(&mut bytes).map_err(|e| e.to_string())?;
+                let design: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                self.asked += 1;
+                let corner = design["features"].as_array().unwrap().iter().find(|f| f["name"] == "Chamfer1").and_then(|f| f["corner"].as_str().map(String::from));
+                if self.refuses && corner.is_some() {
+                    return Err("Chamfer1: the corner is refused".into());
+                }
+                let volume = if corner.as_deref() == self.wants { 8.0 } else { 7.0 };
+                Ok(json!({ "timeline": [], "parameters": [{ "name": "d2", "value": 2.0 }], "bodies": [built(volume, [1.0; 3])] }))
+            }
+        }
+        let mut h = a_history();
+        h.features.push(Feature::Chamfer { name: "Chamfer1".into(), edges: vec![[1.0; 3], [2.0; 3], [3.0; 3]], distance: "1 mm".into(), second: None, flip: false, body: None });
+        let named = || std::collections::BTreeSet::from(["Chamfer1".to_string()]);
+        let flat = History { flat_corners: named(), ..h.clone() };
+        let untold = History { untold_corners: named(), ..h.clone() };
+        let decided = |h: &History, wants, refuses| {
+            let mut host = Cornered { wants, refuses, asked: 0 };
+            let got = decide(candidate(1, "Part", Ok(h.clone())), &Value::Null, &mut Some(&mut host as &mut dyn Host), false);
+            let codes: Vec<String> = got.about["loss"].as_array().unwrap().iter().map(|l| l["code"].as_str().unwrap().to_string()).filter(|c| c.starts_with("chamfer-corner")).collect();
+            (got.about["reason"].clone(), codes.join(" "), host.asked)
+        };
+        assert_eq!(decided(&flat, Some("chamfer"), false), (Value::Null, String::new(), 1));
+        // the mitre where the flat face gives another solid, or is refused
+        let mitred = "chamfer-corner-mitred".to_string();
+        assert_eq!((decided(&flat, None, false).0, decided(&flat, None, false).1), (Value::Null, mitred.clone()));
+        assert_eq!((decided(&flat, None, true).0, decided(&flat, None, true).1), (Value::Null, mitred));
+        // the file does not say it: the mitre first
+        assert_eq!(decided(&untold, None, false), (Value::Null, String::new(), 1));
+        let (reason, code, _) = decided(&untold, Some("chamfer"), false);
+        assert_eq!((reason, code.as_str()), (Value::Null, "chamfer-corner-assumed"));
+        // neither gives the stored solid
+        assert_eq!(decided(&flat, Some("blend"), false).0, json!("history-differs"));
     }
 
     #[test]

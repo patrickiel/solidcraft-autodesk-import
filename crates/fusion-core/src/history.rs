@@ -1173,6 +1173,12 @@ pub struct History {
     /// The fillets, and the chamfers of one distance, whose edges are those of picked faces alone
     /// ([`History::bordering`]).
     pub bordered: BTreeSet<String>,
+    /// The chamfers of three edges and more that are asked for with a flat face where three of
+    /// their edges meet (docs/fusion/MAPPING.md "The corner of three chamfers").
+    pub flat_corners: BTreeSet<String>,
+    /// Such chamfers of which the file does not say which corner they have: asked for with
+    /// SolidCraft's own, the mitre.
+    pub untold_corners: BTreeSet<String>,
     /// The patterns of faces that repeat the features that made the faces, by their names: a
     /// point on each face the file picks ([`History::faces_repeated`]).
     pub faced: BTreeMap<String, Vec<[f64; 3]>>,
@@ -1250,6 +1256,9 @@ fn name_of_fillet(f: &Feature) -> &str {
         _ => "",
     }
 }
+
+const CORNER_MITRED: &str = "the file's chamfer has a flat face where three of its edges meet, and is written with SolidCraft's mitre there: with the flat face SolidCraft does not build the history, or builds another solid";
+const CORNER_ASSUMED: &str = "the file does not say in a way that is understood what a chamfer makes of a corner of three chamfered edges: it is written with the corner that gives the stored solids";
 
 /// The most edges of a fillet or chamfer that is asked for as one feature for each: every one
 /// costs SolidCraft a feature, and a sample has a fillet of 132.
@@ -1602,6 +1611,36 @@ impl History {
             }
         }
         out.turns.keys().any(|n| !self.turns.contains_key(n) && !self.unchained.contains(n)).then_some(out)
+    }
+
+    /// The history with SolidCraft's mitre at the corners of the chamfer `name`, or of every one
+    /// (`None`), that is asked for with a flat face there. `None`: there is none.
+    pub fn corners_mitred(&self, name: Option<&str>) -> Option<History> {
+        let mut out = self.clone();
+        out.flat_corners.retain(|n| name.is_some_and(|name| n != name));
+        let count = self.flat_corners.len() - out.flat_corners.len();
+        if count == 0 {
+            return None;
+        }
+        match out.losses.iter_mut().find(|l| l.code == "chamfer-corner-mitred") {
+            Some(l) => l.count += count,
+            None => out.losses.push(Loss { code: "chamfer-corner-mitred", count, message: CORNER_MITRED.to_string() }),
+        }
+        Some(out)
+    }
+
+    /// The history with a flat face at the corners of the chamfers of which the file does not
+    /// say which corner they have. `None`: there is none.
+    pub fn corners_cut(&self) -> Option<History> {
+        let mut out = self.clone();
+        let untold = std::mem::take(&mut out.untold_corners);
+        if untold.is_empty() {
+            return None;
+        }
+        out.losses.retain(|l| l.code != "chamfer-corner-assumed");
+        out.losses.push(Loss { code: "chamfer-corner-assumed", count: untold.len(), message: CORNER_ASSUMED.to_string() });
+        out.flat_corners.extend(untold);
+        Some(out)
     }
 
     /// The history with its patterns of faces as patterns of the faces the file picks, not of
@@ -2583,6 +2622,10 @@ impl History {
                     }
                     if *flip {
                         feature["flip"] = json!(true);
+                    }
+                    // no corner is left to a feature of one edge
+                    if self.flat_corners.contains(name) && self.turns.get(name) != Some(&AnotherWay::Each) {
+                        feature["corner"] = json!("chamfer");
                     }
                     if let Some(body) = body {
                         feature["body"] = json!(body);
@@ -11025,9 +11068,21 @@ struct ChamferSet {
     others: bool,
 }
 
-/// The chamfer `id`: the byte B of its header and its sets, in order (FORMAT.md "Chamfer").
-/// Class version 0 holds its one set itself, versions 2 and 3 name sets `0D383DB2`.
-fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
+/// What a chamfer makes of a corner where three of its edges meet, by its header (FORMAT.md
+/// "A face at a corner").
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Corner {
+    /// Class version 0 holds no such number.
+    NotStored,
+    /// 1: a flat face.
+    Flat,
+    /// 2: by the look a mitre.
+    NotProved,
+}
+
+/// The chamfer `id`: its corner, the byte B of its header and its sets, in order (FORMAT.md
+/// "Chamfer"). Class version 0 holds its one set itself, versions 2 and 3 name sets `0D383DB2`.
+fn chamfer_sets(design: &Design, id: u64) -> Option<(Corner, u8, Vec<ChamferSet>)> {
     let d = design.bytes(id);
     let (_, p) = structure::header(d, id)?;
     let mut c = Cursor { d, p };
@@ -11046,14 +11101,20 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
     };
     let item = |c: &mut Cursor| -> Option<Option<u64>> { Some(design.reference(c)?.id()) };
     let version = design.class_version(id);
-    let (chain, mut sets) = match version {
+    let (corner, chain, mut sets) = match version {
         0 => {
             let (kind, chain) = (c.u32()?, c.u8()?);
             let (distance, second, angle) = (item(&mut c)?, item(&mut c)?, item(&mut c)?);
-            (chain, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
+            (Corner::NotStored, chain, vec![ChamferSet { kind, distance, second, angle, marked: false, lead: None, edges: None, faces: None, others: false }])
         }
         2 | 3 => {
-            if c.u32()? != 1 || (version == 3 && c.u8()? != 0) {
+            // 3 is a blend, which SolidCraft does not have
+            let corner = match c.u32()? {
+                1 => Corner::Flat,
+                2 => Corner::NotProved,
+                _ => return None,
+            };
+            if version == 3 && c.u8()? != 0 {
                 return None;
             }
             let chain = c.u8()?;
@@ -11065,7 +11126,7 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
                 let set = design.reference(&mut c)?.id().filter(|s| design.group(*s) == CHAMFER_SET)?;
                 sets.push(chamfer_set(design, set, &holder, &item)?);
             }
-            (chain, sets)
+            (corner, chain, sets)
         }
         _ => return None,
     };
@@ -11081,7 +11142,7 @@ fn chamfer_sets(design: &Design, id: u64) -> Option<(u8, Vec<ChamferSet>)> {
             _ => return None,
         }
     }
-    (!sets.is_empty()).then_some((chain, sets))
+    (!sets.is_empty()).then_some((corner, chain, sets))
 }
 
 /// The set `id` of a chamfer of class version 2 or 3.
@@ -13984,7 +14045,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     let (mut profiles_drawn, mut faces_drawn) = (0, 0);
     let mut flat_embosses = 0;
     let mut beside_sketches = 0;
-    let (mut chains, mut by_faces, mut either_face, mut assumed) = (0, 0, 0, 0);
+    let (mut chains, mut by_faces, mut either_face, mut assumed, mut assumed_corners) = (0, 0, 0, 0, 0);
     let (mut rounds, mut rules) = (0, 0);
     // (the chamfer, SolidCraft's key of its second size, its parameter)
     let mut second_sizes: Vec<(usize, &'static str, &Parameter)> = Vec::new();
@@ -15010,7 +15071,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         }
         if design.group(f) == CHAMFER {
             let me = |what: &str| format!("the chamfer {} (object {f}) {what}", named(d, "Chamfer", place));
-            let Some((chain, sets)) = chamfer_sets(&design, f) else {
+            let Some((corner, chain, sets)) = chamfer_sets(&design, f) else {
                 return Err(refusal("chamfer-header", "", me("has a header or a set that is not read")));
             };
             for set in sets {
@@ -15096,6 +15157,12 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     if set.edges.is_none() && second.is_none() {
                         out.bordered.insert(name.clone());
                     }
+                    // three edges can meet, and SolidCraft has a flat corner for one distance only
+                    if edges.len() > 2 && second.is_none() {
+                        let corners = if corner == Corner::Flat { &mut out.flat_corners } else { &mut out.untold_corners };
+                        corners.insert(name.clone());
+                    }
+                    assumed_corners += usize::from(corner == Corner::NotProved && edges.len() > 2);
                     out.features.push(Feature::Chamfer { name, edges, distance: String::new(), second: None, flip: way == Asked::Flipped, body });
                 }
             }
@@ -17936,6 +18003,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
     lose("rule-fillet-edges", rules, "a rule fillet is on the edges its rule found in the file: a new edge the rule would take is not rounded");
     lose("chamfer-either-face", either_face, "a chamfer of two equal distances, or of 45 degrees between faces at right angles, is the same whichever face its distance is on: the file does not show which one, so another size may come out on the other face");
     lose("chamfer-face-assumed", assumed, "the first of a chamfer's two sizes is on the face to the left of its edge, as in every chamfer whose own face is stored; no stored face shows it for this one");
+    lose("chamfer-corner-assumed", assumed_corners, CORNER_ASSUMED);
     lose("tangent-chain-default", chains, "a fillet or a chamfer whose tangent chain the file marks in a way that is not understood has SolidCraft's default, on");
     lose("pcb-holes-empty", holes_in_openings, "a PCBHole stands in an opening the board's outline already has and is left out: it removed nothing");
     lose("pcb-plating", plated, "the plating of a board's holes is drawn as two plain circles for each hole: the drill hole and one smaller by the copper's thickness the design keeps");
@@ -18882,6 +18950,32 @@ mod tests {
             "edges": [[4.0, 0.0, 0.0], [4.0, 0.0, 320.0]], "distance": "d4" })]);
     }
 
+    #[test]
+    fn a_chamfers_flat_corner_is_a_key_that_can_be_given_up() {
+        let chamfer = |name: &str| Feature::Chamfer { name: name.into(), edges: vec![[1.0; 3], [2.0; 3], [3.0; 3]], distance: "d4".into(), second: None, flip: false, body: None };
+        let h = History {
+            features: vec![chamfer("Chamfer1"), chamfer("Chamfer2"), chamfer("Chamfer3")],
+            flat_corners: ["Chamfer1".to_string(), "Chamfer2".to_string()].into(),
+            untold_corners: ["Chamfer3".to_string()].into(),
+            ..History::default()
+        };
+        let keys = |h: &History| h.written(5, 2).iter().map(|f| f["corner"].as_str().map(String::from)).collect::<Vec<_>>();
+        let flat = || Some("chamfer".to_string());
+        assert_eq!(keys(&h), [flat(), flat(), None]);
+        // one feature for each edge has no corner
+        assert_eq!(keys(&h.asked_again("Chamfer1", AnotherWay::Each)), [None, None, None, flat(), None]);
+        // one after the other: the loss counts both
+        let one = h.corners_mitred(Some("Chamfer1")).unwrap();
+        assert_eq!((keys(&one), one.corners_mitred(Some("Chamfer1"))), (vec![None, flat(), None], None));
+        let both = one.corners_mitred(None).unwrap();
+        assert_eq!((keys(&both), both.corners_mitred(None)), (vec![None, None, None], None));
+        assert_eq!(both.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("chamfer-corner-mitred", 2)]);
+        // where the file does not say it
+        let cut = h.corners_cut().unwrap();
+        assert_eq!((keys(&cut), cut.corners_cut()), (vec![flat(), flat(), flat()], None));
+        assert_eq!(cut.losses.iter().map(|l| (l.code, l.count)).collect::<Vec<_>>(), [("chamfer-corner-assumed", 1)]);
+    }
+
     /// The record of a PCBExtrude of class version 4: its values, the id of its body, the
     /// object it starts from, what it makes and the pads.
     fn pcb_extrude(id: &str, kind: u32, pads: &[[f64; 2]], gap: u8) -> Option<(bool, Vec<V2>)> {
@@ -19680,12 +19774,12 @@ mod tests {
     /// A chamfer of class version 2 with the byte B and one set, and that set: the lead
     /// byte, the kind, the byte behind the lead, the slots of its angle, distance and second
     /// distance, the three slots of its holders.
-    fn chamfer_streams(b: u8, lead: u8, kind: u32, marked: u8, slots: [Option<u64>; 3], holders: [Option<u64>; 3]) -> (Vec<u8>, Vec<u8>) {
+    fn chamfer_streams(corner: u32, b: u8, lead: u8, kind: u32, marked: u8, slots: [Option<u64>; 3], holders: [Option<u64>; 3]) -> (Vec<u8>, Vec<u8>) {
         use crate::structure::tests::{plain, s16, streams};
         let version = 8;
         let slot = |id: Option<u64>| id.map_or(vec![0], |id| plain(id, version));
         let mut chamfer = vec![0, 0];
-        chamfer.extend(1u32.to_le_bytes());
+        chamfer.extend(corner.to_le_bytes());
         chamfer.push(b);
         chamfer.extend(2u32.to_le_bytes());
         for pick in [1u64, 2] {
@@ -19720,28 +19814,35 @@ mod tests {
     #[test]
     fn a_chamfer_gives_its_sets_with_kind_distance_and_edges() {
         let read = |b, lead, kind, marked, slots, holders| {
-            let (meta, bulk) = chamfer_streams(b, lead, kind, marked, slots, holders);
+            let (meta, bulk) = chamfer_streams(1, b, lead, kind, marked, slots, holders);
             let meta = structure::meta(&meta).unwrap();
             chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10)
         };
         let set = |lead, edges, faces: Option<u64>| ChamferSet { kind: 1, distance: Some(20), second: None, angle: None, marked: false, lead: Some(lead), edges, faces, others: false };
         let one = [None, Some(20), None];
         // equal distance on edges
-        assert_eq!(read(1, 1, 1, 0, one, [Some(12), None, None]), Some((1, vec![set(1, Some(12), None)])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), None, None]), Some((Corner::Flat, 1, vec![set(1, Some(12), None)])));
         // the two bytes whose 0 is not understood come out as they are
-        assert_eq!(read(0, 0, 1, 0, one, [Some(12), None, None]), Some((0, vec![set(0, Some(12), None)])));
+        assert_eq!(read(0, 0, 1, 0, one, [Some(12), None, None]), Some((Corner::Flat, 0, vec![set(0, Some(12), None)])));
         // two distances; distance and angle, with the byte that is 1 in some
-        assert_eq!(read(1, 1, 2, 0, [None, Some(20), Some(21)], [Some(12), None, None]), Some((1, vec![ChamferSet { kind: 2, second: Some(21), ..set(1, Some(12), None) }])));
+        assert_eq!(read(1, 1, 2, 0, [None, Some(20), Some(21)], [Some(12), None, None]), Some((Corner::Flat, 1, vec![ChamferSet { kind: 2, second: Some(21), ..set(1, Some(12), None) }])));
         for marked in [0, 1] {
             let angle = ChamferSet { kind: 3, angle: Some(21), marked: marked == 1, ..set(1, Some(12), None) };
-            assert_eq!(read(1, 1, 3, marked, [Some(21), Some(20), None], [Some(12), None, None]), Some((1, vec![angle])));
+            assert_eq!(read(1, 1, 3, marked, [Some(21), Some(20), None], [Some(12), None, None]), Some((Corner::Flat, 1, vec![angle])));
         }
         assert_eq!(read(1, 1, 3, 2, [Some(21), Some(20), None], [Some(12), None, None]), None);
         // faces: alone, and beside edges
-        assert_eq!(read(1, 1, 1, 0, one, [None, Some(13), None]), Some((1, vec![set(1, None, Some(13))])));
-        assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((1, vec![set(1, Some(12), Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [None, Some(13), None]), Some((Corner::Flat, 1, vec![set(1, None, Some(13))])));
+        assert_eq!(read(1, 1, 1, 0, one, [Some(12), Some(13), None]), Some((Corner::Flat, 1, vec![set(1, Some(12), Some(13))])));
         // a slot that names something that is no holder: not read
         assert_eq!(read(1, 1, 1, 0, one, [Some(20), None, None]), None);
+        // the corner: 2 is taken for one that is not told, 3 is a blend, which is not read
+        let corner = |n| {
+            let (meta, bulk) = chamfer_streams(n, 1, 1, 1, 0, one, [Some(12), None, None]);
+            let meta = structure::meta(&meta).unwrap();
+            chamfer_sets(&Design::new(&meta, &bulk).unwrap(), 10).map(|c| c.0)
+        };
+        assert_eq!([1, 2, 3, 0].map(corner), [Some(Corner::Flat), Some(Corner::NotProved), None, None]);
     }
 
     #[test]
