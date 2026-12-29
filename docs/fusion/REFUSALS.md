@@ -285,6 +285,24 @@ as curves (`auto_face`), and what is lost is lost when a document's link is proj
 Extrude3 of `case bottom v6` in `case bottom - F3Z.f3z`, 55649.6 against 20950.684 mm³. The
 importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude of a face").
 
+## Forms of a Loft SolidCraft builds as another body
+
+Measured on 0.72.1 with the file's own sections, headless. "Plain" is the loft without the rails or
+the condition. The importer refuses these forms by name (`docs/fusion/MAPPING.md`, the Loft rule).
+
+| Loft | Stored | SolidCraft |
+|---|---|---|
+| `2-14 Sample File v1.f3d`, three sections | 618966.334 mm³, 51522.441 mm² | 626366.276, 51530.018; with `measured_spacing` 609169.615, 51343.659; with `continuity` farther off |
+| `Device Stand.f3d` Loft1, three sections | 567581.350 mm³, 38490.282 mm² | 567775.020, 38497.680; with `measured_spacing` 567625.233, 38491.734 |
+| `2-15 Sample File.f3d`, three sections and a rail | 635381.744 mm³, 53157.740 mm² | `scale` 437638.985, `stretch` 517779.214, plain 626366.276; refused as a centre line |
+| `Six Axial Cobot` Loft1, two sections and two rails, with the body it joins | 648410.684 mm³ | `scale` 734305.784, `stretch` 656805.743, plain 590332.630 |
+| `FanBlades.f3d`, `direction` at the last end, angle 0, weight 1 | 28340.919 mm³, 8130.843 mm² | plain 27693.978, 7863.800; `g1` there 29023.275, 8345.643; `g1` at both ends 28363.685, 8176.190 |
+| `LampCap` of `TinyEngineerHalloween.f3d`, four sections, `direction` at the first end | 1368.312 mm³, 1015.632 mm² | plain 1239.005, 999.958; `g1` there 1431.979, 1038.796; `g1` at both ends 1450.076 |
+| Bevel gears of `MOD_JOINT.f3z`, a cut to a point | 24.29 mm³ per tooth gap | 22.30 |
+
+`leave` with the angle 0 changes nothing at any strength, so it is not Fusion's `direction`.
+`kbd67-case-minimalist-v7.f3d` 323694 has 19 rails, SolidCraft takes 16.
+
 ## Looked at and not to be had from the history
 
 - `Component` (id 102) of `entire assembly v5.f3z`, Combine2: "SMLib's check refuses the result: 3 failed
