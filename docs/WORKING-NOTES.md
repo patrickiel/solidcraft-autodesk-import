@@ -607,8 +607,11 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
   `solid.box` names the body a `new` operation makes (saved as `"body_names": [name]`); a new
   body in two pieces becomes `NAME` and `NAME (2)` (also a `new` extrude whose regions meet at
   points only; the file keeps one). A `combine` cut that parts its target keeps `NAME` for one
-  piece (the larger one in the test) and calls the other `NAME (1)`; `solid.remove` finds both
-  by name. `targets: [names]` on a join, cut or hole (saved as
+  piece (the one of larger volume) and calls the other `NAME (1)`; `solid.remove` finds both
+  by name, and a number is free again after it (a next cut makes `NAME (1)` anew). A saved design
+  says which piece kept the name: `name_kept_by: [[id of the feature that made the body,
+  "F9:side:a2"]]` on the cut, a face of that piece. A document without that field can have the
+  names the other way round (`Foam next to elevator.ipt` `Extrusion7`). `targets: [names]` on a join, cut or hole (saved as
   `"participants"`) limits it to those bodies; a name that does not exist is refused. A join of
   two named bodies keeps the first one's name, in a document's `participants` too; a document's
   join without `participants` keeps the name of the first body the earlier feature made (its

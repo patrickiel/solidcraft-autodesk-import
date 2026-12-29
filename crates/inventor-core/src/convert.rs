@@ -623,6 +623,11 @@ pub(crate) struct Converter<'a> {
     built: Vec<(u32, Built)>,
     /// feature node number -> the names of the features it became
     made: HashMap<u32, Vec<String>>,
+    /// The face ids (their `index`) of pieces of a body that a feature took away whole.
+    faces_gone: HashSet<u32>,
+    /// The names of the faces that were left of such a piece as an open surface, where no face
+    /// of the piece that stays has them.
+    faces_left: Vec<FaceName>,
     /// running bounding box of the body
     body: Option<[V3; 2]>,
     /// a feature that shapes the body was lost
@@ -1067,6 +1072,8 @@ impl<'a> Converter<'a> {
             sketch_slot: HashMap::new(),
             built: Vec::new(),
             made: HashMap::new(),
+            faces_gone: HashSet::new(),
+            faces_left: Vec::new(),
             body: None,
             unfaithful: false,
             on_proof: false,
@@ -5958,6 +5965,16 @@ impl<'a> Converter<'a> {
                     self.split_bodies.extend(self.one_body(properties, 4));
                     continue;
                 }
+                Body::Feature { properties }
+                    if self.kind_of(r) == Some(Kind::DeleteFaces)
+                        && matches!(
+                            self.prop(properties, 1, n::BOOLEAN).map(|r| &r.body),
+                            Some(Body::Boolean { value: false })
+                        ) =>
+                {
+                    self.split_bodies.extend(self.one_body(properties, 3));
+                    continue;
+                }
                 Body::Feature { properties } if self.kind_of(r) == Some(Kind::Sculpt) => {
                     self.split_bodies.extend(self.one_body(properties, 2));
                     let name = self.name_of(r.number, "Feature");
@@ -8064,16 +8081,12 @@ impl<'a> Converter<'a> {
             _ => Err("what it does with the gap could not be read".to_string()),
         };
         let (heal, pieces) = (says(1)?, says(2)?);
+        if !heal {
+            return self.take_piece(number, properties, items, pieces, name);
+        }
         if pieces {
             return Err(
                 "it takes separate pieces off a body whole; that is not carried over yet".into(),
-            );
-        }
-        if !heal {
-            return Err(
-                "it leaves the gap open, which makes a surface of the solid, and surfaces are \
-                 not carried over"
-                    .into(),
             );
         }
         if self.body.is_none() {
@@ -8105,6 +8118,165 @@ impl<'a> Converter<'a> {
         }));
         self.built
             .push((number, Built::new(name, Kind::DeleteFaces)));
+        Ok(())
+    }
+
+    /// Faces taken off a body with the gap left open, where that takes one of the two separate
+    /// pieces of the body away: whole (`whole`: a named face stands for its piece), or as a
+    /// surface, which is not carried over (MAPPING.md "Delete face", *A piece of a body*).
+    /// SolidCraft has the pieces as bodies of their own: the larger keeps the body's name `B`,
+    /// the other is `B (1)`.
+    fn take_piece(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        items: &[u32],
+        whole: bool,
+        name: &str,
+    ) -> R<()> {
+        const OPEN: &str = "it leaves the gap open, which makes a surface of the solid, and \
+                            surfaces are not carried over";
+        let ids = self.face_ids(items, "removes")?;
+        if ids.is_empty() {
+            return Err("it names no face".into());
+        }
+        let left = |id: &u32| {
+            let entry = self
+                .face_ids
+                .get(id)
+                .and_then(|name| self.table_names.get(name))
+                .and_then(|&e| self.m.get(e));
+            match entry.map(|r| &r.body) {
+                Some(Body::NameFace {
+                    makers,
+                    entity,
+                    kind,
+                }) => self.faces_left.iter().any(|f| same_name(f, makers, *entity, *kind)),
+                _ => false,
+            }
+        };
+        if ids.iter().all(|id| self.faces_gone.contains(id) || left(id)) {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} takes faces off a surface left of a piece of the body; here an earlier \
+                     feature has taken that piece away whole, so nothing is left for it to do"
+                ),
+                "piece-taken-whole",
+            );
+            return Ok(());
+        }
+        let refused = |why: &str| match whole {
+            true => format!("it takes separate pieces off a body whole, and {why}"),
+            false => OPEN.to_string(),
+        };
+        if self.body.is_none() {
+            return Err(refused("there is no body yet"));
+        }
+        if self.unfaithful {
+            return Err(refused("an earlier feature is not carried over"));
+        }
+        // which piece has which name is SolidCraft's to say: only the stored solid tells
+        // whether the right one went
+        if self.solid.is_none() {
+            return Err(refused("no stored solid can tell whether the right one went"));
+        }
+        let bodies = (self.before_deleted)(&ids)
+            .map_err(|why| refused(&format!("the body cannot be read from the file ({why})")))?;
+        let named = |s: &Solid, f: usize| s.faces[f].matched.iter().any(|m| ids.contains(&m.0));
+        // the pieces of the body the faces are on: the faces of each, its hollows' too
+        let mut on = bodies.iter().filter_map(|s| {
+            let pieces: Vec<Vec<usize>> = s
+                .solids
+                .iter()
+                .zip(&s.voids)
+                .map(|(outer, voids)| outer.iter().chain(voids.iter().flatten()).copied().collect())
+                .collect();
+            pieces.iter().flatten().any(|&f| named(s, f)).then_some((s, pieces))
+        });
+        let (Some((solid, pieces)), None) = (on.next(), on.next()) else {
+            return Err(refused("its faces are not on one body"));
+        };
+        let [a, b] = &pieces[..] else {
+            return Err(refused("the body is not in two pieces"));
+        };
+        let taken = match [a, b].map(|p| p.iter().any(|&f| named(solid, f))) {
+            [true, false] => 0,
+            [false, true] => 1,
+            _ => return Err(refused("both pieces of the body are named")),
+        };
+        let size = |piece: &[usize]| {
+            let mut corners = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+            let edges = piece.iter().flat_map(|&f| &solid.faces[f].loops).flat_map(|l| match l {
+                brep::Loop::Edges(uses) => &uses[..],
+                _ => &[],
+            });
+            for p in edges.flat_map(|&(e, _)| solid.inner[e]) {
+                for i in 0..3 {
+                    corners[0][i] = corners[0][i].min(p[i]);
+                    corners[1][i] = corners[1][i].max(p[i]);
+                }
+            }
+            (0..3).map(|i| corners[1][i] - corners[0][i]).product::<f64>()
+        };
+        let sizes = [size(a), size(b)];
+        let larger = usize::from(sizes[1] > sizes[0]);
+        // told by the boxes round them, so only where one is clearly the larger
+        if !(sizes[larger] > 2.0 * sizes[1 - larger]) {
+            return Err(refused("which of the two pieces is the larger is not clear"));
+        }
+        let of = self.one_body(properties, 3);
+        let Some((of, body)) = of.and_then(|of| Some((of, self.body_names.get(&of)?.clone())))
+        else {
+            return Err(refused("the body has no name here that SolidCraft knows it by"));
+        };
+        let Some(last) = self.built.last().map(|(_, b)| b.name.clone()) else {
+            return Err(refused("nothing has built the body yet"));
+        };
+        let piece = &pieces[taken];
+        let open = !whole && !piece.iter().all(|&f| named(solid, f));
+        let gone: Vec<u32> = piece
+            .iter()
+            .flat_map(|&f| solid.faces[f].matched.iter().map(|m| m.0))
+            .collect();
+        let names = |f: usize| &solid.faces[f].made;
+        let of_other = |name: &FaceName| {
+            let mut others = pieces[1 - taken].iter();
+            others.any(|&f| names(f).contains(name))
+        };
+        let over: Vec<FaceName> = piece
+            .iter()
+            .filter(|&&f| !named(solid, f))
+            .flat_map(|&f| names(f))
+            .filter(|name| !of_other(name))
+            .cloned()
+            .collect();
+        self.faces_gone.extend(gone);
+        self.faces_left.extend(over);
+        let small = format!("{body} (1)");
+        let (goes, stays) = if taken == larger { (body, small) } else { (small, body) };
+        // what is left is in one piece
+        self.worked_on.remove(&of);
+        self.body_names.insert(of, stays);
+        self.out.steps.push(Step::Remove(Remove {
+            name: name.to_string(),
+            bodies: vec![goes],
+            split: last,
+        }));
+        self.built
+            .push((number, Built::new(name, Kind::DeleteFaces)));
+        if open {
+            self.lose(
+                "degraded",
+                name,
+                format!(
+                    "{name} makes an open surface of a piece of the body; surfaces are not \
+                     carried over, so here the piece is taken away whole"
+                ),
+                "piece-taken-whole",
+            );
+        }
         Ok(())
     }
 
@@ -12754,16 +12926,7 @@ impl<'a> Converter<'a> {
                 entity,
                 kind,
             } => {
-                let same = |name: &FaceName| {
-                    name.entity == *entity
-                        && name.kind == *kind
-                        && name.makers.len() == makers.len()
-                        && name
-                            .makers
-                            .iter()
-                            .zip(makers)
-                            .all(|(x, y)| x.0 == y.0 && x.1 == y.1 as i32)
-                };
+                let same = |name: &FaceName| same_name(name, makers, *entity, *kind);
                 for f in solid.faces.iter().filter(|f| f.made.iter().any(same)) {
                     keep(solid.surfaces[f.surface].clone());
                 }
@@ -15360,6 +15523,18 @@ fn to_diameter(radius: f64, diameter: &str) -> String {
     } else {
         format!("{diameter} / 2 - {} mm", text(radius))
     }
+}
+
+/// Whether a face of the stored solid has the name an entry of the name table gives.
+fn same_name(name: &FaceName, makers: &[(u32, u32)], entity: u32, kind: u32) -> bool {
+    name.entity == entity
+        && name.kind == kind
+        && name.makers.len() == makers.len()
+        && name
+            .makers
+            .iter()
+            .zip(makers)
+            .all(|(x, y)| x.0 == y.0 && x.1 == y.1 as i32)
 }
 
 /// The faces with these ids on `bodies`, those the file had just before the feature that

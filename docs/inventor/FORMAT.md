@@ -1838,6 +1838,11 @@ for the viewer). The two have the same four properties:
   `474-3705-1.ipt` 4 → 3. The setting could stand for a void as well; no sample takes one.
 - With heal 0 and pieces 0, naming every face of a lump takes that lump too and leaves a solid:
   `Fan Cover Mold` (35 of 35 and 42 of 42 faces), `Foam next to elevator.ipt` `Delete Face3`.
+- With heal 0 on a body of two lumps the first feature can name all faces of a lump but one, and
+  the next feature the one left: `elevator rib.ipt` `Delete Face3` (4 of 5) and `Delete Face4`,
+  `Foam next to elevator.ipt` `Delete Face1` (3 of 4) and `Delete Face2`. The id of the last face
+  is not on the lump before the first feature (its link is written later); its name (maker,
+  entity, kind: the cut that parted the body) is that of the lump's one face without an id.
 - **Where the faces are.** The feature's step in the stored history names no face, so its index
   does not lead to them. The ids are on the faces (`INV_NMX_MATCHED_ATTRIB`, one face for each
   id) until one step takes these links away: the bodies just before the newest step that

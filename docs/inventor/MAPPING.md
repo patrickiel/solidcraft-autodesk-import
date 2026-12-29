@@ -1302,9 +1302,28 @@ The points are kept as a shell's are: a later sketch gets no face pick on a face
 neighbours", "select all the round faces"): the feature is left out and named
 (`feature-refused`). Not carried over (`feature-error`):
 
-- the gap stays open (163 in 41 parts): the result is a surface body, or was one before;
-- whole pieces of a body (28 in 17). `474-3705-1.ipt` loses nothing else;
+- the gap stays open: the result is a surface body, or was one before. Except *A piece of a
+  body*;
+- whole pieces of a body that is not in two pieces (`474-3705-1.ipt`, four, loses nothing else);
 - no body yet, or an earlier feature lost that the picks would need (33).
+
+*A piece of a body.* The gap is not healed, and the body (as stored just before) is in two
+separate pieces, one of them named → `solid.remove {bodies: [piece], name}`; `face.delete`
+refuses every face of a body, with `heal` false too ("to remove the body, select the body
+itself").
+
+- SolidCraft has the pieces as two bodies: the one of larger volume keeps the name `B`, the other
+  is `B (1)`; what stays goes on under its name. The step that makes the body gets a name for
+  it. The larger is told by the boxes round the pieces, so only where one is over twice the
+  other. In a document the names can be the other way round (`docs/WORKING-NOTES.md`
+  "Bodies"): the wrong piece then goes, and the check gives the exact body. So this is written
+  only when the part has a stored solid to check against.
+- Only some faces of the piece are named: the file keeps the rest as an open surface, here the
+  piece goes whole (loss `piece-taken-whole`, degraded). A later feature that takes nothing but
+  faces of a piece that is gone (by id, or by the name of the face left) writes no step (the same
+  loss).
+- `elevator next to mechanism.ipt`, `elevator rib.ipt` and `Switch Mold_EP Group3_EP1.ipt` are
+  exact with their history on both routes, `Foam next to elevator.ipt` on the command line only.
 
 **Moved faces**: the direct edits `Move` and `Rotate` of faces, and `Move Face` (FORMAT.md
 "Move body, direct edit", the other form) → `solid.transform_face {face, body, translate,
