@@ -1915,6 +1915,19 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       and the records' loop closes round the outside, six regions for one; the face gives the
       17135.159 mm³ of the file's step 12, and every step up to Extrude18 is the file's. Lead: each side face left has material on one side, which names a
       region of the sketch beside its edge; not tried. No whole file waits for it.
+      `DUAL Encoder.f3d` Extrude16 (5184) and Extrude29 (21757) are of this kind too. Extrude16:
+      the records' loop closes round the outside; its one own start face (10 edges, 294.80 mm²
+      by 19 mm = 5601.206 mm³) gives the growth of the file's step 11 (5601.202), though the
+      highest number asks for 29 edges. Extrude29: two own start faces (10 and 4 edges, 1327.39
+      mm³), the numbers 4, 8 and 9 gone with the edges of a lug the sketch lost. Tried: with the
+      union of such faces as the profile in both, steps 6 to 16 are the file's, and the changes of
+      volume of Extrude21 to 27 after them. What holds the component then is not the profile:
+      the file stores six bodies where its features leave one (24636.039 against the
+      stored 24635.391 mm³ of the largest). The others are bodies as earlier steps left them
+      (180 mm³, the piece Extrude23 (7081) joins to nothing; the two of 424.382 mm³; two more),
+      kept beside the body that took them in, as in `SINGLE Encoder.f3d`. SolidCraft also refuses
+      Extrude42 (28434) as written ("has no closed profiles" of its face). So the rule was not
+      made: `XY Cable Chain Bridge` speaks against kept faces alone, and no file gains by it.
     - **Not proved, so not used**: (e) rule 3 gives a loop that is not the stored
       solid's in the countersunk screw of (c) and, with
       rule 4, in OSH Silk PCB dummy of `Air_Quality_Sensor_Assembly.f3z`: the check
@@ -4319,7 +4332,10 @@ vertices:
   Finger BioMech Prosthesis V2 beta.f3d` 1.25e-6 (two), 1.98e-5, 1.28e-4, 2.76e-4,
   3.8e-3. Two groups: below a micrometre (ten faces) and from 1.3e-3 mm up (three). No
   component with such a face is confirmed by its stored solids (each has features that
-  are not read).
+  are not read). The 1.85e-2 mm of `Arms_Body v1.f3d` is the profile of Extrude38 (50245): one
+  straight edge from [45.5760, 13.2298, 9.5240] to [50.4754, 13.6878, 14.2584] mm, whose
+  second end lies off the plane, the first on it. The stored face is inexact itself, so it
+  stays refused; Split2 (97881, by a face that is not planar) holds the component as well.
 - **Loops that touch at a vertex.** `case bottom - F3Z.f3z` component `case bottom v6`
   (`case bottom v4` of `Final Assembly - Gethin75.f3z`, `github/gethin101__Gethin-75/CAD/`),
   Extrude3 (new body, 4 mm): the kept face is the frame an extrude of four strips left, 14
