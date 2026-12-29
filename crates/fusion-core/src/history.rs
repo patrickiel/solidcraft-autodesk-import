@@ -163,6 +163,9 @@ const TIMELINE: &str = "B65B5682";
 const STATE: &str = "6CCF41D5";
 /// The messages Fusion shows on an object, and how grave they are.
 const MESSAGES: &str = "5FBE538E";
+/// What a Mirror or a pattern made of what it repeats; its message object says when what it
+/// repeats is gone.
+const RESULT_MAP: &str = "8DB90DAE";
 /// The class every feature derives from (FORMAT.md "Features the feature list leaves out").
 const FEATURE: &str = "A2052F46";
 /// The feature that brings bodies made in another component into a new one, as a base
@@ -8506,7 +8509,7 @@ fn mirror_record(design: &Design, id: u64) -> Option<MirrorRecord> {
         _ => return None,
     }
     let definition = design.reference(&mut c)?.id().filter(|r| design.group(*r) == MIRROR_DEFINITION)?;
-    design.reference(&mut c)?.id().filter(|r| design.group(*r) == "8DB90DAE")?;
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == RESULT_MAP)?;
     // the body records, in the newest layout behind a u32 0: the layout is the one
     // whose list ends at eight zero bytes and the GUID of zeros
     let list = |skip: usize| {
@@ -8607,7 +8610,7 @@ fn pattern_head(design: &Design, id: u64, group: &str) -> Option<(u64, Vec<u64>)
         _ => return None,
     }
     let definition = design.reference(&mut c)?.id().filter(|r| design.group(*r) == group)?;
-    design.reference(&mut c)?.id().filter(|r| design.group(*r) == "8DB90DAE")?;
+    design.reference(&mut c)?.id().filter(|r| design.group(*r) == RESULT_MAP)?;
     // the body records as a Mirror's: in the newest layout behind a u32 0
     let list = |skip: usize| {
         let mut c = Cursor { d, p: c.p };
@@ -9509,10 +9512,11 @@ fn held_body(design: &Design, holder: u64) -> Option<u64> {
     (records.len() == 1).then(|| records[0])
 }
 
-/// Whether Fusion could not compute the feature `f`: its message object says so
-/// (docs/fusion/FORMAT.md "A feature's message"). Such a feature left every body as it was.
+/// Whether Fusion could not compute the feature `f`: its message object says so, or that of the
+/// result map of a Mirror or a pattern (docs/fusion/FORMAT.md "A feature's message"). Such a
+/// feature left every body as it was.
 fn failed(design: &Design, f: u64) -> bool {
-    ![SKETCH_FEATURE, SKETCH].contains(&design.group(f)) && !is_imported(design.group(f)) && in_error(design, f)
+    ![SKETCH_FEATURE, SKETCH].contains(&design.group(f)) && !is_imported(design.group(f)) && (in_error(design, f) || design.refs_of(f, RESULT_MAP).iter().any(|m| in_error(design, *m)))
 }
 
 /// Whether a message object of `id` says that something could not be computed.
@@ -22271,6 +22275,10 @@ mod tests {
                 ("DD405BC2-0000-0000-0000-000000000000", 11, "", feature(21)),
                 ("DD405BC2-0000-0000-0000-000000000000", 12, "", feature(22)),
                 ("DD405BC2-0000-0000-0000-000000000000", 13, "", feature(23)),
+                ("11F1A5CE-0000-0000-0000-000000000000", 14, "", feature(24)),
+                ("11F1A5CE-0000-0000-0000-000000000000", 15, "", feature(25)),
+                ("8DB90DAE-0000-0000-0000-000000000000", 24, "", feature(22)),
+                ("8DB90DAE-0000-0000-0000-000000000000", 25, "", feature(20)),
                 ("5FBE538E-0000-0000-0000-000000000000", 20, "", message(&[], 0)),
                 ("5FBE538E-0000-0000-0000-000000000000", 21, "", message(&[30], 2)),
                 ("5FBE538E-0000-0000-0000-000000000000", 22, "", message(&[30], 3)),
@@ -22284,6 +22292,8 @@ mod tests {
         let design = Design::new(&meta, &bulk).unwrap();
         assert_eq!([20, 21, 22, 23].map(|id| messages(&design, id)), [Some((0, 0)), Some((1, 2)), Some((1, 3)), Some((2, 3))]);
         assert_eq!([10, 11, 12, 13].map(|id| in_error(&design, id)), [false, false, true, true]);
+        // a pattern says it on its result map
+        assert_eq!([10, 12, 14, 15].map(|id| failed(&design, id)), [false, true, true, false]);
     }
 
     #[test]

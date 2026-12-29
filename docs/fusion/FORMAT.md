@@ -1155,6 +1155,14 @@ timeline).
   has one; without it SolidCraft builds exactly the stored solid, with it the fillet does not
   fit. One file only; no other case of the corpus is decided by it (the rest of their
   components is refused for something else).
+- **A Mirror or a pattern carries its message on its result map** `8DB90DAE` ("Mirror"), not on
+  itself, when what it repeats is gone from the design: `ENTITY_REFERENCE_LOST`, level 3, and
+  the object it names is not in the design's list. It changed nothing. Five of the 751
+  Mirrors and patterns of the corpus's files up to 40 MB: `Chip -- Editable.f3z` design `c9383f3c…`, the
+  rectangular pattern 3327 (of the feature 3281 and the body 264, both gone): without it the history gives exactly the
+  stored solids; the circular ones `end effector.f3d` 201031, `Iteration 1.f3z` 125705,
+  `ROBOTIC ARM.f3z` 77288 and `MGB_3.f3z` 265039 (this one has `…PATTERN_SOURCE_LOST_FACESET`
+  on itself too) are not judged by a stored solid.
 - **A fillet can have changed nothing without a message.** `IC4 Mount` of `bike mount v4.f3d`:
   Fillet4 (object 8787, operation 388) has no step, no stored face carries its operation (387,
   389 and 390 are there), and Fillet5 and Fillet6 round the same edges again. Its message object
@@ -1885,8 +1893,9 @@ to its parameter item (**null = a user parameter**, 4272); s16 **the expression*
       its start face what lies on the body it joins, and the blob can keep the whole face and the
       cut one (`C01_2_base_snapshot.f3d` Extrude8): the whole one is that whose straight edges all
       lie in the extrude's own side faces.
-    - **An offset curve stands on the start face as a rational spline of degree 5**, in the
-      sketch as its own spline: `IC Bike SE v8.f3d`, Extrude23 (object 47904), a whole start
+    - **An offset curve stands on the start face as a rational spline of degree 5**, its weights
+      all 1 where they were looked at (the gears of `end effector.f3d`, 75 poles each; `Closed_Exhaust_Plate_MM.f3d` Extrude2), so a
+      plain spline; in the sketch as its own spline: `IC Bike SE v8.f3d`, Extrude23 (object 47904), a whole start
       face whose spline edges run along the sketch's curves. Its regions are the right ones: the
       body after Extrude23, 24 and Combine1 is that of the file's steps 3, 4 and 5 (15074.0546,
       19705.9563, 26861.1333 mm³).

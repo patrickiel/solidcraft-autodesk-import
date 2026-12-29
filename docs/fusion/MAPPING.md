@@ -806,7 +806,7 @@ component stays its solids):
   ellipses and elliptic arcs (`sketch-not-found`, `sketch-curve` with what stops it: `curve`
   for another class or a curve without its sketch, `curve not read` for one whose record does
   not read, `spline SolidCraft's sketch does not take` with the reason: degree above 9,
-  weights with a degree other than 2, knots that do not fit or are not clamped). What is left
+  weights that differ with a degree other than 2, knots that do not fit or are not clamped). What is left
   out of a sketch is named: a curve without a length (loss `sketch-curves-without-length`);
   the lines that shape a spline, an ellipse or a text (`AE42BAB6`, `58751243`, `F279874A`,
   `16DEFC4D`, `EA3B930A`; loss `sketch-helper-lines`); a text (loss `sketch-texts`); a curve in
@@ -1534,7 +1534,7 @@ component stays its solids):
     whatever body stands there (`WasteBoard` of `PrintNC-V3.0.f3d`; `Components` and `LEDs` of
     `Air_Quality_Sensor_Assembly.f3z`). Refused by name: `of
     components that stood apart`, `of a component that stood elsewhere, outline not
-    read` (the gears of `ROBOTIC ARM.f3z`: a spline of degree 5 with weights), `of a component that stood turned, through all` (whose coordinates the
+    read` (an ellipse's arc, a spline SolidCraft's sketch does not take), `of a component that stood turned, through all` (whose coordinates the
     direction is in is not shown).
   - **A hole that touches the outer edge at a corner** (FORMAT.md "Loops that touch at a
     vertex"): SolidCraft fills the holes of a linked face of this kind without a word
@@ -1679,7 +1679,8 @@ component stays its solids):
   (`combine-body`, with what). The bodies of one feature that a joining extrude made one
   count as that one, here and for a Move, a Mirror, the patterns, a RemoveBody and a Shell
   ("Bodies of a join or cut", rule 2).
-- **A feature Fusion could not compute** (FORMAT.md "A feature's message", level 3; no sketch
+- **A feature Fusion could not compute** (FORMAT.md "A feature's message", level 3, on the
+  feature or on a Mirror's or pattern's result map; no sketch
   and no base feature) is left out, of whatever kind, read or not: it changed nothing. So is a
   Combine whose target Fusion lost. Loss `features-failed`; the check against the stored
   solids decides as for every history.

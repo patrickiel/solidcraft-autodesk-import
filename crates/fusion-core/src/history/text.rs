@@ -373,7 +373,9 @@ fn piece(edge: &NamedEdge, along: Option<&[[f64; 3]]>, flat: &dyn Fn([f64; 3]) -
                 return no(&format!("an edge that is kept only to {tolerance:.6} mm"));
             }
             let knots = knots.iter().zip(multiplicities).flat_map(|(k, n)| std::iter::repeat_n(*k, *n)).collect();
-            let curve = Nurbs { degree: *degree, knots, weights: weights.clone().unwrap_or_default(), points: points.iter().map(|p| flat(*p)).collect() };
+            // equal weights are none
+            let weights = weights.clone().filter(|all| all.iter().any(|w| (w - all[0]).abs() > 1e-12 * all[0].abs()) || all.len() != points.len() || all[0] <= 0.0).unwrap_or_default();
+            let curve = Nurbs { degree: *degree, knots, weights, points: points.iter().map(|p| flat(*p)).collect() };
             // a rational one can be laid over a curve whatever its degree
             let sound = !drawn && curve.weights.len() == curve.points.len() && curve.weights.iter().all(|w| *w > 0.0);
             let asked = if sound { Nurbs { weights: Vec::new(), ..curve.clone() }.refused() } else { curve.refused() };
@@ -727,8 +729,12 @@ mod tests {
         let sound = rational(vec![1.0, 0.9, 0.8, 0.8, 0.9, 1.0]);
         assert_eq!(laid(&sound, true).unwrap_err(), "edges not read");
         assert!(matches!(laid(&sound, false), Ok(Piece::Free { .. })));
-        for bad in [vec![1.0, 0.9, 0.0, 0.8, 0.9, 1.0], vec![1.0, 1.0]] {
+        for bad in [vec![1.0, 0.9, 0.0, 0.8, 0.9, 1.0], vec![1.0, 1.0], vec![0.0; 6]] {
             assert_eq!(laid(&rational(bad), false).unwrap_err(), "edges not read");
+        }
+        // equal weights are none, so it is drawn
+        for w in [1.0, 0.7] {
+            assert!(matches!(laid(&rational(vec![w; 6]), true), Ok(Piece::Free { .. })));
         }
     }
 
