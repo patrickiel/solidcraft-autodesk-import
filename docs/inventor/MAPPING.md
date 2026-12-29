@@ -3150,7 +3150,7 @@ its own STEP export writes its largest gap as u. So the writer does the same:
 - u = 3 · d rounded **up** to two digits (SolidCraft's samples are not ours: with three
   digits 44 edges of one part stayed just above u). u ≤ 1.E-5: the file keeps 1.E-5.
 - u is kept at 1.E-5 (the warning and the cost with it)
-  when u > 0.1 mm, when 2 · u is more than the solid's shortest edge or than the distance of
+  when u > 0.1 mm (but for the solids of the next point), when 2 · u is more than the solid's shortest edge or than the distance of
   its nearest two vertices that are not in one place (1e-9 mm; the new vertices of faces
   written in half turns, *Winding faces in half turns*, count: `Rotor-inventor-1.ipt`, one
   face in pieces, had 291 edges off their faces with 1.E-5 and has none with its u of
@@ -3162,6 +3162,17 @@ its own STEP export writes its largest gap as u. So the writer does the same:
   came in as open surfaces, with 5.E-5 to 1.E-4 as a closed body that "needs repair", with
   3.E-5 as with 1.E-5. Also when u reaches a face's narrowest band, the height of a face on a
   cone or the centre radius of a torus (*Thin faces*, below).
+- u = 0.1 mm where 3 · d is above it and a face on a closed spline surface has a rim (one
+  closed spline edge) whose vertex lies more than 0.1 mm from the start of the rim's curve; the
+  limits by the smallest edge and face hold as above. SolidCraft completes the seam of such a
+  face from the rim, and with 1.E-5 it can refuse the solid: "not imported: the seams of faces
+  on closed surfaces were not completed (... pcurve start lifts off its edge's curve ...)".
+  `Neck` of Fusion's `3-8 Sample File.f3d` (three such faces, edges up to 0.07 mm off the
+  stored approximations) is refused with 1.E-5 and read as a closed solid with every u tried
+  from 1.E-4 to 0.5 (0.72.1; volume 1053484.936 mm³ with each; from 7.E-2 the seams are split
+  in, one test of SMLib's check is left, "needs repair"). Not for every solid above the limit:
+  with 0.1 a sliver face of Inventor's `Oil Pan.ipt` is healed away, and the stored solid is no
+  reference any more ("leaves faces of the stored solid out").
 - Nothing else in the text changes, and a solid whose edges lie on its faces gives the same
   bytes as with 1.E-5 (three exact fixtures read with 1.E-3, 0.1 and 10. measured the same to
   the last digit: an exact body does not depend on u).
