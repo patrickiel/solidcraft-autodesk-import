@@ -1094,14 +1094,15 @@ component stays its solids):
   something else than a face or a vertex and one that is not read where the number leads to
   nothing is `face not read`. The face exists (`face not stored`), is a plane (`face not
   planar`) and one (`face stored in several places`); it is parallel to the sketch (`face not
-  parallel to the sketch`), but for the end of an extrude of one side (next). A plane is the selection's frame. A point, of a sketch or a body's
+  parallel to the sketch`), but for the end of an extrude of one side and its start (below). A plane is the selection's frame. A point, of a sketch or a body's
   vertex, stands for the plane through it parallel to the extrude's sketch.
 - **A start or an end its object does not tell** (`shown_plane`): an extrude of one side whose
   object is not read, is a body or has an offset from a face not kept as picked starts or ends
   in the one plane square to it in which the faces it made lie (FORMAT.md "The faces it made
   lie at its start and its end"); the offset is in it already. In several planes, on other
-  surfaces or without such a face the refusal stays. An end on a face that is not flat goes by
-  the next rule first. A start whose object is gone is the profile's plane.
+  surfaces or without such a face the refusal stays, but that the end of one side may be one
+  slanted plane (`made_plane`, `slanted_end`), when all of the profile's points lie before it:
+  `to` with that plane as `to_ref`. An end on a face that is not flat goes by the next rule first. A start whose object is gone is the profile's plane.
 - **An end on a curved or slanted face** (`Sides::onto`): an extrude of one side ends on the
   face itself, `to` a point of it, with `extend_to_face` when it has no taper (SolidCraft takes
   not both). SolidCraft ends where the point is, so the point is one the extrude meets: on a
@@ -1113,8 +1114,9 @@ component stays its solids):
   lies on is not told there, so a point counts only when from it to the surface's open end an
   odd number of edges is crossed: on a cylinder, a cone or a spline surface with an open end
   (`course_point`; else `no point found on the face`). Where the extrude runs along the face at
-  the point so taken, the point is where a line from inside the profile first meets the face (a round cylinder's
-  only: `Outline::first_met`). An offset is
+  the point so taken, or its edges do not tell the side of a point, the point is where a line from
+  inside the profile first meets the face (`Outline::first_met`: a round cylinder, and a ring that the
+  line meets once, `Turned::met_once`; `Tapered Impeller - Challenge.f3d` Extrude1). An offset is
   `to_offset`, the item's value turned from the face's outward normal to the way the extrude
   runs; where the normal is not told it is refused (`with an offset, side of the face not
   told`). A face that still runs along the extrude at that point is
@@ -1145,9 +1147,14 @@ component stays its solids):
   taper, a wall, the second side through all, faces beside the sketch, two such faces on one side of
   the start, an offset from the face where the flat end lies past it (`extrude-sides`) and a face as
   the profile (`face not planar`) are refused.
-- **Not written**: a start on a curved or slanted face (`Tire.f3d` Extrude2, `Mount` of
-  `EnderWire-Open-Initial.f3z`: the end is the start's surface moved along the extrude; SolidCraft's
-  `from` was seen to start in a slanted face's plane, not measured as a way to write this) and an
+- **A start on a slanted face** (`Sides::slope`, `slanted_start`): an extrude of one side by a
+  distance, without a taper or a wall, starts in the plane itself: `from` a point of it and
+  `from_ref` a plane given by its origin and axes (no feature). Its end is that plane moved along the
+  extrude, in SolidCraft as in Fusion. The offset is in the plane. Within 5° of running along the
+  extrude SolidCraft starts level: refused (`face along the extrude`). Any other extrude, and
+  a face as the profile, is refused as before.
+- **Not written**: a start on a curved face (`Tire.f3d` Extrude2; `REFUSALS.md` "Looked at and not
+  to be had from the history") and an
   end at a body whose faces there are several surfaces (`Top_Assembly_112926.f3z` Extrude12:
   planes at two heights and a cylinder): SolidCraft ends an extrude on one face. An end on a
   picked face and the faces beside it (`Strap` of `Shifter_Cover_single.f3d` Extrude10) is not

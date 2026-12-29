@@ -451,6 +451,9 @@ pub struct Sides {
     pub onto: Option<FaceEnd>,
     /// A thin extrude's wall; the extrude then has no regions.
     pub thin: Option<Thin>,
+    /// It starts in a plane that is not parallel to the sketch: that plane's axes, through the
+    /// point it starts from (docs/fusion/MAPPING.md "History", "A start on a slanted face").
+    pub slope: Option<[[f64; 3]; 2]>,
 }
 
 /// The wall of a thin extrude (docs/fusion/MAPPING.md "History", "A thin extrude"): it stands
@@ -475,6 +478,14 @@ pub struct FaceEnd {
     pub past: f64,
     /// A spline surface, which SolidCraft takes only as far as the face goes.
     pub spline: bool,
+    /// The axes of the slanted plane through `point` it ends in, where no stored face is known
+    /// to stand at the point.
+    pub plane: Option<[[f64; 3]; 2]>,
+}
+
+/// A plane as the document refers to one that no feature made.
+fn custom_plane(origin: [f64; 3], x: [f64; 3], y: [f64; 3]) -> Value {
+    json!({ "type": "plane", "plane": { "type": "custom", "plane": { "origin": origin, "x_dir": x, "y_dir": y } } })
 }
 
 impl Sides {
@@ -484,15 +495,18 @@ impl Sides {
             extent["distance2"] = json!("0");
             extent["through_all2"] = json!(true);
         }
-        if let Some(FaceEnd { point, past, spline }) = self.onto {
+        if let Some(FaceEnd { point, past, spline, plane }) = self.onto {
             // as SolidCraft saves it
             extent["distance"] = json!("0");
             extent["to"] = json!(point);
             if past != 0.0 {
                 extent["to_offset"] = json!(format!("{} mm", num(past)));
             }
+            if let Some([x, y]) = plane {
+                extent["to_ref"] = custom_plane(point, x, y);
+            }
             // it does not take the two together
-            if self.taper.is_none() && !spline {
+            if self.taper.is_none() && !spline && plane.is_none() {
                 extent["extend_to_face"] = json!(true);
             }
         }
@@ -2327,6 +2341,9 @@ impl History {
                     }
                     if let Some(from) = from {
                         extent["from"] = json!(from);
+                        if let Some([x, y]) = more.slope {
+                            extent["from_ref"] = custom_plane(*from, x, y);
+                        }
                     }
                     more.write(&mut extent);
                     let mut feature = json!({
@@ -6682,19 +6699,36 @@ fn tagged_plane(faces: &[StoredFace], tags: &[(String, Vec<i32>)]) -> Result<([f
 }
 
 /// The one plane square to `way` in which the faces of the extrude with the operations `made`
-/// under the code `code` lie, "1" those it starts at, "2" those it ends at (docs/fusion/MAPPING.md
-/// "History", "The face an extrude starts from or goes to"); `None` for none and for others.
+/// under the code `code` lie ([`made_plane`]); `None` for none and for others.
 fn shown_plane(faces: &[StoredFace], made: &BTreeSet<u64>, way: [f64; 3], code: &str) -> Option<HeldPlane> {
+    let plane = made_plane(faces, made, code)?;
+    ((dot(plane.normal, way).abs() - 1.0).abs() <= 1e-9).then_some(HeldPlane { normal: way, ..plane })
+}
+
+/// The one plane in which the faces of the extrude with the operations `made` under the code
+/// `code` lie, "1" those it starts at, "2" those it ends at (docs/fusion/MAPPING.md "History",
+/// "The face an extrude starts from or goes to"); `None` for no such face and for several planes.
+fn made_plane(faces: &[StoredFace], made: &BTreeSet<u64>, code: &str) -> Option<HeldPlane> {
     let own = |t: &(String, Vec<i32>)| t.0 == code && matches!(t.1[..], [n] if u64::try_from(n).is_ok_and(|n| made.contains(&n)));
-    let mut found: Option<[f64; 3]> = None;
+    let mut found: Option<([f64; 3], [f64; 3])> = None;
     for face in faces.iter().filter(|f| f.face.tags.iter().any(own)) {
         let Some(Surface::Plane { origin, normal, .. }) = &face.face.surface else { return None };
-        let first = *found.get_or_insert(*origin);
-        if (dot(*normal, way).abs() - 1.0).abs() > 1e-9 || dot([0, 1, 2].map(|k| origin[k] - first[k]), way).abs() > 1e-6 {
+        let (first, square) = *found.get_or_insert((*origin, *normal));
+        if (dot(*normal, square).abs() - 1.0).abs() > 1e-9 || dot([0, 1, 2].map(|k| origin[k] - first[k]), square).abs() > 1e-6 {
             return None;
         }
     }
-    found.map(|point| HeldPlane { point, normal: way, outward: true })
+    found.map(|(point, normal)| HeldPlane { point, normal, outward: true })
+}
+
+/// Where an extrude from the points `from` along `way` ends in the slanted plane `plane`: all of
+/// them stand before it; `None` where one does not, and for a plane it runs nearly along.
+fn slanted_end(plane: HeldPlane, from: &[[f64; 3]], way: [f64; 3]) -> Option<FaceEnd> {
+    let [_, x, y] = slanted_start(Goal::Plane(plane), way, 0.0)?;
+    let lean = dot(plane.normal, way);
+    let ahead = |p: &[f64; 3]| dot([0, 1, 2].map(|k| plane.point[k] - p[k]), plane.normal) / lean;
+    let point = from.first().filter(|_| from.iter().all(|p| ahead(p) > 1e-6)).map(|p| [0, 1, 2].map(|k| num(p[k] + ahead(p) * way[k])))?;
+    Some(FaceEnd { point, past: 0.0, spline: false, plane: Some([x, y]) })
 }
 
 /// How far along `way` from the plane through `start` square to it the side faces the extrude
@@ -8407,6 +8441,31 @@ impl Turned {
         }
     }
 
+    /// The one place ahead where the line from `p` along `way`, a unit vector, meets a torus;
+    /// None for several, for none and for a graze.
+    fn met_once(&self, p: [f64; 3], way: [f64; 3]) -> Option<[f64; 3]> {
+        let TurnedForm::Torus { major, minor, .. } = self.form else { return None };
+        let at = |t: f64| [0, 1, 2].map(|k| p[k] + t * way[k]);
+        // how far the point is from the tube's surface
+        let off = |t: f64| {
+            let v = [0, 1, 2].map(|k| at(t)[k] - self.centre[k]);
+            (dot(v, self.e1).hypot(dot(v, self.e2)) - major).hypot(dot(v, self.axis)) - minor
+        };
+        let away = [0, 1, 2].map(|k| p[k] - self.centre[k]);
+        let reach = dot(away, away).sqrt() + major + minor;
+        const STEPS: u32 = 4096;
+        let places: Vec<f64> = (0..=STEPS).map(|k| 1e-6 + reach * f64::from(k) / f64::from(STEPS)).collect();
+        let mut met = places.windows(2).filter(|w| (off(w[0]) > 0.0) != (off(w[1]) > 0.0));
+        let (Some(first), None) = (met.next(), met.next()) else { return None };
+        let (mut low, mut high) = (first[0], first[1]);
+        for _ in 0..60 {
+            let middle = (low + high) / 2.0;
+            *(if (off(middle) > 0.0) == (off(low) > 0.0) { &mut low } else { &mut high }) = middle;
+        }
+        let point = at(high);
+        (dot(self.normal(self.numbers(point)?).0, way).abs() > 0.1).then_some(point)
+    }
+
     /// Whether the second number comes round as the first does.
     fn ring(&self) -> bool {
         matches!(self.form, TurnedForm::Torus { major, minor, .. } if major > minor + 1e-9)
@@ -8773,9 +8832,14 @@ impl<'a> Outline<'a> {
         best.map(|(_, point)| point)
     }
 
-    /// Where the lines from the points `from` along `way` first meet the face, on a round
-    /// cylinder: of the meetings inside the face, one that is no graze and lies ahead.
+    /// Where the lines from the points `from` along `way` first meet the face: on a round
+    /// cylinder of the meetings inside the face, one that is no graze and lies ahead; on a ring,
+    /// whose edges do not tell the face from the rest of it, the only place ahead it meets
+    /// (the first of several points is the sketch's origin, not of the profile).
     fn first_met(&self, from: &[[f64; 3]], way: [f64; 3]) -> Option<[f64; 3]> {
+        if let Chart::Turned(ring @ Turned { form: TurnedForm::Torus { .. }, .. }) = &self.chart {
+            return from.iter().skip(usize::from(from.len() > 1)).find_map(|p| ring.met_once(*p, way));
+        }
         let Chart::Turned(Turned { centre, axis, ratio: 1.0, form: TurnedForm::Cone { radius, slope: 0.0, .. }, .. }) = &self.chart else { return None };
         let axis_: [f64; 3] = *axis;
         let square = |v: [f64; 3]| {
@@ -8998,6 +9062,22 @@ impl Goal {
     fn outward(self) -> bool {
         matches!(self, Goal::Point(_) | Goal::Plane(HeldPlane { outward: true, .. }))
     }
+}
+
+/// Whether an extrude along `normal` that starts at `goal` starts in a plane not square to it.
+fn leans_at_all(goal: Goal, normal: [f64; 3]) -> bool {
+    matches!(goal, Goal::Plane(HeldPlane { normal: n, .. }) if (dot(n, normal).abs() - 1.0).abs() > 1e-9)
+}
+
+/// The slanted plane an extrude along `normal` starts in, `past` from `goal` along its outward
+/// normal: a point and two axes. None for one within 5 degrees of running along the extrude,
+/// where SolidCraft starts level.
+fn slanted_start(goal: Goal, normal: [f64; 3], past: f64) -> Option<[[f64; 3]; 3]> {
+    let HeldPlane { point, normal: n, .. } = goal.plane(normal, 1.0);
+    (dot(n, normal).abs() > 5f64.to_radians().sin()).then(|| {
+        let [_, x, y] = face_plane(point, n);
+        [[0, 1, 2].map(|k| num(point[k] + past * n[k])), x, y]
+    })
 }
 
 /// How far an extrude that starts at `start` runs to its `end` at `face` (`face`, `end`:
@@ -17525,11 +17605,17 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
         };
         let (from, from_shown) = (from.map(|f| f.0), from.is_some_and(|f| f.1));
         let no_end = |(what, why): (&str, &str)| refusal("extrude-extent", &format!("to an object: {what}"), me(&format!("goes to an object and {why}")));
+        // the slanted plane the faces at its end show, where its object's own face does not tell
+        let end_plane = || operations(design, f).and_then(|made| made_plane(shared.stored.get_or_init(|| (shared.faces)()), &made, "2")).filter(|_| header.sides == 1);
+        let aslant = |from: &[[f64; 3]], way: [f64; 3]| slanted_end(end_plane()?, from, way);
         // the only side may end on a face that is not flat, and one beside a distance
         let (to, curved) = match header.extent {
             2 => match held_goal(design, shared, component, header.to_object) {
                 Err(("face not planar", _)) if header.sides == 1 || (header.sides == 2 && (header.second_extent == Some(2) || header.second_extent == Some(1) && header.start == 0)) => (None, true),
-                found => (Some(shown(found, header.to_offset.flatten(), "2").map_err(no_end)?), false),
+                found => match shown(found, header.to_offset.flatten(), "2") {
+                    Err(_) if end_plane().is_some() => (None, true),
+                    found => (Some(found.map_err(no_end)?), false),
+                },
             },
             _ => (None, false),
         };
@@ -17668,7 +17754,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             };
-            Ok(FaceEnd { point, past, spline })
+            Ok(FaceEnd { point, past, spline, plane: None })
         };
         // a face that is flat and not square to the extrude
         let leans = |goal: Option<Goal>, normal: [f64; 3]| matches!(goal, Some(Goal::Plane(HeldPlane { normal: n, outward: true, .. })) if (dot(n, normal).abs() - 1.0).abs() > 1e-9);
@@ -17747,7 +17833,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let onto = if curved || slanted {
                 let way = normal.map(|c| c * along * side(&header, false, None));
                 let begins: Vec<[f64; 3]> = points.iter().map(|p| [0, 1, 2].map(|k| p[k] + start * normal[k])).collect();
-                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins, way)?)
+                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins, way).or_else(|no| aslant(&begins, way).ok_or(no))?)
             } else {
                 None
             };
@@ -18072,7 +18158,14 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 Some(HeldPlane { normal: n, .. }) if (dot(n, sketch.normal).abs() - 1.0).abs() > 1e-9 => Err(refusal(code, &format!("{what} an object: face not parallel to the sketch"), me("starts from or goes to a face that is not parallel to its sketch"))),
                 Some(plane) => Ok(Some(plane.along(sketch.origin, sketch.normal, past))),
             };
-            let from = level(from, from_past, 1.0, "extrude-start", "from")?.map(|l| l.1).or(begun);
+            // a start in a plane that is not parallel to the sketch: that plane itself
+            let slope = match from.filter(|f| leans_at_all(*f, sketch.normal)) {
+                Some(goal) if header.sides != 3 && !all && !more.tapered && !split && header.extent == 1 && second_to.is_none() && thin.is_none() => Some(slanted_start(goal, sketch.normal, from_past).ok_or_else(|| {
+                    refusal("extrude-start", "from an object: face along the extrude", me("starts from a face that runs nearly along it, where SolidCraft starts level"))
+                })?),
+                _ => None,
+            };
+            let from = level(from.filter(|_| slope.is_none()), from_past, 1.0, "extrude-start", "from")?.map(|l| l.1).or(begun);
             let start = from.or(offset.map(|o| o.value * MM)).unwrap_or(0.0);
             // the face itself where it is not flat or not parallel to the sketch
             let slanted = !more.two && leans(to, sketch.normal);
@@ -18096,7 +18189,8 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 None => (to.filter(|_| !slanted), past),
             };
             let onto = if !split && (curved || slanted) && along.is_none() {
-                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins(), sketch.normal.map(|c| c * side(&header, false, None)))?)
+                let way = sketch.normal.map(|c| c * side(&header, false, None));
+                Some(ending(header.to_object, header.to_offset, "Side1Offset", &begins(), way).or_else(|no| aslant(&begins(), way).ok_or(no))?)
             } else {
                 None
             };
@@ -18199,7 +18293,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     }
                 }
             }
-            from_faces += usize::from(from.is_some());
+            from_faces += usize::from(from.is_some() || slope.is_some());
             to_faces += usize::from(length.is_some() || second_length.is_some() || onto.is_some());
             // of several sketches it is several joins here: which of them takes a body in is
             // not known, so none can name the bodies
@@ -18224,7 +18318,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 points,
                 // of two sides with its sign, else the side is the direction's
                 distance: length.map_or(String::new(), |l| format!("{} mm", num(if two { l } else { l.abs() }))),
-                from: from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k]))),
+                from: slope.map(|s| s[0]).or(from.map(|t| [0, 1, 2].map(|k| num(point[k] + t * sketch.normal[k])))),
                 // along the sketch's normal; the face's place says the side of an extent to one
                 positive: length.filter(|_| !two).unwrap_or(run) > 0.0,
                 operation,
@@ -18232,7 +18326,7 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 all,
                 offset: None,
                 face: false,
-                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, thin, ..Sides::default() },
+                more: Sides { second: second_length.map(|l| format!("{} mm", num(l))), second_all: more.second_all, onto, thin, slope: slope.map(|[_, x, y]| [x, y]), ..Sides::default() },
             });
             if let (Some((curves, points)), Some(Feature::Extrude { name: extrude, .. })) = (outline, out.features.last()) {
                 let extrude = extrude.clone();
@@ -21123,7 +21217,7 @@ mod tests {
         assert_eq!(extent(None, false, Some("d2")), json!({ "distance": "d1", "start_offset": "d2", "convention": "total_distance", "direction": "negative" }));
         // on a curved or slanted face, past it, and with a taper, which takes no extended face
         let onto = |past, taper: Option<&str>, spline| {
-            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, spline }), taper: taper.map(String::from), ..Sides::default() };
+            let more = Sides { onto: Some(FaceEnd { point: [0.0, 15.1, 6.65], past, spline, plane: None }), taper: taper.map(String::from), ..Sides::default() };
             let mut extent = json!({ "distance": "d1" });
             more.write(&mut extent);
             extent
@@ -21133,6 +21227,33 @@ mod tests {
         assert_eq!(onto(0.0, Some("2 deg"), false).get("extend_to_face"), None);
         // nor a spline face past its edges
         assert_eq!(onto(0.0, None, true), json!({ "distance": "0", "to": [0.0, 15.1, 6.65] }));
+    }
+
+    /// MAPPING.md "A start on a slanted face".
+    #[test]
+    fn an_extrude_starts_in_the_slanted_plane_of_its_face() {
+        let h = 0.5f64.sqrt();
+        let goal = |normal| Goal::Plane(HeldPlane { point: [0.0, 10.0, 10.0], normal, outward: true });
+        assert!(leans_at_all(goal([0.0, -h, h]), [0.0, 0.0, 1.0]));
+        assert!(!leans_at_all(goal([0.0, 0.0, -1.0]), [0.0, 0.0, 1.0]));
+        assert!(!leans_at_all(Goal::Point([1.0; 3]), [0.0, 0.0, 1.0]));
+        // the offset goes along the face's outward normal
+        let [at, x, y] = slanted_start(goal([0.0, -h, h]), [0.0, 0.0, 1.0], 2f64.sqrt()).unwrap();
+        assert!(close(Ok(at), [0.0, 9.0, 11.0]), "{at:?}");
+        assert!(close(Ok(cross(x, y)), [0.0, -h, h]) && dot(x, y).abs() < 1e-12);
+        // SolidCraft starts level at a face within 5 degrees of the extrude's way
+        assert!(slanted_start(goal([0.0, 1.0, 0.05]), [0.0, 0.0, 1.0], 0.0).is_none());
+        let written = History {
+            features: vec![Feature::Extrude {
+                name: "Extrude1".into(), sketch: 0, points: vec![], distance: "d1".into(), positive: true, operation: "join", symmetric: None, all: false, offset: None,
+                from: Some(at), face: false, bodies: vec![], more: Sides { second: Some("d2".into()), slope: Some([[1.0, 0.0, 0.0], [0.0, h, h]]), ..Sides::default() },
+            }],
+            ..History::default()
+        };
+        assert_eq!(written.written(1, 1)[0]["extent"], json!({
+            "distance": "d1", "distance2": "d2", "convention": "total_distance", "direction": "positive", "from": at,
+            "from_ref": { "type": "plane", "plane": { "type": "custom", "plane": { "origin": at, "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, h, h] } } },
+        }));
     }
 
     /// MAPPING.md "DeleteFace": the plane among curved faces.
@@ -25453,6 +25574,18 @@ mod tests {
             assert_eq!(height(&faces, "2"), None);
             faces.pop();
         }
+        // an end at a slant: the extrude ends in it where all of its profile lies before it
+        let slant = [face("2", 7, 5.0, [0.6, 0.0, 0.8]), face("2", 7, 5.0, [-0.6, 0.0, -0.8])];
+        let plane = made_plane(&slant, &made, "2").unwrap();
+        assert!(shown_plane(&slant, &made, up, "2").is_none());
+        let end = slanted_end(plane, &[[5.0, 0.0, 0.0], [1.0, 1.0, 0.0]], up).unwrap();
+        assert!(close(Ok(end.point), [5.0, 0.0, 5.0]));
+        assert!(end.plane.is_some_and(|[x, y]| close(Ok(cross(x, y)), [0.6, 0.0, 0.8])));
+        assert!(slanted_end(plane, &[[5.0, 0.0, 0.0], [5.0, 0.0, 6.0]], up).is_none());
+        let mut extent = json!({});
+        Sides { onto: Some(end), ..Sides::default() }.write(&mut extent);
+        assert_eq!(extent["to_ref"]["plane"]["plane"]["origin"], extent["to"]);
+        assert_eq!(extent.get("extend_to_face"), None);
     }
 
     #[test]
@@ -26932,7 +27065,14 @@ mod tests {
         }
         // a surface without an open end does not tell which side is the face
         let torus = Surface::Torus { centre: [0.0; 3], axis: up, u: [1.0, 0.0, 0.0], major: 10.0, minor: 2.0, outward: true };
-        assert_eq!(course_point(&turned_face(torus, true, vec![]), &[ring(12.0, 0.0, false), ring(10.0, 2.0, true)]), None);
+        let edges = [ring(12.0, 0.0, false), ring(10.0, 2.0, true)];
+        assert_eq!(course_point(&turned_face(torus.clone(), true, vec![]), &edges), None);
+        // but where a line meets it once ahead there is no choice; it is met twice, or not at all
+        let face = turned_face(torus, true, vec![]);
+        let outline = Outline::along(&face, &edges).unwrap();
+        assert!(close(outline.first_met(&[[0.0; 3], [11.0, 0.0, 0.5]], up).ok_or(("", "")), [11.0, 0.0, 3f64.sqrt()]));
+        assert_eq!(outline.first_met(&[[0.0; 3], [11.0, 0.0, -5.0]], up), None);
+        assert_eq!(outline.first_met(&[[0.0; 3], [5.0, 0.0, 0.5]], up), None);
     }
 
     #[test]

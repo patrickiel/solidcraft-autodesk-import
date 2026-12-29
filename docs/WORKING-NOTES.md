@@ -190,6 +190,12 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
 - `to_offset` beside `to` (0.68.0; saved in `extent`, an expression) moves the face itself, a
   cylinder of 15 mm to 14 or 16; positive is further along the way the extrude runs, from
   inside and outside alike.
+- `from` and `to` in a slanted plane without a feature for it (0.72.1): beside the point, `from_ref`
+  or `to_ref` `{"type": "plane", "plane": {"type": "custom", "plane": {"origin", "x_dir", "y_dir"}}}`
+  in `extent`; the point is then a hint only and may lie off every face. With `from` and a `distance`
+  (either way, with `distance2` or `start_offset` too) the end is the start's plane moved along the
+  extrude. A plane within 5° of the extrude's direction, a taper or through all starts level (by its
+  source), without a word; so does `from` a point on a cylinder.
 - `extend_to_face: true` beside `to` (0.68.0; saved in `extent`) takes the face's surface past
   its edges, so a profile wider than the face ends on it; without it "the To face does not lie
   over the whole profile". The volume is the same where the face covers the profile. Refused

@@ -2383,6 +2383,15 @@ deleted features or those of other lists). Sample fully walked: object 374 of de
     is 0, the 8 bytes behind the Side1Offset item and m0 are zeros, as in extrudes that end on
     their one face (14436, 17945). The profile here is wider than the picked face. Looked at
     in this one sample.
+  - **A start on a slanted face**: the extrude starts in the face's plane and ends in that plane
+    moved along the extrude, as on a curved face (next). `Mount` of `EnderWire-Open-Initial.f3z`
+    Extrude12 (9328): written so it is the file's step to the last digit kept. `Dial Caliper Case`
+    `Dial Caliper Box v10` starts one so too (the component keeps no body to compare with).
+  - **The picked face can be gone while the end it made is not**: `CW2 Chain Anchor 3 Hole SW Short v0`
+    of `EnderWire-Open-Initial.f3z` Extrude8 (3944, a join of a face, direction +z, ended below
+    it: P = 1) goes to a face with the tags 19 [-300, -358, -350]; no blob has a face with just
+    these. Faces with 19 and more operations, and the end faces with its own 2 [359], lie in one
+    slanted plane, normal (0.0848, 0.2909, -0.9530).
   - **A start on a curved face** (10 looked at, all with ProfileOffset 0): the extrude has no taper
     angle item, and its end is the start's surface moved along the extrude, not one at a
     distance from it: `Tire.f3d` 486 from a cylinder of radius 50 by 3.5 mm ends at x =
