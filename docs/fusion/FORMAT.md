@@ -6171,6 +6171,10 @@ versions 8: 1313, 5: 742, 3: 121, 4: 59, 7: 1), 2207 in a feature list, 29 in a 
   (`VZ330-AluZ-BedWago.f3d`), 5 on 5 (`Full Kit Rev2 Assembly.f3z`), 0.5 on 0.5, 17 on 8.669
   (`Prusawire...`). A picked face whose surface the shared reader does not give:
   `PrintNC_Logo.f3d` (components `Regular (1)`, `Regular (2)`), 8 components of 6 files.
+- The cross-section's own frame says all of an elliptical cone: its point at the angle a is
+  centre + r (cos a · major + ratio · sin a · (axis × major)), r as on a round one. The point
+  so found on DeleteFace11's face lets `deck_wire_covers.f3d` read to its end; both solids of its
+  `Wire_Cover_Left` hold a `VBL_SURF` (docs/inventor/FORMAT.md), so there is nothing to check it against.
 - Samples: a cone, `PrintNC V4 Metalcutter V4.0.38.f3d`, 619456; tori, `Pen Tip Add
   Features.f3d`, 475 to 514 (four features); 30 planes and 30 cylinders,
   `MPX_Electronics_Cabinet_v29.f3d`, 155756; planes, then cones, `BKHM15_BF15_Risers_and_Stepper_Plates.f3d`,

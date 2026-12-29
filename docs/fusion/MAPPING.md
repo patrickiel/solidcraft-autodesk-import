@@ -2128,8 +2128,8 @@ component stays its solids):
   - Faces of several bodies: one `delete_face` for each body. SolidCraft wants the faces of
     one feature on one body and without `body` takes the body its first point lies on.
   - A face is found as an OffsetFaces' is. The point of a plane, and of a cylinder that is a
-    band or a patch, as there. Of any other cylinder, of a cone with a round cross-section,
-    of a torus whose tube is smaller than its circle, of a sphere cut by an edge and of a spline surface
+    band or a patch, as there. Of any other cylinder, of a cone, round or elliptical,
+    of a torus (one that cuts itself from tip to tip), of a sphere cut by an edge and of a spline surface
     (`curved_point`; a spline surface in its own two parameters, `Chart`): from the middle of a border edge along the surface into the face, which lies on the left of
     its loop (FORMAT.md "DeleteFace"), half way to the next border met, to the cone's tip,
     to the sphere's pole, to the spline surface's end or once round; of up to 16 such points the one farthest from every
@@ -2141,8 +2141,7 @@ component stays its solids):
     bodies` (faces that parted a body: which body is which is not read), `no holder`, `face
     not read` (no list of selections), the reasons of a picked face and of a point in a
     plane (OffsetFaces), `face on a surface not read`, `face on
-    a surface of another form` (a cone whose cross-section is no circle, a torus whose tube
-    is not smaller than its circle), `no point found on the face`, `plane among curved faces`
+    a surface of another form` (none with a size), `no point found on the face`, `plane among curved faces`
     (next).
   - **A plane among curved faces** (`no_plane_closes`): a picked plane with a spline face beside it,
     no plane beside it and no other picked face beside it. Each neighbour's surface must be
@@ -2178,7 +2177,7 @@ component stays its solids):
     history, as for an OffsetFaces.
   - Measured on the 86 files with a DeleteFace (225 components with one; reading only): 40
     components of 27 files have no reason left; 60 are refused by a DeleteFace (6 by it
-    alone), in components: a spline surface 40 (its point is found since: below), a surface of another form 11, a surface not
+    alone), in components: a spline surface 40 (its point is found since: below), a surface of another form 11 (its point is found since), a surface not
     read 8, an edge off its plane 8, no point inside 4, no point on the face 3, makes bodies
     3, face not stored 3, face not read 2, a spline edge 1, record not read 1; 125 by other
     features alone. Checked, 26 of the 40 in 17 files: SolidCraft builds exactly the stored

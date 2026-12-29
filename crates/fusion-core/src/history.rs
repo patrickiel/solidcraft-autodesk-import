@@ -7392,6 +7392,8 @@ struct Turned {
     axis: [f64; 3],
     e1: [f64; 3],
     e2: [f64; 3],
+    /// How much shorter it is along `e2` than along `e1`: 1, but on an elliptical cone.
+    ratio: f64,
     form: TurnedForm,
 }
 
@@ -7404,37 +7406,39 @@ enum TurnedForm {
 }
 
 impl Turned {
-    /// Of a round cylinder or cone, a torus that does not cut itself and a sphere.
+    /// Of a cylinder or a cone, round or elliptical, of a torus and of a sphere. A torus that
+    /// cuts itself is the part of it the record names, from tip to tip.
     fn of(surface: &Surface) -> Option<Turned> {
         let long = |v: [f64; 3]| dot(v, v).sqrt();
-        let frame = |centre: [f64; 3], axis: [f64; 3], u: [f64; 3], form: TurnedForm| {
+        let frame = |centre: [f64; 3], axis: [f64; 3], u: [f64; 3], ratio: f64, form: TurnedForm| {
             let axis = axis.map(|c| c / long(axis));
             let across = dot(u, axis);
             let e1 = [0, 1, 2].map(|k| u[k] - across * axis[k]);
             (long(e1) > 1e-9 && long(axis).is_finite()).then(|| {
                 let e1 = e1.map(|c| c / long(e1));
-                Turned { centre, axis, e1, e2: cross(axis, e1), form }
+                Turned { centre, axis, e1, e2: cross(axis, e1), ratio, form }
             })
         };
         match *surface {
-            Surface::Cone { centre, axis, major, radius, ratio, sine, cosine } if ratio == 1.0 && radius > 1e-9 && cosine.abs() > 1e-9 => {
-                frame(centre, axis, major, TurnedForm::Cone { radius, slope: sine / cosine, sine, cosine })
+            Surface::Cone { centre, axis, major, radius, ratio, sine, cosine } if ratio.abs() > 1e-9 && radius > 1e-9 && cosine.abs() > 1e-9 => {
+                frame(centre, axis, major, ratio.abs(), TurnedForm::Cone { radius, slope: sine / cosine, sine, cosine })
             }
-            Surface::Torus { centre, axis, u, major, minor, outward } if minor > 1e-9 && major > minor + 1e-9 => frame(centre, axis, u, TurnedForm::Torus { major, minor, outward }),
-            Surface::Sphere { centre, pole, u, radius, outward } if radius > 1e-9 => frame(centre, pole, u, TurnedForm::Sphere { radius, outward }),
+            Surface::Torus { centre, axis, u, major, minor, outward } if minor > 1e-9 && major + minor > 1e-9 => frame(centre, axis, u, 1.0, TurnedForm::Torus { major, minor, outward }),
+            Surface::Sphere { centre, pole, u, radius, outward } if radius > 1e-9 => frame(centre, pole, u, 1.0, TurnedForm::Sphere { radius, outward }),
             _ => None,
         }
     }
 
     /// Whether the second number comes round as the first does.
     fn ring(&self) -> bool {
-        matches!(self.form, TurnedForm::Torus { .. })
+        matches!(self.form, TurnedForm::Torus { major, minor, .. } if major > minor + 1e-9)
     }
 
-    /// The direction away from the axis at the angle `angle`, and the one the angle grows in.
+    /// The way from the axis to the surface at the angle `angle`, and how it changes with the
+    /// angle: of length 1, but on an elliptical cone.
     fn out(&self, angle: f64) -> ([f64; 3], [f64; 3]) {
         let (s, c) = angle.sin_cos();
-        ([0, 1, 2].map(|k| c * self.e1[k] + s * self.e2[k]), [0, 1, 2].map(|k| c * self.e2[k] - s * self.e1[k]))
+        ([0, 1, 2].map(|k| c * self.e1[k] + s * self.ratio * self.e2[k]), [0, 1, 2].map(|k| c * self.ratio * self.e2[k] - s * self.e1[k]))
     }
 
     /// How far from the axis the point `q` lies, and how far along it from the centre.
@@ -7455,7 +7459,7 @@ impl Turned {
     /// The numbers of the point `p`, when it lies on the surface away from a tip or a pole.
     fn numbers(&self, p: [f64; 3]) -> Option<[f64; 2]> {
         let v = [0, 1, 2].map(|k| p[k] - self.centre[k]);
-        let (x, y, high) = (dot(v, self.e1), dot(v, self.e2), dot(v, self.axis));
+        let (x, y, high) = (dot(v, self.e1), dot(v, self.e2) / self.ratio, dot(v, self.axis));
         let far = x.hypot(y);
         let q = [y.atan2(x), match self.form {
             TurnedForm::Cone { .. } => high,
@@ -7470,10 +7474,16 @@ impl Turned {
     /// The surface's normal at `q`, and the direction in it the second number grows in with
     /// the length it has for one unit of that number.
     fn normal(&self, q: [f64; 2]) -> ([f64; 3], [f64; 3]) {
-        let (out, _) = self.out(q[0]);
+        let (out, round) = self.out(q[0]);
         let mix = |a: f64, b: f64| [0, 1, 2].map(|k| a * out[k] + b * self.axis[k]);
         match self.form {
-            TurnedForm::Cone { slope, sine, cosine, .. } => (mix(cosine, -sine), mix(slope, 1.0)),
+            TurnedForm::Cone { slope, sine, cosine, .. } if self.ratio == 1.0 => (mix(cosine, -sine), mix(slope, 1.0)),
+            TurnedForm::Cone { slope, cosine, .. } => {
+                let up = mix(slope, 1.0);
+                let across = cross(round, up);
+                let long = dot(across, across).sqrt() * cosine.signum();
+                (across.map(|c| c / long), up)
+            }
             TurnedForm::Torus { minor, outward, .. } | TurnedForm::Sphere { radius: minor, outward } => {
                 let (s, c) = q[1].sin_cos();
                 let side = if outward { 1.0 } else { -1.0 };
@@ -7485,7 +7495,10 @@ impl Turned {
     /// The step of the numbers at `q` that moves a point by `v`, a direction in the surface.
     fn step(&self, q: [f64; 2], v: [f64; 3]) -> Option<[f64; 2]> {
         let ((_, round), (far, _), (_, up)) = (self.out(q[0]), self.place(q), self.normal(q));
-        (far > 1e-9).then(|| [dot(v, round) / far, dot(v, up) / dot(up, up)])
+        let round = round.map(|c| c * far);
+        // the two directions stand at right angles, but on an elliptical cone
+        let (a, b, c, x, y) = (dot(round, round), dot(round, up), dot(up, up), dot(round, v), dot(up, v));
+        (far > 1e-9).then(|| [(x * c - y * b) / (a * c - b * b), (y * a - x * b) / (a * c - b * b)])
     }
 
     /// How far the ray from `q` by the steps `d` runs before a tip or a pole ends it.
@@ -7494,6 +7507,10 @@ impl Turned {
         match self.form {
             TurnedForm::Cone { radius, slope, .. } if slope != 0.0 => to(-radius / slope),
             TurnedForm::Sphere { .. } => to(PI / 2.0).min(to(-PI / 2.0)),
+            TurnedForm::Torus { major, minor, .. } if !self.ring() => {
+                let tip = (-major / minor).clamp(-1.0, 1.0).acos();
+                to(tip).min(to(-tip))
+            }
             _ => f64::INFINITY,
         }
     }
@@ -7600,8 +7617,8 @@ impl<'a> Chart<'a> {
     }
 }
 
-/// A point inside the face `face` that stands alone on a round cylinder or cone, a torus that
-/// does not cut itself, a sphere or a spline surface, mm. Its borders are the lines through the points along
+/// A point inside the face `face` that stands alone on a cylinder, a cone, a torus, a sphere
+/// or a spline surface, mm. Its borders are the lines through the points along
 /// them, in the surface's two numbers; they run as the face's loops do, the face on their
 /// left seen against its outward normal. From the middle of a border a ray goes into the
 /// face at right angles to it, up to the first border it meets, a tip, a pole, the end of
@@ -7613,7 +7630,7 @@ impl<'a> Chart<'a> {
 fn curved_point(face: &StoredFace) -> Result<[f64; 3], (&'static str, &'static str)> {
     const NO: (&str, &str) = ("no point found on the face", "names a face no point is found well inside of");
     let Some(chart) = face.face.surface.as_ref().and_then(Chart::of) else {
-        return Err(("face on a surface of another form", "names a face on an elliptical cone or a torus that cuts itself"));
+        return Err(("face on a surface of another form", "names a face on a surface no point of which is told"));
     };
     let (Some(middles), Some(outline)) = (&face.borders, &face.outline) else {
         return Err(("face with an edge not read", "names a face with an edge that is not read"));
@@ -7781,7 +7798,7 @@ impl<'a> Outline<'a> {
     /// Where the lines from the points `from` along `way` first meet the face, on a round
     /// cylinder: of the meetings inside the face, one that is no graze and lies ahead.
     fn first_met(&self, from: &[[f64; 3]], way: [f64; 3]) -> Option<[f64; 3]> {
-        let Chart::Turned(Turned { centre, axis, form: TurnedForm::Cone { radius, slope: 0.0, .. }, .. }) = &self.chart else { return None };
+        let Chart::Turned(Turned { centre, axis, ratio: 1.0, form: TurnedForm::Cone { radius, slope: 0.0, .. }, .. }) = &self.chart else { return None };
         let axis_: [f64; 3] = *axis;
         let square = |v: [f64; 3]| {
             let along = dot(v, axis_);
@@ -25046,9 +25063,11 @@ mod tests {
         };
         let found = curved_point(&turned_face(torus(true), true, vec![short(12.0, 0.0, 0.0, 1.0), short(10.0, 2.0, PI, -1.0)])).unwrap();
         assert!((found[0].abs() - (10.0 + root)).abs() < 1e-9 && found[1].abs() < 1e-9 && (found[2] - root).abs() < 1e-9, "{found:?}");
-        // a torus that cuts itself, a border that is not read, no border
+        // a torus that cuts itself, from its outer equator up to its tip and down to the other
         let apple = Surface::Torus { centre: [0.0; 3], axis: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], major: 1.0, minor: 2.0, outward: true };
-        assert_eq!(curved_point(&turned_face(apple, true, vec![ring(3.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
+        assert!(close(curved_point(&turned_face(apple.clone(), true, vec![ring(3.0, 0.0, false)])), [-2.0, 0.0, 3f64.sqrt()]));
+        assert!(close(curved_point(&turned_face(apple, true, vec![ring(3.0, 0.0, true)])), [-2.0, 0.0, -(3f64.sqrt())]));
+        // a border that is not read, no border
         assert_eq!(curved_point(&StoredFace { borders: None, outline: None, courses: None, ..quarter.clone() }).unwrap_err().0, "face with an edge not read");
         assert_eq!(curved_point(&turned_face(torus(true), true, vec![])).unwrap_err().0, "face without edges");
         // a border off the surface
@@ -25097,8 +25116,18 @@ mod tests {
         assert!(close(curved_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
         assert!(close(deleted_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, false)])), [-2.5, 0.0, 5.0]));
         assert_eq!(curved_point(&turned_face(cone.clone(), true, vec![ring(5.0, 0.0, true)])).unwrap_err().0, "no point found on the face");
-        let oval = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.5, sine: 0.0, cosine: 1.0 };
-        assert_eq!(deleted_point(&turned_face(oval, true, vec![ring(5.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
+        // the same half as wide along y, and a quarter of it between two heights
+        let oval = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.5, sine: -1.0 / root, cosine: 2.0 / root };
+        let around = |radius: f64, z: f64, to: f64| -> Vec<[f64; 3]> { (0..=64).map(|k| f64::from(k) * to / 64.0).map(|a| [radius * a.cos(), 0.5 * radius * a.sin(), z]).collect() };
+        assert!(close(deleted_point(&turned_face(oval.clone(), true, vec![around(5.0, 0.0, TAU)])), [-2.5, 0.0, 5.0]));
+        let mut upper = around(2.5, 5.0, PI / 2.0);
+        upper.reverse();
+        let quarter = vec![around(5.0, 0.0, PI / 2.0), vec![[0.0, 2.5, 0.0], [0.0, 1.25, 5.0]], upper, vec![[2.5, 0.0, 5.0], [5.0, 0.0, 0.0]]];
+        let p = curved_point(&turned_face(oval.clone(), true, quarter)).unwrap();
+        assert!(p[0] > 0.1 && p[1] > 0.1 && p[2] > 0.1 && p[2] < 4.9 && (p[0].hypot(2.0 * p[1]) - (5.0 - p[2] / 2.0)).abs() < 1e-9, "{p:?}");
+        // a surface that is none
+        let flat = Surface::Cone { centre: [0.0; 3], axis: up, major: [1.0, 0.0, 0.0], radius: 5.0, ratio: 0.0, sine: 0.0, cosine: 1.0 };
+        assert_eq!(deleted_point(&turned_face(flat, true, vec![ring(5.0, 0.0, false)])).unwrap_err().0, "face on a surface of another form");
         // a sphere cut at 30 degrees above its equator: the cap up to the pole, or the rest
         let sphere = Surface::Sphere { centre: [0.0; 3], pole: up, u: [1.0, 0.0, 0.0], radius: 5.0, outward: true };
         let (far, high) = (5.0 * (PI / 6.0).cos(), 2.5);
