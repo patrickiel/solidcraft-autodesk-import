@@ -640,7 +640,7 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
         params.push(json!({ "name": p.name, "expr": p.expression, "unit": unit }));
     }
 
-    let mut features = Vec::new();
+    let mut features: Vec<Value> = Vec::new();
     // the sheet metal rules the flanges follow
     let mut rules: Vec<Value> = Vec::new();
     let mut ids: HashMap<&str, u64> = HashMap::new();
@@ -844,14 +844,25 @@ pub fn write_from(part: &Part, name: &str, base: u64) -> Document {
                 )
             }
             Step::Split(s) => {
-                let plane = plane_from_normal(s.origin, s.normal)
-                    .map(|p| json!({ "type": "custom", "plane": p }));
-                (
-                    &s.name,
-                    object(
-                        json!({ "type": "split", "body": s.body, "body_names": [s.piece], "plane": plane }),
-                    ),
-                )
+                let mut feature =
+                    object(json!({ "type": "split", "body": s.body, "body_names": [s.piece] }));
+                let plane = match &s.along {
+                    Some(a) => {
+                        let id = ids.get(a.sketch.as_str()).copied().unwrap_or(0);
+                        feature.insert("sketch".into(), json!(id));
+                        feature.insert("line".into(), json!(a.curves.first()));
+                        feature.insert("curves".into(), json!(a.curves.get(1..)));
+                        feature.insert("whole_curves".into(), json!(true));
+                        feature.insert("keep_name_at".into(), json!(a.keeps));
+                        // the sketch's own plane
+                        let drawn = features.iter().find(|f| f["id"] == json!(id));
+                        json!(drawn.map(|f| &f["plane"]))
+                    }
+                    None => json!(plane_from_normal(s.origin, s.normal)
+                        .map(|p| json!({ "type": "custom", "plane": p }))),
+                };
+                feature.insert("plane".into(), plane);
+                (&s.name, feature)
             }
             Step::Remove(r) => (
                 &r.name,
@@ -2755,6 +2766,7 @@ pub(crate) mod tests {
             origin: [0.0, 0.0, 5.0],
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
+            along: None,
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -2773,6 +2785,37 @@ pub(crate) mod tests {
         assert_eq!(
             d["features"][4],
             json!({ "type": "remove", "bodies": ["Split1 (removed)"], "id": 5, "name": "Split1_2" })
+        );
+    }
+
+    #[test]
+    fn writes_a_split_along_curves() {
+        use crate::model::{Along, Split};
+        let mut part = crate::model::tests::sample();
+        let Some(Step::Sketch(sketch)) = part.steps.first() else {
+            panic!("the sample begins with its sketch")
+        };
+        let sketch = sketch.name.clone();
+        part.steps.push(Step::Split(Split {
+            name: "Split1".into(),
+            body: "Solid1".into(),
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            piece: "Solid2".into(),
+            along: Some(Along {
+                sketch,
+                curves: vec!["l1".into(), "l2".into()],
+                keeps: [2.0, 8.0, 3.0],
+            }),
+        }));
+        let d = write(&part, "plate").json;
+        // as SolidCraft 0.72.1 saves solid.split_body with a sketch
+        assert_eq!(
+            d["features"][3],
+            json!({ "type": "split", "body": "Solid1", "body_names": ["Solid2"], "sketch": 1,
+                    "line": "l1", "curves": ["l2"], "whole_curves": true,
+                    "keep_name_at": [2.0, 8.0, 3.0], "plane": d["features"][0]["plane"],
+                    "id": 4, "name": "Split1" })
         );
     }
 

@@ -5684,7 +5684,7 @@ impl<'a> Converter<'a> {
             .filter(|r| self.kind_of(r) == Some(Kind::Split))
             .filter(|r| !r.index.is_some_and(|i| self.inert.contains(&i)))
             .filter_map(|r| match &r.body {
-                Body::Feature { properties } if self.trims_at_plane(properties) => {
+                Body::Feature { properties } if self.splits_solid(properties) => {
                     self.split_body(properties)
                 }
                 _ => None,
@@ -6420,13 +6420,23 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Is this a split that trims a solid at a plane (FORMAT.md "Split": kind 1, tool 2)?
-    fn trims_at_plane(&self, properties: &[u32]) -> bool {
+    /// The bodies that the list of bodies `0e6870ae` at the place `i` names.
+    fn bodies_at(&self, properties: &[u32], i: usize) -> Vec<u32> {
+        match self.prop(properties, i, n::BODIES).map(|r| &r.body) {
+            Some(Body::Bodies { bodies }) => bodies.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Is this a split of a solid at a plane or along curves of a sketch, one that trims it or
+    /// divides it into two bodies (FORMAT.md "Split": kind 1 or 3, tool 1 or 2)?
+    fn splits_solid(&self, properties: &[u32]) -> bool {
         let value = |i: usize, t: &str| match self.prop(properties, i, t).map(|r| &r.body) {
             Some(Body::Enum { value }) => Some(*value),
             _ => None,
         };
-        value(0, n::SPLIT_KIND) == Some(1) && value(3, n::SPLIT_TOOL) == Some(2)
+        matches!(value(0, n::SPLIT_KIND), Some(1 | 3))
+            && matches!(value(3, n::SPLIT_TOOL), Some(1 | 2))
     }
 
     /// The body a split works on (FORMAT.md "Split", property 7).
@@ -6552,16 +6562,9 @@ impl<'a> Converter<'a> {
                 "it {does}, and in the file its tool cut nothing off the solid"
             ));
         }
-        if two {
-            return Err("it divides a solid into two bodies; that is not carried over yet".into());
-        }
+        let curves = value(3, n::SPLIT_TOOL) == Some(1);
         match value(3, n::SPLIT_TOOL) {
-            Some(2) => {}
-            Some(1) => {
-                return Err(format!(
-                    "it {does} along curves of a sketch; only a split at a plane is carried over"
-                ))
-            }
+            Some(1 | 2) => {}
             Some(3) => {
                 return Err(format!(
                     "it {does} at a surface body, and surfaces are not carried over"
@@ -6573,17 +6576,29 @@ impl<'a> Converter<'a> {
                 ))
             }
         }
-        let Some(Body::Plane {
-            origin,
-            dir_u,
-            dir_v,
-        }) = self.prop(properties, 5, n::PLANE).map(|r| &r.body)
-        else {
-            return Err("the plane it splits at could not be read".into());
+        let (origin, normal) = if curves {
+            ([0.0; 3], [0.0, 0.0, 1.0])
+        } else {
+            let Some(Body::Plane {
+                origin,
+                dir_u,
+                dir_v,
+            }) = self.prop(properties, 5, n::PLANE).map(|r| &r.body)
+            else {
+                return Err("the plane it splits at could not be read".into());
+            };
+            (mul(*origin, 10.0), unit(cross(*dir_u, *dir_v))?)
         };
-        let normal = unit(cross(*dir_u, *dir_v))?;
-        let origin = mul(*origin, 10.0);
-        let along = match self.prop(properties, 6, n::SPLIT_SIDE).map(|r| &r.body) {
+        // of two bodies the first is the one on the side the normal points to
+        let made = match two {
+            false => None,
+            true => match self.bodies_at(properties, 9)[..] {
+                [first, second] => Some((first, second)),
+                _ => return Err("the two bodies it makes could not be read".into()),
+            },
+        };
+        let front = match self.prop(properties, 6, n::SPLIT_SIDE).map(|r| &r.body) {
+            _ if two => true,
             Some(Body::Boolean { value }) => *value,
             _ => return Err("the side it removes could not be read".into()),
         };
@@ -6601,8 +6616,39 @@ impl<'a> Converter<'a> {
                     .into(),
             );
         };
+        let along = match curves {
+            true => Some(self.split_curves(number, properties, made)?),
+            false => None,
+        };
+        if let Some((first, second)) = made {
+            let wanted = match self.labels.get(&second) {
+                Some(label) if !label.trim().is_empty() => label.clone(),
+                _ => format!("{body} ({name})"),
+            };
+            let mut piece = wanted.clone();
+            let mut k = 2;
+            while !self.body_names_used.insert(piece.clone()) {
+                piece = format!("{wanted} ({k})");
+                k += 1;
+            }
+            // each piece is known by its name from here on, the divided body no more
+            self.body_names.remove(&on);
+            self.body_names.insert(first, body.clone());
+            self.body_names.insert(second, piece.clone());
+            self.bodies_made.extend([first, second]);
+            self.out.steps.push(Step::Split(Split {
+                name: name.to_string(),
+                body,
+                origin: vec3(origin),
+                normal: vec3(normal),
+                piece,
+                along,
+            }));
+            self.built.push((number, Built::new(name, Kind::Split)));
+            return Ok(());
+        }
         // the piece on the side the normal points to keeps the body's name: the side that stays
-        let keep = if along { normal } else { mul(normal, -1.0) };
+        let keep = if front { normal } else { mul(normal, -1.0) };
         let piece = format!("{name} (removed)");
         let remove = format!("{name}_2");
         self.out.steps.push(Step::Split(Split {
@@ -6611,6 +6657,7 @@ impl<'a> Converter<'a> {
             origin: vec3(origin),
             normal: vec3(keep),
             piece: piece.clone(),
+            along,
         }));
         self.out.steps.push(Step::Remove(Remove {
             name: remove.clone(),
@@ -6621,6 +6668,80 @@ impl<'a> Converter<'a> {
         built.more.push(remove);
         self.built.push((number, built));
         Ok(())
+    }
+
+    /// The curves of a sketch a split divides its body along, and a point on the piece that
+    /// keeps the body's name (MAPPING.md "Split"): a corner that stays, the one farthest from
+    /// the curves and from the tangents they go on along. `made`: the two bodies it makes; none
+    /// for a trim, where the corner is one of the solid before it and of the solid after it.
+    fn split_curves(
+        &mut self,
+        number: u32,
+        properties: &[u32],
+        made: Option<(u32, u32)>,
+    ) -> R<Along> {
+        let path = match self.prop(properties, 4, n::PATCH).map(|r| &r.body) {
+            Some(Body::Patch { paths }) if paths.len() == 1 => paths[0],
+            _ => return Err("the curves it splits along could not be read".into()),
+        };
+        let bound = self.m.records().find_map(|r| match &r.body {
+            Body::Bound {
+                loops,
+                sketch,
+                patch,
+                ..
+            } if r.type_id == n::PATH_BOUND && *patch == path && loops.len() == 1 => {
+                Some((*sketch, loops[0]))
+            }
+            _ => None,
+        });
+        let (sketch, chain) = bound.ok_or("the curves it splits along were not found")?;
+        let Some(Body::Loop { items, .. }) = self.m.get_as(chain, n::LOOP).map(|r| &r.body) else {
+            return Err("the curves it splits along could not be read".into());
+        };
+        let slot = self.need_sketch(sketch)?;
+        let ps = &self.sketches[slot];
+        let (pieces, _) = self.profile_loop(ps, items, &mut HashMap::new(), "chain")?;
+        let curves = self.whole_curves(ps, items, &pieces, "chain")?;
+        let frame = ps.frame();
+
+        let index = |n: u32| self.m.index_of(n).ok_or("it could not be read");
+        let (stays, other) = match made {
+            Some((first, second)) => {
+                let points = |body: u32| -> R<Vec<V3>> { Ok((self.as_made)(index(body)?)?.points) };
+                (points(first)?, points(second)?)
+            }
+            None => {
+                let around = (self.around)(index(number)?)?;
+                let points = |solids: &[Solid]| -> Vec<V3> {
+                    solids.iter().flat_map(|s| s.points.clone()).collect()
+                };
+                let (before, after) = (points(&around.before), points(&around.after));
+                let there = |p: &V3| before.iter().any(|q| near(*p, *q, 1e-5));
+                (after.into_iter().filter(there).collect(), Vec::new())
+            }
+        };
+        let drawn: Vec<V2> = pieces
+            .iter()
+            .flat_map(|p| (0..=16).map(|k| p.at(f64::from(k) / 16.0)))
+            .collect();
+        let off = |p: &V3| {
+            let q = frame.local(*p);
+            split_distance(&drawn, [q[0], q[1]])
+        };
+        let keeps = stays
+            .into_iter()
+            .filter(|p| !other.iter().any(|q| near(*p, *q, 1e-5)))
+            .map(|p| (off(&p), p))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(d, _)| *d > 1e-3)
+            .ok_or("which side of its curves stays could not be told")?
+            .1;
+        Ok(Along {
+            sketch: self.sketches[slot].name.clone(),
+            curves,
+            keeps: vec3(keeps),
+        })
     }
 
     /// A feature that brings in a finished body (from an imported file, or derived from
@@ -7095,6 +7216,7 @@ impl<'a> Converter<'a> {
                     origin: vec3(origin),
                     normal: vec3(if keeps_behind { mul(front, -1.0) } else { front }),
                     piece: piece.clone(),
+                    along: None,
                 }));
                 self.out.steps.push(Step::Remove(Remove {
                     name: remove.clone(),
@@ -14306,8 +14428,43 @@ fn named_faces<'b>(
     Ok(faces)
 }
 
+/// How far `p` lies from the chain of points `drawn` and from the lines its two ends go on along.
+fn split_distance(drawn: &[V2], p: V2) -> f64 {
+    let to = |a: V2, b: V2, on: bool| {
+        let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+        let long = d[0] * d[0] + d[1] * d[1];
+        if long < 1e-18 {
+            return f64::INFINITY;
+        }
+        let t = ((q[0] * d[0] + q[1] * d[1]) / long).max(0.0);
+        let t = if on { t } else { t.min(1.0) };
+        hypot(q[0] - t * d[0], q[1] - t * d[1])
+    };
+    let mut off = f64::INFINITY;
+    for w in drawn.windows(2) {
+        off = off.min(to(w[0], w[1], false));
+    }
+    if let [first, second, ..] = drawn {
+        off = off.min(to(*second, *first, true));
+    }
+    if let [.., before, last] = drawn {
+        off = off.min(to(*before, *last, true));
+    }
+    off
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_split_goes_on_along_its_end_tangents() {
+        let off = |p| super::split_distance(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], p);
+        // beside a piece, behind the start, past the end, and on the inner side of the corner
+        assert_eq!(off([0.5, 0.25]), 0.25);
+        assert_eq!(off([-9.0, 0.5]), 0.5);
+        assert_eq!(off([1.5, 40.0]), 0.5);
+        assert_eq!(off([3.0, 0.0]), 2.0);
+    }
+
     use super::*;
 
     #[test]

@@ -331,7 +331,8 @@ fn inputs(part: &Part, step: &Step) -> Value {
             json!({ "thickness": v(&s.thickness), "faces_removed": s.faces.len(), "outside": s.outside })
         }
         Step::Split(s) => {
-            json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece })
+            json!({ "body": s.body, "origin": s.origin, "normal": s.normal, "piece": s.piece,
+                    "along": s.along.as_ref().map(|a| json!({ "sketch": a.sketch, "curves": a.curves, "keeps": a.keeps })) })
         }
         Step::Remove(r) => json!({ "bodies": r.bodies }),
         Step::Move(s) => {

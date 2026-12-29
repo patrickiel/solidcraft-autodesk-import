@@ -880,7 +880,6 @@ impl Step {
             | Step::Chamfer(_)
             | Step::Import(_)
             | Step::Shell(_)
-            | Step::Split(_)
             | Step::Move(_)
             | Step::Scale(_)
             | Step::DeleteFaces(_)
@@ -892,6 +891,7 @@ impl Step {
             | Step::Flange(_)
             | Step::Fold(_)
             | Step::Unfold(_) => Vec::new(),
+            Step::Split(s) => s.along.iter().map(|a| a.sketch.as_str()).collect(),
             Step::Contour(s) => vec![&s.sketch],
             Step::Emboss(s) => vec![&s.sketch],
         }
@@ -909,6 +909,18 @@ pub struct Split {
     pub normal: V3,
     /// The name of the piece on the other side.
     pub piece: String,
+    /// The curves it is divided along, in place of the plane.
+    pub along: Option<Along>,
+}
+
+/// The curves of a sketch that divide a body, swept along the sketch's normal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Along {
+    pub sketch: String,
+    /// The curves, end to end.
+    pub curves: Vec<String>,
+    /// A point (mm) on the piece that keeps the body's name.
+    pub keeps: V3,
 }
 
 /// Bodies taken out of the part: the piece a split that trims a solid cuts off.

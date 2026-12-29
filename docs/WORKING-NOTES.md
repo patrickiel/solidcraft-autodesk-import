@@ -636,6 +636,10 @@ SolidCraft behaviour is that of the supported release (CLAUDE.md) unless a line 
     piece) chooses the piece that keeps the name. The answer has `created_bodies`, `changed_bodies`,
     `removed_bodies`. A plane that misses or only touches: "the tool does not split the body". A
     body SolidCraft's own check fails cannot be split.
+  - Its `sketch` takes the feature's number and refuses the name ("must be a sketch feature id").
+    The numbers of a script can be counted (289 saved designs, 2,574 sketches, none off):
+    `component.create` takes 2, `file.insert_step` 3, `sketch.create` and each `solid.*`,
+    `construct.*`, `face.*`, `edge.*` and `sheet.*` (not `sheet.manage_rules`) 1, all else 0.
   - Other tools of a split (0.68.0): `trim_planes` (several planes at once); `sketch` (the sketch
     feature's id) with `line` and `curves`, swept along the sketch's normal through the body;
     `tool: {body, point}` (a face; not tried). One body per split always.

@@ -454,7 +454,17 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(out)
 }
 
+/// The text of a file: of a script with its sketches by number where SolidCraft asks for that.
 fn pretty(v: &Value) -> Vec<u8> {
+    let mut numbered = None;
+    if let Some(commands) = v.as_array() {
+        if commands.iter().any(|c| c["command"] == "solid.split_body") {
+            let mut commands = commands.clone();
+            inventor_core::script::number_sketches(&mut commands);
+            numbered = Some(Value::Array(commands));
+        }
+    }
+    let v = numbered.as_ref().unwrap_or(v);
     let mut out = Vec::new();
     let mut ser = serde_json::Serializer::with_formatter(
         &mut out,
@@ -2973,7 +2983,9 @@ fn run(args: &Args) -> Result<u8, String> {
                     .into_iter()
                     .collect::<Vec<_>>(),
             ));
-            Value::Array(inventor_core::script::write(&part, &name))
+            let mut commands = inventor_core::script::write(&part, &name);
+            inventor_core::script::number_sketches(&mut commands);
+            Value::Array(commands)
         }
         Emit::Document => {
             let document = inventor_core::document::write(&part, &name);

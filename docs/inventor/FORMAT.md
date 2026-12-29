@@ -2164,10 +2164,14 @@ in every release, the first a `b8e19019`. Studied on the 634 Splits of 417 corpu
   the names in the `Solid Bodies` folder (`Solid2`, `Solid3`; `core`, `top` in `Arm -
   mounting v2.ipt`); the body at 7 (`Solid1`) is gone after the Split. A later Split names
   one of the pieces at 7 (`5P.00.01.01-IB-VTP-Body.ipt`: `Split2` to `Split8` in a chain).
+  Rebuilt so, `04-RaspberryPiZeroW.ipt` equals its stored solid.
 - Tool 1 (curves of a sketch) trims (15: `Shell.ipt`, `Upper - Front.ipt`, `3inch
   OmniWheel.ipt`, `Servo mount top v2.ipt`, `Nut Thin Nylock.ipt`; side 1 in 14) and divides
-  into two bodies (4). The curves are extended along the sketch's normal into the tool.
-  Which side the side byte names is not worked out (14 of 15 have the same value).
+  into two bodies (4). The curves are extended along the sketch's normal into the tool, and
+  an open chain goes on along its end tangents (`FAB-OX0018-Base.ipt`, `Servo mount top
+  v2.ipt`: rebuilt so they equal their stored solids).
+  Which side the side byte names is not worked out (14 of 15 have the same value); the
+  stored history's solids before and after the step say which piece stays.
 - Tool 3 (a surface body) trims in 39 Splits (`Rim.ipt`, `MyBoxEdgeWB.ipt`, mould parts)
   and divides into two bodies in 1; the side was not worked out.
 

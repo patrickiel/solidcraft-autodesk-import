@@ -1816,9 +1816,11 @@ surface** that takes something off (boolean at 1 false).
   only: such a part differs and gets its exact solid (`CE-7.1.1_MB_SA-S-AP.ipt`).
 
 **Split** (FORMAT.md "Split"). Recognised by its properties (0 `b8e19019`,
-3 `b8e19017`, 6 `402a8f9f`, 7 `d5daaa83`). What is carried over is **a split that trims a
-solid at a work plane or an origin plane** (kind 1, tool 2): SolidCraft has no command that
-trims, so it becomes two steps of the model, one command each (and one feature each in the
+3 `b8e19017`, 6 `402a8f9f`, 7 `d5daaa83`). What is carried over is a split that trims a
+solid or divides it into two bodies (kinds 1 and 3), at a work plane or an origin plane or
+along curves of a sketch (tools 2 and 1).
+
+**A trim at a plane**: SolidCraft has no command that trims, so it becomes two steps of the model, one command each (and one feature each in the
 document):
 
 - `solid.split_body {body, plane: {origin, normal}, body_name: "NAME (removed)", name: NAME}`
@@ -1845,6 +1847,20 @@ document):
   writes as the feature's name; the document's import feature gets `"body_names": [feature
   name]`, without it the body would be `Body1`). A body is known by its name only when
   it was made in one piece (as in *Several bodies*).
+- **Two bodies** (kind 3): the `solid.split_body` alone, with no `solid.remove`. The first body
+  of the list at 9 is the piece on the side of n = `dir_u` × `dir_v`; it keeps the name of the
+  divided body in SolidCraft, so later features that name it find it, and the second gets its own
+  label as `body_name` (with the feature's name when the label is taken).
+- **Along curves** (tool 1): the patch at 4 leads to the path, its bound and its sketch, read as
+  a sweep's path. In place of the plane the command gets `sketch`, `curves` (whole curves in
+  the order of the chain) and `keep_name_at`, a point on the piece that keeps the name:
+  SolidCraft extends open ends along their tangents as Inventor does. The point is a corner,
+  the one farthest from the chain and its two tangents: of the first body as it was made
+  (kind 3), of the solids both before and after the step in the stored history (kind 1).
+  Document: `{"type": "split", "body", "body_names", "sketch": ID, "line": the first curve,
+  "curves": the others, "whole_curves": true, "keep_name_at", "plane": the sketch's}`.
+  The command takes the sketch by its number only, not by its name: the script is numbered when
+  it is written (`script::number_sketches`), after refused steps are left out.
 - **A split that cut nothing off** is not written. SolidCraft refuses a split whose plane
   misses the body ("the tool does not split the body"), and a refused feature counts as
   lost. So the part is converted, the history kept with the stored solid is asked what each
@@ -1866,14 +1882,10 @@ document):
   the body known, so the edges of later features are still looked for on it.
 - Not carried over, each a lost feature by name (`feature-error`, dropped, counts as lost),
   "feature NAME is not carried over: ...":
-  - tool 1: "it trims a solid along curves of a sketch; only a split at a plane is carried
-    over" (the side it removes is not worked out);
   - tool 3: "it trims a solid at a surface body, and surfaces are not carried over";
-  - kind 3 (any tool): "it divides a solid into two bodies; that is not carried over yet"
-    (`solid.split_body` alone would do it for a plane: the first body of list 9 is the
-    piece that keeps the name. Not done: every corpus part with such a split is NO
-    REFERENCE, so nothing could be compared, and 18 of the 19 are of a release from 2019
-    on, where the lists `0e6870ae` are not decoded);
+  - tool 1: "the curves it splits along were not found" or "could not be read", "which side
+    of its curves stays could not be told" (no corner decides it);
+  - kind 3: "the two bodies it makes could not be read";
   - "the body it works on has no name here that SolidCraft knows it by: ..." (made in
     several pieces, by a feature that is not carried over, or joined from several bodies);
   - "the plane it splits at could not be read", "the side it removes could not be read",
@@ -1882,9 +1894,9 @@ document):
 - SolidCraft refuses the split (`SMLib boolean: ...`, seen on 2 parts) →
   `feature-refused` (dropped), both commands left out.
 
-Of the 634 Splits of the corpus 186 are carried over; 164 divide faces, 115 cut nothing off,
-76 have no body (the loft or import that makes it is lost), 39 trim at a surface body, 29
-divide a solid into two bodies, 15 trim along sketch curves, 10 work on a body without a name.
+SolidCraft refuses the curve split of `Upper - Front.ipt` ("SMLib failed (status 1001)") and of
+`N-565.260_N-565_26mm.SPLIT.ipt` ("the result's order is no permutation"), and it repeats no
+split in a pattern (`3inch OmniWheel.ipt`).
 
 **Patterns** (FORMAT.md "Patterns"). Both writers emit the same pattern.
 

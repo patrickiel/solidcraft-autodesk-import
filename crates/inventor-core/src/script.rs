@@ -1,5 +1,7 @@
 //! Writer 1: the SolidCraft command script that rebuilds the part step by step.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Map, Value};
 
 use crate::geom::{vec3, V3};
@@ -37,6 +39,37 @@ pub(crate) fn hole_form(h: &Hole) -> Vec<(&'static str, &str)> {
 
 fn command(name: &str, params: Value) -> Value {
     json!({ "command": name, "params": params })
+}
+
+/// `solid.split_body` takes its sketch by number only: puts the number the sketch gets when the
+/// script runs in the place of its name. Every feature takes one number, in the order made; a
+/// component and its occurrence are two, a STEP file is three (WORKING-NOTES.md).
+pub fn number_sketches(commands: &mut [Value]) {
+    let mut last = 0;
+    let mut sketches: HashMap<String, u64> = HashMap::new();
+    for c in commands {
+        let called = c["command"].as_str().unwrap_or("").to_string();
+        last += match called.as_str() {
+            "component.create" => 2,
+            "file.insert_step" => 3,
+            "sheet.manage_rules" => 0,
+            "sketch.create" => 1,
+            _ => match called.split('.').next() {
+                Some("solid" | "construct" | "face" | "edge" | "sheet") => 1,
+                _ => 0,
+            },
+        };
+        if called == "sketch.create" {
+            if let Some(name) = c["params"]["name"].as_str() {
+                sketches.insert(name.to_string(), last);
+            }
+        } else if called == "solid.split_body" {
+            let number = c["params"]["sketch"].as_str().and_then(|s| sketches.get(s));
+            if let Some(number) = number {
+                c["params"]["sketch"] = json!(number);
+            }
+        }
+    }
 }
 
 fn place(p: &Place) -> Value {
@@ -648,10 +681,16 @@ pub fn write(part: &Part, name: &str) -> Vec<Value> {
                 out.push(command("solid.loft", Value::Object(params)));
             }
             Step::Split(s) => {
-                out.push(command(
-                    "solid.split_body",
-                    json!({ "body": s.body, "plane": { "origin": s.origin, "normal": s.normal }, "body_name": s.piece, "name": s.name }),
-                ));
+                let mut params = json!({ "body": s.body, "body_name": s.piece, "name": s.name });
+                match &s.along {
+                    Some(a) => {
+                        params["sketch"] = json!(a.sketch);
+                        params["curves"] = json!(a.curves);
+                        params["keep_name_at"] = json!(a.keeps);
+                    }
+                    None => params["plane"] = json!({ "origin": s.origin, "normal": s.normal }),
+                }
+                out.push(command("solid.split_body", params));
             }
             Step::Remove(r) => {
                 out.push(command(
@@ -1838,6 +1877,7 @@ mod tests {
             origin: [0.0, 0.0, 5.0],
             normal: [0.0, 0.0, -1.0],
             piece: "Split1 (removed)".into(),
+            along: None,
         }));
         part.steps.push(Step::Remove(Remove {
             name: "Split1_2".into(),
@@ -1995,5 +2035,29 @@ mod tests {
         let mut inside = part.clone();
         inside.work = inside.work.counted();
         assert_eq!(super::write(&inside, "plate"), plain);
+    }
+
+    #[test]
+    fn numbers_the_sketch_of_a_split() {
+        let named = |command: &str, name: &str| json!({ "command": command, "params": { "name": name } });
+        let split = json!({ "command": "solid.split_body", "params": { "sketch": "Sketch2" } });
+        let mut commands = vec![
+            named("parameters.add", "d0"),
+            named("component.create", "p"),
+            named("file.insert_step", "Base"),
+            named("component.delete", "Base"),
+            named("sketch.create", "Sketch1"),
+            json!({ "command": "sketch.line", "params": {} }),
+            named("solid.extrude", "Extrusion1"),
+            named("sketch.create", "Sketch2"),
+            split,
+        ];
+        let mut fewer = commands.clone();
+        fewer.remove(6);
+        super::number_sketches(&mut commands);
+        assert_eq!(commands[8]["params"]["sketch"], 8);
+        // a script with a step left out is numbered anew
+        super::number_sketches(&mut fewer);
+        assert_eq!(fewer[7]["params"]["sketch"], 7);
     }
 }
