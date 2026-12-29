@@ -23,7 +23,9 @@ undo. An item leaves when it is answered.
   would do the same) give exactly the stored solid. Measured: three more files with their whole history, five
   more components (two PrintNC rails among them), no file more as exact solids, for they are that already.
   Recommendation: no, the history would no longer be the designer's. Until then these files open as their exact
-  solids; the code waits on the branch `chamfer-corner-pieces`.
+  solids; the code waits on the branch `chamfer-corner-pieces`. The same question for a pattern written as several: Inventor's
+  sketch driven pattern of holes that land on opposite walls (six Alu C channels, VEX) would need a second pattern;
+  not tried.
 - May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
   ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
   text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
@@ -34,6 +36,9 @@ Taken, and can be undone:
 - Fusion's full run gives each file 900 s instead of 300, so that the largest designs (the
   `PrintNC V4` files) are measured and not kept as timeouts: the plugin sets a user no limit
   either. It can make that run up to about four hours longer.
+- After 0.6.1 (branch `history-leads`): one Fusion fillet with hollow and outer edges may be written as two
+  fillets, its own edges at its own radius, the hollow ones first, for SolidCraft builds the stored solid only in
+  that order (`Arm Steering left v26`, `right v15`); the report names it (`hollow-edges-first`).
 
 ## Where it stands
 
