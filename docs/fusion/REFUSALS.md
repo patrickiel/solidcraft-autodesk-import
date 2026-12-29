@@ -307,6 +307,18 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
 - `SeatLeft` of `TinyEngineer`, Extrude2: the stored body is cut by a sliver region (0.455 mm³) that
   the profile's loops leave out.
 
+- `100um_straight_triangle_grooves v1.f3d`, Shell1: a wall of 1 mm in a body 2 mm thick, "no room for a
+  cavity could be shown"; the file's step has 705 mm³.
+- `Echelon Mount` of `bike mount v4.f3d`, Fillet2: its edge turns 13.72° only, SolidCraft takes the round
+  for nothing.
+- `Top` of `Minimalist Wallet_CAM.f3d` and of the imperial wallet, Extrude5: a thin cut whose "wall is
+  thicker than the radius of a curve it follows" (whether the wall is read right was not looked at).
+- `Hook` of `Chip Hook.f3d`, Thread1 (size): the bent pipe from radius 3.175 to 3.1242 mm, "SMLib cannot
+  recover its radius law".
+- `BKHM12_BF12_Risers.f3d`: `BF12` DeleteFace1 ("the gap left by face 11 cannot close"; the file's step has
+  34946.851 mm³), MoveFace1 of `HM12-57` and MoveFace3 of `BKHM12 Riser` ("the face can't be moved by this
+  amount"; the second changes nothing in the file's step).
+
 ## Would need a feature the design does not have
 
 - The four `TimingPulley...` of `MOD_JOINT.f3z`, C-Pattern2: a pattern of the faces of the gap that the first
@@ -329,3 +341,17 @@ importer draws the outline of such a face (`docs/fusion/MAPPING.md` "An extrude 
   nothing: `ButtonPocket` of `TinyEngineerBellButton` Fillet3 (its circle is parted into 16 pieces and listed
   once). With Fillet2 and Fillet5 each as one feature every step up to Fillet5 is the file's; from
   Extrude6 (a cut) on 0.051 mm² are missing, then Fillet3 is built otherwise.
+- Departs before the refused feature, cause not found (command line, 0.72.1). `Watch Mount v1` alone
+  would make its file whole, the two of the drag chain together theirs:
+  - `Watch Mount v1.f3d`: equal to Extrude8, then Chamfer2 (4759.596 against 4761.681 mm³).
+  - `Parametric Cable Drag Chain.f3d`: `End Outer` is equal up to Extrude5; from the step of Extrude6
+    (a join) the file keeps one body of 321.07 mm³ more, as large as one of the two halves the join connects, to
+    the end. `Parametric Cable Chain v10` departs so at Combine1 (6 bodies kept), and
+    `RemoveBody` then names a body that is not there.
+  - `RobotBody` of `Motor design v3.f3d`: EdgeFlange3 (117342.565 against 117492.865 mm³).
+  - `IC4 Mount` of `bike mount v4.f3d`: Extrude2, a join (15010.09 against 17283.89 mm³).
+  - `BF12 Riser` of `BKHM12_BF12_Risers.f3d`: OffsetFaces2 (48842.262 against 48835.819 mm³).
+  - `Minolta 2006-3309-2 v9.f3d`: its modelled Thread1; Extrude11 then has a point in no region of `Sketch16`.
+- `SINGLE Encoder.f3d`: Extrude7 to 9 cut before the component has a body.
+- `Nozzle (1)` of `Completed Filter Design.f3d`, OffsetFaces1: our point lies on no face; the file's step takes
+  288.32 mm³. Its `Cap` and `Clamping Insert` are refused too.
