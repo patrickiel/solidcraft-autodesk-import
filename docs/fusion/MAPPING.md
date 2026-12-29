@@ -928,39 +928,37 @@ component stays its solids):
 - Every Loft that is not a surface a Thicken thickens (below) has the record that is read (`loft-header` with its class
   version), the operation new body, join or cut (`loft-operation`, with `intersect` for
   that one: no stored solid has shown one through sketches) and makes a solid
-  (`loft-surface`). It is two sections of sketch regions or of faces and nothing else. SolidCraft's
-  loft has rails, a tip, end conditions and mapped points too (WORKING-NOTES.md "solid.loft"),
-  but where the file could be compared its body is another (below), and only between two
-  sections are its faces Fusion's (FORMAT.md "Loft", "Checked by the solids"):
+  (`loft-surface`). It is two sections of sketch regions or of faces, with or without mapped points, and nothing
+  else. SolidCraft's loft has rails, a tip and end conditions too (WORKING-NOTES.md "solid.loft"),
+  but where the file could be compared its body is another (the numbers: REFUSALS.md "Forms of a
+  Loft"), and only between two sections are its faces Fusion's (FORMAT.md "Loft", "Checked by the solids"):
   - Each section is planar faces of a body, found as an extrude's profile of faces is
     (`loft-section` with `a face` and what is missing), or regions of a sketch
     (`loft-section` with `a point`, `single sketch curves`, `kind N`, or `not read` for a section whose object is not read; `N
-    sections` for fewer than two), each of a sketch of its own (`two of one sketch`) that
+    sections` for fewer than two), each of a sketch of its own at one height (`two of one sketch`) that
     is written, picked as a sweep's profile is (`profile-sketch` with the sweep's reasons,
     and `a loft's, of a component that stood elsewhere`; `profile-regions` and the other
     reasons of a profile).
   - Of a region with a hole the outline is taken, with a point in each region within it: Fusion
     runs the loft through the outline and fills the hole, SolidCraft would loft the hole too.
-  - No rails (`loft-rails`). On `2-15 Sample File.f3d` (three sections, one rail) SolidCraft
-    is 31 % of the volume off with `rail_fit` `scale`, 18.5 % with `stretch`, 1.4 % without
-    the rail, and refuses it as a centre line.
+  - No rails (`loft-rails`).
   - Nothing asked of its first or its last section (`loft-condition` with `direction`: an
     angle and a weight, `tangent`: a weight at a section that is a face, or `not read`).
-    On `FanBlades.f3d` SolidCraft's nearest, `continuity` `g1` at both ends, is +0.08 % of the
-    volume and +0.56 % of the area; at the one end the file asks for it, +2.4 % and +2.6 %.
-  - No points mapped by hand, in its record or in a section (`loft-points`).
+  - Points mapped by hand become `connectors`, the k-th of each section one connector: the curve
+    the file names, by its id, and the file's parameter as `at`. Taken on lines only, whose
+    parameter is the share of the length (`loft-points` with `not on a line`: an arc's was not
+    seen). Each section is of sketch regions (`on a face`) and has as many as the loft counts,
+    and the places the lines give are the stored points moved as one (`elsewhere`). Two lofts of
+    the corpus have such points: `CUBIC TORCH v11.f3d` 2679, exact, and one of
+    `CNC-Router v34.f3z`, not tried.
   - The flags and numbers every such loft has: the four bytes in front of the operation
     1, the byte in front of the count of mapped points 1, the first number of each end 0
     (`loft-flags` with them; what the fourth byte and that number say is open).
   - No more than two sections (`loft-through` with `N sections`, the last asked of the
-    record): through
-    three SolidCraft's one smooth face is not Fusion's surface, by 1.2 % and 1.7 % of the
-    volume on the two measured. Rails drawn by the importer would bring it near: on
-    `2-14 Sample File v1.f3d` 4 are 0.73 % off, 8 0.32 %, 12 0.10 % and 16, the most
-    SolidCraft takes, 0.013 % (within the tolerance), each a parabola in a sketch of its own.
-    Not done: the parameter of the middle section is known only from the stored solid itself
-    (FORMAT.md "Through three sections"), and the made rails would hold the loft in place when
-    a section is edited.
+    record). Rails drawn by the importer would bring `2-14 Sample File v1.f3d`
+    within the tolerance (16 of them, 0.013 %), but the designer made none, and the parameter of
+    the middle section is known only from the stored solid itself (FORMAT.md "Through three
+    sections").
 
   Between two sections of several pieces that meet tangent Fusion stores one spline face,
   an approximation SolidCraft's ruled faces differ from by 2 in 100 000 of the volume

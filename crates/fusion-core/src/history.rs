@@ -679,6 +679,9 @@ pub enum Feature {
         /// Of each section one point inside each of its regions, sketch coordinates in mm;
         /// none when its sketch is faces ([`face_sketch`]).
         points: Vec<Vec<V2>>,
+        /// The points mapped by hand: of each, for every section, the curve of its sketch and the
+        /// place on it ([`mapped_place`]).
+        connectors: Vec<Vec<(String, f64)>>,
         operation: &'static str,
         /// As a sweep's.
         bodies: Vec<String>,
@@ -2233,7 +2236,7 @@ impl History {
                     feature
                 }
                 // the sections in their order, nothing else (docs/fusion/MAPPING.md "History")
-                Feature::Loft { name, sketches, points, operation, bodies } => {
+                Feature::Loft { name, sketches, points, connectors, operation, bodies } => {
                     let sections: Vec<Value> = sketches
                         .iter()
                         .zip(points)
@@ -2242,6 +2245,10 @@ impl History {
                     let mut feature = json!({ "type": "loft", "id": id, "name": name, "sections": sections, "operation": operation, "component": component });
                     if !bodies.is_empty() {
                         feature[if *operation == "new_body" { "body_names" } else { "participants" }] = json!(bodies);
+                    }
+                    if !connectors.is_empty() {
+                        let points = |c: &Vec<(String, f64)>| c.iter().map(|(curve, at)| json!({ "curve": curve, "at": at })).collect::<Vec<_>>();
+                        feature["connectors"] = connectors.iter().map(|c| json!({ "points": points(c) })).collect();
                     }
                     feature
                 }
@@ -4755,12 +4762,23 @@ fn loft_header(design: &Design, id: u64) -> Option<LoftHeader> {
 /// A section of a Loft (docs/fusion/FORMAT.md "Loft", "A section").
 #[derive(Debug, PartialEq)]
 struct LoftSection {
-    /// How many points mapped by hand it holds.
-    mapped: usize,
+    /// The points mapped by hand it holds.
+    mapped: Vec<Mapped>,
     /// The holder of what was picked.
     holder: u64,
     /// What was picked: 2 regions of a sketch, 3 a face, 4 a point, 6 single sketch curves.
     kind: u32,
+}
+
+/// A point mapped by hand on a section of a loft.
+#[derive(Debug, PartialEq, Clone)]
+struct Mapped {
+    /// Where it lies, cm, in the coordinates of the place its component had: not always the
+    /// component's own.
+    point: [f64; 3],
+    /// The curve of the sketch it lies on, by its id, and the place on it by its own parameter;
+    /// none in class version 0.
+    on: Option<(u64, f64)>,
 }
 
 /// The section `id` of the loft `loft`.
@@ -4770,28 +4788,36 @@ fn loft_section(design: &Design, id: u64, loft: u64) -> Option<LoftSection> {
     if c.take(2)? != [0, 0] {
         return None;
     }
-    let points = c.count(24)?;
-    c.take(points * 24)?;
+    let points: Vec<[f64; 3]> = (0..c.count(24)?).map(|_| f64s::<3>(&mut c)).collect::<Option<_>>()?;
     // class version 0 has no entries
-    let entries = match design.class_version(id) {
-        0 => 0,
+    let mut on: Vec<Option<(u64, f64)>> = Vec::new();
+    match design.class_version(id) {
+        0 => {}
         1 => {
-            let n = c.count(12)?;
-            for _ in 0..n {
-                c.f64()?;
-                let records = c.count(40)?;
-                c.take(records * 40)?;
+            for _ in 0..c.count(12)? {
+                let at = c.f64()?;
+                let mut curves = Vec::new();
+                for _ in 0..c.count(40)? {
+                    c.u32()?;
+                    curves.push(c.u64()?);
+                    c.take(28)?;
+                }
+                on.push(curves.first().map(|curve| (*curve, at)));
             }
-            n
         }
         _ => return None,
-    };
+    }
+    if on.len() > points.len() {
+        return None;
+    }
+    on.resize(points.len(), None);
+    let mapped = points.into_iter().zip(on).map(|(point, on)| Mapped { point, on }).collect();
     if design.reference(&mut c)?.id() != Some(loft) {
         return None;
     }
     let holder = design.reference(&mut c)?.id().filter(|h| design.group(*h) == PROFILE)?;
     let kind = c.u32()?;
-    (c.p == d.len()).then_some(LoftSection { mapped: points.max(entries), holder, kind })
+    (c.p == d.len()).then_some(LoftSection { mapped, holder, kind })
 }
 
 /// The operation of a Loft that is its sections of sketch regions or faces and nothing else, the
@@ -4834,8 +4860,13 @@ fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&
             _ => return no("loft-condition", "not read", &format!("has a condition at its {at} section that is not read")),
         }
     }
-    if header.mapped != 0 || sections.iter().flatten().any(|s| s.mapped != 0) {
-        return no("loft-points", "", "has points of its sections mapped by hand");
+    // every section has the points the loft counts, on the curves of its sketch
+    let points = header.mapped as usize;
+    if sections.iter().flatten().any(|s| s.mapped.len() != points) {
+        return no("loft-points", "", "has another number of mapped points than its sections");
+    }
+    if points != 0 && sections.iter().flatten().any(|s| s.kind != 2) {
+        return no("loft-points", "on a face", "has points mapped by hand on a face of a body");
     }
     if header.flags != [1; 4] || header.solid != 1 || header.ends.iter().any(|e| e.a != 0) {
         let f = header.flags;
@@ -4847,6 +4878,29 @@ fn plain_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<&
         return no("loft-through", &format!("{} sections", sections.len()), "runs through more than two sections, where SolidCraft's surface is not Fusion's");
     }
     Ok(operation)
+}
+
+/// The place `on` (a curve's id, its parameter) mapped by hand on a section of a loft, on the
+/// written sketch `written` of `sketch`: the id the curve has there, the share of its length, and the
+/// point, mm. Told on a line only: how the file counts along another curve is not known.
+fn mapped_place(sketch: &Sketch, written: &Feature, on: (u64, f64)) -> Option<(String, f64, [f64; 3])> {
+    let Feature::Sketch { plane, .. } = written else { return None };
+    let [o, x, y] = plane.unwrap_or([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+    let ids = curve_ids(written);
+    let mut named = sketch.curves.iter().enumerate().filter(|(_, c)| c.primary == Some(on.0));
+    let (Some((k, curve)), None) = (named.next(), named.next()) else { return None };
+    if ids.len() != sketch.curves.len() || !matches!(curve.piece, Piece::Line(..)) || !(0.0..=1.0).contains(&on.1) {
+        return None;
+    }
+    let p = curve.piece.at(on.1);
+    Some((ids[k].clone(), num(on.1), [0, 1, 2].map(|k| o[k] + x[k] * p[0] + y[k] * p[1])))
+}
+
+/// Whether the points `a` are the points `b` in their order, moved as one: every two of them
+/// are as far from each other.
+fn moved_as_one(a: &[[f64; 3]], b: &[[f64; 3]]) -> bool {
+    let apart = |s: &[[f64; 3]], i: usize, j: usize| (0..3).map(|k| (s[i][k] - s[j][k]).powi(2)).sum::<f64>().sqrt();
+    a.len() == b.len() && (0..a.len()).all(|i| (0..i).all(|j| (apart(a, i, j) - apart(b, i, j)).abs() < 1e-4))
 }
 
 /// Why the Loft of the record `header`, which makes a surface, is not written as one, or
@@ -4867,7 +4921,7 @@ fn sheet_loft(header: &LoftHeader, sections: &[Option<LoftSection>]) -> Result<(
     if header.ends.iter().any(|e| e.kind != 0 || e.items != [None, None]) {
         return no("loft-condition", "", "leaves a section in a direction of its own");
     }
-    if header.mapped != 0 || sections.iter().flatten().any(|s| s.mapped != 0) {
+    if header.mapped != 0 || sections.iter().flatten().any(|s| !s.mapped.is_empty()) {
         return no("loft-points", "", "has points of its sections mapped by hand");
     }
     if header.flags != [1, 1, 0, 1] || header.solid != 0 || header.ends.iter().any(|e| e.a != 0 && !(rails && e.a == 6)) {
@@ -16299,9 +16353,11 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
             let operation = plain_loft(&header, &sections).map_err(|(code, what, why)| refusal(code, &what, me(&why)))?;
             let mut places: Vec<usize> = Vec::new();
             let mut points: Vec<Vec<V2>> = Vec::new();
-            let mut seen: Vec<u64> = Vec::new();
+            let mut connectors: Vec<Vec<(String, f64)>> = vec![Vec::new(); header.mapped as usize];
+            // the points mapped by hand: as the curves give them, and as stored
+            let (mut drawn, mut stored) = (Vec::new(), Vec::new());
             let name = unique(named(d, "Loft", place));
-            for LoftSection { holder, kind, .. } in sections.iter().flatten() {
+            for LoftSection { holder, kind, mapped } in sections.iter().flatten() {
                 let holder = *holder;
                 if *kind == 3 {
                     let no = |(what, why): (&str, &str)| refusal("loft-section", &format!("a face: {what}"), me(&format!("has a section that {why}")));
@@ -16330,10 +16386,6 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 if found.iter().any(|x| x.0 != object) {
                     return Err(refusal("profile-sketch", "of several sketches", me("has a section of several sketches")));
                 }
-                if seen.contains(&object) {
-                    return Err(refusal("loft-section", "two of one sketch", me(&format!("has two sections of the one sketch {object}"))));
-                }
-                seen.push(object);
                 // a sketch a holder takes from a component that stood elsewhere is not placed for a loft
                 if transform(design, holder).is_some_and(|t| !alike(&t, &IDENTITY)) {
                     return Err(refusal("profile-sketch", "a loft's, of a component that stood elsewhere", me("has a section of a component that stood elsewhere")));
@@ -16343,7 +16395,18 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                     return Err(refusal("profile-sketch", what, me(&format!("has a section of the sketch {object}, which {why}"))));
                 };
                 let pieces: Vec<u64> = found.iter().map(|x| x.1).collect();
+                // each height of a sketch is a sketch of its own
                 let sketch = sketch.at_height_of(design, &pieces);
+                if places.contains(&sketch.place) {
+                    return Err(refusal("loft-section", "two of one sketch", me(&format!("has two sections of the one sketch {object}, at one height"))));
+                }
+                for (connector, m) in connectors.iter_mut().zip(mapped) {
+                    let place = m.on.and_then(|on| mapped_place(sketch, &out.features[sketch.place], on));
+                    let (id, at, point) = place.ok_or_else(|| refusal("loft-points", "not on a line", me("has a point mapped by hand that is on no line of its section")))?;
+                    connector.push((id, at));
+                    drawn.push(point);
+                    stored.push(m.point.map(|v| v * MM));
+                }
                 let mut inside: Vec<V2> = Vec::new();
                 for q in &pieces {
                     let named = |mut r: Refusal| {
@@ -16360,12 +16423,15 @@ fn component_history(design: &Design, shared: &Shared, component: u64, list: &[u
                 places.push(sketch.place);
                 points.push(inside);
             }
+            if !moved_as_one(&drawn, &stored) {
+                return Err(refusal("loft-points", "elsewhere", me("has points mapped by hand that are not where its sections' curves have them")));
+            }
             if operation == "new_body" {
                 makers.insert(f, out.features.len());
             }
             let known = Known { before: &list[..place], gone: &gone, makers: &makers, records: &records, mirrored: &mirrored, patterned: &patterned, taken: &taken, told: &told };
             let bodies = known.acted(design, f, false, &mut out.features);
-            out.features.push(Feature::Loft { name, sketches: places, points, operation, bodies });
+            out.features.push(Feature::Loft { name, sketches: places, points, connectors, operation, bodies });
             continue;
         }
         let me = |what: &str| format!("the extrude {} (object {f}) {what}", named(d, "Extrude", place));
@@ -25782,7 +25848,9 @@ mod tests {
                 (0..points).for_each(|_| {
                     out.extend(0.5f64.to_le_bytes());
                     out.extend(1u32.to_le_bytes());
-                    out.extend([0; 40]);
+                    out.extend(3u32.to_le_bytes());
+                    out.extend(7u64.to_le_bytes());
+                    out.extend([0; 28]);
                 });
             }
             out.extend(plain(10, version));
@@ -25854,10 +25922,11 @@ mod tests {
             let meta = structure::meta(&meta).unwrap();
             loft_section(&Design::new(&meta, &bulk).unwrap(), 21, of)
         };
-        assert_eq!(read(1, 0, 2, 10), Some(LoftSection { mapped: 0, holder: 31, kind: 2 }));
-        assert_eq!(read(1, 4, 3, 10), Some(LoftSection { mapped: 4, holder: 31, kind: 3 }));
+        assert_eq!(read(1, 0, 2, 10), Some(LoftSection { mapped: vec![], holder: 31, kind: 2 }));
+        let point = |on| Mapped { point: [0.0; 3], on };
+        assert_eq!(read(1, 4, 3, 10), Some(LoftSection { mapped: vec![point(Some((7, 0.5))); 4], holder: 31, kind: 3 }));
         // class version 0 holds the points alone
-        assert_eq!(read(0, 2, 4, 10), Some(LoftSection { mapped: 2, holder: 31, kind: 4 }));
+        assert_eq!(read(0, 2, 4, 10), Some(LoftSection { mapped: vec![point(None); 2], holder: 31, kind: 4 }));
         // another class version, a section of another loft
         assert_eq!(read(2, 0, 2, 10), None);
         assert_eq!(read(1, 0, 2, 11), None);
@@ -25886,8 +25955,13 @@ mod tests {
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, (0, 1, [None, Some(41)]), &[], 0, 2), no("loft-condition", "tangent"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, (0, 2, [None, None]), &[], 0, 2), no("loft-condition", "not read"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, (0, 0, [None, Some(41)]), &[], 0, 2), no("loft-condition", "not read"));
-        // points mapped by hand
+        // points mapped by hand: in one of the sections alone, in both, on a face
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, plain, &[], 2, 2), no("loft-points", ""));
+        let (meta, bulk) = loft_streams(9, &[1, 1, 1, 1], 4, plain, &[], 1, 1, 2);
+        let meta = structure::meta(&meta).unwrap();
+        let header = loft_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
+        let form = |kind| plain_loft(&header, &[2, kind].map(|kind| Some(LoftSection { mapped: vec![Mapped { point: [0.0; 3], on: None }], holder: 31, kind }))).map_err(|(code, what, _)| (code, what));
+        assert_eq!((form(2), form(3)), (Ok("new_body"), no("loft-points", "on a face")));
         // a flag or a number that is not explained
         assert_eq!(loft_form(9, &[1, 1, 1, 0], 4, plain, &[], 0, 2), no("loft-flags", "01 01 01 00, 01, 0 0"));
         assert_eq!(loft_form(9, &[1, 1, 1, 1], 4, (6, 0, [None, None]), &[], 0, 2), no("loft-flags", "01 01 01 01, 01, 0 6"));
@@ -25895,7 +25969,7 @@ mod tests {
         let (meta, bulk) = loft_streams(9, &[1, 1, 1, 1], 4, plain, &[], 1, 0, 2);
         let meta = structure::meta(&meta).unwrap();
         let header = loft_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
-        let sections = |n: u64| (0..n).map(|k| Some(LoftSection { mapped: 0, holder: 31 + k, kind: 2 })).collect::<Vec<_>>();
+        let sections = |n: u64| (0..n).map(|k| Some(LoftSection { mapped: vec![], holder: 31 + k, kind: 2 })).collect::<Vec<_>>();
         let form = |n: u64| plain_loft(&header, &sections(n)).map_err(|(code, what, _)| (code, what));
         assert_eq!(form(2), Ok("new_body"));
         assert_eq!(form(3), no("loft-through", "3 sections"));
@@ -25910,7 +25984,7 @@ mod tests {
             let meta = structure::meta(&meta).unwrap();
             let mut header = loft_header(&Design::new(&meta, &bulk).unwrap(), 10).unwrap();
             header.solid = 0;
-            let sections: Vec<_> = kinds.iter().map(|k| Some(LoftSection { mapped: 0, holder: 31, kind: *k })).collect();
+            let sections: Vec<_> = kinds.iter().map(|k| Some(LoftSection { mapped: vec![], holder: 31, kind: *k })).collect();
             sheet_loft(&header, &sections).map_err(|(code, what, _)| (code, what))
         };
         let (plain, surface) = ((0, 0, [None, None]), [1, 1, 0, 1]);
@@ -25939,7 +26013,7 @@ mod tests {
     #[test]
     fn a_loft_is_written_with_its_sections_in_their_order() {
         let loft = |operation, bodies: Vec<String>| Feature::Loft {
-            name: "Loft1".into(), sketches: vec![2, 0, 1], points: vec![vec![[1.0, 2.0]], vec![[0.0, 0.0], [5.0, 0.5]], vec![[3.0, 4.0]]], operation, bodies,
+            name: "Loft1".into(), sketches: vec![2, 0, 1], points: vec![vec![[1.0, 2.0]], vec![[0.0, 0.0], [5.0, 0.5]], vec![[3.0, 4.0]]], connectors: vec![], operation, bodies,
         };
         let h = History { features: vec![loft("new_body", vec!["Body 3".into()]), loft("cut", vec!["Body 3".into()]), loft("join", vec![])], ..History::default() };
         let written = h.written(4, 2);
@@ -25956,12 +26030,38 @@ mod tests {
         assert_eq!(written[2].get("participants"), None);
     }
 
+    /// `CUBIC TORCH v11.f3d`, Loft2: the middles of the sides, and points of the turned component.
+    #[test]
+    fn a_point_mapped_by_hand_is_a_place_on_a_line_of_its_section() {
+        let pieces = [Piece::Line([-5.0, -25.0], [25.0, -25.0]), Piece::Line([25.0, -25.0], [25.0, 5.0]), Piece::Arc { c: [0.0, 0.0], r: 5.0, from: 0.0, sweep: PI }];
+        let curves: Vec<Curve> = pieces.into_iter().zip(113..).map(|(piece, k)| Curve { object: k, primary: Some(k), secondary: None, piece, ellipse: None, elliptic: false, height: 0.0, construction: false }).collect();
+        let written = Feature::Sketch { name: "Sketch2".into(), plane: Some([[0.0, 0.0, 80.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), sketch: tables(&curves) };
+        let sketch = Sketch { place: 0, origin: [0.0, 0.0, 80.0], normal: [0.0, 0.0, 1.0], curves, away: Vec::new(), others: Vec::new() };
+        let at = |curve, at| mapped_place(&sketch, &written, (curve, at));
+        assert_eq!(at(113, 0.5), Some(("l1".to_string(), 0.5, [10.0, -25.0, 80.0])));
+        assert_eq!(at(114, 1.0), Some(("l2".to_string(), 1.0, [25.0, 5.0, 80.0])));
+        // an arc, a curve the sketch does not hold, a place beside the line
+        assert_eq!((at(115, 0.5), at(116, 0.5), at(113, 1.5)), (None, None, None));
+
+        // half a turn around y and a move; the same with one point elsewhere
+        let drawn = [[10.0, -25.0, 80.0], [25.0, -10.0, 80.0], [0.0, 0.0, 260.0]];
+        let mut stored = drawn.map(|p| [-60.0 - p[0], p[1], 140.0 - p[2]]);
+        assert!(moved_as_one(&drawn, &stored) && moved_as_one(&[], &[]));
+        stored[2][1] += 0.01;
+        assert!(!moved_as_one(&drawn, &stored) && !moved_as_one(&drawn, &stored[..2]));
+
+        let connectors = vec![vec![("l1".to_string(), 0.5), ("l2".to_string(), 0.0)]];
+        let loft = Feature::Loft { name: "Loft2".into(), sketches: vec![0, 1], points: vec![vec![], vec![]], connectors, operation: "new_body", bodies: vec![] };
+        let h = History { features: vec![loft], ..History::default() };
+        assert_eq!(h.written(4, 2)[0]["connectors"], json!([{ "points": [{ "curve": "l1", "at": 0.5 }, { "curve": "l2", "at": 0.0 }] }]));
+    }
+
     /// `z_chain_guide.f3d`, Loft1: from a sketch's region to the bottom of a hole.
     #[test]
     fn a_face_is_a_section_of_a_loft_by_its_links() {
         let at = [[0.0, 0.0, 5.0], [9.0, 0.0, 5.0]];
         let face = Feature::Sketch { name: "Loft1 (face)".into(), plane: Some(face_plane(at[0], [0.0, 0.0, 1.0])), sketch: face_sketch(&at) };
-        let loft = Feature::Loft { name: "Loft1".into(), sketches: vec![1, 0], points: vec![vec![[1.0, 2.0]], vec![]], operation: "cut", bodies: vec![] };
+        let loft = Feature::Loft { name: "Loft1".into(), sketches: vec![1, 0], points: vec![vec![[1.0, 2.0]], vec![]], connectors: vec![], operation: "cut", bodies: vec![] };
         let h = History { features: vec![face, loft], ..History::default() };
         let sections = &h.written(4, 2)[1]["sections"];
         assert_eq!(sections[0]["profiles"], json!({ "type": "points", "points": [[1.0, 2.0]] }));
