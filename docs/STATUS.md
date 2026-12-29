@@ -26,6 +26,11 @@ undo. An item leaves when it is answered.
   solids; the code waits on the branch `chamfer-corner-pieces`. The same question for a pattern written as several: Inventor's
   sketch driven pattern of holes that land on opposite walls (six Alu C channels, VEX) would need a second pattern;
   not tried.
+- May one Inventor feature be written as the three steps SolidCraft needs for it? Example: "Cut Across Bend" on a sheet
+  metal part becomes unfold, cut, refold, with its sketch moved to the unfolded sheet. By hand on `Alu Angle 1x1x5`
+  (VEX) that gives the stored volume after the step, 2152.09 mm³. It is in 43 of 296 sheet metal parts looked at and
+  holds up to 28 files with a sketch driven pattern. Recommendation: yes, with a loss item that names it, for the three
+  steps are the one feature's own meaning and stay editable. Until then such a cut is a named loss (after 0.6.1).
 - May two stored solids that SolidCraft 0.72.1 no longer measures be reported to SolidCraft? It leaves a face out
   ("excluded while recovering the remaining faces"), so the body has no volume; 0.68.0 measured both from the same STEP
   text: `2.75 Omni.ipt` (VEX, the body of 1909 faces, 22435.03 mm³) and `472-1111.ipt` (THOR, 397 faces, 384499.97 mm³).
