@@ -5351,7 +5351,17 @@ impl<'a> Converter<'a> {
     fn features(&mut self) {
         let m = self.m;
         for &number in m.failed.keys() {
-            if matches!(m.type_of(number), Some(n::FEATURE | n::MIRROR)) {
+            let feature = matches!(
+                m.type_of(number),
+                Some(
+                    n::FEATURE
+                        | n::MIRROR
+                        | n::RECTANGULAR_PATTERN
+                        | n::CIRCULAR_PATTERN
+                        | n::SKETCH_PATTERN
+                )
+            );
+            if feature {
                 self.out.counts.unsupported += 1;
                 self.unfaithful = true;
                 let name = self.name_of(number, "Feature");
@@ -11388,11 +11398,13 @@ impl<'a> Converter<'a> {
         if tail.iter().any(|r| set(&r)) {
             return Err("it has a setting that is not understood".into());
         }
-        let points = tail.iter().find_map(|&r| match &m.get_as(r, n::PATTERN_POINTS)?.body {
-            Body::PatternPoints { points } if !points.is_empty() => Some(points),
-            _ => None,
+        let points = tail.iter().enumerate().find_map(|(at, &r)| {
+            match &m.get_as(r, n::PATTERN_POINTS)?.body {
+                Body::PatternPoints { points } if !points.is_empty() => Some((at, points)),
+                _ => None,
+            }
         });
-        let Some(points) = points else {
+        let Some((at, points)) = points else {
             return Err("the points of its sketch could not be read".into());
         };
         let mut sketch = 0;
@@ -11420,8 +11432,10 @@ impl<'a> Converter<'a> {
         let col = |j: usize| [t[0][j], t[1][j], t[2][j]];
         let (x, y) = (unit(col(0))?, unit(col(1))?);
         // where the original stands: the base point, or the first point when none is stored
-        let origin = match tail.iter().find(|&&r| m.type_of(r) == Some(n::WORK_POINT)) {
-            Some(&base) => {
+        // (it stands right before the points; a count further up can look like its number)
+        let base = at.checked_sub(1).map(|i| tail[i]);
+        let origin = match base.filter(|&r| m.type_of(r) == Some(n::WORK_POINT)) {
+            Some(base) => {
                 let Some(base) = m.work_point(base) else {
                     return Err("its base point could not be read".into());
                 };
@@ -13428,12 +13442,10 @@ mod tests {
             assert!(!names(kind).contains(&"Holder1".to_string()), "{kind}");
             assert!(names(kind).contains(&"Inner1".to_string()), "{kind}");
         }
-        for kind in [n::SKETCH_PATTERN, "0badf00d"] {
-            let lost = lost_of_a_holder(kind);
-            let named = lost.iter().find(|l| l.1 == "Holder1").unwrap_or_else(|| panic!("{lost:?}"));
-            assert!(matches!(named.0, "feature-kind" | "unread"), "{}", named.0);
-            assert!(names(kind).contains(&"Inner1".to_string()));
-        }
+        let lost = lost_of_a_holder("0badf00d");
+        let named = lost.iter().find(|l| l.1 == "Holder1");
+        assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{lost:?}");
+        assert!(lost.iter().any(|l| l.1 == "Inner1"), "{lost:?}");
     }
 
     #[test]
@@ -13454,6 +13466,15 @@ mod tests {
         assert_eq!(rows(&six[..4]), None);
         assert_eq!(rows(&[[0.0, 5.0], [0.0, 12.0]]), None);
         assert_eq!(rows(&[[0.0, 5.0], [0.0, -5.0]]), None);
+    }
+
+    #[test]
+    fn a_pattern_that_cannot_be_read_is_named() {
+        for kind in [n::RECTANGULAR_PATTERN, n::CIRCULAR_PATTERN, n::SKETCH_PATTERN, n::MIRROR] {
+            let lost = lost_of_a_holder(kind);
+            let named = lost.iter().find(|l| l.1 == "Holder1");
+            assert!(named.is_some_and(|l| l.0 == "feature-kind"), "{kind}: {lost:?}");
+        }
     }
 
     #[test]
